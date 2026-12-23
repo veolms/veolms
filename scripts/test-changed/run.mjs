@@ -1,5 +1,5 @@
 // Runs the chosen tests with the repo's own commands; logs go to disk.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -29,20 +29,141 @@ export function makeRunDir(baseDir, now = new Date()) {
   return fs.mkdtempSync(path.join(baseDir, `${stamp}-`));
 }
 
-function runNode(args, { cwd, env, log }) {
+const WINDOWS = process.platform === "win32";
+const SILENT_MS = 15 * 60_000; // far longer than any single test takes, even on a busy machine
+const GRACE_MS = 45_000; // Playwright must close its web servers itself; a stuck worker delays that
+const LEFTOVER_MS = 5000;
+const running = new Set();
+let stopping = false;
+
+const families = new Map(); // a command being stopped -> every process it had started by then
+
+// Stops a command and everything it started. Off Windows it first asks, like Ctrl+C does, so
+// Playwright can close its browsers and servers. Windows has no such way to ask.
+function stopTree(child) {
+  if (WINDOWS) {
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"]);
+    return;
+  }
+  if (families.has(child)) return;
+  // shortcut: a detached program started in the instant between this list and the signal is missed;
+  // track programs at their start if one is ever left behind.
+  families.set(child, descendants(child.pid));
+  signal(-child.pid, "SIGINT");
+  setTimeout(() => {
+    if (families.has(child)) signal(-child.pid, "SIGKILL"); // it has not ended yet
+  }, GRACE_MS).unref();
+}
+
+function signal(pid, name) {
+  try {
+    process.kill(pid, name);
+  } catch {
+    // Already gone.
+  }
+}
+
+const processes = () =>
+  (spawnSync("ps", ["-eo", "pid=,ppid=,stat=,lstart="]).stdout ?? "")
+    .toString()
+    .split("\n")
+    .map((line) => line.match(/^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/))
+    .filter((m) => m && !m[3].startsWith("Z"))
+    .map(([, pid, ppid, , started]) => ({
+      pid: Number(pid),
+      ppid: Number(ppid),
+      started,
+    }));
+
+function descendants(pid) {
+  const all = processes();
+  const found = [];
+  const queue = [pid];
+  while (queue.length > 0) {
+    const parent = queue.shift();
+    for (const p of all.filter((other) => other.ppid === parent)) {
+      found.push(p);
+      queue.push(p.pid);
+    }
+  }
+  return found;
+}
+
+// After the command itself ended: what it left behind, also in a process group of its own, is
+// asked, then forced. The start time tells a leftover from a new process with the same number.
+async function clearFamily(child) {
+  const family = families.get(child) ?? [];
+  families.delete(child);
+  const left = () => {
+    const now = processes();
+    return family.filter((p) =>
+      now.some((q) => q.pid === p.pid && q.started === p.started),
+    );
+  };
+  for (const p of left()) signal(p.pid, "SIGINT");
+  const end = Date.now() + LEFTOVER_MS;
+  while (left().length > 0 && Date.now() < end)
+    await new Promise((r) => setTimeout(r, 200));
+  for (const p of left()) signal(p.pid, "SIGKILL");
+  signal(-child.pid, "SIGKILL"); // anything its group started while it was stopping
+}
+
+// For Ctrl+C or a kill of this tool: nothing it started may live on.
+export function stopEverything() {
+  stopping = true;
+  if (running.size === 0) process.exit(130);
+  for (const child of running) stopTree(child);
+  setTimeout(() => process.exit(130), GRACE_MS + 2 * LEFTOVER_MS);
+}
+
+export function runNode(args, { cwd, env, log, silentMs = SILENT_MS }) {
+  if (stopping) return new Promise(() => {}); // the process is about to exit
   const fd = fs.openSync(log, "a");
+  let timer;
   return new Promise((resolve) => {
     const child = spawn(process.execPath, args, {
       cwd,
       env,
       stdio: ["ignore", fd, fd],
+      detached: !WINDOWS, // a group of its own, so stopTree reaches its children
     });
-    child.on("error", (err) => {
-      fs.appendFileSync(log, `\n${err.message}\n`);
-      resolve(1);
-    });
-    child.on("close", (code) => resolve(code ?? 1));
-  }).finally(() => fs.closeSync(fd));
+    running.add(child);
+    let size = 0;
+    let quietMs = 0; // counted in ticks: a laptop that slept must not look like a hung test
+    let stopped = false;
+    const tick = Math.min(silentMs / 5, 30_000);
+    timer = setInterval(() => {
+      const now = fs.fstatSync(fd).size;
+      quietMs = now === size ? quietMs + tick : 0;
+      size = now;
+      if (!stopped && quietMs >= silentMs) {
+        stopped = true;
+        stopTree(child);
+      }
+    }, tick);
+    const done = async (code, message) => {
+      if (families.has(child)) await clearFamily(child);
+      running.delete(child);
+      if (message) fs.appendFileSync(log, `\n${message}\n`);
+      if (stopping) {
+        if (running.size === 0) process.exit(130);
+        return;
+      }
+      resolve({ code, stopped });
+    };
+    child.on("error", (err) => done(1, err.message));
+    child.on("close", (code) =>
+      stopped
+        ? done(
+            1,
+            `stopped: no output for ${Math.round(silentMs / 1000)} seconds`,
+          )
+        : done(code ?? 1),
+    );
+  }).finally(() => {
+    clearInterval(timer);
+    fs.closeSync(fd);
+  });
 }
 
 const tail = (log, n) =>
@@ -56,13 +177,21 @@ const tail = (log, n) =>
         .join("\n")
     : "";
 
-const readJsonLines = (file) =>
+// A forced stop can cut a results file off in the middle, so what cannot be read counts as absent.
+const parse = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+export const readJson = (file) =>
+  fs.existsSync(file) ? parse(fs.readFileSync(file, "utf8")) : null;
+
+export const readJsonLines = (file) =>
   fs.existsSync(file)
-    ? fs
-        .readFileSync(file, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((l) => JSON.parse(l))
+    ? fs.readFileSync(file, "utf8").split("\n").map(parse).filter(Boolean)
     : [];
 
 export function journeyFailures(report, repoRoot) {
@@ -128,6 +257,7 @@ async function runGroup(
   const log = path.join(logsDir, `${group}.log`);
   const started = Date.now();
   let code;
+  let stopped = false;
   let failures = [];
 
   if (group === "journeys") {
@@ -139,21 +269,22 @@ async function runGroup(
     const rel = files.map((f) =>
       toRepoPath(path.relative(cwd, path.join(repoRoot, f))),
     );
-    code = await runNode([cli, "test", ...rel, "--reporter=line,json"], {
-      cwd,
-      env: { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: json },
-      log,
-    });
-    if (fs.existsSync(json))
-      failures = journeyFailures(
-        JSON.parse(fs.readFileSync(json, "utf8")),
-        repoRoot,
-      );
+    ({ code, stopped } = await runNode(
+      [cli, "test", ...rel, "--reporter=line,json"],
+      {
+        cwd,
+        env: { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: json },
+        log,
+      },
+    ));
+    failures = journeyFailures(readJson(json) ?? {}, repoRoot);
   } else {
     const g = { extra: [], ...config };
     const cwd = path.join(repoRoot, g.dir);
     const failuresFile = path.join(logsDir, `${group}.failures.jsonl`);
-    code = g.setup ? await runNode(g.setup, { cwd, env, log }) : 0;
+    ({ code, stopped } = g.setup
+      ? await runNode(g.setup, { cwd, env, log })
+      : { code: 0, stopped });
     if (code !== 0) {
       failures = [
         { name: `setup failed: ${g.setup.join(" ")}`, message: tail(log, 8) },
@@ -162,7 +293,7 @@ async function runGroup(
       const rel = files.map((f) =>
         toRepoPath(path.relative(cwd, path.join(repoRoot, f))),
       );
-      code = await runNode(
+      ({ code, stopped } = await runNode(
         [
           ...g.pre,
           "--test",
@@ -174,19 +305,23 @@ async function runGroup(
           ...rel,
         ],
         { cwd, env, log },
-      );
+      ));
       failures = readJsonLines(failuresFile).map((f) => ({
         ...f,
         file: f.file ? toRepoPath(path.relative(repoRoot, f.file)) : undefined,
       }));
     }
   }
-  if (code !== 0 && failures.length === 0)
-    failures = [{ name: "command failed", message: tail(log, 8) }];
+  if (stopped || (code !== 0 && failures.length === 0))
+    failures.unshift({
+      name: stopped ? "hung, not all tests ran" : "command failed",
+      message: tail(log, 8),
+    });
   return {
     group,
     files,
     ok: code === 0,
+    stopped,
     seconds: (Date.now() - started) / 1000,
     failures,
     log: toRepoPath(path.relative(repoRoot, log)),

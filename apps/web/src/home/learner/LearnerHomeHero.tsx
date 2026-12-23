@@ -4,7 +4,7 @@ import { HeroDesk } from "../guest/HeroDesk";
 import { LearnerHeroClock } from "./LearnerHeroClock";
 import { LearnerPhoneBackdrop } from "./LearnerPhoneBackdrop";
 import { useHomeFestive } from "../../services/home";
-import { DiwaliHeroGreeting } from "../../festive/DiwaliHeroGreeting";
+import { FestiveHeroGreeting } from "../../festive/FestiveHeroGreeting";
 import {
   copyOnDeskClasses,
   heroClockClasses,
@@ -203,7 +203,8 @@ export function LearnerHomeHero({
               </div>
 
               {festive ? (
-                <DiwaliHeroGreeting
+                <FestiveHeroGreeting
+                  theme={festive.theme}
                   greeting={festive.greeting}
                   message={festive.message}
                   align={festive.align}

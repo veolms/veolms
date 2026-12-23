@@ -1,0 +1,23 @@
+/* Christmas decorations: keyframes only.
+
+   Tailwind's `animate-[…]` utilities name an animation but cannot declare
+   its keyframes. Everything else about the decorations is styled with
+   Tailwind in the components. Every motion here moves only transform and
+   opacity, so it runs on the compositor. */
+
+/* A layer of snow sinks by exactly one of its tiles, then starts again. */
+@keyframes christmas-snowfall {
+  to {
+    transform: translateY(var(--snow-tile));
+  }
+}
+
+@keyframes christmas-lights {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}

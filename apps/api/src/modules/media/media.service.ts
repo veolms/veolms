@@ -74,6 +74,7 @@ import type {
   MediaConvertWebhookPayload,
   MediaConvertWebhookResponse,
 } from "./webhooks/mediaconvert-webhook.schema.ts";
+import { saveVeoMediaPoster } from "./veo-media-poster.ts";
 import type { VeoMediaWebhookPayload } from "./webhooks/veo-media-webhook.schema.ts";
 
 export interface MediaServiceOptions {
@@ -2263,7 +2264,7 @@ export function createMediaService({
     if (media.type === "video") {
       try {
         thumbnailUrl = getDirectDelivery(
-          `public/thumbnails/${media.id}/original.webp`,
+          `public/thumbnails/${media.id}/1280.webp`,
         ).url;
       } catch {
         // Ignore
@@ -3429,7 +3430,7 @@ export function createMediaService({
     rawBody?: Buffer;
     body: VeoMediaWebhookPayload;
     logger?: FastifyBaseLogger;
-  }): Promise<{ success: boolean; status: string }> {
+  }): Promise<{ success: boolean; status: string; keyCheck?: string }> {
     const secret = services.config?.VEO_MEDIA_WEBHOOK_SECRET;
     const signature = headers["veolms-signature"];
     if (
@@ -3456,7 +3457,17 @@ export function createMediaService({
         { type: body.type, veoMediaVideoId: video?.id },
         "[veo-media-webhook] Ignoring an event for no video of ours",
       );
-      return { success: true, status: "ignored" };
+      const { VEO_MEDIA_API_KEY, STORAGE_ACCESS_KEY_ID } = services.config;
+      return {
+        success: true,
+        status: "ignored",
+        // Tells `pnpm connect:media` which video and storage keys this process
+        // runs with: the webhook secret can stay the same, so it proves nothing.
+        keyCheck: crypto
+          .createHmac("sha256", secret)
+          .update(`${VEO_MEDIA_API_KEY ?? ""}:${STORAGE_ACCESS_KEY_ID ?? ""}`)
+          .digest("hex"),
+      };
     }
 
     const result = await database.transaction().execute(async (trx) => {
@@ -3539,6 +3550,26 @@ export function createMediaService({
           "[veo-media-webhook] Failed to sync lesson chapters",
         );
       }
+    }
+    if (
+      veoMedia &&
+      (body.type === "video.partially_ready" || body.type === "video.ready") &&
+      (result.status === "ready" || result.status === "completed")
+    ) {
+      // Not waited for: Veo Media counts an answer later than 10 s as failed.
+      // On both events, so the second one tries again what the first missed.
+      void saveVeoMediaPoster({
+        veoMedia,
+        storage: services.storage,
+        ffmpegPath: services.config.FFMPEG_PATH,
+        mediaId: media.id,
+        videoId: video.id,
+      }).catch((err: unknown) => {
+        logger?.warn(
+          { err, videoId: media.id },
+          "[veo-media-webhook] Failed to save the video's poster",
+        );
+      });
     }
     return { success: true, status: result.status };
   }

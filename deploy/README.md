@@ -45,7 +45,23 @@ export HTTP_PORT=8080 HTTPS_PORT=8443 PUBLIC_URL=https://localhost:8443
 - Until email is set, `EMAIL_TRANSPORT=console` writes emails (with sign-in
   codes) to the API log; `./veolms codes` reads them.
 - The website is prerendered against the running API, so `web-build` waits
-  for the API to be healthy. It rebuilds only when the release or domain
-  changes; `./veolms rebuild-web` forces a build after courses are published.
+  for the API to be healthy. It rebuilds only when the release, domain or
+  media address (`CDN_URL`) changes, and keeps the old website if a build fails; `./veolms rebuild-web` forces a build after courses are published.
 - Protected video delivery (`/cdn`) is not part of this stack yet. Course
   video needs VeoLMS Media until a self-hosted delivery service is added.
+- `./veolms settings storage` connects VeoLMS Media: video streaming and file
+  storage, or only one of them. It prints a link, the owner approves it in the
+  browser and pastes a 6-digit code. It then saves the settings of what was
+  chosen, restarts the API, tests them, and rebuilds the website if it was
+  published for another `CDN_URL`. Choosing your own bucket there asks whether to keep video streaming
+  with VeoLMS Media, and confirms before it disconnects anything.
+  Set `VEO_MEDIA_CONNECT_URL` to try it against another Veo Media.
+  It needs `veolms-setup.mjs`, which the one-command install includes and a
+  `git clone` does not: there, fill in the settings in `.env` by hand,
+  then run `./veolms restart`, and `./veolms rebuild-web` if `CDN_URL` changed.
+
+## Without Docker
+
+An academy that runs from source (`pnpm start:api`, pm2 or systemd) connects
+VeoLMS Media (both services or one) with `pnpm connect:media`; see
+[docs/operations.md](../docs/operations.md#connecting-veolms-media-without-docker).

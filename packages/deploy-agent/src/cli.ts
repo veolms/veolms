@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import pkg from "../package.json" with { type: "json" };
@@ -11,18 +13,33 @@ import { firstMessage, SYSTEM_PROMPT } from "./agent/prompt.ts";
 import { runAgent } from "./agent/run.ts";
 import {
   checkValue,
+  connectConfirm,
+  ConnectError,
+  connectFinish,
+  connectStart,
+  envValue,
   FEATURES,
+  mediaInUse,
+  otherStorage,
+  serviceNames,
+  STORAGE_TEST,
+  VIDEO_TEST,
+  type ConnectLink,
   type Feature,
   type FeatureId,
+  type MediaService,
+  type Menu,
   type MenuOption,
 } from "./settings.ts";
 import { redact } from "./redact.ts";
 import { LocalShell, type Shell } from "./shell.ts";
+import { finishSource, readEnv, saveSource, sourceOrigin } from "./source.ts";
 import {
   DEFAULT_INSTALL_COMMAND,
   DEPLOY_TOOLS,
   runTool,
   toolJsonSchema,
+  type CollectedSettings,
   type DeployContext,
 } from "./tools.ts";
 
@@ -31,6 +48,8 @@ const HELP = `VeoLMS on-server setup helper (started by helper.sh or ./veolms).
   server ai [--fix]          AI installs (or repairs) VeoLMS and sets up extras
   server extras              Asks which extras to set up, without AI
   server settings <feature>  Set up one feature (email, google_sign_in, storage, payments, cloudflare_dns)
+  source                     Connects VeoLMS Media (video streaming, file storage or both) to an
+                             academy that runs without Docker (pnpm connect:media)
 
 Your AI key can come from ANTHROPIC_API_KEY, OPENAI_API_KEY,
 GEMINI_API_KEY or XAI_API_KEY. Nothing is sent to VeoLMS: the key goes
@@ -156,39 +175,173 @@ async function pickAi(values: { provider?: string; model?: string }) {
   return { provider: provider!, apiKey, model: values.model };
 }
 
+const isSkip = (answer: string) =>
+  ["skip", "s", "n", "no"].includes(answer.toLowerCase());
+
+/** Connects VeoLMS Media: a link to approve in the browser, then a 6-digit code. */
+async function connectVeoMedia(
+  origin: string,
+  read: (key: string) => Promise<string>,
+  laterCommand: string,
+  services: MediaService[],
+): Promise<{ values: Record<string, string>; link: ConnectLink } | null> {
+  if (!services.includes("files") && !(await read("STORAGE_BUCKET")))
+    console.log(
+      `\n  ${bold("Your academy has no file storage yet.")}\n  Pictures, PDFs and thumbnails still need it. To add it later, run this and\n  choose file storage: ${laterCommand}`,
+    );
+  if (!services.includes("videos") && !(await mediaInUse(read)).videos)
+    console.log(
+      `\n  ${bold("Video streaming with VeoLMS Media is not connected.")}\n  Lesson videos you upload will not play until you connect it too: only video streaming\n  converts them. To add it later, run this and choose video streaming: ${laterCommand}`,
+    );
+  try {
+    for (;;) {
+      const link = await connectStart(origin, services);
+      console.log(
+        `\n  ${bold(`Connect VeoLMS Media: ${serviceNames(services)}`)}\n\n  1. Open this link in your browser:\n\n     ${bold(cyan(link.url))}\n\n  2. Sign in and approve the connection for ${origin}\n  3. Copy the 6-digit code it shows and paste it here\n`,
+      );
+      const values = await askConnectCode(read, link);
+      if (values !== "expired") return values && { values, link };
+      console.log("  This link has expired or was already used.");
+      if (!(await confirm("Make a new link?", false))) return null;
+    }
+  } catch (error) {
+    if (!(error instanceof ConnectError)) throw error;
+    console.log(
+      `\n  ${error.message}\n  Nothing was changed. You can connect it later with: ${laterCommand}`,
+    );
+    return null;
+  }
+}
+
+async function askConnectCode(
+  read: (key: string) => Promise<string>,
+  link: ConnectLink,
+): Promise<Record<string, string> | "expired" | null> {
+  for (;;) {
+    const answer = await ask("Paste the 6-digit code (or type skip)", "");
+    if (isSkip(answer)) return null;
+    const code = answer.replace(/[\s-]/g, "");
+    if (!/^\d{6}$/.test(code)) {
+      console.log("  The code is 6 digits, like 123 456.");
+      continue;
+    }
+    let connected: Awaited<ReturnType<typeof connectFinish>>;
+    try {
+      connected = await connectFinish(link, code);
+    } catch (error) {
+      if (!(error instanceof ConnectError)) throw error;
+      if (error.code === "bad_answer") {
+        await connectConfirm(link, false);
+        throw error;
+      }
+      if (error.code === "expired" || error.code === "not_found")
+        return "expired";
+      console.log(
+        error.code === "wrong_code"
+          ? "  That code is not right. Check it in your browser and paste it again."
+          : error.code === "not_approved"
+            ? "  Not approved yet. Open the link above, approve it, then paste the code."
+            : `  ${error.message} Wait a moment and paste the code again.`,
+      );
+      continue;
+    }
+    console.log(
+      `  ${green("✓")} Connected to VeoLMS Media: ${serviceNames(link.services)}${connected.project ? ` (${connected.project})` : ""}.`,
+    );
+    const { values } = connected;
+    const current = await otherStorage(read, values);
+    if (current) {
+      console.log(
+        `\n  ${bold("Your academy already uses another storage")} (${current}).\n  Files already uploaded stay there: they are not moved, and may stop showing in the academy.`,
+      );
+      const go = await ask("Switch to VeoLMS Media anyway? [y/N]", "n");
+      if (!["y", "yes"].includes(go.toLowerCase())) {
+        await connectConfirm(link, false);
+        console.log("  Nothing was changed.");
+        return null;
+      }
+    }
+    return values;
+  }
+}
+
+/** A plain numbered choice, nothing else on screen. Null when skipped. */
+async function pickOption(menu: Menu): Promise<MenuOption | null> {
+  console.log(`\n  ${bold(menu.title)}\n`);
+  menu.options.forEach((option, index) =>
+    console.log(
+      `    ${index + 1}  ${option.label}${option.recommended ? ` ${green("(recommended)")}` : ""}${option.soon ? ` ${dim(`(${option.soon})`)}` : ""}`,
+    ),
+  );
+  console.log("");
+  for (;;) {
+    const pick = await ask(
+      `Choose 1-${menu.options.length} (or type skip)`,
+      String(menu.default),
+    );
+    if (isSkip(pick)) return null;
+    const option = menu.options[Number(pick) - 1];
+    if (!option) console.log(dim("  Type a number from the list."));
+    else if (option.soon)
+      console.log(dim(`  ${option.label} is ${option.soon}. Pick another.`));
+    else return option;
+  }
+}
+
 /** Asks the creator for one feature's keys, with the steps to get them. */
 async function promptFeature(
+  shell: Shell,
   feature: Feature,
   domain: string,
-): Promise<Record<string, string> | null> {
+): Promise<CollectedSettings | null> {
   if (!process.stdin.isTTY) return null;
   const menu = feature.menu;
+  let services: MediaService[] = [];
   if (menu) {
-    // A plain numbered choice, nothing else on screen.
-    console.log(`\n  ${bold(menu.title)}\n`);
-    menu.options.forEach((option, index) =>
-      console.log(
-        `    ${index + 1}  ${option.label}${option.recommended ? ` ${green("(recommended)")}` : ""}${option.soon ? ` ${dim(`(${option.soon})`)}` : ""}`,
-      ),
-    );
-    console.log("");
-    let chosen: MenuOption | undefined;
-    while (!chosen) {
-      const pick = (
-        await ask(
-          `Choose 1-${menu.options.length} (or type skip)`,
-          String(menu.default),
-        )
-      ).toLowerCase();
-      if (["skip", "s", "n", "no"].includes(pick)) return null;
-      const option = menu.options[Number(pick) - 1];
-      if (!option) console.log(dim("  Type a number from the list."));
-      else if (option.soon)
-        console.log(dim(`  ${option.label} is ${option.soon}. Pick another.`));
-      else chosen = option;
-    }
+    const chosen = await pickOption(menu);
+    if (!chosen) return null;
     if (chosen.id !== feature.id)
-      return promptFeature(FEATURES[chosen.id], domain);
+      return promptFeature(shell, FEATURES[chosen.id], domain);
+    services = chosen.services ?? [];
+  }
+  if (feature.id === "storage") {
+    const publicUrl = await envValue(shell, "PUBLIC_URL");
+    const connected = await connectVeoMedia(
+      URL.canParse(publicUrl) ? new URL(publicUrl).origin : `https://${domain}`,
+      (key) => envValue(shell, key),
+      "cd /opt/veolms && ./veolms settings storage",
+      services,
+    );
+    if (!connected) return null;
+    console.log(dim("  Saving, restarting and testing (about a minute) ..."));
+    return { feature: "storage", ...connected };
+  }
+  let disconnectVeoMedia = false;
+  let mediaSeen: CollectedSettings["mediaSeen"];
+  if (feature.id === "storage_own") {
+    const used = await mediaInUse((key) => envValue(shell, key));
+    mediaSeen = used;
+    const keepVideos =
+      used.videos &&
+      (await confirm("Keep video streaming with VeoLMS Media?", false));
+    if (used.files || (used.videos && !keepVideos)) {
+      console.log(
+        keepVideos
+          ? `\n  ${bold("This moves your file storage away from VeoLMS Media.")}\n  • Files already there stop showing in the academy until you connect it again. Nothing is deleted there.\n  • Video streaming stays connected.\n`
+          : `\n  ${bold("This disconnects VeoLMS Media from your academy.")}\n${used.videos ? "  • New videos stop going to VeoLMS Media.\n" : ""}  • ${!used.videos ? "Files" : used.files ? "Videos and files" : "Videos"} already there stop showing in the academy until you connect it again. Nothing is deleted there.\n${used.videos ? "  • Protected course video streaming from your own bucket is not in the self-hosted package yet.\n" : ""}`,
+      );
+      const go = await ask(
+        keepVideos
+          ? "Use your own bucket for files? [y/N]"
+          : "Disconnect it and use your own bucket? [y/N]",
+        "n",
+      );
+      if (!["y", "yes"].includes(go.toLowerCase())) {
+        console.log("  Nothing was changed.");
+        return null;
+      }
+      disconnectVeoMedia = !keepVideos;
+    }
   }
   if (feature.brief) {
     if (!menu) console.log(`\n  ${bold(feature.title)}`);
@@ -201,10 +354,8 @@ async function promptFeature(
       );
     console.log(dim(`  Guide: ${feature.guide}`));
     if (!menu) {
-      const go = (
-        await ask("Press Enter when you have them, or type skip", "")
-      ).toLowerCase();
-      if (["skip", "s", "n", "no"].includes(go)) return null;
+      if (isSkip(await ask("Press Enter when you have them, or type skip", "")))
+        return null;
     }
   }
   const values: Record<string, string> = {};
@@ -223,7 +374,7 @@ async function promptFeature(
       if (tries >= 3) return null;
     }
   }
-  return values;
+  return { feature: feature.id, values, disconnectVeoMedia, mediaSeen };
 }
 
 function cliContext(ssh: Shell, values: { trust?: boolean }): DeployContext {
@@ -244,7 +395,8 @@ function cliContext(ssh: Shell, values: { trust?: boolean }): DeployContext {
       console.log("");
       return true;
     },
-    collectSettings: promptFeature,
+    collectSettings: (feature, domain) => promptFeature(ssh, feature, domain),
+    progress: (text) => console.log(`\n  ${text}\n`),
     settingsCommand: (feature) =>
       `cd /opt/veolms && ./veolms settings ${feature}`,
     approveCommand: values.trust
@@ -266,7 +418,11 @@ const DERIVED: FeatureId[] = ["storage_own", "email_ses", "email_resend"];
 const EXTRAS: Array<[string, FeatureId, string]> = [
   ["1", "email", "Email (sign-in codes)"],
   ["2", "google_sign_in", "Sign in with Google"],
-  ["3", "storage", "Video and file storage (VeoLMS Media recommended)"],
+  [
+    "3",
+    "storage",
+    "Video streaming and file storage (VeoLMS Media recommended)",
+  ],
   ["4", "payments", "Razorpay payments"],
 ];
 
@@ -296,7 +452,7 @@ async function pickExtras(
   );
 }
 
-// The 1-or-2 choice (VeoLMS Media or your own storage) is asked by promptFeature.
+// What to connect (VeoLMS Media or your own storage) is asked by promptFeature.
 function pickStorage(): FeatureId[] {
   return process.stdin.isTTY ? ["storage"] : [];
 }
@@ -328,6 +484,7 @@ async function main() {
   if (values["show-version"]) return console.log(pkg.version);
   if (positionals[0] === "server")
     return serverMain(positionals.slice(1), values);
+  if (positionals[0] === "source") return sourceMain();
   throw new Error(
     "See --help. Run this via helper.sh or ./veolms on the server.",
   );
@@ -455,6 +612,9 @@ function forPerson(output: string): string {
   if (skipped)
     return `Skipped ${skipped[1]}. To set it up later: ${skipped[2]}`;
   return output
+    .replaceAll("TEST_OK ", "passed, ")
+    .replaceAll("TEST_FAILED ", "FAILED, ")
+    .replace(/\nVeoLMS Media was disconnected, as the creator confirmed\./, "")
     .replace(
       "ask the creator to check it arrived, also in spam",
       "check that it arrived, also in spam",
@@ -463,15 +623,6 @@ function forPerson(output: string): string {
       "were shown to the creator directly; ask them to add it in Razorpay and tell you when done.",
       "are shown above; add them in Razorpay.",
     );
-}
-
-/** Reads a value from /opt/veolms/.env on the server. */
-async function envValue(shell: Shell, key: string): Promise<string> {
-  const found = await shell.execRoot(
-    `grep -E '^${key}=' /opt/veolms/.env 2>/dev/null | tail -1 | cut -d= -f2-`,
-    { timeoutMs: 15_000 },
-  );
-  return found.output.trim().replace(/^['"]|['"]$/g, "");
 }
 
 /**
@@ -574,6 +725,66 @@ async function serverMain(args: string[], values: CliValues): Promise<void> {
 
   throw new Error("Use: server ai | server extras | server settings <feature>");
 }
+
+/** Connects VeoLMS Media to a source checkout, which has no Docker and no ./veolms. */
+async function sourceMain(): Promise<void> {
+  const root = resolve(import.meta.dirname, "../../..");
+  const file = resolve(root, ".env");
+  const env = readEnv(file);
+  if (!process.stdin.isTTY)
+    throw new Error("Run this in a terminal: it asks for a 6-digit code.");
+  const origin = sourceOrigin(env);
+  const menu = FEATURES.storage.menu!;
+  const chosen = await pickOption({
+    ...menu,
+    options: menu.options.filter((option) => option.services),
+  });
+  if (!chosen) return;
+  const connected = await connectVeoMedia(
+    origin,
+    async (key) => env[key] ?? "",
+    "pnpm connect:media",
+    chosen.services!,
+  );
+  if (!connected) return;
+  const { values, link } = connected;
+  const saved = await saveSource(file, values, link);
+  const runTest = (name: string, script: string, otherwise: string) => {
+    const test = spawnSync(process.execPath, ["-e", script], {
+      cwd: resolve(root, "packages/storage"),
+      env: { ...process.env, ...values },
+      encoding: "utf8",
+      timeout: 90_000,
+    });
+    const result = redact(test.stdout ?? "").trim();
+    console.log(
+      `  ${name} test: ${forPerson(result) || `could not run here. ${otherwise}`}`,
+    );
+    return result.includes("TEST_OK") ? [] : [name];
+  };
+  const runTests = () => [
+    ...(link.services.includes("videos")
+      ? runTest(
+          "Video streaming",
+          VIDEO_TEST,
+          "Upload a lesson video in your academy to check it.",
+        )
+      : []),
+    ...(link.services.includes("files")
+      ? runTest(
+          "Storage",
+          STORAGE_TEST,
+          "Upload a file in your academy to check it.",
+        )
+      : []),
+  ];
+  if (!(await finishSource(saved, link, ask, runTests))) return;
+  if (!link.services.includes("files")) return;
+  console.log(
+    `\n  ${bold("Last step:")} rebuild and publish the website as you normally do (pnpm build:web).\n  The media address is part of its files. If you build it on another computer, set\n  VITE_CDN_URL=${values.CDN_URL} there first.\n`,
+  );
+}
+
 main().catch((error: Error) => {
   console.error(`\n  ${(error as Error).message}\n`);
   process.exit(1);
