@@ -146,6 +146,9 @@ function get(
       resolve,
     );
     request.on("error", reject);
+    // A "101 Switching Protocols" ends the request with neither an answer nor
+    // an error. Does nothing once an answer has come.
+    request.on("close", () => reject(new Error("No answer")));
     request.end();
   });
 }
