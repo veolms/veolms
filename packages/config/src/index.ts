@@ -1027,6 +1027,19 @@ const serverConfigSchema = z.object({
   /** The approved authentication template for verification codes. */
   WHATSAPP_OTP_TEMPLATE_NAME: z.string().default("procodrr_verification_code"),
   WHATSAPP_OTP_TEMPLATE_LANGUAGE: z.string().default("en"),
+  /** The Meta app's ID, to upload template examples; read from Meta if unset. */
+  WHATSAPP_APP_ID: z.string().optional(),
+  /** WhatsApp offers. Off: campaigns are never sent, scheduled or tested. */
+  WHATSAPP_MARKETING_ENABLED: booleanEnvironmentValueSchema.default(false),
+  /** Offers sent in one pass of the worker, about once a minute. */
+  WHATSAPP_MARKETING_PER_CYCLE: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(1_000)
+    .default(40),
+  /** How much of Meta's daily limit campaigns leave for sign-in codes. */
+  WHATSAPP_CODES_RESERVE: z.coerce.number().int().min(0).default(500),
   /** Countries never sent a WhatsApp code (paid per message). Unset: none. */
   WHATSAPP_BLOCKED_COUNTRY_CODES: countryCallingCodesSchema,
 
