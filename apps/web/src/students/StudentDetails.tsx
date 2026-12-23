@@ -247,9 +247,14 @@ export function StudentDetails({
           userId={student.id}
           studentName={student.displayName || `@${student.username}`}
           // Lost access comes back with Restore on its card; only an
-          // expired course is offered again.
+          // expired course is offered again, and the whole of a course the
+          // student has part of.
           heldCourseIds={courses
-            .filter((course) => course.accessStatus !== "expired")
+            .filter(
+              (course) =>
+                course.accessStatus !== "expired" &&
+                course.enrollmentSource !== "partial_access",
+            )
             .map((course) => course.courseId)}
           onBack={() => setGrantingCourses(false)}
           onGranted={(count) =>

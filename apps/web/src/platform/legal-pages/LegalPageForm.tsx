@@ -26,7 +26,7 @@ import {
   TextField,
   surfaceClass,
 } from "../../home-page-settings/homePageSettingsControls";
-import { LeaveGuard } from "../../editing/LeaveGuard";
+import { useUnsavedOnPage } from "../../editing/PageUnsaved";
 import type { LegalDocument } from "../../legal/legalDocument";
 import {
   legalDocumentFromPage,
@@ -199,6 +199,7 @@ function LegalPageDraftForm({
   const save = useSaveLegalPage();
 
   const isDirty = !sameDraft(draft, start);
+  useUnsavedOnPage(isDirty || save.isPending);
   useEffect(() => {
     unsavedRef.current = isDirty;
     return () => {
@@ -279,13 +280,6 @@ function LegalPageDraftForm({
 
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
-      <LeaveGuard
-        id="legal-page-unsaved"
-        active={isDirty}
-        warnOnUnload={isDirty || save.isPending}
-        title="Leave without saving?"
-        description={`Your changes to ${name} are not saved yet. If you leave, they are lost.`}
-      />
       <p className="text-sm text-(--muted)">
         {saved ? (
           <>

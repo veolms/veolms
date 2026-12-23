@@ -87,6 +87,7 @@ export function PageSaveControls({
             <span
               role="status"
               aria-live="polite"
+              title={said}
               className="mr-1 max-w-44 truncate text-[0.75rem] font-medium text-(--text-secondary) max-md:max-w-28"
             >
               {said}
@@ -128,7 +129,6 @@ export function PageSaveControls({
               variant="resting"
               elevation="flat"
               disabled
-              aria-label="Save"
               className={SAVE_BUTTON_CLASS}
             >
               <Check size={16} weight="bold" aria-hidden="true" />
@@ -158,7 +158,6 @@ export function PageSaveControls({
               variant="primary"
               elevation="flat"
               disabled
-              aria-label="Save"
               className={SAVE_BUTTON_CLASS}
             >
               <LoadingSpinnerIcon size={16} />
@@ -173,7 +172,6 @@ export function PageSaveControls({
                 backDismiss={false}
               >
                 <PopoverTrigger
-                  aria-label="Save"
                   className={buttonClassName({
                     variant: "danger",
                     elevation: "flat",

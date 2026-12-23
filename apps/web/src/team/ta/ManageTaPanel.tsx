@@ -333,13 +333,23 @@ function AccountTab({
               ]}
               pending={update.isPending}
               onCancel={() => setRelinking(false)}
-              onPick={async (learner) => {
-                const ok = await run(
-                  { mainUserId: learner.userId },
-                  `Sign-in codes now go to ${learner.name}. The TA was signed out.`,
-                );
-                if (ok) setRelinking(false);
-              }}
+              onPick={(learner) =>
+                askFirst(
+                  {
+                    title: `Send sign-in codes to ${learner.name}?`,
+                    description:
+                      "They can then sign in as this TA. The TA is signed out now.",
+                    confirmLabel: "Link",
+                  },
+                  () =>
+                    void run(
+                      { mainUserId: learner.userId },
+                      `Sign-in codes now go to ${learner.name}. The TA was signed out.`,
+                    ).then((ok) => {
+                      if (ok) setRelinking(false);
+                    }),
+                )
+              }
             />
           ) : null}
         </SettingRow>
@@ -675,7 +685,7 @@ function RelinkPicker({
 }: {
   excludeUserIds: readonly string[];
   pending: boolean;
-  onPick: (learner: PickedLearner) => void | Promise<void>;
+  onPick: (learner: PickedLearner) => void;
   onCancel: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -713,7 +723,7 @@ function RelinkPicker({
                 type="button"
                 disabled={pending}
                 onClick={() =>
-                  void onPick({
+                  onPick({
                     userId: user.userId,
                     name: user.name || user.username || user.email,
                   })

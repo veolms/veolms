@@ -286,9 +286,17 @@ function MeetingReady({ meeting }: { meeting: Meeting }) {
   const invite = useInviteToMeeting();
   const [notify, setNotify] = useState<MeetingNotify>("calendar");
   const [error, setError] = useState<string | null>(null);
-  const startsSoon = session
-    ? new Date(session.startsAt).getTime() - Date.now() < 15 * 60_000
-    : false;
+  // Over once its time has passed or the room was closed; a room still
+  // running past its end can be joined.
+  const over =
+    session &&
+    (session.liveState === "ended" ||
+      (session.liveState !== "live" &&
+        Date.parse(session.endsAt) <= Date.now()));
+  const startsSoon =
+    session && !over
+      ? Date.parse(session.startsAt) - Date.now() < 15 * 60_000
+      : false;
 
   return (
     <div className="@container grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-x-hidden overflow-y-auto p-5">

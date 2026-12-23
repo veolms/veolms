@@ -682,6 +682,23 @@ await test("a picture deleted after the save is not published", async () => {
   );
 });
 
+await test("a second first save does not replace the first", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  // Two tabs opened on a lesson with no notes.
+  const first = { doc: doc(para("first tab")), expectedUpdatedAt: null };
+  ok(await saveDraft(course, first));
+  failsWith(
+    await saveDraft(course, { ...first, doc: doc(para("second tab")) }),
+    409,
+    "NOTES_CHANGED",
+  );
+  assert.deepEqual(
+    ok(await admin.get<LessonNoteDraftResponse>(`${ownerPath(course)}/draft`))
+      .doc,
+    first.doc,
+  );
+});
+
 await test("owner notes answers are never cached", async () => {
   const course = await createCourse(flow, { lessons: [{ preview: true }] });
   const saved = await saveDraft(course, { doc: doc(para("x")) });

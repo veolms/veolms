@@ -322,7 +322,7 @@ export function publicStateLabel(state: WorkshopPublicState): string {
 export function publicStateClass(state: WorkshopPublicState): string {
   switch (state) {
     case "live":
-      return "bg-emerald-500 text-white";
+      return "bg-emerald-700 text-white";
     case "ended":
       return "bg-black/60 text-white";
     case "upcoming":

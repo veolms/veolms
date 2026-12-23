@@ -194,7 +194,7 @@ export function ConfirmDeleteModal({
                       : "opacity-0 invisible pointer-events-none"
                   }`}
                 >
-                  Hold to Delete...
+                  Hold to {confirmLabel}...
                 </span>
               </span>
             </span>

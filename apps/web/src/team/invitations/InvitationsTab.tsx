@@ -5,7 +5,7 @@ import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSi
 import { UserIcon as User } from "@phosphor-icons/react/User";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type { TeamInvitation } from "@veolms/contracts";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import {
   FilterBar,
@@ -103,7 +103,7 @@ export function InvitationsTab({
 }: {
   setNotice?: (message: ToastMessage) => void;
   onInvite: () => void;
-  onViewMember: () => void;
+  onViewMember: (email: string) => void;
 }) {
   // One list of every invite; the filter and its counts are worked out
   // here, so switching filters never waits on the network.
@@ -125,6 +125,11 @@ export function InvitationsTab({
     () => query.data?.pages.flatMap((page) => page.invitations) ?? [],
     [query.data],
   );
+  // The filter and its counts need every one, not only the first 50.
+  const { hasNextPage, isFetching, isError, fetchNextPage } = query;
+  useEffect(() => {
+    if (hasNextPage && !isFetching && !isError) void fetchNextPage();
+  }, [hasNextPage, isFetching, isError, fetchNextPage]);
   const counts = useMemo(() => {
     const result: Record<Filter, number> = {
       all: invitations.length,
@@ -141,7 +146,13 @@ export function InvitationsTab({
       ? invitations
       : invitations.filter((invitation) => invitation.status === filter);
 
-  const panel = usePanelItem("invitation", shown, (item) => item.id);
+  // The open one stays open when the filter leaves it out.
+  const panel = usePanelItem(
+    "invitation",
+    shown,
+    (item) => item.id,
+    invitations,
+  );
   const inviting = useNewItem("invitation", canInvite, panel);
 
   const run = async (action: () => Promise<unknown>, success: string) => {
@@ -170,7 +181,13 @@ export function InvitationsTab({
     const mine = canInvite && handles(invitation);
     return [
       ...(invitation.status === "accepted"
-        ? [{ label: "View member", icon: User, onSelect: onViewMember }]
+        ? [
+            {
+              label: "View member",
+              icon: User,
+              onSelect: () => onViewMember(invitation.email),
+            },
+          ]
         : []),
       ...(mine && invitation.status === "pending"
         ? [

@@ -5,6 +5,7 @@ import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/Down
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { Button } from "../components/Button";
+import { LoadError } from "../components/LoadError";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { getApiError } from "../lib/api-error";
 import {
@@ -162,6 +163,20 @@ export function WorkshopRegistrantsSection({
 
       {registrants.isLoading ? (
         <CenteredLoadingSpinner label="Loading registrants" className="py-8" />
+      ) : registrants.isError && !registrants.data ? (
+        <LoadError
+          compact
+          subject="the registered people"
+          error={registrants.error}
+          onRetry={() => void registrants.refetch()}
+          retrying={registrants.isFetching}
+        />
+      ) : items.length === 0 && !registrants.isFetching ? (
+        <p className="m-0 py-3 text-sm text-(--muted)" role="status">
+          {query
+            ? "No one found. Try another name or email."
+            : "Nobody has registered yet."}
+        </p>
       ) : items.length > 0 ? (
         <ul className="m-0 grid list-none divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)] p-0">
           {items.map((registrant) => (

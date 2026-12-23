@@ -447,11 +447,22 @@ export const LessonStudioEditor = forwardRef<
             <div className="flex items-center gap-2">
               {editLessonLink}
               {/* More Menu Dropdown */}
-              <div ref={moreMenuRef} className="relative">
+              <div
+                ref={moreMenuRef}
+                className="relative"
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape" || !showMoreMenu) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setShowMoreMenu(false);
+                  moreMenuRef.current?.querySelector("button")?.focus();
+                }}
+              >
                 <button
                   type="button"
                   onClick={() => setShowMoreMenu((prev) => !prev)}
                   aria-label="More lesson options"
+                  aria-expanded={showMoreMenu}
                   title="More options"
                   className="flex h-7 w-7 items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--text)_5%,transparent)] text-(--muted) hover:text-(--text) hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] transition-colors cursor-pointer"
                 >

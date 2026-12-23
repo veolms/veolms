@@ -56,7 +56,7 @@ export function SettingsSection({
         ) : null}
       </div>
       <div
-        className={`mt-5 grid gap-4 transition-opacity ${hidden ? "opacity-55" : ""}`}
+        className={`mt-5 grid gap-4 transition-opacity ${hidden ? "opacity-70 [--muted:var(--text)] [--text-secondary:var(--text)]" : ""}`}
       >
         {children}
       </div>

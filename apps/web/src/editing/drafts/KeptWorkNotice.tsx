@@ -20,7 +20,7 @@ const askThrowAway = (throwAway: () => void) =>
 const BAR =
   "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 text-sm text-(--text)";
 const CALM = `${BAR} border-(--border) bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]`;
-const WARN = `${BAR} border-amber-500/30 bg-amber-500/10`;
+const WARN = `${BAR} border-(--warning)/30 bg-(--warning)/10`;
 
 function FieldList({ labels }: { labels: readonly string[] }) {
   if (labels.length === 0) return null;
@@ -97,7 +97,7 @@ export function KeptWorkNotice({
           <Warning
             size={18}
             weight="bold"
-            className="shrink-0 text-amber-500"
+            className="shrink-0 text-(--warning)"
             aria-hidden="true"
           />
           <p className="m-0 min-w-0 flex-1">
@@ -142,7 +142,7 @@ export function KeptWorkNotice({
           <Warning
             size={18}
             weight="bold"
-            className="shrink-0 text-amber-500"
+            className="shrink-0 text-(--warning)"
             aria-hidden="true"
           />
           <p className="m-0 min-w-0 flex-1">

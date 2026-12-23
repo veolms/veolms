@@ -104,9 +104,11 @@ export function StudentCourseCard({
     canManageAccess && (hasAccess || course.accessStatus === "expired");
 
   const copyCourseLink = () => {
-    const link = `${window.location.origin}/courses/${course.courseSlug}`;
-    void navigator.clipboard.writeText(link);
-    setNotice?.("Course link copied to clipboard.");
+    const link = `${window.location.origin}/courses/${encodeURIComponent(course.courseSlug)}/overview`;
+    navigator.clipboard.writeText(link).then(
+      () => setNotice?.("Course link copied to clipboard."),
+      () => setNotice?.("Could not copy the link. Please try again."),
+    );
   };
 
   return (

@@ -189,6 +189,9 @@ function revealOpenRow() {
     row.scrollIntoView({ block: "center" });
 }
 
+const WRITING_BOX =
+  "input, textarea, select, [contenteditable=true], .cm-editor";
+
 /**
  * What the panel holds, with its keys: Esc closes it, ← and → step through
  * the list. They are left to a field, a menu or a pop-up over the panel that
@@ -242,11 +245,7 @@ function PanelBody({
       )
         return;
       const target = event.target instanceof Element ? event.target : null;
-      if (
-        target?.closest(
-          "input, textarea, select, [contenteditable=true], .cm-editor, [role=menu], [role=listbox]",
-        )
-      )
+      if (target?.closest(`${WRITING_BOX}, [role=menu], [role=listbox]`))
         return;
       const covered = [
         ...document.querySelectorAll(
@@ -268,7 +267,21 @@ function PanelBody({
       tabIndex={-1}
       // The page's tabs leave the arrow keys pressed in here alone.
       data-arrow-keys-owner
+      // A page with its own Escape (Settings) leaves it to the panel.
+      data-side-panel
       className="flex min-h-0 flex-1 flex-col outline-none"
+      // Over the page the pop-up layer closes on Escape even while writing:
+      // taken here first, as on a desktop.
+      onKeyDown={(event) => {
+        const target = event.target as Element;
+        if (
+          event.key === "Escape" &&
+          variant !== "desktop" &&
+          event.currentTarget.contains(target) &&
+          target.closest(WRITING_BOX)
+        )
+          event.preventDefault();
+      }}
     >
       <SidePanelContext value={value}>{children}</SidePanelContext>
     </div>
@@ -313,8 +326,16 @@ function DesktopPanel({
     defaultWidth: wideItem ? WIDE_ITEM_PANEL_WIDTH : undefined,
     onCollapsedChange: (nowCollapsed) => {
       if (followingPageRef.current) return;
-      if (nowCollapsed) onClose();
-      else {
+      if (nowCollapsed) {
+        onClose();
+        // Unsaved typing: the close is being asked about, so the panel stays
+        // out for the answer.
+        if (unsavedRef.current) {
+          followingPageRef.current = true;
+          setCollapsed(false);
+          followingPageRef.current = false;
+        }
+      } else {
         const target = lastIdRef.current ?? reopenId;
         if (target) onReopen(target);
         else setCollapsed(true);
@@ -360,7 +381,9 @@ function DesktopPanel({
           ref={contentRef}
           className="flex min-h-0 w-full min-w-75 shrink-0 flex-col"
         >
-          {!collapsed && itemId && (
+          {/* Kept while a drag has it shut: unmounting would empty a form
+              before anything could ask. */}
+          {itemId && (
             <PanelBody
               itemId={itemId}
               value={{

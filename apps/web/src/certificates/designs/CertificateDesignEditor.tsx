@@ -31,7 +31,7 @@ import {
 } from "../../services/certificates";
 import { certificateInputClass } from "../certificateUi";
 import { useDesignImage } from "./useDesignImage";
-import { LeaveGuard } from "../../editing/LeaveGuard";
+import { useUnsavedOnPage } from "../../editing/PageUnsaved";
 
 type TextKey = "name" | "course" | "date" | "code" | "verifyText";
 type FieldKey = TextKey | "qr" | "signature";
@@ -128,6 +128,7 @@ export function CertificateDesignEditor({
   } | null>(null);
   const dirty =
     JSON.stringify(layout) !== JSON.stringify(editable(design.layout));
+  useUnsavedOnPage(dirty);
   useEffect(() => {
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
@@ -220,14 +221,6 @@ export function CertificateDesignEditor({
       className="flex flex-col gap-4 rounded-[14px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--surface) p-4 shadow-(--card-shadow) sm:p-5"
       aria-label={`Place details on ${design.name}`}
     >
-      {dirty ? (
-        <LeaveGuard
-          id="certificate-design-unsaved"
-          active
-          title="Leave without saving?"
-          description="What you changed here is not saved yet. If you leave, it is lost."
-        />
-      ) : null}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="m-0 text-[1.05rem] font-bold text-(--text)">

@@ -585,9 +585,26 @@ export default function SettingsJsonEditor({
       return;
     }
     const next = serializeSettingsDraft(imported.draft);
-    textRef.current = next;
-    replaceExternalText(next);
-    setNotice("Loaded settings.json. Apply to save it.");
+    const load = () => {
+      if (!isCurrentAccount(requestAccount)) return;
+      textRef.current = next;
+      replaceExternalText(next);
+      setNotice("Loaded settings.json. Apply to save it.");
+    };
+    const typed = textRef.current;
+    if (typed === savedTextRef.current || typed === next) {
+      load();
+      return;
+    }
+    askFirst(
+      {
+        title: "Replace your unsaved changes?",
+        description:
+          "What you changed here is not saved. Loading this file replaces it, and it cannot be undone.",
+        confirmLabel: "Replace",
+      },
+      load,
+    );
   };
 
   const handleEditorChange = useCallback((next: string) => {

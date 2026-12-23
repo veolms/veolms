@@ -165,8 +165,18 @@ export const homePageSettingsSchema = z.strictObject({
   discussions: homePageDiscussionSectionSchema,
 }) satisfies z.ZodType<HomePageSettings>;
 
-export const updateHomePageSettingsRequestSchema = homePageSettingsSchema;
-export type UpdateHomePageSettingsRequest = HomePageSettings;
+/**
+ * `expectedUpdatedAt` is the `updatedAt` the sender's copy was read with
+ * (`null`: nothing was saved yet). If the settings were saved since, the save
+ * is refused with `HOME_PAGE_CHANGED`.
+ */
+export const updateHomePageSettingsRequestSchema =
+  homePageSettingsSchema.extend({
+    expectedUpdatedAt: z.iso.datetime().nullable().optional(),
+  });
+export type UpdateHomePageSettingsRequest = z.infer<
+  typeof updateHomePageSettingsRequestSchema
+>;
 
 export const homePageSettingsResponseSchema = z.strictObject({
   settings: homePageSettingsSchema,

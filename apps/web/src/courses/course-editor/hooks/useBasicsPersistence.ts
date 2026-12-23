@@ -354,11 +354,14 @@ export function useBasicsPersistence({
         payload,
       });
 
+      // The course is at this version now, whatever was typed since: a save
+      // queued behind this one must send it, or it is refused as changed
+      // somewhere else.
+      setCourseVersion(updated.version);
+      courseVersionRef.current = updated.version;
+
       // Stale-response protection: Only update baseline if we are still at targetVersion
       if (basicsVersionRef.current === targetVersion) {
-        setCourseVersion(updated.version);
-        courseVersionRef.current = updated.version;
-
         const newBaseline: BasicsFormState = normalizeBasicsState({
           title: updated.title,
           shortDescription: updated.shortDescription || "",

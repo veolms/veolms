@@ -196,7 +196,7 @@ export function CourseEditFrame({
   courseKey = null,
   children,
 }: CourseEditFrameProps) {
-  const heading = mode === "edit" ? "Edit course" : "Create New Course";
+  const heading = mode === "edit" ? "Edit course" : "Create new course";
   // Back: the page Edit course was opened from, else the course list.
   const back = useEditorBack(COURSES_BACK);
   const part = COURSE_PARTS.find((entry) => entry.id === active);

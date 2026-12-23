@@ -97,6 +97,8 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
   const { can } = useTeamAccess();
   const tabListRef = useRef<HTMLElement>(null);
   const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
+  // Whom "View member" on an invitation asked to see.
+  const [viewEmail, setViewEmail] = useState<string | null>(null);
 
   const visibleTabs = useMemo(
     () => TEAM_TABS.filter((id) => can(TAB_PERMISSION[id])),
@@ -193,6 +195,8 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
               <MembersTab
                 setNotice={setNotice}
                 onAddMember={() => openNew("person")}
+                viewEmail={viewEmail}
+                onViewed={() => setViewEmail(null)}
               />
             ) : panelTab === "ta-accounts" ? (
               <TaAccountsTab setNotice={setNotice} />
@@ -202,7 +206,10 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
               <InvitationsTab
                 setNotice={setNotice}
                 onInvite={() => openNew("invitation")}
-                onViewMember={() => navigateTab("members")}
+                onViewMember={(email) => {
+                  setViewEmail(email);
+                  navigateTab("members");
+                }}
               />
             )
           }

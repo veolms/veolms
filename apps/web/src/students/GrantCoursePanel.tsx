@@ -33,18 +33,20 @@ export function GrantCoursePanel({
   const [accessEnd, setAccessEnd] = useState("");
   const [error, setError] = useState<string | null>(null);
   const grant = useGrantCourseAccess();
+  // A partly failed grant leaves some courses held: they are no longer picked.
+  const picked = courseIds.filter((id) => !heldCourseIds.includes(id));
 
   const save = () => {
-    if (courseIds.length === 0) {
+    if (picked.length === 0) {
       setError("Pick at least one course.");
       return;
     }
     setError(null);
     grant.mutate(
-      { userId, courseIds, validUntil: accessEndFromInput(accessEnd) },
+      { userId, courseIds: picked, validUntil: accessEndFromInput(accessEnd) },
       {
         onSuccess: () => {
-          onGranted(courseIds.length);
+          onGranted(picked.length);
           panel.done();
         },
         onError: (cause) =>
@@ -56,7 +58,7 @@ export function GrantCoursePanel({
   return (
     <>
       <UnsavedPanelGuard
-        unsaved={courseIds.length > 0}
+        unsaved={picked.length > 0}
         allows={panel.allows}
         description="No course is granted yet. If you leave, what you picked is lost."
       />
@@ -74,7 +76,7 @@ export function GrantCoursePanel({
             Open published courses for {studentName}. No payment is taken.
           </p>
           <CourseAccessFields
-            selectedIds={courseIds}
+            selectedIds={picked}
             onSelectedIdsChange={setCourseIds}
             excludedIds={heldCourseIds}
             accessEnd={accessEnd}
@@ -87,8 +89,8 @@ export function GrantCoursePanel({
           className={`flex shrink-0 items-center justify-between gap-3 border-t p-4 ${line}`}
         >
           <p className="min-w-0 truncate text-xs text-(--muted)">
-            {courseIds.length > 0
-              ? `${courseIds.length} course${courseIds.length === 1 ? "" : "s"} · ${accessEnd ? `until ${accessEnd}` : "lifetime"}`
+            {picked.length > 0
+              ? `${picked.length} course${picked.length === 1 ? "" : "s"} · ${accessEnd ? `until ${accessEnd}` : "lifetime"}`
               : "Choose courses to open"}
           </p>
           <div className="flex shrink-0 gap-2">
@@ -103,7 +105,7 @@ export function GrantCoursePanel({
               type="submit"
               elevation="flat"
               motion="static"
-              disabled={grant.isPending || courseIds.length === 0}
+              disabled={grant.isPending || picked.length === 0}
             >
               {grant.isPending ? "Granting…" : "Grant access"}
             </Button>

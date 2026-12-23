@@ -5,7 +5,15 @@ import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSi
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type { TeamMember } from "@veolms/contracts";
-import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
+import {
+  useDeferredValue,
+  useMemo,
+  useState,
+  type ReactNode,
+  useEffect,
+  useRef,
+} from "react";
+import { useSearchParams } from "react-router";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import {
   FilterBar,
@@ -171,9 +179,14 @@ function MemberAccount({
 export function MembersTab({
   setNotice,
   onAddMember,
+  viewEmail,
+  onViewed,
 }: {
   setNotice?: (message: ToastMessage) => void;
   onAddMember: () => void;
+  /** Open this person's panel, then say so with `onViewed`. */
+  viewEmail?: string | null;
+  onViewed?: () => void;
 }) {
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search.trim());
@@ -224,8 +237,48 @@ export function MembersTab({
         : member.status === "awaiting_sign_in",
   );
 
-  const panel = usePanelItem("person", shown, personId);
+  // The open person stays open when the search or a filter leaves them out,
+  // so typing in the panel is not lost. Searched out, they are looked up by
+  // email, so that a save or a removal still shows.
+  const [searchParams] = useSearchParams();
+  const openId = searchParams.get("person");
+  const openRef = useRef<TeamMember | null>(null);
+  const listed = members.find((member) => personId(member) === openId);
+  const last =
+    openRef.current && personId(openRef.current) === openId
+      ? openRef.current
+      : undefined;
+  const wanted = (!listed && last?.email) || viewEmail || "";
+  const lookup = useTeamMembers(wanted, { enabled: Boolean(wanted) });
+  const lookedUp = Boolean(wanted && lookup.data && !lookup.isPlaceholderData);
+  const found = lookedUp
+    ? lookup.data?.pages
+        .flatMap((page) => page.members)
+        .find((member) => member.email.toLowerCase() === wanted.toLowerCase())
+    : undefined;
+  const open = listed ?? (last && lookedUp ? found : last);
+  if (open) openRef.current = open;
+
+  const panel = usePanelItem("person", shown, personId, open ? [open] : []);
   const adding = useNewItem("person", canAssign, panel);
+
+  useEffect(() => {
+    if (!viewEmail || !(lookedUp || lookup.isError)) return;
+    if (found) {
+      openRef.current = found;
+      panel.open(personId(found));
+    } else {
+      setNotice?.({
+        type: "error",
+        message: lookup.isError
+          ? "Could not open that person. Try again."
+          : "That person is no longer on the team.",
+      });
+    }
+    onViewed?.();
+    // Once per request; the rest is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewEmail, lookedUp, lookup.isError]);
 
   const report = async (action: () => Promise<unknown>, success: string) => {
     try {

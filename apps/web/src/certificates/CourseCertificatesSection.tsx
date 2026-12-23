@@ -19,6 +19,7 @@ import {
   useRestoreCertificate,
   useRevokeCertificate,
 } from "../services/certificates";
+import { useCourseEditor } from "../services/courses";
 import { IssueCertificateForm } from "./IssueCertificateForm";
 import { RevokeCertificateDialog } from "./RevokeCertificateDialog";
 import {
@@ -48,6 +49,7 @@ export function CourseCertificatesSection({
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const list = useCourseCertificates(courseId, search);
+  const editor = useCourseEditor(courseId);
   const revoke = useRevokeCertificate();
   const restore = useRestoreCertificate();
   const [revoking, setRevoking] = useState<StaffCertificate | null>(null);
@@ -230,7 +232,7 @@ export function CourseCertificatesSection({
                     setDownloading((current) => new Set(current).add(item.id));
                     void downloadCertificatePdf({
                       code: item.code,
-                      courseTitle: "certificate",
+                      courseTitle: editor.data?.course.title ?? "Course",
                       recipientName: item.recipientName,
                     })
                       .catch((error: unknown) =>

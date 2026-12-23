@@ -367,8 +367,13 @@ export function PlatformAiTab({
                 event.preventDefault();
                 const value = budgetValue.trim();
                 const amount = value === "" ? null : Number(value);
-                if (amount !== null && (!Number.isFinite(amount) || amount < 0))
+                if (
+                  amount !== null &&
+                  (!Number.isFinite(amount) || amount < 0)
+                ) {
+                  setNotice?.("Enter the budget as a number, such as 50.");
                   return;
+                }
                 save(
                   { monthlyBudgetUsd: amount },
                   amount === null

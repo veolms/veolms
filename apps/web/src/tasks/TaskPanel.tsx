@@ -10,10 +10,12 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { LoadError } from "../components/LoadError";
+import { useSavedPanel } from "../components/useSavedPanel";
 import {
   SidePanel,
   SidePanelHeader,
   sidePanelIconButtonClasses,
+  UnsavedPanelGuard,
   type SidePanelStep,
 } from "../components/SidePanel";
 import { DiscussionAttachmentsList } from "../learning/discussion-attachments/DiscussionAttachmentsList";
@@ -194,9 +196,12 @@ function TaskView({
   };
   const unchanged =
     title.trim() === task.title && description === detail.description;
+  // Deleting the task closes it without asking about an edit of it.
+  const { allows, done } = useSavedPanel(onDeleted);
 
   return (
     <div className="flex flex-col gap-5">
+      <UnsavedPanelGuard unsaved={editing && !unchanged} allows={allows} />
       <header className="flex flex-col gap-1.5">
         {editing ? (
           <form
@@ -319,7 +324,7 @@ function TaskView({
         message="Its timeline, comments and files go with it. This cannot be undone."
         confirmLabel="Delete task"
         onClose={() => setConfirmingDelete(false)}
-        onConfirm={() => remove.mutate(task.id, { onSuccess: onDeleted })}
+        onConfirm={() => remove.mutate(task.id, { onSuccess: done })}
       />
     </div>
   );

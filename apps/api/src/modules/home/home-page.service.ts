@@ -88,6 +88,7 @@ export interface HomePageService {
   updateSettings(
     settings: HomePageSettings,
     updatedBy: string | null,
+    expectedUpdatedAt?: string | null,
   ): Promise<HomePageSettingsResponse>;
   getOptions(): Promise<HomePageOptionsResponse>;
   getDiscussionList(): Promise<HomePageDiscussionListResponse>;
@@ -357,7 +358,20 @@ export function createHomePageService({
       return toResponse(await readSettings());
     },
 
-    async updateSettings(settings, updatedBy) {
+    async updateSettings(settings, updatedBy, expectedUpdatedAt) {
+      // shortcut: read then write, so two saves within the same instant can
+      // still cross; lock the row if that ever happens.
+      if (
+        expectedUpdatedAt !== undefined &&
+        ((await readSettings()).updatedAt?.getTime() ?? null) !==
+          (expectedUpdatedAt && Date.parse(expectedUpdatedAt))
+      ) {
+        throw httpError(
+          409,
+          "HOME_PAGE_CHANGED",
+          "The home page was changed somewhere else, so your changes were not saved.",
+        );
+      }
       await heroVideoService.assertSelectable(settings.heroVideo);
       const row = await writeSettings(settings, updatedBy);
       return toResponse({ settings, updatedAt: row.updatedAt });

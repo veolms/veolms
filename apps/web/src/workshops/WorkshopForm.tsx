@@ -24,6 +24,7 @@ import { ThemedSelect } from "../ThemedSelect";
 import { QuizRichTextField } from "../quizzes/QuizRichTextField";
 import { getApiError } from "../lib/api-error";
 import {
+  readAutosyncDraftSync,
   removeAutosyncDraft,
   saveAutosyncDraft,
   useAutosync,
@@ -230,6 +231,19 @@ function formFromWorkshop(workshop: WorkshopAdmin): FormState {
   };
 }
 
+/**
+ * Whether two forms hold the same saved workshop. A session passing from
+ * upcoming to over is not a change someone made.
+ */
+function sameWorkshop(left: FormState, right: FormState): boolean {
+  const text = (form: FormState) =>
+    JSON.stringify({
+      ...form,
+      sessions: form.sessions.map(({ state: _state, ...session }) => session),
+    });
+  return text(left) === text(right);
+}
+
 function sessionsPayload(
   sessions: SessionDraft[],
 ): WorkshopSessionInput[] | string {
@@ -357,17 +371,38 @@ export function WorkshopForm({
   );
   const canManage = Boolean(user && can("workshop.manage"));
 
+  // A change kept in this browser is only compared with a fresh read.
+  const [hadKeptCopy] = useState(
+    () =>
+      isEditMode &&
+      readAutosyncDraftSync({
+        entity: "workshop",
+        entityId: workshopId,
+        scope: "editor",
+      }) !== null,
+  );
   const {
     data: workshop,
     isLoading: isLoadingWorkshop,
+    isFetching: isFetchingWorkshop,
+    isFetchedAfterMount,
     error: loadError,
     refetch: refetchWorkshop,
-  } = useWorkshopAdmin(isEditMode ? workshopId : null);
+  } = useWorkshopAdmin(isEditMode ? workshopId : null, {
+    refetchOnMount: "always",
+  });
+  const readingAgain =
+    hadKeptCopy && isFetchingWorkshop && !isFetchedAfterMount;
   const publishCheck = useWorkshopPublishCheck(isEditMode ? workshopId : null, {
     enabled: isEditMode && workshop?.status === "draft",
   });
   const { data: myCourses } = useMyCourses({ enabled: canRead });
   const team = useTeamMembers("", { enabled: canRead });
+  // The Host list searches what is loaded, so it needs the whole team.
+  const { hasNextPage, isFetchingNextPage, isError, fetchNextPage } = team;
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage();
+  }, [fetchNextPage, hasNextPage, isError, isFetchingNextPage]);
 
   const createMutation = useCreateWorkshop();
   const updateMutation = useUpdateWorkshop();
@@ -425,7 +460,11 @@ export function WorkshopForm({
         ? { entity: "workshop", entityId: workshopId, scope: "editor" }
         : NEW_WORKSHOP_DRAFT,
     initialValue: initialForm,
-    enabled: canManage && (!isEditMode || Boolean(workshop)),
+    enabled: canManage && (!isEditMode || Boolean(workshop)) && !readingAgain,
+    // A new workshop has nothing on the server to be written over.
+    isKeptCopyStale: isEditMode
+      ? (base, server) => !base || !sameWorkshop(base, server)
+      : undefined,
     debounceMs: 1_500,
     maxWaitMs: 60_000,
     validate: (draft) => {
@@ -479,15 +518,17 @@ export function WorkshopForm({
     removeAutosyncDraft(NEW_WORKSHOP_DRAFT);
     const typed = formRef.current;
     if (typed === made.draft) return;
+    const saved = formFromWorkshop(made.created);
     saveAutosyncDraft<FormState>(
       { entity: "workshop", entityId: workshopId, scope: "editor" },
       {
         ...typed,
         sessions:
           typed.sessions === made.draft.sessions
-            ? formFromWorkshop(made.created).sessions
+            ? saved.sessions
             : typed.sessions,
       },
+      saved,
     );
   }, [workshopId]);
 
@@ -500,6 +541,8 @@ export function WorkshopForm({
   const mayLeave = () => {
     if (finishedRef.current) return true;
     if (uploads.size > 0) return false;
+    // The kept copy stays in this browser and is asked about next time.
+    if (autosync.isCopyHeld) return true;
     if (problem || !navigator.onLine) return false;
     void autosync.flush().catch(() => {
       setNotice?.(
@@ -541,7 +584,9 @@ export function WorkshopForm({
   }, [team.data?.pages, user, workshop]);
 
   // Autosaves are not "busy": the fields stay editable while one is sent.
+  // A held copy locks the form until one of the two is chosen.
   const isBusy =
+    autosync.isCopyHeld ||
     publishMutation.isPending ||
     unpublishMutation.isPending ||
     cancelMutation.isPending ||
@@ -572,11 +617,11 @@ export function WorkshopForm({
     />
   );
 
-  if (isEditMode && !workshop) {
+  if (isEditMode && (!workshop || readingAgain)) {
     return (
       <>
         {header}
-        {isLoadingWorkshop ? (
+        {isLoadingWorkshop || readingAgain ? (
           <CenteredLoadingSpinner label="Loading workshop" className="py-24" />
         ) : (
           <div className="p-5 text-sm">
@@ -612,7 +657,7 @@ export function WorkshopForm({
   return (
     <>
       <UnsavedPanelGuard
-        unsaved={autosync.isDirty || uploads.size > 0}
+        unsaved={(autosync.isDirty && !autosync.isCopyHeld) || uploads.size > 0}
         allows={mayLeave}
         title={uploads.size > 0 ? "Stop the upload?" : "Not saved yet"}
         description={
@@ -634,6 +679,26 @@ export function WorkshopForm({
       >
         <div className="@container flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
           <WorkshopStatusLine workshop={workshop ?? null} />
+          {autosync.isCopyHeld ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
+            >
+              <span>
+                This is a copy kept on this device that was never saved. The
+                workshop may have changed since. Saving your copy replaces what
+                is saved now, newer sessions included.
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="quiet" onClick={autosync.saveHeldCopy}>
+                  Save my copy
+                </Button>
+                <Button variant="quiet" onClick={autosync.discard}>
+                  Discard my copy
+                </Button>
+              </div>
+            </div>
+          ) : null}
           {editorTab === "details" ? (
             <div className="grid gap-6">
               <div className="min-w-0">
@@ -764,6 +829,7 @@ export function WorkshopForm({
                       documentId={`workshop-${workshopId ?? "new"}-description`}
                       placeholder="What you will cover and what to prepare."
                       minHeight="min-h-28"
+                      disabled={readOnly}
                     />
                   </div>
 

@@ -360,7 +360,11 @@ export interface CurriculumStepPanelProps {
     options?: PersistLessonOptions,
   ) => Promise<PersistLessonResult>;
   setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
-  handleDeleteLesson: (sectionId: string, lessonId: string) => void;
+  handleDeleteLesson: (
+    sectionId: string,
+    lessonId: string,
+    onDeleted?: () => void,
+  ) => void;
   currentCourseId: string | null;
   handleLessonMediaAttached: (
     sectionId: string,
@@ -797,8 +801,8 @@ export function CurriculumStepPanel({
                 handleDeleteLesson(
                   activeSection.id,
                   activeLesson.id,
+                  () => setEditingLessonTarget(null),
                 );
-                setEditingLessonTarget(null);
               } : undefined}
               onPreviewLesson={() => {
                 if (currentCourseId) {
