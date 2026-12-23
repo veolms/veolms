@@ -45,6 +45,7 @@ import {
   DrawerDescription,
   ReadingModeQuickMenu,
   SettingsQuickMenu,
+  loadMobileSheetModules,
 } from "./shell/academyLazyPages";
 import { SIDEBAR_COLLAPSED_WIDTH } from "./shell/academyShellConstants";
 import type { CoursesPageRenderContext } from "./shell/academyShellTypes";
@@ -1198,7 +1199,12 @@ export function CoursesPage({
     compactNavigation && !mobileSidebarNavigationActive,
   );
   useEffect(() => {
-    if (keepMobileSheetBuilt) setMobileNavigationSheetMounted(true);
+    if (!keepMobileSheetBuilt) return;
+    // Without its files it stays unbuilt; a tap on "You" still asks for them.
+    void loadMobileSheetModules().then(
+      () => setMobileNavigationSheetMounted(true),
+      () => undefined,
+    );
   }, [keepMobileSheetBuilt, setMobileNavigationSheetMounted]);
 
   // In the VS Code panel the page shows without the sidebar and bottom bar.

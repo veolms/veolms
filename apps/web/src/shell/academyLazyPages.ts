@@ -91,6 +91,9 @@ export const loadMobileMenuDrawerModule = () =>
     drawerTitleBody.preload(),
     drawerDescriptionBody.preload(),
   ]);
+/** Everything the phone's "You" sheet renders: the drawer and the menu. */
+export const loadMobileSheetModules = () =>
+  Promise.all([loadMobileMenuDrawerModule(), loadProfileMenuModule()]);
 export const Drawer = drawerBody.Body;
 export const DrawerContent = drawerContentBody.Body;
 export const DrawerTitle = drawerTitleBody.Body;
