@@ -1188,7 +1188,11 @@ export const Composer = forwardRef<
             ? `Speak to text: speak, and the text is sent to Claude`
             : "Speak to text: speak, then edit the text before sending"
       }
-      className={iconButton}
+      className={cn(
+        iconButton,
+        speech.starting && "animate-pulse text-(--accent-ink)",
+      )}
+      aria-busy={speech.starting || undefined}
     >
       <Subtitles size={22} />
     </button>
@@ -1432,7 +1436,12 @@ export const Composer = forwardRef<
   const micButton = (
     <button
       type="button"
-      className={iconButton}
+      // Until the microphone delivers sound; the bar then takes its place.
+      className={cn(
+        iconButton,
+        recorder.starting && "animate-pulse text-(--accent-ink)",
+      )}
+      aria-busy={recorder.starting || undefined}
       aria-label="Record voice message"
       onClick={() => {
         void recorder.start().then((problem) => {
