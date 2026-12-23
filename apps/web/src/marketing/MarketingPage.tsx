@@ -9,7 +9,6 @@ import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/Enve
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
 import { Button } from "../components/Button";
-import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { PageHeading } from "../components/PageHeading";
 import { PageTabs } from "../components/PageTabs";
 import { getApiError } from "../lib/api-error";
@@ -33,6 +32,11 @@ import {
   marketingViewOf,
   type MarketingChannel,
 } from "./marketingHelpers";
+import {
+  EditorSkeleton,
+  ListSkeleton,
+  MarketingPageSkeleton,
+} from "./MarketingSkeletons";
 import { dividerClass } from "./marketingUi";
 import { EmailTemplateEditor } from "./templates/EmailTemplateEditor";
 import { EmailTemplatesList } from "./templates/EmailTemplatesList";
@@ -117,13 +121,7 @@ function EmailView({
   setNotice,
 }: MarketingPageProps & { id: string }) {
   const query = useMarketingEmail(id);
-  if (query.isLoading)
-    return (
-      <CenteredLoadingSpinner
-        label="Loading email"
-        className="min-h-52 py-24"
-      />
-    );
+  if (query.isLoading) return <EditorSkeleton label="Loading email" />;
   if (!query.data) {
     return (
       <NotFound
@@ -194,13 +192,7 @@ function AutomationView({
       </main>
     );
   }
-  if (!query.data)
-    return (
-      <CenteredLoadingSpinner
-        label="Loading automation"
-        className="min-h-52 py-24"
-      />
-    );
+  if (!query.data) return <EditorSkeleton label="Loading automation" />;
   return (
     <MarketingAutomationEditor
       key={query.data.id}
@@ -238,12 +230,7 @@ export function MarketingPage({
   const view = marketingViewOf(pathname);
 
   if ((!storeUser && !isFetched) || (user && capabilitiesLoading)) {
-    return (
-      <CenteredLoadingSpinner
-        label="Loading marketing"
-        className="min-h-52 py-24"
-      />
-    );
+    return <MarketingPageSkeleton />;
   }
   if (!user || !can("marketing.manage"))
     return <AccessDenied onNavigatePage={onNavigatePage} />;
@@ -293,22 +280,14 @@ export function MarketingPage({
   }
   if (view.kind === "analytics") {
     return (
-      <Suspense
-        fallback={
-          <CenteredLoadingSpinner label="Loading" className="min-h-52 py-24" />
-        }
-      >
+      <Suspense fallback={<MarketingPageSkeleton />}>
         <MarketingAnalytics onNavigatePage={onNavigatePage} />
       </Suspense>
     );
   }
   if (view.kind === "new-campaign") {
     return (
-      <Suspense
-        fallback={
-          <CenteredLoadingSpinner label="Loading" className="min-h-52 py-24" />
-        }
-      >
+      <Suspense fallback={<EditorSkeleton label="Loading" />}>
         {/* Another way in ("Follow up", a template) starts it over. */}
         <NewCampaign
           key={newCampaignKey(search)}
@@ -322,10 +301,11 @@ export function MarketingPage({
   const whatsAppScreen = whatsApp ? (
     <Suspense
       fallback={
-        <CenteredLoadingSpinner
-          label="Loading WhatsApp"
-          className="min-h-52 py-24"
-        />
+        whatsApp.kind === "messages" || whatsApp.kind === "templates" ? (
+          <ListSkeleton results={whatsApp.kind === "messages"} />
+        ) : (
+          <EditorSkeleton label="Loading WhatsApp" />
+        )
       }
     >
       <WhatsAppMarketing

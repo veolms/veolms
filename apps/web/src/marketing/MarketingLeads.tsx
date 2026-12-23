@@ -10,7 +10,6 @@ import { Link } from "react-router";
 
 import { Button } from "../components/Button";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
-import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import {
   FilterBar,
   filterControlClasses,
@@ -22,6 +21,7 @@ import { useMarketingLeads } from "../services/marketing";
 import { ThemedSelect } from "../ThemedSelect";
 import { surfaceClass } from "../workshops/workshopHelpers";
 import { PERIOD_OPTIONS } from "./MarketingOverviewCard";
+import { MoreRowsSkeleton, RowsSkeleton } from "./MarketingSkeletons";
 import { MarketingToolbar } from "./MarketingToolbar";
 import {
   campaignPathOf,
@@ -136,10 +136,7 @@ export function MarketingLeads({
           </div>
         </FilterBar>
         {list.isPending ? (
-          <CenteredLoadingSpinner
-            label="Loading leads"
-            className="min-h-40 py-16"
-          />
+          <RowsSkeleton label="Loading leads" />
         ) : list.isError ? (
           <LoadFailed
             text="The leads couldn’t load."
@@ -169,6 +166,7 @@ export function MarketingLeads({
               isFetchingNextPage={list.isFetchingNextPage}
               fetchNextPage={list.fetchNextPage}
               label="leads"
+              loading={<MoreRowsSkeleton label="Loading more leads" />}
             />
           </>
         )}

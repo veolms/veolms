@@ -3,11 +3,11 @@ import { useState } from "react";
 import { useLocation } from "react-router";
 
 import { Button } from "../../../components/Button";
-import { CenteredLoadingSpinner } from "../../../components/LoadingSpinner";
 import { useWhatsAppTemplate } from "../../../services/whatsapp-marketing";
 import { WhatsAppTemplateEditor } from "../editor/WhatsAppTemplateEditor";
 import { canEditTemplate } from "../whatsappHelpers";
 import type { WhatsAppScreenProps } from "../whatsappTypes";
+import { EditorSkeleton } from "../../MarketingSkeletons";
 import { LoadFailed } from "../../marketingUi";
 import { templatesListPath } from "./listAddress";
 import { WhatsAppTemplateDetails } from "./WhatsAppTemplateDetails";
@@ -57,12 +57,7 @@ export function WhatsAppTemplateScreen({
     );
   }
   if (query.isPending || query.data) {
-    return (
-      <CenteredLoadingSpinner
-        label="Loading template"
-        className="min-h-52 py-24"
-      />
-    );
+    return <EditorSkeleton label="Loading template" />;
   }
   return (
     <main className="grid justify-items-center gap-2 py-10">
