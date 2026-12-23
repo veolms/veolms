@@ -19,12 +19,15 @@ export function ChatDialog({
   title,
   children,
   onClose,
+  closeOnBack = true,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  /** False when what opened it handles Back itself. */
+  closeOnBack?: boolean;
 }) {
-  useBackDismiss({ open: true, onDismiss: onClose });
+  useBackDismiss({ open: closeOnBack, onDismiss: onClose });
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -102,6 +105,39 @@ export function ClearChatDialog({
         </button>
         <button type="button" className={dangerPill} onClick={onConfirm}>
           {mode === "delete" ? "Delete chat" : "Clear chat"}
+        </button>
+      </div>
+    </ChatDialog>
+  );
+}
+
+/**
+ * Back while recording (Task #23): the recording goes on unless it is
+ * cancelled here, and only then does Back go back. The message box's own
+ * Back layer closes it again.
+ */
+export function CancelRecordingDialog({
+  onCancelRecording,
+  onClose,
+}: {
+  onCancelRecording: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <ChatDialog
+      title="Cancel recording?"
+      onClose={onClose}
+      closeOnBack={false}
+    >
+      <p className="m-0 text-[0.9rem] leading-relaxed text-(--text-secondary)">
+        What you have recorded is deleted if you cancel it.
+      </p>
+      <div className="mt-6 flex justify-end gap-2">
+        <button type="button" className={pill} onClick={onClose}>
+          Keep recording
+        </button>
+        <button type="button" className={dangerPill} onClick={onCancelRecording}>
+          Cancel recording
         </button>
       </div>
     </ChatDialog>
