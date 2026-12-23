@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -27,6 +28,8 @@ export function useNotifications(filters: NotificationListFilters) {
       }),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    // The old list stays while a changed filter's list loads.
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
   });
