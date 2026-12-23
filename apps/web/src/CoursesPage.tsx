@@ -85,6 +85,7 @@ import { useEmbedMode } from "./shell/embedMode";
 import { useAppearanceControls } from "./shell/hooks/useAppearanceControls";
 import { usePalettePreview } from "./shell/hooks/usePalettePreview";
 import { useCustomThemeControls } from "./custom-themes/useCustomThemeControls";
+import { authStore } from "./store/auth.store";
 import { useDockLongPress } from "./shell/hooks/useDockLongPress";
 import { useSidebarTooltip } from "./shell/hooks/useSidebarTooltip";
 import { useSidebarGestures } from "./shell/hooks/useSidebarGestures";
@@ -334,6 +335,7 @@ export function CoursesPage({
   const {
     authUser,
     authUserFetched,
+    authUserConfirmed,
     authIdentityHint,
     workspaceRoleHint,
     hydratedWorkspaceRoleHint,
@@ -833,8 +835,20 @@ export function CoursesPage({
     dockLongPressConsumedUntilRef,
     appearanceControlsHorizontal,
   });
+  // The visual theme belongs to the confirmed account once `/auth/me`
+  // answers; until then (or when the session check cannot reach the API) the
+  // tab's identity hint keeps the cached theme on screen. A real sign-out
+  // clears the hint, and a different account signing in replaces it. Read the
+  // hint synchronously as well: the hook's hydration snapshot is null until
+  // React checks the store, and reading it at boot would look signed out for
+  // a frame and clear the theme the head just painted.
+  const hintedAccountId =
+    authIdentityHint?.userId ?? authStore.getIdentityHint()?.userId ?? null;
+  const customThemeAccountId = authUserConfirmed
+    ? (activeUser?.id ?? null)
+    : hintedAccountId;
   useCustomThemeControls({
-    accountId: activeUser?.id ?? null,
+    accountId: customThemeAccountId,
     storedPreferencesReady,
     themePreference: theme,
     setResolvedTheme,

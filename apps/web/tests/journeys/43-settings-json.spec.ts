@@ -15,9 +15,9 @@ const ACCENT = "#123456";
 // Dark `--accent` from midnight.css, serialized by palette extraction.
 const MIDNIGHT_DARK_ACCENT = "rgb(65, 102, 212)";
 
-function journeySettings() {
+function journeySettings(accent = ACCENT) {
   const tokens = Object.fromEntries(
-    THEME_TOKEN_KEYS.map((key) => [key.replace(/^--/u, ""), ACCENT]),
+    THEME_TOKEN_KEYS.map((key) => [key.replace(/^--/u, ""), accent]),
   );
   return {
     theme: {
@@ -74,6 +74,48 @@ async function importSettingsFile(page: Page, name: string, document: unknown) {
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(document, null, 2)),
   });
+}
+
+function appliedBadge(page: Page) {
+  return page.getByText("Applied", { exact: true });
+}
+
+async function applyJourneySettings(
+  page: Page,
+  accent = ACCENT,
+): Promise<void> {
+  await page.goto("/settings/settings.json");
+  const editor = await expectSettingsJsonEditor(page);
+  await editor.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(
+    JSON.stringify(journeySettings(accent), null, 2),
+  );
+  await expect(page.getByText("Valid", { exact: true })).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(
+    page.getByText("Saved and applied.", { exact: true }),
+  ).toBeVisible();
+  await expect(appliedBadge(page)).toBeVisible();
+}
+
+async function signOutThroughSidebar(page: Page, displayName: string) {
+  await page
+    .getByRole("complementary", { name: "Student navigation" })
+    .getByRole("button", {
+      name: new RegExp(`^${displayName}, .*Open profile menu$`, "u"),
+    })
+    .click();
+  await page.getByRole("menuitem", { name: "Logout" }).click();
+  const confirm = page.getByRole("dialog", { name: "Sign out?" });
+  await confirm.getByRole("button", { name: "Sign out" }).click();
+  await expect(
+    page
+      .getByRole("complementary", { name: "Student navigation" })
+      .getByRole("button", { name: /^Login/u }),
+  ).toBeVisible();
 }
 
 test("a learner edits settings.json, applies the theme, and finds it after the local copy is gone", async ({
@@ -295,4 +337,170 @@ test("a learner drags a settings file onto the editor and it loads", async ({
   await expect(
     page.getByText("Drop settings.json here", { exact: true }),
   ).toHaveCount(0);
+});
+
+test("a learner's applied theme is restored on reload and again after a damaged local copy is discarded", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("theme_restore");
+  await applyJourneySettings(page);
+
+  // A reload restores the applied theme from its local copy; the editor
+  // shows it as Applied without the learner pressing Apply again.
+  await page.reload();
+  await expectSettingsJsonEditor(page);
+  await expect(appliedBadge(page)).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+
+  // Damage the local copy with an invalid colour while leaving the saved
+  // document intact. The damaged copy is not applied or kept, and the saved
+  // document still comes back ready to apply.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((item) =>
+      item.endsWith(":custom-theme-active-snapshot"),
+    );
+    if (!key) throw new Error("no active custom theme snapshot");
+    const snapshot = JSON.parse(localStorage.getItem(key) ?? "null") as {
+      document: { tokens: { dark: Record<string, string> } };
+    };
+    // The stored document is a ThemeDocument, whose token keys carry the CSS
+    // `--` prefix; a var() reference is not a parseable color in v1.
+    snapshot.document.tokens.dark["--accent"] = "var(--accent)";
+    localStorage.setItem(key, JSON.stringify(snapshot));
+  });
+  await page.reload();
+  await expectSettingsJsonEditor(page);
+  await expect(appliedBadge(page)).toHaveCount(0);
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(page.getByText("Applied.", { exact: true })).toBeVisible();
+  await expect(appliedBadge(page)).toBeVisible();
+  await page.reload();
+  await expectSettingsJsonEditor(page);
+  await expect(appliedBadge(page)).toBeVisible();
+});
+
+test("an applied theme is restored after a slow or failed session check", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("theme_patient");
+  await applyJourneySettings(page);
+
+  // The session check is slow: the page waits for it, then shows the theme.
+  let releaseSessionCheck = () => {};
+  const sessionCheckWaiting = new Promise<void>((resolve) => {
+    releaseSessionCheck = resolve;
+  });
+  let holdSessionCheck = true;
+  await page.route("**/v1/auth/me", async (route) => {
+    if (holdSessionCheck) {
+      holdSessionCheck = false;
+      await sessionCheckWaiting;
+    }
+    await route.continue();
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(
+    page.getByRole("complementary", { name: "Student navigation" }),
+  ).toBeVisible();
+  releaseSessionCheck();
+  await expectSettingsJsonEditor(page);
+  await expect(appliedBadge(page)).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+
+  // The session check cannot reach the API: opening the editor is refused
+  // for now, and once the check works again the account's theme is still
+  // there to restore.
+  await page.unroute("**/v1/auth/me");
+  let failedChecks = 0;
+  await page.route("**/v1/auth/me", async (route) => {
+    failedChecks += 1;
+    await route.abort("internetdisconnected");
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect
+    .poll(() => failedChecks, { message: "the session check is attempted" })
+    .toBeGreaterThan(0);
+  await page.unroute("**/v1/auth/me");
+  await page.reload();
+  await expectSettingsJsonEditor(page);
+  await expect(appliedBadge(page)).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+});
+
+test("one account's applied theme is not restored for another account in the same browser", async ({
+  page,
+  academy,
+}) => {
+  const first = await academy.signedInLearner("theme_first");
+  await applyJourneySettings(page);
+
+  await page.goto("/settings/appearance");
+  await expect(
+    page.getByRole("heading", { name: "Appearance", exact: true }),
+  ).toBeVisible();
+  await signOutThroughSidebar(page, first.displayName);
+
+  const second = await academy.createLearner("theme_second");
+  await academy.signInAs(second);
+  await page.goto("/settings/settings.json");
+  await expectSettingsJsonEditor(page);
+  await expect(appliedBadge(page)).toHaveCount(0);
+  expect(darkTokens(await exportedSettings(page))["accent"]).not.toBe(ACCENT);
+
+  // The first account's own copy is still theirs when they come back.
+  await page.goto("/settings/appearance");
+  await expect(
+    page.getByRole("heading", { name: "Appearance", exact: true }),
+  ).toBeVisible();
+  await signOutThroughSidebar(page, second.displayName);
+  // The first session was ended when the account signed out above; a fresh
+  // session for the same account signs it back in.
+  const firstAgain = await academy.onAnotherDevice(first);
+  await academy.signInAs(firstAgain);
+  await page.goto("/settings/settings.json");
+  await expectSettingsJsonEditor(page);
+  await expect(appliedBadge(page)).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+});
+
+test("choosing a built-in palette takes over from the applied theme and stays selected after reload", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("theme_palette_switch");
+  await applyJourneySettings(page);
+
+  await page.goto("/settings/appearance");
+  await expect(
+    page.getByRole("heading", { name: "Appearance", exact: true }),
+  ).toBeVisible();
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      /\/settings$/u.test(new URL(response.url()).pathname),
+  );
+  await page.getByRole("radio", { name: /Midnight Azure/u }).click();
+  await saved;
+  await expect(
+    page.getByRole("radio", { name: /Midnight Azure/u }),
+  ).toBeChecked();
+
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Appearance", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("radio", { name: /Midnight Azure/u }),
+  ).toBeChecked();
+
+  await page.getByRole("button", { name: "settings.json" }).click();
+  await expectSettingsJsonEditor(page);
+  await expect(appliedBadge(page)).toHaveCount(0);
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(
+    MIDNIGHT_DARK_ACCENT,
+  );
 });

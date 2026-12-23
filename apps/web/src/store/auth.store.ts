@@ -3,7 +3,11 @@ import {
   claimLastOpenedLessons,
   forgetAccountBrowserState,
 } from "./accountBrowserState";
-import { readSessionPresence, writeSessionPresence } from "./sessionPresence";
+import {
+  AUTH_IDENTITY_HINT_KEY,
+  readSessionPresence,
+  writeSessionPresence,
+} from "./sessionPresence";
 import type { LoginResponse, UserProfileResponse } from "@veolms/contracts";
 
 export type AuthUser = UserProfileResponse | LoginResponse["user"];
@@ -73,8 +77,6 @@ function createIdentityHintFromUser(
     avatarUrl: fields.avatarDataUrl,
   });
 }
-
-const AUTH_IDENTITY_HINT_KEY = "veolms-auth-identity";
 
 function readIdentityHint(): AuthIdentityHint | null {
   if (typeof window === "undefined") return null;
