@@ -376,7 +376,7 @@ export function ChatList({
               <VeoAgentStartRow
                 listedRoomIds={listedRoomIds}
                 onOpen={onSelect}
-                onError={onToast}
+                onStart={onStartDirect}
               />
             </>
           ) : null}
