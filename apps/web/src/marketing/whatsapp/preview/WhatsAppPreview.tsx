@@ -1,3 +1,5 @@
+import "../../../chat/chat.css";
+
 import type {
   WhatsAppButton,
   WhatsAppHeader,
@@ -14,6 +16,8 @@ import { ListIcon } from "@phosphor-icons/react/List";
 import { MapPinIcon as MapPin } from "@phosphor-icons/react/MapPin";
 import { PhoneIcon as Phone } from "@phosphor-icons/react/Phone";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
+import { XIcon as X } from "@phosphor-icons/react/X";
+import { useEffect, useRef, useState } from "react";
 
 import { cn } from "../../../lib/utils";
 import { fillWhatsAppVariables, formatWhatsAppText } from "./whatsappText";
@@ -24,6 +28,8 @@ export interface WhatsAppPreviewProps {
   values?: Readonly<Record<string, string>>;
   /** A header file in place of the template's own. */
   headerUrl?: string | null;
+  /** The carousel card to bring into view, as when it is being written. */
+  activeCard?: number | null;
   className?: string;
 }
 
@@ -43,14 +49,12 @@ const textClass =
 function Media({
   header,
   url,
-  small = false,
 }: {
   header: WhatsAppHeader;
   url: string | null;
-  small?: boolean;
 }) {
   if (header.type === "none" || header.type === "text") return null;
-  const height = small ? "h-24" : "h-36";
+  const height = "h-36";
   if (header.type === "image" && url) {
     return (
       <img
@@ -134,7 +138,13 @@ const rowClass =
   "flex min-h-9 items-center justify-center gap-1.5 px-3 text-[13px] font-medium text-(--wa-link)";
 
 /** The buttons as WhatsApp lists them: all of up to three, else two. */
-function Buttons({ buttons }: { buttons: readonly WhatsAppButton[] }) {
+function Buttons({
+  buttons,
+  onSeeAll,
+}: {
+  buttons: readonly WhatsAppButton[];
+  onSeeAll?: () => void;
+}) {
   if (!buttons.length) return null;
   const shown = buttons.length > 3 ? buttons.slice(0, 2) : buttons;
   return (
@@ -152,13 +162,150 @@ function Buttons({ buttons }: { buttons: readonly WhatsAppButton[] }) {
       })}
       {buttons.length > 3 ? (
         <li className="border-t border-(--wa-line)">
-          <span className={rowClass}>
+          <button
+            type="button"
+            onClick={onSeeAll}
+            className={cn(
+              rowClass,
+              "w-full cursor-pointer border-none bg-transparent text-[13px]! focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--wa-link)",
+            )}
+          >
             <ListIcon size={15} aria-hidden="true" />
             See all options
-          </span>
+          </button>
         </li>
       ) : null}
     </ul>
+  );
+}
+
+/** The sheet WhatsApp opens for a message with more than three buttons. */
+function AllOptions({
+  buttons,
+  onClose,
+}: {
+  buttons: readonly WhatsAppButton[];
+  onClose: () => void;
+}) {
+  return (
+    <div className="absolute inset-0 z-1 flex items-end bg-black/40">
+      <section
+        aria-label="All options"
+        className="max-h-full w-full overflow-y-auto rounded-t-2xl bg-(--wa-bubble) pb-2 text-(--wa-text)"
+      >
+        <div className="flex items-center gap-2 px-3 py-2">
+          <button
+            type="button"
+            aria-label="Close all options"
+            autoFocus
+            onClick={onClose}
+            className="grid size-9 cursor-pointer place-items-center rounded-full border-none bg-transparent text-(--wa-grey) focus-visible:outline-2 focus-visible:outline-(--wa-link)"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+          <h3 className="m-0 text-[14px] font-semibold">All options</h3>
+        </div>
+        <ul className="m-0 list-none p-0">
+          {buttons.map((button, index) => {
+            const { Icon, label } = buttonParts(button);
+            return (
+              <li
+                key={index}
+                className="flex min-h-10 items-center gap-3 px-5 text-[13.5px]"
+              >
+                <Icon
+                  size={17}
+                  aria-hidden="true"
+                  className="shrink-0 text-(--wa-link)"
+                />
+                <span className="truncate">{label}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+/** The cards side by side, one in view, with a dot for each. */
+function Cards({
+  draft,
+  filled,
+  activeCard,
+}: {
+  draft: WhatsAppTemplateDraft;
+  filled: Readonly<Record<string, string>>;
+  activeCard: number | null;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const [shown, setShown] = useState(0);
+
+  useEffect(() => {
+    if (activeCard === null) return;
+    const card = list.current?.children[activeCard] as HTMLElement | undefined;
+    list.current?.scrollTo({ left: card?.offsetLeft ?? 0, behavior: "smooth" });
+  }, [activeCard]);
+
+  return (
+    <>
+      <ul
+        ref={list}
+        aria-label="Carousel cards"
+        tabIndex={0}
+        onScroll={(event) => {
+          const box = event.currentTarget;
+          const width = (box.children[0] as HTMLElement).offsetWidth + 8;
+          const atEnd = box.scrollLeft + box.clientWidth >= box.scrollWidth - 2;
+          setShown(
+            atEnd
+              ? box.children.length - 1
+              : Math.round(box.scrollLeft / width),
+          );
+        }}
+        className="relative m-0 mt-2 flex snap-x snap-mandatory list-none gap-2 overflow-x-auto p-0 pb-1 [scrollbar-width:none]"
+      >
+        {draft.cards.map((card, index) => (
+          <li
+            key={index}
+            className={cn(
+              bubbleClass,
+              "w-[84%] shrink-0 snap-start overflow-hidden",
+            )}
+          >
+            <div className="grid gap-1.5 p-1.5">
+              <Media
+                header={card.header}
+                url={("url" in card.header && card.header.url) || null}
+              />
+              {card.body ? (
+                <p className={cn(textClass, "px-1")}>
+                  {formatWhatsAppText(
+                    fillWhatsAppVariables(
+                      card.body,
+                      `card.${index}.body`,
+                      filled,
+                    ),
+                  )}
+                </p>
+              ) : null}
+            </div>
+            <Buttons buttons={card.buttons} />
+          </li>
+        ))}
+      </ul>
+      <div aria-hidden="true" className="mt-1.5 flex justify-center gap-1.5">
+        {draft.cards.map((_, index) => (
+          <span
+            key={index}
+            className={cn(
+              "size-1.5 rounded-full",
+              index === shown ? "bg-(--wa-link)" : "bg-(--wa-grey)/50",
+            )}
+          />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -186,8 +333,10 @@ export function WhatsAppPreview({
   draft,
   values,
   headerUrl,
+  activeCard = null,
   className,
 }: WhatsAppPreviewProps) {
+  const [allOpen, setAllOpen] = useState(false);
   const filled = values ?? draft.samples;
   const isAuth = draft.category === "authentication";
   const auth = isAuth ? authenticationBody(draft) : null;
@@ -206,10 +355,11 @@ export function WhatsAppPreview({
       aria-label="Template preview"
       className={cn(
         paletteClass,
-        "w-full max-w-90 overflow-hidden rounded-2xl bg-(--wa-wall) p-3 text-left",
+        "relative isolate w-full max-w-90 overflow-hidden rounded-2xl bg-(--wa-wall) px-3 py-5 text-left",
         className,
       )}
     >
+      <div className="chat-wallpaper -z-1" aria-hidden="true" />
       <div className="relative ml-1.5 max-w-[92%]">
         <span
           aria-hidden="true"
@@ -270,43 +420,15 @@ export function WhatsAppPreview({
               </span>
             </div>
           ) : (
-            <Buttons buttons={buttons} />
+            <Buttons buttons={buttons} onSeeAll={() => setAllOpen(true)} />
           )}
         </div>
       </div>
       {carousel && draft.cards.length ? (
-        <ul
-          aria-label="Carousel cards"
-          tabIndex={0}
-          className="m-0 mt-2 flex list-none gap-2 overflow-x-auto p-0 pb-1 [scrollbar-width:none]"
-        >
-          {draft.cards.map((card, index) => (
-            <li
-              key={index}
-              className={cn(bubbleClass, "w-48 shrink-0 overflow-hidden")}
-            >
-              <div className="grid gap-1.5 p-1.5">
-                <Media
-                  header={card.header}
-                  url={("url" in card.header && card.header.url) || null}
-                  small
-                />
-                {card.body ? (
-                  <p className={cn(textClass, "px-1 text-[12.5px]")}>
-                    {formatWhatsAppText(
-                      fillWhatsAppVariables(
-                        card.body,
-                        `card.${index}.body`,
-                        filled,
-                      ),
-                    )}
-                  </p>
-                ) : null}
-              </div>
-              <Buttons buttons={card.buttons} />
-            </li>
-          ))}
-        </ul>
+        <Cards draft={draft} filled={filled} activeCard={activeCard} />
+      ) : null}
+      {allOpen && buttons.length > 3 ? (
+        <AllOptions buttons={buttons} onClose={() => setAllOpen(false)} />
       ) : null}
     </div>
   );
