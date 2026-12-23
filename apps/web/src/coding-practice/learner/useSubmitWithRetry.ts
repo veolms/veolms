@@ -11,7 +11,7 @@ import {
   useSubmitCoding,
 } from "../../services/coding-practice";
 import { readPendingSubmit, writePendingSubmit } from "./deviceStore";
-import { CHECK_GIVE_UP_MS, COULD_NOT_CHECK_TEXT } from "./serverCheck";
+import { COULD_NOT_CHECK_TEXT } from "./serverCheck";
 
 export type SubmitOutcome =
   | { kind: "passed"; response: SubmitCodingResponse }
@@ -44,7 +44,8 @@ export function useSubmitWithRetry(
   // The submit whose server check is still running.
   const [watching, setWatching] = useState<{
     response: SubmitCodingResponse;
-    giveUpAt: number;
+    /** When the page began watching (ms since 1970). */
+    since: number;
     run: number;
   } | null>(null);
   // Counts the runs and sends: a verdict belongs to the run it was sent in.
@@ -73,7 +74,7 @@ export function useSubmitWithRetry(
       if (status === "checking") {
         setWatching({
           response,
-          giveUpAt: Date.now() + CHECK_GIVE_UP_MS,
+          since: Date.now(),
           run: runOf,
         });
         setOutcome({
@@ -101,12 +102,12 @@ export function useSubmitWithRetry(
     [],
   );
 
-  // No stream (or a stream that missed it): the submit list is read every
-  // 10 s. After 2 minutes the page stops looking; the line keeps saying
-  // "checking" (the server goes on retrying), and only a server "error" says
-  // it could not check.
+  // The stream tells the page when a check ends. Without it (no stream, or
+  // one that missed it) the submit list is read every 10 s, then every
+  // minute. The page never stops looking while the server still owns the
+  // check: only the server's "checked" or "error" ends it.
   const submissions = useCodingSubmissions(watching ? assignmentId : null, {
-    pollUntil: watching?.giveUpAt,
+    pollSince: watching?.since,
   });
   const row = watching
     ? submissions.data?.find(
@@ -139,18 +140,14 @@ export function useSubmitWithRetry(
       watching.run,
     );
   }, [watching, row, answered, refreshAfterCheck]);
-  useEffect(() => {
-    if (!watching) return undefined;
-    const gaveUp = window.setTimeout(
-      () => setWatching(null),
-      Math.max(0, watching.giveUpAt - Date.now()),
-    );
-    return () => window.clearTimeout(gaveUp);
-  }, [watching]);
-
   const send = useCallback(
-    (payload: SubmitCodingRequest, retryOf?: number) => {
+    (sent: SubmitCodingRequest, retryOf?: number) => {
       if (timer.current) window.clearTimeout(timer.current);
+      // One id per submit: every retry, and a submit left on the device,
+      // keeps it, so the server stores the submit once.
+      const payload = sent.attemptId
+        ? sent
+        : { ...sent, attemptId: crypto.randomUUID() };
       // A retry is still the run it first went out in; only a new submit starts a run.
       const sentIn = retryOf ?? ++run.current;
       mutation.mutate(payload, {

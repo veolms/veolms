@@ -244,10 +244,11 @@ async function attemptSetup(label: string) {
     suiteHash,
     ids,
     /** The website's submit: the code, and what the learner's own run said. */
-    website: (code: string, claimedPassed = true) =>
+    website: (code: string, claimedPassed = true, attemptId?: string) =>
       client.post<Answer>(
         `/v1/coding-assignments/${lab.assignmentId}/submissions`,
         {
+          attemptId,
           versionId,
           suiteHash,
           files: [{ path: "index.js", content: code }],
@@ -378,6 +379,53 @@ await test("a website submit of passing code is checked by the server and counts
   } finally {
     stream.close();
   }
+});
+
+await test("a website submit sent again with the same attempt id stores one submission and answers the first", async () => {
+  const setup = await attemptSetup("websiteretry");
+  const runner = countingRunner();
+  await withRunner(runner, async () => {
+    const attemptId = crypto.randomUUID();
+    const first = await setup.website(PASSING_CODE, true, attemptId);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.data!.attemptId, attemptId);
+    // The reply was lost; the page sends the same submit again, even after the lab changed.
+    const again = await setup.website(PASSING_CODE, true, attemptId);
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.data!.submissionId, first.body.data!.submissionId);
+    assert.equal(again.body.data!.state.attempts, 1);
+    assert.equal((await setup.rows()).length, 1);
+    assert.equal(runner.calls, 1);
+    // A new submit is a new attempt.
+    const next = await setup.website(PASSING_CODE, true, crypto.randomUUID());
+    assert.notEqual(
+      next.body.data!.submissionId,
+      first.body.data!.submissionId,
+    );
+    assert.equal((await setup.rows()).length, 2);
+  });
+});
+
+await test("a website submit retried while its check is still pending does not start a second check", async () => {
+  const setup = await attemptSetup("websitepending");
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const runner = countingRunner(() => gate);
+  setCheckInlineWaitMsForTests(50);
+  await withRunner(runner, async () => {
+    const attemptId = crypto.randomUUID();
+    const first = await setup.website(PASSING_CODE, true, attemptId);
+    assert.equal(first.body.data!.check.status, "checking");
+    const again = await setup.website(PASSING_CODE, true, attemptId);
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.data!.check.status, "checking");
+    assert.equal(again.body.data!.submissionId, first.body.data!.submissionId);
+    assert.equal((await setup.rows()).length, 1);
+    release();
+    for (let i = 0; i < 80 && runner.calls < 1; i += 1) await sleep(100);
+    await sleep(300);
+    assert.equal(runner.calls, 1);
+  });
 });
 
 await test("a client pass the server fails is stored as failed and marked disagreed", async () => {
