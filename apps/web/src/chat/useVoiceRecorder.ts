@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CHAT_VOICE_MAX_SECONDS } from "@veolms/contracts";
 
+import { holdPageReload } from "../lib/chunk-reload";
+
 /**
  * Records a voice message with MediaRecorder (Opus in WebM where the
  * browser can, MP4/AAC on Safari) and samples the level for a waveform of
@@ -185,6 +187,19 @@ export function useVoiceRecorder({
       busyRef.current = false;
     };
   }, [cleanup]);
+
+  // Reloading or closing the page would lose it: the browser asks, and the
+  // app does not reload itself for a new build.
+  useEffect(() => {
+    if (state !== "recording") return undefined;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    const release = holdPageReload();
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      release();
+    };
+  }, [state]);
 
   /** Starts recording; answers why not, or null when it started. */
   const start = useCallback(async (): Promise<string | null> => {

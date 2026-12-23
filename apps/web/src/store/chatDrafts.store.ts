@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { holdPageReload } from "../lib/chunk-reload";
+
 /**
  * Unsent messages, per chat, kept on this device (WhatsApp and Telegram
  * keep a draft until it is sent): they survive switching chats and
@@ -93,12 +95,28 @@ export const chatDraftFiles = {
   set<T>(roomId: string, files: readonly T[]) {
     if (files.length === 0) draftFiles.delete(roomId);
     else draftFiles.set(roomId, [...files]);
+    holdWhileUnsent();
   },
 };
+
+/**
+ * Unsent files live in memory only (typed text and voice recordings are kept
+ * on the device): while there are any, the app does not reload itself.
+ */
+let releaseReload: (() => void) | undefined;
+function holdWhileUnsent() {
+  if (draftFiles.size > 0) {
+    releaseReload ??= holdPageReload();
+  } else {
+    releaseReload?.();
+    releaseReload = undefined;
+  }
+}
 
 export function forgetChatDrafts() {
   clearTimeout(timer);
   draftFiles.clear();
+  holdWhileUnsent();
   drafts = new Map();
   try {
     window.localStorage.removeItem(STORAGE_KEY);

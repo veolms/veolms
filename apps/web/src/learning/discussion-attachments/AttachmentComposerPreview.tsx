@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileCodeIcon as FileCode } from "@phosphor-icons/react/FileCode";
 import { FilePdfIcon as FilePdf } from "@phosphor-icons/react/FilePdf";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { ImageIcon as ImageIcon } from "@phosphor-icons/react/Image";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { XIcon as X } from "@phosphor-icons/react/X";
+import { holdPageReload } from "../../lib/chunk-reload";
 import { AttachmentViewerDialog } from "./AttachmentViewerDialog";
 import {
   type AttachmentVisualItem,
@@ -32,6 +33,9 @@ export function AttachmentComposerPreview({
   const [viewerAttachment, setViewerAttachment] =
     useState<ComposerAttachmentItem | null>(null);
   const viewerTriggerRef = useRef<HTMLButtonElement | null>(null);
+  // Files attached and not yet posted: the app does not reload itself.
+  const attached = attachments.length > 0;
+  useEffect(() => (attached ? holdPageReload() : undefined), [attached]);
 
   if (attachments.length === 0) {
     return null;

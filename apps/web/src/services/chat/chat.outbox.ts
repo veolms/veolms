@@ -9,6 +9,7 @@ import {
 } from "@veolms/contracts";
 
 import { getApiError } from "../../lib/api-error";
+import { holdPageReload } from "../../lib/chunk-reload";
 import {
   CHAT_OUTBOX_FORGOTTEN,
   dropOutgoing,
@@ -589,8 +590,14 @@ async function sendOne(
   const handover = await photoHandover(next);
   for (let attempt = 1; ; attempt += 1) {
     const attachments: ChatAttachment[] = [];
-    for (const file of next.files) {
-      attachments.push(await uploadFile(roomId, next, file));
+    // Files on their way up: the page is not reloaded under them.
+    const release = next.files.length > 0 ? holdPageReload() : undefined;
+    try {
+      for (const file of next.files) {
+        attachments.push(await uploadFile(roomId, next, file));
+      }
+    } finally {
+      release?.();
     }
     const keepPhotos = handOverPhotos(next, handover);
     // Deleted (discarded) while its files went up: not sent after all.
