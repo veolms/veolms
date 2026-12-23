@@ -145,10 +145,16 @@ async function startSlowUpload(page: Page): Promise<() => void> {
 }
 
 async function removePicture(page: Page) {
+  const historyState = () =>
+    page.evaluate(() => JSON.stringify(window.history.state));
+  const before = await historyState();
   await rowMenu(page).click();
   await page
     .getByRole("menuitem", { name: "Remove lock screen picture" })
     .click();
+  // An open menu is a step in the browser's history, taken back just after it
+  // closes. A page opened before that would be left again at once.
+  await expect.poll(historyState).toBe(before);
 }
 
 /**
