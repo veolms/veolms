@@ -25,7 +25,7 @@ import { ThemedSelect } from "../../../ThemedSelect";
 import {
   CATEGORY_LABELS,
   LANGUAGE_OPTIONS,
-  TEMPLATE_STATUS_WORDS,
+  TEMPLATE_FILTER_WORDS,
 } from "../whatsappHelpers";
 
 export type TemplateFilterKey = "q" | "category" | "language" | "status";
@@ -57,8 +57,9 @@ const SELECTS = [
     options: [
       ["", "All statuses"],
       ...WHATSAPP_TEMPLATE_STATUSES.map(
-        (value) => [value, TEMPLATE_STATUS_WORDS[value]] as const,
+        (value) => [value, TEMPLATE_FILTER_WORDS[value]] as const,
       ),
+      ["deleted", TEMPLATE_FILTER_WORDS.deleted],
     ],
   },
 ] as const;

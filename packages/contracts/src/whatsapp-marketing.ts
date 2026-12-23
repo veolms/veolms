@@ -1013,6 +1013,8 @@ export const whatsAppTemplateSummarySchema = z.object({
   locked: z.boolean(),
   /** False for one made in Meta with parts we can't edit: view only. */
   editable: z.boolean(),
+  /** The start of what it says. */
+  excerpt: z.string(),
   updatedAt: dateTime,
   /** Set once it was deleted; only our record of it is left. */
   deletedAt: dateTime.nullable(),

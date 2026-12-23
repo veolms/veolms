@@ -16,17 +16,18 @@ import {
 import {
   CATEGORY_LABELS,
   canEditTemplate,
+  formatCount,
   formatWhen,
   languageName,
   templateStatusLabel,
   templateStatusTone,
 } from "../whatsappHelpers";
-import { StatusChip } from "../whatsappUi";
+import { StatusChip } from "../../marketingUi";
 import type { TemplateDialog } from "./TemplateDialogs";
 
 /** The columns of the wide list; the header row uses the same. */
 export const templateColumnsClass =
-  "@3xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)]";
+  "@4xl:grid-cols-[minmax(0,1.7fr)_minmax(0,0.9fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,0.75fr)_minmax(0,0.85fr)_minmax(0,1fr)]";
 
 export interface TemplateRowProps {
   template: WhatsAppTemplateSummary;
@@ -75,35 +76,50 @@ function RowMenu({
             </DropdownMenuItem>
           </>
         ) : null}
-        {template.status === "approved" ? (
+        {template.status === "approved" && !template.deletedAt ? (
           <DropdownMenuItem dismissBeforeClick onClick={onUse}>
             <Send />
-            Use in a message
+            New campaign
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem
-          dismissBeforeClick
-          onClick={() => onDialog({ kind: "delete", template })}
-          className="text-rose-500 data-highlighted:text-rose-500"
-        >
-          <Trash />
-          Delete
-        </DropdownMenuItem>
+        {template.deletedAt ? null : (
+          <DropdownMenuItem
+            dismissBeforeClick
+            onClick={() => onDialog({ kind: "delete", template })}
+            className="text-rose-500 data-highlighted:text-rose-500"
+          >
+            <Trash />
+            Delete
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
+/** A number of Meta's columns; on a narrow list it says what it counts. */
+function Count({ value, word }: { value: number; word: string }) {
+  return (
+    <span className="text-xs text-(--muted) @4xl:text-[13px] @4xl:text-(--text)">
+      {formatCount(value)}
+      <span className="@4xl:sr-only"> {word}</span>
+    </span>
+  );
+}
+
 export function TemplateRow({ onOpen, ...props }: TemplateRowProps) {
   const { template } = props;
+  // A deleted one that can't be written again has nothing to offer.
+  const hasMenu =
+    !template.locked && (!template.deletedAt || template.editable);
   return (
     <li className="relative flex items-center gap-1 pr-2 sm:pr-4">
       <button
         type="button"
         onClick={onOpen}
-        className={`grid min-w-0 flex-1 cursor-pointer gap-x-4 gap-y-1 border-none bg-transparent py-3.5 pr-1 pl-4 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) sm:pl-7 @3xl:items-center ${templateColumnsClass}`}
+        className={`flex min-w-0 flex-1 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 border-none bg-transparent py-3.5 pr-1 pl-4 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) sm:pl-7 @4xl:grid @4xl:gap-x-4 ${templateColumnsClass}`}
       >
-        <span className="min-w-0">
+        <span className="w-full min-w-0">
           <span className="block text-sm font-semibold break-all text-(--text)">
             {template.name || "Untitled template"}
           </span>
@@ -118,28 +134,43 @@ export function TemplateRow({ onOpen, ...props }: TemplateRowProps) {
             </span>
           ) : null}
         </span>
-        <span className="text-xs text-(--muted) @3xl:text-[13px]">
+        <span className="text-xs text-(--muted) @4xl:text-[13px] @4xl:text-(--text)">
           <span className="sr-only">Category: </span>
           {CATEGORY_LABELS[template.category]}
         </span>
-        <span className="text-xs text-(--muted) @3xl:text-[13px]">
+        <span className="min-w-0 text-xs text-(--muted) @4xl:text-[13px]">
           <span className="sr-only">Language: </span>
-          {languageName(template.language)}
+          <span className="@4xl:text-(--text)">
+            {languageName(template.language)}
+          </span>
+          {template.excerpt ? (
+            <span className="hidden truncate text-xs @4xl:block">
+              {template.excerpt}
+            </span>
+          ) : null}
         </span>
         <span className="flex min-w-0">
-          <StatusChip
-            tone={templateStatusTone(template.status, template.quality)}
-          >
-            {templateStatusLabel(template.status, template.quality)}
-          </StatusChip>
+          {template.deletedAt ? (
+            <StatusChip tone="plain">Deleted</StatusChip>
+          ) : (
+            <StatusChip
+              tone={templateStatusTone(template.status, template.quality)}
+            >
+              {templateStatusLabel(template.status, template.quality)}
+            </StatusChip>
+          )}
         </span>
+        <Count value={template.sent} word="sent" />
+        <Count value={template.read} word="opened" />
         <span className="text-xs text-(--muted)">
-          <span className="@3xl:sr-only">Edited </span>
-          {formatWhen(template.updatedAt)}
+          <span className="@4xl:sr-only">
+            {template.deletedAt ? "Deleted " : "Edited "}
+          </span>
+          {formatWhen(template.deletedAt ?? template.updatedAt)}
         </span>
       </button>
       <span className="grid w-10 shrink-0 place-items-center">
-        {template.locked ? null : <RowMenu {...props} />}
+        {hasMenu ? <RowMenu {...props} /> : null}
       </span>
     </li>
   );

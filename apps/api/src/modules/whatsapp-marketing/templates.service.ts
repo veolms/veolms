@@ -62,6 +62,17 @@ function editsLeft(row: TemplateRow, now = Date.now()) {
 
 const NO_SENDS = { sent: 0, read: 0 };
 
+/** The body's first words, for one made in Meta from Meta's own parts. */
+function excerptOf(row: TemplateRow): string {
+  const body =
+    readDraft(row.draft)?.body ??
+    (row.components as { type?: string; text?: string }[] | null)?.find(
+      (part) => part.type?.toUpperCase() === "BODY",
+    )?.text ??
+    "";
+  return body.replace(/\s+/gu, " ").trim().slice(0, 120);
+}
+
 function summary(
   row: TemplateRow,
   sends: Map<string, { sent: number; read: number }>,
@@ -79,6 +90,7 @@ function summary(
     statusDetail: row.status_detail,
     locked,
     editable: !locked && row.draft !== null,
+    excerpt: excerptOf(row),
     updatedAt: row.updated_at.toISOString(),
     deletedAt: row.deleted_at?.toISOString() ?? null,
     ...(sends.get(row.id) ?? NO_SENDS),
