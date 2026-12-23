@@ -101,7 +101,11 @@ export interface OfflineDataProvider {
   currentUser(): Promise<unknown>;
   /** `GET /courses/:idOrSlug/overview` */
   courseOverview(idOrSlug: string): Promise<unknown>;
-  /** `GET /courses/:courseSlug/lessons/:lessonNumber/playback-bootstrap` */
+  /**
+   * `GET /courses/:courseSlug/lessons/:lessonNumber/playback-bootstrap`, or
+   * `{ unavailable: "why" }` for a lesson it has but may not play now: the
+   * lesson page shows those words.
+   */
   playbackBootstrap(courseSlug: string, lessonNumber: number): Promise<unknown>;
 }
 
