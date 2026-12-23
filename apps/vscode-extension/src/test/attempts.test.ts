@@ -5,6 +5,7 @@ import {
   readFile,
   readdir,
   rm,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -477,5 +478,122 @@ describe("attempts", () => {
       await readFile(join(folder, "log.broken.json"), "utf8"),
       "{not json",
     );
+  });
+
+  it("two windows writing one lab's log at once drop none of each other's attempts", async () => {
+    const key = `s|${crypto.randomUUID()}`;
+    const windows = [createAttempts(dir), createAttempts(dir)]; // two windows, one disk
+    await Promise.all(
+      Array.from({ length: 24 }, (_, i) =>
+        windows[i % 2]!.add(key, file(`t${i}`), report(false), "v1", {
+          attemptId: `a${i}`,
+          suiteHash: "h",
+          status: "waiting",
+        }),
+      ),
+    );
+    const list = await windows[0]!.list(key);
+    assert.equal(list.length, 24);
+    assert.deepEqual(
+      list.map((a) => a.n).sort((a, b) => a - b),
+      Array.from({ length: 24 }, (_, i) => i + 1),
+    );
+  });
+
+  it("a status change in one window is not undone by an add in another", async () => {
+    const key = `s|${crypto.randomUUID()}`;
+    const [one, two] = [createAttempts(dir), createAttempts(dir)];
+    const meta = (attemptId: string) => ({
+      attemptId,
+      suiteHash: "h",
+      status: "waiting" as const,
+    });
+    await one.add(key, file("0"), report(true), "v1", meta("first"));
+    await Promise.all([
+      ...Array.from({ length: 10 }, (_, i) =>
+        two.add(key, file(`x${i}`), report(false), "v1", meta(`more${i}`)),
+      ),
+      one.setStatus(key, "first", "checking"),
+    ]);
+    const list = await one.list(key);
+    assert.equal(list.length, 11);
+    assert.equal(list.find((a) => a.attemptId === "first")!.status, "checking");
+  });
+
+  it("a lock left by a window that crashed does not block the log for ever", async () => {
+    const { at, key } = fresh();
+    await at.add(key, file("a"), report(false), "v1");
+    const lock = join(dir, "attempts", sha256(key), "log.lock");
+    await mkdir(lock);
+    const old = new Date(Date.now() - 10 * 60_000);
+    await utimes(lock, old, old);
+    const next = await at.add(key, file("b"), report(false), "v1");
+    assert.equal(next.n, 2);
+  });
+
+  describe("the index of waiting attempts", () => {
+    const meta = (attemptId: string, status: "waiting" | "checking") => ({
+      attemptId,
+      suiteHash: "h",
+      status,
+    });
+
+    it("lists a waiting attempt without being told which lab, in a window that never saw it made", async () => {
+      const key = `s|${crypto.randomUUID()}`;
+      await createAttempts(dir, async () => "acct-A").add(
+        key,
+        file("a"),
+        report(true),
+        "v1",
+        meta("w-one", "waiting"),
+      );
+      await createAttempts(dir, async () => "acct-A").add(
+        key,
+        file("b"),
+        report(true),
+        "v1",
+        meta("c-one", "checking"),
+      );
+      const reloaded = createAttempts(dir, async () => "acct-A");
+      const mine = (await reloaded.waiting()).filter((w) => w.labKey === key);
+      assert.deepEqual(mine, [{ labKey: key, account: "acct-A" }]);
+    });
+
+    it("is left when the attempt is sent, answered or refused", async () => {
+      const key = `s|${crypto.randomUUID()}`;
+      const at = createAttempts(dir, async () => "acct-A");
+      for (const id of ["a", "b", "c"])
+        await at.add(key, file(id), report(true), "v1", meta(id, "waiting"));
+      const count = async () =>
+        (await at.waiting()).filter((w) => w.labKey === key).length;
+      assert.equal(await count(), 1); // one entry per lab and account
+      await at.setStatus(key, "a", "checking");
+      await at.setStatus(key, "b", "not-checked");
+      assert.equal(await count(), 1);
+      await at.setStatus(key, "c", "confirmed");
+      assert.equal(await count(), 0);
+    });
+
+    it("keeps each account's waiting attempts apart", async () => {
+      const key = `s|${crypto.randomUUID()}`;
+      await createAttempts(dir, async () => "acct-A").add(
+        key,
+        file("a"),
+        report(true),
+        "v1",
+        meta("only-a", "waiting"),
+      );
+      await createAttempts(dir, async () => "acct-B").add(
+        key,
+        file("b"),
+        report(true),
+        "v1",
+        meta("only-b", "waiting"),
+      );
+      const all = (await createAttempts(dir).waiting()).filter(
+        (w) => w.labKey === key,
+      );
+      assert.deepEqual(all.map((w) => w.account).sort(), ["acct-A", "acct-B"]);
+    });
   });
 });

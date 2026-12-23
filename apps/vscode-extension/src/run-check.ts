@@ -635,6 +635,38 @@ export function createRunCheck(deps: RunCheckDeps) {
     }
   }
 
+  /** Waiting attempts of `author` in a lab that no run in this window is holding: no sealed copy is on its way. */
+  async function waitingLost(labKey: string, author: string) {
+    return (await deps.attempts.list(labKey, author)).filter(
+      (a) =>
+        a.attemptId &&
+        a.status === "waiting" &&
+        !unsealed.has(a.attemptId) &&
+        !making.has(a.attemptId) &&
+        !sealing.has(a.attemptId),
+    );
+  }
+
+  /**
+   * The labs where the account signed in to their site has a waiting attempt, from the store's
+   * index: found without the lab folder being open, and never another account's.
+   */
+  async function ownWaitingLabs() {
+    const own: Array<{ labKey: string; author: string }> = [];
+    for (const { labKey, account } of await deps.attempts.waiting())
+      if (
+        (await deps.api.account(labKey.slice(0, labKey.indexOf("|")))) ===
+        account
+      )
+        own.push({ labKey, author: account });
+    return own;
+  }
+
+  /** `rebuild` for every lab the index names, so nothing waits for its folder to be opened. */
+  async function rebuildAll(): Promise<void> {
+    for (const { labKey } of await ownWaitingLabs()) await rebuild(labKey);
+  }
+
   /**
    * After a reload: attempts of the signed-in account that are still waiting but have no
    * sealed copy anywhere (the site could not be reached and had no key when they were made)
@@ -646,16 +678,8 @@ export function createRunCheck(deps: RunCheckDeps) {
     const assignmentId = labKey.slice(labKey.indexOf("|") + 1);
     const author = await deps.api.account(site);
     if (!author) return;
-    for (const a of await deps.attempts.list(labKey, author)) {
-      const id = a.attemptId;
-      if (
-        !id ||
-        a.status !== "waiting" ||
-        unsealed.has(id) ||
-        making.has(id) ||
-        sealing.has(id)
-      )
-        continue;
+    for (const a of await waitingLost(labKey, author)) {
+      const id = a.attemptId!;
       // Claimed for the whole rebuild, so two recoveries never both queue it.
       making.add(id);
       try {
@@ -710,11 +734,16 @@ export function createRunCheck(deps: RunCheckDeps) {
     run,
     flush,
     rebuild,
+    rebuildAll,
     reask,
     accountChanged,
-    /** Attempts still to be sent: sealed and queued, or waiting for a key. */
+    /** Attempts still to be sent: sealed and queued, or waiting for a key (also ones a reload lost the unsealed copy of). */
     async pending() {
-      return unsealed.size + (await deps.outbox.pending());
+      let lost = 0;
+      for (const { labKey, author } of await ownWaitingLabs())
+        for (const a of await waitingLost(labKey, author))
+          if (!(await deps.outbox.has(a.attemptId!))) lost++;
+      return unsealed.size + (await deps.outbox.pending()) + lost;
     },
     /** The learner moved to this lab: the status bar keeps only its own result. */
     showStatusFor(labKey: string) {

@@ -187,6 +187,12 @@ function setup(
         return { ...a };
       },
       list: async () => [...attemptsAdded].reverse(),
+      // Like the store's index: a lab with a waiting attempt, for the account that made it.
+      waiting: async () =>
+        opts.author !== null &&
+        attemptsAdded.some((a) => a.status === "waiting")
+          ? [{ labKey: keyOf(ID), account: opts.author ?? "acct-A" }]
+          : [],
       files: async () => [{ path: "main.js", content: "x" }],
     } as never,
     outbox: {
@@ -944,7 +950,8 @@ describe("who made an attempt, and what its answer is called", () => {
             return answerOf("x", { status: "checking" });
           },
         } as never,
-        onAnswer: async () => {},
+        // Like the app: the answer is written into the attempt's record.
+        onAnswer: async () => void (t.attemptsAdded[0]!.status = "checking"),
         onRefused: async () => {},
       });
       (t.deps as any).outbox = outbox;
@@ -1404,7 +1411,7 @@ describe("one account at a time", () => {
     // The window reloads: a new run-check knows nothing of it.
     const rc = createRunCheck(t.deps);
     (t.deps as any).sealingKey = async () => KEY;
-    assert.equal(await rc.pending(), 0);
+    assert.equal(await rc.pending(), 1); // the index knows of it before anything is rebuilt
     await rc.rebuild(keyOf(ID));
     assert.equal(await rc.pending(), 1);
     await rc.rebuild(keyOf(ID)); // asked again: still one
@@ -1420,6 +1427,33 @@ describe("one account at a time", () => {
     assert.equal(plain.assignmentId, ID);
     assert.deepEqual(plain.files, [{ path: "main.js", content: "x" }]);
     assert.deepEqual(plain.results, [{ id: "a", passed: true, ms: 3 }]);
+  });
+
+  it("a reloaded window finds and sends a waiting attempt from the index, without being told which lab", async () => {
+    const t = setup({ key: false });
+    await createRunCheck(t.deps).run(lab("function"), "/f"); // offline, no key: waiting
+    const made = t.attemptsAdded[0]!;
+    const rc = createRunCheck(t.deps); // reloaded; no lab folder is opened
+    assert.equal(await rc.pending(), 1); // so the retry timer will flush
+    (t.deps as any).sealingKey = async () => KEY; // the site is back
+    await rc.rebuildAll();
+    await rc.flush();
+    assert.deepEqual(
+      t.queued.map((q) => [q.attemptId, q.author]),
+      [[made.attemptId, "acct-A"]],
+    );
+  });
+
+  it("the index never sends one account's waiting attempt while another is signed in", async () => {
+    const t = setup({ key: false, author: "acct-A" });
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    (t.deps as any).api.account = async () => "acct-B"; // B signed in on this computer
+    (t.deps as any).sealingKey = async () => KEY;
+    const rc = createRunCheck(t.deps);
+    assert.equal(await rc.pending(), 0);
+    await rc.rebuildAll();
+    await rc.flush();
+    assert.deepEqual(t.queued, []);
   });
 
   it("two recoveries at once queue a waiting attempt once", async () => {

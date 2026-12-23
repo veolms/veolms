@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, stat } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { CheckReport, CheckResult } from "@veolms/code-checker";
@@ -9,6 +9,7 @@ import type {
   SubmitCodingResponse,
 } from "@veolms/contracts";
 
+import { withFileLock } from "./file-lock.ts";
 import { writeAtomic } from "./lab-suite.ts";
 import { readIfExists, sha256 } from "./local-fs.ts";
 
@@ -132,7 +133,19 @@ function migrate(raw: Attempt & { sent?: string; passedOnServer?: boolean }) {
  */
 export type Account = string | null;
 
+/** A lab where an account has an attempt still waiting to be sealed and sent. */
+export interface WaitingLab {
+  labKey: string;
+  account: string;
+}
+
 export interface Attempts {
+  /**
+   * Every lab and account with an attempt still waiting, kept on disk so a window
+   * finds them at start-up without the lab folder being opened. Whose they are is
+   * `account`: a caller sends only what belongs to the account signed in.
+   */
+  waiting(): Promise<WaitingLab[]>;
   /** The account signed in to the lab's site now, to be passed back to later calls. */
   who(labKey: string): Promise<Account>;
   /** Newest first. */
@@ -224,15 +237,17 @@ export function createAttempts(
 ): Attempts {
   const whoIs = async (labKey: string): Promise<Account> =>
     (await account(labKey.slice(0, labKey.indexOf("|")))) ?? null;
+  const keyOf = (labKey: string, who: Account) =>
+    sha256(who ? `${who}\n${labKey}` : labKey);
+  /** The log file of a lab for `named` (left out: whoever is signed in), and whose it is. */
   const logFor = async (labKey: string, named?: Account) => {
     const who = named === undefined ? await whoIs(labKey) : named;
-    return join(
-      root,
-      "attempts",
-      sha256(who ? `${who}\n${labKey}` : labKey),
-      "log.json",
-    );
+    return {
+      who,
+      file: join(root, "attempts", keyOf(labKey, who), "log.json"),
+    };
   };
+  const indexDir = join(root, "waiting");
 
   /** Oldest first on disk. A log that does not parse is set aside and a new one starts. */
   async function load(file: string): Promise<Attempt[]> {
@@ -254,8 +269,8 @@ export function createAttempts(
     await writeAtomic(file, JSON.stringify(log));
   };
 
-  // One change to a lab's log at a time: add and setStatus read, change and write the whole file.
-  // shortcut: serialised inside this window only; two windows writing one lab's log at once can still lose a change.
+  // One change to a lab's log at a time here (the chain), and one window at a time on disk (the lock):
+  // add and setStatus read, change and write the whole file.
   const tails = new Map<string, Promise<unknown>>();
   const serial = <T>(labKey: string, work: () => Promise<T>): Promise<T> => {
     const run = (tails.get(labKey) ?? Promise.resolve()).then(work);
@@ -264,11 +279,47 @@ export function createAttempts(
     void tail.then(() => tails.get(labKey) === tail && tails.delete(labKey));
     return run;
   };
+  /** Reads, changes and writes the log of `file` while no other window does the same. */
+  const locked = <T>(file: string, work: () => Promise<T>) =>
+    withFileLock(join(dirname(file), "log.lock"), work);
+
+  /**
+   * One marker per lab and account while the log has a waiting attempt, written inside the
+   * log's lock from what the log says, so the marker and the log never disagree for long.
+   * Nobody signed in (the shared log): none, since no token could send it.
+   */
+  async function indexWaiting(
+    labKey: string,
+    who: Account,
+    log: Attempt[],
+  ): Promise<void> {
+    if (!who) return;
+    const marker = join(indexDir, `${keyOf(labKey, who)}.json`);
+    if (log.some((a) => a.status === "waiting")) {
+      await mkdir(indexDir, { recursive: true });
+      await writeAtomic(marker, JSON.stringify({ labKey, account: who }));
+    } else await rm(marker, { force: true });
+  }
 
   return {
     who: whoIs,
+    async waiting() {
+      const found: WaitingLab[] = [];
+      for (const name of await readdir(indexDir).catch(() => [])) {
+        try {
+          const m = JSON.parse(
+            (await readIfExists(join(indexDir, name))) ?? "null",
+          );
+          if (typeof m?.labKey === "string" && typeof m?.account === "string")
+            found.push({ labKey: m.labKey, account: m.account });
+        } catch {
+          // a marker half written by a crash: skipped, the next change to the log writes it again
+        }
+      }
+      return found;
+    },
     async list(labKey, who) {
-      return (await load(await logFor(labKey, who))).reverse();
+      return (await load((await logFor(labKey, who)).file)).reverse();
     },
     add: (labKey, files, report, versionId, meta, who) =>
       serial(labKey, async () => {
@@ -279,27 +330,30 @@ export function createAttempts(
           hashes[f.path] = hash;
           await writeBlob(root, hash, f.content); // same text, same file
         }
-        const file = await logFor(labKey, who);
-        const log = await load(file);
-        const attempt: Attempt = {
-          n: (log.at(-1)?.n ?? 0) + 1,
-          at: new Date().toISOString(),
-          versionId,
-          files: hashes,
-          passed: report.results.filter((r) => r.passed).length,
-          total: report.results.length,
-          results: report.results,
-          status: meta?.status ?? "local",
-          attemptId: meta?.attemptId ?? null,
-          suiteHash: meta?.suiteHash ?? "",
-        };
-        log.push(attempt);
-        prune(log);
-        await save(file, log);
-        return attempt;
+        const { file, who: owner } = await logFor(labKey, who);
+        return locked(file, async () => {
+          const log = await load(file);
+          const attempt: Attempt = {
+            n: (log.at(-1)?.n ?? 0) + 1,
+            at: new Date().toISOString(),
+            versionId,
+            files: hashes,
+            passed: report.results.filter((r) => r.passed).length,
+            total: report.results.length,
+            results: report.results,
+            status: meta?.status ?? "local",
+            attemptId: meta?.attemptId ?? null,
+            suiteHash: meta?.suiteHash ?? "",
+          };
+          log.push(attempt);
+          prune(log);
+          await save(file, log);
+          await indexWaiting(labKey, owner, log);
+          return attempt;
+        });
       }),
     async files(labKey, n, who) {
-      const attempt = (await load(await logFor(labKey, who))).find(
+      const attempt = (await load((await logFor(labKey, who)).file)).find(
         (a) => a.n === n,
       );
       if (!attempt) return [];
@@ -312,82 +366,89 @@ export function createAttempts(
     },
     setStatus: (labKey, attemptId, status, server, who) =>
       serial(labKey, async () => {
-        const file = await logFor(labKey, who);
-        const log = await load(file);
-        const attempt = log.find((a) => a.attemptId === attemptId);
-        if (!attempt || !mayMove(attempt.status, status)) return attempt;
-        attempt.status = status;
-        if (server) attempt.server = server;
-        await save(file, log);
-        return attempt;
+        const { file, who: owner } = await logFor(labKey, who);
+        return locked(file, async () => {
+          const log = await load(file);
+          const attempt = log.find((a) => a.attemptId === attemptId);
+          if (!attempt || !mayMove(attempt.status, status)) return attempt;
+          attempt.status = status;
+          if (server) attempt.server = server;
+          await save(file, log);
+          await indexWaiting(labKey, owner, log);
+          return attempt;
+        });
       }),
     mergeServer: (labKey, rows, tests, who) =>
       serial(labKey, async () => {
-        const file = await logFor(labKey, who);
-        const log = await load(file);
-        let changed = false;
-        const ordered = rows
-          .filter((r) => r.source === "editor" && r.attemptId)
-          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-        for (const row of ordered) {
-          // Another computer's attempt: the server's result is the only one we have.
-          const status: AttemptStatus =
-            row.status === "checking"
-              ? "checking"
-              : row.status === "error"
-                ? "not-checked"
-                : "confirmed";
-          const server: ServerResult = {
-            passed: row.passedCount,
-            total: row.totalCount,
-            results: serverResults(row.results, tests),
-            nodeVersion: null,
-            ...(rerunOf(row) && { rerun: true }),
-          };
-          const known = log.find((a) => a.attemptId === row.attemptId);
-          if (known) {
-            // Only a waiting or checking attempt takes the server's word, and
-            // "confirmed" needs the server to agree with the local pass.
-            if (
-              (known.status === "waiting" || known.status === "checking") &&
-              status !== known.status
-            ) {
-              const localPass = known.total > 0 && known.passed === known.total;
-              known.status =
-                status === "confirmed" && localPass !== row.passed
-                  ? "different"
-                  : status;
-              if (status === "confirmed") known.server = server;
-              changed = true;
+        const { file, who: owner } = await logFor(labKey, who);
+        return locked(file, async () => {
+          const log = await load(file);
+          let changed = false;
+          const ordered = rows
+            .filter((r) => r.source === "editor" && r.attemptId)
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+          for (const row of ordered) {
+            // Another computer's attempt: the server's result is the only one we have.
+            const status: AttemptStatus =
+              row.status === "checking"
+                ? "checking"
+                : row.status === "error"
+                  ? "not-checked"
+                  : "confirmed";
+            const server: ServerResult = {
+              passed: row.passedCount,
+              total: row.totalCount,
+              results: serverResults(row.results, tests),
+              nodeVersion: null,
+              ...(rerunOf(row) && { rerun: true }),
+            };
+            const known = log.find((a) => a.attemptId === row.attemptId);
+            if (known) {
+              // Only a waiting or checking attempt takes the server's word, and
+              // "confirmed" needs the server to agree with the local pass.
+              if (
+                (known.status === "waiting" || known.status === "checking") &&
+                status !== known.status
+              ) {
+                const localPass =
+                  known.total > 0 && known.passed === known.total;
+                known.status =
+                  status === "confirmed" && localPass !== row.passed
+                    ? "different"
+                    : status;
+                if (status === "confirmed") known.server = server;
+                changed = true;
+              }
+              continue;
             }
-            continue;
+            if (!row.files) continue;
+            await mkdir(join(root, "blobs"), { recursive: true });
+            const hashes: Record<string, string> = {};
+            for (const f of row.files) {
+              hashes[f.path] = sha256(f.content);
+              await writeBlob(root, hashes[f.path]!, f.content);
+            }
+            log.push({
+              n: (log.at(-1)?.n ?? 0) + 1,
+              at: row.createdAt,
+              versionId: "",
+              files: hashes,
+              passed: row.passedCount,
+              total: row.totalCount,
+              results: serverResults(row.results, tests),
+              status,
+              attemptId: row.attemptId,
+              suiteHash: "",
+              server,
+            });
+            changed = true;
           }
-          if (!row.files) continue;
-          await mkdir(join(root, "blobs"), { recursive: true });
-          const hashes: Record<string, string> = {};
-          for (const f of row.files) {
-            hashes[f.path] = sha256(f.content);
-            await writeBlob(root, hashes[f.path]!, f.content);
-          }
-          log.push({
-            n: (log.at(-1)?.n ?? 0) + 1,
-            at: row.createdAt,
-            versionId: "",
-            files: hashes,
-            passed: row.passedCount,
-            total: row.totalCount,
-            results: serverResults(row.results, tests),
-            status,
-            attemptId: row.attemptId,
-            suiteHash: "",
-            server,
-          });
-          changed = true;
-        }
-        if (!changed) return false;
-        prune(log);
-        await save(file, log);
-        return true;
+          if (!changed) return false;
+          prune(log);
+          await save(file, log);
+          await indexWaiting(labKey, owner, log);
+          return true;
+        });
       }),
   };
 }
