@@ -77,7 +77,7 @@ test("unsaved text of a legal page is asked about first", async ({
 }) => {
   await academy.signInAsAdmin();
   await page.goto("/platform/legal");
-  const heading = page.getByRole("textbox", { name: "Heading", exact: true });
+  const heading = page.getByRole("textbox", { name: /^Heading/u });
   await heading.fill("A heading nobody saved");
 
   const pick = async () => {
