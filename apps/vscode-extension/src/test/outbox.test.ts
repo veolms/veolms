@@ -6,11 +6,14 @@ import {
   readFile,
   readdir,
   rm,
+  utimes,
   writeFile,
 } from "node:fs/promises";
+import fsp from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, before, describe, it, mock } from "node:test";
+import { after, afterEach, before, describe, it, mock } from "node:test";
 
 import type { AttemptEnvelope, SubmitCodingResponse } from "@veolms/contracts";
 
@@ -28,6 +31,12 @@ const ENVELOPE: AttemptEnvelope = {
   ct: "c",
 };
 const ANSWER = { check: { status: "checking" } } as SubmitCodingResponse;
+
+/** Makes a file look untouched for ten minutes. */
+const ageOf = async (file: string) => {
+  const old = new Date(Date.now() - 10 * 60_000);
+  await utimes(file, old, old);
+};
 
 describe("outbox", () => {
   let dir: string;
@@ -498,7 +507,168 @@ describe("outbox", () => {
     const t = setup();
     await mkdir(join(t.root, "outbox"), { recursive: true });
     await writeFile(t.file("bad"), "{nope");
+    await ageOf(t.file("bad")); // not a file another window is still writing
     await t.outbox.flush();
     assert.deepEqual(await readdir(join(t.root, "outbox")), ["bad.broken"]);
+  });
+
+  it("adding an attempt that is already queued keeps the first envelope and its retry state", async () => {
+    const t = setup(async () => {
+      throw new ApiError(0, "offline");
+    });
+    await t.add("a1");
+    await t.outbox.flush(); // offline: tries and nextAt are kept in the file
+    const before = await readFile(t.file("a1"), "utf8");
+    assert.equal(JSON.parse(before).tries, 1);
+    // A recovered copy (another window, a rebuild) arrives with a different envelope.
+    await t.outbox.add(
+      `${SITE}|${ASSIGNMENT}`,
+      SITE,
+      ASSIGNMENT,
+      "a1",
+      { ...ENVELOPE, ct: "second" },
+      "u1",
+    );
+    assert.equal(await readFile(t.file("a1"), "utf8"), before);
+    assert.deepEqual(
+      (await readdir(join(t.root, "outbox"))).filter((f) => f !== ".lock"),
+      ["a1.json"], // and no temp file is left behind
+    );
+  });
+
+  describe("on a file system without hard links", () => {
+    // FAT32 and exFAT answer link() with EISDIR on Windows; others with EPERM or ENOTSUP.
+    const noLinks = (code: string) => {
+      mock.method(fsp, "link", async () => {
+        throw Object.assign(new Error(`${code}: no links`), { code });
+      });
+      syncBuiltinESMExports();
+    };
+    afterEach(() => {
+      mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    const queueFiles = async (root: string) =>
+      (await readdir(join(root, "outbox"))).filter((f) => f !== ".lock").sort();
+
+    for (const code of ["EISDIR", "EPERM", "ENOTSUP", "EINVAL"])
+      it(`a link that fails with ${code} still queues the attempt, and it is sent`, async () => {
+        noLinks(code);
+        const t = setup();
+        await t.add("a1");
+        assert.deepEqual(await queueFiles(t.root), ["a1.json"]); // no temp or claim file left
+        await t.outbox.flush();
+        assert.deepEqual(t.answers, ["a1"]);
+      });
+
+    it("two adds of one attempt keep the first envelope", async () => {
+      noLinks("EISDIR");
+      const t = setup(async () => {
+        throw new ApiError(0, "offline");
+      });
+      await t.add("a1");
+      await t.outbox.flush(); // retry state is written into the file
+      const first = await readFile(t.file("a1"), "utf8");
+      await t.outbox.add(
+        `${SITE}|${ASSIGNMENT}`,
+        SITE,
+        ASSIGNMENT,
+        "a1",
+        { ...ENVELOPE, ct: "second" },
+        "u1",
+      );
+      assert.equal(await readFile(t.file("a1"), "utf8"), first);
+      assert.deepEqual(await queueFiles(t.root), ["a1.json"]);
+    });
+
+    it("two windows adding one attempt at the same moment queue one whole copy", async () => {
+      noLinks("EISDIR");
+      const root = join(dir, "pair");
+      const one = setup(undefined, root);
+      const two = setup(undefined, root);
+      const results = await Promise.allSettled(
+        Array.from({ length: 6 }, (_, i) => (i % 2 ? one : two).add("a1")),
+      );
+      assert.ok(results.some((r) => r.status === "fulfilled"));
+      const item = JSON.parse(await readFile(one.file("a1"), "utf8"));
+      assert.equal(item.envelope.ct, "a1"); // never half of a file
+      assert.deepEqual(await queueFiles(root), ["a1.json"]);
+    });
+
+    it("makes the final name itself, whole, and an existing queue file is never replaced", async () => {
+      noLinks("EISDIR");
+      const t = setup();
+      await t.add("a1");
+      assert.deepEqual(await queueFiles(t.root), ["a1.json"]); // no claim, no temp file
+      assert.equal(
+        JSON.parse(await readFile(t.file("a1"), "utf8")).envelope.ct,
+        "a1",
+      );
+    });
+
+    it("a write that fails removes only the file this add made", async () => {
+      noLinks("EISDIR");
+      const t = setup();
+      await t.add("a2"); // another attempt, queued already
+      const open = fsp.open;
+      mock.method(fsp, "open", async (path: string, flags: string) => {
+        const handle = await open(path, flags);
+        if (String(path).endsWith("a1.json"))
+          handle.write = async () => {
+            throw new Error("ENOSPC: disk full");
+          };
+        return handle;
+      });
+      syncBuiltinESMExports();
+      await assert.rejects(t.add("a1"), /disk full/);
+      assert.deepEqual(await queueFiles(t.root), ["a2.json"]);
+    });
+
+    it("a queue file still being written is left for the next flush, not set aside", async () => {
+      noLinks("EISDIR");
+      const t = setup();
+      await mkdir(join(t.root, "outbox"), { recursive: true });
+      await writeFile(t.file("a1"), '{"labKey":"s|x"'); // another window, mid-write
+      await t.outbox.flush();
+      assert.deepEqual(await queueFiles(t.root), ["a1.json"]);
+      assert.deepEqual(t.answers, []);
+    });
+
+    it("an add finds a half file a crashed window left and queues the attempt again", async () => {
+      noLinks("EISDIR");
+      const t = setup();
+      await mkdir(join(t.root, "outbox"), { recursive: true });
+      await writeFile(t.file("a1"), '{"labKey":"s|x"'); // the window died here
+      await ageOf(t.file("a1"));
+      await t.add("a1");
+      await t.outbox.flush();
+      assert.deepEqual(t.answers, ["a1"]);
+      assert.deepEqual(await queueFiles(t.root), ["a1.broken"]); // set aside, not lost
+    });
+
+    it("an add that finds a whole queue file, or a fresh half one, leaves it alone", async () => {
+      noLinks("EISDIR");
+      const t = setup();
+      await mkdir(join(t.root, "outbox"), { recursive: true });
+      await writeFile(t.file("a1"), '{"labKey":"s|x"'); // being written right now
+      await t.add("a1");
+      assert.equal(await readFile(t.file("a1"), "utf8"), '{"labKey":"s|x"');
+    });
+  });
+
+  it("a queue file that cannot be read stops neither the others nor that attempt, which can be queued again", async () => {
+    const t = setup();
+    await t.add("a2");
+    await writeFile(t.file("a1"), '{"labKey":"s|x","site":'); // half of a file
+    await ageOf(t.file("a1")); // left by a window that is gone, not one still writing
+    await t.outbox.flush();
+    assert.deepEqual(t.answers, ["a2"]); // the good one was sent
+    assert.deepEqual(
+      (await readdir(join(t.root, "outbox"))).filter((f) => f !== ".lock"),
+      ["a1.broken"], // set aside, not lost
+    );
+    await t.add("a1"); // the history still says waiting, so it is queued again
+    await t.outbox.flush();
+    assert.deepEqual(t.answers, ["a2", "a1"]);
   });
 });
