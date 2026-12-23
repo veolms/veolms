@@ -363,20 +363,20 @@ function EmptyState({
   return (
     <div className="flex min-h-72 flex-col items-center justify-center px-8 text-center">
       <div
-        className="mb-3 flex size-14 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent)"
+        className="mb-3 flex size-14 items-center justify-center rounded-full bg-(--accent-soft) text-(--accent-ink)"
         aria-hidden="true"
       >
         {icon}
       </div>
       <p className="m-0 text-base font-semibold text-(--text)">{title}</p>
-      <p className="mt-1 max-w-xs text-sm leading-relaxed text-(--muted)">
+      <p className="m-0 mt-1 max-w-xs text-sm leading-relaxed text-(--muted)">
         {text}
       </p>
       {action && (
         <button
           type="button"
           onClick={action.onClick}
-          className="mt-4 cursor-pointer rounded-full border border-(--border) px-4 py-1.5 text-sm font-semibold text-(--text) transition-colors hover:bg-(--hover)"
+          className="mt-4 h-9 cursor-pointer rounded-full border border-[color-mix(in_srgb,var(--text)_16%,transparent)] px-4 text-sm! font-semibold! text-(--text) hover:bg-(--hover)"
         >
           {action.label}
         </button>
