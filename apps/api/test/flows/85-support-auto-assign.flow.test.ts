@@ -241,4 +241,35 @@ await test("finishing your own ticket, or taking it back, writes nothing", async
   assert.equal((await agentNews(learner.client)).length, before);
 });
 
+await test("with nobody set for its category a ticket stays unassigned, and the whole team hears of it", async () => {
+  await admin.put("/v1/support/admin/routes/payment", { userIds: [] });
+  const ticket = await report(learner.client, {
+    category: "payment",
+    content: "I was charged twice",
+  });
+  assert.equal(await assigneeOf(ticket.id), null);
+  const assigned = await flow.database
+    .selectFrom("support_events")
+    .select("id")
+    .where("ticket_id", "=", ticket.id)
+    .where("type", "=", "assigned")
+    .execute();
+  assert.equal(assigned.length, 0);
+  const events = await flow.database
+    .selectFrom("outbox_events")
+    .select(["event_type", "payload"])
+    .where("event_type", "in", ["support.assigned", "support.ticket_created"])
+    .execute();
+  const about = events.filter(
+    (event) => (event.payload as { ticketId: string }).ticketId === ticket.id,
+  );
+  assert.deepEqual(
+    about.map((event) => event.event_type),
+    ["support.ticket_created"],
+  );
+  const told = (about[0]!.payload as { recipientUserIds: string[] })
+    .recipientUserIds;
+  assert.ok(told.includes(helper.userId), "everyone on the team is told");
+});
+
 await flow.close();
