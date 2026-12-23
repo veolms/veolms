@@ -4,14 +4,19 @@ import type {
   SubmitCodingRequest,
   SubmitCodingResponse,
 } from "@veolms/contracts";
-import { getApiError } from "../../lib/api-error";
+import { getApiError, isFinalRefusal } from "../../lib/api-error";
+import { useCurrentUser } from "../../services/auth";
 import {
   useCodingAttempt,
   useCodingSubmissions,
   useRefreshAfterCodingCheck,
   useSubmitCoding,
 } from "../../services/coding-practice";
-import { readPendingSubmit, writePendingSubmit } from "./deviceStore";
+import {
+  dropUnownedPendingSubmit,
+  readPendingSubmit,
+  writePendingSubmit,
+} from "./deviceStore";
 import { COULD_NOT_CHECK_TEXT } from "./serverCheck";
 
 export type SubmitOutcome =
@@ -40,6 +45,10 @@ export function useSubmitWithRetry(
 ) {
   const assignmentId = lesson.assignment.id;
   const mutation = useSubmitCoding(lesson);
+  // The saved submit belongs to the account that made it.
+  const userId = useCurrentUser().data?.id;
+  const userRef = useRef(userId);
+  userRef.current = userId;
   const refreshAfterCheck = useRefreshAfterCodingCheck(lesson);
   const [outcome, setOutcome] = useState<SubmitOutcome | null>(null);
   // The submit whose server check is still running.
@@ -159,11 +168,14 @@ export function useSubmitWithRetry(
     answered(verdict, watching.run);
   }, [watching, verdict, answered, refreshAfterCheck]);
   useEffect(() => {
-    // The server refused the read (the submit is gone, or no access): there is
-    // no verdict to wait for, so say so instead of staying on "checking".
-    if (!watching || !attemptRead.error || attemptRead.data) return;
-    const status = getApiError(attemptRead.error).status;
-    if (status < 400 || status >= 500 || status === 408) return;
+    // The server refused the read for good (the submit is gone, or no
+    // access), even after it once said "checking": there is no verdict to
+    // wait for, so say so instead of staying on "checking". A signed-out
+    // session or "too many requests" is not final: polling goes on, quietly.
+    if (!watching || !attemptRead.error) return;
+    if (attemptRead.data && attemptRead.data.check.status !== "checking")
+      return;
+    if (!isFinalRefusal(getApiError(attemptRead.error).status)) return;
     if (watching.run === run.current)
       setOutcome({ kind: "error", message: COULD_NOT_CHECK_TEXT });
     setWatching(null);
@@ -180,12 +192,13 @@ export function useSubmitWithRetry(
           : { ...sent, attemptId: crypto.randomUUID() };
       // Saved before it goes out, with its id: a reload or a back-online
       // resend before the answer comes sends this same submit, not a new one.
-      writePendingSubmit(assignmentId, payload);
+      const owner = userId;
+      writePendingSubmit(owner, assignmentId, payload);
       // Cleared by this submit's own answer only, not by an older one's.
       const forget = () => {
-        const saved = readPendingSubmit(assignmentId);
+        const saved = readPendingSubmit(owner, assignmentId);
         if (!saved || saved.attemptId === payload.attemptId)
-          writePendingSubmit(assignmentId, null);
+          writePendingSubmit(owner, assignmentId, null);
       };
       // A retry is still the run it first went out in; only a new submit starts a run.
       const sentIn = retryOf ?? ++run.current;
@@ -225,20 +238,16 @@ export function useSubmitWithRetry(
             if (current) setOutcome({ kind: "updated" });
             return;
           }
-          if (
-            typeof status === "number" &&
-            status >= 400 &&
-            status < 500 &&
-            status !== 408
-          ) {
+          if (isFinalRefusal(status)) {
             forget();
             waitingRun.current = null;
             if (current)
               setOutcome({ kind: "error", message: apiError.message });
             return;
           }
-          // Offline, a timeout or a busy server: keep it and try again.
-          writePendingSubmit(assignmentId, payload);
+          // Offline, a timeout, a busy server, a signed-out session or "too
+          // many requests": keep it and try again later.
+          writePendingSubmit(owner, assignmentId, payload);
           waitingRun.current = sentIn;
           if (current)
             setOutcome({
@@ -247,33 +256,43 @@ export function useSubmitWithRetry(
                 payload.results.length > 0 &&
                 payload.results.every((result) => result.passed),
             });
+          // "Too many requests" waits the longest (the route allows 30 an hour).
           const delay =
-            RETRY_DELAYS_MS[
-              Math.min(attempt.current, RETRY_DELAYS_MS.length - 1)
-            ]!;
+            status === 429
+              ? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]!
+              : RETRY_DELAYS_MS[
+                  Math.min(attempt.current, RETRY_DELAYS_MS.length - 1)
+                ]!;
           attempt.current += 1;
-          timer.current = window.setTimeout(
-            () => resend.current(payload, sentIn),
-            delay,
-          );
+          // Only for the account that made it, even if the page changes account.
+          timer.current = window.setTimeout(() => {
+            if (userRef.current === owner) resend.current(payload, sentIn);
+          }, delay);
         },
       });
     },
-    [assignmentId, mutation, answered, refreshAfterCheck],
+    [assignmentId, userId, mutation, answered, refreshAfterCheck],
   );
   resend.current = send;
 
-  // A submit left on the device by an earlier visit goes out now.
+  // A submit this account left on the device by an earlier visit goes out now.
+  // Only once the account is known, so it is never sent as someone else's.
   useEffect(() => {
-    const pending = readPendingSubmit(assignmentId);
+    if (!userId) return;
+    dropUnownedPendingSubmit(assignmentId);
+    const pending = readPendingSubmit(userId, assignmentId);
     if (pending && pending.versionId === lesson.exercise.versionId) {
       // Its run is fixed now, so a back-online resend while it is still out keeps it.
       const restored = ++run.current;
       waitingRun.current = restored;
       send(pending, restored);
-    } else if (pending) writePendingSubmit(assignmentId, null);
+    } else if (pending) writePendingSubmit(userId, assignmentId, null);
+    // Once per opened exercise and account.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assignmentId, userId]);
+  useEffect(() => {
     const onOnline = () => {
-      const waiting = readPendingSubmit(assignmentId);
+      const waiting = readPendingSubmit(userRef.current, assignmentId);
       if (waiting && !inFlight.current)
         send(waiting, waitingRun.current ?? undefined);
     };

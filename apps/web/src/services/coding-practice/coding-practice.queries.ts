@@ -1,5 +1,5 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { getApiError } from "../../lib/api-error";
+import { getApiError, isFinalRefusal } from "../../lib/api-error";
 import { codingKeys } from "./coding-practice.keys";
 import { codingPracticeService } from "./coding-practice.service";
 
@@ -129,11 +129,13 @@ export function useCodingAttempt(
     queryFn: () => codingPracticeService.getAttempt(assignmentId!, attemptId!),
     enabled: Boolean(assignmentId && attemptId),
     staleTime: 0,
-    retry: retryUnlessRefused,
+    retry: (count, error) =>
+      count < 2 && !isFinalRefusal(getApiError(error).status),
     refetchIntervalInBackground: true,
-    // A refusal (gone, no access) will not change by asking again.
+    // A final refusal (gone, no access) will not change by asking again; a
+    // signed-out session or "too many requests" will, so those go on.
     refetchInterval: (query) =>
-      query.state.error && !retryUnlessRefused(0, query.state.error)
+      query.state.error && isFinalRefusal(getApiError(query.state.error).status)
         ? false
         : checkPollInterval(pollSince),
   });
