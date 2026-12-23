@@ -190,17 +190,22 @@ export function StudentsPage({
   };
 
   // Opening adds a step for Back; moving on and closing replace it. The search
-  // stays in the address throughout.
-  const showStudent = (username: string | null) =>
+  // stays in the address throughout: taken from what was typed, as a press
+  // right after typing comes before `searchParams` has the new one.
+  const showStudent = (username: string | null) => {
+    const query = new URLSearchParams(searchParams);
+    if (debouncedSearch) query.set("q", debouncedSearch);
+    else query.delete("q");
     void navigate(
       {
         pathname: username
           ? `/students/${encodeURIComponent(username)}`
           : "/students",
-        search: searchParams.toString(),
+        search: query.toString(),
       },
       { replace: openUsername !== null, state: withKeepScroll(null) },
     );
+  };
   const openIndex = students.findIndex(
     (student) => student.username === openUsername,
   );
