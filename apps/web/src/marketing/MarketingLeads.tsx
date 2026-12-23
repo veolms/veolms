@@ -6,11 +6,16 @@ import {
 } from "@veolms/contracts";
 import { PaperPlaneRightIcon as Send } from "@phosphor-icons/react/PaperPlaneRight";
 import { UserFocusIcon as UserFocus } from "@phosphor-icons/react/UserFocus";
-import { Link, useSearchParams } from "react-router";
+import { Link } from "react-router";
 
 import { Button } from "../components/Button";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
+import {
+  FilterBar,
+  filterControlClasses,
+  filterSelectTriggerClasses,
+} from "../components/FilterBar";
 import { cn } from "../lib/utils";
 import type { NavigateTo } from "../routing/navigation";
 import { useMarketingLeads } from "../services/marketing";
@@ -20,17 +25,13 @@ import { PERIOD_OPTIONS } from "./MarketingOverviewCard";
 import { MarketingToolbar } from "./MarketingToolbar";
 import {
   campaignPathOf,
-  followUpPathOf,
   formatWhen,
+  newCampaignPath,
   type MarketingChannel,
 } from "./marketingHelpers";
-import {
-  CardHeader,
-  EmptyState,
-  LoadFailed,
-  StatusChip,
-  divideClass,
-} from "./marketingUi";
+import { EmptyState, LoadFailed, StatusChip, divideClass } from "./marketingUi";
+import { SearchField } from "./SearchField";
+import { useAddressFilters } from "./useAddressFilters";
 
 const linkClass =
   "rounded text-inherit no-underline hover:text-(--accent) hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)";
@@ -78,7 +79,9 @@ function LeadRow({
   );
 }
 
-const periodFrom = (value: string | null): MarketingPeriod =>
+const FILTER_KEYS = ["q", "days"] as const;
+
+const periodFrom = (value: string): MarketingPeriod =>
   MARKETING_PERIODS.find((days) => String(days) === value) ??
   DEFAULT_MARKETING_PERIOD;
 
@@ -90,9 +93,9 @@ export function MarketingLeads({
   channel: MarketingChannel;
   onNavigatePage?: NavigateTo;
 }) {
-  const [params, setParams] = useSearchParams();
-  const days = periodFrom(params.get("days"));
-  const list = useMarketingLeads(channel, days);
+  const [values, setValues] = useAddressFilters(FILTER_KEYS);
+  const days = periodFrom(values.days);
+  const list = useMarketingLeads(channel, days, values.q);
   const leads = list.data?.pages.flatMap((page) => page.leads) ?? [];
   return (
     <>
@@ -102,8 +105,11 @@ export function MarketingLeads({
         onNavigatePage={onNavigatePage}
       >
         <Button
+          // It goes to all of them, not only those searched for.
           disabled={leads.length === 0}
-          onClick={() => onNavigatePage?.(followUpPathOf(channel, days))}
+          onClick={() =>
+            onNavigatePage?.(newCampaignPath({ channel, leads: days }))
+          }
         >
           <Send size={16} weight="bold" />
           Follow up
@@ -113,24 +119,22 @@ export function MarketingLeads({
         aria-label="Leads"
         className={cn(surfaceClass, "@container min-w-0")}
       >
-        <CardHeader
-          title="Leads"
-          description={
-            channel === "whatsapp"
-              ? "Clicked or replied, and haven’t bought since."
-              : "Clicked, and haven’t bought since."
-          }
-        >
-          <ThemedSelect
-            value={String(days)}
-            onValueChange={(next) =>
-              setParams({ days: next }, { replace: true })
-            }
-            options={PERIOD_OPTIONS}
-            ariaLabel="Period"
-            triggerClassName="h-9 w-36 rounded-lg px-3 text-[13px]"
+        <FilterBar className="flex-row! gap-2 px-4 py-3 sm:px-7">
+          <SearchField
+            label="Search leads"
+            value={values.q}
+            onSearch={(q) => setValues({ q })}
           />
-        </CardHeader>
+          <div className={cn(filterControlClasses, "w-36 shrink-0 sm:w-44")}>
+            <ThemedSelect
+              value={String(days)}
+              onValueChange={(next) => setValues({ days: next })}
+              options={PERIOD_OPTIONS}
+              ariaLabel="Period"
+              triggerClassName={`${filterSelectTriggerClasses} w-full`}
+            />
+          </div>
+        </FilterBar>
         {list.isPending ? (
           <CenteredLoadingSpinner
             label="Loading leads"
@@ -144,14 +148,20 @@ export function MarketingLeads({
         ) : leads.length === 0 ? (
           <EmptyState
             icon={UserFocus}
-            title="No leads yet"
-            text="People who show interest in a campaign appear here."
+            title={values.q ? "Nothing matches" : "No leads yet"}
+            text={
+              values.q
+                ? "Try other words or a longer period."
+                : channel === "whatsapp"
+                  ? "People who click or reply and haven’t bought since."
+                  : "People who click and haven’t bought since."
+            }
           />
         ) : (
           <>
             <ul className={`m-0 list-none p-0 ${divideClass}`}>
               {leads.map((lead) => (
-                <LeadRow key={lead.userId} lead={lead} channel={channel} />
+                <LeadRow key={lead.id} lead={lead} channel={channel} />
               ))}
             </ul>
             <InfiniteListEnd

@@ -2,29 +2,44 @@ import { useState } from "react";
 import type { MarketingEmail } from "@veolms/contracts";
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
-import { StopCircleIcon as StopCircle } from "@phosphor-icons/react/StopCircle";
+import { UserFocusIcon as UserFocus } from "@phosphor-icons/react/UserFocus";
+
 import { Button } from "../components/Button";
-import { PageBackButton } from "../components/PageBackButton";
+import { PageHeading } from "../components/PageHeading";
 import { getApiError } from "../lib/api-error";
+import { cn } from "../lib/utils";
 import type { NavigateTo } from "../routing/navigation";
 import {
   useCancelMarketingEmail,
   useDuplicateMarketingEmail,
+  usePauseMarketingEmail,
   useResendMarketingEmail,
+  useScheduleMarketingEmail,
 } from "../services/marketing";
 import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 import { fieldClass } from "../workshops/workshopHelpers";
+import { CampaignControls } from "./campaign/CampaignControls";
+import {
+  EMAIL_STATUS_TONES,
+  EMAIL_STATUS_WORDS,
+  MARKETING_PATH,
+  audienceSummary,
+  formatWhen,
+  leadsPathOf,
+  marketingEmailPath,
+} from "./marketingHelpers";
 import { MarketingPreview } from "./MarketingPreview";
 import { MarketingReport } from "./MarketingReport";
 import {
-  MARKETING_PATH,
-  emailStatusClass,
-  emailStatusLabel,
-  formatWhen,
-  marketingEmailPath,
-} from "./marketingHelpers";
+  ErrorBanner,
+  FieldLabel,
+  NoticeBanner,
+  StatusChip,
+  dividerClass,
+} from "./marketingUi";
+import { useAudienceTotal } from "./people/useAudienceTotal";
 
-/** A broadcast that has started: its results, and what can still be done. */
+/** An email campaign that is no longer a draft: controls, numbers, people. */
 export function MarketingSentEmail({
   email,
   onNavigatePage,
@@ -37,110 +52,137 @@ export function MarketingSentEmail({
   const duplicate = useDuplicateMarketingEmail();
   const resend = useResendMarketingEmail();
   const cancel = useCancelMarketingEmail();
+  const pause = usePauseMarketingEmail();
+  const schedule = useScheduleMarketingEmail();
   const [resendOpen, setResendOpen] = useState(false);
-  const [stopOpen, setStopOpen] = useState(false);
   const [subject, setSubject] = useState(
     `In case you missed it: ${email.subject}`.slice(0, 150),
   );
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const scheduled = email.status === "scheduled";
+  const { count } = useAudienceTotal(
+    "email",
+    scheduled ? email.audience : null,
+  );
   const finished = email.status === "sent" || email.status === "cancelled";
   const notOpened = email.stats.sent - email.stats.opened;
   const isResend = email.audience?.segment.type === "not_opened";
 
-  async function copy() {
+  async function run(work: () => Promise<unknown>) {
+    setError("");
     try {
-      const created = await duplicate.mutateAsync(email.id);
-      onNavigatePage?.(marketingEmailPath(created.id));
+      await work();
     } catch (failure) {
       setError(getApiError(failure).message);
     }
   }
-
-  async function startResend() {
-    try {
-      const created = await resend.mutateAsync({ id: email.id, subject });
-      setResendOpen(false);
-      setNotice?.(
-        "A copy for those who didn't open is ready. Check it, then send.",
-      );
-      onNavigatePage?.(marketingEmailPath(created.id));
-    } catch (failure) {
-      setError(getApiError(failure).message);
-    }
-  }
+  const open = ({ id }: MarketingEmail) =>
+    onNavigatePage?.(marketingEmailPath(id));
 
   return (
     <main
-      className="mx-auto grid w-full max-w-[1800px] gap-6"
+      className="mx-auto grid w-full max-w-[1800px] gap-5"
       aria-labelledby="marketing-sent-title"
     >
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0">
-          <PageBackButton
-            onClick={() => onNavigatePage?.(MARKETING_PATH)}
-            label="Back to emails"
-            title="Back to emails"
-            className="mb-3"
-          />
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1
-              id="marketing-sent-title"
-              className="m-0 min-w-0 truncate text-[clamp(1.6rem,2.2vw,2rem)] font-bold leading-tight tracking-[-0.035em] text-(--text)"
-            >
-              {email.name}
-            </h1>
-            <span
-              className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${emailStatusClass(email.status)}`}
-            >
-              {emailStatusLabel(email.status)}
-            </span>
-          </div>
-          <p className="mt-1.5 mb-0 text-[0.88rem] leading-6 text-(--muted)">
+      <header className={cn("grid gap-3 border-b pb-4", dividerClass)}>
+        <PageHeading
+          id="marketing-sent-title"
+          title={email.name}
+          description={email.description || email.subject}
+          onNavigateBack={() => onNavigatePage?.(MARKETING_PATH)}
+          copyClassName="min-w-0 break-words"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex flex-wrap items-center gap-2 text-[13px] text-(--muted)">
+            <StatusChip tone={EMAIL_STATUS_TONES[email.status]}>
+              {EMAIL_STATUS_WORDS[email.status]}
+            </StatusChip>
             {email.startedAt ? `Started ${formatWhen(email.startedAt)}` : null}
-            {email.finishedAt
-              ? ` · finished ${formatWhen(email.finishedAt)}`
-              : null}
-            {" · "}“{email.subject}”
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-          {email.status === "sending" ? (
-            <Button variant="danger" onClick={() => setStopOpen(true)}>
-              <StopCircle size={16} />
-              Stop sending
-            </Button>
-          ) : null}
-          <Button
-            variant="quiet"
-            onClick={() => void copy()}
-            disabled={duplicate.isPending}
+            {email.audience ? (
+              <span>{audienceSummary(email.audience)}</span>
+            ) : null}
+          </span>
+          <CampaignControls
+            status={email.status}
+            scheduledAt={email.scheduledAt}
+            count={count}
+            isPending={
+              cancel.isPending || pause.isPending || schedule.isPending
+            }
+            // Cancelling a scheduled one makes it a draft again.
+            onEdit={() => void run(() => cancel.mutateAsync(email.id))}
+            onSend={(sendAt) =>
+              run(() => schedule.mutateAsync({ id: email.id, sendAt }))
+            }
+            onPause={() =>
+              void run(() => pause.mutateAsync({ id: email.id, paused: true }))
+            }
+            onResume={() =>
+              void run(() => pause.mutateAsync({ id: email.id, paused: false }))
+            }
+            onCancel={() => run(() => cancel.mutateAsync(email.id))}
           >
-            <Copy size={16} />
-            Duplicate
-          </Button>
-          {finished && !isResend ? (
-            <Button
-              onClick={() => setResendOpen(true)}
-              disabled={notOpened <= 0}
-            >
-              <ArrowClockwise size={16} weight="bold" />
-              Resend to people who didn’t open
-            </Button>
-          ) : null}
+            {email.stats.clicked > 0 ? (
+              <Button
+                variant="quiet"
+                onClick={() => onNavigatePage?.(leadsPathOf("email"))}
+              >
+                <UserFocus size={16} />
+                See leads
+              </Button>
+            ) : null}
+            {scheduled ? null : (
+              <Button
+                variant="quiet"
+                onClick={() =>
+                  void run(async () =>
+                    open(await duplicate.mutateAsync(email.id)),
+                  )
+                }
+                disabled={duplicate.isPending}
+              >
+                <Copy size={16} />
+                Duplicate
+              </Button>
+            )}
+          </CampaignControls>
         </div>
       </header>
 
-      {error ? (
-        <div
-          role="alert"
-          className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-500"
-        >
-          {error}
-        </div>
+      {email.status === "paused" ? (
+        <NoticeBanner>
+          <strong>Paused.</strong>{" "}
+          {email.pauseReason ?? "Nothing more is sent until you press Resume."}
+        </NoticeBanner>
       ) : null}
+      {scheduled && email.scheduledAt ? (
+        <NoticeBanner>
+          Scheduled for <strong>{formatWhen(email.scheduledAt)}</strong>.
+        </NoticeBanner>
+      ) : null}
+      {error ? <ErrorBanner>{error}</ErrorBanner> : null}
 
-      <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(380px,0.8fr)]">
-        <MarketingReport email={email} />
+      <div
+        className={cn(
+          "grid w-full min-w-0 items-start gap-5",
+          !scheduled && "xl:grid-cols-[minmax(0,1fr)_minmax(380px,0.7fr)]",
+        )}
+      >
+        {scheduled ? null : (
+          <div className="grid min-w-0 gap-5">
+            <MarketingReport
+              email={email}
+              action={
+                finished && !isResend && notOpened > 0 ? (
+                  <Button variant="helper" onClick={() => setResendOpen(true)}>
+                    <ArrowClockwise size={16} weight="bold" />
+                    Resend to those who didn’t open
+                  </Button>
+                ) : null
+              }
+            />
+          </div>
+        )}
         <div className="min-w-0 xl:sticky xl:top-4">
           <MarketingPreview
             subject={email.subject}
@@ -156,22 +198,26 @@ export function MarketingSentEmail({
         isOpen={resendOpen}
         isPending={resend.isPending}
         onClose={() => setResendOpen(false)}
-        onConfirm={() => void startResend()}
+        onConfirm={() =>
+          void run(async () => {
+            const copy = await resend.mutateAsync({ id: email.id, subject });
+            setNotice?.("A copy is ready. Check it, then send.");
+            // After the dialog's Back entry is gone.
+            window.setTimeout(() => open(copy), 50);
+          }).finally(() => setResendOpen(false))
+        }
         icon={ArrowClockwise}
-        title="Resend to people who didn't open"
-        description="A copy goes only to those who didn't open the first email. A new subject line gives it a second chance. You'll check it before it's sent."
+        title="Resend to those who didn’t open"
+        description="Makes a copy only for them. You check it before it’s sent."
         cancelLabel="Cancel"
         confirmLabel="Make the copy"
         pendingLabel="Making…"
         confirmDisabled={!subject.trim()}
       >
-        <div className="grid gap-1.5 text-left">
-          <label
-            htmlFor="marketing-resend-subject"
-            className="text-[13px] font-medium text-(--text)"
-          >
+        <div>
+          <FieldLabel htmlFor="marketing-resend-subject">
             New subject line
-          </label>
+          </FieldLabel>
           <input
             id="marketing-resend-subject"
             type="text"
@@ -182,26 +228,6 @@ export function MarketingSentEmail({
           />
         </div>
       </ConfirmActionModal>
-
-      <ConfirmActionModal
-        id="marketing-stop"
-        isOpen={stopOpen}
-        isPending={cancel.isPending}
-        onClose={() => setStopOpen(false)}
-        onConfirm={() =>
-          void cancel
-            .mutateAsync(email.id)
-            .then(() => setStopOpen(false))
-            .catch((failure: unknown) => setError(getApiError(failure).message))
-        }
-        icon={StopCircle}
-        tone="danger"
-        title="Stop sending this email?"
-        description="People who already got it keep it. Nobody else will get it, and it can't be restarted."
-        cancelLabel="Keep sending"
-        confirmLabel="Stop sending"
-        pendingLabel="Stopping…"
-      />
     </main>
   );
 }
