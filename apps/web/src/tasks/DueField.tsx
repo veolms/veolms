@@ -1,8 +1,9 @@
 import { useState } from "react";
 
 import { FilterChips } from "../components/FilterChips";
+import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { dayFromToday } from "./taskCatalog";
-import { taskFieldClasses, taskLabelClasses } from "./taskStyles";
+import { taskLabelClasses } from "./taskStyles";
 
 type Due = "none" | "today" | "tomorrow" | "date";
 const DUE_CHIPS: ReadonlyArray<{ id: Due; label: string }> = [
@@ -56,13 +57,12 @@ export function DueField({
         wrap
       />
       {due === "date" ? (
-        <input
-          type="date"
-          aria-label="Due date"
+        <ThemedDateTimePicker
+          dateOnly
+          ariaLabel="Due date"
           value={value ?? ""}
           min={dayFromToday()}
-          onChange={(event) => onChange(event.target.value || null)}
-          className={taskFieldClasses}
+          onChange={(day) => onChange(day || null)}
         />
       ) : null}
     </div>
