@@ -4,6 +4,7 @@ import { z } from "zod";
 import { findSetupLink, redact, tail } from "./redact.ts";
 import {
   cloudflareDns,
+  connectConfirm,
   FEATURES,
   newSecret,
   publicSummary,
@@ -12,6 +13,7 @@ import {
   restoreSettings,
   saveSettings,
   testFeature,
+  type ConnectLink,
   type Feature,
   type FeatureId,
   VEO_MEDIA_ONLY_KEYS,
@@ -25,6 +27,8 @@ export interface CollectedSettings {
   values: Record<string, string>;
   /** They agreed to stop using VeoLMS Media. */
   disconnectVeoMedia?: boolean;
+  /** The approved Veo Media link. Holds a secret: never put it in a result. */
+  link?: ConnectLink;
 }
 
 /** What the tools need from whoever runs them (our agent, or the MCP server). */
@@ -549,7 +553,7 @@ const configureFeature = defineTool({
     );
     if (!collected)
       return `The creator skipped ${FEATURES[asked].title} for now. Do not ask again unless they bring it up; it can be done later with: ${context.settingsCommand(asked)}`;
-    const { feature, values, disconnectVeoMedia } = collected;
+    const { feature, values, disconnectVeoMedia, link } = collected;
     const definition = FEATURES[feature];
 
     if (feature === "cloudflare_dns")
@@ -570,8 +574,16 @@ const configureFeature = defineTool({
       toSave,
       disconnectVeoMedia ? VEO_MEDIA_ONLY_KEYS : [],
     );
-    if (!saved.ok)
+    if (!saved.ok) {
+      // Restore not certain: the academy may be running on the new keys.
+      if (link && saved.restored) await connectConfirm(link, false);
       return `${definition.title} FAILED: ${saved.detail}\nTry again with: ${context.settingsCommand(feature)}`;
+    }
+    let oldKeysOff = true;
+    if (link && !(await connectConfirm(link, true))) {
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      oldKeysOff = await connectConfirm(link, true);
+    }
     const test = await testFeature(ssh, feature, values);
     const lines = [
       // Nothing in the 15 connected settings is for a person to read.
@@ -579,6 +591,10 @@ const configureFeature = defineTool({
         ? "Connected to VeoLMS Media.\nThe academy restarted and is answering."
         : `${definition.title} saved (${publicSummary(definition, values)}). ${saved.detail}`,
     ];
+    if (!oldKeysOff)
+      lines.push(
+        "Older keys for this academy could not be turned off. You can remove them under Connected academies on the Storage page of the VeoLMS Media dashboard.",
+      );
     if (test) lines.push(`Test: ${test}`);
     if (feature.startsWith("storage") && !test.includes("TEST_OK"))
       lines.push(
@@ -589,7 +605,7 @@ const configureFeature = defineTool({
       return `${definition.title} was NOT kept: the server refused the login, so the earlier settings were put back (${await restoreSettings(ssh)}). Check the user name and password and try again.\n${lines.join("\n")}`;
     if (disconnectVeoMedia) {
       context.progress?.(
-        "VeoLMS Media is disconnected. Its keys for this academy still exist: you can revoke them in the VeoLMS Media dashboard, on the Keys and Storage pages.",
+        "VeoLMS Media is disconnected. Its keys for this academy still work: to turn them off, open the Storage page of the VeoLMS Media dashboard and choose Disconnect under Connected academies.",
       );
       lines.push("VeoLMS Media was disconnected, as the creator confirmed.");
     }

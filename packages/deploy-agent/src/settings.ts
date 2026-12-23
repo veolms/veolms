@@ -419,8 +419,8 @@ export class ConnectError extends Error {
 }
 
 async function connectCall(
-  step: "start" | "finish",
-  body: Record<string, string>,
+  step: "start" | "finish" | "confirm",
+  body: Record<string, string | boolean>,
 ): Promise<any> {
   const base = (
     process.env.VEO_MEDIA_CONNECT_URL || "https://media.veolms.org"
@@ -434,6 +434,7 @@ async function connectCall(
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(20_000),
     });
+    if (response.status === 204) return undefined;
     answer = await response.json();
   } catch {
     throw new ConnectError(
@@ -494,6 +495,24 @@ export async function connectFinish(
   }
   const project = String(answer.project?.name ?? "").replace(/\p{Cc}/gu, "");
   return { values, project };
+}
+
+/**
+ * Tells Veo Media whether the settings were kept: yes turns off this academy's
+ * older keys, no turns off the ones just made. Never fails the setup: false
+ * means Veo Media did not take it.
+ */
+export async function connectConfirm(
+  link: ConnectLink,
+  ok: boolean,
+): Promise<boolean> {
+  const body = { id: link.id, secret: link.secret, ok };
+  try {
+    await connectCall("confirm", body);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Non-secret values, for the AI's summary. */
@@ -557,7 +576,12 @@ export async function saveSettings(
   ssh: Shell,
   values: Record<string, string>,
   remove: string[] = [],
-): Promise<{ ok: boolean; detail: string }> {
+): Promise<{
+  ok: boolean;
+  /** Not saved, and the earlier settings are certainly the ones in use. */
+  restored: boolean;
+  detail: string;
+}> {
   const lines = Object.entries(values)
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
@@ -588,15 +612,23 @@ export async function saveSettings(
     stdin: `${lines}\n`,
   });
   if (result.output.includes("NOT_INSTALLED"))
-    return { ok: false, detail: "VeoLMS is not installed on this server yet." };
+    return {
+      ok: false,
+      restored: true,
+      detail: "VeoLMS is not installed on this server yet.",
+    };
   if (result.output.includes("READY") && !result.output.includes("NOT_READY"))
     return {
       ok: true,
+      restored: false,
       detail: "Saved; the academy restarted and is answering.",
     };
+  // A line of its own, so nothing in the API's log can look like it.
+  const restored = /^RESTORED$/m.test(result.output);
   return {
     ok: false,
-    detail: `Saved, but the academy did not come back up, so the earlier settings were put back${result.output.includes("RESTORED") ? "" : " (check this: the restore may not have finished)"}. Log:\n${redact(result.output).slice(-4000)}`,
+    restored,
+    detail: `Saved, but the academy did not come back up, so the earlier settings were put back${restored ? "" : " (check this: the restore may not have finished)"}. Log:\n${redact(result.output).slice(-4000)}`,
   };
 }
 

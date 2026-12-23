@@ -11,6 +11,7 @@ import { firstMessage, SYSTEM_PROMPT } from "./agent/prompt.ts";
 import { runAgent } from "./agent/run.ts";
 import {
   checkValue,
+  connectConfirm,
   ConnectError,
   connectFinish,
   connectStart,
@@ -168,7 +169,7 @@ const isSkip = (answer: string) =>
 async function connectVeoMedia(
   shell: Shell,
   domain: string,
-): Promise<Record<string, string> | null> {
+): Promise<CollectedSettings | null> {
   const publicUrl = await envValue(shell, "PUBLIC_URL");
   const origin = URL.canParse(publicUrl)
     ? new URL(publicUrl).origin
@@ -180,7 +181,8 @@ async function connectVeoMedia(
         `\n  ${bold("Connect VeoLMS Media")}\n\n  1. Open this link in your browser:\n\n     ${bold(cyan(link.url))}\n\n  2. Sign in and approve the connection for ${origin}\n  3. Copy the 6-digit code it shows and paste it here\n`,
       );
       const values = await askConnectCode(shell, link);
-      if (values !== "expired") return values;
+      if (values !== "expired")
+        return values && { feature: "storage", values, link };
       console.log("  This link has expired or was already used.");
       if (!(await confirm("Make a new link?", false))) return null;
     }
@@ -209,8 +211,11 @@ async function askConnectCode(
     try {
       connected = await connectFinish(link, code);
     } catch (error) {
-      if (!(error instanceof ConnectError) || error.code === "bad_answer")
+      if (!(error instanceof ConnectError)) throw error;
+      if (error.code === "bad_answer") {
+        await connectConfirm(link, false);
         throw error;
+      }
       if (error.code === "expired" || error.code === "not_found")
         return "expired";
       console.log(
@@ -232,6 +237,7 @@ async function askConnectCode(
       );
       const go = await ask("Switch to VeoLMS Media anyway? [y/N]", "n");
       if (!["y", "yes"].includes(go.toLowerCase())) {
+        await connectConfirm(link, false);
         console.log("  Nothing was changed.");
         return null;
       }
@@ -274,10 +280,7 @@ async function promptFeature(
     if (chosen.id !== feature.id)
       return promptFeature(shell, FEATURES[chosen.id], domain);
   }
-  if (feature.id === "storage") {
-    const values = await connectVeoMedia(shell, domain);
-    return values && { feature: feature.id, values };
-  }
+  if (feature.id === "storage") return connectVeoMedia(shell, domain);
   const disconnectVeoMedia =
     feature.id === "storage_own" &&
     Boolean(await envValue(shell, "VEO_MEDIA_API_URL"));

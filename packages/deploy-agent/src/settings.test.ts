@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   checkValue,
+  connectConfirm,
   connectFinish,
   connectStart,
   FEATURES,
@@ -469,4 +470,119 @@ test("saving adds, replaces and removes lines in .env, and restores all of them 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("confirming takes an empty 204, and a failure is only a false", async () => {
+  await withVeoMedia(204, undefined, async (requests) => {
+    assert.equal(await connectConfirm(LINK, true), true);
+    assert.deepEqual(requests, [
+      {
+        path: "/connect/v1/confirm",
+        body: { id: "c1", secret: "terminal", ok: true },
+      },
+    ]);
+    process.env.VEO_MEDIA_CONNECT_URL = "http://127.0.0.1:1";
+    assert.equal(await connectConfirm(LINK, true), false);
+  });
+  await withVeoMedia(409, { error: { code: "not_finished" } }, async () => {
+    assert.equal(await connectConfirm(LINK, false), false);
+  });
+});
+
+test("Veo Media hears whether the settings were kept, and never fails the setup", async (t) => {
+  // The retry waits 2 seconds; not here. fetch needs its own timers unchanged.
+  const real = globalThis.setTimeout;
+  const wait = t.mock.method(globalThis, "setTimeout", ((
+    done: (...args: unknown[]) => void,
+    delay?: number,
+    ...args: unknown[]
+  ) => real(done, delay === 2_000 ? 0 : delay, ...args)) as typeof setTimeout);
+  const link = { ...LINK, secret: "link-secret" };
+  for (const { name, save, status, sent, output } of [
+    {
+      name: "kept",
+      save: "READY\n",
+      status: 204,
+      sent: [true],
+      output: /Website rebuilt/,
+    },
+    {
+      name: "restored",
+      save: "NOT_READY\nRESTORED\n",
+      status: 204,
+      sent: [false],
+      output: /FAILED/,
+    },
+    {
+      name: "restore not certain",
+      save: "NOT_READY\napi: not RESTORED\n",
+      status: 204,
+      sent: [],
+      output: /restore may not have finished/,
+    },
+    {
+      name: "confirm keeps failing",
+      save: "READY\n",
+      status: 500,
+      sent: [true, true],
+      output: /Connected to[^]*Older keys[^]*Website rebuilt/,
+    },
+  ])
+    await withVeoMedia(
+      status,
+      status === 204 ? undefined : {},
+      async (requests) => {
+        const ssh = fakeSsh(
+          [
+            [DOMAIN_LOOKUP, "learn.example.com\n"],
+            [SAVE, save],
+            [/PutObject/, "TEST_OK wrote and deleted a test file"],
+          ],
+          [],
+        );
+        let sentBeforeRebuild: number | undefined;
+        const execRoot: Shell["execRoot"] = (command, options) => {
+          if (command.includes("rebuild-web"))
+            sentBeforeRebuild = requests.length;
+          return ssh.execRoot(command, options);
+        };
+        const result = await runTool(
+          context(
+            { ...ssh, execRoot },
+            {
+              collectSettings: async () => ({
+                feature: "storage",
+                values: CONNECTED,
+                link,
+              }),
+            },
+          ),
+          "configure_feature",
+          { feature: "storage" },
+        );
+        assert.equal(result.isError, false, name);
+        assert.match(result.output, output, name);
+        assert.equal(/Older keys/.test(result.output), status === 500, name);
+        assert.ok(!result.output.includes(link.secret), name);
+        assert.deepEqual(
+          requests,
+          sent.map((ok) => ({
+            path: "/connect/v1/confirm",
+            body: { id: link.id, secret: link.secret, ok },
+          })),
+          name,
+        );
+        assert.equal(
+          sentBeforeRebuild,
+          save === "READY\n" ? sent.length : undefined,
+          name,
+        );
+      },
+    );
+  assert.deepEqual(
+    wait.mock.calls
+      .map((call) => call.arguments[1])
+      .filter((delay) => delay === 2_000),
+    [2_000],
+  );
 });

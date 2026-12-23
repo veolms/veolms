@@ -56,6 +56,11 @@ saved with the usual restart, rollback and storage test, then the website is
 rebuilt, because `CDN_URL` is part of its files. The AI never sees the code, the
 connection secret or the secret settings.
 
+`POST /connect/v1/confirm` then says whether the settings were kept: yes once
+the academy is back up (Veo Media turns off its older keys), no when the earlier
+settings were restored or the creator declined (it turns off the new ones), and
+nothing when the restore is not certain. A failed confirm never fails the setup.
+
 Choosing an own bucket (`storage_own`) while Veo Media is connected first asks
 the creator to confirm (default no). The same save then deletes the Veo Media
 lines from .env, makes a new `CDN_SIGNING_SECRET`, and the website is rebuilt.
