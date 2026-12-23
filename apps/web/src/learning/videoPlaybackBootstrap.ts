@@ -24,7 +24,10 @@ import {
   takeHeadStartedPlaybackBootstrap,
 } from "./playbackBootstrapHeadStart";
 import { isKnownWithoutVideo } from "./learningHlsBootstrap";
-import { adoptAccountResumePosition } from "./player/lessonPlayerPersistence";
+import {
+  adoptAccountResumePosition,
+  claimResumePosition,
+} from "./player/lessonPlayerPersistence";
 import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 
 const API_BASE_URL = getApiBaseUrl();
@@ -338,12 +341,20 @@ async function requestBootstrap(
   // Where the learner left this lesson on any device, taken when it is
   // newer than what this browser has: the players start from what this
   // browser has (see `readStartPosition`), and this comes before them.
-  if (bootstrap.resumePosition && !options.mediaId) {
-    adoptAccountResumePosition(
-      `${encodeURIComponent(options.courseSlug)}-lesson-${options.lessonNumber}`,
-      bootstrap.resumePosition.seconds,
-      bootstrap.resumePosition.savedAt,
+  if (!options.mediaId) {
+    const mediaKey = `${encodeURIComponent(options.courseSlug)}-lesson-${options.lessonNumber}`;
+    claimResumePosition(
+      mediaKey,
+      String(bootstrap.lessonId),
+      bootstrap.resumePosition?.seconds,
     );
+    if (bootstrap.resumePosition) {
+      adoptAccountResumePosition(
+        mediaKey,
+        bootstrap.resumePosition.seconds,
+        bootstrap.resumePosition.savedAt,
+      );
+    }
   }
   return bootstrap;
 }
