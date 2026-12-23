@@ -10,13 +10,24 @@ import type {
   MarketingTheme,
 } from "@veolms/contracts";
 
+import type { ChipTone } from "./marketingUi";
+
 export const MARKETING_PATH = "/marketing";
 export const MARKETING_AUTOMATIONS_PATH = "/marketing/automations";
+export const EMAIL_TEMPLATES_PATH = "/marketing/templates";
+export const MARKETING_ANALYTICS_PATH = "/marketing/analytics";
+
+export const emailTemplatePath = (id: string) =>
+  `${EMAIL_TEMPLATES_PATH}/${encodeURIComponent(id)}`;
 
 export type MarketingChannel = "email" | "whatsapp";
 
 export const leadsPathOf = (channel: MarketingChannel) =>
   channel === "email" ? "/marketing/leads" : "/marketing/whatsapp/leads";
+
+/** The channel's list of campaigns. */
+export const campaignsPathOf = (channel: MarketingChannel) =>
+  channel === "email" ? MARKETING_PATH : "/marketing/whatsapp";
 
 /** One campaign's page. */
 export const campaignPathOf = (channel: MarketingChannel, id: string) =>
@@ -24,9 +35,21 @@ export const campaignPathOf = (channel: MarketingChannel, id: string) =>
     ? marketingEmailPath(id)
     : `/marketing/whatsapp/messages/${encodeURIComponent(id)}`;
 
-/** The campaigns list, starting a new one to the leads of these days. */
-export const followUpPathOf = (channel: MarketingChannel, days: number) =>
-  `${channel === "email" ? MARKETING_PATH : "/marketing/whatsapp"}?leads=${days}`;
+/** A new campaign: from a template, or to the leads of these days. */
+export function newCampaignPath({
+  channel,
+  templateId,
+  leads,
+}: {
+  channel: MarketingChannel;
+  templateId?: string;
+  leads?: number;
+}): string {
+  const query = new URLSearchParams({ channel });
+  if (templateId) query.set("templateId", templateId);
+  if (leads) query.set("leads", String(leads));
+  return `/marketing/new?${query}`;
+}
 
 export function marketingEmailPath(id: string): string {
   return `/marketing/emails/${id}`;
@@ -41,6 +64,10 @@ export type MarketingView =
   | { kind: "emails" }
   | { kind: "automations" }
   | { kind: "leads" }
+  | { kind: "templates" }
+  | { kind: "template"; id: string }
+  | { kind: "new-campaign" }
+  | { kind: "analytics" }
   | { kind: "email"; id: string }
   | { kind: "automation"; key: string }
   /** The WhatsApp screens read the rest of the path themselves. */
@@ -55,43 +82,45 @@ export function marketingViewOf(pathname: string): MarketingView {
   }
   if (parts[1] === "automations") return { kind: "automations" };
   if (parts[1] === "leads") return { kind: "leads" };
+  if (parts[1] === "templates") {
+    return parts[2]
+      ? { kind: "template", id: decodeURIComponent(parts[2]) }
+      : { kind: "templates" };
+  }
+  if (parts[1] === "new") return { kind: "new-campaign" };
+  if (parts[1] === "analytics") return { kind: "analytics" };
   return { kind: "emails" };
 }
 
-export function emailStatusLabel(status: MarketingEmailStatus): string {
-  switch (status) {
-    case "draft":
-      return "Draft";
-    case "scheduled":
-      return "Scheduled";
-    case "sending":
-      return "Sending";
-    case "sent":
-      return "Sent";
-    case "cancelled":
-      return "Stopped";
-    case "active":
-      return "On";
-    case "paused":
-      return "Off";
-  }
-}
+/** The statuses a campaign goes through; "active" is an automation's. */
+export const EMAIL_CAMPAIGN_STATUSES = [
+  "draft",
+  "scheduled",
+  "sending",
+  "paused",
+  "sent",
+  "cancelled",
+] as const satisfies readonly MarketingEmailStatus[];
 
-export function emailStatusClass(status: MarketingEmailStatus): string {
-  switch (status) {
-    case "scheduled":
-      return "bg-(--accent)/12 text-(--accent) border border-(--accent)/20";
-    case "sending":
-    case "active":
-      return "bg-emerald-500/12 text-emerald-500 border border-emerald-500/20";
-    case "cancelled":
-      return "bg-rose-500/12 text-rose-500 border border-rose-500/20";
-    case "sent":
-    case "draft":
-    case "paused":
-      return "bg-(--canvas) text-(--muted) border border-[color-mix(in_srgb,var(--text)_12%,transparent)]";
-  }
-}
+export const EMAIL_STATUS_WORDS: Record<MarketingEmailStatus, string> = {
+  draft: "Draft",
+  scheduled: "Scheduled",
+  sending: "Sending",
+  paused: "Paused",
+  sent: "Sent",
+  cancelled: "Cancelled",
+  active: "On",
+};
+
+export const EMAIL_STATUS_TONES: Record<MarketingEmailStatus, ChipTone> = {
+  draft: "plain",
+  scheduled: "accent",
+  sending: "accent",
+  paused: "amber",
+  sent: "green",
+  cancelled: "red",
+  active: "green",
+};
 
 /** "42%" of those sent; "—" before anything was sent. */
 export function rateOf(part: number, stats: MarketingEmailStats): string {
@@ -206,7 +235,44 @@ export const SEGMENT_CHOICES: readonly {
     label: "Leads",
     hint: "Showed interest in a campaign and haven't bought since.",
   },
+  {
+    type: "none",
+    label: "Only people I pick",
+    hint: "The students and lists you add below.",
+  },
 ];
+
+/** The audience's first part in a few words: "Bought a course · 2 courses". */
+export function audienceSummary(audience: MarketingAudience): string {
+  const { segment, userIds = [], listIds = [], excludeCourseIds } = audience;
+  const count = (value: number, one: string, many: string) =>
+    `${formatCount(value)} ${value === 1 ? one : many}`;
+  const base =
+    segment.type === "not_opened"
+      ? "Didn’t open the first email"
+      : (SEGMENT_CHOICES.find(({ type }) => type === segment.type)?.label ??
+        "");
+  const leftOut = audience.excludeUserIds?.length ?? 0;
+  return [
+    "courseIds" in segment && segment.courseIds.length
+      ? `${base} (${count(segment.courseIds.length, "course", "courses")})`
+      : "days" in segment
+        ? `${base} (${count(segment.days, "day", "days")})`
+        : segment.type === "none"
+          ? null
+          : base,
+    userIds.length
+      ? count(userIds.length, "picked student", "picked students")
+      : null,
+    listIds.length ? count(listIds.length, "list", "lists") : null,
+    excludeCourseIds.length
+      ? `without ${count(excludeCourseIds.length, "course", "courses")}`
+      : null,
+    leftOut ? `${count(leftOut, "student", "students")} left out` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export function defaultSegment(
   type: MarketingSegmentType,
@@ -228,18 +294,23 @@ export function defaultSegment(
       return { type: "not_started", courseIds: [] };
     case "leads":
       return { type: "leads", days: 30 };
+    case "none":
+      return { type: "none" };
     case "not_opened":
       return { type: "all" };
   }
 }
 
-/** Whether the audience is complete enough to count (a course or workshop picked). */
+/** Whether it can be counted: a course, a workshop or a person is picked. */
 export function audienceIsComplete(audience: MarketingAudience): boolean {
   const segment = audience.segment;
   if (segment.type === "bought" || segment.type === "not_bought") {
     return segment.courseIds.length > 0;
   }
   if (segment.type === "workshop") return Boolean(segment.workshopId);
+  if (segment.type === "none") {
+    return Boolean(audience.userIds?.length || audience.listIds?.length);
+  }
   return true;
 }
 
