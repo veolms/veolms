@@ -341,10 +341,13 @@ export const MessageBubble = memo(function MessageBubble({
       // Off-screen messages skip layout and paint (sizes are remembered),
       // so a chat with thousands of messages scrolls as lightly as a short one.
       // The row with the reaction bar paints outside itself (the bar
-      // floats over the message above), which `auto` would clip.
+      // floats over the message above), which `auto` would clip. It keeps
+      // the size rule: a row that loses it forgets its height, stood at 56px
+      // when unselected, and a tall last message threw the chat upwards.
+      "[contain-intrinsic-size:auto_56px]",
       showReactionBar
         ? "z-30 [content-visibility:visible]"
-        : "[contain-intrinsic-size:auto_56px] [content-visibility:auto]",
+        : "[content-visibility:auto]",
       // A long press selects the message (WhatsApp), not the phone's own
       // text selection and callout; Copy is in the selection bar.
       "[-webkit-touch-callout:none] [@media(hover:none)]:select-none",
