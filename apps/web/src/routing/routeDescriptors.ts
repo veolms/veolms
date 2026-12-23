@@ -29,6 +29,7 @@ export type ShellPage =
   | "courses"
   | "coupons"
   | "coupon-builder"
+  | "marketing"
   | "workshops"
   | "workshop-builder"
   | "workshops-browse"
@@ -606,6 +607,35 @@ export const routeDescriptors = {
     title: "Coding practice",
     description: "Solve a coding question in the browser.",
   },
+  marketing: {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Marketing",
+    description:
+      "Email your students: announcements, offers and automatic follow-ups.",
+  },
+  "marketing-automations": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Automations",
+    description: "Emails that send themselves at the right moment.",
+  },
+  "marketing-email": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Email",
+    description: "Write, send and follow one marketing email.",
+  },
+  "marketing-automation": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Automation",
+    description: "One automatic email: its words, timing and results.",
+  },
   "support-inbox": {
     kind: "shell",
     page: "extension",
@@ -647,6 +677,10 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   team: "/team",
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
+  marketing: "/marketing",
+  "marketing-automations": "/marketing/automations",
+  "marketing-email": "/marketing/emails/:emailId",
+  "marketing-automation": "/marketing/automations/:automationKey",
   "workshop-create": "/workshops/new",
   "workshop-edit": "/workshops/:workshopId/edit",
   workshops: "/workshops",
@@ -719,6 +753,10 @@ const canonicalPathsByRouteId = {
   "platform-legal": "/platform/legal",
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
+  marketing: "/marketing",
+  "marketing-automations": "/marketing/automations",
+  "marketing-email": "/marketing/emails/:emailId",
+  "marketing-automation": "/marketing/automations/:automationKey",
   "workshop-create": "/workshops/new",
   "workshop-edit": "/workshops/:workshopId/edit",
   workshops: "/workshops",
@@ -908,6 +946,18 @@ export const getEffectiveRouteId = (
 
   if (routeId === "workshop-edit") {
     return /^\/workshops\/[0-9a-f-]{36}\/edit$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-email") {
+    return /^\/marketing\/emails\/[0-9a-f-]{36}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-automation") {
+    return /^\/marketing\/automations\/[a-z_]{3,40}$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }

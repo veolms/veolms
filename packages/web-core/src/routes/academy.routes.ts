@@ -98,6 +98,20 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "tasks",
       caseSensitive: true,
     }),
+    // Email marketing: the lists, one email, one automation.
+    route("marketing", marker, { id: "marketing", caseSensitive: true }),
+    route("marketing/automations", marker, {
+      id: "marketing-automations",
+      caseSensitive: true,
+    }),
+    route("marketing/emails/:emailId", marker, {
+      id: "marketing-email",
+      caseSensitive: true,
+    }),
+    route("marketing/automations/:automationKey", marker, {
+      id: "marketing-automation",
+      caseSensitive: true,
+    }),
     route("support-inbox/:inboxTab?", "routes/support/inbox.tsx", {
       id: "support-inbox",
       caseSensitive: true,
