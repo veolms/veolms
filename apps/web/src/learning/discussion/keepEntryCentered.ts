@@ -14,8 +14,8 @@ export function releaseHeldPlayer(): void {
 }
 
 /**
- * Brings a discussion entry into view at once (the middle of the screen, or
- * just under the video where that stays at the top) and keeps it
+ * Brings a discussion entry into view at once (the middle of the screen; on a
+ * phone, scrolled no further than shows it under the video) and keeps it
  * there while the page settles. The list is virtualized and the lesson above
  * it is still loading, so the first jump lands on a layout that then grows.
  * It runs for `checks` looks at the page (150ms apart) and gives up as soon
@@ -40,7 +40,9 @@ export function keepEntryCentered(
   let running = true;
   let lastAim = Number.NEGATIVE_INFINITY;
   let lastTop = Number.NaN;
-  // On a phone the lesson column is what scrolls, under the video. One smooth
+  // On a phone the lesson column is what scrolls, under the video. It scrolls
+  // only as far as shows the entry: not at all for one already in sight, and
+  // up to the video only for one too long for the room left. One smooth
   // scroll, aimed again only as the page grows or if it stops short: jumping
   // at every look blinked, and `scrollIntoView` took the video off screen.
   const placeOnPhone = (column: HTMLElement, target: HTMLElement) => {
@@ -57,16 +59,27 @@ export function keepEntryCentered(
         ? slot.offsetHeight
         : 0;
     const top = column.scrollTop;
+    const columnRect = column.getBoundingClientRect();
+    // The room the entry can be read in: under the video, and above the
+    // writing box that lies over the foot of the column.
+    const roomTop = columnRect.top + videoHeight;
+    const composerTops = Array.from(
+      document.querySelectorAll("[data-learning-mobile-composer-surface]"),
+      (composer) => composer.getBoundingClientRect(),
+    )
+      .filter((rect) => rect.height > 0 && rect.top > roomTop)
+      .map((rect) => rect.top);
+    const roomBottom = Math.min(columnRect.bottom, ...composerTops);
+    const rect = target.getBoundingClientRect();
+    const move =
+      rect.top < roomTop
+        ? rect.top - roomTop - 16
+        : rect.bottom > roomBottom
+          ? Math.min(rect.bottom - roomBottom + 16, rect.top - roomTop - 16)
+          : 0;
     const aim = Math.max(
       0,
-      Math.min(
-        column.scrollHeight - column.clientHeight,
-        top +
-          target.getBoundingClientRect().top -
-          column.getBoundingClientRect().top -
-          videoHeight -
-          16,
-      ),
+      Math.min(column.scrollHeight - column.clientHeight, top + move),
     );
     if (
       Math.abs(aim - top) > 12 &&
