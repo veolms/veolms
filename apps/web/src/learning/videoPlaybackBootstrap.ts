@@ -272,10 +272,16 @@ const keptViewer = () =>
     ? (authStore.getIdentityHint()?.userId ?? null)
     : "guest");
 
+/** An answer, and whether the server gave it just now (not a kept copy). */
+interface BootstrapAnswer {
+  bootstrap: VideoPlaybackBootstrap;
+  fresh: boolean;
+}
+
 /** A lesson's answer as the head or this tab's copy already has it. */
 async function takeEarlyAnswer(
   options: VideoPlaybackBootstrapRequest,
-): Promise<VideoPlaybackBootstrap | null> {
+): Promise<BootstrapAnswer | null> {
   if (options.mediaId) return null;
   const request = {
     courseSlug: options.courseSlug,
@@ -290,7 +296,7 @@ async function takeEarlyAnswer(
     if (answer.status >= 200 && answer.status < 300) {
       const bootstrap = await parseBootstrap(data);
       if (!answer.kept) keepAnswer(options, data, askedBy);
-      return bootstrap;
+      return { bootstrap, fresh: !answer.kept };
     }
     // A refusal is the server's answer as it would be to the page.
     if (answer.status === 401 || answer.status === 403) {
@@ -305,7 +311,8 @@ async function takeEarlyAnswer(
   }
   const viewer = keptViewer();
   const kept = viewer ? readKeptPlaybackBootstrap(viewer, request) : null;
-  return kept ? await parseBootstrap(kept).catch(() => null) : null;
+  const bootstrap = kept ? await parseBootstrap(kept).catch(() => null) : null;
+  return bootstrap ? { bootstrap, fresh: false } : null;
 }
 
 function keepAnswer(
@@ -335,7 +342,7 @@ async function requestBootstrap(
   // Asked as the visitor a sign-out has just made: sent once the server has
   // ended the session, or it is answered for the account (signOutInFlight.ts).
   await afterSignOut();
-  const bootstrap = await answerBootstrap(options);
+  const { bootstrap, fresh } = await answerBootstrap(options);
   // The quality kept on this device, for the player to start at (a few ms).
   await prepareCachedStartHeight(bootstrap.manifestUrl);
   // Where the learner left this lesson on any device, taken when it is
@@ -346,7 +353,9 @@ async function requestBootstrap(
     claimResumePosition(
       mediaKey,
       String(bootstrap.lessonId),
-      bootstrap.resumePosition?.seconds,
+      // A kept answer's position is as old as the copy: it says nothing
+      // against what this browser has noted since.
+      fresh ? bootstrap.resumePosition?.seconds : 0,
     );
     if (bootstrap.resumePosition) {
       adoptAccountResumePosition(
@@ -361,7 +370,7 @@ async function requestBootstrap(
 
 async function answerBootstrap(
   options: VideoPlaybackBootstrapRequest,
-): Promise<VideoPlaybackBootstrap> {
+): Promise<BootstrapAnswer> {
   const early = await takeEarlyAnswer(options);
   if (early) return early;
   // Asks for the master playlist inline, saving the player that request,
@@ -392,7 +401,7 @@ async function answerBootstrap(
         unavailable,
       );
     }
-    return await parseBootstrap(kept);
+    return { bootstrap: await parseBootstrap(kept), fresh: false };
   }
   const payload = await readResponsePayload(response);
   const data = unwrapResponseData(payload);
@@ -408,7 +417,7 @@ async function answerBootstrap(
 
   const bootstrap = await parseBootstrap(data);
   keepAnswer(options, data, askedBy);
-  return bootstrap;
+  return { bootstrap, fresh: true };
 }
 
 async function parseBootstrap(data: unknown): Promise<VideoPlaybackBootstrap> {
