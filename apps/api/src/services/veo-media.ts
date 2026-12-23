@@ -192,11 +192,14 @@ export function createVeoMediaClient(
       id: string,
       body: { ttl_seconds?: number; viewer_id?: string },
     ) =>
-      call<{ hls: string; dash: string; expires_at: string; final?: boolean }>(
-        "POST",
-        `${video(id)}/playback`,
-        body,
-      ),
+      call<{
+        hls: string;
+        dash: string;
+        /** A signed link to a JPEG; null when the video has none. */
+        poster?: string | null;
+        expires_at: string;
+        final?: boolean;
+      }>("POST", `${video(id)}/playback`, body),
     deleteVideo: (id: string) => call<unknown>("DELETE", video(id)),
   };
 }
