@@ -17,7 +17,7 @@ import {
   hasActiveLessonVideoUpload,
   noteNewBuildWaiting,
 } from "../store/lessonVideoUploads";
-import { LESSON_PLAYERS } from "./lesson-playing";
+import { LESSON_PLAYERS, lessonVideoPlaying } from "./lesson-playing";
 
 const RELOAD_MARK_KEY = "veolms-chunk-reload-at";
 const RELOAD_WINDOW_MS = 60_000;
@@ -88,6 +88,8 @@ function mediaOpen(): boolean {
 /** Whether the page can be reloaded by itself without anyone losing anything. */
 export function isPageReloadSafe(): boolean {
   return (
+    // A live class on the call, or its recording.
+    !document.querySelector("[data-live-class]") &&
     holds.size === 0 &&
     !hasActiveLessonVideoUpload() &&
     !mediaOpen() &&
@@ -139,10 +141,12 @@ export function reloadOnceForNewBuild(): boolean {
 
 /** Vite reports a failed preload of a lazy chunk with this event. */
 export function installChunkReloadHandler(): () => void {
-  // Most of these failures are files fetched ahead of need: when the page
-  // cannot be reloaded, nothing happens here. A screen really opened still
-  // fails into the error screen.
   const onPreloadError = (event: Event) => {
+    // Most of these are files fetched ahead of need: never cut off a lesson,
+    // a live class or its recording for one. A screen really opened still
+    // fails into the error screen.
+    if (lessonVideoPlaying()) return;
+    if (document.querySelector("[data-live-class]")) return;
     if (reloadOnceForNewBuild()) event.preventDefault();
   };
   window.addEventListener("vite:preloadError", onPreloadError);

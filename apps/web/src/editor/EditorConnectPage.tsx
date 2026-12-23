@@ -11,21 +11,19 @@ import { useStartEditorSignIn } from "../services/editor";
 import { EditorCard } from "./EditorCard";
 import {
   buildEditorSignInLink,
+  EDITORS,
   editorExtensionFor,
+  editorFor,
   type EditorApp,
 } from "./editorLink";
-
-const EDITORS: { app: EditorApp; name: string }[] = [
-  { app: "vscode", name: "VS Code" },
-  { app: "antigravity", name: "Antigravity" },
-];
 
 /**
  * Where the extension sends a learner to sign it in: they confirm, the site
  * makes a one-time code, and the browser opens the editor with it. The
  * extension's `state` (from the address) goes back in the link as it came, so
  * it can tell its own sign-in from a link someone made up; a value of any
- * other shape is dropped.
+ * other shape is dropped. `app` names the editor the extension runs in: a
+ * known one is the only button, until "Use another editor".
  */
 export function EditorConnectPage() {
   const navigate = useNavigate();
@@ -33,7 +31,10 @@ export function EditorConnectPage() {
   const currentUser = useCurrentUser();
   const startSignIn = useStartEditorSignIn();
   const [opened, setOpened] = useState<string | null>(null);
-  const stateParam = new URLSearchParams(location.search).get("state");
+  const [anotherEditor, setAnotherEditor] = useState(false);
+  const params = new URLSearchParams(location.search);
+  const cameFrom = anotherEditor ? undefined : editorFor(params.get("app"));
+  const stateParam = params.get("state");
   const state = editorSignInStateSchema.safeParse(stateParam).success
     ? (stateParam ?? undefined)
     : undefined;
@@ -90,20 +91,25 @@ export function EditorConnectPage() {
 
   return (
     <EditorCard
-      title={`Connect VS Code to ${productName}?`}
+      title={`Connect ${cameFrom?.name ?? "VS Code"} to ${productName}?`}
       note={`The ${extensionName} extension will be signed in as you and can open your courses in the editor. It is signed out by "Sign out all other devices" on the website and by Sign out inside the extension.`}
     >
       <div className="flex flex-wrap justify-center gap-3">
-        {EDITORS.map(({ app, name }) => (
+        {(cameFrom ? [cameFrom] : EDITORS).map(({ app, name }) => (
           <Button
             key={app}
-            variant={app === "vscode" ? "primary" : "helper"}
+            variant={cameFrom || app === "vscode" ? "primary" : "helper"}
             disabled={startSignIn.isPending}
             onClick={() => connect(app, name)}
           >
             Connect {name}
           </Button>
         ))}
+        {cameFrom ? (
+          <Button variant="quiet" onClick={() => setAnotherEditor(true)}>
+            Use another editor
+          </Button>
+        ) : null}
       </div>
       {startSignIn.isError ? (
         <p role="alert" className="m-0 max-w-md text-sm text-(--danger)">

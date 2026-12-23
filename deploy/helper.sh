@@ -25,7 +25,7 @@ if [ -t 0 ] && [ -t 1 ]; then tty="-t"; fi
 # Passed by name only, so their values never show in the process list.
 pass=""
 for name in ANTHROPIC_API_KEY ANTHROPIC_WORKSPACE_ID OPENAI_API_KEY GEMINI_API_KEY XAI_API_KEY \
-  VEOLMS_INSTALL_COMMAND VEOLMS_PUBLIC_IP; do
+  VEOLMS_INSTALL_COMMAND VEOLMS_PUBLIC_IP VEO_MEDIA_CONNECT_URL; do
   eval "value=\${$name:-}"
   if [ -n "$value" ]; then pass="$pass -e $name"; fi
 done

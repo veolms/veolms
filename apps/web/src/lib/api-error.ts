@@ -85,6 +85,15 @@ function isNormalisedApiError(error: unknown): error is ApiError {
   );
 }
 
+/**
+ * A refusal that asking again will not change (gone, no access, bad request).
+ * Not a signed-out session (401), a timeout (408) or "too many requests"
+ * (429): those pass, so the caller keeps its work and tries later.
+ */
+export function isFinalRefusal(status: number): boolean {
+  return status >= 400 && status < 500 && ![401, 408, 429].includes(status);
+}
+
 export function getApiError(error: unknown): ApiError {
   if (isNormalisedApiError(error)) {
     // Already in shape, but its words still must not be technical ones.

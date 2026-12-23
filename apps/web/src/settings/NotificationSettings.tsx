@@ -133,54 +133,6 @@ export function NotificationSettings({
                     : "Saved automatically"}
         </span>
       </header>
-      <section className="settings-section" aria-labelledby="quiet-heading">
-        <header className="settings-section__heading">
-          <MoonStars size={20} weight="duotone" />
-          <div>
-            <h3 id="quiet-heading">Daily quiet hours</h3>
-            <p>Set it once. Quiet hours repeat automatically every day.</p>
-          </div>
-          {quietHours.isLoading ? (
-            <span
-              className="ml-auto inline-block h-7 w-12 shrink-0 motion-safe:animate-pulse rounded-full bg-[color-mix(in_srgb,var(--text)_8%,transparent)]"
-              aria-hidden="true"
-            />
-          ) : (
-            <SettingsToggle
-              className="ml-auto align-middle"
-              checked={quietHours.schedule.enabled}
-              onChange={(enabled) =>
-                quietHours.setSchedule({ ...quietHours.schedule, enabled })
-              }
-              label="Daily quiet hours"
-              disabled={quietHoursDisabled}
-            />
-          )}
-        </header>
-        <DailyQuietHoursCard
-          schedule={quietHours.schedule}
-          override={quietHours.override}
-          timeZone={quietHours.timeZone}
-          active={quietHours.active}
-          windowEndsAt={quietHours.windowEndsAt}
-          hasSavedSchedule={quietHours.hasSavedSchedule}
-          saveStatus={quietHours.saveStatus}
-          saveError={quietHours.saveError}
-          loading={quietHours.isLoading}
-          loadError={quietHours.isError}
-          onRetryLoad={quietHours.retry}
-          disabled={quietHoursDisabled}
-          onScheduleChange={quietHours.setSchedule}
-          onSetOverride={quietHours.setOverride}
-          onRemoveOverride={quietHours.removeOverride}
-          onOverrideExpired={quietHours.overrideExpired}
-          onRetrySave={() => {
-            void quietHours.retrySave().catch(() => undefined);
-          }}
-          onRefreshState={quietHours.refresh}
-          onValidationChange={setQuietHoursInvalid}
-        />
-      </section>
 
       <section className="settings-section" aria-labelledby="delivery-heading">
         <header className="settings-section__heading">
@@ -296,6 +248,53 @@ export function NotificationSettings({
             />
           </SettingRow>
         </div>
+      </section>
+      <section className="settings-section" aria-labelledby="quiet-heading">
+        <header className="settings-section__heading">
+          <MoonStars size={20} weight="duotone" />
+          <div>
+            <h3 id="quiet-heading">Daily quiet hours</h3>
+            <p>Set it once. Quiet hours repeat automatically every day.</p>
+          </div>
+          {quietHours.isLoading ? (
+            <span
+              className="ml-auto inline-block h-7 w-12 shrink-0 motion-safe:animate-pulse rounded-full bg-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+              aria-hidden="true"
+            />
+          ) : (
+            <SettingsToggle
+              className="ml-auto align-middle"
+              checked={quietHours.schedule.enabled}
+              onChange={(enabled) =>
+                quietHours.setSchedule({ ...quietHours.schedule, enabled })
+              }
+              label="Daily quiet hours"
+              disabled={quietHoursDisabled}
+            />
+          )}
+        </header>
+        <DailyQuietHoursCard
+          schedule={quietHours.schedule}
+          override={quietHours.override}
+          timeZone={quietHours.timeZone}
+          active={quietHours.active}
+          windowEndsAt={quietHours.windowEndsAt}
+          hasSavedSchedule={quietHours.hasSavedSchedule}
+          saveStatus={quietHours.saveStatus}
+          saveError={quietHours.saveError}
+          loading={quietHours.isLoading}
+          loadError={quietHours.isError}
+          disabled={quietHoursDisabled}
+          onScheduleChange={quietHours.setSchedule}
+          onSetOverride={quietHours.setOverride}
+          onRemoveOverride={quietHours.removeOverride}
+          onOverrideExpired={quietHours.overrideExpired}
+          onRetrySave={() => {
+            void quietHours.retrySave().catch(() => undefined);
+          }}
+          onRefreshState={quietHours.refresh}
+          onValidationChange={setQuietHoursInvalid}
+        />
       </section>
     </div>
   );

@@ -251,6 +251,13 @@ export const codingPracticeService = {
         payload,
       ),
     ),
+  /** One of my submits, by the attempt id it was sent with. */
+  getAttempt: async (assignmentId: string, attemptId: string) =>
+    submitCodingResponseSchema.parse(
+      await api.get<unknown>(
+        `/coding-assignments/${id(assignmentId)}/attempts/${id(attemptId)}`,
+      ),
+    ),
   listSubmissions: async (assignmentId: string) =>
     codingSubmissionsResponseSchema.parse(
       await api.get<unknown>(

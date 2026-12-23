@@ -1,10 +1,16 @@
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import type { HomePageSettings } from "@veolms/contracts";
-import { DEFAULT_HOME_PAGE_SETTINGS } from "@veolms/contracts/home-page-defaults";
+import type { HomePageFestiveTheme, HomePageSettings } from "@veolms/contracts";
+import {
+  DEFAULT_HOME_PAGE_SETTINGS,
+  HOME_PAGE_FESTIVE_MAX_YEAR,
+  HOME_PAGE_FESTIVE_MIN_YEAR,
+} from "@veolms/contracts/home-page-defaults";
 import { useState, type FormEvent } from "react";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
+import { getFestiveTheme } from "../festive/festiveThemes";
+import { comingYear } from "../festive/newYear";
 import { useBeforeUnloadWarning } from "../hooks/useBeforeUnloadWarning";
 import { getApiError } from "../lib/api-error";
 import {
@@ -21,6 +27,30 @@ import {
   TextField,
   surfaceClass,
 } from "./homePageSettingsControls";
+
+const isFestiveYear = (year: number | null) =>
+  year === null ||
+  (year >= HOME_PAGE_FESTIVE_MIN_YEAR && year <= HOME_PAGE_FESTIVE_MAX_YEAR);
+
+/**
+ * Choosing a festival brings its greeting along, unless the admin has
+ * written one of their own. A year left half typed goes: its field is only
+ * there for New Year.
+ */
+function withFestival(
+  festive: HomePageSettings["festive"],
+  theme: HomePageFestiveTheme,
+): HomePageSettings["festive"] {
+  const written = festive.greeting.trim();
+  const isTheirs =
+    written !== "" && written !== getFestiveTheme(festive).greeting;
+  return {
+    ...festive,
+    theme,
+    year: isFestiveYear(festive.year) ? festive.year : null,
+    greeting: isTheirs ? festive.greeting : getFestiveTheme({ theme }).greeting,
+  };
+}
 
 /** Why the settings cannot be saved yet, or null when they can. */
 function getBlockingProblem(settings: HomePageSettings): string | null {
@@ -40,6 +70,10 @@ function getBlockingProblem(settings: HomePageSettings): string | null {
   }
   const missing = required.find(([, value]) => value.trim().length === 0);
   if (missing) return `${missing[0]} is required.`;
+
+  if (!isFestiveYear(settings.festive.year)) {
+    return `The year must be between ${HOME_PAGE_FESTIVE_MIN_YEAR} and ${HOME_PAGE_FESTIVE_MAX_YEAR}.`;
+  }
 
   for (const [name, section] of [
     ["Popular courses", settings.popularCourses],
@@ -219,6 +253,42 @@ function HomePageSettingsForm({
           update("festive", { ...draft.festive, enabled })
         }
       >
+        <ChoiceCards
+          name="home-page-festive-theme"
+          legend="Festival"
+          options={[
+            ["diwali", "Diwali", "Lit diyas and a fountain under fireworks."],
+            ["christmas", "Christmas", "A lit tree and a snowman in the snow."],
+            [
+              "new-year",
+              "New Year",
+              "The new year in gold, with a clock at midnight.",
+            ],
+          ]}
+          value={draft.festive.theme}
+          onChange={(theme) =>
+            update("festive", withFestival(draft.festive, theme))
+          }
+        />
+        {draft.festive.theme === "new-year" ? (
+          <TextField
+            id="home-page-festive-year"
+            label="Year"
+            value={
+              draft.festive.year === null ? "" : String(draft.festive.year)
+            }
+            onChange={(text) => {
+              const digits = text.replace(/\D/gu, "");
+              update("festive", {
+                ...draft.festive,
+                year: digits === "" ? null : Number(digits),
+              });
+            }}
+            maxLength={4}
+            placeholder={String(comingYear())}
+            hint="Shown in gold over the coupon. Leave empty to follow the calendar."
+          />
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
             id="home-page-festive-greeting"
@@ -229,8 +299,8 @@ function HomePageSettingsForm({
             }
             maxLength={30}
             required={draft.festive.enabled}
-            placeholder="Happy Diwali"
-            hint="Shown large, in gold script, beside a lit diya."
+            placeholder={getFestiveTheme(draft.festive).greeting}
+            hint="Shown large, in gold script, on the home page."
           />
           <TextField
             id="home-page-festive-coupon"
@@ -245,7 +315,7 @@ function HomePageSettingsForm({
               })
             }
             maxLength={40}
-            placeholder="DIWALI26"
+            placeholder="FESTIVE26"
             hint="Shown in the sidebar, copied with a press. Create it under Coupons first. Leave empty for no code."
           />
         </div>

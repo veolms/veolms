@@ -13,8 +13,9 @@ ENV HUSKY=0 \
 
 WORKDIR /app
 
+# ffmpeg makes the thumbnails of lesson videos.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tini \
+ && apt-get install -y --no-install-recommends ca-certificates ffmpeg tini \
  && rm -rf /var/lib/apt/lists/* \
  && corepack enable \
  && corepack prepare pnpm@11.18.0 --activate

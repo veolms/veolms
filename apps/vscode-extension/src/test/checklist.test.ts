@@ -96,8 +96,18 @@ describe("verdictLines", () => {
   };
   it("says each status in the Copy table's words", () => {
     assert.deepEqual(verdictLines({ ...base, status: "waiting" }), [
-      "Waiting to send. It is sent when you are back online.",
+      "Passed on your computer. It is sent to ProCodrr when you are back online.",
     ]);
+    assert.deepEqual(
+      verdictLines({ ...base, name: "VeoLMS", status: "waiting" }),
+      [
+        "Passed on your computer. It is sent to VeoLMS when you are back online.",
+      ],
+    );
+    assert.deepEqual(
+      verdictLines({ ...base, localPassed: false, status: "waiting" }),
+      ["Waiting to send. It is sent when you are back online."],
+    );
     assert.deepEqual(verdictLines({ ...base, status: "checking" }), [
       "Passed on your computer. ProCodrr is checking…",
     ]);
@@ -164,7 +174,7 @@ describe("verdictLines", () => {
     });
     assert.equal(
       other.at(-1),
-      "Your Node version (v22.3.0) gave a different result from ProCodrr's (v20.1.0).",
+      "Node.js v22.3.0 on your computer gave a different result from ProCodrr's (v20.1.0).",
     );
     const same = verdictLines({
       ...base,
@@ -173,5 +183,46 @@ describe("verdictLines", () => {
       localNode: "v22.3.0",
     });
     assert.ok(!same.some((l) => l.startsWith("Your Node")));
+  });
+});
+
+describe("formatChecklist links", () => {
+  const lines = (
+    results: object[],
+    jump: { entry: string; entryLine?: number },
+    mac = false,
+  ) =>
+    formatChecklist({
+      attempt: 1,
+      report: { durationMs: 1, results: results.map(r) } as CheckReport,
+      files: ["index.js"],
+      showHiddenInputs: false,
+      jump,
+      mac,
+    }).map(strip);
+  const wrong = { passed: false, name: "w", expected: "1", actual: "2" };
+  it("a wrong answer in a function lab links the function's line", () => {
+    const l = lines([wrong], { entry: "index.js", entryLine: 3 });
+    assert.ok(
+      l.some((x) => x.endsWith("   index.js:3")),
+      l.join("\n"),
+    );
+  });
+  it("a node lab's wrong answer has no link and no Ctrl+click line", () => {
+    const l = lines([wrong], { entry: "index.js" });
+    assert.ok(!l.some((x) => x.includes("index.js:")), l.join("\n"));
+    assert.ok(!l.some((x) => x.includes("click")));
+  });
+  it("the Ctrl+click line shows once under a checklist with links", () => {
+    const l = lines([wrong, { ...wrong, name: "v" }], {
+      entry: "index.js",
+      entryLine: 3,
+    });
+    assert.equal(l.filter((x) => x.includes("click")).length, 1);
+    assert.equal(l.at(-1), "Ctrl+click a file:line to open it.");
+  });
+  it("says Cmd+click on a Mac", () => {
+    const l = lines([wrong], { entry: "index.js", entryLine: 3 }, true);
+    assert.equal(l.at(-1), "Cmd+click a file:line to open it.");
   });
 });

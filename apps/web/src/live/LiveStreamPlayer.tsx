@@ -4,6 +4,7 @@ import type { VideoEngine } from "@veolms/video-player";
 import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerSlash";
 
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { isChunkLoadError, reloadOnceForNewBuild } from "../lib/chunk-reload";
 
 const RETRY_MS = 5_000;
 /** A replay still missing after this many tries is not coming soon. */
@@ -22,9 +23,23 @@ function secondsOf(iso: string | null): number | undefined {
 }
 
 /**
+ * The streaming engine and what feeds it, Shaka included (the engine would
+ * only fetch that on its first load).
+ */
+export async function loadLiveStreamPlayer() {
+  const [engine, source] = await Promise.all([
+    import("@veolms/video-player/shaka"),
+    import("../learning/player/lessonVideoSource"),
+  ]);
+  await engine.defaultShakaRuntimeLoader();
+  return { ...engine, ...source };
+}
+
+/**
  * The class stream for people watching (a few seconds behind the call), or
  * the replay once the class has ended. The pieces need a short-lived token
- * that is renewed while it plays. The streaming engine loads only here.
+ * that is renewed while it plays. The streaming engine loads on the class
+ * page only (see `loadLiveStreamPlayer`).
  */
 export function LiveStreamPlayer({
   stream,
@@ -74,11 +89,8 @@ export function LiveStreamPlayer({
     const load = async () => {
       setState((current) => (current === "playing" ? current : "loading"));
       try {
-        const [{ ShakaVideoEngine }, { createLearningLessonVideoSource }] =
-          await Promise.all([
-            import("@veolms/video-player/shaka"),
-            import("../learning/player/lessonVideoSource"),
-          ]);
+        const { ShakaVideoEngine, createLearningLessonVideoSource } =
+          await loadLiveStreamPlayer();
         if (cancelled) return;
         const next = new ShakaVideoEngine();
         await next.attach(video);
@@ -153,6 +165,17 @@ export function LiveStreamPlayer({
         stalledAt = null;
       } catch (error) {
         if (cancelled) return;
+        // A release took the player's files, and without them there is no
+        // class to see: reload into the new build. On the first try only: a
+        // file that stays missing must not throw them out every minute.
+        if (
+          tries === 0 &&
+          isChunkLoadError(error) &&
+          navigator.onLine &&
+          reloadOnceForNewBuild()
+        ) {
+          return;
+        }
         tries += 1;
         const reason =
           error instanceof Error
@@ -183,7 +206,11 @@ export function LiveStreamPlayer({
   }, [stream.playlistUrl, stream.token, stream.expiresAt, live, run]);
 
   return (
-    <div className="relative size-full overflow-hidden rounded-xl bg-black">
+    // No reload for a missing file while this is open (chunk-reload.ts).
+    <div
+      className="relative size-full overflow-hidden rounded-xl bg-black"
+      data-live-class
+    >
       <video
         ref={videoRef}
         playsInline

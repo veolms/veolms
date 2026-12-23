@@ -43,6 +43,7 @@ function setup(opts: { confirm?: boolean; randomState?: () => string } = {}) {
     showInfo: () => {},
     now: () => time,
     fixedSite: null,
+    editor: "vscode",
     ...(opts.randomState ? { randomState: opts.randomState } : {}),
   });
   /** The state on the connect page the extension opened last. */
@@ -158,7 +159,7 @@ describe("a sign-in carries a state of its own", () => {
     const t = setup({ randomState: () => "fixedstate-fixedstate" });
     await t.auth.startSignIn(SITE);
     assert.deepEqual(t.log.opened, [
-      `${SITE}/editor/connect?state=fixedstate-fixedstate`,
+      `${SITE}/editor/connect?state=fixedstate-fixedstate&app=vscode`,
     ]);
   });
 });

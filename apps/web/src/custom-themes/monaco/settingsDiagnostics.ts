@@ -112,6 +112,9 @@ function locateInObject(
   if (segments.length <= segmentIndex || text[index] !== "{") {
     return { ...parent, missing: segments[segmentIndex] };
   }
+  // JSON.parse keeps the last of a repeated key, so the marker does too.
+  let found: LocatedKey | null = null;
+  let foundValueStart = 0;
   let cursor = index + 1;
   while (cursor < text.length) {
     cursor = skipWhitespace(text, cursor);
@@ -127,23 +130,24 @@ function locateInObject(
     if (text[colon] !== ":") break;
     const valueStart = skipWhitespace(text, colon + 1);
     if (key.value === segments[segmentIndex]) {
-      const found: LocatedKey = {
+      found = {
         keyStart: key.start,
         keyEnd: key.end,
         anchor: key.value,
       };
-      if (segmentIndex === segments.length - 1) return found;
-      return locateInObject(
-        text,
-        valueStart,
-        segments,
-        segmentIndex + 1,
-        found,
-      );
+      foundValueStart = valueStart;
     }
     cursor = skipJsonValue(text, valueStart);
   }
-  return { ...parent, missing: segments[segmentIndex] };
+  if (!found) return { ...parent, missing: segments[segmentIndex] };
+  if (segmentIndex === segments.length - 1) return found;
+  return locateInObject(
+    text,
+    foundValueStart,
+    segments,
+    segmentIndex + 1,
+    found,
+  );
 }
 
 /**

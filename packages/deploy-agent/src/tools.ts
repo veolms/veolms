@@ -3,18 +3,45 @@ import { isIP, Socket } from "node:net";
 import { z } from "zod";
 import { findSetupLink, redact, tail } from "./redact.ts";
 import {
+  afterTests,
   cloudflareDns,
+  connectConfirm,
   FEATURES,
-  newWebhookSecret,
+  newSecret,
   publicSummary,
+  rebuildWebsite,
   EMAIL_FEATURES,
+  envValue,
+  keptSettings,
+  mediaInUse,
   restoreSettings,
   saveSettings,
+  serviceNames,
   testFeature,
+  testVideos,
+  type ConnectLink,
   type Feature,
   type FeatureId,
+  type MediaService,
+  VEO_MEDIA_FILE_KEYS,
+  VEO_MEDIA_VIDEO_KEYS,
+  websiteIsFor,
 } from "./settings.ts";
 import { shellQuote, type Shell } from "./shell.ts";
+import { webhookWarning } from "./source.ts";
+
+/** What the creator gave in the private prompt. */
+export interface CollectedSettings {
+  /** The feature they picked: a menu can lead to another one. */
+  feature: FeatureId;
+  values: Record<string, string>;
+  /** They agreed to stop using VeoLMS Media, video streaming included. */
+  disconnectVeoMedia?: boolean;
+  /** What VeoLMS Media was in use for when an own bucket was chosen. */
+  mediaSeen?: Record<MediaService, boolean>;
+  /** The approved Veo Media link. Holds a secret: never put it in a result. */
+  link?: ConnectLink;
+}
 
 /** What the tools need from whoever runs them (our agent, or the MCP server). */
 export interface DeployContext {
@@ -33,9 +60,11 @@ export interface DeployContext {
   collectSettings?: (
     feature: Feature,
     domain: string,
-  ) => Promise<Record<string, string> | null>;
+  ) => Promise<CollectedSettings | null>;
   /** Shows something secret to the creator only. False: the AI must pass it on. */
   showPrivately(title: string, lines: string[]): boolean;
+  /** Tells the creator what is happening during a long step. */
+  progress?(text: string): void;
   /** How the creator runs the settings command for this server. */
   settingsCommand(feature: FeatureId): string;
   /** Asks the creator before run_command. Absent: the AI app asks (MCP). */
@@ -505,7 +534,7 @@ const configureFeature = defineTool({
   name: "configure_feature",
   title: "Set up a feature",
   description:
-    "Sets up something that needs the creator's own keys: email (sign-in codes), google_sign_in, storage (videos and files with VeoLMS Media, the recommended choice), storage_own (their own S3-compatible bucket, only if they decline VeoLMS Media), payments (Razorpay), or cloudflare_dns (adds the domain's DNS record when its DNS is on Cloudflare). The creator is shown exactly where to get each key and types it into a private prompt; you never see the values. Then it saves them on the server, restarts the academy, and tests them for real. cloudflare_dns works before the install (give domain); the others need VeoLMS installed.",
+    "Sets up something that needs the creator's own keys: email (sign-in codes), google_sign_in, storage (VeoLMS Media, the recommended choice: in the prompt the creator picks video streaming and file storage, or only one of them), storage_own (their own S3-compatible bucket for files; video streaming can stay with VeoLMS Media), payments (Razorpay), or cloudflare_dns (adds the domain's DNS record when its DNS is on Cloudflare). The creator is shown exactly where to get each key and types it into a private prompt; for storage they instead open a link, approve it in the browser and type a 6-digit code into that prompt. You never see the values or the code. If VeoLMS Media is in use, storage_own asks the creator in that prompt whether to keep its video streaming, and to confirm anything it disconnects. Then it saves them on the server, restarts the academy, and tests them for real. cloudflare_dns works before the install (give domain); the others need VeoLMS installed.",
   schema: z.object({
     feature: z.enum(FEATURE_IDS),
     domain: domainSchema
@@ -513,11 +542,10 @@ const configureFeature = defineTool({
       .describe("Only for cloudflare_dns: the academy address"),
   }),
   changes: true,
-  async run(context, { feature, domain }) {
+  async run(context, { feature: asked, domain }) {
     const ssh = connected(context);
-    const definition = FEATURES[feature];
     let academyDomain = domain;
-    if (feature === "cloudflare_dns") {
+    if (asked === "cloudflare_dns") {
       if (!academyDomain)
         throw new Error("Give the domain for cloudflare_dns.");
     } else {
@@ -530,10 +558,15 @@ const configureFeature = defineTool({
         return "VeoLMS is not installed on this server yet. Install it first.";
     }
     if (!context.collectSettings)
-      return `The keys must not go through the chat. Ask the creator to run this on their own computer, then tell you when it is done: ${context.settingsCommand(feature)}`;
-    const values = await context.collectSettings(definition, academyDomain!);
-    if (!values)
-      return `The creator skipped ${definition.title} for now. Do not ask again unless they bring it up; it can be done later with: ${context.settingsCommand(feature)}`;
+      return `The keys must not go through the chat. Ask the creator to run this on their own computer, then tell you when it is done: ${context.settingsCommand(asked)}`;
+    const collected = await context.collectSettings(
+      FEATURES[asked],
+      academyDomain!,
+    );
+    if (!collected)
+      return `The creator skipped ${FEATURES[asked].title} for now. Do not ask again unless they bring it up; it can be done later with: ${context.settingsCommand(asked)}`;
+    const { feature, values, disconnectVeoMedia, mediaSeen, link } = collected;
+    const definition = FEATURES[feature];
 
     if (feature === "cloudflare_dns")
       return `${await cloudflareDns(values.CLOUDFLARE_TOKEN ?? "", academyDomain!, ssh.remoteIp)} Call check_domain next (it can take a minute to show).`;
@@ -542,19 +575,105 @@ const configureFeature = defineTool({
     for (const field of definition.fields)
       if (field.saved !== false && values[field.key])
         toSave[field.key] = values[field.key]!;
-    const webhookSecret = feature === "payments" ? newWebhookSecret() : null;
+    const webhookSecret = feature === "payments" ? newSecret() : null;
     if (webhookSecret) toSave.RAZORPAY_WEBHOOK_SECRET = webhookSecret;
 
-    const saved = await saveSettings(ssh, toSave);
-    if (!saved.ok) return `${definition.title} FAILED: ${saved.detail}`;
-    const test = await testFeature(ssh, feature, values);
+    const read = (key: string) => envValue(ssh, key);
+    const oldCdnUrl = await read("CDN_URL");
+    const media = await mediaInUse(read);
+    if (
+      feature === "storage_own" &&
+      ((media.files && !mediaSeen?.files) ||
+        (media.videos && !mediaSeen?.videos))
+    )
+      throw new Error(
+        `Nothing was saved: this academy was connected to VeoLMS Media meanwhile. Run it again to see what would change: ${context.settingsCommand(feature)}`,
+      );
+    const filesLeave = feature === "storage_own" && media.files;
+    // The old one belongs to Veo Media; compose refuses to start without any.
+    if (filesLeave) toSave.CDN_SIGNING_SECRET = newSecret();
+
+    const services = link?.services ?? [];
+    const saved = await saveSettings(
+      ssh,
+      toSave,
+      [
+        ...(disconnectVeoMedia ? VEO_MEDIA_VIDEO_KEYS : []),
+        ...(filesLeave ? VEO_MEDIA_FILE_KEYS : []),
+      ],
+      keptSettings(services),
+    );
+    if (!saved.ok) {
+      // Restore not certain: the academy may be running on the new keys.
+      if (link && saved.restored) await connectConfirm(link, false);
+      return `${definition.title} FAILED: ${saved.detail}\nTry again with: ${context.settingsCommand(feature)}`;
+    }
+    const isStorage = feature.startsWith("storage");
+    const tests: Array<[string, string]> = [];
+    if (services.includes("videos"))
+      tests.push(["Video streaming", await testVideos(ssh)]);
+    if (feature !== "storage" || services.includes("files"))
+      tests.push([
+        isStorage ? "Storage" : "",
+        await testFeature(ssh, feature, values),
+      ]);
     const lines = [
-      `${definition.title} saved (${publicSummary(definition, values)}). ${saved.detail}`,
+      // Nothing in the connected settings is for a person to read.
+      feature === "storage"
+        ? `Connected to VeoLMS Media: ${serviceNames(services)}.\nThe academy restarted and is answering.`
+        : `${definition.title} saved (${publicSummary(definition, values)}). ${saved.detail}`,
     ];
-    if (test) lines.push(`Test: ${test}`);
+    for (const [name, result] of tests)
+      if (result) lines.push(`${name ? `${name} test` : "Test"}: ${result}`);
+    const failed = tests
+      .filter(([, result]) => isStorage && !result.includes("TEST_OK"))
+      .map(([name]) => name);
+    lines.push(
+      ...(await afterTests(failed, context.settingsCommand(feature), link)),
+    );
+    if (services.includes("videos")) {
+      const publicUrl = await read("PUBLIC_URL");
+      const warning = await webhookWarning(
+        URL.canParse(publicUrl)
+          ? new URL(publicUrl).origin
+          : `https://${academyDomain}`,
+        {
+          STORAGE_ACCESS_KEY_ID: await read("STORAGE_ACCESS_KEY_ID"),
+          ...toSave,
+        },
+        "Check that your academy opens at this address from outside.",
+      );
+      if (warning) lines.push(warning);
+    }
     // Email that cannot log in would stop sign-in codes arriving: put the old settings back.
-    if (EMAIL_FEATURES.includes(feature) && test?.includes("could not log in"))
+    if (
+      EMAIL_FEATURES.includes(feature) &&
+      tests.some(([, result]) => result.includes("could not log in"))
+    )
       return `${definition.title} was NOT kept: the server refused the login, so the earlier settings were put back (${await restoreSettings(ssh)}). Check the user name and password and try again.\n${lines.join("\n")}`;
+    if (disconnectVeoMedia) {
+      context.progress?.(
+        "VeoLMS Media is disconnected. Its keys for this academy still work: to turn them off, open the Storage page of the VeoLMS Media dashboard and choose Disconnect under Connected academies.",
+      );
+      lines.push("VeoLMS Media was disconnected, as the creator confirmed.");
+    } else if (filesLeave) {
+      context.progress?.(
+        "Your files now go to your own bucket. The old file storage key still works: to turn it off, revoke it on the Storage page of the VeoLMS Media dashboard. Do not choose Disconnect under Connected academies if that entry lists video streaming too: it would stop both.",
+      );
+      lines.push("Video streaming stays with VeoLMS Media.");
+    }
+    const cdnUrl = filesLeave ? "" : (toSave.CDN_URL ?? oldCdnUrl);
+    if (
+      (toSave.CDN_URL || feature === "storage_own") &&
+      !((await websiteIsFor(ssh, cdnUrl)) ?? cdnUrl === oldCdnUrl)
+    ) {
+      context.progress?.(
+        "Now rebuilding the website with the new media address. This takes a few minutes; please keep this window open.",
+      );
+      const website = await rebuildWebsite(ssh);
+      lines.push(website.detail);
+      if (!website.ok) throw new Error(lines.join("\n"));
+    }
     if (webhookSecret) {
       const webhook = [
         "In Razorpay: Account & Settings → Webhooks → Add New Webhook.",

@@ -489,7 +489,11 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      preHandler: learner,
+      // The extension's token reads the answer too.
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
     },
     controller.solution,
   );

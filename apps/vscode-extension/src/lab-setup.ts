@@ -27,6 +27,8 @@ export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
     site: string,
     root: string,
     location: LabLocation,
+    /** Asked as this account: a switch meanwhile throws WrongAccountError and nothing is written. */
+    account?: string,
   ): Promise<{ folder: string; entryFile: string; skipped: string[] }> {
     // The first folder that is free or already this lab's. One that holds
     // another lab (a title collision, or another site) is never touched.
@@ -53,6 +55,7 @@ export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
       site,
       `/editor/labs/${encodeURIComponent(location.assignmentId)}/files`,
       editorLabFilesSchema,
+      account,
     );
 
     // The web's overlay rule: the draft's text wins, for editable paths only.

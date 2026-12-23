@@ -75,6 +75,7 @@ function setup(target = lesson()) {
     runLab: async (a) => void runs.push(a.assignmentId),
     labResults: { get: () => undefined, onChange: () => () => {} },
     openLab: async () => {},
+    openNative: async () => {},
     openSite: () => {},
     showInfo: (message) => void infos.push(message),
   });

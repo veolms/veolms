@@ -39,4 +39,5 @@ export type VeoMediaWebhookPayload = z.infer<
 export const veoMediaWebhookResponseSchema = z.object({
   success: z.boolean(),
   status: z.string(),
+  keyCheck: z.string().optional(),
 });

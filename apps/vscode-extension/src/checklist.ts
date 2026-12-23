@@ -1,6 +1,8 @@
 import type { CheckReport } from "@veolms/code-checker";
 
 import type { AttemptStatus, ServerResult } from "./attempts.ts";
+import { plainWords } from "./check-rows.ts";
+import { jumpTarget } from "./jump-target.ts";
 
 const WIDTH = 60;
 const green = (s: string) => `\u001b[32m${s}\u001b[0m`;
@@ -14,11 +16,15 @@ export function formatChecklist(input: {
   files: string[];
   /** The suite's showHiddenInputs: hidden checks show expected/got only when true. */
   showHiddenInputs: boolean;
+  /** Where a check with no file of its own points; left out, only listed files link. */
+  jump?: { entry: string; entryLine?: number };
+  mac?: boolean;
 }): string[] {
   const { results } = input.report;
   const passed = results.filter((r) => r.passed).length;
   const head = `Attempt ${input.attempt} · ${passed} of ${results.length} checks passed`;
   const lines = [passed === results.length ? green(head) : white(head)];
+  let linked = false;
   for (const r of results) {
     const ms = `${r.ms} ms`;
     const left = `${r.passed ? "✓" : "✗"} ${r.name}`;
@@ -26,25 +32,42 @@ export function formatChecklist(input: {
     lines.push(`${r.passed ? green("✓") : red("✗")} ${r.name}${pad}${dim(ms)}`);
     if (r.passed) continue;
     const show = !r.hidden || input.showHiddenInputs;
-    const loc =
-      r.file && r.line !== undefined && input.files.includes(r.file)
-        ? `${r.file}:${r.line}`
-        : "";
+    const to = input.jump
+      ? jumpTarget(r, { files: input.files, ...input.jump })
+      : r.file && r.line !== undefined && input.files.includes(r.file)
+        ? { file: r.file, line: r.line }
+        : undefined;
+    const loc = to ? `${to.file}:${to.line}` : "";
+    linked ||= !!to;
     // shortcut: CheckResult has expected/actual strings; no expected means the message carries the detail.
     const detail =
       show && r.expected !== undefined
         ? `expected  ${r.expected}   got  ${r.actual ?? ""}`
         : show
-          ? (r.message ?? "")
+          ? plainWords(r.message ?? "")
           : "";
     const row = [detail, loc].filter(Boolean).join("   ");
     if (row) lines.push(`    ${row}`);
+  }
+  if (linked) {
+    const key = (input.mac ?? process.platform === "darwin") ? "Cmd" : "Ctrl";
+    lines.push(dim(`${key}+click a file:line to open it.`));
   }
   return lines;
 }
 
 const major = (v: string) => /^v?(\d+)/.exec(v.trim())?.[1];
 const vOf = (v: string) => `v${v.trim().replace(/^v/, "")}`;
+
+/** A different Node.js major version can explain a different result. */
+export function versionLine(
+  name: string,
+  mine?: string,
+  theirs?: string | null,
+): string | undefined {
+  if (!mine || !theirs || major(mine) === major(theirs)) return undefined;
+  return `Node.js ${vOf(mine)} on your computer gave a different result from ${name}'s (${vOf(theirs)}).`;
+}
 
 /** What the server's answer means for the learner, as terminal lines (the Copy table's texts). */
 export function verdictLines(input: {
@@ -63,7 +86,11 @@ export function verdictLines(input: {
   const { name, server } = input;
   switch (input.status) {
     case "waiting":
-      return ["Waiting to send. It is sent when you are back online."];
+      return [
+        input.localPassed
+          ? `Passed on your computer. It is sent to ${name} when you are back online.`
+          : "Waiting to send. It is sent when you are back online.",
+      ];
     case "checking":
       return [
         input.localPassed
@@ -90,15 +117,8 @@ export function verdictLines(input: {
             showHiddenInputs: input.showHiddenInputs,
           }),
         );
-      const mine = input.localNode;
-      if (
-        mine &&
-        server?.nodeVersion &&
-        major(mine) !== major(server.nodeVersion)
-      )
-        lines.push(
-          `Your Node version (${vOf(mine)}) gave a different result from ${name}'s (${vOf(server.nodeVersion)}).`,
-        );
+      const version = versionLine(name, input.localNode, server?.nodeVersion);
+      if (version) lines.push(version);
       return lines;
     }
     case "not-checked":

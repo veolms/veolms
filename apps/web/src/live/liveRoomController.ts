@@ -39,7 +39,6 @@ import {
   type LiveDeviceIssue,
   type LiveDeviceKind,
 } from "./liveDevices";
-import { holdPageReload } from "../lib/chunk-reload";
 
 export type LiveConnection =
   "idle" | "connecting" | "connected" | "reconnecting" | "disconnected";
@@ -171,8 +170,6 @@ export class LiveRoomController {
   private version = 0;
   private readonly listeners = new Set<() => void>();
   private readonly audioElements = new Map<string, HTMLMediaElement>();
-  /** Held while in the call (see holdPageReload). */
-  private releaseReload: (() => void) | undefined;
   /** When each person started presenting: the newest one is shown. */
   private readonly presentingSince = new Map<string, number>();
   private readonly sentReactions: number[] = [];
@@ -432,8 +429,6 @@ export class LiveRoomController {
     this.leaveReason = null;
     this.connection = "connecting";
     this.bump();
-    // A call is never cut off by the page reloading itself for a new build.
-    this.releaseReload ??= holdPageReload();
     // The first WebRTC handshake starts while the token request settles.
     this.room.prepareConnection(url, token);
     await this.room.connect(url, token, { autoSubscribe: true });
@@ -499,8 +494,6 @@ export class LiveRoomController {
   }
 
   dispose(): void {
-    this.releaseReload?.();
-    this.releaseReload = undefined;
     void this.room.disconnect();
     for (const element of this.audioElements.values()) element.remove();
     this.audioElements.clear();
@@ -1479,8 +1472,6 @@ export class LiveRoomController {
         this.bump();
       })
       .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
-        this.releaseReload?.();
-        this.releaseReload = undefined;
         this.connection = "disconnected";
         if (this.leaveReason !== "left") {
           this.leaveReason =

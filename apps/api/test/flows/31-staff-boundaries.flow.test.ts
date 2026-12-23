@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import type {
+  HomeFestiveResponse,
+  HomePageSettingsResponse,
+} from "@veolms/contracts";
+import { sql } from "kysely";
 
 import {
   signedInAdmin,
@@ -14,6 +19,8 @@ import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
  * Where a team permission stops (security audit, 27 Nov 2026):
  * - changing contact details reaches learners, not team members;
  * - a home-page upload cannot be a lesson's video.
+ * And the festive offer on the home page: visitors get the festival and year
+ * an admin saved, and only who may change the home page saves them.
  */
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -133,6 +140,146 @@ await test("a lesson's video cannot be put on the public home page as an upload"
   });
   assert.equal(saved.status, 400, JSON.stringify(saved.body));
   assert.equal(saved.body.error?.code, "HERO_VIDEO_INVALID");
+});
+
+/** The home page settings, put back once test `t` ends, passed or failed. */
+async function homePageSettings(t: TestContext) {
+  const current = await admin.get<HomePageSettingsResponse>(
+    "/v1/home/page-settings",
+  );
+  assert.equal(current.status, 200, JSON.stringify(current.body.error));
+  const { settings } = current.body.data!;
+  t.after(() => admin.put("/v1/home/page-settings", settings));
+  return settings;
+}
+
+/** The festive offer a visitor who has just arrived is given. */
+async function festiveOffer() {
+  const shown = await flow
+    .visitor()
+    .get<HomeFestiveResponse>("/v1/home/festive");
+  assert.equal(shown.status, 200, JSON.stringify(shown.body.error));
+  return shown.body.data!;
+}
+
+await test("the festival and year an admin saves are what visitors are shown", async (t) => {
+  const before = await homePageSettings(t);
+  const save = (festive: Record<string, unknown>) =>
+    admin.put("/v1/home/page-settings", {
+      ...before,
+      festive: {
+        ...before.festive,
+        enabled: true,
+        greeting: "Happy New Year",
+        couponCode: "FLOWSALE",
+        ...festive,
+      },
+    });
+
+  for (const festive of [
+    { theme: "diwali", year: null, greeting: "Happy Diwali" },
+    { theme: "christmas", year: null, greeting: "Merry Christmas" },
+    { theme: "new-year", year: null, greeting: "Happy New Year" },
+    { theme: "new-year", year: 2031, greeting: "Happy New Year" },
+  ]) {
+    const saved = await save(festive);
+    assert.equal(saved.status, 200, JSON.stringify(saved.body.error));
+    const shown = await festiveOffer();
+    assert.equal(shown.enabled, true);
+    assert.equal(shown.couponCode, "FLOWSALE");
+    assert.equal(shown.theme, festive.theme);
+    assert.equal(shown.year, festive.year);
+    assert.equal(shown.greeting, festive.greeting);
+  }
+
+  // What cannot be drawn is refused, and the offer stays as it was.
+  for (const [field, wrong] of [
+    ["theme", { theme: "holi" }],
+    ["year", { theme: "new-year", year: 1999 }],
+    ["year", { theme: "new-year", year: 2100 }],
+    ["year", { theme: "new-year", year: 2027.5 }],
+  ] as const) {
+    const refused = await save(wrong);
+    assert.equal(refused.status, 400, JSON.stringify(wrong));
+    const { issues } = refused.body.error as { issues?: { path: string }[] };
+    assert.deepEqual(
+      issues?.map((issue) => issue.path),
+      [`/festive/${field}`],
+      "refused for this field alone",
+    );
+  }
+  const kept = await festiveOffer();
+  assert.equal(kept.theme, "new-year");
+  assert.equal(kept.year, 2031);
+});
+
+await test("an offer saved before there was a festival to choose is still shown, as Diwali", async (t) => {
+  const before = await homePageSettings(t);
+  const saved = await admin.put("/v1/home/page-settings", {
+    ...before,
+    festive: {
+      ...before.festive,
+      enabled: true,
+      greeting: "Happy Diwali",
+      couponCode: "OLDSALE",
+      theme: "christmas",
+    },
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body.error));
+  await flow.database
+    .updateTable("home_page_settings")
+    .set({
+      settings: sql`settings #- '{festive,theme}' #- '{festive,year}'`,
+    })
+    .execute();
+
+  // Another API process, which has not read the settings yet.
+  const restarted = await startFlowApp();
+  try {
+    const shown = await restarted
+      .visitor()
+      .get<HomeFestiveResponse>("/v1/home/festive");
+    assert.equal(shown.status, 200, JSON.stringify(shown.body.error));
+    assert.equal(shown.body.data!.couponCode, "OLDSALE");
+    assert.equal(shown.body.data!.theme, "diwali");
+    assert.equal(shown.body.data!.year, null);
+  } finally {
+    await restarted.close();
+  }
+});
+
+await test("a role that only reads the settings cannot change the festival, nor can a learner", async (t) => {
+  const before = await homePageSettings(t);
+  const change = {
+    ...before,
+    festive: {
+      ...before.festive,
+      enabled: true,
+      greeting: "Merry Christmas",
+      couponCode: "CHANGED",
+    },
+  };
+
+  const reader = await teamMemberWith(["platform.settings.read"], "readsonly");
+  assert.equal(
+    (await reader.client.get("/v1/home/page-settings")).status,
+    200,
+    "the settings can be read",
+  );
+  const byReader = await reader.client.put("/v1/home/page-settings", change);
+  assert.equal(byReader.status, 403, JSON.stringify(byReader.body));
+
+  const learner = await signedUpLearner(flow, "festivelearner");
+  const byLearner = await learner.client.put("/v1/home/page-settings", change);
+  assert.equal(byLearner.status, 403, JSON.stringify(byLearner.body));
+
+  assert.notEqual((await festiveOffer()).couponCode, "CHANGED");
+
+  // The permission to change the home page is enough.
+  const editor = await teamMemberWith(["platform.homepage.update"], "festive");
+  const byEditor = await editor.client.put("/v1/home/page-settings", change);
+  assert.equal(byEditor.status, 200, JSON.stringify(byEditor.body.error));
+  assert.equal((await festiveOffer()).couponCode, "CHANGED");
 });
 
 await flow.close();

@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import type { CodingFile } from "@veolms/contracts";
 
 import type { Account, Attempts } from "./attempts.ts";
-import type { CheckTerminal } from "./check-terminal.ts";
+import type { CheckTerminal, TerminalLab } from "./check-terminal.ts";
 import { formatChecklist, verdictLines } from "./checklist.ts";
 import { sha256 } from "./local-fs.ts";
 
@@ -23,13 +23,19 @@ export interface AttemptDocsDeps {
   scheme: string;
   displayName: string;
   terminal: Pick<CheckTerminal, "show" | "clear" | "write">;
+  /** A checklist is about to be written for this lab: its terminal links belong to it. */
+  showing?(lab: TerminalLab): void;
   /** Save the folder's open, unsaved files. */
   saveFiles(folder: string): Promise<void>;
   readFiles(lab: DocsLab): Promise<CodingFile[]>;
   /** Writes inside the lab folder only; throws for a path that would leave it. */
   writeFile(folder: string, path: string, content: string): Promise<void>;
-  /** `left` is an attempt document's path, `right` an absolute file. */
-  openDiff(left: string, right: string, title: string): Promise<void>;
+  /** `left` is a virtual document, `right` an absolute file. */
+  openDiff(
+    left: { scheme: string; path: string },
+    right: string,
+    title: string,
+  ): Promise<void>;
   pickFile(paths: string[]): Promise<string | undefined>;
 }
 
@@ -74,13 +80,13 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
       const paths = Object.keys(attempt.files);
       const diff = (file: string) =>
         deps.openDiff(
-          pathOf(lab.labKey, n, file, owner),
+          { scheme: deps.scheme, path: pathOf(lab.labKey, n, file, owner) },
           join(lab.folder, file),
           `${basename(file)} (attempt ${n} ↔ now)`,
         );
       await diff(lab.entry);
-      deps.terminal.show();
       deps.terminal.clear();
+      deps.showing?.({ folder: lab.folder, files: paths });
       deps.terminal.write([
         ...formatChecklist({
           attempt: n,
