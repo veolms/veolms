@@ -6,7 +6,6 @@ import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { LightningIcon as Lightning } from "@phosphor-icons/react/Lightning";
 import { useState } from "react";
 
-import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { getApiError } from "../lib/api-error";
 import type { NavigateTo } from "../routing/navigation";
@@ -22,6 +21,7 @@ import {
   marketingAutomationPath,
   rateOf,
 } from "./marketingHelpers";
+import { AutomationsSkeleton } from "./MarketingSkeletons";
 import { MarketingToolbar } from "./MarketingToolbar";
 import { ErrorBanner, LoadFailed, dividerClass } from "./marketingUi";
 
@@ -119,10 +119,7 @@ export function MarketingAutomations({
       />
       {error ? <ErrorBanner>{error}</ErrorBanner> : null}
       {automations.isLoading ? (
-        <CenteredLoadingSpinner
-          label="Loading automations"
-          className="min-h-40 py-16"
-        />
+        <AutomationsSkeleton />
       ) : automations.isError ? (
         <LoadFailed
           text="The automations couldn’t load."

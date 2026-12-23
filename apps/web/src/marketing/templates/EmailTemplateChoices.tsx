@@ -9,6 +9,7 @@ import {
   useReadyEmailTemplate,
 } from "../../services/marketing";
 import { TEMPLATE_CHOICES } from "../marketingHelpers";
+import { ChoicesSkeleton } from "../MarketingSkeletons";
 import { SearchField } from "../SearchField";
 import { TemplateThumb } from "./TemplateThumb";
 
@@ -143,6 +144,9 @@ export function EmailTemplateChoices({
               isFetchingNextPage={list.isFetchingNextPage}
               fetchNextPage={list.fetchNextPage}
               label="templates"
+              loading={
+                <ChoicesSkeleton label="Loading more templates" count={2} />
+              }
             />
           </>
         ) : list.isError ? (

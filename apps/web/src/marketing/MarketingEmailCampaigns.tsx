@@ -83,7 +83,7 @@ export function MarketingEmailCampaigns({
       >
         {createButton}
       </MarketingToolbar>
-      {campaigns.length || values.q || values.status ? (
+      {list.isPending || campaigns.length || values.q || values.status ? (
         <MarketingOverviewCard channel="email" />
       ) : null}
       <CampaignList

@@ -21,6 +21,7 @@ import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
 import { ThemedSelect } from "../../ThemedSelect";
 import { formatCount, type MarketingChannel } from "../marketingHelpers";
 import { divideClass, dividerClass } from "../marketingUi";
+import { RowsSkeleton } from "../MarketingSkeletons";
 import { SearchField } from "../SearchField";
 import { LEFT_OUT_WORDS } from "./peopleWords";
 
@@ -184,15 +185,22 @@ export function StudentPickerDialog({
               isFetchingNextPage={list.isFetchingNextPage}
               fetchNextPage={list.fetchNextPage}
               label="students"
+              loading={
+                <RowsSkeleton
+                  label="Loading more students"
+                  rows={2}
+                  rowClassName="px-3 py-2"
+                />
+              }
             />
+          </li>
+        ) : list.isPending ? (
+          <li>
+            <RowsSkeleton label="Loading students" rowClassName="px-3 py-2" />
           </li>
         ) : people.length === 0 ? (
           <li className="px-3 py-8 text-center text-[13px] text-(--muted)">
-            {list.isPending
-              ? "Loading…"
-              : list.isError
-                ? "The students couldn’t load."
-                : "Nobody here."}
+            {list.isError ? "The students couldn’t load." : "Nobody here."}
           </li>
         ) : null}
       </ul>

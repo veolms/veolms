@@ -20,6 +20,7 @@ import {
   leadsPathOf,
   type MarketingChannel,
 } from "./marketingHelpers";
+import { Bone } from "./MarketingSkeletons";
 
 export const PERIOD_OPTIONS = MARKETING_PERIODS.map(
   (days) => [String(days), `Last ${days} days`] as const,
@@ -128,7 +129,9 @@ export function MarketingOverviewCard({
                 {figure.label}
               </dt>
               <dd className="m-0 mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-xl font-bold tracking-tight text-(--text)">
-                {figure.to ? (
+                {!overview.data ? (
+                  <Bone className="my-1 h-5 w-12" />
+                ) : figure.to ? (
                   <Link
                     to={figure.to}
                     className="rounded text-(--accent) no-underline hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)"

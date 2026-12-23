@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,7 +46,26 @@ export async function runChecks(
   const began = Date.now();
   const deadline = began + (options.suiteTimeoutMs ?? SUITE_TIMEOUT_MS);
   const { tests } = input;
-  const dir = await mkdtemp(path.join(tmpdir(), "veo-check-"));
+  const rawDir = await mkdtemp(path.join(tmpdir(), "veo-check-"));
+  // The real path: on macOS the temp folder is behind a symlink (/var -> /private/var), and
+  // Node's require uses real paths, so the harness's compiled-code lookup would miss.
+  let dir: string;
+  try {
+    dir = await realpath(rawDir);
+  } catch (err) {
+    // mkdtemp succeeded but realpath did not: clean up the folder it made before giving up.
+    try {
+      await rm(rawDir, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
+    } catch {
+      // best effort: the realpath error below is the one the caller needs
+    }
+    throw err;
+  }
   const results: CheckResult[] = [];
   let error: string | undefined;
   try {
