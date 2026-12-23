@@ -55,11 +55,20 @@ export interface ConfirmActionModalProps {
    */
   closeOnConfirm?: boolean;
   /**
+   * Shows the cancelling button only, highlighted: for a question whose
+   * only answer is no (the action would be refused). `cancelLabel` names it.
+   * Kept in the same list as the two buttons, so a dialog that turns into
+   * this one keeps focus on its cancelling button.
+   */
+  cancelOnly?: boolean;
+  /**
    * Form fields under the description, for an action that needs a few
    * values. The first field takes focus when the dialog opens, and Enter in
    * a field confirms.
    */
   children?: ReactNode;
+  /** "wide": room for a list or a table between the words and the buttons. */
+  size?: "default" | "wide";
   /**
    * "loginCard": the login pop-up's look (see auth/LoginCardParts): a large
    * title over one quiet line, the confirming button full width with the
@@ -104,7 +113,9 @@ export function ConfirmActionModal({
   tone = "accent",
   emphasis = "confirm",
   closeOnConfirm = false,
+  cancelOnly = false,
   children,
+  size = "default",
   appearance = "default",
   hideIcon = false,
   emphasizedActions = false,
@@ -117,7 +128,7 @@ export function ConfirmActionModal({
   const titleId = `${id}-title`;
   const descriptionId = `${id}-description`;
   const isDanger = tone === "danger";
-  const cancelEmphasized = emphasis === "cancel";
+  const cancelEmphasized = emphasis === "cancel" || cancelOnly;
 
   const dismissThen = useBackDismiss({
     enabled: !isPending,
@@ -337,9 +348,11 @@ export function ConfirmActionModal({
             {description}
           </p>
           <div className="mt-7 flex flex-col gap-2.5">
-            {cancelEmphasized
-              ? [loginCancelButton, loginConfirmButton]
-              : [loginConfirmButton, loginCancelButton]}
+            {cancelOnly
+              ? [loginCancelButton]
+              : cancelEmphasized
+                ? [loginCancelButton, loginConfirmButton]
+                : [loginConfirmButton, loginCancelButton]}
           </div>
         </div>
       </ModalOverlay>,
@@ -359,7 +372,10 @@ export function ConfirmActionModal({
     >
       <div
         ref={dialogRef}
-        className="relative max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150 sm:p-6"
+        className={cn(
+          "relative max-h-full w-full overflow-y-auto overscroll-contain rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150 sm:p-6",
+          size === "wide" ? "max-w-4xl" : "max-w-md",
+        )}
         style={{ boxShadow: "var(--card-floating-shadow,var(--card-shadow))" }}
         onClick={(event) => event.stopPropagation()}
       >
@@ -415,9 +431,11 @@ export function ConfirmActionModal({
         ) : null}
 
         <div className="mt-6 flex items-center justify-end gap-2.5 max-[480px]:flex-col-reverse">
-          {cancelEmphasized
-            ? [confirmButton, cancelButton]
-            : [cancelButton, confirmButton]}
+          {cancelOnly
+            ? [cancelButton]
+            : cancelEmphasized
+              ? [confirmButton, cancelButton]
+              : [cancelButton, confirmButton]}
         </div>
       </div>
     </ModalOverlay>,
