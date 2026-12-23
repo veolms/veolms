@@ -39,7 +39,6 @@ import {
   NoticeBanner,
   dividerClass,
 } from "../whatsappUi";
-import { AudiencePickerSeam } from "./AudiencePickerSeam";
 import {
   campaignVariablesOf,
   messageProblems,
@@ -51,6 +50,8 @@ import {
 } from "./messageFields";
 import { RecipientCount } from "./RecipientCount";
 import { SendDialog } from "./SendDialog";
+import { MarketingAudiencePicker } from "../../MarketingAudiencePicker";
+import { audienceIsComplete } from "../../marketingHelpers";
 import { TemplatePickerDialog } from "./TemplatePickerDialog";
 import { VariableRows } from "./VariableRows";
 
@@ -72,7 +73,8 @@ const bodyOf = (form: FormState) => ({
   name: form.name,
   templateId: form.templateId,
   variables: campaignVariablesOf(form.typed),
-  audience: form.audience,
+  // A course or workshop still to be picked is not saved.
+  ...(audienceIsComplete(form.audience) ? { audience: form.audience } : {}),
 });
 
 /** The typed values with the obvious ones filled in. */
@@ -101,7 +103,11 @@ export function WhatsAppMessageEditor({
   const test = useTestWhatsAppCampaign();
   const status = useWhatsAppStatus().data;
   const academy = useAcademyBrand().data;
-  const [confirm, setConfirm] = useState<"now" | "later" | null>(null);
+  /** Asked with the count as it was, so saving can't change the question. */
+  const [confirm, setConfirm] = useState<{
+    later: boolean;
+    count: number;
+  } | null>(null);
   const [picking, setPicking] = useState(false);
   const [sendError, setSendError] = useState("");
   const [testMessage, setTestMessage] = useState("");
@@ -137,7 +143,17 @@ export function WhatsAppMessageEditor({
     ? previewValues(shownDraft, typed, academy?.name ?? "")
     : {};
   const audience = useDebounce(form.audience, 400);
-  const count = useWhatsAppAudienceCount(audience);
+  const audienceComplete = audienceIsComplete(form.audience);
+  const counting = useWhatsAppAudienceCount(
+    audienceIsComplete(audience) ? audience : null,
+  );
+  // Only the count of the audience on screen, never the one before it.
+  const count =
+    audienceComplete &&
+    audience === form.audience &&
+    !counting.isPlaceholderData
+      ? counting.data
+      : undefined;
 
   const templateActive = template.data?.status === "approved";
   const problems = [
@@ -146,10 +162,11 @@ export function WhatsAppMessageEditor({
       ? ["This template is not active. Choose another one."]
       : []),
     ...(draft ? messageProblems(draft, typed) : []),
-    ...(count.data?.canGetIt === 0 ? ["Nobody can get it yet."] : []),
+    ...(audienceComplete ? [] : ["Choose who gets it."]),
+    ...(count?.canGetIt === 0 ? ["Nobody can get it yet."] : []),
   ];
   const sendingOff = status ? !status.sendingEnabled : false;
-  const ready = Boolean(templateActive && count.data) && !problems.length;
+  const ready = Boolean(templateActive && count) && !problems.length;
 
   /** Saves everything, with the filled-in names, before it is used. */
   async function save() {
@@ -228,14 +245,18 @@ export function WhatsAppMessageEditor({
           <Button
             variant="quiet"
             disabled={!ready || sendingOff}
-            onClick={() => setConfirm("later")}
+            onClick={() =>
+              count && setConfirm({ later: true, count: count.canGetIt })
+            }
           >
             <CalendarBlank size={16} />
             Schedule
           </Button>
           <Button
             disabled={!ready || sendingOff}
-            onClick={() => setConfirm("now")}
+            onClick={() =>
+              count && setConfirm({ later: false, count: count.canGetIt })
+            }
           >
             <Send size={16} weight="bold" />
             Send now
@@ -315,11 +336,26 @@ export function WhatsAppMessageEditor({
           </EditorCard>
 
           <EditorCard title="Who gets it">
-            <AudiencePickerSeam
+            <MarketingAudiencePicker
               audience={form.audience}
-              onChange={(next) => patch({ audience: next })}
+              onChange={(next) => {
+                // "Didn't open an email" is only ever set by an email's Resend.
+                const { segment } = next;
+                if (segment.type === "not_opened") return;
+                patch({ audience: { ...next, segment } });
+              }}
+              showCount={false}
             />
-            <RecipientCount count={count.data} failed={count.isError} />
+            {audienceComplete ? (
+              <RecipientCount count={count} failed={counting.isError} />
+            ) : (
+              <p
+                role="status"
+                className="m-0 min-h-6 text-[13px] text-(--muted)"
+              >
+                Pick the course or workshop to see how many can get it.
+              </p>
+            )}
           </EditorCard>
 
           {problems.length ? (
@@ -354,10 +390,10 @@ export function WhatsAppMessageEditor({
         </aside>
       </div>
 
-      {confirm && count.data ? (
+      {confirm ? (
         <SendDialog
-          later={confirm === "later"}
-          count={count.data.canGetIt}
+          later={confirm.later}
+          count={confirm.count}
           status={status}
           isPending={update.isPending || schedule.isPending || action.isPending}
           error={sendError}

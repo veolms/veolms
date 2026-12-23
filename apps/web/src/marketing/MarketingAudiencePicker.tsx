@@ -122,10 +122,13 @@ export function MarketingAudiencePicker({
   audience,
   onChange,
   disabled = false,
+  showCount = true,
 }: {
   audience: MarketingAudience;
   onChange: (audience: MarketingAudience) => void;
   disabled?: boolean;
+  /** How many get the email; WhatsApp counts its own people. */
+  showCount?: boolean;
 }) {
   const options = useMarketingAudienceOptions();
   const courses = options.data?.courses ?? [];
@@ -134,7 +137,7 @@ export function MarketingAudiencePicker({
   const complete = audienceIsComplete(audience);
   const debounced = useDebounced(audience, 400);
   const count = useMarketingAudienceCount(
-    audienceIsComplete(debounced) ? debounced : null,
+    showCount && audienceIsComplete(debounced) ? debounced : null,
   );
   const [showExclude, setShowExclude] = useState(
     audience.excludeCourseIds.length > 0,
@@ -314,34 +317,39 @@ export function MarketingAudiencePicker({
         </button>
       )}
 
-      <div
-        className="flex items-center gap-3 rounded-xl border border-(--accent)/20 bg-(--accent)/8 px-4 py-3"
-        aria-live="polite"
-      >
-        <UsersThree
-          size={20}
-          weight="duotone"
-          className="shrink-0 text-(--accent)"
-        />
-        <p className="m-0 text-[13px] text-(--text)">
-          {!complete ? (
-            "Pick the course or workshop to see how many people this reaches."
-          ) : count.data ? (
-            <>
-              <span className="font-bold">{formatCount(count.data.count)}</span>{" "}
-              {count.data.count === 1 ? "person" : "people"} will get this email
-              <span className="text-(--muted)">
-                {" "}
-                · unsubscribed and bounced addresses are left out
-              </span>
-            </>
-          ) : count.isError ? (
-            "Couldn't count right now."
-          ) : (
-            "Counting…"
-          )}
-        </p>
-      </div>
+      {showCount ? (
+        <div
+          className="flex items-center gap-3 rounded-xl border border-(--accent)/20 bg-(--accent)/8 px-4 py-3"
+          aria-live="polite"
+        >
+          <UsersThree
+            size={20}
+            weight="duotone"
+            className="shrink-0 text-(--accent)"
+          />
+          <p className="m-0 text-[13px] text-(--text)">
+            {!complete ? (
+              "Pick the course or workshop to see how many people this reaches."
+            ) : count.data ? (
+              <>
+                <span className="font-bold">
+                  {formatCount(count.data.count)}
+                </span>{" "}
+                {count.data.count === 1 ? "person" : "people"} will get this
+                email
+                <span className="text-(--muted)">
+                  {" "}
+                  · unsubscribed and bounced addresses are left out
+                </span>
+              </>
+            ) : count.isError ? (
+              "Couldn't count right now."
+            ) : (
+              "Counting…"
+            )}
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }
