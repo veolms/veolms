@@ -44,10 +44,12 @@ async function sizeOf(file: Buffer, mimeType: string) {
   return { size, reads };
 }
 
-await test("a JPEG's size is found behind any amount of metadata", async () => {
+await test("a JPEG's size is found behind up to a megabyte of metadata", async () => {
   const size = { width: 1400, height: 900 };
   assert.deepEqual(await sizeOf(jpeg(1), "image/jpeg"), { size, reads: 1 });
   assert.deepEqual(await sizeOf(jpeg(15), "image/jpeg"), { size, reads: 2 });
+  const tooFar = { size: null, reads: 2 };
+  assert.deepEqual(await sizeOf(jpeg(20), "image/jpeg"), tooFar);
 });
 
 await test("a file that is no picture is not read again", async () => {

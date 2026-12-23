@@ -104,6 +104,32 @@ async function shownCoverArt(client: FlowClient, course: FlowCourse) {
   return answers[0];
 }
 
+/** Where the file is kept; undefined once the picture is deleted. */
+async function fileOf(mediaId: string): Promise<string | undefined> {
+  const row = await flow.database
+    .selectFrom("media_assets")
+    .select("storage_key")
+    .where("id", "=", mediaId)
+    .executeTakeFirst();
+  return row?.storage_key;
+}
+
+/** Deletes it, and runs the clean-up as if its 30 days were over. */
+async function deleteForGood(course: FlowCourse) {
+  const answer = await admin.delete(`/v1/courses/${course.id}`);
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  await flow.database
+    .updateTable("course_deletion_jobs")
+    .set({ scheduled_for: new Date(Date.now() - 1_000) })
+    .where("course_id", "=", course.id)
+    .execute();
+  const { failed, storage } = await createCourseDeletionService({
+    database: flow.database,
+    storage: flow.services.storage,
+  }).purgeDueCourses();
+  assert.deepEqual([failed, storage.failed], [0, 0]);
+}
+
 await test("staff set, replace and remove it, and viewers get each change", async () => {
   const course = await createCourse(flow, { pricing: "free" });
   const { client: learner } = await signedUpLearner(flow);
@@ -122,12 +148,18 @@ await test("staff set, replace and remove it, and viewers get each change", asyn
   assert.equal(await shownCoverArt(learner, course), saved.coverArtUrl);
   assert.equal(await shownCoverArt(visitor, course), saved.coverArtUrl);
 
+  // The media address gives it to visitors too, while a course shows it.
+  const media = `/v1/media/${first}`;
+  assert.equal((await visitor.get(media)).status, 200);
+
   // A new picture has a new address, so no copy of the old one is shown.
   const second = await uploadPicture(png(2000, 2000));
   const replaced = await saveCoverArt(course, second);
   assert.equal(replaced.status, 200, JSON.stringify(replaced.body));
   const next = await shownCoverArt(learner, course);
   assert.match(next ?? "", new RegExp(`/${second}/1280\\.webp$`, "u"));
+
+  assert.equal((await visitor.get(media)).status, 404);
 
   const removed = await saveCoverArt(course, null);
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
@@ -208,31 +240,6 @@ await test("deleting a course for good takes its picture, not one another course
   ]);
   const own = await uploadPicture(png(1400, 1400));
   const shared = await uploadPicture(png(1400, 1400));
-  const fileOf = async (id: string) =>
-    (
-      await flow.database
-        .selectFrom("media_assets")
-        .select("storage_key")
-        .where("id", "=", id)
-        .executeTakeFirst()
-    )?.storage_key;
-
-  /** Deletes it, and runs the clean-up as if its 30 days were over. */
-  const deleteForGood = async (course: FlowCourse) => {
-    const answer = await admin.delete(`/v1/courses/${course.id}`);
-    assert.equal(answer.status, 200, JSON.stringify(answer.body));
-    await flow.database
-      .updateTable("course_deletion_jobs")
-      .set({ scheduled_for: new Date(Date.now() - 1_000) })
-      .where("course_id", "=", course.id)
-      .execute();
-    const { failed, storage } = await createCourseDeletionService({
-      database: flow.database,
-      storage: flow.services.storage,
-    }).purgeDueCourses();
-    assert.deepEqual([failed, storage.failed], [0, 0]);
-  };
-
   assert.equal((await saveCoverArt(kept, shared)).status, 200);
   assert.equal((await saveCoverArt(deleted, shared)).status, 200);
   await deleteForGood(deleted);
@@ -244,6 +251,121 @@ await test("deleting a course for good takes its picture, not one another course
   assert.ok(flow.storage.has(file));
   await deleteForGood(kept);
   assert.equal(await fileOf(own), undefined);
+  assert.equal(flow.storage.has(file), false);
+});
+
+/** Reports a transfer with this file as its proof; reads the proof back. */
+async function sentAsProof(client: FlowClient, mediaId: string) {
+  const course = await createCourse(flow, { price: 900 });
+  const ordered = await client.post("/v1/checkout/orders", {
+    items: [{ itemType: "course", courseId: course.id }],
+  });
+  assert.ok(ordered.status < 300, JSON.stringify(ordered.body));
+  const { order_id: orderId } = await flow.database
+    .selectFrom("order_items")
+    .select("order_id")
+    .where("course_id", "=", course.id)
+    .executeTakeFirstOrThrow();
+  const reported = await client.post<{ id: string }>(
+    `/v1/orders/${orderId}/manual-payment`,
+    {
+      paymentMethod: "bank_transfer",
+      transactionReference: `COVERART${mediaId.slice(0, 8)}`,
+      proofMediaId: mediaId,
+    },
+  );
+  assert.ok(reported.status < 300, JSON.stringify(reported.body));
+  const row = flow.database
+    .selectFrom("manual_payment_requests")
+    .select("proof_media_id")
+    .where("id", "=", reported.body.data!.id);
+  return async () => (await row.executeTakeFirstOrThrow()).proof_media_id;
+}
+
+await test("deleting a course for good leaves a picture a bundle, a workshop or a payment uses", async () => {
+  const uses: Record<
+    string,
+    (mediaId: string) => Promise<() => Promise<string | null>>
+  > = {
+    async bundle(mediaId) {
+      const inside = await createCourse(flow);
+      const made = await admin.post<{ id: string }>("/v1/bundles", {
+        slug: `cover-${mediaId}`,
+        title: "Bundle",
+        price: 900,
+        thumbnailMediaId: mediaId,
+        courseIds: [inside.id],
+      });
+      assert.ok(made.status < 300, JSON.stringify(made.body));
+      const row = flow.database
+        .selectFrom("course_bundles")
+        .select("thumbnail_media_id")
+        .where("id", "=", made.body.data!.id);
+      return async () =>
+        (await row.executeTakeFirstOrThrow()).thumbnail_media_id;
+    },
+    async workshop(mediaId) {
+      const made = await admin.post<{ id: string }>("/v1/workshops/admin", {
+        title: "Workshop",
+        coverMediaId: mediaId,
+      });
+      assert.equal(made.status, 201, JSON.stringify(made.body));
+      const row = flow.database
+        .selectFrom("workshops")
+        .select("cover_media_id")
+        .where("id", "=", made.body.data!.id);
+      return async () => (await row.executeTakeFirstOrThrow()).cover_media_id;
+    },
+    payment: async (mediaId) => sentAsProof(admin, mediaId),
+  };
+
+  const lost: string[] = [];
+  for (const [name, use] of Object.entries(uses)) {
+    const course = await createCourse(flow, { pricing: "free" });
+    const picture = await uploadPicture(png(1400, 1400));
+    const usedPicture = await use(picture);
+    assert.equal(await usedPicture(), picture, name);
+    assert.equal((await saveCoverArt(course, picture)).status, 200);
+    await deleteForGood(course);
+    const file = await fileOf(picture);
+    if ((await usedPicture()) !== picture || !file || !flow.storage.has(file)) {
+      lost.push(name);
+    }
+  }
+  assert.deepEqual(lost, []);
+});
+
+await test("a deleted course's picture is not kept by someone else's payment, or a deleted bundle or workshop", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const picture = await uploadPicture(png(1400, 1400));
+  assert.equal((await saveCoverArt(course, picture)).status, 200);
+  const { client: learner } = await signedUpLearner(flow);
+  await sentAsProof(learner, picture);
+  const inside = await createCourse(flow);
+  const bundle = await admin.post<{ id: string }>("/v1/bundles", {
+    slug: `deleted-${picture}`,
+    title: "Bundle",
+    price: 900,
+    thumbnailMediaId: picture,
+    courseIds: [inside.id],
+  });
+  assert.ok(bundle.status < 300, JSON.stringify(bundle.body));
+  const workshop = await admin.post<{ id: string }>("/v1/workshops/admin", {
+    title: "Workshop",
+    coverMediaId: picture,
+  });
+  assert.equal(workshop.status, 201, JSON.stringify(workshop.body));
+  for (const path of [
+    `/v1/bundles/${bundle.body.data!.id}`,
+    `/v1/workshops/admin/${workshop.body.data!.id}`,
+  ]) {
+    const deleted = await admin.delete(path);
+    assert.ok(deleted.status < 300, JSON.stringify(deleted.body));
+  }
+
+  const file = (await fileOf(picture))!;
+  await deleteForGood(course);
+  assert.equal(await fileOf(picture), undefined);
   assert.equal(flow.storage.has(file), false);
 });
 

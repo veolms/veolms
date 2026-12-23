@@ -104,12 +104,38 @@ async function choosePicture(page: Page, name: string, buffer: Buffer) {
     .setInputFiles({ name, mimeType: "image/png", buffer });
 }
 
-async function addPicture(page: Page) {
+/** Adds a picture; returns its id. */
+async function addPicture(page: Page): Promise<string> {
   const saved = pictureSaved(page, false);
   await choosePicture(page, "cover.png", PICTURE);
   await page.getByRole("button", { name: "Use picture" }).click();
-  expect((await saved).status()).toBe(200);
+  const answer = await saved;
+  expect(answer.status()).toBe(200);
   await expect(rowMenu(page)).toBeVisible();
+  const sent = answer.request().postDataJSON() as { coverArtMediaId: string };
+  return sent.coverArtMediaId;
+}
+
+/** Someone else changed the course: back on the page, it is read again. */
+async function readCourseAgain(page: Page) {
+  const read = page.waitForResponse(/\/courses\/[^/]+\/editor$/u);
+  await page.evaluate(() => dispatchEvent(new Event("visibilitychange")));
+  await (await read).finished();
+}
+
+/** Starts an upload from this page that storage keeps waiting. */
+async function startSlowUpload(page: Page): Promise<() => void> {
+  let letThrough = () => {};
+  const held = new Promise<void>((resolve) => (letThrough = resolve));
+  await page.route("http://127.0.0.1:9/**", async (route) => {
+    if (route.request().method() === "PUT") await held;
+    await route.fallback();
+  });
+  const started = page.waitForRequest((request) => request.method() === "PUT");
+  await choosePicture(page, "slow.png", PICTURE);
+  await page.getByRole("button", { name: "Use picture" }).click();
+  await started;
+  return letThrough;
 }
 
 async function removePicture(page: Page) {
@@ -118,6 +144,13 @@ async function removePicture(page: Page) {
     .getByRole("menuitem", { name: "Remove lock screen picture" })
     .click();
 }
+
+/** Goes there as a link in the app does: without loading the page anew. */
+const goInApp = (page: Page, path: string) =>
+  page.evaluate((to) => {
+    history.pushState(null, "", to);
+    dispatchEvent(new PopStateEvent("popstate", { state: null }));
+  }, path);
 
 /** What the phone's media controls are told about the page. */
 function mediaControls(page: Page) {
@@ -179,6 +212,195 @@ test("staff add a lock screen picture, undo its removal, then remove it", async 
   await expect(addButton(page)).toBeVisible({ timeout: 60_000 });
 });
 
+test("a removal or an upload never reaches the course opened next", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await servePictures(context);
+  const [edited, next] = await Promise.all(
+    [1, 2].map(() => academy.createCourse({ status: "draft" })),
+  );
+  const basics = (course: typeof edited) =>
+    `/courses/${course!.id}/edit/basics`;
+  await academy.signInAsAdmin();
+  for (const course of [next, edited]) {
+    await page.goto(basics(course));
+    await expect(addButton(page)).toBeVisible({ timeout: 90_000 });
+    await addPicture(page);
+  }
+
+  // Removed on one course; the other is opened while Undo is still shown.
+  const removed = pictureSaved(page, true);
+  await removePicture(page);
+  await expect(addButton(page)).toBeVisible();
+  await goInApp(page, basics(next));
+  await expect(rowMenu(page)).toBeVisible();
+  const answer = await removed;
+  expect(answer.url()).toContain(edited!.id);
+  expect(answer.status()).toBe(200);
+  await page.reload();
+  await expect(rowMenu(page)).toBeVisible({ timeout: 60_000 });
+
+  // The same for an upload: left behind, it is given up.
+  await page.goto(basics(edited));
+  await expect(addButton(page)).toBeVisible({ timeout: 60_000 });
+  const letThrough = await startSlowUpload(page);
+  const saves: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PATCH") saves.push(request.url());
+  });
+  await goInApp(page, basics(next));
+  await expect(rowMenu(page)).toBeVisible();
+  letThrough();
+  await page.waitForTimeout(3_000);
+  expect(saves).toEqual([]);
+});
+
+test("a removal leaves the picture someone else added in the meantime", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await servePictures(context);
+  const course = await academy.createCourse({ status: "draft" });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/basics`);
+  await expect(addButton(page)).toBeVisible({ timeout: 90_000 });
+  await addPicture(page);
+  const colleague = await context.newPage();
+  await colleague.goto(`/courses/${course.id}/edit/basics`);
+  await expect(rowMenu(colleague)).toBeVisible({ timeout: 60_000 });
+
+  const removals: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PATCH") removals.push(request.url());
+  });
+  await removePicture(page);
+  await expect(addButton(page)).toBeVisible();
+  await addPicture(colleague);
+  await readCourseAgain(page);
+  await expect(rowMenu(page)).toBeVisible();
+  await page.waitForTimeout(9_000);
+  expect(removals).toEqual([]);
+  await expect(rowMenu(page)).toBeVisible();
+
+  // Undo shows the picture the course has now, not the one removed.
+  await removePicture(page);
+  const third = await addPicture(colleague);
+  await readCourseAgain(page);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.locator(`img[src*="${third}"]`)).toBeVisible();
+
+  // The same once this page has gone on to another course.
+  const other = await academy.createCourse({ status: "draft" });
+  await removePicture(page);
+  await goInApp(page, `/courses/${other.id}/edit/basics`);
+  await expect(addButton(page)).toBeVisible();
+  await addPicture(colleague);
+  await page.waitForTimeout(9_000);
+  expect(removals).toEqual([]);
+});
+
+test("a picture removed right after it was added stays removed", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await servePictures(context);
+  const course = await academy.createCourse({ status: "draft" });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/basics`);
+  await expect(addButton(page)).toBeVisible({ timeout: 90_000 });
+
+  // The page has not read the course again yet when it is removed.
+  let letThrough = () => {};
+  const held = new Promise<void>((resolve) => (letThrough = resolve));
+  await page.route(/\/courses\/[^/]+\/editor$/u, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await addPicture(page);
+  const removed = pictureSaved(page, true);
+  await removePicture(page);
+  letThrough();
+  expect((await removed).status()).toBe(200);
+  await page.reload();
+  await expect(addButton(page)).toBeVisible({ timeout: 60_000 });
+});
+
+test("a cancelled replacement leaves Undo working and shows the picture the course has", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await servePictures(context);
+  const course = await academy.createCourse({ status: "draft" });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/basics`);
+  await expect(addButton(page)).toBeVisible({ timeout: 90_000 });
+  await addPicture(page);
+  const cancel = page.getByRole("button", { name: "Cancel upload" });
+
+  await removePicture(page);
+  const letFirstThrough = await startSlowUpload(page);
+  await cancel.click();
+  await expect(addButton(page)).toBeVisible();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(rowMenu(page)).toBeVisible();
+  letFirstThrough();
+
+  // Someone else replaces it while a second replacement is being sent.
+  const colleague = await context.newPage();
+  await colleague.goto(`/courses/${course.id}/edit/basics`);
+  await expect(rowMenu(colleague)).toBeVisible({ timeout: 60_000 });
+  const letSecondThrough = await startSlowUpload(page);
+  const theirs = await addPicture(colleague);
+  await readCourseAgain(page);
+  await cancel.click();
+  await expect(page.locator(`img[src*="${theirs}"]`)).toBeVisible();
+  letSecondThrough();
+});
+
+test("a banner and a lock screen picture that finish together are both saved", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await servePictures(context);
+  const course = await academy.createCourse({ status: "draft" });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/basics`);
+  await expect(addButton(page)).toBeVisible({ timeout: 90_000 });
+
+  const letThrough = await startSlowUpload(page);
+  const bannerStarted = page.waitForRequest((r) => r.method() === "PUT");
+  await page.getByLabel("Upload banner").setInputFiles({
+    name: "wide.png",
+    mimeType: "image/png",
+    buffer: PICTURE,
+  });
+  await page.getByRole("button", { name: "Use picture" }).click();
+  await bannerStarted;
+  const answers: number[] = [];
+  page.on("response", (response) => {
+    if (response.request().method() === "PATCH")
+      answers.push(response.status());
+  });
+  letThrough();
+  await expect.poll(() => answers).toEqual([200, 200]);
+  await page.reload();
+  await expect(rowMenu(page)).toBeVisible({ timeout: 60_000 });
+  await expect(
+    page.getByRole("button", { name: "Banner", exact: true }),
+  ).toBeVisible();
+});
+
 /**
  * The app's side of the bridge, with the `media` function alone: it keeps
  * what each call said in `window.__nowPlaying`.
@@ -237,13 +459,6 @@ const toldToApp = (page: Page) =>
 const lastTitle = async (page: Page) =>
   ((await toldToApp(page)).at(-1) as { title?: string } | null | undefined)
     ?.title;
-
-/** Goes there as a link in the app does: without loading the page anew. */
-const goInApp = (page: Page, path: string) =>
-  page.evaluate((to) => {
-    history.pushState(null, "", to);
-    dispatchEvent(new PopStateEvent("popstate", { state: null }));
-  }, path);
 
 for (const place of ["browser", "app"] as const) {
   test(`in the ${place}, a playing lesson is shown with the course's picture until the player is closed`, async ({

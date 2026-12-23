@@ -39,8 +39,10 @@ import {
   useCreateCourse,
   useUpdateCourseBasics,
 } from "../services/courses";
+import { coursesService } from "../services/courses/courses.service";
 import { CourseBannerUpload } from "./course-editor/CourseBannerUpload";
 import { CourseCoverArtUpload } from "./course-editor/CourseCoverArtUpload";
+import type { CoursePictureSave } from "./course-editor/CoursePictureUpload";
 import { isBasicsMetaEqual } from "./course-editor/basicsState";
 import { useCourseThumbnailUpload } from "./course-edit/useCourseThumbnailUpload";
 import { AddSectionButton } from "./course-edit/AddSectionButton";
@@ -348,35 +350,52 @@ function CourseEditorPage({
       // A thumbnail removal still in its Undo wait goes first, so it cannot
       // clear the new thumbnail after it is saved.
       await delayedRemoval.flush();
-      const updated = await updateBasicsMutation.mutateAsync({
-        id: courseId,
-        payload: { thumbnailMediaId, version: courseVersionRef.current },
+      await afterOtherPictures(async () => {
+        const updated = await updateBasicsMutation.mutateAsync({
+          id: courseId,
+          payload: { thumbnailMediaId, version: courseVersionRef.current },
+        });
+        setCourseVersion(updated.version);
+        courseVersionRef.current = updated.version;
       });
-      setCourseVersion(updated.version);
-      courseVersionRef.current = updated.version;
     },
   });
 
+  // Pictures are saved one after another: two that finish uploading together
+  // would send the same version, and the second would be refused.
+  const pictureSavesRef = useRef<Promise<unknown>>(Promise.resolve());
+  function afterOtherPictures<T>(save: () => Promise<T>): Promise<T> {
+    const saving = pictureSavesRef.current.then(save);
+    pictureSavesRef.current = saving.catch(() => undefined);
+    return saving;
+  }
+
   async function savePictureMediaId(
     field: "bannerMediaId" | "coverArtMediaId",
-    mediaId: string | null,
-  ): Promise<number> {
-    const targetCourseId = currentCourseIdRef.current || currentCourseId;
-    if (!targetCourseId) {
-      throw new Error(
-        `Save the course title before adding a ${field === "bannerMediaId" ? "banner" : "picture"}.`,
-      );
-    }
+    { courseId, mediaId, removes }: CoursePictureSave,
+  ): Promise<void> {
     // A removal still in its Undo wait goes first, so it cannot clear the
     // new picture after it is saved.
     if (mediaId !== null) await delayedRemoval.flush();
-    const updated = await updateBasicsMutation.mutateAsync({
-      id: targetCourseId,
-      payload: { [field]: mediaId, version: courseVersionRef.current },
+    await afterOtherPictures(async () => {
+      // This page stays while another course is opened in it, so by now it
+      // may hold that course's version. The picture's own course is asked
+      // then; one it got in the meantime is not taken away.
+      const isOpen = () => currentCourseIdRef.current === courseId;
+      let version = courseVersionRef.current;
+      if (!isOpen()) {
+        const { course } = await coursesService.getCourseEditor(courseId);
+        if (removes && course[field] !== removes) return;
+        version = course.version;
+      }
+      const updated = await updateBasicsMutation.mutateAsync({
+        id: courseId,
+        payload: { [field]: mediaId, version },
+      });
+      if (!isOpen()) return;
+      setCourseVersion(updated.version);
+      courseVersionRef.current = updated.version;
     });
-    setCourseVersion(updated.version);
-    courseVersionRef.current = updated.version;
-    return updated.version;
   }
 
   const triggerThumbnailUpload = () => {
@@ -2044,23 +2063,26 @@ function CourseEditorPage({
         removeLater={removeBasicsLater}
         bannerUpload={
           <CourseBannerUpload
+            // Another course's row starts anew.
+            key={currentCourseId}
             courseId={currentCourseId}
             disabled={!isDownstreamUnlocked || isBasicsSaving}
             serverMediaId={editorData?.course.bannerMediaId}
             serverUrl={editorData?.course.bannerUrl}
             flushBasicsPersistence={flushBasicsPersistence}
-            saveMediaId={(id) => savePictureMediaId("bannerMediaId", id)}
+            saveMediaId={(save) => savePictureMediaId("bannerMediaId", save)}
             removeLater={removeBasicsLater}
           />
         }
         coverArtUpload={
           <CourseCoverArtUpload
+            key={currentCourseId}
             courseId={currentCourseId}
             disabled={!isDownstreamUnlocked || isBasicsSaving}
             serverMediaId={editorData?.course.coverArtMediaId}
             serverUrl={editorData?.course.coverArtUrl}
             flushBasicsPersistence={flushBasicsPersistence}
-            saveMediaId={(id) => savePictureMediaId("coverArtMediaId", id)}
+            saveMediaId={(save) => savePictureMediaId("coverArtMediaId", save)}
             removeLater={removeBasicsLater}
           />
         }

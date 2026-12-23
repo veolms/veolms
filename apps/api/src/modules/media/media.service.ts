@@ -22,7 +22,7 @@ import type {
   VideoPlaybackToken,
   VideoQualityLevel,
 } from "@veolms/contracts";
-import { MEDIA_MAX_SIZES, SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
+import { SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
 import { AppError } from "../../lib/errors.ts";
 import {
   IMAGE_SIZE_HEAD_BYTES,
@@ -560,6 +560,9 @@ export interface VideoAssetForPlayback {
   storageKey: string | null;
   durationSeconds: number | string | null;
 }
+
+/** How far into a JPEG its size is looked for, behind its metadata. */
+const JPEG_SIZE_SEARCH_BYTES = 1024 * 1024;
 
 export function createMediaService({
   database,
@@ -1263,8 +1266,8 @@ export function createMediaService({
       return null;
     }
     // The start is nearly always enough. A JPEG's size can stand behind more
-    // metadata than that, so one not found there is looked for in it all.
-    for (const limit of [IMAGE_SIZE_HEAD_BYTES, MEDIA_MAX_SIZES.image]) {
+    // metadata than that, so one not found there is looked for further on.
+    for (const limit of [IMAGE_SIZE_HEAD_BYTES, JPEG_SIZE_SEARCH_BYTES]) {
       const file = await services.storage.getObject(media.storage_key, {
         range: `bytes=0-${limit - 1}`,
       });

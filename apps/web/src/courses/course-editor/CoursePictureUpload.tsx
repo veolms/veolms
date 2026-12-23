@@ -23,6 +23,14 @@ import {
 
 type PictureStatus = "idle" | "uploading" | "saving" | "error";
 
+/** The picture the course holds, as far as this page knows. */
+interface SavedPicture {
+  id: string | null;
+  url: string | null;
+  /** Its file's name, when it was picked in this visit. */
+  name: string | null;
+}
+
 /** What one of a course's pictures is called, needs and says. */
 export interface CoursePictureKind {
   /** Tells its removal from the others' (useDelayedRemoval). */
@@ -49,6 +57,14 @@ export interface CoursePictureKind {
   wholePreview?: boolean;
 }
 
+/** A picture to save on its course, or (null) to take off it. */
+export interface CoursePictureSave {
+  courseId: string;
+  mediaId: string | null;
+  /** The picture a removal takes away. */
+  removes?: string;
+}
+
 export interface CoursePictureUploadProps {
   kind: CoursePictureKind;
   courseId: string | null;
@@ -58,8 +74,8 @@ export interface CoursePictureUploadProps {
   serverUrl: string | null | undefined;
   /** Saves pending basics first, so the picture's version is current. */
   flushBasicsPersistence: () => Promise<boolean>;
-  /** Writes the picture through `PATCH /courses/:id/basics`; resolves with the new version. */
-  saveMediaId: (mediaId: string | null) => Promise<number>;
+  /** Writes the picture through `PATCH /courses/:id/basics`. */
+  saveMediaId: (save: CoursePictureSave) => Promise<void>;
   /** Removes the picture behind the Undo message (useDelayedRemoval). */
   removeLater: DelayedRemoval["remove"];
 }
@@ -92,8 +108,17 @@ export function CoursePictureUpload({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const requestIdRef = useRef(0);
+  const savedRef = useRef<SavedPicture>({
+    id: serverMediaId ?? null,
+    url: serverUrl ?? null,
+    name: null,
+  });
+  // The picture taken off the row, while its removal waits or is sent.
+  const removedIdRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const busy = status === "uploading" || status === "saving";
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
   // What "Cancel upload" puts back while an upload runs.
   const cancelRef = useRef<(() => void) | null>(null);
   // The row and its main button ("Replace" / "Add …"): a removal takes the
@@ -110,11 +135,25 @@ export function CoursePictureUpload({
     onRefused: kind.mustBeAdjusted ? refuse : undefined,
   });
 
-  // The server's picture wins whenever nothing of ours is in flight.
+  /** The course's picture, or none while its removal waits. */
+  function showSaved() {
+    const { id, url, name } = savedRef.current;
+    const removed = id !== null && id === removedIdRef.current;
+    setPicture(removed ? null : url);
+    setFileName(removed ? null : name);
+  }
+
+  // The server's picture wins whenever nothing of ours is in flight; during
+  // an upload it is kept for a cancel or a failure to show.
   useEffect(() => {
-    if (busy) return;
-    if (!objectUrlRef.current) setPicture(serverUrl ?? null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const id = serverMediaId ?? null;
+    const known = savedRef.current;
+    savedRef.current = {
+      id,
+      url: serverUrl ?? null,
+      name: known.id === id ? known.name : null,
+    };
+    if (!busyRef.current) showSaved();
   }, [serverMediaId, serverUrl]);
 
   useEffect(
@@ -191,7 +230,6 @@ export function CoursePictureUpload({
 
     const requestId = ++requestIdRef.current;
     const isActive = () => requestIdRef.current === requestId;
-    const previous = picture;
     const preview = URL.createObjectURL(file);
     releaseObjectUrl();
     objectUrlRef.current = preview;
@@ -207,7 +245,7 @@ export function CoursePictureUpload({
       requestIdRef.current += 1;
       abort.abort();
       releaseObjectUrl();
-      setPicture(previous);
+      showSaved();
       setStatus("idle");
       setPercent(null);
     };
@@ -243,12 +281,16 @@ export function CoursePictureUpload({
       if (!isActive()) return;
 
       setStatus("saving");
-      await saveMediaId(presigned.mediaAssetId);
+      await saveMediaId({ courseId, mediaId: presigned.mediaAssetId });
+      savedRef.current = {
+        id: presigned.mediaAssetId,
+        url: processedUrl,
+        name: file.name,
+      };
       if (!isActive()) return;
 
       releaseObjectUrl();
-      setPicture(processedUrl);
-      setFileName(file.name);
+      showSaved();
       setStatus("idle");
     } catch (caught: unknown) {
       if (
@@ -258,7 +300,7 @@ export function CoursePictureUpload({
         return;
       }
       releaseObjectUrl();
-      setPicture(previous);
+      showSaved();
       setFailedFile(file);
       fail(
         getThumbnailUploadErrorMessage(caught).replace(
@@ -280,8 +322,7 @@ export function CoursePictureUpload({
   function remove() {
     if (busy) return;
     adjust.cancel();
-    const previous = picture;
-    const previousName = fileName;
+    const removes = savedRef.current.id;
     const requestId = ++requestIdRef.current;
     const isActive = () => requestIdRef.current === requestId;
     releaseObjectUrl();
@@ -292,19 +333,29 @@ export function CoursePictureUpload({
     setStatus("idle");
     requestAnimationFrame(() => mainButtonRef.current?.focus());
 
-    if (!courseId || !serverMediaId) return;
+    if (!courseId || !removes) return;
+    removedIdRef.current = removes;
 
     removeLater({
       key: kind.key,
       label: kind.name,
       send: async () => {
+        // Someone else added another picture in the meantime: it stays.
+        if (savedRef.current.id !== removes) return;
         try {
           if (!(await flushBasicsPersistence())) {
             throw new Error(
               `Save the course details before removing the ${kind.noun}.`,
             );
           }
-          await saveMediaId(null);
+          await saveMediaId({
+            courseId,
+            mediaId: null,
+            removes,
+          });
+          if (savedRef.current.id === removes) {
+            savedRef.current = { id: null, url: null, name: null };
+          }
         } catch (caught: unknown) {
           if (isActive()) {
             fail(
@@ -317,10 +368,9 @@ export function CoursePictureUpload({
         }
       },
       restore: () => {
-        // A new picture chosen since then stays.
-        if (!isActive()) return;
-        setPicture(previous);
-        setFileName(previousName);
+        if (removedIdRef.current === removes) removedIdRef.current = null;
+        // A new picture being sent stays; a cancel then shows this one.
+        if (!busyRef.current) showSaved();
       },
       focusAfterUndo: () =>
         rowRef.current
