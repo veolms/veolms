@@ -124,9 +124,13 @@ export function useNotificationsFilter(
           setNotice?.("Couldn't mark this as unread. Please try again."),
       }),
     resetFilters,
-    isLoading: feed.isPending,
+    // With no old list to keep, a new filter's first load is loading too:
+    // not "You're all caught up".
+    isLoading:
+      feed.isPending || (feed.isPlaceholderData && notifications.length === 0),
     isError: feed.isError,
-    hasNextPage: Boolean(feed.hasNextPage),
+    // The old list's next page is not the new filter's.
+    hasNextPage: Boolean(feed.hasNextPage) && !feed.isPlaceholderData,
     isFetchingNextPage: feed.isFetchingNextPage,
     loadMore: () => void feed.fetchNextPage(),
     refetch: () => void feed.refetch(),
