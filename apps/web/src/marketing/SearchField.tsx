@@ -56,7 +56,7 @@ export function SearchField({
         }}
         placeholder={label}
         aria-label={label}
-        className="w-full min-w-0 border-none bg-transparent text-sm text-(--text) outline-none placeholder:text-(--muted)"
+        className="w-full min-w-0 border-none bg-transparent text-sm text-ellipsis text-(--text) outline-none placeholder:text-(--muted)"
       />
     </label>
   );

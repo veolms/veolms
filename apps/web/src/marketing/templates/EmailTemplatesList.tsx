@@ -173,7 +173,7 @@ export function EmailTemplatesList({
               value={values.q}
               onSearch={(q) => setValues({ q })}
             />
-            <div className={cn(filterControlClasses, "w-32 shrink-0 sm:w-44")}>
+            <div className={cn(filterControlClasses, "w-36 shrink-0 sm:w-44")}>
               <ThemedSelect
                 value={sort}
                 onValueChange={(next) =>
