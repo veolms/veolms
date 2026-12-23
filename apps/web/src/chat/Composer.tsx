@@ -1224,6 +1224,60 @@ export const Composer = forwardRef<
       <Smiley size={24} />
     </button>
   );
+  // Voice typing, beside the voice message button.
+  const speakButton = speech.available ? (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.preventDefault();
+        void speech.start();
+      }}
+      disabled={speech.secondsLeft <= 0}
+      aria-label="Speak to text"
+      title={
+        speech.secondsLeft <= 0
+          ? "You've used today's Speak to text minutes"
+          : assistant
+            ? `Speak to text: speak, and the text is sent to ${assistantName}`
+            : "Speak to text: speak, then edit the text before sending"
+      }
+      className={iconButton}
+    >
+      <Subtitles size={22} />
+    </button>
+  ) : dictation.supported ? (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.preventDefault();
+        toggleDictation();
+      }}
+      aria-pressed={listening}
+      aria-label={listening ? "Stop voice typing" : "Voice typing"}
+      title={
+        listening
+          ? "Stop voice typing"
+          : "Voice typing: speak, and your words are typed here"
+      }
+      className={cn(
+        iconButton,
+        "relative",
+        listening && "bg-red-500 text-white hover:bg-red-500 hover:text-white",
+      )}
+    >
+      {listening ? (
+        <>
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 animate-ping rounded-full bg-red-500/40 motion-reduce:animate-none"
+          />
+          <Stop size={14} weight="fill" className="relative" />
+        </>
+      ) : (
+        <Waveform size={22} />
+      )}
+    </button>
+  ) : null;
   const messageBox = (
     <label
       className={cn(
@@ -1422,60 +1476,25 @@ export const Composer = forwardRef<
         }}
         className="max-h-50 min-h-6 w-full resize-none border-0 bg-transparent py-2 text-[0.94rem] leading-6 text-(--text) outline-none placeholder:text-(--muted) supports-[-webkit-touch-callout:none]:text-base"
       />
-      {speech.available ? (
-        <button
-          type="button"
-          onClick={(event) => {
-            event.preventDefault();
-            void speech.start();
-          }}
-          disabled={speech.secondsLeft <= 0}
-          aria-label="Speak to text"
-          title={
-            speech.secondsLeft <= 0
-              ? "You've used today's Speak to text minutes"
-              : assistant
-                ? `Speak to text: speak, and the text is sent to ${assistantName}`
-                : "Speak to text: speak, then edit the text before sending"
-          }
-          className="relative -mr-1.5 mb-1 ml-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-end rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Subtitles size={22} />
-        </button>
-      ) : dictation.supported ? (
-        <button
-          type="button"
-          onClick={(event) => {
-            event.preventDefault();
-            toggleDictation();
-          }}
-          aria-pressed={listening}
-          aria-label={listening ? "Stop voice typing" : "Voice typing"}
-          title={
-            listening
-              ? "Stop voice typing"
-              : "Voice typing: speak, and your words are typed here"
-          }
-          className={cn(
-            "relative -mr-1.5 ml-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-end rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)",
-            "mb-1",
-            listening && "bg-red-500 text-white hover:text-white",
-          )}
-        >
-          {listening ? (
-            <>
-              <span
-                aria-hidden="true"
-                className="absolute inset-0 animate-ping rounded-full bg-red-500/40 motion-reduce:animate-none"
-              />
-              <Stop size={14} weight="fill" className="relative" />
-            </>
-          ) : (
-            <Waveform size={22} />
-          )}
-        </button>
-      ) : null}
     </label>
+  );
+  const showSend =
+    canSend || editing || slowLeft > 0 || files.length > 0 || onSendFirst;
+  const canRecord =
+    !editing && !onSendFirst && slowLeft === 0 && files.length === 0;
+  const micButton = (
+    <button
+      type="button"
+      className={iconButton}
+      aria-label="Record voice message"
+      onClick={() => {
+        void recorder.start().then((problem) => {
+          if (problem) onError(problem);
+        });
+      }}
+    >
+      <Microphone size={24} />
+    </button>
   );
   const sendButton = (
     <button
@@ -1567,6 +1586,7 @@ export const Composer = forwardRef<
                   <div className="flex items-end gap-1">
                     {emojiButton}
                     {messageBox}
+                    {speakButton}
                   </div>
                   {lengthNote}
                   {slowNote}
@@ -1734,25 +1754,16 @@ export const Composer = forwardRef<
           <div
             className={cn("flex items-end", isLongText && "order-3 ml-auto")}
           >
-            {canSend ||
-            editing ||
-            slowLeft > 0 ||
-            files.length > 0 ||
-            onSendFirst ? (
-              sendButton
+            {speakButton}
+            {showSend ? (
+              <>
+                {/* A long message has the row under it to itself: a voice
+                    message can still be recorded, and the text stays. */}
+                {isLongText && canRecord ? micButton : null}
+                {sendButton}
+              </>
             ) : (
-              <button
-                type="button"
-                className={iconButton}
-                aria-label="Record voice message"
-                onClick={() => {
-                  void recorder.start().then((problem) => {
-                    if (problem) onError(problem);
-                  });
-                }}
-              >
-                <Microphone size={24} />
-              </button>
+              micButton
             )}
           </div>
         </div>
