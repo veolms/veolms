@@ -67,6 +67,7 @@ export async function listAcademyEnrollments(
 export async function listEnrolledCoursesForUser(
   database: Executor,
   userId: string,
+  now = new Date(),
 ) {
   // A learner holding part of a course (a link that opens some of its
   // sections) is measured against those sections only.
@@ -181,7 +182,7 @@ export async function listEnrolledCoursesForUser(
     .where((eb) =>
       eb.or([
         eb("e.access_expires_at", "is", null),
-        eb("e.access_expires_at", ">", new Date()),
+        eb("e.access_expires_at", ">", now),
       ]),
     )
     // A learner keeps a course that was archived after they got it; a draft
@@ -209,13 +210,14 @@ function toCourseIdList(courseId: string | string[] | undefined): string[] {
 export async function listEndedCoursesForUser(
   database: Executor,
   userId: string,
+  now: Date,
 ) {
   return await database
     .selectFrom("enrollments as e")
     .innerJoin("courses as c", "c.id", "e.course_id")
     .select(["e.course_id", "e.access_expires_at"])
     .where("e.user_id", "=", userId)
-    .where("e.access_expires_at", "<=", new Date())
+    .where("e.access_expires_at", "<=", now)
     .where((eb) =>
       eb.or([
         eb("e.status", "=", "active"),

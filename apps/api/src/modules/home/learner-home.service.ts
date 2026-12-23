@@ -75,10 +75,12 @@ export function createLearnerHomeService({
   async function listCoursesWithResume(
     viewer: LearnerHomeViewer,
     pinnedCourseId: string | undefined,
+    now: Date,
   ) {
     const courses = await enrollmentService.listEnrolledCourses(
       viewer.id,
       viewer.roles,
+      now,
     );
     const heroCourse = planLearnerHome(courses, pinnedCourseId)?.heroCourse;
     const resume = heroCourse ? await findResume(viewer, heroCourse) : null;
@@ -89,15 +91,16 @@ export function createLearnerHomeService({
     viewer: LearnerHomeViewer,
     pinnedCourseId?: string,
   ): Promise<LearnerHomeResponse> {
+    const now = new Date();
     const [{ courses, resume }, endedCourses, summary, workshop] =
       await Promise.all([
-        listCoursesWithResume(viewer, pinnedCourseId),
-        enrollmentService.listEndedCourses(viewer.id),
+        listCoursesWithResume(viewer, pinnedCourseId, now),
+        enrollmentService.listEndedCourses(viewer.id, now),
         learningProgressService.getSummary({
           id: viewer.id,
           roles: viewer.roles,
         }),
-        homeWorkshop ? homeWorkshop(viewer.id, new Date()) : null,
+        homeWorkshop ? homeWorkshop(viewer.id, now) : null,
       ]);
     return { courses, endedCourses, summary, resume, workshop };
   }

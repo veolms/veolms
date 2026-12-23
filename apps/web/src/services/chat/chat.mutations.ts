@@ -118,6 +118,10 @@ export function useReactToMessage() {
         }),
       };
     });
+  const shown = (v: { roomId: string; seq: number }) =>
+    client
+      .getQueryData<ChatThread>(chatKeys.messages(v.roomId))
+      ?.messages.find((m) => m.seq === v.seq);
   return useMutation({
     mutationFn: (v: {
       roomId: string;
@@ -128,10 +132,12 @@ export function useReactToMessage() {
     // Shows at once, like WhatsApp; the answer (and the event) correct it.
     onMutate: (v) => {
       swap(v, v.previous, v.emoji);
+      return shown(v);
     },
-    // Refused (muted, offline): it did not happen, so it must not stay.
-    onError: (_error, v) => {
-      swap(v, v.emoji, v.previous);
+    // Refused (muted, offline): it did not happen, so it must not stay. A
+    // message the server has sent again since is already right.
+    onError: (_error, v, optimistic) => {
+      if (optimistic && shown(v) === optimistic) swap(v, v.emoji, v.previous);
     },
     onSuccess: ({ message }) => {
       apply(message);

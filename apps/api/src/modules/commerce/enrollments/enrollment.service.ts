@@ -34,9 +34,13 @@ export interface EnrollmentService {
   listEnrolledCourses(
     userId: string,
     userRoles?: readonly string[],
+    now?: Date,
   ): Promise<EnrolledCourse[]>;
-  /** Courses whose access period ran out, with the day it did. */
-  listEndedCourses(userId: string): Promise<EndedCourse[]>;
+  /**
+   * Courses whose access period ran out, with the day it did. Give both lists
+   * the same `now`, or a course ending in between is in both.
+   */
+  listEndedCourses(userId: string, now: Date): Promise<EndedCourse[]>;
   /**
    * The learner's active enrolments with their progress, as
    * `listEnrolledCourses` reports it, without the card details (no
@@ -154,10 +158,12 @@ export function createEnrollmentService({
   async function listEnrolledCourses(
     userId: string,
     userRoles?: readonly string[],
+    now?: Date,
   ): Promise<EnrolledCourse[]> {
     const rows = await enrollmentRepo.listEnrolledCoursesForUser(
       database,
       userId,
+      now,
     );
 
     const resolvedThumbnails = await Promise.all(
@@ -188,8 +194,15 @@ export function createEnrollmentService({
     );
   }
 
-  async function listEndedCourses(userId: string): Promise<EndedCourse[]> {
-    const rows = await enrollmentRepo.listEndedCoursesForUser(database, userId);
+  async function listEndedCourses(
+    userId: string,
+    now: Date,
+  ): Promise<EndedCourse[]> {
+    const rows = await enrollmentRepo.listEndedCoursesForUser(
+      database,
+      userId,
+      now,
+    );
     return rows.flatMap((row) =>
       row.access_expires_at
         ? [

@@ -96,6 +96,7 @@ export function ShortcutsDialog({
   );
   const listRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const pressedBeside = useRef(false);
   useBackDismiss({ open: true, onDismiss: onClose });
   useEffect(() => {
     const before = document.activeElement;
@@ -122,7 +123,13 @@ export function ShortcutsDialog({
   return createPortal(
     <ModalOverlay
       className="z-[1200] bg-black/50"
-      onClick={onClose}
+      // Selecting text and letting go outside the card is not a click beside it.
+      onPointerDown={(event) => {
+        pressedBeside.current = event.target === event.currentTarget;
+      }}
+      onClick={() => {
+        if (pressedBeside.current) onClose();
+      }}
       data-video-player-shortcuts-off=""
     >
       <div
@@ -130,7 +137,6 @@ export function ShortcutsDialog({
         aria-modal="true"
         aria-label="Keyboard shortcuts"
         className="flex max-h-[calc(100dvh-120px)] w-full max-w-[900px] flex-col rounded-2xl bg-(--surface) p-6 text-(--text) shadow-[0_24px_60px_rgb(0_0_0/0.45)]"
-        onClick={(event) => event.stopPropagation()}
       >
         <h2 className="m-0 mb-4 shrink-0 text-lg font-semibold">
           Keyboard shortcuts

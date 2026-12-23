@@ -13,9 +13,10 @@ export function createEnrollmentController({
 }) {
   async function listEnrolledCourses(request: FastifyRequest) {
     const userId = request.user!.id;
+    const now = new Date();
     const [courses, endedCourses] = await Promise.all([
-      service.listEnrolledCourses(userId, request.user!.roles),
-      service.listEndedCourses(userId),
+      service.listEnrolledCourses(userId, request.user!.roles, now),
+      service.listEndedCourses(userId, now),
     ]);
     return { courses, endedCourses };
   }

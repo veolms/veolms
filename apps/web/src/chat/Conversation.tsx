@@ -118,6 +118,8 @@ import { popLikeIcon, type TapPoint } from "../learning/useCommentTapGestures";
 
 /** Your own reactions, remembered for this tab (the server keeps counts). */
 const myReactions = new Map<string, string>();
+/** Messages whose list is being asked what you reacted with. */
+const askingMyReaction = new Set<string>();
 /** What a double tap on a message gives. */
 const LIKE = "👍";
 
@@ -598,14 +600,18 @@ export function Conversation({
       !myReactions.has(message.id) &&
       Object.values(message.reactions).some((count) => count > 0)
     ) {
+      askingMyReaction.add(message.id);
       try {
         const { reactions } = await chatService.messageReactions(
           room.id,
           message.seq,
         );
+        // You reacted while it was asked: that choice stands.
+        if (!askingMyReaction.delete(message.id)) return;
         const mine = reactions.find((person) => person.id === viewerId);
         if (mine) myReactions.set(message.id, mine.emoji);
       } catch (error) {
+        askingMyReaction.delete(message.id);
         fail(error);
         return;
       }
@@ -624,16 +630,15 @@ export function Conversation({
       else myReactions.delete(message.id);
       forceRender((n) => n + 1);
     };
+    askingMyReaction.delete(message.id);
     remember(emoji);
-    react.mutate(
-      { roomId: room.id, seq: message.seq, emoji, previous },
-      {
-        onError: (error) => {
-          remember(previous);
-          fail(error);
-        },
-      },
-    );
+    // Not `mutate`'s own onError: the next reaction would switch it off.
+    react
+      .mutateAsync({ roomId: room.id, seq: message.seq, emoji, previous })
+      .catch((error: unknown) => {
+        if ((myReactions.get(message.id) ?? null) === emoji) remember(previous);
+        fail(error);
+      });
   }
 
   function onAction(action: MessageAction, message: ChatMessage) {

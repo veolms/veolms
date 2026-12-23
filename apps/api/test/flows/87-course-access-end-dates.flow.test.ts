@@ -6,6 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { EnrolledCoursesResponse } from "@veolms/contracts";
+
 import {
   signedInAdmin,
   signedUpLearner,
@@ -18,17 +20,12 @@ const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
 const DAY = 24 * 60 * 60 * 1000;
 
-interface CourseLists {
-  courses: { courseId: string; accessExpiresAt?: string | null }[];
-  endedCourses?: { courseId: string; accessExpiresAt: string }[];
-}
-
 test.after(async () => {
   await flow.close();
 });
 
 async function lists(client: FlowClient, path = "/v1/enrollments/courses") {
-  const response = await client.get<CourseLists>(path);
+  const response = await client.get<EnrolledCoursesResponse>(path);
   assert.equal(response.status, 200);
   return response.body.data!;
 }

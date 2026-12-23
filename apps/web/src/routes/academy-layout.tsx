@@ -1165,8 +1165,10 @@ export default function AcademyLayout() {
         window.clearTimeout(numberNavigationTimerRef.current);
       }
       numberNavigationTimerRef.current = window.setTimeout(() => {
-        navigateToRef.current(getNavigationDestination(destination));
         numberNavigationTimerRef.current = null;
+        // Something may have opened over the page since the key.
+        if (isModalOpen("[data-coding-page]")) return;
+        navigateToRef.current(getNavigationDestination(destination));
       }, 60);
     };
 
