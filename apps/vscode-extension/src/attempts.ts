@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
-  appendFile,
   mkdir,
+  open,
   readFile,
   readdir,
   rename,
@@ -335,6 +335,8 @@ export function createAttempts(
   root: string,
   account: (site: string) => Promise<string | undefined> = async () =>
     undefined,
+  /** Where a trouble that must not stop a save is told; the extension host's log by default. */
+  log: (line: string) => void = (line) => console.warn(line),
 ): Attempts {
   const whoIs = async (labKey: string): Promise<Account> =>
     (await account(labKey.slice(0, labKey.indexOf("|")))) ?? null;
@@ -379,10 +381,22 @@ export function createAttempts(
       parseEvents((await readIfExists(join(dir, "log.jsonl"))) ?? ""),
     );
 
-  /** One `appendFile`, led by a newline so a line torn by a crash only loses itself. */
+  /**
+   * The line goes out in ONE write, led by a newline so a line torn by a crash only loses
+   * itself. (`appendFile` would cut a large record into 512 KB writes, and another window's
+   * line could land between them.) A short write (disk full) is an error, not a quiet half line.
+   */
   const append = async (dir: string, event: Event) => {
     await mkdir(dir, { recursive: true });
-    await appendFile(join(dir, "log.jsonl"), `\n${JSON.stringify(event)}\n`);
+    const data = Buffer.from(`\n${JSON.stringify(event)}\n`);
+    const handle = await open(join(dir, "log.jsonl"), "a");
+    try {
+      const { bytesWritten } = await handle.write(data);
+      if (bytesWritten !== data.length)
+        throw new Error("log.jsonl: the line was not written whole");
+    } finally {
+      await handle.close();
+    }
   };
 
   /**
@@ -392,24 +406,31 @@ export function createAttempts(
    */
   async function mark(labKey: string, who: Account, attemptId: string | null) {
     if (!who || !attemptId || !MARKER_SAFE.test(attemptId)) return;
-    await mkdir(indexDir, { recursive: true });
     const file = markerOf(attemptId);
     try {
+      await mkdir(indexDir, { recursive: true });
       await writeAtomic(file, JSON.stringify({ labKey, account: who }));
     } catch (error) {
       // Two windows writing the same marker (Windows refuses the second rename): it is there, with the same text.
       if (
-        !(await stat(file).then(
+        await stat(file).then(
           () => true,
           () => false,
-        ))
+        )
       )
-        throw error;
+        return;
+      // The index only helps find the attempt later: saving the attempt never depends on it.
+      log(`attempts: could not write the waiting index — ${String(error)}`);
     }
   }
   const unmark = async (attemptId: string | null) => {
-    if (attemptId && MARKER_SAFE.test(attemptId))
+    if (!attemptId || !MARKER_SAFE.test(attemptId)) return;
+    try {
       await rm(markerOf(attemptId), { force: true });
+    } catch (error) {
+      // A leftover marker is harmless: readers check the history.
+      log(`attempts: could not clear the waiting index — ${String(error)}`);
+    }
   };
 
   return {

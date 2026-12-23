@@ -1497,6 +1497,46 @@ describe("one account at a time", () => {
     assert.equal(await rc.pending(), 0);
   });
 
+  it("a recovered copy dropped because the history moved on shows the stored status and keeps polling a checking one", async () => {
+    const t = setup({
+      key: false,
+      get: async () => answerOf("x", { status: "checking" }),
+    });
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    const rc = createRunCheck(t.deps);
+    await rc.rebuildAll();
+    t.attemptsAdded[0]!.status = "checking"; // another window sent it and recorded that
+    (t.deps as any).sealingKey = async () => KEY;
+    t.refreshed.splice(0);
+    t.timers.splice(0);
+    await rc.flush();
+    assert.deepEqual(t.queued, []); // never sent twice
+    assert.deepEqual(t.refreshed, [keyOf(ID)]); // this window shows what is stored
+    assert.equal(t.timers.length, 1); // and waits for the verdict
+  });
+
+  it("a verdict asked for from the index is asked for as the account that made the attempt, even after another signs in", async () => {
+    const who = { current: "acct-A" };
+    const asked: unknown[] = [];
+    const t = setup({ get: async () => answerOf("x", { status: "checking" }) });
+    const d = t.deps as any;
+    await createRunCheck(t.deps).run(lab("function"), "/f"); // A's attempt, checking
+    d.api.account = async () => who.current;
+    d.api.get = async (
+      _s: string,
+      _p: string,
+      _schema: unknown,
+      account?: unknown,
+    ) => {
+      asked.push(account);
+      throw new ApiError(0, "offline");
+    };
+    const rc = createRunCheck(t.deps);
+    who.current = "acct-B"; // B signed in after the lab was picked for A
+    await rc.reask(keyOf(ID), "acct-A");
+    assert.deepEqual(asked, ["acct-A"]); // never B's name, never B's token
+  });
+
   it("an attempt the outbox cannot take yet stays for the next flush and does not stop the others", async () => {
     const t = setup({
       key: false,

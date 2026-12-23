@@ -191,6 +191,11 @@ export function createRunCheck(deps: RunCheckDeps) {
         ).find((a) => a.attemptId === id);
         if (stored && stored.status !== "waiting") {
           unsealed.delete(id);
+          // This window may still show the attempt as waiting: show what is stored, and wait for a verdict that is still to come.
+          if (await isCurrent(u.labKey, u.author)) {
+            show(u.labKey, stored);
+            if (stored.status === "checking") poll(u.labKey, id, u.author);
+          }
           continue;
         }
         try {
@@ -337,9 +342,14 @@ export function createRunCheck(deps: RunCheckDeps) {
     return true;
   }
 
-  const isChecking = async (labKey: string, attemptId: string) =>
-    (await deps.attempts.list(labKey)).find((a) => a.attemptId === attemptId)
-      ?.status === "checking";
+  const isChecking = async (
+    labKey: string,
+    attemptId: string,
+    owner?: string,
+  ) =>
+    (await deps.attempts.list(labKey, owner)).find(
+      (a) => a.attemptId === attemptId,
+    )?.status === "checking";
 
   // Attempts whose last ask failed: a live stream does not excuse them from being asked again.
   const unanswered = new Set<string>();
@@ -347,11 +357,13 @@ export function createRunCheck(deps: RunCheckDeps) {
   async function refreshAttempt(
     labKey: string,
     attemptId: string,
+    /** The account the attempt belongs to; left out: whoever is signed in. A request for another account's attempt is refused by the API, not sent as the next learner. */
+    owner?: string,
   ): Promise<void> {
     const at = labKey.indexOf("|");
     const site = labKey.slice(0, at);
     // Asked for with this account's token and filed under it, whoever signs in meanwhile.
-    const who = await deps.api.account(site);
+    const who = owner ?? (await deps.api.account(site));
     let response: SubmitCodingResponse;
     try {
       response = await deps.api.get(
@@ -363,12 +375,12 @@ export function createRunCheck(deps: RunCheckDeps) {
     } catch {
       // Remembered while the attempt is waiting or checking (the verdict can come by the stream
       // before the send's own answer); poll() forgets it when it stops.
-      const status = (await deps.attempts.list(labKey)).find(
+      const status = (await deps.attempts.list(labKey, owner)).find(
         (a) => a.attemptId === attemptId,
       )?.status;
       if (status === "checking") {
         unanswered.add(attemptId);
-        poll(labKey, attemptId);
+        poll(labKey, attemptId, owner);
       } else if (status === "waiting") unanswered.add(attemptId);
       else unanswered.delete(attemptId);
       return;
@@ -379,7 +391,7 @@ export function createRunCheck(deps: RunCheckDeps) {
 
   const polling = new Set<string>();
   /** Asks every 10 s for 2 min (not while a live stream of the site covers it); the attempt stays `checking` after that. */
-  function poll(labKey: string, attemptId: string): void {
+  function poll(labKey: string, attemptId: string, owner?: string): void {
     if (polling.has(attemptId)) return;
     polling.add(attemptId);
     let waited = 0;
@@ -394,8 +406,11 @@ export function createRunCheck(deps: RunCheckDeps) {
           !deps.streamLive?.(labKey.slice(0, labKey.indexOf("|"))) ||
           unanswered.has(attemptId)
         )
-          await refreshAttempt(labKey, attemptId);
-        if ((await isChecking(labKey, attemptId)) && waited < POLL_FOR_MS)
+          await refreshAttempt(labKey, attemptId, owner);
+        if (
+          (await isChecking(labKey, attemptId, owner)) &&
+          waited < POLL_FOR_MS
+        )
           timers.setTimeout(tick, POLL_MS);
         else done();
       })().catch(done);
@@ -706,7 +721,7 @@ export function createRunCheck(deps: RunCheckDeps) {
 
   /** `reask` for every lab the index names: an accepted attempt whose verdict was missed is found without its folder. */
   const reaskAll = (done?: Set<string>) =>
-    forEachOwnLab((labKey) => reask(labKey), done);
+    forEachOwnLab((labKey, author) => reask(labKey, author), done);
 
   /**
    * After a reload: attempts of the signed-in account that are still waiting but have no
@@ -763,11 +778,12 @@ export function createRunCheck(deps: RunCheckDeps) {
   }
 
   /** Attempts still checking from before (a reloaded window, a dropped stream): ask once, then keep asking. */
-  async function reask(labKey: string): Promise<void> {
-    for (const a of await deps.attempts.list(labKey))
+  async function reask(labKey: string, owner?: string): Promise<void> {
+    for (const a of await deps.attempts.list(labKey, owner))
       if (a.status === "checking" && a.attemptId) {
-        await refreshAttempt(labKey, a.attemptId);
-        if (await isChecking(labKey, a.attemptId)) poll(labKey, a.attemptId);
+        await refreshAttempt(labKey, a.attemptId, owner);
+        if (await isChecking(labKey, a.attemptId, owner))
+          poll(labKey, a.attemptId, owner);
       }
   }
 

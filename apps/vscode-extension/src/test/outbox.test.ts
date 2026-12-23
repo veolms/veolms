@@ -32,6 +32,12 @@ const ENVELOPE: AttemptEnvelope = {
 };
 const ANSWER = { check: { status: "checking" } } as SubmitCodingResponse;
 
+/** Makes a file look untouched for ten minutes. */
+const ageOf = async (file: string) => {
+  const old = new Date(Date.now() - 10 * 60_000);
+  await utimes(file, old, old);
+};
+
 describe("outbox", () => {
   let dir: string;
   before(async () => void (dir = await mkdtemp(join(tmpdir(), "pc-outbox-"))));
@@ -501,6 +507,7 @@ describe("outbox", () => {
     const t = setup();
     await mkdir(join(t.root, "outbox"), { recursive: true });
     await writeFile(t.file("bad"), "{nope");
+    await ageOf(t.file("bad")); // not a file another window is still writing
     await t.outbox.flush();
     assert.deepEqual(await readdir(join(t.root, "outbox")), ["bad.broken"]);
   });
@@ -588,27 +595,64 @@ describe("outbox", () => {
       assert.deepEqual(await queueFiles(root), ["a1.json"]);
     });
 
-    it("an add that finds another window queuing the same attempt says so instead of pretending it queued", async () => {
+    it("makes the final name itself, whole, and an existing queue file is never replaced", async () => {
       noLinks("EISDIR");
       const t = setup();
-      await mkdir(join(t.root, "outbox"), { recursive: true });
-      await writeFile(join(t.root, "outbox", "a1.claim"), ""); // another window, a moment ago
-      await assert.rejects(t.add("a1"), /being queued/);
-      assert.deepEqual(await queueFiles(t.root), ["a1.claim"]);
+      await t.add("a1");
+      assert.deepEqual(await queueFiles(t.root), ["a1.json"]); // no claim, no temp file
+      assert.equal(
+        JSON.parse(await readFile(t.file("a1"), "utf8")).envelope.ct,
+        "a1",
+      );
     });
 
-    it("a claim left by a window that crashed is taken over", async () => {
+    it("a write that fails removes only the file this add made", async () => {
+      noLinks("EISDIR");
+      const t = setup();
+      await t.add("a2"); // another attempt, queued already
+      const open = fsp.open;
+      mock.method(fsp, "open", async (path: string, flags: string) => {
+        const handle = await open(path, flags);
+        if (String(path).endsWith("a1.json"))
+          handle.write = async () => {
+            throw new Error("ENOSPC: disk full");
+          };
+        return handle;
+      });
+      syncBuiltinESMExports();
+      await assert.rejects(t.add("a1"), /disk full/);
+      assert.deepEqual(await queueFiles(t.root), ["a2.json"]);
+    });
+
+    it("a queue file still being written is left for the next flush, not set aside", async () => {
       noLinks("EISDIR");
       const t = setup();
       await mkdir(join(t.root, "outbox"), { recursive: true });
-      const claim = join(t.root, "outbox", "a1.claim");
-      await writeFile(claim, "");
-      const old = new Date(Date.now() - 10 * 60_000);
-      await utimes(claim, old, old);
-      await t.add("a1");
+      await writeFile(t.file("a1"), '{"labKey":"s|x"'); // another window, mid-write
+      await t.outbox.flush();
       assert.deepEqual(await queueFiles(t.root), ["a1.json"]);
+      assert.deepEqual(t.answers, []);
+    });
+
+    it("an add finds a half file a crashed window left and queues the attempt again", async () => {
+      noLinks("EISDIR");
+      const t = setup();
+      await mkdir(join(t.root, "outbox"), { recursive: true });
+      await writeFile(t.file("a1"), '{"labKey":"s|x"'); // the window died here
+      await ageOf(t.file("a1"));
+      await t.add("a1");
       await t.outbox.flush();
       assert.deepEqual(t.answers, ["a1"]);
+      assert.deepEqual(await queueFiles(t.root), ["a1.broken"]); // set aside, not lost
+    });
+
+    it("an add that finds a whole queue file, or a fresh half one, leaves it alone", async () => {
+      noLinks("EISDIR");
+      const t = setup();
+      await mkdir(join(t.root, "outbox"), { recursive: true });
+      await writeFile(t.file("a1"), '{"labKey":"s|x"'); // being written right now
+      await t.add("a1");
+      assert.equal(await readFile(t.file("a1"), "utf8"), '{"labKey":"s|x"');
     });
   });
 
@@ -616,6 +660,7 @@ describe("outbox", () => {
     const t = setup();
     await t.add("a2");
     await writeFile(t.file("a1"), '{"labKey":"s|x","site":'); // half of a file
+    await ageOf(t.file("a1")); // left by a window that is gone, not one still writing
     await t.outbox.flush();
     assert.deepEqual(t.answers, ["a2"]); // the good one was sent
     assert.deepEqual(

@@ -803,4 +803,65 @@ describe("attempts", () => {
     assert.equal(await at.mergeServer(key, [row]), false);
     assert.equal(await lines(), before);
   });
+
+  it("two real processes writing records of over 512 KB each lose nothing", async () => {
+    const key = `s|${crypto.randomUUID()}`;
+    const writer = join(import.meta.dirname, "attempts-writer.mts");
+    const run = (tag: string) =>
+      new Promise<void>((resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          ["--import", "tsx", writer, dir, key, tag, "10", "700"],
+          { stdio: "inherit" },
+        );
+        child.on("exit", (code) =>
+          code === 0 ? resolve() : reject(new Error(`writer ${tag}: ${code}`)),
+        );
+      });
+    await Promise.all([run("p"), run("q")]);
+    const list = await createAttempts(dir).list(key);
+    assert.equal(list.length, 20);
+    assert.ok(list.every((a) => a.status === "checking"));
+    // Every line on disk is a whole event: none was cut by another window's write.
+    const lines = (await readFile(eventsOf(key), "utf8"))
+      .split("\n")
+      .filter(Boolean);
+    assert.equal(lines.length, 40);
+    for (const line of lines) JSON.parse(line);
+  });
+
+  it("an attempt is saved even when the index of waiting attempts cannot be written", async () => {
+    const root = await mkdtemp(join(tmpdir(), "procodrr-noindex-"));
+    try {
+      await writeFile(
+        join(root, "waiting"),
+        "a file where the folder should be",
+      );
+      const said: string[] = [];
+      const at = createAttempts(
+        root,
+        async () => "acct-A",
+        (line) => said.push(line),
+      );
+      const key = `s|${crypto.randomUUID()}`;
+      const made = await at.add(
+        key,
+        file("a"),
+        report(true),
+        "v1",
+        meta("kept"),
+      );
+      assert.equal(made.attemptId, "kept");
+      assert.equal((await at.list(key)).length, 1);
+      assert.equal(said.length, 1); // told once, not swallowed
+      assert.match(said[0]!, /waiting/i);
+      // and a later verdict is not blocked by the same trouble
+      assert.equal(
+        (await at.setStatus(key, "kept", "confirmed"))!.status,
+        "confirmed",
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

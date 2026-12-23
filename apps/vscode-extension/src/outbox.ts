@@ -83,8 +83,8 @@ export interface Outbox {
   has(attemptId: string): Promise<boolean>;
 }
 
-/** A claim not touched for this long was left by a window that crashed while queuing. */
-const CLAIM_STALE_MS = 30_000;
+/** A queue file that cannot be read and was touched this recently is another window's, still being written. */
+const WRITING_MS = 30_000;
 
 /**
  * Makes `file` with `text` unless it is there already: the copy that is queued first stays,
@@ -92,7 +92,7 @@ const CLAIM_STALE_MS = 30_000;
  * The text is written whole to a temp name first, so nobody ever reads half of it, then
  * linked to the final name, which fails if the name is taken.
  * Where linking fails (FAT and exFAT answer EISDIR, some shares EPERM or ENOTSUP) any error
- * but EEXIST takes `claimed` instead.
+ * but EEXIST takes `exclusive`.
  */
 async function createOnly(file: string, text: string): Promise<void> {
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
@@ -102,54 +102,58 @@ async function createOnly(file: string, text: string): Promise<void> {
       await link(temp, file);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") return; // already queued
-      await claimed(file, temp);
+      await exclusive(file, text);
     }
   } finally {
     await rm(temp, { force: true }).catch(() => {});
   }
 }
 
+/** Whether a queue file that is there may be replaced: only the half of a file a crashed window left behind. */
+async function crashedHalf(file: string): Promise<boolean> {
+  const text = await readIfExists(file);
+  if (text === undefined) return true; // gone since we looked: make it
+  try {
+    JSON.parse(text);
+    return false; // whole: already queued
+  } catch {
+    const touched = (await stat(file).catch(() => undefined))?.mtimeMs;
+    return touched === undefined || Date.now() - touched > WRITING_MS;
+  }
+}
+
 /**
- * Without hard links: of two windows, one makes `<id>.claim` (exclusive create), and only
- * that one renames its whole temp file to the final name; the other finds the claim and
- * says so. A crash leaves a claim, never half of a queue file; a claim not touched for 30 s
- * is taken over by renaming it away, which only one taker wins.
+ * Without hard links: the final name itself is made with "wx" and written in one go, so
+ * nothing can ever replace a queue file that is there, and there is no claim to expire.
+ * A crash can leave half a file; it is set aside as `.broken` here (or by the flush) once it is
+ * old, and the attempt, still waiting in the history, is queued again. A write that fails
+ * removes only the file this call made.
  */
-async function claimed(file: string, temp: string): Promise<void> {
-  const claim = file.replace(/\.json$/, ".claim");
-  for (let again = 0; again < 2; again++) {
+async function exclusive(file: string, text: string): Promise<void> {
+  const data = Buffer.from(text, "utf8");
+  for (let again = 0; again < 3; again++) {
+    let handle;
     try {
-      await (await open(claim, "wx")).close();
-      try {
-        // Another window may have finished (and the claim gone) between our link and our claim.
-        const there = await stat(file).then(
-          () => true,
-          () => false,
-        );
-        if (!there) await rename(temp, file);
-      } finally {
-        await rm(claim, { force: true });
-      }
-      return;
+      handle = await open(file, "wx");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const touched = (await stat(claim).catch(() => undefined))?.mtimeMs;
-      if (touched === undefined) continue; // released a moment ago: try again
-      if (Date.now() - touched <= CLAIM_STALE_MS)
-        throw new Error(
-          "Another window is queuing this attempt (being queued).",
-        );
-      const aside = `${claim}.stale-${randomUUID()}`;
-      if (
-        await rename(claim, aside).then(
-          () => true,
-          () => false,
-        )
-      )
-        await rm(aside, { force: true });
+      if (!(await crashedHalf(file))) return; // whole, or being written now: queued
+      await rename(file, file.replace(/\.json$/, ".broken")).catch(() => {});
+      continue;
     }
+    try {
+      const { bytesWritten } = await handle.write(data);
+      if (bytesWritten !== data.length)
+        throw new Error("The queue file was not written whole.");
+    } catch (error) {
+      await handle.close().catch(() => {});
+      await rm(file, { force: true });
+      throw error;
+    }
+    await handle.close();
+    return;
   }
-  throw new Error("Could not claim the attempt to queue it (being queued).");
+  throw new Error("Could not make the queue file.");
 }
 
 /** Sealed attempts waiting to be sent: one file each, deleted once the server has answered. */
@@ -257,6 +261,9 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       item = JSON.parse(text) as Queued;
       if (!item.site || !item.assignmentId || !item.envelope) throw new Error();
     } catch {
+      // A file another window is still writing (no hard links there) is left for the next flush.
+      const touched = (await stat(fileOf(id)).catch(() => undefined))?.mtimeMs;
+      if (touched === undefined || Date.now() - touched <= WRITING_MS) return;
       // Not ours to guess at: set aside, never lost.
       await rename(fileOf(id), join(dir, `${id}.broken`));
       return;
