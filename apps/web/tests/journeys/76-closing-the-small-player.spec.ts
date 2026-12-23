@@ -4,12 +4,7 @@
  * bring the lesson back instead, and it showed again later on other pages.
  * Closed stays closed.
  */
-import {
-  expect,
-  expectVideoToPlay,
-  openCoursePage,
-  test,
-} from "./support/test";
+import { expect, openCoursePage, test } from "./support/test";
 
 test("the small player closed right after minimizing stays closed", async ({
   page,
@@ -22,7 +17,10 @@ test("the small player closed right after minimizing stays closed", async ({
   // Opened from the course's page, so that minimizing steps back to it.
   await openCoursePage(page, course);
   await page.getByRole("button", { name: "Start Learning" }).first().click();
-  await expectVideoToPlay(page);
+  // Open and loaded, playing or not: minimizing needs no more than that.
+  await expect(
+    page.getByRole("button", { name: /elapsed of 0:12/u }),
+  ).toBeVisible();
 
   // The step back arrives late, as it does on a slow phone.
   await page.evaluate(() => {
