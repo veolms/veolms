@@ -7,7 +7,7 @@ import {
 } from "@veolms/contracts";
 import type { z } from "zod";
 
-import { ApiError } from "./api.ts";
+import { ApiError, wayOut } from "./api.ts";
 import { FLAVOUR } from "./flavour.ts";
 import { createBridgeHost, type PlatformInfo } from "./bridge-host.ts";
 import { LabFilesError } from "./lab-read.ts";
@@ -68,10 +68,14 @@ export interface PanelDeps {
   labResults: Pick<LabResults, "get" | "onChange">;
   /** A local lab from the lesson's tabs: its files, then its page. */
   openLab(args: LabArgs): Promise<void>;
+  /** A lesson's notes or quiz from the lesson's tabs: opened inside VS Code, never as a website page. */
+  openNative(args: OpenArgs): Promise<void>;
   /** Open an address of the site in the learner's browser. */
   openSite(url: string): void;
   /** A plain notice (a toast), for a lesson that cannot be opened. */
   showInfo(message: string): void;
+  /** Told of each outline the site answered with, as the course list's is. */
+  loaded?(outline: EditorOutline): void;
 }
 
 /**
@@ -354,11 +358,13 @@ export function createPanel(deps: PanelDeps) {
     };
     if (target.kind === "local-lab")
       return deps.openLab({ ...where, assignmentId: target.assignmentId });
-    return open(
-      target.kind === "online-lab"
-        ? { ...where, kind: "online-lab", assignmentId: target.assignmentId }
-        : { ...where, kind: target.kind },
-    );
+    if (target.kind === "online-lab")
+      return open({
+        ...where,
+        kind: "online-lab",
+        assignmentId: target.assignmentId,
+      });
+    return deps.openNative({ ...where, kind: target.kind });
   }
 
   /** The page may speak only for the lab it was opened for. */
@@ -400,6 +406,7 @@ export function createPanel(deps: PanelDeps) {
         `/editor/courses/${encodeURIComponent(request.courseId)}/outline`,
         editorOutlineSchema,
       );
+      deps.loaded?.(outline);
       if (mine !== latest) return;
       const lesson = resolveLesson(request.site, outline, request);
       if (!lesson.ok) {
@@ -472,7 +479,7 @@ export function createPanel(deps: PanelDeps) {
       showMessage(
         error instanceof ApiError && error.status === 401
           ? `Signed out of ${request.site}. Sign in again from the ${FLAVOUR.displayName} view.`
-          : "Could not open this page. Check your connection, then press Reload.",
+          : `Could not open this page. ${wayOut(error)}`,
       );
     }
   }

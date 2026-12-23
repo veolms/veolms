@@ -46,10 +46,15 @@ describe("lab commands in the manifest", () => {
     assert.ok(entry.group.startsWith("inline"));
   });
 
-  it("keeps Run with Node hidden until something sets runnable", () => {
+  it("shows Run with Node for a runnable file, but never inside a lab", () => {
     for (const menu of ["editor/title", "commandPalette"]) {
       const [entry] = inMenu(pro, menu, "procodrr.runFile");
-      assert.equal(entry.when, "procodrr.runnable");
+      assert.equal(
+        entry.when,
+        menu === "commandPalette"
+          ? "procodrr.runnable && !procodrr.inLab && !procodrr.paused"
+          : "procodrr.runnable && !procodrr.inLab",
+      );
     }
   });
 
@@ -57,6 +62,23 @@ describe("lab commands in the manifest", () => {
     const [entry] = inMenu(pro, "editor/title", "procodrr.runCheck");
     assert.equal(entry.when, "procodrr.inLab");
     assert.equal(entry.group, "navigation");
+  });
+
+  it("puts the history button on the Lab panel, for past attempts", () => {
+    for (const [m, prefix] of [
+      [pro, "procodrr"],
+      [veo, "veolms"],
+    ] as const) {
+      const name = `${prefix}.attempts`;
+      const [entry] = inMenu(m, "view/title", name);
+      assert.equal(entry.when, `view == ${prefix}.strip && !${prefix}.paused`);
+      assert.equal(entry.group, "navigation");
+      const cmd = m.contributes.commands.find((c: any) => c.command === name);
+      assert.equal(cmd.title, "Your attempts");
+      assert.equal(cmd.icon, "$(history)");
+      const [palette] = inMenu(m, "commandPalette", name);
+      assert.equal(palette.when, `${prefix}.inLab && !${prefix}.paused`);
+    }
   });
 
   it("Ctrl+Enter runs the check only inside a lab", () => {
@@ -119,7 +141,28 @@ describe("lab commands in the manifest", () => {
     const hidden = pro.contributes.menus.commandPalette
       .filter((e: any) => e.when === "false")
       .map((e: any) => e.command);
-    for (const name of ["setupCourse", "openLab"])
+    for (const name of ["setupCourse", "openLab", "continue"])
       assert.ok(hidden.includes(`procodrr.${name}`), name);
+  });
+});
+
+describe("Download for offline in the manifest", () => {
+  it("is on section rows only (hover icon and right-click menu), and hidden from the palette", () => {
+    for (const [m, prefix] of [
+      [pro, "procodrr"],
+      [veo, "veolms"],
+    ] as const) {
+      const name = `${prefix}.downloadSection`;
+      const rows = inMenu(m, "view/item/context", name);
+      assert.deepEqual(rows.map((r: any) => r.group).sort(), [
+        "inline",
+        "offline@1",
+      ]);
+      for (const row of rows)
+        assert.ok(row.when.endsWith("viewItem == section"));
+      assert.equal(inMenu(m, "commandPalette", name)[0].when, "false");
+      const cmd = m.contributes.commands.find((c: any) => c.command === name);
+      assert.equal(cmd.title, "Download for offline");
+    }
   });
 });

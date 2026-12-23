@@ -3,7 +3,7 @@ import net from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 import type { CodingFile } from "@veolms/contracts";
-import { runChecks } from "../index.ts";
+import { runAsNode, runChecks } from "../index.ts";
 import type { CheckInput } from "../types.ts";
 
 const harness = path.resolve(import.meta.dirname, "../harness.ts");
@@ -266,4 +266,39 @@ test("a syntax error in the learner file fails every check with the website's lo
     assert.match(result.message ?? "", /^SyntaxError: /);
     assert.equal(result.file, "index.js");
   }
+});
+
+test("VS Code's own program is started as node, down to the learner's program", async () => {
+  assert.deepEqual(runAsNode(process.execPath), {});
+  Object.defineProperty(process.versions, "electron", {
+    value: "43.0.0",
+    configurable: true,
+  });
+  try {
+    assert.deepEqual(runAsNode("node"), {});
+    const report = await run(
+      lab(
+        [file("index.js", "console.log(process.env.ELECTRON_RUN_AS_NODE);")],
+        `test("as node", async () => expect((await run()).stdout.trim()).toBe("1"));`,
+        [{ id: "as-node", name: "as node" }],
+      ),
+    );
+    assert.equal(report.results[0]?.passed, true, JSON.stringify(report));
+  } finally {
+    delete (process.versions as Record<string, unknown>).electron;
+  }
+});
+
+test("a server that needs a missing package names it", async () => {
+  const report = await run(
+    lab(
+      [file("index.js", `require("express")().listen(process.env.PORT);`)],
+      `test("up", async () => { await server(); });`,
+      [{ id: "up", name: "up" }],
+    ),
+  );
+  assert.match(
+    report.results[0]?.message ?? "",
+    /Cannot find module 'express'$/,
+  );
 });

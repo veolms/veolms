@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260">
+<rect x="8" y="8" width="384" height="244" rx="8" fill="none" stroke="var(--vscode-foreground)" stroke-opacity="0.25"/>
+<g class="logo" transform="translate(24 24) scale(0.1282) translate(21.9 -23.2)"><path fill="#795CED" d="M13.778 23.2078C7.58767 23.2078 0.199219 27.4013 0.199219 36.2873C0.199219 45.1734 6.98861 49.3669 13.778 49.3669H71.4879C71.4879 49.3669 85.8654 51.7633 85.8654 66.1407C85.8654 80.5182 71.4879 82.9145 71.4879 82.9145H54.9137C46.7265 82.9145 39.9371 86.9083 39.9371 95.994C39.9371 105.08 47.725 109.074 54.9137 109.074H71.4879C87.8623 109.074 112.224 94.2968 112.224 66.1407C112.224 37.9846 87.8623 23.2078 71.4879 23.2078H13.778Z"/><path fill="#459BD5" d="M8.33206e-08 75.3264V142.422C0 148.213 6.19035 155.202 13.1794 155.202C20.1685 155.202 26.3589 150.01 26.3589 142.422V75.3264C26.3589 68.3373 20.7676 62.5464 13.1794 62.5464C5.59128 62.5464 8.33206e-08 69.5355 8.33206e-08 75.3264Z"/></g>
+<text x="52" y="37" font-size="13" fill="var(--vscode-foreground)" font-weight="600">Add two numbers</text>
+<path d="M8 54h384" fill="none" stroke="var(--vscode-foreground)" stroke-opacity="0.3" stroke-width="1"/>
+<text x="24" y="80" font-size="13" fill="var(--vscode-foreground)" font-family="var(--vscode-editor-font-family, monospace)">function add(a, b) {</text>
+<text x="24" y="100" font-size="13" fill="var(--vscode-foreground)" font-family="var(--vscode-editor-font-family, monospace)">&#160;&#160;return a + b;</text>
+<text x="24" y="120" font-size="13" fill="var(--vscode-foreground)" font-family="var(--vscode-editor-font-family, monospace)">}</text>
+<rect x="24" y="138" width="132" height="30" rx="4" fill="var(--vscode-button-background)"/>
+<path d="M40 147l10 6-10 6z" fill="none" stroke="var(--vscode-button-foreground)" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="58" y="158" font-size="13" fill="var(--vscode-button-foreground)">Run &amp; check</text>
+<path d="M8 186h384" fill="none" stroke="var(--vscode-foreground)" stroke-opacity="0.3" stroke-width="1"/>
+<circle cx="32" cy="206" r="7.5" fill="none" stroke="var(--vscode-testing-iconPassed)" stroke-width="1.5"/><path d="M28.5 206l2.5 2.5 4.5-5" fill="none" stroke="var(--vscode-testing-iconPassed)" stroke-width="1.5"/>
+<text x="50" y="211" font-size="13" fill="var(--vscode-foreground)">Adds 2 and 3</text>
+<path d="M24 221h352" fill="none" stroke="var(--vscode-foreground)" stroke-opacity="0.3" stroke-width="1"/>
+<circle cx="32" cy="234" r="7.5" fill="none" stroke="var(--vscode-testing-iconPassed)" stroke-width="1.5"/><path d="M28.5 234l2.5 2.5 4.5-5" fill="none" stroke="var(--vscode-testing-iconPassed)" stroke-width="1.5"/>
+<text x="50" y="239" font-size="13" fill="var(--vscode-foreground)">Adds 10 and 5</text>
+</svg>

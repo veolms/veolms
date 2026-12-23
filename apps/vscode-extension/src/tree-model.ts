@@ -7,16 +7,32 @@ import {
 } from "@veolms/contracts";
 import type { z } from "zod";
 
-import { ApiError } from "./api.ts";
+import { ApiError, wayOut, WrongAccountError } from "./api.ts";
 import { FLAVOUR, id } from "./flavour.ts";
+import type { SavedOutlines } from "./saved-outline.ts";
 import type { StoredToken } from "./tokens.ts";
 
 type Lesson = EditorOutline["sections"][number]["lessons"][number];
 type Section = EditorOutline["sections"][number];
 
 export type TreeNode =
-  | { kind: "message"; id: string; label: string; command?: string }
-  | { kind: "course"; id: string; site: string; course: EditorCourse }
+  | {
+      kind: "message";
+      id: string;
+      label: string;
+      command?: string;
+      args?: unknown[];
+      /** A codicon id. */
+      icon?: string;
+    }
+  | {
+      kind: "course";
+      id: string;
+      site: string;
+      course: EditorCourse;
+      /** The learner's one course: its row opens by itself. */
+      only: boolean;
+    }
   | {
       kind: "section";
       id: string;
@@ -69,7 +85,7 @@ export interface NodeView {
   resourceUri?: string;
   collapsible: "none" | "collapsed" | "expanded";
   /** What the view's menus match on (`viewItem == ...`). */
-  contextValue?: "course" | "course-labs" | "lab";
+  contextValue?: "course" | "course-labs" | "section" | "lab";
   command?: { command: string; title: string; arguments?: unknown[] };
 }
 
@@ -122,6 +138,8 @@ export function lockMessage(reason: string | null): string {
 
 export interface TreeDeps {
   sites: { active(): string | undefined };
+  /** True for a build that opens one site: the view's welcome asks for the sign-in, not a row. */
+  fixedSite: boolean;
   /** True when the learner has run checks on this lab (so it is started, not just unopened). */
   started?: (site: string, assignmentId: string) => boolean | Promise<boolean>;
   tokens: { get(site: string): Promise<StoredToken | undefined> };
@@ -130,12 +148,41 @@ export interface TreeDeps {
       site: string,
       path: string,
       schema: S,
+      /** Read only if the site is signed in as this account. */
+      account?: string,
     ): Promise<z.infer<S>>;
   };
+  /** The last online course list and outlines, shown when the server cannot be reached. */
+  saved?: SavedOutlines;
+  /** The account signed in to the site now: copies are kept per account. */
+  who?(site: string): Promise<string | undefined>;
+  /**
+   * The item to pick up where the learner stopped, or with `start` the first lab, if any:
+   * shown as the first row. `only` is the id of the one course in the list being drawn.
+   */
+  continueRow?(
+    site: string,
+    only: string | undefined,
+  ): Promise<{ title: string; start: boolean } | undefined>;
+  /** Told of each outline the site answered with (never of a saved copy). */
+  loaded?(outline: EditorOutline): void;
+  /** The last "Download for offline" result for a section (until VS Code restarts), shown on its row. */
+  sectionNote?(site: string, sectionId: string): string | undefined;
+  /** Titles that the last download for that section could not get: the row's tooltip. */
+  sectionFailed?(site: string, sectionId: string): string[];
 }
 
-function message(id: string, label: string, command?: string): TreeNode {
-  return { kind: "message", id, label, command };
+/** Only a server we could not reach or that failed may be answered from the saved copy. */
+const canUseSaved = (e: unknown) =>
+  !(e instanceof ApiError) || e.status === 0 || e.status >= 500;
+
+function message(
+  id: string,
+  label: string,
+  command?: string,
+  args?: unknown[],
+): TreeNode {
+  return { kind: "message", id, label, command, args };
 }
 
 function failure(nodeId: string, error: unknown, forbidden: string): TreeNode {
@@ -143,14 +190,23 @@ function failure(nodeId: string, error: unknown, forbidden: string): TreeNode {
   if (status === 401)
     return message(nodeId, "Signed out. Press Sign in.", id("signIn"));
   if (status === 403) return message(nodeId, forbidden);
-  return message(
-    nodeId,
-    "Could not load. Check your connection, then refresh.",
-  );
+  return message(nodeId, `Could not load. ${wayOut(error)}`);
 }
 
 /** The tree's data and shape, free of the editor so it can be tested. */
-export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
+export function createTreeModel({
+  sites,
+  tokens,
+  api,
+  started,
+  saved,
+  who,
+  continueRow,
+  sectionNote,
+  sectionFailed,
+  fixedSite,
+  loaded,
+}: TreeDeps) {
   const courses = new Map<string, EditorCourse[]>();
   const outlines = new Map<string, EditorOutline>();
   // Whether each course's outline has labs: kept across refresh, so the row's button does not flicker.
@@ -163,16 +219,44 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
   async function outline(
     site: string,
     courseId: string,
+    /** Skip the remembered copy: a click must see a lock that came after the row was drawn. */
+    reread = false,
+    /** Refuse the saved copy: a throw (ApiError status 0) when the site did not answer. */
+    needOnline = false,
   ): Promise<EditorOutline> {
     const key = `${site}|${courseId}`;
-    const cached = outlines.get(key);
+    const cached = reread ? undefined : outlines.get(key);
     if (cached) return cached;
-    const fresh = await api.get(
-      site,
-      `/editor/courses/${encodeURIComponent(courseId)}/outline`,
-      editorOutlineSchema,
-    );
-    outlines.set(key, fresh);
+    const account = await who?.(site);
+    let fresh: EditorOutline;
+    let online = true;
+    try {
+      fresh = await api.get(
+        site,
+        `/editor/courses/${encodeURIComponent(courseId)}/outline`,
+        editorOutlineSchema,
+        account,
+      );
+      // A reply for an account that has since signed out is not for the one signed in now.
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+    } catch (error) {
+      // The account may have changed while the request was out: A's copy is not for B.
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      // A download wants the site itself: say what went wrong, not "needs the internet".
+      if (needOnline) throw error;
+      const copy =
+        account !== undefined && canUseSaved(error)
+          ? await saved?.readOutline(account, site, courseId)
+          : undefined;
+      if (!copy) throw error;
+      fresh = copy;
+      online = false;
+    }
+    // A saved copy is not remembered, so the next refresh asks the server again.
+    if (online) {
+      outlines.set(key, fresh);
+      loaded?.(fresh);
+    }
     const labs = hasLabs(fresh);
     const progress = progressOf(fresh.sections.flatMap((s) => s.lessons));
     if (
@@ -185,7 +269,34 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
       const row = courseRows.get(key);
       if (row) for (const listener of listeners) listener(row);
     }
+    // After memory is set: a switch during this write clears the memory, and A's outline is not put back.
+    if (online && account !== undefined)
+      await saved?.writeOutline(account, site, courseId, fresh).catch(() => {});
     return fresh;
+  }
+
+  /** The signed-in account's courses: from memory, else the site, else its own saved copy. */
+  async function courseList(site: string): Promise<EditorCourse[]> {
+    let list = courses.get(site);
+    if (list) return list;
+    const account = await who?.(site);
+    try {
+      list = (
+        await api.get(site, "/editor/courses", editorCoursesSchema, account)
+      ).courses;
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      courses.set(site, list);
+      if (account !== undefined)
+        await saved?.writeCourses(account, site, list).catch(() => {});
+    } catch (error) {
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      list =
+        account !== undefined && canUseSaved(error)
+          ? await saved?.readCourses(account, site)
+          : undefined;
+      if (!list) throw error;
+    }
+    return list;
   }
 
   async function children(node: TreeNode | undefined): Promise<TreeNode[]> {
@@ -193,27 +304,47 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
       const site = sites.active();
       if (!site) return [message("add-site", "Add a site", id("addSite"))];
       if (!(await tokens.get(site))?.userName)
-        return [message(`site:${site}:sign-in`, "Sign in", id("signIn"))];
+        return fixedSite
+          ? []
+          : [message(`site:${site}:sign-in`, "Sign in", id("signIn"))];
       const rootId = `site:${site}`;
       try {
-        let list = courses.get(site);
-        if (!list) {
-          list = (await api.get(site, "/editor/courses", editorCoursesSchema))
-            .courses;
-          courses.set(site, list);
-        }
+        const list = await courseList(site);
         if (list.length === 0)
-          return [message(`${rootId}:none`, "No courses yet")];
-        return list.map((course) => {
+          return [
+            message(
+              `${rootId}:none`,
+              "No courses yet. Find one on the website.",
+              "vscode.open",
+              [site],
+            ),
+          ];
+        const rows = list.map((course) => {
           const row: TreeNode = {
             kind: "course",
             id: `${rootId}/c:${course.id}`,
             site,
             course,
+            only: list.length === 1,
           };
           courseRows.set(`${site}|${course.id}`, row);
           return row;
         });
+        // Handed over, not read again: offline the list is not remembered.
+        const only = list.length === 1 ? list[0]!.id : undefined;
+        const next = await continueRow?.(site, only).catch(() => undefined);
+        return next
+          ? [
+              {
+                kind: "message",
+                id: `${rootId}:continue`,
+                label: `${next.start ? "Start" : "Continue"}: ${next.title}`,
+                command: id("continue"),
+                icon: "debug-continue",
+              },
+              ...rows,
+            ]
+          : rows;
       } catch (error) {
         return [
           failure(
@@ -302,9 +433,10 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
         return {
           id: node.id,
           label: node.label,
+          icon: node.icon ? { id: node.icon } : undefined,
           collapsible: "none",
           command: node.command
-            ? { command: node.command, title: node.label }
+            ? { command: node.command, title: node.label, arguments: node.args }
             : undefined,
         };
       case "course":
@@ -312,19 +444,27 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
           id: node.id,
           label: node.course.title,
           description: progressByCourse.get(`${node.site}|${node.course.id}`),
-          collapsible: "collapsed",
+          collapsible: node.only ? "expanded" : "collapsed",
           // Only a course known to have labs gets the Set up button.
           contextValue: hasLabsByCourse.get(`${node.site}|${node.course.id}`)
             ? "course-labs"
             : "course",
         };
-      case "section":
+      case "section": {
+        const note = sectionNote?.(node.site, node.section.id);
+        const progress = progressOf(node.section.lessons);
+        const failed = sectionFailed?.(node.site, node.section.id) ?? [];
         return {
+          tooltip: failed.length
+            ? `Could not download: ${failed.join(", ")}`
+            : undefined,
           id: node.id,
           label: node.section.title,
-          description: progressOf(node.section.lessons),
+          description: note ? `${progress} · ${note}` : progress,
           collapsible: "collapsed",
+          contextValue: "section",
         };
+      }
       case "lesson": {
         const { lesson } = node;
         const hasKids =
@@ -356,10 +496,12 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
       case "child": {
         const { lesson } = node;
         const label = node.child === "notes" ? "Notes" : "Quiz";
+        const icon = { id: node.child === "notes" ? "book" : "lightbulb" };
         if (lesson.locked) {
           return {
             id: node.id,
             label,
+            icon,
             collapsible: "none",
             command: {
               command: id("lockedInfo"),
@@ -379,6 +521,7 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
         return {
           id: node.id,
           label,
+          icon,
           collapsible: "none",
           command: { command: id("open"), title: "Open", arguments: [args] },
         };
@@ -426,10 +569,28 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
     }
   }
 
+  /** The outline if already known (memory or the saved copy); never asks the server. */
+  async function cachedOutline(
+    site: string,
+    courseId: string,
+  ): Promise<EditorOutline | undefined> {
+    const known = outlines.get(`${site}|${courseId}`);
+    if (known) return known;
+    const account = await who?.(site);
+    if (account === undefined) return undefined;
+    return saved?.readOutline(account, site, courseId).catch(() => undefined);
+  }
+
   return {
     outline,
+    cachedOutline,
     children,
     describe,
+    /** For a click: the course id when the learner has exactly one; reads the list if it is not remembered. */
+    async onlyCourse(site: string): Promise<string | undefined> {
+      const list = await courseList(site);
+      return list.length === 1 ? list[0]!.id : undefined;
+    },
     /** Shown beside the view's title: who is signed in, and on which site when the build opens any site. */
     async viewDescription(): Promise<string | undefined> {
       const site = sites.active();
@@ -447,6 +608,9 @@ export function createTreeModel({ sites, tokens, api, started }: TreeDeps) {
       } else {
         outlines.clear();
         courses.clear();
+        // The account may have changed: the next one starts with its own counts.
+        progressByCourse.clear();
+        hasLabsByCourse.clear();
       }
       for (const listener of listeners) listener();
     },
