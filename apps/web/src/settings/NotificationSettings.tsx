@@ -26,6 +26,7 @@ import {
 import { SettingRow, SettingsToggle } from "./SettingsControls";
 import { ChatChannelRow } from "./ChatChannelRow";
 import { CalendarInvitesRow } from "./CalendarInvitesRow";
+import { WhatsAppOffersRow } from "./WhatsAppOffersRow";
 import DailyQuietHoursCard from "./DailyQuietHoursCard";
 import { useQuietHoursSettings } from "./useQuietHoursSettings";
 
@@ -224,6 +225,7 @@ export function NotificationSettings({
           </SettingRow>
           {isAuthenticated ? <ChatChannelRow /> : null}
           {isAuthenticated ? <CalendarInvitesRow /> : null}
+          {isAuthenticated ? <WhatsAppOffersRow /> : null}
         </div>
       </section>
 
