@@ -37,9 +37,13 @@ export function SetUpStep({
   locked: boolean;
 }) {
   const [browsing, setBrowsing] = useState(false);
-  const examples = WHATSAPP_STARTER_TEMPLATES.filter(
-    (starter) => starter.draft.category === draft.category,
-  );
+  // A marketing template starts empty.
+  const examples =
+    draft.category === "marketing"
+      ? []
+      : WHATSAPP_STARTER_TEMPLATES.filter(
+          (starter) => starter.draft.category === draft.category,
+        );
 
   function choose(category: WhatsAppTemplateDraft["category"], id: string) {
     const next = TEMPLATE_TYPES[category].find((item) => item.id === id)!;

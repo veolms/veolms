@@ -8,7 +8,6 @@ import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { useState } from "react";
 
 import { Button } from "../../components/Button";
-import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import { PageHeading } from "../../components/PageHeading";
 import { useAutosync } from "../../lib/autosync";
 import { cn } from "../../lib/utils";
@@ -22,6 +21,7 @@ import type { NavigateTo } from "../../routing/navigation";
 import { EmailFields, blockProblem } from "../EmailFields";
 import { EMAIL_TEMPLATES_PATH, newCampaignPath } from "../marketingHelpers";
 import { MarketingPreview } from "../MarketingPreview";
+import { EditorSkeleton } from "../MarketingSkeletons";
 import {
   EditorCard,
   FieldLabel,
@@ -177,12 +177,7 @@ export function EmailTemplateEditor({
     return <Editor key={query.data.id} template={query.data} {...props} />;
   }
   if (query.isPending) {
-    return (
-      <CenteredLoadingSpinner
-        label="Loading template"
-        className="min-h-52 py-24"
-      />
-    );
+    return <EditorSkeleton label="Loading template" />;
   }
   return (
     <main className="grid justify-items-center gap-2 py-10">

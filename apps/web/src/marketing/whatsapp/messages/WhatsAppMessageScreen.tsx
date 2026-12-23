@@ -1,8 +1,8 @@
 import { Button } from "../../../components/Button";
-import { CenteredLoadingSpinner } from "../../../components/LoadingSpinner";
 import { useWhatsAppCampaign } from "../../../services/whatsapp-marketing";
 import { WHATSAPP_PATH } from "../whatsappHelpers";
 import type { WhatsAppScreenProps } from "../whatsappTypes";
+import { EditorSkeleton } from "../../MarketingSkeletons";
 import { LoadFailed } from "../../marketingUi";
 import { WhatsAppMessageEditor } from "./WhatsAppMessageEditor";
 import { WhatsAppReport } from "./WhatsAppReport";
@@ -21,12 +21,7 @@ export function WhatsAppMessageScreen({
     );
   }
   if (query.isPending) {
-    return (
-      <CenteredLoadingSpinner
-        label="Loading campaign"
-        className="min-h-52 py-24"
-      />
-    );
+    return <EditorSkeleton label="Loading campaign" />;
   }
   return (
     <main className="grid justify-items-center gap-2 py-10">

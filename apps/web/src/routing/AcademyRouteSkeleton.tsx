@@ -4,6 +4,7 @@ import { CourseCatalogueLoadingSkeleton } from "../courses/CourseCatalogueSkelet
 import { CreatorDashboardSkeleton } from "../home/creator/CreatorDashboardSkeleton";
 import { CouponsTableLoadingRows } from "../coupons/CouponsTableLoadingRows";
 import { LoadingRows } from "../components/analytics/StatTiles";
+import { MarketingPageSkeleton } from "../marketing/MarketingSkeletons";
 import { AnalyticsPageLoading } from "../analytics/AnalyticsPageChrome";
 import { ProgressPageSkeleton } from "../progress/ProgressPageSkeleton";
 import { QuizAuthoringLoadingSkeleton } from "../quizzes/QuizAuthoringLoadingSkeleton";
@@ -60,6 +61,10 @@ export function AcademyRouteSkeleton({
 
   if (page === "student-details") {
     return <StudentDetailsSkeleton />;
+  }
+
+  if (page === "marketing") {
+    return <MarketingPageSkeleton />;
   }
 
   if (page === "progress") {

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { InfiniteListEnd } from "../../../components/InfiniteListEnd";
 import { cn } from "../../../lib/utils";
 import { useWhatsAppTemplates } from "../../../services/whatsapp-marketing";
+import { ChoicesSkeleton } from "../../MarketingSkeletons";
 import { SearchField } from "../../SearchField";
 import {
   CATEGORY_LABELS,
@@ -41,6 +42,7 @@ export function TemplateChoices({
         aria-label="Active templates"
         className="@container grid min-w-0 gap-2"
       >
+        {list.isPending ? <ChoicesSkeleton label="Loading templates" /> : null}
         <div className="grid gap-2 @lg:grid-cols-2">
           {templates.map((template) => (
             <button
@@ -71,22 +73,19 @@ export function TemplateChoices({
           isFetchingNextPage={list.isFetchingNextPage}
           fetchNextPage={list.fetchNextPage}
           label="templates"
+          loading={<ChoicesSkeleton label="Loading more templates" count={2} />}
         />
       </div>
       {list.isError ? (
         <p role="alert" className="m-0 text-[13px] text-rose-500">
           The templates couldn’t load.
         </p>
-      ) : templates.length === 0 ? (
+      ) : templates.length === 0 && !list.isPending ? (
         <p
           role="status"
           className="m-0 py-4 text-center text-[13px] text-(--muted)"
         >
-          {list.isPending
-            ? "Loading…"
-            : search
-              ? "Nothing matches."
-              : "No active template yet."}
+          {search ? "Nothing matches." : "No active template yet."}
         </p>
       ) : null}
       <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-(--muted)">
