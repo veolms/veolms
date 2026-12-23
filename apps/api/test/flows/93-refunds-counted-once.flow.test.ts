@@ -59,10 +59,39 @@ interface RevenueAnswer {
   };
 }
 
+/** What staff read as kept and refunded, on Home and on Analytics. */
+async function totals() {
+  const home = await read<{ revenue: { value: number } }>(
+    admin,
+    "/v1/analytics/dashboard",
+  );
+  const { revenue } = await read<RevenueAnswer>(
+    admin,
+    "/v1/analytics/admin/revenue",
+  );
+  const sum = (key: "netRevenue" | "refundedAmount") =>
+    revenue.daily.reduce((total, day) => total + day[key], 0);
+  return {
+    revenue,
+    kept: {
+      home: home.revenue.value,
+      analytics: revenue.netRevenue.value,
+      daily: sum("netRevenue"),
+    },
+    refunded: {
+      analytics: revenue.refundedAmount.value,
+      daily: sum("refundedAmount"),
+    },
+  };
+}
+
 await test("a refund is taken off once on Home and Analytics, and named on the order", async () => {
-  const kept = await createCourse(flow, { price: 1000 });
-  const returned = await createCourse(flow, { price: 1000 });
+  // Dear enough to stand in "Top courses" beside what other tests sold.
+  const kept = await createCourse(flow, { price: 90_000 });
+  const returned = await createCourse(flow, { price: 90_000 });
   const { client: learner } = await signedUpLearner(flow);
+  // The database is shared with the other flows: only the change counts.
+  const before = await totals();
   const first = await buy(learner, kept.id);
   const second = await buy(learner, returned.id);
   const part = 20_050; // with paise
@@ -70,37 +99,25 @@ await test("a refund is taken off once on Home and Analytics, and named on the o
   await refund(second.orderId);
 
   const keptMoney = first.amount - part;
-  const home = await read<{ revenue: { value: number } }>(
-    admin,
-    "/v1/analytics/dashboard",
-  );
-  assert.equal(home.revenue.value, keptMoney, "Home");
-
-  const { revenue } = await read<RevenueAnswer>(
-    admin,
-    "/v1/analytics/admin/revenue",
-  );
-  assert.equal(revenue.netRevenue.value, keptMoney, "Analytics");
-  assert.equal(revenue.refundedAmount.value, part + second.amount);
-  const sum = (
-    pick: (day: RevenueAnswer["revenue"]["daily"][number]) => number,
-  ) => revenue.daily.reduce((total, day) => total + pick(day), 0);
+  const refundedMoney = part + second.amount;
+  const after = await totals();
+  assert.deepEqual(after.kept, {
+    home: before.kept.home + keptMoney,
+    analytics: before.kept.analytics + keptMoney,
+    daily: before.kept.daily + keptMoney,
+  });
+  assert.deepEqual(after.refunded, {
+    analytics: before.refunded.analytics + refundedMoney,
+    daily: before.refunded.daily + refundedMoney,
+  });
   assert.equal(
-    sum((day) => day.netRevenue),
-    keptMoney,
-    "the daily lines",
-  );
-  assert.equal(
-    sum((day) => day.refundedAmount),
-    part + second.amount,
-  );
-  assert.equal(
-    revenue.byProduct.find((row) => row.id === kept.id)?.netRevenue,
+    after.revenue.byProduct.find((row) => row.id === kept.id)?.netRevenue,
     keptMoney,
     "revenue by product",
   );
   assert.equal(
-    revenue.topCourses.find((row) => row.courseId === kept.id)?.netRevenue,
+    after.revenue.topCourses.find((row) => row.courseId === kept.id)
+      ?.netRevenue,
     keptMoney,
     "top courses",
   );
@@ -117,3 +134,5 @@ await test("a refund is taken off once on Home and Analytics, and named on the o
     assert.equal(order.refundedAmount, part);
   }
 });
+
+await flow.close();
