@@ -84,7 +84,7 @@ export function WhatsAppMessagesList({
           Sending is switched off. You can still write drafts.
         </NoticeBanner>
       ) : null}
-      {campaigns.length || values.q || values.status ? (
+      {list.isPending || campaigns.length || values.q || values.status ? (
         <MarketingOverviewCard channel="whatsapp" />
       ) : null}
       <CampaignList
