@@ -18,6 +18,7 @@ import {
 import { cn } from "../../../lib/utils";
 import { inputClass } from "../../../workshops/workshopHelpers";
 import { FieldLabel } from "../whatsappUi";
+import { InfoHint } from "./InfoHint";
 import { Field } from "./problems";
 import { insertVariable } from "./templateDraft";
 
@@ -31,6 +32,9 @@ const MARKS = [
 const toolClass =
   "inline-flex size-10 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) sm:size-9";
 
+export const addVariableClass =
+  "inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border-none bg-transparent px-2 text-sm! font-semibold! text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent sm:min-h-9";
+
 /** The message box with WhatsApp's formatting tools and variables. */
 export function BodyField({
   id,
@@ -39,7 +43,8 @@ export function BodyField({
   value,
   max,
   format,
-  rows = 6,
+  rows = 5,
+  placeholder,
   onChange,
 }: {
   id: string;
@@ -50,6 +55,7 @@ export function BodyField({
   max: number;
   format: WhatsAppParameterFormat;
   rows?: number;
+  placeholder: string;
   onChange: (value: string) => void;
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
@@ -83,21 +89,27 @@ export function BodyField({
     <Field name={name}>
       {(field) => (
         <>
-          <FieldLabel htmlFor={id} hint={`${value.length}/${max}`}>
-            {label}
-          </FieldLabel>
-          <textarea
-            ref={box}
-            id={id}
-            rows={rows}
-            value={value}
-            maxLength={max}
-            aria-invalid={field.invalid}
-            aria-describedby={field.describedBy}
-            onChange={(event) => onChange(event.target.value)}
-            placeholder="Write your message"
-            className={`${inputClass} block h-auto w-full resize-y rounded-xl py-2.5 leading-6 sm:h-auto`}
-          />
+          <FieldLabel htmlFor={id}>{label}</FieldLabel>
+          <div className="relative">
+            <textarea
+              ref={box}
+              id={id}
+              rows={rows}
+              value={value}
+              maxLength={max}
+              aria-invalid={field.invalid}
+              aria-describedby={field.describedBy}
+              onChange={(event) => onChange(event.target.value)}
+              placeholder={placeholder}
+              className={`${inputClass} block h-auto w-full resize-y rounded-xl py-2.5 pr-20 leading-6 sm:h-auto sm:pr-20`}
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-2.5 right-3 text-[13px] leading-6 text-(--muted) tabular-nums"
+            >
+              {value.length}/{max}
+            </span>
+          </div>
           <div
             role="toolbar"
             aria-label="Formatting"
@@ -158,11 +170,15 @@ export function BodyField({
                 const next = insertVariable(value, start, end, format);
                 apply(next.value, ...next.selection);
               }}
-              className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-lg border-none bg-transparent px-2.5 text-[13px] font-semibold text-(--accent) hover:bg-(--accent)/10 focus-visible:outline-2 focus-visible:outline-(--accent) sm:min-h-9"
+              className={addVariableClass}
             >
               <Plus size={14} weight="bold" aria-hidden="true" />
               Add variable
             </button>
+            <InfoHint
+              about="variables"
+              text="A variable is a word that changes for each person, such as their name. You fill it in when you send a message with this template."
+            />
           </div>
         </>
       )}

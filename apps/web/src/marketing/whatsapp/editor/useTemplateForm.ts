@@ -93,5 +93,7 @@ export function useTemplateForm(
     /** Forgets what was typed, for "Discard". */
     discard: autosync.discard,
     isSaved: savedId.current !== null,
+    /** The draft's id once it has one, also right after a save. */
+    savedId: () => savedId.current,
   };
 }

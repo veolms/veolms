@@ -63,7 +63,7 @@ export function TemplatePickerDialog({
       }}
       icon={ChatText}
       title="Choose a template"
-      description="Only templates Meta has made active can be sent."
+      description="Only active templates can be sent."
       cancelLabel="Cancel"
       confirmLabel={confirmLabel}
       pendingLabel="Just a moment…"

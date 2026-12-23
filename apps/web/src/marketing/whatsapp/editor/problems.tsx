@@ -52,7 +52,11 @@ export function Field({
   const invalid = shown.some((problem) => problem.severity === "error");
 
   function onBlur(event: FocusEvent<HTMLDivElement>) {
-    if (!event.currentTarget.contains(event.relatedTarget)) touch(name);
+    // A press that leaves the field finishes first: a new message under it
+    // would move the button away from under the pointer.
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      window.setTimeout(() => touch(name), 250);
+    }
   }
 
   return (

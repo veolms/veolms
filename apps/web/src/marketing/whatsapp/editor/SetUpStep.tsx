@@ -1,189 +1,217 @@
 import {
   WHATSAPP_STARTER_TEMPLATES,
   WHATSAPP_TEMPLATE_CATEGORIES,
-  type WhatsAppTemplateCategory,
   type WhatsAppTemplateDraft,
-  type WhatsAppTemplateKind,
 } from "@veolms/contracts";
-import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
-import { KeyIcon as Key } from "@phosphor-icons/react/Key";
-import { MegaphoneIcon as Megaphone } from "@phosphor-icons/react/Megaphone";
+import { NotePencilIcon as NotePencil } from "@phosphor-icons/react/NotePencil";
+import { useState } from "react";
 
-import { handleRovingTabKeyDown } from "../../../accessibility/rovingTabFocus";
+import { Button } from "../../../components/Button";
 import { cn } from "../../../lib/utils";
-import { CATEGORY_LABELS, KIND_LABELS } from "../whatsappHelpers";
-import { EditorCard } from "../whatsappUi";
+import { surfaceClass } from "../../../workshops/workshopHelpers";
+import { CATEGORY_LABELS } from "../whatsappHelpers";
+import { EditorCard, TextLink } from "../whatsappUi";
+import { ExamplesDialog } from "./ExamplesDialog";
 import { withType } from "./templateDraft";
+import {
+  CATEGORY_ICONS,
+  TEMPLATE_TYPES,
+  type TemplateType,
+} from "./templateTypes";
 
-const CATEGORIES = {
-  marketing: [Megaphone, "Offers, news and announcements."],
-  utility: [Bell, "Updates about a course, order or account."],
-  authentication: [Key, "Codes to verify a person."],
-} as const;
-
-const TYPES: Record<
-  WhatsAppTemplateCategory,
-  readonly (readonly [WhatsAppTemplateKind, string])[]
-> = {
-  marketing: [
-    [
-      "standard",
-      "Send messages with media and customised buttons to engage your students.",
-    ],
-    ["limited_time_offer", "Show a countdown and an offer code."],
-    ["carousel", "2 to 10 cards with pictures and buttons."],
-  ],
-  utility: [
-    ["standard", "Send messages about an existing course, order or account."],
-  ],
-  authentication: [
-    ["one_time_passcode", "Send codes to verify a sign-in or purchase."],
-  ],
-};
-
-const choiceClass = (checked: boolean) =>
-  cn(
-    "cursor-pointer rounded-xl border text-left transition-colors focus-visible:outline-2 focus-visible:outline-(--accent)",
-    checked
-      ? "border-(--accent) bg-(--accent)/8"
-      : "border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-transparent hover:border-(--accent)/40",
-  );
-
+/** Meta's first step: the category as one joined bar, then its types. */
 export function SetUpStep({
   draft,
+  type,
   onChange,
+  onType,
   onExample,
   locked,
 }: {
   draft: WhatsAppTemplateDraft;
+  type: TemplateType;
   onChange: (draft: WhatsAppTemplateDraft) => void;
+  onType: (type: TemplateType) => void;
   onExample: (draft: WhatsAppTemplateDraft) => void;
   /** A template already sent to Meta keeps its category and type. */
   locked: boolean;
 }) {
+  const [browsing, setBrowsing] = useState(false);
   const examples = WHATSAPP_STARTER_TEMPLATES.filter(
     (starter) => starter.draft.category === draft.category,
   );
+
+  function choose(category: WhatsAppTemplateDraft["category"], id: string) {
+    const next = TEMPLATE_TYPES[category].find((item) => item.id === id)!;
+    onType(next);
+    if (next.kind) onChange(withType(draft, category, next.kind));
+  }
+
   return (
     <>
       <EditorCard
         title="Set up your template"
         description={
-          locked
-            ? "The category and type can't change once Meta has the template."
-            : "Choose the category that matches what you are sending."
+          locked ? (
+            "Fixed once Meta has the template."
+          ) : (
+            <>
+              Pick what fits your message.{" "}
+              <TextLink href="https://developers.facebook.com/docs/whatsapp/updates-to-pricing/new-template-guidelines/">
+                About categories
+              </TextLink>
+            </>
+          )
         }
+        className="gap-3"
       >
-        <div
-          role="radiogroup"
-          aria-label="Category"
-          className="grid gap-2 sm:grid-cols-3"
+        <fieldset
+          disabled={locked}
+          className="m-0 flex min-w-0 overflow-hidden rounded-xl border border-solid border-[color-mix(in_srgb,var(--text)_16%,transparent)] p-0"
         >
-          {WHATSAPP_TEMPLATE_CATEGORIES.map((category) => {
-            const [Icon, line] = CATEGORIES[category];
+          <legend className="sr-only">Category</legend>
+          {WHATSAPP_TEMPLATE_CATEGORIES.map((category, index) => {
+            const Icon = CATEGORY_ICONS[category];
             const checked = draft.category === category;
             return (
-              <button
+              <label
                 key={category}
-                type="button"
-                role="radio"
-                aria-checked={checked}
-                tabIndex={checked ? 0 : -1}
-                disabled={locked}
-                onKeyDown={handleRovingTabKeyDown}
-                onClick={() =>
-                  !checked &&
-                  onChange(withType(draft, category, TYPES[category][0]![0]))
-                }
                 className={cn(
-                  choiceClass(checked),
-                  "grid content-start gap-1.5 p-3.5 disabled:cursor-default",
+                  "relative flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 px-1.5 text-[13px] font-semibold text-(--text) transition-colors sm:min-h-10 sm:text-sm",
+                  "has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-(--accent)",
+                  index > 0 &&
+                    "border-l border-[color-mix(in_srgb,var(--text)_16%,transparent)]",
+                  checked
+                    ? "bg-[color-mix(in_srgb,var(--text)_14%,transparent)]"
+                    : "hover:bg-(--hover)",
+                  locked ? "opacity-60" : "cursor-pointer",
                 )}
               >
-                <Icon size={22} weight="duotone" className="text-(--accent)" />
-                <span className="text-sm font-semibold text-(--text)">
-                  {CATEGORY_LABELS[category]}
-                </span>
-                <span className="text-[12px] leading-snug text-(--muted)">
-                  {line}
-                </span>
-              </button>
+                <input
+                  type="radio"
+                  name="whatsapp-category"
+                  value={category}
+                  checked={checked}
+                  onChange={() =>
+                    choose(category, TEMPLATE_TYPES[category][0]!.id)
+                  }
+                  className="absolute inset-0 m-0 size-full cursor-[inherit] opacity-0"
+                />
+                <Icon
+                  size={18}
+                  weight="fill"
+                  aria-hidden="true"
+                  className="hidden shrink-0 min-[400px]:block"
+                />
+                <span className="truncate">{CATEGORY_LABELS[category]}</span>
+              </label>
             );
           })}
-        </div>
-        <div role="radiogroup" aria-label="Type" className="grid gap-2">
-          {TYPES[draft.category].map(([kind, line]) => {
-            const checked = draft.kind === kind;
+        </fieldset>
+        <fieldset
+          disabled={locked}
+          className="-mx-2 my-0 grid min-w-0 gap-0.5 border-0 p-0"
+        >
+          <legend className="sr-only">Type of message</legend>
+          {TEMPLATE_TYPES[draft.category].map((item) => {
+            const checked = item.id === type.id;
+            const hint = `whatsapp-type-${item.id}`;
             return (
-              <button
-                key={kind}
-                type="button"
-                role="radio"
-                aria-checked={checked}
-                tabIndex={checked ? 0 : -1}
-                disabled={locked}
-                onKeyDown={handleRovingTabKeyDown}
-                onClick={() =>
-                  !checked && onChange(withType(draft, draft.category, kind))
-                }
+              <label
+                key={item.id}
                 className={cn(
-                  choiceClass(checked),
-                  "flex items-start gap-3 px-3.5 py-3 disabled:cursor-default",
+                  "relative flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-(--accent)",
+                  checked ? "bg-(--accent)/12" : "hover:bg-(--hover)",
+                  locked ? "" : "cursor-pointer",
                 )}
               >
+                <input
+                  type="radio"
+                  name="whatsapp-type"
+                  value={item.id}
+                  checked={checked}
+                  aria-describedby={hint}
+                  onChange={() => choose(draft.category, item.id)}
+                  className="absolute inset-0 m-0 size-full cursor-[inherit] opacity-0"
+                />
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "mt-0.5 size-4 shrink-0 rounded-full border-2",
+                    "grid size-6 shrink-0 place-items-center rounded-full border border-solid",
                     checked
-                      ? "border-(--accent) bg-(--accent) shadow-[inset_0_0_0_3px_var(--surface)]"
-                      : "border-[color-mix(in_srgb,var(--text)_28%,transparent)]",
+                      ? "border-(--accent) bg-(--accent)/15"
+                      : "border-[color-mix(in_srgb,var(--text)_24%,transparent)]",
                   )}
-                />
+                >
+                  {checked ? (
+                    <span className="size-3 rounded-full bg-(--accent)" />
+                  ) : null}
+                </span>
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-(--text)">
-                    {KIND_LABELS[kind]}
+                  <span className="block text-sm leading-5 text-(--text)">
+                    {item.label}
                   </span>
-                  <span className="block text-[12px] leading-snug text-(--muted)">
-                    {line}
+                  <span
+                    id={hint}
+                    className="mt-0.5 block text-xs leading-4 text-(--muted)"
+                  >
+                    {item.line}
+                    {checked && item.needs ? (
+                      <span className="mt-1 block text-(--text)">
+                        Needs {item.needs}. Make it in WhatsApp Manager, then
+                        press Refresh on the template list.
+                      </span>
+                    ) : null}
                   </span>
                 </span>
-              </button>
+              </label>
             );
           })}
-        </div>
+        </fieldset>
       </EditorCard>
 
       {!locked && examples.length ? (
-        <EditorCard
-          title="Or start from an example"
-          description="It fills the next step. You can change every word."
+        <section
+          aria-labelledby="whatsapp-examples-title"
+          className={cn(surfaceClass, "flex min-w-0 items-stretch")}
         >
-          <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
-            {examples.map((starter) => (
-              <li key={starter.id} className="min-w-0">
-                <button
-                  type="button"
-                  onClick={() => onExample(starter.draft)}
-                  className={cn(
-                    choiceClass(false),
-                    "grid size-full content-start gap-1 p-3",
-                  )}
-                >
-                  <span className="text-[13px] font-semibold text-(--text)">
-                    {starter.title}
-                  </span>
-                  <span className="text-[12px] leading-snug text-(--muted)">
-                    {starter.description}
-                  </span>
-                  <span className="mt-1 line-clamp-3 rounded-lg bg-[color-mix(in_srgb,var(--text)_5%,transparent)] px-2.5 py-2 text-[12px] leading-snug text-(--text-secondary,var(--text))">
-                    {starter.draft.body}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </EditorCard>
+          <span
+            aria-hidden="true"
+            className="hidden w-44 shrink-0 place-items-center bg-(--accent)/12 text-(--accent) sm:grid"
+          >
+            <NotePencil size={64} weight="duotone" />
+          </span>
+          <div className="grid min-w-0 flex-1 gap-3 p-4 sm:p-5">
+            <div>
+              <h2
+                id="whatsapp-examples-title"
+                className="m-0 text-base font-bold text-(--text)"
+              >
+                Start with a ready example
+              </h2>
+              <p className="mt-1.5 mb-0 text-sm leading-5 text-(--text)">
+                Written for courses. Change any word.
+              </p>
+            </div>
+            <Button
+              variant="quiet"
+              className="justify-self-end"
+              onClick={() => setBrowsing(true)}
+            >
+              See examples
+            </Button>
+          </div>
+        </section>
+      ) : null}
+      {browsing ? (
+        <ExamplesDialog
+          examples={examples}
+          onClose={() => setBrowsing(false)}
+          onPick={(example) => {
+            setBrowsing(false);
+            onExample(example);
+          }}
+        />
       ) : null}
     </>
   );

@@ -1,5 +1,4 @@
 import { WHATSAPP_MEDIA_TYPES, type WhatsAppHeader } from "@veolms/contracts";
-import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/UploadSimple";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import { Button } from "../../../components/Button";
@@ -128,19 +127,34 @@ export function HeaderMediaField({
             <p className="m-0 max-w-full truncate text-[13px] font-semibold text-(--text)">
               {header.fileName || `Your ${words.name}`}
             </p>
-          ) : null}
-          <div className="flex flex-wrap justify-center gap-2">
-            <Button
-              id={id}
-              variant="quiet"
-              aria-invalid={field.invalid}
-              aria-describedby={field.describedBy}
-              onClick={() => input.current?.click()}
-            >
-              <Upload size={16} />
-              {has ? "Replace" : `Upload ${words.name}`}
-            </Button>
-            {has ? (
+          ) : (
+            <p className="m-0 text-sm leading-6 text-(--text)">
+              Drag and drop to upload
+              <br />
+              Or{" "}
+              <button
+                type="button"
+                id={id}
+                aria-invalid={field.invalid}
+                aria-describedby={field.describedBy}
+                onClick={() => input.current?.click()}
+                className="relative cursor-pointer rounded border-none bg-transparent p-0 text-(--accent) before:absolute before:-inset-x-1 before:-inset-y-2.5 hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)"
+              >
+                choose files on your device
+              </button>
+            </p>
+          )}
+          {has ? (
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button
+                id={id}
+                variant="quiet"
+                aria-invalid={field.invalid}
+                aria-describedby={field.describedBy}
+                onClick={() => input.current?.click()}
+              >
+                Replace
+              </Button>
               <Button
                 variant="quiet"
                 onClick={() =>
@@ -155,11 +169,9 @@ export function HeaderMediaField({
               >
                 Remove
               </Button>
-            ) : null}
-          </div>
-          <p className="m-0 text-[12px] text-(--muted)">
-            {has ? limit : `Or drop it here. ${limit}.`}
-          </p>
+            </div>
+          ) : null}
+          <p className="m-0 text-[12px] text-(--muted)">{limit}</p>
         </>
       )}
       {error ? (

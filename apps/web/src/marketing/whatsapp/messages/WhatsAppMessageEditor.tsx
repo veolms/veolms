@@ -217,7 +217,6 @@ export function WhatsAppMessageEditor({
         <PageHeading
           id="whatsapp-message-title"
           title={form.name || "Untitled message"}
-          description="Fill it in, choose who gets it, then send it now or schedule it."
           onNavigateBack={() => onNavigatePage?.(WHATSAPP_PATH)}
           copyClassName="min-w-0 break-words"
         />

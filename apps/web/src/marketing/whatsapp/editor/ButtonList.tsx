@@ -5,12 +5,11 @@ import {
   type WhatsAppParameterFormat,
   type WhatsAppTemplateKind,
 } from "@veolms/contracts";
-import { ArrowDownIcon as ArrowDown } from "@phosphor-icons/react/ArrowDown";
-import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/ArrowUp";
+import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { DotsSixVerticalIcon as Handle } from "@phosphor-icons/react/DotsSixVertical";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
-import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
-import { useState } from "react";
+import { XIcon as X } from "@phosphor-icons/react/X";
+import { useState, type KeyboardEvent } from "react";
 
 import { buttonClassName } from "../../../components/Button";
 import {
@@ -22,26 +21,17 @@ import {
 import { moveCourseBy } from "../../../courses/reorder/courseOrder";
 import { useCourseDragOrder } from "../../../courses/reorder/useCourseDragOrder";
 import { cn } from "../../../lib/utils";
-import { BUTTON_TYPE_LABELS, buttonChoices } from "./buttonChoices";
+import { buttonChoices, choiceIdOf } from "./buttonChoices";
 import { ButtonFields } from "./ButtonFields";
 import { Field } from "./problems";
-import { newButton } from "./templateDraft";
+import { changeButtonType, newButton } from "./templateDraft";
 
-const iconButtonClass =
-  "grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg border-none bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-30 sm:size-9";
+export const handleClass =
+  "grid h-11 w-7 shrink-0 cursor-grab touch-none place-items-center rounded-lg border-none bg-transparent p-0 text-(--muted) select-none hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) active:cursor-grabbing";
+export const removeClass =
+  "grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg border-none bg-transparent text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)";
 
-/**
- * A template's (or one card's) buttons: added from a menu, reordered by
- * dragging the handle or with the arrows.
- */
-export function ButtonList({
-  buttons,
-  kind,
-  format,
-  path,
-  onCard = false,
-  onChange,
-}: {
+interface ButtonListProps {
   buttons: readonly WhatsAppButton[];
   kind: WhatsAppTemplateKind;
   format: WhatsAppParameterFormat;
@@ -49,175 +39,217 @@ export function ButtonList({
   path: string;
   onCard?: boolean;
   onChange: (buttons: WhatsAppButton[]) => void;
+}
+
+/** The quick replies, or the calls to action: dragged within their group. */
+function ButtonGroup({
+  title,
+  places,
+  buttons,
+  kind,
+  format,
+  path,
+  onCard = false,
+  onChange,
+}: ButtonListProps & {
+  title: string;
+  /** Where this group's buttons are among all of them. */
+  places: readonly number[];
 }) {
   const [handleId, setHandleId] = useState<string | null>(null);
-  const ids = buttons.map((_, index) => `${path}:${index}`);
-  const at = (id: string) => buttons[ids.indexOf(id)]!;
-  const reorder = (order: string[]) =>
-    onChange(regroupWhatsAppButtons(order.map(at)));
+  const ids = places.map((place) => `${path}:${place}`);
+  const placeOf = (id: string) => places[ids.indexOf(id)]!;
   const drag = useCourseDragOrder(ids, reorder);
-  const choices = buttonChoices(buttons, kind, onCard);
-  const groups = [...new Set(choices.map((choice) => choice.group))];
+  const quick = title === "Quick reply";
+
+  function replace(place: number, next: WhatsAppButton) {
+    onChange(buttons.map((item, other) => (other === place ? next : item)));
+  }
+
+  function reorder(order: string[]) {
+    const next = [...buttons];
+    order.forEach((id, index) => {
+      next[places[index]!] = buttons[placeOf(id)]!;
+    });
+    onChange(next);
+  }
 
   return (
-    <div className="grid min-w-0 gap-3">
-      {buttons.length ? (
-        <ol className="m-0 grid list-none gap-3 p-0">
-          {drag.order.map((id, position) => {
-            const button = at(id);
-            if (!button) return null;
-            const index = ids.indexOf(id);
-            const handlers = drag.handlersFor(
-              id,
-              BUTTON_TYPE_LABELS[button.type],
-            );
-            const name = `Button ${position + 1}`;
-            return (
-              <li
-                key={id}
-                draggable={handleId === id}
-                {...handlers}
-                onDragEnd={() => {
-                  handlers.onDragEnd();
-                  setHandleId(null);
+    <section aria-label={title} className="min-w-0">
+      <h3 className="m-0 text-[13px] font-semibold text-(--text)">
+        {title}
+        <span className="font-normal text-(--muted)"> • Optional</span>
+      </h3>
+      <ol className="m-0 mt-2 grid list-none gap-4 rounded-xl border border-solid border-[color-mix(in_srgb,var(--text)_10%,transparent)] p-3">
+        {drag.order.map((id) => {
+          const place = placeOf(id);
+          const button = buttons[place];
+          if (!button) return null;
+          const name =
+            button.type === "copy_code"
+              ? "Copy offer code"
+              : button.text || `button ${place + 1}`;
+          const handlers = drag.handlersFor(id, name);
+          const others = buttons.filter((_, other) => other !== place);
+          const choices = buttonChoices(others, kind, onCard).filter(
+            (choice) =>
+              (choice.type === "quick_reply") === quick &&
+              (!choice.full || choice.id === choiceIdOf(button)),
+          );
+          return (
+            <li
+              key={id}
+              draggable={handleId === id}
+              {...handlers}
+              onDragEnd={() => {
+                handlers.onDragEnd();
+                setHandleId(null);
+              }}
+              data-course-drop-id={id}
+              className={cn(
+                "flex min-w-0 items-start gap-1",
+                drag.draggedId === id && "opacity-60",
+              )}
+            >
+              <button
+                type="button"
+                aria-label={`Move ${name}. Use the up and down arrow keys.`}
+                title="Drag to reorder"
+                onPointerEnter={() => setHandleId(id)}
+                onPointerDown={(event) => {
+                  setHandleId(id);
+                  drag.pointerHandlersFor(id).onPointerDown(event);
                 }}
-                data-course-drop-id={id}
-                className={cn(
-                  "grid min-w-0 gap-3 rounded-xl border p-3",
-                  drag.draggedId === id
-                    ? "border-(--accent)/60 opacity-60"
-                    : "border-[color-mix(in_srgb,var(--text)_10%,transparent)]",
-                )}
+                onPointerLeave={() => {
+                  if (!drag.draggedId) setHandleId(null);
+                }}
+                onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
+                  const step =
+                    event.key === "ArrowUp"
+                      ? -1
+                      : event.key === "ArrowDown"
+                        ? 1
+                        : 0;
+                  if (!step) return;
+                  event.preventDefault();
+                  const at = ids.indexOf(id) + step;
+                  if (at < 0 || at >= ids.length) return;
+                  reorder(moveCourseBy(ids, id, step));
+                  const handles =
+                    event.currentTarget
+                      .closest("ol")
+                      ?.querySelectorAll<HTMLElement>("[data-handle]") ?? [];
+                  handles[at]?.focus();
+                }}
+                data-handle
+                className={cn(handleClass, "mt-6")}
               >
-                <div className="flex min-w-0 items-center gap-1">
-                  <span
-                    aria-hidden="true"
-                    title="Drag to reorder"
-                    onPointerEnter={() => setHandleId(id)}
-                    onPointerDown={(event) => {
-                      setHandleId(id);
-                      drag.pointerHandlersFor(id).onPointerDown(event);
-                    }}
-                    onPointerLeave={() => {
-                      if (!drag.draggedId) setHandleId(null);
-                    }}
-                    className="grid h-10 w-8 shrink-0 cursor-grab touch-none place-items-center text-(--muted) select-none active:cursor-grabbing"
-                  >
-                    <Handle size={18} />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-(--text)">
-                    {button.type === "quick_reply" && button.optOut
-                      ? "Marketing opt-out"
-                      : BUTTON_TYPE_LABELS[button.type]}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`Move ${name} up`}
-                    disabled={position === 0}
-                    onClick={() => reorder(moveCourseBy(ids, id, -1))}
-                    className={iconButtonClass}
-                  >
-                    <ArrowUp size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Move ${name} down`}
-                    disabled={position === buttons.length - 1}
-                    onClick={() => reorder(moveCourseBy(ids, id, 1))}
-                    className={iconButtonClass}
-                  >
-                    <ArrowDown size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${name}`}
-                    onClick={() =>
-                      onChange(buttons.filter((_, other) => other !== index))
-                    }
-                    className={cn(
-                      iconButtonClass,
-                      "hover:bg-rose-500/10 hover:text-rose-500",
-                    )}
-                  >
-                    <Trash size={16} />
-                  </button>
-                </div>
-                <Field name={`${path}.${index}`} className="grid gap-3">
-                  <ButtonFields
-                    button={button}
-                    path={`${path}.${index}`}
-                    format={format}
-                    labelMax={
-                      onCard ? LIMITS.cardButtonText : LIMITS.buttonText
-                    }
-                    codeMax={
-                      kind === "limited_time_offer"
-                        ? LIMITS.offerCouponCode
-                        : LIMITS.couponCode
-                    }
-                    onChange={(next) =>
-                      onChange(
-                        buttons.map((item, other) =>
-                          other === index ? next : item,
-                        ),
-                      )
-                    }
-                  />
-                </Field>
-              </li>
-            );
-          })}
-        </ol>
-      ) : null}
+                <Handle size={18} weight="bold" aria-hidden="true" />
+              </button>
+              <Field name={`${path}.${place}`} className="flex-1">
+                <ButtonFields
+                  button={button}
+                  path={`${path}.${place}`}
+                  format={format}
+                  labelMax={onCard ? LIMITS.cardButtonText : LIMITS.buttonText}
+                  codeMax={
+                    kind === "limited_time_offer"
+                      ? LIMITS.offerCouponCode
+                      : LIMITS.couponCode
+                  }
+                  kindLabel={quick ? "Type" : "Type of action"}
+                  kindValue={choiceIdOf(button)}
+                  kindOptions={choices.map(
+                    (choice) => [choice.id, choice.label] as const,
+                  )}
+                  onKind={(next) => {
+                    const choice = choices.find((item) => item.id === next);
+                    if (!choice || next === choiceIdOf(button)) return;
+                    replace(place, changeButtonType(button, choice));
+                  }}
+                  onChange={(next) => replace(place, next)}
+                />
+              </Field>
+              <button
+                type="button"
+                aria-label={`Remove ${name}`}
+                title="Remove"
+                onClick={() =>
+                  onChange(buttons.filter((_, other) => other !== place))
+                }
+                className={cn(removeClass, "mt-6")}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+/** A template's (or one card's) buttons, added from Meta's menu. */
+export function ButtonList(props: ButtonListProps) {
+  const { buttons, kind, path, onCard = false, onChange } = props;
+  const places = buttons.map((_, place) => place);
+  const isQuick = (place: number) => buttons[place]!.type === "quick_reply";
+  const quick = places.filter(isQuick);
+  const actions = places.filter((place) => !isQuick(place));
+  const groups = [
+    { title: "Quick reply", places: quick },
+    {
+      title: "Call to action",
+      places: actions,
+    },
+  ]
+    .filter((group) => group.places.length)
+    // As they stand in the message.
+    .sort((a, b) => a.places[0]! - b.places[0]!);
+
+  return (
+    <div className="grid min-w-0 gap-4">
       <Field name={path}>
         <DropdownMenu>
           <DropdownMenuTrigger
-            className={cn(
-              buttonClassName({ variant: "helper" }),
-              "cursor-pointer border-none",
-            )}
+            className={buttonClassName({
+              variant: "quiet",
+              className: "cursor-pointer border-none",
+            })}
           >
-            <Plus size={16} weight="bold" />
+            <Plus size={16} weight="bold" aria-hidden="true" />
             Add button
+            <CaretDown size={14} weight="fill" aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
-            {groups.map((group) => (
-              <div key={group} role="group" aria-label={group}>
-                <p className="m-0 px-2.5 pt-2 pb-1 text-[11px] font-bold text-(--muted) uppercase">
-                  {group}
-                </p>
-                {choices
-                  .filter((choice) => choice.group === group)
-                  .map((choice) => (
-                    <DropdownMenuItem
-                      key={choice.id}
-                      disabled={choice.reason !== null}
-                      onClick={() =>
-                        onChange(
-                          regroupWhatsAppButtons([
-                            ...buttons,
-                            newButton(choice.type, choice.optOut),
-                          ]),
-                        )
-                      }
-                      className="justify-between gap-4"
-                    >
-                      <span>{choice.label}</span>
-                      <span className="text-[11px] text-(--muted)">
-                        {choice.reason ?? choice.note}
-                      </span>
-                    </DropdownMenuItem>
-                  ))}
-              </div>
+            {buttonChoices(buttons, kind, onCard).map((choice) => (
+              <DropdownMenuItem
+                key={choice.id}
+                disabled={choice.reason !== null}
+                onClick={() =>
+                  onChange(
+                    regroupWhatsAppButtons([
+                      ...buttons,
+                      newButton(choice.type, choice.optOut),
+                    ]),
+                  )
+                }
+              >
+                <choice.icon aria-hidden="true" />
+                <span className="flex-1">{choice.label}</span>
+                {choice.reason || choice.note ? (
+                  <span className="pl-4 text-[11px] text-(--muted)">
+                    {choice.reason ?? choice.note}
+                  </span>
+                ) : null}
+              </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
       </Field>
-      {!onCard && buttons.length > 3 ? (
-        <p className="m-0 text-[12px] text-(--muted)">
-          If you add more than three buttons, they appear in a list.
-        </p>
-      ) : null}
+      {groups.map((group) => (
+        <ButtonGroup key={group.title} {...props} {...group} />
+      ))}
     </div>
   );
 }

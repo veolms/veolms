@@ -70,29 +70,56 @@ export function CardHeader({
   );
 }
 
+const OptionalMark = () => (
+  <span className="text-sm font-normal text-(--muted)"> • Optional</span>
+);
+
+/** A link to Meta's own pages, opened beside this one. */
+export function TextLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="text-(--accent) no-underline hover:underline"
+    >
+      {children}
+    </a>
+  );
+}
+
 /** One card of an editor: a title, a line and its fields. */
 export function EditorCard({
   title,
+  optional = false,
   description,
   children,
   className,
 }: {
   title: string;
-  description?: string;
+  optional?: boolean;
+  description?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <section
       aria-label={title}
-      className={cn(surfaceClass, "grid min-w-0 gap-5 p-4 sm:p-6", className)}
+      className={cn(surfaceClass, "grid min-w-0 gap-4 p-4 sm:p-5", className)}
     >
       <div>
-        <h2 className="m-0 text-base font-bold tracking-tight text-(--text)">
+        <h2 className="m-0 text-lg leading-6 font-bold text-(--text)">
           {title}
+          {optional ? <OptionalMark /> : null}
         </h2>
         {description ? (
-          <p className="mt-0.5 mb-0 text-[13px] text-(--muted)">
+          <p className="mt-1.5 mb-0 text-sm leading-5 text-(--text)">
             {description}
           </p>
         ) : null}
@@ -106,24 +133,35 @@ export function FieldLabel({
   htmlFor,
   id,
   children,
+  optional = false,
+  info,
   hint,
 }: {
   htmlFor?: string;
   id?: string;
   children: ReactNode;
+  optional?: boolean;
+  /** An `InfoHint` beside the words. */
+  info?: ReactNode;
   /** The character count, or "Optional". */
   hint?: ReactNode;
 }) {
   const Label = htmlFor ? "label" : "span";
   return (
     <div className="mb-1.5 flex items-baseline justify-between gap-3">
-      <Label
-        id={id}
-        htmlFor={htmlFor}
-        className="block min-w-0 text-[13px] font-medium text-(--text)"
-      >
-        {children}
-      </Label>
+      <span className="flex min-w-0 items-center gap-1">
+        <Label
+          id={id}
+          htmlFor={htmlFor}
+          className="block min-w-0 text-[13px] font-semibold text-(--text)"
+        >
+          {children}
+          {optional ? (
+            <span className="font-normal text-(--muted)"> • Optional</span>
+          ) : null}
+        </Label>
+        {info}
+      </span>
       {hint ? (
         <span className="shrink-0 text-[12px] text-(--muted)">{hint}</span>
       ) : null}

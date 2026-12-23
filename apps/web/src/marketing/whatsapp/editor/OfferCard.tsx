@@ -1,9 +1,9 @@
 import { WHATSAPP_TEMPLATE_LIMITS as LIMITS } from "@veolms/contracts";
 
 import { ToggleSwitch } from "../../../components/ToggleSwitch";
-import { fieldClass } from "../../../workshops/workshopHelpers";
 import { EditorCard, FieldLabel } from "../whatsappUi";
 import type { DraftCardProps } from "./ContentCard";
+import { CountedInput } from "./CountedInput";
 import { Field } from "./problems";
 
 export function OfferCard({ draft, onChange }: DraftCardProps) {
@@ -11,28 +11,22 @@ export function OfferCard({ draft, onChange }: DraftCardProps) {
   return (
     <EditorCard
       title="Limited-time offer"
-      description="The box above your message. Add the offer code and website under Buttons."
+      description="The box above your message."
     >
       <Field name="offer.text">
         {(field) => (
           <>
-            <FieldLabel
-              htmlFor="whatsapp-offer-text"
-              hint={`${offer.text.length}/${LIMITS.offerText}`}
-            >
-              Offer heading
-            </FieldLabel>
-            <input
+            <FieldLabel htmlFor="whatsapp-offer-text">Offer heading</FieldLabel>
+            <CountedInput
               id="whatsapp-offer-text"
               value={offer.text}
-              maxLength={LIMITS.offerText}
+              max={LIMITS.offerText}
               aria-invalid={field.invalid}
               aria-describedby={field.describedBy}
               onChange={(event) =>
                 onChange({ offer: { ...offer, text: event.target.value } })
               }
               placeholder="Offer ends soon"
-              className={`${fieldClass} w-full`}
             />
           </>
         )}

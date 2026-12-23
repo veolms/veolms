@@ -14,14 +14,16 @@ import type { WhatsAppScreenProps } from "./whatsappTypes";
  * already checked the `marketing.manage` permission.
  */
 export function WhatsAppMarketing(props: WhatsAppScreenProps) {
-  const view = whatsAppViewOf(useLocation().pathname);
+  const { pathname, search } = useLocation();
+  const view = whatsAppViewOf(pathname);
   switch (view.kind) {
     case "messages":
       return <WhatsAppMessagesList {...props} />;
     case "templates":
       return <WhatsAppTemplatesList {...props} />;
     case "new-template":
-      return <WhatsAppTemplateEditor template={null} {...props} />;
+      // "Create another" changes the address, which starts an empty one.
+      return <WhatsAppTemplateEditor key={search} template={null} {...props} />;
     case "template":
       return <WhatsAppTemplateScreen id={view.id} {...props} />;
     case "message":

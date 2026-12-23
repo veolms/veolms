@@ -69,16 +69,29 @@ export function newButton(
     case "quick_reply":
       return optOut
         ? { type, text: "Stop promotions", optOut: true }
-        : { type, text: "" };
+        : { type, text: "Quick reply" };
     case "url":
-      return { type, text: "", url: "https://" };
+      return { type, text: "Visit website", url: "" };
     case "phone":
-      return { type, text: "", phoneNumber: "" };
+      return { type, text: "Call phone number", phoneNumber: "" };
     case "whatsapp_call":
-      return { type, text: "Call on WhatsApp" };
+      return { type, text: "Call on WhatsApp", activeDays: 7 };
     case "copy_code":
       return { type, sample: "" };
   }
+}
+
+/** The same button as another type; words the creator wrote are kept. */
+export function changeButtonType(
+  button: WhatsAppButton,
+  to: { type: WhatsAppButton["type"]; optOut?: boolean },
+): WhatsAppButton {
+  const next = newButton(to.type, to.optOut);
+  if (button.type === "copy_code" || next.type === "copy_code") return next;
+  const optOut = button.type === "quick_reply" && button.optOut;
+  const usual = newButton(button.type, optOut);
+  const untouched = "text" in usual && usual.text === button.text;
+  return untouched || to.optOut ? next : { ...next, text: button.text };
 }
 
 /** Moves the draft to another category and type, keeping what still fits. */

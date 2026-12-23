@@ -3,17 +3,29 @@ import {
   type WhatsAppTemplateDetail,
   type WhatsAppTemplateDraft,
 } from "@veolms/contracts";
+import { ArrowSquareOutIcon as External } from "@phosphor-icons/react/ArrowSquareOut";
+import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { useMemo, useState } from "react";
 
-import { Button } from "../../../components/Button";
+import { Button, buttonClassName } from "../../../components/Button";
 import { PageHeading } from "../../../components/PageHeading";
 import { getApiError } from "../../../lib/api-error";
 import { cn } from "../../../lib/utils";
+import {
+  useDeleteWhatsAppTemplate,
+  useWhatsAppTemplate,
+} from "../../../services/whatsapp-marketing";
+import { ConfirmActionModal } from "../../../shell/ConfirmActionModal";
 import { WorkshopSaveStatus } from "../../../workshops/WorkshopSaveStatus";
+import { PreviewCard } from "../preview/PreviewCard";
 import { PreviewSheet } from "../preview/PreviewSheet";
-import { WhatsAppPreview } from "../preview/WhatsAppPreview";
 import { templatesListPath } from "../templates/listAddress";
-import { rejectionText } from "../whatsappHelpers";
+import { useUseInMessage } from "../templates/useUseInMessage";
+import {
+  WHATSAPP_NEW_TEMPLATE_PATH,
+  rejectionText,
+  whatsAppTemplateEditPath,
+} from "../whatsappHelpers";
 import type { WhatsAppScreenProps } from "../whatsappTypes";
 import {
   EditorCard,
@@ -25,13 +37,19 @@ import { AuthenticationCard } from "./AuthenticationCard";
 import { ButtonList } from "./ButtonList";
 import { CarouselCard } from "./CarouselCard";
 import { ContentCard } from "./ContentCard";
+import { IdentityCard } from "./IdentityCard";
 import { NameLanguageCard } from "./NameLanguageCard";
 import { OfferCard } from "./OfferCard";
 import { ProblemsContext, focusField } from "./problems";
-import { SamplesCard } from "./SamplesCard";
 import { SetUpStep } from "./SetUpStep";
 import { StepLine, type EditorStep } from "./StepLine";
 import { SubmitStep } from "./SubmitStep";
+import {
+  TEMPLATE_TYPES,
+  WHATSAPP_MANAGER_URL,
+  exampleDraft,
+  type TemplateType,
+} from "./templateTypes";
 import { useTemplateForm } from "./useTemplateForm";
 import { ValidityCard } from "./ValidityCard";
 
@@ -47,11 +65,19 @@ export function WhatsAppTemplateEditor({
   const [step, setStep] = useState<EditorStep>(template ? 2 : 1);
   const form = useTemplateForm(template, step > 1);
   const { draft, setDraft } = form;
+  /** A type that is made in Meta only, while it is the one chosen. */
+  const [elsewhere, setElsewhere] = useState<TemplateType | null>(null);
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   const [showAll, setShowAll] = useState(false);
-  const [card, setCard] = useState(0);
+  const [card, setCard] = useState<number | null>(0);
   const [failure, setFailure] = useState("");
-  const [rejection, setRejection] = useState<string | null>(null);
+  const [discarding, setDiscarding] = useState(false);
+  const [sentId, setSentId] = useState<string | null>(null);
+  // Follows Meta's decision while it is awaited.
+  const sent = useWhatsAppTemplate(sentId);
+  const remove = useDeleteWhatsAppTemplate();
+  const inMessage = useUseInMessage({ onNavigatePage, setNotice });
+
   const problems = useMemo(() => whatsAppTemplateProblems(draft), [draft]);
   const errors = problems.filter((problem) => problem.severity === "error");
   const context = useMemo(
@@ -70,7 +96,9 @@ export function WhatsAppTemplateEditor({
   const patch = (changes: Partial<WhatsAppTemplateDraft>) =>
     setDraft({ ...draft, ...changes });
   const cardProps = { draft, onChange: patch };
-  const authentication = draft.category === "authentication";
+  const type =
+    elsewhere ??
+    TEMPLATE_TYPES[draft.category].find((item) => item.kind === draft.kind)!;
   const editsLeft = template?.editsLeft ?? null;
   const noEditsLeft = editsLeft
     ? editsLeft.today < 1 || editsLeft.month < 1
@@ -89,118 +117,131 @@ export function WhatsAppTemplateEditor({
     const first = errors[0];
     if (!first) return;
     setShowAll(true);
-    const cardIndex = /^cards\.(\d+)/u.exec(first.field)?.[1];
+    const cardIndex = /^(?:cards|samples\.card)\.(\d+)/u.exec(first.field)?.[1];
     if (cardIndex) setCard(Number(cardIndex));
     requestAnimationFrame(() =>
       requestAnimationFrame(() => focusField(first.field)),
     );
   }
 
-  function next() {
-    if (step === 1) goTo(2);
-    else if (errors.length) showFirstProblem();
-    else {
-      void form.flush().catch(() => undefined);
-      goTo(3);
-    }
-  }
-
   async function submit() {
     setFailure("");
-    setRejection(null);
     if (errors.length) {
-      setStep(2);
       showFirstProblem();
       return;
     }
     try {
       const saved = await form.send();
-      if (saved.status === "rejected") {
-        setRejection(saved.rejectionReason ?? "");
-        return;
-      }
-      setNotice?.("Sent to Meta for review.");
-      onNavigatePage?.(templatesListPath());
+      setSentId(saved.id);
+      goTo(3);
     } catch (error) {
       setFailure(getApiError(error).message);
     }
   }
 
+  const toList = () => onNavigatePage?.(templatesListPath());
+
   /** Saves what is still waiting before the editor goes. */
   function leave() {
     void form.flush().catch(() => undefined);
-    onNavigatePage?.(templatesListPath());
+    toList();
   }
 
-  function back() {
-    if (step > 1) goTo((step - 1) as EditorStep);
-    else if (form.isSaved) leave();
-    else {
+  function leaveUnsaved() {
+    form.discard();
+    toList();
+  }
+
+  async function discard() {
+    if (!form.isDraft) {
+      toList();
+      return;
+    }
+    try {
+      // A save on its way would bring the draft back.
+      await form.flush().catch(() => undefined);
       form.discard();
-      onNavigatePage?.(templatesListPath());
+      const id = form.savedId();
+      if (id) await remove.mutateAsync({ id, allLanguages: false });
+      toList();
+    } catch (error) {
+      setDiscarding(false);
+      setFailure(getApiError(error).message);
     }
   }
 
+  const result = sent.data;
+  const title = template ? "Edit template" : "Create template";
   return (
     <ProblemsContext.Provider value={context}>
       <main
         className="mx-auto grid w-full max-w-[1800px] gap-5"
         aria-labelledby="whatsapp-editor-title"
       >
-        <header className={cn("grid gap-4 border-b pb-4", dividerClass)}>
+        <header className={cn("grid gap-3 border-b pb-4", dividerClass)}>
           <PageHeading
             id="whatsapp-editor-title"
-            title={template ? "Edit template" : "Create template"}
-            description="Write your message, then send it to Meta to be checked."
+            title={title}
             onNavigateBack={leave}
           />
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <StepLine step={step} onStep={goTo} />
+          <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
+            <StepLine step={step} onStep={step === 3 ? undefined : goTo} />
             <div className="flex flex-wrap items-center gap-3">
-              {form.isDraft && step > 1 ? (
+              {form.isDraft && step === 2 ? (
                 <WorkshopSaveStatus status={form.status} error={form.error} />
               ) : null}
-              {step === 3 ? null : <PreviewSheet draft={draft} />}
+              {step === 2 ? (
+                <PreviewSheet draft={draft} activeCard={card} />
+              ) : null}
             </div>
           </div>
         </header>
 
-        {editsLeft ? (
+        {step < 3 && editsLeft ? (
           <NoticeBanner>
             {noEditsLeft
               ? "This template has no edits left for now. Meta allows 1 a day and 10 in 30 days."
               : `Edits left: ${editsLeft.today} today, ${editsLeft.month} in these 30 days. Changes are sent only when you submit.`}
           </NoticeBanner>
         ) : null}
-        {template?.status === "rejected" && template.rejectionReason ? (
+        {step < 3 &&
+        template?.status === "rejected" &&
+        template.rejectionReason ? (
           <ErrorBanner>{rejectionText(template.rejectionReason)}</ErrorBanner>
         ) : null}
 
-        <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(360px,0.6fr)]">
-          <div className="grid min-w-0 gap-5">
+        <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22.5rem] xl:gap-9">
+          {/* The margins keep a focused field clear of the bottom bar. */}
+          <div className="grid min-w-0 gap-4 [&_:is(input,textarea,button)]:scroll-my-28">
             {step === 1 ? (
               <SetUpStep
                 draft={draft}
+                type={type}
                 locked={!form.isDraft}
                 onChange={setDraft}
+                onType={(next) => setElsewhere(next.kind ? null : next)}
                 onExample={(example) => {
                   setDraft({
                     ...example,
                     name: draft.name || example.name,
                     language: draft.language,
                   });
+                  setElsewhere(null);
                   goTo(2);
                 }}
               />
             ) : step === 2 ? (
               <>
+                <IdentityCard draft={draft} />
                 <NameLanguageCard {...cardProps} locked={!form.isDraft} />
-                {authentication ? (
+                {draft.category === "authentication" ? (
                   <AuthenticationCard {...cardProps} />
                 ) : (
                   <>
                     <ContentCard {...cardProps} />
-                    <SamplesCard {...cardProps} />
+                    {draft.kind === "limited_time_offer" ? (
+                      <OfferCard {...cardProps} />
+                    ) : null}
                     {draft.kind === "carousel" ? (
                       <CarouselCard
                         {...cardProps}
@@ -210,7 +251,12 @@ export function WhatsAppTemplateEditor({
                     ) : (
                       <EditorCard
                         title="Buttons"
-                        description="Optional. Let people reply or take an action."
+                        optional={draft.kind === "standard"}
+                        description={
+                          draft.kind === "standard"
+                            ? "Up to ten. More than three show as a list."
+                            : undefined
+                        }
                       >
                         <ButtonList
                           kind={draft.kind}
@@ -221,55 +267,148 @@ export function WhatsAppTemplateEditor({
                         />
                       </EditorCard>
                     )}
-                    {draft.kind === "limited_time_offer" ? (
-                      <OfferCard {...cardProps} />
-                    ) : null}
                   </>
                 )}
                 {draft.category === "marketing" ? null : (
                   <ValidityCard {...cardProps} />
                 )}
               </>
-            ) : (
-              <SubmitStep draft={draft} rejection={rejection} />
-            )}
+            ) : result ? (
+              <SubmitStep draft={draft} template={result} />
+            ) : null}
           </div>
-          {step === 3 ? null : (
-            <aside
-              aria-label="Preview"
-              className="hidden min-w-0 justify-items-center gap-2 xl:sticky xl:top-4 xl:grid"
+          {step === 1 ? (
+            <PreviewCard
+              draft={exampleDraft(draft.category, type)}
+              className="xl:sticky xl:top-4"
             >
-              <h2 className="m-0 text-sm font-bold text-(--text)">
-                Template preview
-              </h2>
-              <WhatsAppPreview draft={draft} />
-            </aside>
+              <PreviewNote title="This template is good for">
+                {type.goodFor}
+              </PreviewNote>
+              <PreviewNote title="Template areas that you can customise">
+                {type.areas}
+              </PreviewNote>
+            </PreviewCard>
+          ) : (
+            <PreviewCard
+              draft={draft}
+              activeCard={card}
+              className={cn(
+                "xl:sticky xl:top-4",
+                step === 2 && "hidden xl:block",
+              )}
+            />
           )}
         </div>
 
         {failure ? <ErrorBanner>{failure}</ErrorBanner> : null}
         <footer
           className={cn(
-            "sticky bottom-[calc(0.625rem-var(--application-page-block-end,0px))] z-10 flex items-center justify-between gap-3 rounded-xl border bg-(--card-surface,var(--surface)) px-3 py-3 shadow-(--card-shadow) sm:px-5",
+            "sticky bottom-[calc(0.625rem-var(--application-page-block-end,0px))] z-10 flex flex-wrap items-center gap-2 rounded-xl border bg-(--card-surface,var(--surface)) px-3 py-3 shadow-(--card-shadow) sm:px-5",
             dividerClass,
           )}
         >
-          <Button variant="quiet" onClick={back}>
-            {step > 1 || form.isSaved ? "Back" : "Discard"}
-          </Button>
           {step === 3 ? (
-            <Button
-              onClick={() => void submit()}
-              disabled={form.isSending || noEditsLeft}
-              aria-busy={form.isSending}
-            >
-              {form.isSending ? "Submitting…" : "Submit for review"}
-            </Button>
+            <>
+              <Button
+                variant="quiet"
+                className="mr-auto"
+                onClick={() =>
+                  result?.status === "rejected" && sentId
+                    ? onNavigatePage?.(whatsAppTemplateEditPath(sentId))
+                    : onNavigatePage?.(
+                        `${WHATSAPP_NEW_TEMPLATE_PATH}?again=${sentId}`,
+                      )
+                }
+              >
+                {result?.status === "rejected"
+                  ? "Edit template"
+                  : "Create another"}
+              </Button>
+              {result?.status === "approved" ? (
+                <Button
+                  variant="helper"
+                  disabled={inMessage.isPending}
+                  onClick={() => inMessage.start(result)}
+                >
+                  Use in a message
+                </Button>
+              ) : null}
+              <Button onClick={toList}>Done</Button>
+            </>
           ) : (
-            <Button onClick={next}>Next</Button>
+            <>
+              <Button
+                variant="quiet"
+                className="mr-auto"
+                onClick={() =>
+                  form.isSaved || !form.isDraft
+                    ? setDiscarding(true)
+                    : leaveUnsaved()
+                }
+              >
+                Discard
+              </Button>
+              {step === 2 ? (
+                <>
+                  <Button variant="quiet" onClick={() => goTo(1)}>
+                    Previous
+                  </Button>
+                  <Button
+                    onClick={() => void submit()}
+                    disabled={form.isSending || noEditsLeft}
+                    aria-busy={form.isSending}
+                  >
+                    {form.isSending ? "Submitting…" : "Submit for Review"}
+                  </Button>
+                </>
+              ) : elsewhere ? (
+                <a
+                  href={WHATSAPP_MANAGER_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={buttonClassName()}
+                >
+                  Open WhatsApp Manager
+                  <External size={16} weight="bold" aria-hidden="true" />
+                </a>
+              ) : (
+                <Button onClick={() => goTo(2)}>Next</Button>
+              )}
+            </>
           )}
         </footer>
+
+        <ConfirmActionModal
+          id="whatsapp-template-discard"
+          isOpen={discarding}
+          isPending={remove.isPending}
+          onClose={() => setDiscarding(false)}
+          onConfirm={() => void discard()}
+          icon={Trash}
+          tone="danger"
+          title={form.isDraft ? "Discard this template?" : "Discard changes?"}
+          description={
+            form.isDraft
+              ? "Everything you wrote in it is deleted."
+              : "The template stays as it is in Meta."
+          }
+          cancelLabel="Keep editing"
+          confirmLabel="Discard"
+          pendingLabel="Discarding…"
+        />
       </main>
     </ProblemsContext.Provider>
+  );
+}
+
+function PreviewNote({ title, children }: { title: string; children: string }) {
+  return (
+    <div>
+      <h3 className="m-0 text-[15px] leading-5 font-bold text-(--text)">
+        {title}
+      </h3>
+      <p className="mt-2 mb-0 text-sm leading-5 text-(--text)">{children}</p>
+    </div>
   );
 }

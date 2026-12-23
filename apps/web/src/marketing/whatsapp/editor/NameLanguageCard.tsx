@@ -8,6 +8,7 @@ import {
 import { LANGUAGE_OPTIONS } from "../whatsappHelpers";
 import { EditorCard, FieldLabel } from "../whatsappUi";
 import type { DraftCardProps } from "./ContentCard";
+import { CountedInput } from "./CountedInput";
 import { Field } from "./problems";
 import { toTemplateName } from "./templateDraft";
 
@@ -26,19 +27,17 @@ export function NameLanguageCard({
         locked ? "These can't change once Meta has the template." : undefined
       }
     >
-      <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <Field name="name">
           {(field) => (
             <>
-              <FieldLabel
-                htmlFor="whatsapp-name"
-                hint={`${draft.name.length}/${LIMITS.name}`}
-              >
-                Name
+              <FieldLabel htmlFor="whatsapp-name">
+                Name your template
               </FieldLabel>
-              <input
+              <CountedInput
                 id="whatsapp-name"
                 value={draft.name}
+                max={LIMITS.name}
                 disabled={locked}
                 autoCapitalize="none"
                 autoCorrect="off"
@@ -48,14 +47,13 @@ export function NameLanguageCard({
                 onChange={(event) =>
                   onChange({ name: toTemplateName(event.target.value) })
                 }
-                placeholder="new_course_launch"
-                className={`${fieldClass} w-full disabled:opacity-60`}
+                placeholder="Enter a template name"
               />
             </>
           )}
         </Field>
         <Field name="language">
-          <FieldLabel htmlFor="whatsapp-language">Language</FieldLabel>
+          <FieldLabel htmlFor="whatsapp-language">Select language</FieldLabel>
           <div className={`${fieldClass} flex w-full items-center`}>
             <ThemedSelect
               id="whatsapp-language"
