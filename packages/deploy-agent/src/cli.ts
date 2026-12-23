@@ -20,6 +20,7 @@ import {
   envValue,
   FEATURES,
   mediaInUse,
+  otherStorage,
   serviceNames,
   STORAGE_TEST,
   VIDEO_TEST,
@@ -226,11 +227,7 @@ async function askConnectCode(
     }
     let connected: Awaited<ReturnType<typeof connectFinish>>;
     try {
-      connected = await connectFinish(
-        link,
-        code,
-        Boolean(await read("VEO_MEDIA_WEBHOOK_SECRET")),
-      );
+      connected = await connectFinish(link, code);
     } catch (error) {
       if (!(error instanceof ConnectError)) throw error;
       if (error.code === "bad_answer") {
@@ -252,8 +249,8 @@ async function askConnectCode(
       `  ${green("✓")} Connected to VeoLMS Media: ${serviceNames(link.services)}${connected.project ? ` (${connected.project})` : ""}.`,
     );
     const { values } = connected;
-    const current = await read("STORAGE_BUCKET");
-    if (values.STORAGE_BUCKET && current && current !== values.STORAGE_BUCKET) {
+    const current = await otherStorage(read, values);
+    if (current) {
       console.log(
         `\n  ${bold("Your academy already uses another storage")} (${current}).\n  Files already uploaded stay there: they are not moved, and may stop showing in the academy.`,
       );
@@ -320,8 +317,10 @@ async function promptFeature(
     return { feature: "storage", ...connected };
   }
   let disconnectVeoMedia = false;
+  let mediaSeen: CollectedSettings["mediaSeen"];
   if (feature.id === "storage_own") {
     const used = await mediaInUse((key) => envValue(shell, key));
+    mediaSeen = used;
     const keepVideos =
       used.videos &&
       (await confirm("Keep video streaming with VeoLMS Media?", false));
@@ -375,7 +374,7 @@ async function promptFeature(
       if (tries >= 3) return null;
     }
   }
-  return { feature: feature.id, values, disconnectVeoMedia };
+  return { feature: feature.id, values, disconnectVeoMedia, mediaSeen };
 }
 
 function cliContext(ssh: Shell, values: { trust?: boolean }): DeployContext {
@@ -750,7 +749,6 @@ async function sourceMain(): Promise<void> {
   if (!connected) return;
   const { values, link } = connected;
   const saved = await saveSource(file, values, link);
-  if (!(await finishSource(saved, link, ask))) return;
   const runTest = (name: string, script: string, otherwise: string) => {
     const test = spawnSync(process.execPath, ["-e", script], {
       cwd: resolve(root, "packages/storage"),
@@ -758,22 +756,30 @@ async function sourceMain(): Promise<void> {
       encoding: "utf8",
       timeout: 90_000,
     });
+    const result = redact(test.stdout ?? "").trim();
     console.log(
-      `  ${name} test: ${forPerson(redact(test.stdout ?? "").trim()) || `could not run here. ${otherwise}`}`,
+      `  ${name} test: ${forPerson(result) || `could not run here. ${otherwise}`}`,
     );
+    return result.includes("TEST_OK") ? [] : [name];
   };
-  if (link.services.includes("videos"))
-    runTest(
-      "Video streaming",
-      VIDEO_TEST,
-      "Upload a lesson video in your academy to check it.",
-    );
+  const runTests = () => [
+    ...(link.services.includes("videos")
+      ? runTest(
+          "Video streaming",
+          VIDEO_TEST,
+          "Upload a lesson video in your academy to check it.",
+        )
+      : []),
+    ...(link.services.includes("files")
+      ? runTest(
+          "Storage",
+          STORAGE_TEST,
+          "Upload a file in your academy to check it.",
+        )
+      : []),
+  ];
+  if (!(await finishSource(saved, link, ask, runTests))) return;
   if (!link.services.includes("files")) return;
-  runTest(
-    "Storage",
-    STORAGE_TEST,
-    "Upload a file in your academy to check it.",
-  );
   console.log(
     `\n  ${bold("Last step:")} rebuild and publish the website as you normally do (pnpm build:web).\n  The media address is part of its files. If you build it on another computer, set\n  VITE_CDN_URL=${values.CDN_URL} there first.\n`,
   );

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { spawnSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -23,6 +24,7 @@ import {
   publicSummary,
   saveSettings,
   mediaInUse,
+  otherStorage,
   VEO_MEDIA_FILE_KEYS,
   VEO_MEDIA_VIDEO_KEYS,
   type MediaService,
@@ -42,7 +44,11 @@ function fakeSsh(
   const run = async (command: string, options: { stdin?: string } = {}) => {
     ran.push(command);
     if (options.stdin) inputs.push(options.stdin);
-    const hit = answers.find(([pattern]) => pattern.test(command));
+    // Nothing listens at the academy's public address.
+    const hit = [
+      ...answers,
+      [/\^PUBLIC_URL=/, "https://127.0.0.1:1"] as const,
+    ].find(([pattern]) => pattern.test(command));
     return { code: 0, output: hit ? hit[1] : "", timedOut: false };
   };
   return {
@@ -339,21 +345,15 @@ test("each menu choice asks Veo Media for its services and takes only their sett
     // It sends all 15 settings: the ones not asked for are left out.
     const link = { ...LINK, services };
     await withVeoMedia(200, { values: CONNECTED }, async () => {
-      const { values } = await connectFinish(link, "123456", false);
+      const { values } = await connectFinish(link, "123456");
       assert.deepEqual(values, connectedFor(services));
-      const again = await connectFinish(link, "123456", true);
-      assert.equal(
-        "VEO_MEDIA_WEBHOOK_SECRET" in again.values,
-        services.includes("videos"),
-        "files alone do not replace a webhook secret",
-      );
     });
     for (const key of Object.keys(connectedFor(services)))
       await withVeoMedia(
         200,
         { values: { ...CONNECTED, [key]: undefined } },
         () =>
-          assert.rejects(connectFinish(link, "123456", true), {
+          assert.rejects(connectFinish(link, "123456"), {
             message: `VeoLMS Media sent a missing or unusable ${key}.`,
           }),
       );
@@ -386,7 +386,7 @@ test("connecting asks for a link, then swaps the code for the 15 settings", asyn
     project: { id: "p", name: "Acme\u001b" },
   };
   await withVeoMedia(200, answer, async (requests) => {
-    assert.deepEqual(await connectFinish(LINK, "123456", false), {
+    assert.deepEqual(await connectFinish(LINK, "123456"), {
       values: CONNECTED,
       project: "Acme",
     });
@@ -407,14 +407,14 @@ test("a refusal, an unusable setting or no answer never gives settings", async (
     [410, "expired"],
   ] as const)
     await withVeoMedia(status, { error: { code, message: "x" } }, () =>
-      assert.rejects(connectFinish(LINK, "123456", false), { code }),
+      assert.rejects(connectFinish(LINK, "123456"), { code }),
     );
   for (const bad of [undefined, "", "a\nEVIL=1", "PRIVATE'x"])
     await withVeoMedia(
       200,
       { values: { ...CONNECTED, VEO_MEDIA_API_KEY: bad } },
       () =>
-        assert.rejects(connectFinish(LINK, "123456", false), {
+        assert.rejects(connectFinish(LINK, "123456"), {
           code: "bad_answer",
           message: "VeoLMS Media sent a missing or unusable VEO_MEDIA_API_KEY.",
         }),
@@ -427,7 +427,19 @@ test("a refusal, an unusable setting or no answer never gives settings", async (
   });
 });
 
-test("connected storage is reported in short lines, with no secret and no settings", async () => {
+test("connected storage is reported in short lines, with no secret and no settings", async (t) => {
+  // The academy answers the signed check at its public address.
+  const real = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (async (url, init) => {
+    if (!String(url).startsWith("https://127.0.0.1:1/")) return real(url, init);
+    assert.equal(String(url), "https://127.0.0.1:1/v1/webhooks/veo-media");
+    const keyCheck = createHmac("sha256", CONNECTED.VEO_MEDIA_WEBHOOK_SECRET!)
+      .update(
+        `${CONNECTED.VEO_MEDIA_API_KEY}:${CONNECTED.STORAGE_ACCESS_KEY_ID}`,
+      )
+      .digest("hex");
+    return Response.json({ data: { keyCheck } });
+  }) as typeof fetch);
   const inputs: string[] = [];
   const ran: string[] = [];
   const ssh = fakeSsh(
@@ -478,11 +490,15 @@ function folderServer(t: TestContext, text: string) {
 case "$*" in
   *" up "*) ! grep -q BROKEN .env ;;
   *PutObject*|*v1/project*) echo TEST_OK ;;
+  *" caddy "*) [ -f stamp ] && echo STAMP && cat stamp ;;
 esac
 `,
   );
   chmodSync(join(dir, "docker"), 0o755);
-  writeFileSync(join(dir, "veolms"), `echo "$1" >> "${dir}/rebuilds"\n`);
+  writeFileSync(
+    join(dir, "veolms"),
+    `echo "$1" >> "${dir}/rebuilds"; ! [ -f "${dir}/broken-web" ]\n`,
+  );
   const env = join(dir, ".env");
   writeFileSync(env, text);
   const run = async (command: string, options: { stdin?: string } = {}) => {
@@ -498,6 +514,7 @@ esac
     return { code: done.status, output: done.stdout, timedOut: false };
   };
   return {
+    dir,
     ssh: { ...fakeSsh([], []), exec: run, execRoot: run } as Shell,
     env: () => readFileSync(env, "utf8"),
     rebuilds: () =>
@@ -513,7 +530,8 @@ const OWN_FILES =
   "STORAGE_ENDPOINT='https://r2.test'\nSTORAGE_FORCE_PATH_STYLE='true'\nSTORAGE_BUCKET='first'\nCDN_URL='https://cdn.own.test'\nCDN_SIGNING_SECRET='own-signing'\nCDN_PUBLIC_FOLDERS='mine'\n";
 const MEDIA_VIDEOS =
   "VEO_MEDIA_API_URL='https://a.test'\nVEO_MEDIA_API_KEY='old-key'\nVEO_MEDIA_WEBHOOK_SECRET='old-hook'\n";
-const ACADEMY = "# mine\nVEOLMS_DOMAIN=x.test\n";
+const ACADEMY =
+  "# mine\nVEOLMS_DOMAIN=x.test\nPUBLIC_URL='https://127.0.0.1:1'\n";
 
 test("connecting one service saves only its settings, and rebuilds only for a new media address", async (t) => {
   await withVeoMedia(204, undefined, async () => {
@@ -533,13 +551,15 @@ test("connecting one service saves only its settings, and rebuilds only for a ne
     }>) {
       const server = folderServer(t, ACADEMY + before);
       const values = connectedFor(services);
+      const given = { ...values };
+      // The one in .env when saving stays, unless its own service is connected.
       if (before.includes("WEBHOOK") && !services.includes("videos"))
         delete values.VEO_MEDIA_WEBHOOK_SECRET;
       const { output } = await runTool(
         context(server.ssh, {
           collectSettings: async () => ({
             feature: "storage",
-            values,
+            values: given,
             link: { ...LINK, services },
           }),
         }),
@@ -555,6 +575,12 @@ test("connecting one service saves only its settings, and rebuilds only for a ne
       );
       assert.equal(output.includes("Video streaming test: TEST_OK"), videos);
       assert.equal(output.includes("Storage test: TEST_OK"), !videos);
+      assert.equal(
+        output.includes(
+          "Warning: your API did not answer at https://127.0.0.1:1/v1/webhooks/veo-media",
+        ),
+        videos,
+      );
       assert.equal(server.rebuilds(), rebuilds);
       const others = (text: string) =>
         text.split("\n").filter((line) => !(line.split("=")[0]! in values));
@@ -610,6 +636,7 @@ test("an own bucket takes only the files away from Veo Media, and the videos onl
           feature: "storage_own",
           values: { STORAGE_BUCKET: "mine" },
           disconnectVeoMedia,
+          mediaSeen: { videos: true, files: true },
         }),
       }),
       "configure_feature",
@@ -650,6 +677,103 @@ test("files count as at Veo Media only when bucket and media address say so", as
     { videos: false, files: false },
   );
   assert.deepEqual(await used(""), { videos: false, files: false });
+  // The address v0.1.4 and older suggested, which came without a CDN_URL.
+  for (const [endpoint, files] of [
+    ["https://storage.media.veolms.org", true],
+    ["https://storage.media.veolms.org.evil.test", false],
+    ["https://r2.test/media.veolms.org", false],
+  ] as const)
+    assert.deepEqual(await used(`STORAGE_ENDPOINT=${endpoint}\n`), {
+      videos: false,
+      files,
+    });
+});
+
+test("nothing is saved when Veo Media was connected after the question", async (t) => {
+  for (const [before, mediaSeen] of [
+    [MEDIA_VIDEOS, { videos: false, files: false }],
+    [MEDIA_FILES, undefined],
+    [MEDIA_VIDEOS + MEDIA_FILES, { videos: true, files: false }],
+  ] as const) {
+    const server = folderServer(t, ACADEMY + before);
+    const result = await runTool(
+      context(server.ssh, {
+        collectSettings: async () => ({
+          feature: "storage_own",
+          values: { STORAGE_BUCKET: "mine" },
+          mediaSeen,
+        }),
+      }),
+      "configure_feature",
+      { feature: "storage" },
+    );
+    assert.equal(result.isError, true);
+    assert.match(result.output, /^Nothing was saved: .*Run it again/);
+    assert.equal(server.env(), ACADEMY + before);
+  }
+});
+
+test("another storage is one with another bucket or another address", async () => {
+  const env: Record<string, string> = {
+    STORAGE_BUCKET: "same",
+    STORAGE_ENDPOINT: "https://r2.test/",
+  };
+  const other = (values: Record<string, string>, now = env) =>
+    otherStorage(async (key) => now[key] ?? "", values);
+  const values = {
+    STORAGE_BUCKET: "same",
+    STORAGE_ENDPOINT: "https://r2.test",
+  };
+  assert.equal(await other(values), "");
+  assert.equal(
+    await other({ ...values, STORAGE_ENDPOINT: "https://d.test/s3" }),
+    "same at https://r2.test",
+  );
+  assert.equal(
+    await other({ ...values, STORAGE_BUCKET: "new" }),
+    "same at https://r2.test",
+  );
+  assert.equal(await other({ VEO_MEDIA_API_KEY: "x" }), "");
+  assert.equal(await other(values, {}), "");
+});
+
+test("the published website decides on a rebuild, and a failed one is an error", async (t) => {
+  await withVeoMedia(204, undefined, async () => {
+    for (const { stamp, rebuilds, broken } of [
+      // .env already has the address, from a try whose rebuild did not finish.
+      { stamp: "v1-x.test-/cdn", rebuilds: 1 },
+      { stamp: "", rebuilds: 1 },
+      { stamp: `v1-x.test-${CONNECTED.CDN_URL}`, rebuilds: 0 },
+      { stamp: "v1-x.test-/cdn", rebuilds: 1, broken: true },
+    ]) {
+      const server = folderServer(
+        t,
+        `${ACADEMY}CDN_URL='${CONNECTED.CDN_URL}'\n`,
+      );
+      writeFileSync(join(server.dir, "stamp"), stamp);
+      if (broken) writeFileSync(join(server.dir, "broken-web"), "");
+      const result = await runTool(
+        context(server.ssh, {
+          collectSettings: async () => ({
+            feature: "storage",
+            values: connectedFor(["files"]),
+            link: { ...LINK, services: ["files"] },
+          }),
+        }),
+        "configure_feature",
+        { feature: "storage" },
+      );
+      assert.equal(server.rebuilds(), rebuilds, stamp);
+      assert.equal(result.isError, broken === true);
+      if (broken) {
+        assert.match(
+          result.output,
+          /Settings: saved and in use[^]*Website: NOT published[^]*rebuild-web/,
+        );
+        assert.ok(!result.output.includes("settings storage"));
+      }
+    }
+  });
 });
 
 test("a test that fails is named, with the command to try again", async () => {

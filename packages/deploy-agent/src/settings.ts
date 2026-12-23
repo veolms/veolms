@@ -511,15 +511,10 @@ function isConnected(key: string, services: MediaService[]): boolean {
   return services.includes("videos") || key === "VEO_MEDIA_WEBHOOK_SECRET";
 }
 
-/**
- * Swaps the approved link and its code for the settings of its services.
- * Files alone leave a webhook secret that is already there: it may be another
- * project's, which video streaming uses.
- */
+/** Swaps the approved link and its code for the settings of its services. */
 export async function connectFinish(
   link: ConnectLink,
   code: string,
-  hasWebhookSecret: boolean,
 ): Promise<{ values: Record<string, string>; project: string }> {
   const answer = await connectCall("finish", {
     id: link.id,
@@ -538,10 +533,17 @@ export async function connectFinish(
       );
     values[field.key] = value;
   }
-  if (hasWebhookSecret && !link.services.includes("videos"))
-    delete values.VEO_MEDIA_WEBHOOK_SECRET;
   const project = String(answer.project?.name ?? "").replace(/\p{Cc}/gu, "");
   return { values, project };
+}
+
+/**
+ * Settings to save only when there is none yet. Files alone leave a webhook
+ * secret that is already there: it may be another project's, which video
+ * streaming uses.
+ */
+export function keptSettings(services: MediaService[]): string[] {
+  return services.includes("videos") ? [] : ["VEO_MEDIA_WEBHOOK_SECRET"];
 }
 
 /**
@@ -568,6 +570,25 @@ export async function retireOldKeys(link: ConnectLink): Promise<string> {
   await new Promise((resolve) => setTimeout(resolve, 2_000));
   if (await connectConfirm(link, true)) return "";
   return "Older keys for this academy could not be turned off. You can remove them under Connected academies on the Storage page of the VeoLMS Media dashboard.";
+}
+
+/** Turns off the older keys unless a test failed. Returns the lines to show. */
+export async function afterTests(
+  failed: string[],
+  againCommand: string,
+  link?: ConnectLink,
+): Promise<string[]> {
+  // The older keys are the way back while the new ones do not work.
+  const oldKeys =
+    link &&
+    (failed.length
+      ? "Older keys for this academy were left on."
+      : await retireOldKeys(link));
+  return [
+    oldKeys,
+    failed.length &&
+      `${failed.join(" and ")} did not pass the test, so uploads may not work yet. Your settings are saved. Set it up again with: ${againCommand}`,
+  ].filter((line) => typeof line === "string" && line !== "") as string[];
 }
 
 /** Non-secret values, for the AI's summary. */
@@ -614,16 +635,37 @@ export async function envValue(shell: Shell, key: string): Promise<string> {
 export async function mediaInUse(
   read: (key: string) => Promise<string>,
 ): Promise<Record<MediaService, boolean>> {
-  const base = (await read("STORAGE_ENDPOINT")).match(/^(.+)\/s3\/*$/)?.[1];
+  const endpoint = await read("STORAGE_ENDPOINT");
+  const base = endpoint.match(/^(.+)\/s3\/*$/)?.[1];
   const cdn = (await read("CDN_URL")).replace(/\/+$/, "");
   return {
     videos: Boolean(
       (await read("VEO_MEDIA_API_URL")) && (await read("VEO_MEDIA_API_KEY")),
     ),
-    // Not only a set CDN_URL: that may be the owner's own.
+    // Not only a set CDN_URL: that may be the owner's own. Up to v0.1.4 this
+    // setup asked for the storage address by hand, and for no CDN_URL.
     files:
-      base !== undefined && cdn === `${base}/f/${await read("STORAGE_BUCKET")}`,
+      /^https:\/\/([\w-]+\.)*media\.veolms\.org(\/|$)/.test(endpoint) ||
+      (base !== undefined &&
+        cdn === `${base}/f/${await read("STORAGE_BUCKET")}`),
   };
+}
+
+/** The storage in use now, if these new settings lead to another one. */
+export async function otherStorage(
+  read: (key: string) => Promise<string>,
+  values: Record<string, string>,
+): Promise<string> {
+  const bucket = await read("STORAGE_BUCKET");
+  const endpoint = (await read("STORAGE_ENDPOINT")).replace(/\/+$/, "");
+  if (
+    !values.STORAGE_BUCKET ||
+    !bucket ||
+    (bucket === values.STORAGE_BUCKET &&
+      endpoint === values.STORAGE_ENDPOINT?.replace(/\/+$/, ""))
+  )
+    return "";
+  return endpoint ? `${bucket} at ${endpoint}` : bucket;
 }
 
 const API_READY_CHECK = `docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1`;
@@ -660,6 +702,8 @@ export async function saveSettings(
   ssh: Shell,
   values: Record<string, string>,
   remove: string[] = [],
+  /** Of `values`: keys whose value in .env stays when there is one. */
+  keep: string[] = [],
 ): Promise<{
   ok: boolean;
   /** Not saved, and the earlier settings are certainly the ones in use. */
@@ -671,7 +715,7 @@ export async function saveSettings(
     .join("\n");
   const awk = [
     `NR==FNR { i=index($0,"="); if (i>0) { k=substr($0,1,i-1); v[k]=substr($0,i+1); o[++n]=k }; next }`,
-    `{ k=$0; sub(/=.*/,"",k); if ($0 ~ /^[A-Z0-9_]+=/ && index(r, " " k " ")) next; if ((k in v) && $0 ~ /^[A-Z0-9_]+=/) { if (!(k in d)) print k "=" q v[k] q; d[k]=1 } else print }`,
+    `{ k=$0; sub(/=.*/,"",k); if ($0 ~ /^[A-Z0-9_]+=/ && index(r, " " k " ")) next; if (index(w, " " k " ") && $0 ~ /^[A-Z0-9_]+=["\x27]?[^"\x27]/) { print; d[k]=1; next }; if ((k in v) && $0 ~ /^[A-Z0-9_]+=/) { if (!(k in d)) print k "=" q v[k] q; d[k]=1 } else print }`,
     `END { for (j=1;j<=n;j++) if (!(o[j] in d)) print o[j] "=" q v[o[j]] q }`,
   ].join("\n");
   const ready = API_READY_CHECK;
@@ -681,7 +725,7 @@ export async function saveSettings(
     "[ -f .env ] || { echo NOT_INSTALLED; exit 0; }",
     "umask 077",
     "cp -p .env .env.before-settings",
-    `awk -v q="'" -v r=" ${remove.join(" ")} " ${shellQuote(awk)} - .env > .env.new`,
+    `awk -v q="'" -v r=" ${remove.join(" ")} " -v w=" ${keep.join(" ")} " ${shellQuote(awk)} - .env > .env.new`,
     "chmod 600 .env.new && mv .env.new .env",
     // "up" itself fails when migrate refuses the settings: that must restore too.
     "set +e",
@@ -716,14 +760,37 @@ export async function saveSettings(
   };
 }
 
+/**
+ * Whether the published website was built for this media address. Null when the
+ * web server cannot tell. No stamp means that a build stopped half-way.
+ */
+export async function websiteIsFor(
+  ssh: Shell,
+  cdnUrl: string,
+): Promise<boolean | null> {
+  const { output } = await ssh.execRoot(
+    `cd ${VEOLMS_DIR} && docker compose --env-file .env exec -T caddy sh -c 'echo STAMP; cat /srv/web/.built-for' 2>/dev/null`,
+    { timeoutMs: 30_000 },
+  );
+  const stamp = output.match(/^STAMP\n([^]*)$/)?.[1];
+  return stamp === undefined
+    ? null
+    : stamp.trim().endsWith(`-${cdnUrl || "/cdn"}`);
+}
+
 /** Builds the website again: the media address (CDN_URL) is part of its files. */
-export async function rebuildWebsite(ssh: Shell): Promise<string> {
+export async function rebuildWebsite(
+  ssh: Shell,
+): Promise<{ ok: boolean; detail: string }> {
   const result = await ssh.execRoot(
     `cd ${VEOLMS_DIR} && bash ./veolms rebuild-web`,
     { timeoutMs: 1_800_000 },
   );
-  if (result.code === 0) return "Website rebuilt.";
-  return `The website rebuild FAILED. Your settings are saved and the current website stays online, but it still uses the old media address, so pictures and videos may not show. Try again with: cd ${VEOLMS_DIR} && ./veolms rebuild-web\nEnd of its log:\n${redact(result.output).trim().slice(-1500)}`;
+  if (result.code === 0) return { ok: true, detail: "Website rebuilt." };
+  return {
+    ok: false,
+    detail: `Settings: saved and in use.\nWebsite: NOT published, the rebuild failed. The website from before still uses the old media address, so pictures and videos may not show.\nPublish it with: cd ${VEOLMS_DIR} && ./veolms rebuild-web\nEnd of its log:\n${redact(result.output).trim().slice(-1500)}`,
+  };
 }
 
 /** Runs a check inside the API container (it has the libraries and the settings). */

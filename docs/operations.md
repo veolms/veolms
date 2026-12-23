@@ -27,8 +27,8 @@ pnpm connect:media
    saves the settings in `.env` (readable only by its owner) and keeps the
    earlier file as `.env.before-settings`.
 4. Restart the API and any other VeoLMS process yourself, then press Enter. It
-   checks that the running API has the new settings before it turns off older
-   keys. Type `undo` instead to put the earlier `.env` back.
+   checks that the running API has the new settings and that they work before it
+   turns off older keys. Type `undo` instead to put the earlier `.env` back.
 5. After connecting file storage, rebuild and publish the website
    (`pnpm build:web`): the media address is part of its files.
 

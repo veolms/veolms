@@ -152,7 +152,7 @@ test("saving keeps a private backup and a linked .env, and undo is exact", async
   assert.equal(readFileSync(backup, "utf8"), OLD);
   for (const path of [file, backup])
     assert.equal(statSync(path).mode & 0o777, 0o600);
-  saved.restore();
+  assert.equal(saved.restore(), null);
   assert.equal(readFileSync(file, "utf8"), OLD);
   assert.equal(statSync(file).mode & 0o777, 0o640);
   assert.deepEqual(readdirSync(dir).sort(), [
@@ -225,6 +225,10 @@ test("older keys are turned off only when the running API has the new one", asyn
       }
       return answers[asked++]!;
     },
+    () => {
+      assert.deepEqual(state.confirms, [], "not before the tests");
+      return [];
+    },
     3_000,
   );
   assert.equal(done, true);
@@ -242,11 +246,92 @@ test("older keys are turned off only when the running API has the new one", asyn
 
 test("undo puts .env back before it turns off the new keys", async (t) => {
   const { file } = envFile(t);
-  const { state } = await servers(t, file);
+  const { state, port } = await servers(t, file);
   const saved = await saveSource(file, CONNECTED, LINK);
-  assert.equal(await finishSource(saved, LINK, async () => "Undo"), false);
+  saved.env.API_PORT = port;
+  assert.equal(
+    await finishSource(
+      saved,
+      LINK,
+      async () => "Undo",
+      () => [],
+    ),
+    false,
+  );
   assert.deepEqual(state.confirms, ["false with old in .env, API on old-key"]);
   assert.equal(readFileSync(file, "utf8"), OLD);
+});
+
+test("undo leaves the new keys on until the API stops using them", async (t) => {
+  const { file } = envFile(t);
+  const { state, lines, port } = await servers(t, file);
+  const saved = await saveSource(file, CONNECTED, LINK);
+  saved.env.API_PORT = port;
+  state.apiKey = CONNECTED.VEO_MEDIA_API_KEY!;
+  state.storageKey = CONNECTED.STORAGE_ACCESS_KEY_ID!;
+  let asked = 0;
+  await finishSource(
+    saved,
+    LINK,
+    async () => {
+      assert.deepEqual(state.confirms, []);
+      if (++asked === 1) return "undo";
+      assert.equal(readFileSync(file, "utf8"), OLD);
+      if (asked === 3) state.apiKey = "old-key";
+      return "";
+    },
+    () => [],
+  );
+  assert.equal(asked, 3);
+  assert.equal(lines.join("\n").match(/They are not moved back/g)?.length, 1);
+  assert.deepEqual(state.confirms, ["false with old in .env, API on old-key"]);
+});
+
+test("undo leaves a .env alone that was changed meanwhile, and the keys it uses", async (t) => {
+  for (const reused of [true, false]) {
+    const { file } = envFile(t);
+    const { state, lines, port } = await servers(t, file);
+    const saved = await saveSource(file, CONNECTED, LINK);
+    saved.env.API_PORT = port;
+    const now = reused
+      ? `${readFileSync(file, "utf8")}MINE=1\n`
+      : "STORAGE_BUCKET=second\n";
+    writeFileSync(file, now);
+    await finishSource(
+      saved,
+      LINK,
+      async () => "undo",
+      () => [],
+    );
+    assert.equal(readFileSync(file, "utf8"), now);
+    assert.match(lines.join("\n"), /changed meanwhile/);
+    assert.deepEqual(
+      state.confirms,
+      reused ? [] : ["false with second in .env, API on old-key"],
+    );
+    t.mock.restoreAll();
+  }
+});
+
+test("older keys stay on when the new ones fail their test", async (t) => {
+  const { file } = envFile(t);
+  const { state, lines, port } = await servers(t, file);
+  const link = { ...LINK, services: ["files"] as MediaService[] };
+  const saved = await saveSource(file, CONNECTED, link);
+  saved.env.API_PORT = port;
+  state.apiKey = CONNECTED.VEO_MEDIA_API_KEY!;
+  state.storageKey = CONNECTED.STORAGE_ACCESS_KEY_ID!;
+  await finishSource(
+    saved,
+    link,
+    async () => "",
+    () => ["Storage"],
+  );
+  assert.deepEqual(state.confirms, []);
+  assert.match(
+    lines.join("\n"),
+    /Older keys for this academy were left on\.[^]*Storage did not pass the test.*pnpm connect:media/,
+  );
 });
 
 test("one service alone is saved and proven without touching the other", async (t) => {
@@ -268,8 +353,13 @@ test("one service alone is saved and proven without touching the other", async (
         key === "VEO_MEDIA_WEBHOOK_SECRET" ? !extra : isFile(key) !== videos,
       ),
     );
+    // Always sent; the one in .env when saving stays.
+    const given = {
+      ...values,
+      VEO_MEDIA_WEBHOOK_SECRET: CONNECTED.VEO_MEDIA_WEBHOOK_SECRET!,
+    };
     const link = { ...LINK, services: [service] };
-    const saved = await saveSource(file, values, link);
+    const saved = await saveSource(file, given, link);
     assert.deepEqual(
       { ...saved.env },
       {
@@ -299,6 +389,7 @@ test("one service alone is saved and proven without touching the other", async (
         }
         return "";
       },
+      () => [],
       3_000,
     );
     assert.equal(asked, 2, "an API still on the old key is refused");

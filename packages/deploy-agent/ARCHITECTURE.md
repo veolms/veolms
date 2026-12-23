@@ -56,26 +56,31 @@ for files plus the webhook secret, 15 for both. Only the names of the chosen
 services are accepted, all are required, and none may hold a line break or a
 quote. Files alone never replace a webhook secret that is already set. They are
 saved with the usual restart and rollback, each service is tested, and the
-website is rebuilt when `CDN_URL` changed, because it is part of its files. The AI never sees the code, the
+website is rebuilt when it was published for another `CDN_URL` (its stamp tells),
+because that address is part of its files. The AI never sees the code, the
 connection secret or the secret settings.
 
 `POST /connect/v1/confirm` then says whether the settings were kept: yes once
-the academy is back up (Veo Media turns off its older keys for these services), no when the earlier
-settings were restored or the creator declined (it turns off the new ones), and
-nothing when the restore is not certain. A failed confirm never fails the setup.
+the academy is back up and the tests pass (Veo Media turns off its older keys for
+these services), no when the earlier settings were restored or the creator declined (it turns off the new ones), and nothing
+when a test failed or the restore is not certain. A failed confirm never fails the setup.
 
 Without Docker, `pnpm connect:media` (`cli.ts source`, `src/source.ts`) uses the
 same link and code, and writes the repository's `.env`. The owner restarts the
 API; a signed webhook about no video then makes the API answer with a hash of
-its video and storage keys, and only the hash of those in .env leads to the yes
-above.
+its video and storage keys, and only the hash of those in .env leads to the
+tests and the yes above. Undo puts the earlier .env back unless it was changed
+meanwhile, and turns off the new keys only once the API no longer has them. With
+video streaming, both ways send the same webhook to the academy's public address
+and warn when it does not arrive.
 
 Choosing an own bucket (`storage_own`) while Veo Media streams the videos first
 asks whether to keep that (default yes); anything disconnected needs a second
 confirmation (default no). A no to keeping deletes the `VEO_MEDIA_*` lines from
 .env. When the files are at Veo Media (`STORAGE_ENDPOINT` and `CDN_URL` tell),
 the same save deletes their `CDN_*` lines and makes a new `CDN_SIGNING_SECRET`,
-and the website is rebuilt; an owner's own `CDN_URL` stays.
+and the website is rebuilt; an owner's own `CDN_URL` stays. If the academy was
+connected to Veo Media after the question, nothing is saved.
 
 ## Safety
 

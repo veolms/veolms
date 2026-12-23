@@ -3,6 +3,7 @@ import { isIP, Socket } from "node:net";
 import { z } from "zod";
 import { findSetupLink, redact, tail } from "./redact.ts";
 import {
+  afterTests,
   cloudflareDns,
   connectConfirm,
   FEATURES,
@@ -11,9 +12,9 @@ import {
   rebuildWebsite,
   EMAIL_FEATURES,
   envValue,
+  keptSettings,
   mediaInUse,
   restoreSettings,
-  retireOldKeys,
   saveSettings,
   serviceNames,
   testFeature,
@@ -21,10 +22,13 @@ import {
   type ConnectLink,
   type Feature,
   type FeatureId,
+  type MediaService,
   VEO_MEDIA_FILE_KEYS,
   VEO_MEDIA_VIDEO_KEYS,
+  websiteIsFor,
 } from "./settings.ts";
 import { shellQuote, type Shell } from "./shell.ts";
+import { webhookWarning } from "./source.ts";
 
 /** What the creator gave in the private prompt. */
 export interface CollectedSettings {
@@ -33,6 +37,8 @@ export interface CollectedSettings {
   values: Record<string, string>;
   /** They agreed to stop using VeoLMS Media, video streaming included. */
   disconnectVeoMedia?: boolean;
+  /** What VeoLMS Media was in use for when an own bucket was chosen. */
+  mediaSeen?: Record<MediaService, boolean>;
   /** The approved Veo Media link. Holds a secret: never put it in a result. */
   link?: ConnectLink;
 }
@@ -559,7 +565,7 @@ const configureFeature = defineTool({
     );
     if (!collected)
       return `The creator skipped ${FEATURES[asked].title} for now. Do not ask again unless they bring it up; it can be done later with: ${context.settingsCommand(asked)}`;
-    const { feature, values, disconnectVeoMedia, link } = collected;
+    const { feature, values, disconnectVeoMedia, mediaSeen, link } = collected;
     const definition = FEATURES[feature];
 
     if (feature === "cloudflare_dns")
@@ -572,23 +578,36 @@ const configureFeature = defineTool({
     const webhookSecret = feature === "payments" ? newSecret() : null;
     if (webhookSecret) toSave.RAZORPAY_WEBHOOK_SECRET = webhookSecret;
 
-    const oldCdnUrl = await envValue(ssh, "CDN_URL");
-    const filesLeave =
+    const read = (key: string) => envValue(ssh, key);
+    const oldCdnUrl = await read("CDN_URL");
+    const media = await mediaInUse(read);
+    if (
       feature === "storage_own" &&
-      (await mediaInUse((key) => envValue(ssh, key))).files;
+      ((media.files && !mediaSeen?.files) ||
+        (media.videos && !mediaSeen?.videos))
+    )
+      throw new Error(
+        `Nothing was saved: this academy was connected to VeoLMS Media meanwhile. Run it again to see what would change: ${context.settingsCommand(feature)}`,
+      );
+    const filesLeave = feature === "storage_own" && media.files;
     // The old one belongs to Veo Media; compose refuses to start without any.
     if (filesLeave) toSave.CDN_SIGNING_SECRET = newSecret();
 
-    const saved = await saveSettings(ssh, toSave, [
-      ...(disconnectVeoMedia ? VEO_MEDIA_VIDEO_KEYS : []),
-      ...(filesLeave ? VEO_MEDIA_FILE_KEYS : []),
-    ]);
+    const services = link?.services ?? [];
+    const saved = await saveSettings(
+      ssh,
+      toSave,
+      [
+        ...(disconnectVeoMedia ? VEO_MEDIA_VIDEO_KEYS : []),
+        ...(filesLeave ? VEO_MEDIA_FILE_KEYS : []),
+      ],
+      keptSettings(services),
+    );
     if (!saved.ok) {
       // Restore not certain: the academy may be running on the new keys.
       if (link && saved.restored) await connectConfirm(link, false);
       return `${definition.title} FAILED: ${saved.detail}\nTry again with: ${context.settingsCommand(feature)}`;
     }
-    const services = link?.services ?? [];
     const isStorage = feature.startsWith("storage");
     const tests: Array<[string, string]> = [];
     if (services.includes("videos"))
@@ -609,17 +628,23 @@ const configureFeature = defineTool({
     const failed = tests
       .filter(([, result]) => isStorage && !result.includes("TEST_OK"))
       .map(([name]) => name);
-    if (link) {
-      // The older keys are the way back while the new ones do not work.
-      const oldKeys = failed.length
-        ? "Older keys for this academy were left on."
-        : await retireOldKeys(link);
-      if (oldKeys) lines.push(oldKeys);
-    }
-    if (failed.length)
-      lines.push(
-        `${failed.join(" and ")} did not pass the test, so uploads may not work yet. Your settings are saved. Set it up again with: ${context.settingsCommand(feature)}`,
+    lines.push(
+      ...(await afterTests(failed, context.settingsCommand(feature), link)),
+    );
+    if (services.includes("videos")) {
+      const publicUrl = await read("PUBLIC_URL");
+      const warning = await webhookWarning(
+        URL.canParse(publicUrl)
+          ? new URL(publicUrl).origin
+          : `https://${academyDomain}`,
+        {
+          STORAGE_ACCESS_KEY_ID: await read("STORAGE_ACCESS_KEY_ID"),
+          ...toSave,
+        },
+        "Check that your academy opens at this address from outside.",
       );
+      if (warning) lines.push(warning);
+    }
     // Email that cannot log in would stop sign-in codes arriving: put the old settings back.
     if (
       EMAIL_FEATURES.includes(feature) &&
@@ -637,11 +662,17 @@ const configureFeature = defineTool({
       );
       lines.push("Video streaming stays with VeoLMS Media.");
     }
-    if ((filesLeave ? "" : (toSave.CDN_URL ?? oldCdnUrl)) !== oldCdnUrl) {
+    const cdnUrl = filesLeave ? "" : (toSave.CDN_URL ?? oldCdnUrl);
+    if (
+      (toSave.CDN_URL || feature === "storage_own") &&
+      !((await websiteIsFor(ssh, cdnUrl)) ?? cdnUrl === oldCdnUrl)
+    ) {
       context.progress?.(
         "Now rebuilding the website with the new media address. This takes a few minutes; please keep this window open.",
       );
-      lines.push(await rebuildWebsite(ssh));
+      const website = await rebuildWebsite(ssh);
+      lines.push(website.detail);
+      if (!website.ok) throw new Error(lines.join("\n"));
     }
     if (webhookSecret) {
       const webhook = [

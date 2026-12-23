@@ -12,9 +12,10 @@ import {
 } from "node:fs";
 import { isDeepStrictEqual, parseEnv } from "node:util";
 import {
+  afterTests,
   connectConfirm,
   FEATURES,
-  retireOldKeys,
+  keptSettings,
   type ConnectLink,
 } from "./settings.ts";
 
@@ -99,8 +100,11 @@ function replaceFile(
 
 export interface SavedSource {
   env: Env;
-  /** Puts the earlier .env back, byte for byte. */
-  restore(): void;
+  /**
+   * Puts the earlier .env back, byte for byte, and returns null. When someone
+   * changed .env since: leaves it alone and returns what it holds now.
+   */
+  restore(): Env | null;
 }
 
 /** Writes the connected settings to .env. The new keys are turned off if that fails. */
@@ -115,9 +119,12 @@ export async function saveSource(
     const owner = statSync(target);
     const text = old.toString("utf8");
     const before: Env = parseEnv(text);
+    const values = { ...connected };
+    for (const key of keptSettings(link.services))
+      if (before[key]) delete values[key];
     const next = withValues(text, {
       ...FEATURES.storage.fixed,
-      ...connected,
+      ...values,
       // The website build reads this one before CDN_URL.
       ...(connected.CDN_URL && { VITE_CDN_URL: connected.CDN_URL }),
       ...(link.services.includes("videos") &&
@@ -127,7 +134,12 @@ export async function saveSource(
     replaceFile(target, next, owner);
     return {
       env: parseEnv(next),
-      restore: () => replaceFile(target, old, owner, owner.mode & 0o777),
+      restore: () => {
+        const now = readFileSync(target, "utf8");
+        if (now !== next) return parseEnv(now);
+        replaceFile(target, old, owner, owner.mode & 0o777);
+        return null;
+      },
     };
   } catch (error) {
     await connectConfirm(link, false);
@@ -207,17 +219,80 @@ export async function waitForApi(
   }
 }
 
-/**
- * Waits for the owner to restart the API. The older keys are turned off only
- * once the running API proves it has the new ones; the new keys only once
- * .env no longer holds them. False: undone.
- */
-export async function finishSource(
+/** Whether any process of the local API still answers with these settings. */
+async function apiStillUses(env: Env): Promise<boolean> {
+  for (let tries = 0; tries < PROBES; tries++) {
+    const state = await probeApi(
+      `http://127.0.0.1:${env.API_PORT || 4000}`,
+      env,
+    );
+    if (state !== "old") return state === "new";
+  }
+  return false;
+}
+
+/** Takes the connection back. The new keys go off once nothing uses them. */
+async function undoSource(
   { env, restore }: SavedSource,
   link: ConnectLink,
   ask: (question: string, fallback: string) => Promise<string>,
+): Promise<void> {
+  const changed = restore();
+  console.log(
+    changed
+      ? "\n  .env was changed meanwhile, so it was left as it is."
+      : "\n  The earlier .env is back.",
+  );
+  const uses = (key: string) => changed?.[key] && changed[key] === env[key];
+  if (
+    (link.services.includes("videos") && uses("VEO_MEDIA_API_KEY")) ||
+    (link.services.includes("files") && uses("STORAGE_ACCESS_KEY_ID"))
+  ) {
+    console.log("  It still uses the new keys, so they stay on.\n");
+    return;
+  }
+  let ran = false;
+  while (await apiStillUses(env)) {
+    if (!ran && link.services.includes("files"))
+      console.log(
+        "  Files uploaded since you restarted the API stay at VeoLMS Media. They are not moved back.",
+      );
+    ran = true;
+    console.log(
+      "  The API still runs with the new keys. Restart it again, then press Enter.\n  If you stop here, the new keys stay on.",
+    );
+    await ask("Press Enter after the restart", "");
+  }
+  await connectConfirm(link, false);
+  console.log("  The new keys are no longer used.\n");
+}
+
+/** The warning when the API does not answer where Veo Media reports videos. */
+export async function webhookWarning(
+  address: string,
+  env: Env,
+  check: string,
+): Promise<string> {
+  const base = address.replace(/\/+$/, "");
+  if (base.startsWith("https://") && (await probeApi(base, env)) === "new")
+    return "";
+  return `Warning: your API did not answer at ${base}/v1/webhooks/veo-media, where VeoLMS Media reports finished videos.\nUntil it does, new videos stay "processing". ${check}`;
+}
+
+/**
+ * Waits for the owner to restart the API. The older keys are turned off only
+ * once the running API proves it has the new ones and they pass their tests;
+ * the new keys only once neither .env nor the API holds them. False: undone.
+ */
+export async function finishSource(
+  saved: SavedSource,
+  link: ConnectLink,
+  ask: (question: string, fallback: string) => Promise<string>,
+  /** Tries the new keys. Returns the names of what failed. */
+  runTests: () => string[],
   waitMs?: number,
 ): Promise<boolean> {
+  const { env } = saved;
   console.log(`
   The new settings are saved in .env. The earlier ones are in .env.before-settings.
 
@@ -230,11 +305,7 @@ export async function finishSource(
   for (;;) {
     const answer = await ask("Press Enter after the restart, or type undo", "");
     if (answer.toLowerCase() === "undo") {
-      restore();
-      await connectConfirm(link, false);
-      console.log(
-        "\n  The earlier .env is back. If you already restarted the API, restart it again.\n",
-      );
+      await undoSource(saved, link, ask);
       return false;
     }
     if (answer) continue;
@@ -247,14 +318,16 @@ export async function finishSource(
         : `  The API is not answering on port ${env.API_PORT || 4000}. Start it, then press Enter. If it does not start, check its log or type undo.`,
     );
   }
-  const oldKeys = await retireOldKeys(link);
   console.log("  The API uses the new settings.");
-  if (oldKeys) console.log(`  ${oldKeys}`);
-  if (!link.services.includes("videos")) return true;
-  const base = env.API_PUBLIC_URL!.replace(/\/+$/, "");
-  if (!base.startsWith("https://") || (await probeApi(base, env)) !== "new")
-    console.log(
-      `  Warning: your API did not answer at ${base}/v1/webhooks/veo-media, where VeoLMS Media reports finished videos.\n  Until it does, new videos stay "processing". Check API_PUBLIC_URL in .env and your web server.`,
+  const lines = await afterTests(runTests(), "pnpm connect:media", link);
+  if (link.services.includes("videos"))
+    lines.push(
+      await webhookWarning(
+        env.API_PUBLIC_URL!,
+        env,
+        "Check API_PUBLIC_URL in .env and your web server.",
+      ),
     );
+  for (const line of lines) if (line) console.log(line.replace(/^/gm, "  "));
   return true;
 }
