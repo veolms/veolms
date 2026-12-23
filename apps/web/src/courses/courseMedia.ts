@@ -35,6 +35,28 @@ export function getCourseThumbnailCdnUrl(
   return `${COURSE_MEDIA_CDN_BASE_URL}/public/thumbnails/${encodeURIComponent(mediaId)}/${width}.webp`;
 }
 
+/**
+ * The picture a phone's media controls show for a course's lessons: its
+ * cover art, else its thumbnail (the phone crops that to a square).
+ */
+export function getCourseCoverArtUrl(
+  course:
+    | {
+        coverArtUrl?: string;
+        thumbnailUrl?: string | null;
+        thumbnailSrcSet?: readonly { url: string; width: number }[];
+      }
+    | null
+    | undefined,
+): string | undefined {
+  return (
+    course?.coverArtUrl ||
+    course?.thumbnailSrcSet?.find(({ width }) => width === 1280)?.url ||
+    course?.thumbnailUrl ||
+    undefined
+  );
+}
+
 export function getCourseThumbnailCdnSrcSet(
   mediaId: string | null | undefined,
 ) {
@@ -50,9 +72,11 @@ export async function waitForCourseThumbnailCdnUrl(
     signal?: AbortSignal;
     timeoutMs?: number;
     pollIntervalMs?: number;
+    /** The copy to wait for: the one that will be shown. */
+    width?: CourseThumbnailWidth | "full";
   } = {},
 ): Promise<string> {
-  const url = getCourseThumbnailCdnUrl(mediaId);
+  const url = getCourseThumbnailCdnUrl(mediaId, options.width);
   if (!url) {
     throw new Error("Course thumbnail CDN URL is not configured.");
   }

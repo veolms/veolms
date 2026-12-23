@@ -37,6 +37,7 @@ import {
   useHaptics,
   useNativeMediaScreenHandlers,
   useNativeMediaVolume,
+  useNowPlaying,
 } from "../../native-bridge";
 import { readLearningPreferences } from "../../settings/settingsPreferences";
 import { LessonAmbientProjection } from "./LessonAmbientProjection";
@@ -237,7 +238,13 @@ export interface LessonVideoPlayerProps {
   description?: string | null;
   lessonTitle: string;
   lessonId?: string | number;
+  /**
+   * With it the lesson is named in the phone's media controls (see
+   * useNowPlaying); the editor's preview player leaves it out.
+   */
   courseTitle?: string;
+  /** The picture in those media controls. */
+  coverArtUrl?: string;
   lessonIndex?: number;
   totalLessons?: number;
   theaterMode: boolean;
@@ -559,6 +566,7 @@ export function LessonVideoPlayer({
   courseLessonsVideoWidthPercent = 60,
   chaptersPanelHost,
   courseTitle,
+  coverArtUrl,
   engineFactory,
   audioOnly = false,
   audioAnalysable = false,
@@ -870,6 +878,20 @@ export function LessonVideoPlayer({
         !playbackUnavailableMessage &&
         (playbackBootstrapPending || !playbackMedia.src)));
   const playbackPaused = playbackSuspended || holdingPreviousLesson;
+
+  // A lesson that cannot play here (locked, a reading, failed) names nothing.
+  // One still being fetched leaves the lesson before it named.
+  useNowPlaying(
+    !courseTitle || playbackAccessError || playbackUnavailableMessage
+      ? null
+      : playbackBootstrapPending || !playbackMedia.src
+        ? undefined
+        : {
+            title: lessonTitle,
+            subtitle: courseTitle,
+            artworkUrl: coverArtUrl,
+          },
+  );
   // Read by the player's events, which can arrive (the new lesson loading)
   // before the callback that handles them is replaced.
   const holdingPlaybackRef = useRef(holdingPreviousLesson);

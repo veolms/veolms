@@ -82,6 +82,8 @@ import {
 } from "../courseContent";
 import { adaptCourseOverviewToCurriculum } from "../courseCurriculumAdapter";
 import { useLearningCourse } from "../useLearningCourse";
+import { getCourseCoverArtUrl } from "../../courses/courseMedia";
+import { useNowPlaying } from "../../native-bridge";
 
 const EMPTY_CURRICULUM_SECTIONS: CourseSection[] = [];
 
@@ -203,9 +205,23 @@ export function LearningMiniPlayer({
   );
 
   const selectedLesson = session.selectedLesson ?? 1;
-  const { data: courseOverview } = useLearningCourse(session.courseSlug, {
-    enabled: Boolean(session.courseSlug),
-  });
+  const { data: courseOverview, isLoading: isCourseLoading } =
+    useLearningCourse(session.courseSlug, {
+      enabled: Boolean(session.courseSlug),
+    });
+  // Named once the course, which has the picture, is known. A reading plays
+  // nothing.
+  useNowPlaying(
+    session.reading
+      ? null
+      : isCourseLoading
+        ? undefined
+        : {
+            title: session.lessonTitle,
+            subtitle: session.courseTitle,
+            artworkUrl: getCourseCoverArtUrl(courseOverview?.course),
+          },
+  );
   const adaptedCurriculum = useMemo(
     () =>
       courseOverview ? adaptCourseOverviewToCurriculum(courseOverview) : null,

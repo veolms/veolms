@@ -24,6 +24,11 @@ import type {
 } from "@veolms/contracts";
 import { SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
 import { AppError } from "../../lib/errors.ts";
+import {
+  IMAGE_SIZE_HEAD_BYTES,
+  readImageSize,
+  type ImageSize,
+} from "../../lib/image-size.ts";
 import type { AppServices } from "../../services/index.ts";
 import { ADMIN_ROLE } from "../auth/index.ts";
 import {
@@ -1239,6 +1244,36 @@ export function createMediaService({
       if (await hasAcademyPermission(database, userId, key)) return true;
     }
     return false;
+  }
+
+  /**
+   * The width and height of an uploaded PNG, JPEG or WebP, read from the
+   * file itself; null when the file is missing or is not such a picture.
+   */
+  async function readPictureSize(media: {
+    mime_type: string;
+    storage_key: string;
+  }): Promise<ImageSize | null> {
+    const type = baseMimeType(media.mime_type);
+    if (
+      type !== "image/png" &&
+      type !== "image/jpeg" &&
+      type !== "image/webp"
+    ) {
+      return null;
+    }
+    const file = await services.storage.getObject(media.storage_key, {
+      range: `bytes=0-${IMAGE_SIZE_HEAD_BYTES - 1}`,
+    });
+    if (!file) return null;
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    for await (const chunk of file.body) {
+      chunks.push(Buffer.from(chunk));
+      bytes += chunk.length;
+      if (bytes >= IMAGE_SIZE_HEAD_BYTES) break;
+    }
+    return readImageSize(Buffer.concat(chunks), type);
   }
 
   /**
@@ -3654,6 +3689,7 @@ export function createMediaService({
     cancelTranscodeJob,
     getMediaAsset,
     getMediaAssets,
+    readPictureSize,
     getImageVariantManifest,
     getMediaSource,
     getVideoJobProgress,

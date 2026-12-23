@@ -464,6 +464,26 @@ mounted once in `Root`, over `systemBars.ts`).
 - **Format:** opaque `#rrggbb`; `null` for a bar gives the app's default. The
   app picks the icon colour. A failure is only logged.
 
+## Lesson picture in the phone's media controls
+
+While a lesson plays on in the background, the phone's media controls (lock
+screen, notifications) show its title, the course's title and a picture
+(`nowPlaying.ts`, `useNowPlaying(info)`).
+
+- **Decided by `$has("media:setNowPlaying")`.** With it only the bridge is
+  called; without it (a browser, an older app, the bridge still connecting)
+  the page's `navigator.mediaSession` is set where there is one.
+- **The web chooses the picture** (`getCourseCoverArtUrl`): the course's cover
+  art, a 1280 x 1280 WebP; else its thumbnail, 16:9, which the phone crops;
+  else none, and the app shows its own icon.
+- **The address is absolute** and opens signed out. The app refuses one that
+  is not `https` (debug builds also take `http`) and clears what it showed.
+- **It belongs to the player, not the lesson page:** the lesson plays on in
+  the mini player after its page closes. It is cleared when the player closes
+  or its lesson cannot play (locked, a reading), and left alone between two
+  lessons. The editor's preview player names nothing.
+- A failure is only logged.
+
 ## Haptic feedback
 
 Inside an app build that has it, touch gestures play the phone's own haptic
