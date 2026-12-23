@@ -12,6 +12,8 @@ const GROUPS = {
     "packages/*/src/**/*.test.ts",
     "packages/*/src/**/*.test.tsx",
     "packages/*/src/**/*.test.js",
+    "apps/web/src/**/*.test.ts",
+    "apps/vscode-extension/src/**/*.test.ts",
   ],
   flows: ["apps/api/test/flows/*.flow.test.ts"],
   journeys: ["apps/web/tests/journeys/*.spec.ts"],
@@ -106,9 +108,9 @@ export function selectTests({
     const hits = testsFor(file);
     for (const hit of hits)
       add(hit.test, `uses the changed file through ${hit.chain.join(" -> ")}`);
-    // A package file no test imports (a fixture, a script): run the package's own unit tests.
-    const pkg = file.match(/^packages\/[^/]+\//)?.[0];
-    if (pkg && !hits.some((hit) => groupOf(hit.test) === "packageUnit")) {
+    // A package file none of its own tests imports (a fixture, a script): run all its unit tests.
+    const pkg = file.match(/^(packages\/[^/]+|apps\/vscode-extension)\//)?.[0];
+    if (pkg && !hits.some((hit) => hit.test.startsWith(pkg))) {
       for (const test of allTests.packageUnit.filter((t) => t.startsWith(pkg)))
         add(test, `no test imports ${file}, so its package's unit tests run`);
     }

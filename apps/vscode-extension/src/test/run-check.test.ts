@@ -187,6 +187,17 @@ function setup(
         return { ...a };
       },
       list: async () => [...attemptsAdded].reverse(),
+      // Like the store's index: one entry per unanswered attempt, for the account that made it.
+      waiting: async () =>
+        opts.author === null
+          ? []
+          : attemptsAdded
+              .filter((a) => a.status === "waiting" || a.status === "checking")
+              .map((a) => ({
+                labKey: keyOf(ID),
+                account: opts.author ?? "acct-A",
+                attemptId: a.attemptId!,
+              })),
       files: async () => [{ path: "main.js", content: "x" }],
     } as never,
     outbox: {
@@ -944,7 +955,8 @@ describe("who made an attempt, and what its answer is called", () => {
             return answerOf("x", { status: "checking" });
           },
         } as never,
-        onAnswer: async () => {},
+        // Like the app: the answer is written into the attempt's record.
+        onAnswer: async () => void (t.attemptsAdded[0]!.status = "checking"),
         onRefused: async () => {},
       });
       (t.deps as any).outbox = outbox;
@@ -1404,7 +1416,7 @@ describe("one account at a time", () => {
     // The window reloads: a new run-check knows nothing of it.
     const rc = createRunCheck(t.deps);
     (t.deps as any).sealingKey = async () => KEY;
-    assert.equal(await rc.pending(), 0);
+    assert.equal(await rc.pending(), 1); // the index knows of it before anything is rebuilt
     await rc.rebuild(keyOf(ID));
     assert.equal(await rc.pending(), 1);
     await rc.rebuild(keyOf(ID)); // asked again: still one
@@ -1420,6 +1432,165 @@ describe("one account at a time", () => {
     assert.equal(plain.assignmentId, ID);
     assert.deepEqual(plain.files, [{ path: "main.js", content: "x" }]);
     assert.deepEqual(plain.results, [{ id: "a", passed: true, ms: 3 }]);
+  });
+
+  it("a reloaded window finds and sends a waiting attempt from the index, without being told which lab", async () => {
+    const t = setup({ key: false });
+    await createRunCheck(t.deps).run(lab("function"), "/f"); // offline, no key: waiting
+    const made = t.attemptsAdded[0]!;
+    const rc = createRunCheck(t.deps); // reloaded; no lab folder is opened
+    assert.equal(await rc.pending(), 1); // so the retry timer will flush
+    (t.deps as any).sealingKey = async () => KEY; // the site is back
+    await rc.rebuildAll();
+    await rc.flush();
+    assert.deepEqual(
+      t.queued.map((q) => [q.attemptId, q.author]),
+      [[made.attemptId, "acct-A"]],
+    );
+  });
+
+  it("the index never sends one account's waiting attempt while another is signed in", async () => {
+    const t = setup({ key: false, author: "acct-A" });
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    (t.deps as any).api.account = async () => "acct-B"; // B signed in on this computer
+    (t.deps as any).sealingKey = async () => KEY;
+    const rc = createRunCheck(t.deps);
+    assert.equal(await rc.pending(), 0);
+    await rc.rebuildAll();
+    await rc.flush();
+    assert.deepEqual(t.queued, []);
+  });
+
+  it("one lab whose log cannot be read stops neither the count nor the other labs", async () => {
+    const t = setup({ key: false });
+    await createRunCheck(t.deps).run(lab("function"), "/f"); // waiting, in lab ID
+    const d = t.deps as any;
+    const good = d.attempts.list;
+    const index = d.attempts.waiting;
+    d.attempts.waiting = async () => [
+      { labKey: keyOf(OTHER), account: "acct-A", attemptId: "broken-lab" },
+      ...(await index()),
+    ];
+    d.attempts.list = async (labKey: string) => {
+      if (labKey === keyOf(OTHER)) throw new Error("EIO: log unreadable");
+      return good(labKey);
+    };
+    const rc = createRunCheck(t.deps); // a reloaded window
+    assert.equal(await rc.pending(), 1); // the readable lab is still counted
+    await assert.rejects(rc.rebuildAll(), /EIO/); // reported, after every lab was tried
+    assert.equal(await rc.pending(), 1); // lab ID was rebuilt all the same
+    d.sealingKey = async () => KEY;
+    await rc.flush();
+    assert.equal(t.queued.length, 1);
+  });
+
+  it("a recovered copy is not queued when the history already says the attempt moved on", async () => {
+    const t = setup({ key: false });
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    const rc = createRunCheck(t.deps);
+    await rc.rebuildAll(); // recovered into this window
+    // Meanwhile another window sent it and the answer was recorded.
+    t.attemptsAdded[0]!.status = "checking";
+    (t.deps as any).sealingKey = async () => KEY;
+    await rc.flush();
+    assert.deepEqual(t.queued, []);
+    assert.equal(await rc.pending(), 0);
+  });
+
+  it("a recovered copy dropped because the history moved on shows the stored status and keeps polling a checking one", async () => {
+    const t = setup({
+      key: false,
+      get: async () => answerOf("x", { status: "checking" }),
+    });
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    const rc = createRunCheck(t.deps);
+    await rc.rebuildAll();
+    t.attemptsAdded[0]!.status = "checking"; // another window sent it and recorded that
+    (t.deps as any).sealingKey = async () => KEY;
+    t.refreshed.splice(0);
+    t.timers.splice(0);
+    await rc.flush();
+    assert.deepEqual(t.queued, []); // never sent twice
+    assert.deepEqual(t.refreshed, [keyOf(ID)]); // this window shows what is stored
+    assert.equal(t.timers.length, 1); // and waits for the verdict
+  });
+
+  it("a verdict asked for from the index is asked for as the account that made the attempt, even after another signs in", async () => {
+    const who = { current: "acct-A" };
+    const asked: unknown[] = [];
+    const t = setup({ get: async () => answerOf("x", { status: "checking" }) });
+    const d = t.deps as any;
+    await createRunCheck(t.deps).run(lab("function"), "/f"); // A's attempt, checking
+    d.api.account = async () => who.current;
+    d.api.get = async (
+      _s: string,
+      _p: string,
+      _schema: unknown,
+      account?: unknown,
+    ) => {
+      asked.push(account);
+      throw new ApiError(0, "offline");
+    };
+    const rc = createRunCheck(t.deps);
+    who.current = "acct-B"; // B signed in after the lab was picked for A
+    await rc.reask(keyOf(ID), "acct-A");
+    assert.deepEqual(asked, ["acct-A"]); // never B's name, never B's token
+  });
+
+  it("an attempt the outbox cannot take yet stays for the next flush and does not stop the others", async () => {
+    const t = setup({
+      key: false,
+      results: [[result("a", true)], [result("a", true)]],
+    });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    await rc.run(lab("function", OTHER), "/f");
+    const d = t.deps as any;
+    d.sealingKey = async () => KEY;
+    const add = d.outbox.add;
+    let busy = true;
+    d.outbox.add = async (...args: unknown[]) => {
+      if (busy && args[3] === t.attemptsAdded[0]!.attemptId)
+        throw new Error("another window is queuing it");
+      return add(...args);
+    };
+    await assert.rejects(rc.flush(), /another window/); // reported, after the others were queued
+    assert.deepEqual(
+      t.queued.map((q) => q.attemptId),
+      [t.attemptsAdded[1]!.attemptId],
+    );
+    assert.equal(await rc.pending(), 1); // the first is still ours to send
+    busy = false;
+    await rc.flush();
+    assert.equal(t.queued.length, 2);
+  });
+
+  it("asking again from the index leaves out the labs the caller has asked for already", async () => {
+    let answer: unknown = answerOf("x", { status: "checking" });
+    const t = setup({ get: async () => answer });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    t.timers.splice(0);
+    const reloaded = createRunCheck(t.deps);
+    const done = new Set<string>();
+    await reloaded.reaskAll(done);
+    assert.deepEqual([...done], [keyOf(ID)]); // the folder loop skips this lab
+    const gets = t.gets.length;
+    await reloaded.reaskAll(done); // asked for once: not again
+    assert.equal(t.gets.length, gets);
+  });
+
+  it("a verdict is asked for again from the index, without any lab folder", async () => {
+    let answer: unknown = answerOf("x", { status: "checking" });
+    const t = setup({ get: async () => answer });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    t.timers.splice(0); // the poll gave up, or the window was reloaded
+    answer = answerOf(id, { agreed: true, results: [result("a", true)] });
+    const reloaded = createRunCheck(t.deps);
+    await reloaded.reaskAll();
+    assert.equal(t.attemptsAdded[0]!.status, "confirmed");
   });
 
   it("two recoveries at once queue a waiting attempt once", async () => {

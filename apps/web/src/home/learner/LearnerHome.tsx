@@ -1,11 +1,11 @@
 import type { EnrolledCourse } from "@veolms/contracts";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { PrefetchPageLinks } from "react-router";
 import type { NavigateTo } from "../../routing/navigation";
 import type { CourseOpenOptions } from "../../courses/catalogue";
 import { getCoursePlayerPath } from "../../learning/coursePlayerNavigation";
 import { requestLessonAutoplay } from "../../learning/lessonAutoplayRequest";
 import { beginLessonOpening } from "../../learning/lessonOpeningState";
+import { PrefetchRoute } from "../../routing/PrefetchRoute";
 import { primeRouteStylesheets } from "../../routing/routeStylesheetPrimer";
 import { useCurrentUser } from "../../services/auth";
 import { useCourses } from "../../services/courses";
@@ -283,8 +283,9 @@ export function LearnerHome({
     <div ref={pageRef} className={learnerHomePageClasses}>
       {/* The lesson page's code and stylesheets, fetched ahead of Enter;
           React puts these links in the document's head. */}
-      <PrefetchPageLinks
+      <PrefetchRoute
         page={heroLessonPath ?? getCoursePlayerHref(heroCourse)}
+        routeId="learning"
       />
       <div className="empty:hidden">
         <LearnerWorkshopStrip

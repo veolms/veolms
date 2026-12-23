@@ -58,7 +58,7 @@ import type {
   CreateCourseLessonRequest,
   Permission,
 } from "@veolms/contracts";
-import { mediaService, uploadVideoResumable } from "../../services/media";
+import { uploadMediaFile } from "../../services/media";
 import {
   LessonDescriptionPreview,
   LessonDropIndicator,
@@ -849,27 +849,22 @@ export function CurriculumStepPanel({
               } : undefined}
               onAddResourceFile={editsSections ? async (file) => {
                 try {
-                  const presigned =
-                    await mediaService.presignMediaUpload({
+                  const mediaAssetId = await uploadMediaFile(
+                    {
                       filename: file.name,
                       contentType:
                         file.type || "application/octet-stream",
                       fileSize: file.size,
                       type: "document",
                       visibility: "protected",
-                    });
-                  await mediaService.uploadFileToPresignedUrl(
-                    presigned.uploadUrl,
+                    },
                     file,
-                  );
-                  await mediaService.confirmUpload(
-                    presigned.mediaAssetId,
                   );
                   const created = await handleCreateLessonResource(
                     activeLesson.id,
                     {
                       title: file.name,
-                      mediaAssetId: presigned.mediaAssetId,
+                      mediaAssetId,
                     },
                   );
                   handleLessonResourceAdded(

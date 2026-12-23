@@ -1,5 +1,9 @@
 import { sql, type Kysely } from "kysely";
-import type { CourseDeletionJobStatus, Database } from "@veolms/database";
+import type {
+  CourseDeletionJobStatus,
+  CourseDeletionStorageDeleteMode,
+  Database,
+} from "@veolms/database";
 
 type DatabaseExecutor = Kysely<Database>;
 
@@ -304,7 +308,7 @@ export async function insertCourseDeletionStorageItems(
     course_id: string;
     deletion_job_id: string;
     storage_key: string;
-    delete_mode: "object" | "prefix";
+    delete_mode: CourseDeletionStorageDeleteMode;
     created_at: Date;
     updated_at: Date;
   }>,

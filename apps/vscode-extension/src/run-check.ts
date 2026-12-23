@@ -175,6 +175,7 @@ export function createRunCheck(deps: RunCheckDeps) {
   /** Seals what has a key now and queues it, then sends what is due. */
   async function flush(): Promise<void> {
     const queued: Array<[string, string, string]> = [];
+    let failed: unknown;
     for (const id of [...unsealed.keys()]) {
       // Read again, not from the list taken above: another flush may have queued it meanwhile.
       const u = unsealed.get(id);
@@ -183,14 +184,34 @@ export function createRunCheck(deps: RunCheckDeps) {
       try {
         const key = await deps.sealingKey(u.site);
         if (!key) continue;
-        await deps.outbox.add(
-          u.labKey,
-          u.site,
-          u.plain.assignmentId,
-          id,
-          sealAttempt(u.plain, key),
-          u.author,
-        );
+        // Another window may have sent it meanwhile: the history says so once the answer is recorded.
+        // A history that cannot be read is no reason to hold it back: it is sent as made.
+        const stored = (
+          await deps.attempts.list(u.labKey, u.author).catch(() => [])
+        ).find((a) => a.attemptId === id);
+        if (stored && stored.status !== "waiting") {
+          unsealed.delete(id);
+          // This window may still show the attempt as waiting: show what is stored, and wait for a verdict that is still to come.
+          if (await isCurrent(u.labKey, u.author)) {
+            show(u.labKey, stored);
+            if (stored.status === "checking") poll(u.labKey, id, u.author);
+          }
+          continue;
+        }
+        try {
+          await deps.outbox.add(
+            u.labKey,
+            u.site,
+            u.plain.assignmentId,
+            id,
+            sealAttempt(u.plain, key),
+            u.author,
+          );
+        } catch (error) {
+          // Not queued (another window is queuing it, or the disk said no): it stays here for the next flush, the others go on, and the first failure is thrown at the end.
+          failed ??= error;
+          continue;
+        }
         unsealed.delete(id);
         queued.push([u.labKey, id, u.author]);
       } finally {
@@ -215,6 +236,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           if (unanswered.has(id)) poll(labKey, id);
         }
       }
+    if (failed) throw failed;
   }
 
   /** Shows what is known of a lab's newest attempt: course list, status bar, terminal, strip. */
@@ -320,9 +342,14 @@ export function createRunCheck(deps: RunCheckDeps) {
     return true;
   }
 
-  const isChecking = async (labKey: string, attemptId: string) =>
-    (await deps.attempts.list(labKey)).find((a) => a.attemptId === attemptId)
-      ?.status === "checking";
+  const isChecking = async (
+    labKey: string,
+    attemptId: string,
+    owner?: string,
+  ) =>
+    (await deps.attempts.list(labKey, owner)).find(
+      (a) => a.attemptId === attemptId,
+    )?.status === "checking";
 
   // Attempts whose last ask failed: a live stream does not excuse them from being asked again.
   const unanswered = new Set<string>();
@@ -330,11 +357,13 @@ export function createRunCheck(deps: RunCheckDeps) {
   async function refreshAttempt(
     labKey: string,
     attemptId: string,
+    /** The account the attempt belongs to; left out: whoever is signed in. A request for another account's attempt is refused by the API, not sent as the next learner. */
+    owner?: string,
   ): Promise<void> {
     const at = labKey.indexOf("|");
     const site = labKey.slice(0, at);
     // Asked for with this account's token and filed under it, whoever signs in meanwhile.
-    const who = await deps.api.account(site);
+    const who = owner ?? (await deps.api.account(site));
     let response: SubmitCodingResponse;
     try {
       response = await deps.api.get(
@@ -346,12 +375,12 @@ export function createRunCheck(deps: RunCheckDeps) {
     } catch {
       // Remembered while the attempt is waiting or checking (the verdict can come by the stream
       // before the send's own answer); poll() forgets it when it stops.
-      const status = (await deps.attempts.list(labKey)).find(
+      const status = (await deps.attempts.list(labKey, owner)).find(
         (a) => a.attemptId === attemptId,
       )?.status;
       if (status === "checking") {
         unanswered.add(attemptId);
-        poll(labKey, attemptId);
+        poll(labKey, attemptId, owner);
       } else if (status === "waiting") unanswered.add(attemptId);
       else unanswered.delete(attemptId);
       return;
@@ -362,7 +391,7 @@ export function createRunCheck(deps: RunCheckDeps) {
 
   const polling = new Set<string>();
   /** Asks every 10 s for 2 min (not while a live stream of the site covers it); the attempt stays `checking` after that. */
-  function poll(labKey: string, attemptId: string): void {
+  function poll(labKey: string, attemptId: string, owner?: string): void {
     if (polling.has(attemptId)) return;
     polling.add(attemptId);
     let waited = 0;
@@ -377,8 +406,11 @@ export function createRunCheck(deps: RunCheckDeps) {
           !deps.streamLive?.(labKey.slice(0, labKey.indexOf("|"))) ||
           unanswered.has(attemptId)
         )
-          await refreshAttempt(labKey, attemptId);
-        if ((await isChecking(labKey, attemptId)) && waited < POLL_FOR_MS)
+          await refreshAttempt(labKey, attemptId, owner);
+        if (
+          (await isChecking(labKey, attemptId, owner)) &&
+          waited < POLL_FOR_MS
+        )
           timers.setTimeout(tick, POLL_MS);
         else done();
       })().catch(done);
@@ -635,6 +667,62 @@ export function createRunCheck(deps: RunCheckDeps) {
     }
   }
 
+  /** Waiting attempts of `author` in a lab that no run in this window is holding: no sealed copy is on its way. */
+  async function waitingLost(labKey: string, author: string) {
+    return (await deps.attempts.list(labKey, author)).filter(
+      (a) =>
+        a.attemptId &&
+        a.status === "waiting" &&
+        !unsealed.has(a.attemptId) &&
+        !making.has(a.attemptId) &&
+        !sealing.has(a.attemptId),
+    );
+  }
+
+  /**
+   * The labs where the account signed in to their site has an attempt still waiting or
+   * checking, from the store's index: found without the lab folder being open, and never
+   * another account's.
+   */
+  async function ownWaitingLabs() {
+    const own = new Map<string, string>();
+    for (const { labKey, account } of await deps.attempts.waiting())
+      if (
+        (await deps.api.account(labKey.slice(0, labKey.indexOf("|")))) ===
+        account
+      )
+        own.set(labKey, account);
+    return [...own].map(([labKey, author]) => ({ labKey, author }));
+  }
+
+  /**
+   * `work` for every lab the index names. One lab that fails (an unreadable log) never
+   * stops the labs after it; the first failure is thrown once all were tried, for the caller to log.
+   */
+  async function forEachOwnLab(
+    work: (labKey: string, author: string) => Promise<void>,
+    /** Gets each lab key once its work succeeded; a lab in it is skipped. */
+    done = new Set<string>(),
+  ): Promise<void> {
+    let failed: unknown;
+    for (const { labKey, author } of await ownWaitingLabs())
+      try {
+        if (done.has(labKey)) continue;
+        await work(labKey, author);
+        done.add(labKey);
+      } catch (error) {
+        failed ??= error;
+      }
+    if (failed) throw failed;
+  }
+
+  /** `rebuild` for every lab the index names, so nothing waits for its folder to be opened. */
+  const rebuildAll = () => forEachOwnLab((labKey) => rebuild(labKey));
+
+  /** `reask` for every lab the index names: an accepted attempt whose verdict was missed is found without its folder. */
+  const reaskAll = (done?: Set<string>) =>
+    forEachOwnLab((labKey, author) => reask(labKey, author), done);
+
   /**
    * After a reload: attempts of the signed-in account that are still waiting but have no
    * sealed copy anywhere (the site could not be reached and had no key when they were made)
@@ -646,16 +734,8 @@ export function createRunCheck(deps: RunCheckDeps) {
     const assignmentId = labKey.slice(labKey.indexOf("|") + 1);
     const author = await deps.api.account(site);
     if (!author) return;
-    for (const a of await deps.attempts.list(labKey, author)) {
-      const id = a.attemptId;
-      if (
-        !id ||
-        a.status !== "waiting" ||
-        unsealed.has(id) ||
-        making.has(id) ||
-        sealing.has(id)
-      )
-        continue;
+    for (const a of await waitingLost(labKey, author)) {
+      const id = a.attemptId!;
       // Claimed for the whole rebuild, so two recoveries never both queue it.
       making.add(id);
       try {
@@ -698,11 +778,12 @@ export function createRunCheck(deps: RunCheckDeps) {
   }
 
   /** Attempts still checking from before (a reloaded window, a dropped stream): ask once, then keep asking. */
-  async function reask(labKey: string): Promise<void> {
-    for (const a of await deps.attempts.list(labKey))
+  async function reask(labKey: string, owner?: string): Promise<void> {
+    for (const a of await deps.attempts.list(labKey, owner))
       if (a.status === "checking" && a.attemptId) {
-        await refreshAttempt(labKey, a.attemptId);
-        if (await isChecking(labKey, a.attemptId)) poll(labKey, a.attemptId);
+        await refreshAttempt(labKey, a.attemptId, owner);
+        if (await isChecking(labKey, a.attemptId, owner))
+          poll(labKey, a.attemptId, owner);
       }
   }
 
@@ -710,11 +791,18 @@ export function createRunCheck(deps: RunCheckDeps) {
     run,
     flush,
     rebuild,
+    rebuildAll,
     reask,
+    reaskAll,
     accountChanged,
-    /** Attempts still to be sent: sealed and queued, or waiting for a key. */
+    /** Attempts still to be sent: sealed and queued, or waiting for a key (also ones a reload lost the unsealed copy of). */
     async pending() {
-      return unsealed.size + (await deps.outbox.pending());
+      let lost = 0;
+      // A lab whose log cannot be read adds nothing here, and must not stop the timed retry of the rest.
+      for (const { labKey, author } of await ownWaitingLabs())
+        for (const a of await waitingLost(labKey, author).catch(() => []))
+          if (!(await deps.outbox.has(a.attemptId!))) lost++;
+      return unsealed.size + (await deps.outbox.pending()) + lost;
     },
     /** The learner moved to this lab: the status bar keeps only its own result. */
     showStatusFor(labKey: string) {

@@ -144,6 +144,33 @@ test("a package file no test imports runs that package's own unit tests", () => 
   assert.deepEqual(s.packageUnit, ["packages/video-player/src/p.test.ts"]);
 });
 
+test("the web app's and the VS Code extension's own unit tests are picked", () => {
+  const web = "apps/web/src/lib/crop-picture.test.ts";
+  const editor = "apps/vscode-extension/src/test/auth.test.ts";
+  const s = pick([web, editor]);
+  assert.deepEqual(s.packageUnit, [editor, web]);
+});
+
+test("an extension file no test imports runs the extension's own unit tests", () => {
+  const editor = "apps/vscode-extension/src/test/auth.test.ts";
+  const s = pick(["apps/vscode-extension/media/guide.html"], {
+    allTests: {
+      ...allTests,
+      packageUnit: [...allTests.packageUnit, editor],
+    },
+  });
+  assert.deepEqual(s.packageUnit, [editor]);
+});
+
+test("a hit in the web app does not stand in for the package's own unit tests", () => {
+  const web = "apps/web/src/lib/crop-picture.test.ts";
+  const s = pick(["packages/video-player/src/x.ts"], {
+    testsFor: (file) => [{ test: web, chain: [file, web] }],
+    flowsFor: () => ({ flows: [], via: "not used by the API" }),
+  });
+  assert.deepEqual(s.packageUnit, [web, "packages/video-player/src/p.test.ts"]);
+});
+
 test("a last failure whose file is gone is not run again", () => {
   const s = pick([], {
     lastFailed: [

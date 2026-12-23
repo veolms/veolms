@@ -188,7 +188,9 @@ export function ChoiceCards<Value extends string>({
       <legend className="mb-1.5 text-[13px] font-medium text-(--text)">
         {legend}
       </legend>
-      <div className="grid gap-2.5 sm:grid-cols-2">
+      <div
+        className={`grid gap-2.5 ${options.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}
+      >
         {options.map(([optionValue, label, help]) => (
           <label
             key={optionValue}

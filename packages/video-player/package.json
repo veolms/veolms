@@ -9,6 +9,7 @@
     "./chapters": "./src/chapters/index.ts",
     "./shaka": "./src/engines/shaka/index.ts",
     "./shaka-preload": "./src/engines/shaka/shaka-early-preload.ts",
+    "./hls-inline-manifest": "./src/engines/shaka/hls-inline-manifest.ts",
     "./codec-choice": "./src/engines/shaka/codec-choice.ts",
     "./shaka-runtime-hooks": "./src/engines/shaka/shaka-runtime-hooks.ts",
     "./preview-cache": "./src/storyboard/previewChunkCache.ts",

@@ -13,7 +13,7 @@ export type PricingType = "free" | "paid";
 export type CourseDeletionJobStatus = "scheduled" | "processing" | "failed";
 export type CourseDeletionStorageItemStatus =
   "scheduled" | "processing" | "failed";
-export type CourseDeletionStorageDeleteMode = "object" | "prefix";
+export type CourseDeletionStorageDeleteMode = "object" | "prefix" | "veo-media";
 
 export interface CourseTable {
   id: string;

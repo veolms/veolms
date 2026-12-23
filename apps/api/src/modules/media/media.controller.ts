@@ -15,6 +15,7 @@ import { AppError } from "../../lib/errors.ts";
 import { isLearnerViewRequest } from "../../lib/learner-view.ts";
 import type { MediaService } from "./media.service.ts";
 import type { MediaConvertWebhookPayload } from "./webhooks/mediaconvert-webhook.schema.ts";
+import type { VeoMediaWebhookPayload } from "./webhooks/veo-media-webhook.schema.ts";
 
 export function createMediaController({ service }: { service: MediaService }) {
   async function presignMediaUpload(
@@ -128,6 +129,7 @@ export function createMediaController({ service }: { service: MediaService }) {
         storyboard?: "0" | "1";
         resume?: "0" | "1";
         subtitles?: "0" | "1";
+        pathToken?: "0" | "1";
       };
     }>,
   ) {
@@ -147,6 +149,7 @@ export function createMediaController({ service }: { service: MediaService }) {
         storyboard: request.query?.storyboard === "1",
         resume: request.query?.resume === "1",
         subtitles: request.query?.subtitles === "1",
+        pathToken: request.query?.pathToken === "1",
         logger: request.log,
       },
     );
@@ -407,6 +410,19 @@ export function createMediaController({ service }: { service: MediaService }) {
     return reply.status(200).send(result);
   }
 
+  async function handleVeoMediaWebhook(
+    request: FastifyRequest<{ Body: VeoMediaWebhookPayload }>,
+    reply: FastifyReply,
+  ) {
+    const result = await service.handleVeoMediaWebhook({
+      headers: request.headers as Record<string, string | undefined>,
+      rawBody: request.rawBody,
+      body: request.body,
+      logger: request.log,
+    });
+    return reply.status(200).send(result);
+  }
+
   return {
     presignMediaUpload,
     startMultipartUpload,
@@ -428,6 +444,7 @@ export function createMediaController({ service }: { service: MediaService }) {
     getImageVariantStream,
     streamHlsResource,
     handleMediaConvertWebhook,
+    handleVeoMediaWebhook,
   };
 }
 

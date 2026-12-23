@@ -6,6 +6,7 @@ import {
   type Chapter,
 } from "@veolms/video-player";
 import { useContext, useState } from "react";
+import { showOriginalThumbnail } from "../../../courses/courseMedia";
 import { cn } from "../../../lib/utils";
 import { ChapterPictureContext } from "./chapterPicture";
 
@@ -96,7 +97,10 @@ function ChapterThumbnail({
         decoding="async"
         draggable={false}
         className="size-full bg-black object-cover"
-        onError={() => setFailedUrls((failed) => [...failed, url])}
+        onError={(event) => {
+          if (!showOriginalThumbnail(event.currentTarget))
+            setFailedUrls((failed) => [...failed, url]);
+        }}
       />
       {/* A soft shade keeps the number readable on any picture. */}
       <span

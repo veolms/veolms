@@ -10,7 +10,6 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { PrefetchPageLinks } from "react-router";
 import type { CourseAccessResponse } from "@veolms/contracts";
 import {
   courseKeys,
@@ -29,6 +28,7 @@ import {
 } from "./coursePlayerNavigation";
 import { requestLessonAutoplay } from "./lessonAutoplayRequest";
 import { persistentLearningPlayerHostBody } from "../routing/prerenderedBodies";
+import { PrefetchRoute } from "../routing/PrefetchRoute";
 import { peekLastPlayedLesson } from "./lessonPositionOutbox";
 import { beginLessonOpening } from "./lessonOpeningState";
 
@@ -267,7 +267,9 @@ function useIntentCore(
     handlers,
     open,
     ready,
-    pageLinks: readiedPath ? <PrefetchPageLinks page={readiedPath} /> : null,
+    pageLinks: readiedPath ? (
+      <PrefetchRoute page={readiedPath} routeId="learning" />
+    ) : null,
   };
 }
 

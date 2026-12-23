@@ -18,6 +18,9 @@ export type FeatureId =
   | "payments"
   | "cloudflare_dns";
 
+/** What VeoLMS Media can do for an academy; each can be connected on its own. */
+export type MediaService = "videos" | "files";
+
 export interface SettingField {
   key: string;
   label: string;
@@ -38,6 +41,8 @@ export interface MenuOption {
   recommended?: boolean;
   /** Shown beside it, and it can not be picked yet. */
   soon?: string;
+  /** What to connect at VeoLMS Media. */
+  services?: MediaService[];
 }
 
 export interface Menu {
@@ -266,10 +271,25 @@ export const FEATURES: Record<FeatureId, Feature> = {
     why: "Videos, PDFs and pictures are kept outside the server's disk. VeoLMS Media stores, encodes, protects and streams your course videos, and delivery is included in one monthly price. Building the same on your own costs days of work and per-gigabyte delivery fees.",
     guide: "https://veolms.org/docs/self-host/storage",
     menu: {
-      title: "Video and photo storage",
+      title: "Video streaming and file storage",
       default: 1,
       options: [
-        { id: "storage", label: "VeoLMS Media", recommended: true },
+        {
+          id: "storage",
+          label: "VeoLMS Media: video streaming and file storage",
+          recommended: true,
+          services: ["videos", "files"],
+        },
+        {
+          id: "storage",
+          label: "VeoLMS Media: video streaming only",
+          services: ["videos"],
+        },
+        {
+          id: "storage",
+          label: "VeoLMS Media: file storage only",
+          services: ["files"],
+        },
         {
           id: "storage_own",
           label:
@@ -277,46 +297,39 @@ export const FEATURES: Record<FeatureId, Feature> = {
         },
       ],
     },
-    brief:
-      "Copy these from your VeoLMS Media dashboard (veolms.org/docs/media).",
     steps: () => [
-      "Sign in to VeoLMS Media (veolms.org/docs/media) and open Connect an academy. It shows the values below.",
-      "  VeoLMS Media is in early access: copy the exact values from your dashboard.",
+      "Open the link you are shown and approve the connection in your browser.",
+      "Paste the 6-digit code from that page. Every setting is filled in for you.",
     ],
+    // Filled in by Veo Media (connectFinish), never typed by the creator.
     fields: [
+      { key: "VEO_MEDIA_API_URL", label: "Veo Media address" },
+      { key: "VEO_MEDIA_API_KEY", label: "API key", secret: true },
       {
-        key: "STORAGE_ENDPOINT",
-        label: "Storage endpoint",
-        defaultValue: () => "https://storage.media.veolms.org",
-        pattern: /^https?:\/\/[^\s'"]+$/,
-        patternHelp: "a URL starting with https://",
+        key: "VEO_MEDIA_WEBHOOK_SECRET",
+        label: "Webhook secret",
+        secret: true,
       },
+      { key: "VEO_MEDIA_DELIVERY_URL", label: "Video delivery address" },
       {
-        key: "STORAGE_BUCKET",
-        label: "Library ID",
-        hint: "shown as the bucket in your VeoLMS Media dashboard",
-        pattern: /^[a-z0-9][a-z0-9.-]{1,62}$/,
-        patternHelp: "lowercase letters, numbers, dots and dashes",
-      },
-      { key: "STORAGE_ACCESS_KEY_ID", label: "Access key" },
-      {
-        key: "STORAGE_SECRET_ACCESS_KEY",
-        label: "Secret key",
+        key: "VEO_MEDIA_PLAYBACK_KEY_ID",
+        label: "Playback key ID",
         secret: true,
       },
       {
-        key: "STORAGE_REGION",
-        label: "Region",
-        defaultValue: () => "auto",
+        key: "VEO_MEDIA_PLAYBACK_KEY_SECRET",
+        label: "Playback key secret",
+        secret: true,
       },
-      {
-        key: "MEDIACONVERT_ENDPOINT",
-        label: "Encoding endpoint",
-        hint: "turns uploaded lessons into streaming video",
-        defaultValue: () => "https://api.media.veolms.org/2017-08-29",
-        pattern: /^https?:\/\/[^\s'"]+$/,
-        patternHelp: "a URL starting with https://",
-      },
+      { key: "STORAGE_ENDPOINT", label: "Storage endpoint" },
+      { key: "STORAGE_REGION", label: "Region" },
+      { key: "STORAGE_FORCE_PATH_STYLE", label: "Path-style addresses" },
+      { key: "STORAGE_BUCKET", label: "Bucket" },
+      { key: "STORAGE_ACCESS_KEY_ID", label: "Access key", secret: true },
+      { key: "STORAGE_SECRET_ACCESS_KEY", label: "Secret key", secret: true },
+      { key: "CDN_URL", label: "File delivery address" },
+      { key: "CDN_SIGNING_SECRET", label: "Signing secret", secret: true },
+      { key: "CDN_PUBLIC_FOLDERS", label: "Public folders" },
     ],
   },
   storage_own: {
@@ -416,6 +429,168 @@ export function checkValue(field: SettingField, value: string): string | null {
   return null;
 }
 
+/** A refusal from Veo Media, or no usable answer (code "unreachable"). */
+export class ConnectError extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+async function connectCall(
+  step: "start" | "finish" | "confirm",
+  body: Record<string, string | boolean | string[]>,
+): Promise<any> {
+  const base = (
+    process.env.VEO_MEDIA_CONNECT_URL || "https://media.veolms.org"
+  ).replace(/\/+$/, "");
+  let response: Response;
+  let answer: any;
+  try {
+    response = await fetch(`${base}/connect/v1/${step}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (response.status === 204) return undefined;
+    answer = await response.json();
+  } catch {
+    throw new ConnectError(
+      "unreachable",
+      `VeoLMS Media (${base}) did not give a proper answer.`,
+    );
+  }
+  if (!response.ok)
+    throw new ConnectError(
+      String(answer?.error?.code ?? "refused"),
+      `VeoLMS Media refused the request (${response.status}).`,
+    );
+  return answer;
+}
+
+export interface ConnectLink {
+  id: string;
+  secret: string;
+  url: string;
+  services: MediaService[];
+}
+
+/** Like "video streaming and file storage". */
+export function serviceNames(services: MediaService[]): string {
+  return services
+    .map((name) => (name === "videos" ? "video streaming" : "file storage"))
+    .join(" and ");
+}
+
+/** Asks Veo Media for a link the creator approves in the browser. */
+export async function connectStart(
+  origin: string,
+  services: MediaService[],
+): Promise<ConnectLink> {
+  const { id, secret, url } =
+    (await connectCall("start", { origin, services })) ?? {};
+  if (
+    typeof id !== "string" ||
+    typeof secret !== "string" ||
+    !/^https?:\/\//.test(url) ||
+    !URL.canParse(url)
+  )
+    throw new ConnectError(
+      "bad_answer",
+      "VeoLMS Media did not send a usable link.",
+    );
+  return { id, secret, url: new URL(url).href, services };
+}
+
+/** Whether a chosen service comes with this setting. */
+function isConnected(key: string, services: MediaService[]): boolean {
+  if (!key.startsWith("VEO_MEDIA_")) return services.includes("files");
+  // Files alone need it too: it signs the check that proves the API's keys.
+  return services.includes("videos") || key === "VEO_MEDIA_WEBHOOK_SECRET";
+}
+
+/** Swaps the approved link and its code for the settings of its services. */
+export async function connectFinish(
+  link: ConnectLink,
+  code: string,
+): Promise<{ values: Record<string, string>; project: string }> {
+  const answer = await connectCall("finish", {
+    id: link.id,
+    secret: link.secret,
+    code,
+  });
+  const values: Record<string, string> = {};
+  for (const field of FEATURES.storage.fields) {
+    if (!isConnected(field.key, link.services)) continue;
+    const value: unknown = answer?.values?.[field.key];
+    // Names the setting only: its value may be a secret.
+    if (typeof value !== "string" || checkValue(field, value))
+      throw new ConnectError(
+        "bad_answer",
+        `VeoLMS Media sent a missing or unusable ${field.key}.`,
+      );
+    values[field.key] = value;
+  }
+  const project = String(answer.project?.name ?? "").replace(/\p{Cc}/gu, "");
+  return { values, project };
+}
+
+/**
+ * Settings to save only when there is none yet. Files alone leave a webhook
+ * secret that is already there: it may be another project's, which video
+ * streaming uses.
+ */
+export function keptSettings(services: MediaService[]): string[] {
+  return services.includes("videos") ? [] : ["VEO_MEDIA_WEBHOOK_SECRET"];
+}
+
+/**
+ * Tells Veo Media whether the settings were kept: yes turns off this academy's
+ * older keys for the link's services, no turns off the ones just made. Never fails the setup: false
+ * means Veo Media did not take it.
+ */
+export async function connectConfirm(
+  link: ConnectLink,
+  ok: boolean,
+): Promise<boolean> {
+  const body = { id: link.id, secret: link.secret, ok };
+  try {
+    await connectCall("confirm", body);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Turns off the older keys, trying twice. Returns the line to show when that failed. */
+export async function retireOldKeys(link: ConnectLink): Promise<string> {
+  if (await connectConfirm(link, true)) return "";
+  await new Promise((resolve) => setTimeout(resolve, 2_000));
+  if (await connectConfirm(link, true)) return "";
+  return "Older keys for this academy could not be turned off. You can remove them under Connected academies on the Storage page of the VeoLMS Media dashboard.";
+}
+
+/** Turns off the older keys unless a test failed. Returns the lines to show. */
+export async function afterTests(
+  failed: string[],
+  againCommand: string,
+  link?: ConnectLink,
+): Promise<string[]> {
+  // The older keys are the way back while the new ones do not work.
+  const oldKeys =
+    link &&
+    (failed.length
+      ? "Older keys for this academy were left on."
+      : await retireOldKeys(link));
+  return [
+    oldKeys,
+    failed.length &&
+      `${failed.join(" and ")} did not pass the test, so uploads may not work yet. Your settings are saved. Set it up again with: ${againCommand}`,
+  ].filter((line) => typeof line === "string" && line !== "") as string[];
+}
+
 /** Non-secret values, for the AI's summary. */
 export function publicSummary(
   feature: Feature,
@@ -430,7 +605,69 @@ export function publicSummary(
     .join(", ");
 }
 
-/** Writes settings to .env, restarts the API, and puts the old ones back if it does not come up. */
+/** Lines only Veo Media's video streaming uses; the API refuses them empty, so they are deleted. */
+export const VEO_MEDIA_VIDEO_KEYS = [
+  "VEO_MEDIA_API_URL",
+  "VEO_MEDIA_API_KEY",
+  "VEO_MEDIA_WEBHOOK_SECRET",
+  "VEO_MEDIA_DELIVERY_URL",
+  "VEO_MEDIA_PLAYBACK_KEY_ID",
+  "VEO_MEDIA_PLAYBACK_KEY_SECRET",
+];
+
+/** Lines an own bucket does not ask for, wrong once the files leave Veo Media. */
+export const VEO_MEDIA_FILE_KEYS = [
+  "CDN_URL",
+  "CDN_PUBLIC_FOLDERS",
+  "STORAGE_FORCE_PATH_STYLE",
+];
+
+/** Reads a value from /opt/veolms/.env on the server. */
+export async function envValue(shell: Shell, key: string): Promise<string> {
+  const found = await shell.execRoot(
+    `grep -E '^${key}=' ${VEOLMS_DIR}/.env 2>/dev/null | tail -1 | cut -d= -f2-`,
+    { timeoutMs: 15_000 },
+  );
+  return found.output.trim().replace(/^['"]|['"]$/g, "");
+}
+
+/** What the academy uses VeoLMS Media for now, from its settings. */
+export async function mediaInUse(
+  read: (key: string) => Promise<string>,
+): Promise<Record<MediaService, boolean>> {
+  const endpoint = await read("STORAGE_ENDPOINT");
+  const base = endpoint.match(/^(.+)\/s3\/*$/)?.[1];
+  const cdn = (await read("CDN_URL")).replace(/\/+$/, "");
+  return {
+    videos: Boolean(
+      (await read("VEO_MEDIA_API_URL")) && (await read("VEO_MEDIA_API_KEY")),
+    ),
+    // Not only a set CDN_URL: that may be the owner's own. Up to v0.1.4 this
+    // setup asked for the storage address by hand, and for no CDN_URL.
+    files:
+      /^https:\/\/([\w-]+\.)*media\.veolms\.org(\/|$)/.test(endpoint) ||
+      (base !== undefined &&
+        cdn === `${base}/f/${await read("STORAGE_BUCKET")}`),
+  };
+}
+
+/** The storage in use now, if these new settings lead to another one. */
+export async function otherStorage(
+  read: (key: string) => Promise<string>,
+  values: Record<string, string>,
+): Promise<string> {
+  const bucket = await read("STORAGE_BUCKET");
+  const endpoint = (await read("STORAGE_ENDPOINT")).replace(/\/+$/, "");
+  if (
+    !values.STORAGE_BUCKET ||
+    !bucket ||
+    (bucket === values.STORAGE_BUCKET &&
+      endpoint === values.STORAGE_ENDPOINT?.replace(/\/+$/, ""))
+  )
+    return "";
+  return endpoint ? `${bucket} at ${endpoint}` : bucket;
+}
+
 const API_READY_CHECK = `docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1`;
 
 /** Email that does not log in would stop sign-in codes arriving, so it is not kept. */
@@ -460,16 +697,25 @@ export async function restoreSettings(ssh: Shell): Promise<string> {
     : "Could not confirm the academy came back: check ./veolms status.";
 }
 
+/** Writes settings to .env, restarts the API, and puts the old ones back if it does not come up. */
 export async function saveSettings(
   ssh: Shell,
   values: Record<string, string>,
-): Promise<{ ok: boolean; detail: string }> {
+  remove: string[] = [],
+  /** Of `values`: keys whose value in .env stays when there is one. */
+  keep: string[] = [],
+): Promise<{
+  ok: boolean;
+  /** Not saved, and the earlier settings are certainly the ones in use. */
+  restored: boolean;
+  detail: string;
+}> {
   const lines = Object.entries(values)
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
   const awk = [
     `NR==FNR { i=index($0,"="); if (i>0) { k=substr($0,1,i-1); v[k]=substr($0,i+1); o[++n]=k }; next }`,
-    `{ k=$0; sub(/=.*/,"",k); if ((k in v) && $0 ~ /^[A-Z0-9_]+=/) { if (!(k in d)) print k "=" q v[k] q; d[k]=1 } else print }`,
+    `{ k=$0; sub(/=.*/,"",k); if ($0 ~ /^[A-Z0-9_]+=/ && index(r, " " k " ")) next; if (index(w, " " k " ") && $0 ~ /^[A-Z0-9_]+=["\x27]?[^"\x27]/) { print; d[k]=1; next }; if ((k in v) && $0 ~ /^[A-Z0-9_]+=/) { if (!(k in d)) print k "=" q v[k] q; d[k]=1 } else print }`,
     `END { for (j=1;j<=n;j++) if (!(o[j] in d)) print o[j] "=" q v[o[j]] q }`,
   ].join("\n");
   const ready = API_READY_CHECK;
@@ -479,12 +725,14 @@ export async function saveSettings(
     "[ -f .env ] || { echo NOT_INSTALLED; exit 0; }",
     "umask 077",
     "cp -p .env .env.before-settings",
-    `awk -v q="'" ${shellQuote(awk)} - .env > .env.new`,
+    `awk -v q="'" -v r=" ${remove.join(" ")} " -v w=" ${keep.join(" ")} " ${shellQuote(awk)} - .env > .env.new`,
     "chmod 600 .env.new && mv .env.new .env",
-    "docker compose --env-file .env up -d --force-recreate api >/dev/null 2>&1",
+    // "up" itself fails when migrate refuses the settings: that must restore too.
     "set +e",
+    "if docker compose --env-file .env up -d --force-recreate api >/dev/null 2>&1; then",
     `for i in $(seq 1 40); do if ${ready}; then echo READY; exit 0; fi; sleep 3; done`,
-    "echo NOT_READY; docker compose --env-file .env logs --no-color --tail=40 api",
+    "fi",
+    "echo NOT_READY; docker compose --env-file .env logs --no-color --tail=40 migrate api",
     "cp -p .env.before-settings .env && docker compose --env-file .env up -d --force-recreate api >/dev/null 2>&1 && echo RESTORED",
   ].join("\n");
   const result = await ssh.execRoot(script, {
@@ -492,15 +740,56 @@ export async function saveSettings(
     stdin: `${lines}\n`,
   });
   if (result.output.includes("NOT_INSTALLED"))
-    return { ok: false, detail: "VeoLMS is not installed on this server yet." };
+    return {
+      ok: false,
+      restored: true,
+      detail: "VeoLMS is not installed on this server yet.",
+    };
   if (result.output.includes("READY") && !result.output.includes("NOT_READY"))
     return {
       ok: true,
+      restored: false,
       detail: "Saved; the academy restarted and is answering.",
     };
+  // A line of its own, so nothing in the API's log can look like it.
+  const restored = /^RESTORED$/m.test(result.output);
   return {
     ok: false,
-    detail: `Saved, but the academy did not come back up, so the earlier settings were put back${result.output.includes("RESTORED") ? "" : " (check this: the restore may not have finished)"}. Log:\n${redact(result.output).slice(-4000)}`,
+    restored,
+    detail: `Saved, but the academy did not come back up, so the earlier settings were put back${restored ? "" : " (check this: the restore may not have finished)"}. Log:\n${redact(result.output).slice(-4000)}`,
+  };
+}
+
+/**
+ * Whether the published website was built for this media address. Null when the
+ * web server cannot tell. No stamp means that a build stopped half-way.
+ */
+export async function websiteIsFor(
+  ssh: Shell,
+  cdnUrl: string,
+): Promise<boolean | null> {
+  const { output } = await ssh.execRoot(
+    `cd ${VEOLMS_DIR} && docker compose --env-file .env exec -T caddy sh -c 'echo STAMP; cat /srv/web/.built-for' 2>/dev/null`,
+    { timeoutMs: 30_000 },
+  );
+  const stamp = output.match(/^STAMP\n([^]*)$/)?.[1];
+  return stamp === undefined
+    ? null
+    : stamp.trim().endsWith(`-${cdnUrl || "/cdn"}`);
+}
+
+/** Builds the website again: the media address (CDN_URL) is part of its files. */
+export async function rebuildWebsite(
+  ssh: Shell,
+): Promise<{ ok: boolean; detail: string }> {
+  const result = await ssh.execRoot(
+    `cd ${VEOLMS_DIR} && bash ./veolms rebuild-web`,
+    { timeoutMs: 1_800_000 },
+  );
+  if (result.code === 0) return { ok: true, detail: "Website rebuilt." };
+  return {
+    ok: false,
+    detail: `Settings: saved and in use.\nWebsite: NOT published, the rebuild failed. The website from before still uses the old media address, so pictures and videos may not show.\nPublish it with: cd ${VEOLMS_DIR} && ./veolms rebuild-web\nEnd of its log:\n${redact(result.output).trim().slice(-1500)}`,
   };
 }
 
@@ -516,6 +805,29 @@ async function inApi(
   const command = `cd ${VEOLMS_DIR} && docker compose --env-file .env exec -T ${env} ${options.workdir ? `-w ${options.workdir}` : ""} api node -e ${shellQuote(script)}`;
   const result = await ssh.execRoot(command, { timeoutMs: 90_000 });
   return redact(result.output).trim();
+}
+
+/** Writes and deletes a file in the bucket. Needs packages/storage as its folder. */
+export const STORAGE_TEST = `
+const s3 = require("@aws-sdk/client-s3");
+const client = new s3.S3Client({ endpoint: process.env.STORAGE_ENDPOINT, region: process.env.STORAGE_REGION || "auto", forcePathStyle: process.env.STORAGE_FORCE_PATH_STYLE === "true", credentials: { accessKeyId: process.env.STORAGE_ACCESS_KEY_ID, secretAccessKey: process.env.STORAGE_SECRET_ACCESS_KEY } });
+const Key = "veolms-check/" + Date.now() + ".txt";
+(async () => {
+  try {
+    await client.send(new s3.PutObjectCommand({ Bucket: process.env.STORAGE_BUCKET, Key, Body: "ok" }));
+    await client.send(new s3.DeleteObjectCommand({ Bucket: process.env.STORAGE_BUCKET, Key }));
+    console.log("TEST_OK wrote and deleted a test file in the bucket");
+  } catch (e) { console.log("TEST_FAILED the bucket refused a test file: " + (e.name || "") + " " + e.message); }
+})();`;
+
+/** Asks Veo Media whether it takes the API key in use. */
+export const VIDEO_TEST = `
+fetch(process.env.VEO_MEDIA_API_URL.replace(/[/]+$/, "") + "/v1/project", { headers: { authorization: "Bearer " + process.env.VEO_MEDIA_API_KEY }, signal: AbortSignal.timeout(20000) })
+  .then((r) => console.log(r.ok ? "TEST_OK VeoLMS Media accepted the API key" : "TEST_FAILED VeoLMS Media refused the API key (" + r.status + ")"))
+  .catch((e) => console.log("TEST_FAILED could not reach VeoLMS Media: " + e.message));`;
+
+export function testVideos(ssh: Shell): Promise<string> {
+  return inApi(ssh, VIDEO_TEST);
 }
 
 /** Proves the saved settings work. Returns a line for the AI. */
@@ -545,20 +857,8 @@ const mail = nodemailer.createTransport({ host: process.env.SMTP_HOST, port, sec
       });
     }
     case "storage":
-    case "storage_own": {
-      const script = `
-const s3 = require("@aws-sdk/client-s3");
-const client = new s3.S3Client({ endpoint: process.env.STORAGE_ENDPOINT, region: process.env.STORAGE_REGION || "auto", forcePathStyle: process.env.STORAGE_FORCE_PATH_STYLE === "true", credentials: { accessKeyId: process.env.STORAGE_ACCESS_KEY_ID, secretAccessKey: process.env.STORAGE_SECRET_ACCESS_KEY } });
-const Key = "veolms-check/" + Date.now() + ".txt";
-(async () => {
-  try {
-    await client.send(new s3.PutObjectCommand({ Bucket: process.env.STORAGE_BUCKET, Key, Body: "ok" }));
-    await client.send(new s3.DeleteObjectCommand({ Bucket: process.env.STORAGE_BUCKET, Key }));
-    console.log("TEST_OK wrote and deleted a test file in the bucket");
-  } catch (e) { console.log("TEST_FAILED the bucket refused a test file: " + (e.name || "") + " " + e.message); }
-})();`;
-      return inApi(ssh, script, { workdir: "/app/packages/storage" });
-    }
+    case "storage_own":
+      return inApi(ssh, STORAGE_TEST, { workdir: "/app/packages/storage" });
     case "payments": {
       const script = `
 const auth = Buffer.from(process.env.RAZORPAY_KEY_ID + ":" + process.env.RAZORPAY_KEY_SECRET).toString("base64");
@@ -574,8 +874,8 @@ fetch("https://api.razorpay.com/v1/payments?count=1", { headers: { authorization
   }
 }
 
-/** A random secret for the Razorpay webhook. */
-export function newWebhookSecret(): string {
+/** A random secret: the Razorpay webhook, or signing links to files. */
+export function newSecret(): string {
   return randomBytes(24).toString("base64url");
 }
 

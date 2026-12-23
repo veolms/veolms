@@ -1,6 +1,18 @@
-import type { HomePageFestiveAlign } from "@veolms/contracts/home-page-defaults";
+import type {
+  HomePageFestiveAlign,
+  HomePageFestiveTheme,
+} from "@veolms/contracts/home-page-defaults";
+import type { ReactNode } from "react";
+import { ChristmasTree } from "./ChristmasTree";
 import { DiyaIcon } from "./DiyaIcon";
 import "./diwali.css";
+
+/** What stands before the greeting, sized by its text; New Year's has none. */
+const greetingIcons: Record<HomePageFestiveTheme, ReactNode> = {
+  diwali: <DiyaIcon className="mb-[0.3em] h-[0.78em] w-[1.05em]" />,
+  christmas: <ChristmasTree className="mb-[0.2em] h-[1.1em] w-[0.88em]" />,
+  "new-year": null,
+};
 
 const greetingSizes = {
   /** The visitor's hero, under its two-line headline. */
@@ -25,23 +37,25 @@ const stackedAlign: Record<HomePageFestiveAlign, string> = {
 
 /**
  * The festive greeting in the home hero, where the quote stands the rest of
- * the year: a lit diya, the greeting ("Happy Diwali" unless an admin set
- * another) in gold script with a stroke drawn under it, and the message
- * beside it; stacked where the hero is narrow (see `stackedAlign`). The
- * message gives way first: it narrows to share the line with the greeting
+ * the year: the festival's own mark (a lit diya, a tree; none for New
+ * Year), the greeting in gold script with a stroke drawn under it, and the
+ * message beside it; stacked where the hero is narrow (see `stackedAlign`).
+ * The message gives way first: it narrows to share the line with the greeting
  * (which grows with the hero, e.g. when the page is zoomed out) and only
  * goes under it when less than 13rem would be left.
  *
  * The gold is light by night and a deep amber by day, so it reads on the
  * navy of the night picture and on the cream wall of the day one.
  */
-export function DiwaliHeroGreeting({
+export function FestiveHeroGreeting({
+  theme,
   greeting,
   message,
   align = "center",
   className = "",
   size = "hero",
 }: {
+  theme: HomePageFestiveTheme;
   greeting: string;
   /** Left out, with the line before it, when empty. */
   message: string;
@@ -54,7 +68,8 @@ export function DiwaliHeroGreeting({
       className={`flex w-full flex-col gap-x-5 gap-y-2.5 ${stackedAlign[align]} @[50rem]/home:w-auto @[50rem]/home:flex-row @[50rem]/home:flex-wrap @[50rem]/home:items-center @[50rem]/home:text-left ${className}`}
     >
       <p className={`flex items-end gap-[0.28em] ${greetingSizes[size]}`}>
-        <DiyaIcon className="mb-[0.3em] h-[0.78em] w-[1.05em]" />
+        {/* A kept copy from before there was a choice names no festival. */}
+        {theme in greetingIcons ? greetingIcons[theme] : greetingIcons.diwali}
         <span className="relative pb-[0.22em] font-[Lora,'Lora_Fallback',Georgia,serif] leading-none font-medium tracking-[-0.01em] whitespace-nowrap italic">
           <span className="bg-[linear-gradient(180deg,#FFEBC2_0%,#F2C27A_55%,#D9984A_100%)] bg-clip-text pr-[0.08em] text-transparent [:root[data-theme=light]_&]:bg-[linear-gradient(180deg,#C2700F_0%,#A3520B_60%,#7C3A0A_100%)]">
             {greeting}
