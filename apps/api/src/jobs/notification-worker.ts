@@ -25,6 +25,7 @@ import {
   listWorkshopAudienceUserIds,
 } from "../modules/workshops/workshop-audience.ts";
 import { listPlatformPermissionHolderIds } from "../modules/authorization/authorization.repository.ts";
+import { createMarketingSender } from "../modules/marketing/marketing-sender.ts";
 import { createServices } from "../services/index.ts";
 import { createEmailService } from "@veolms/services/email";
 
@@ -66,6 +67,12 @@ try {
     email,
     logger: app.log,
     config,
+    marketing: createMarketingSender({
+      database,
+      email,
+      logger: app.log,
+      config,
+    }),
     push: createPushPipeline({
       database,
       logger: app.log,
