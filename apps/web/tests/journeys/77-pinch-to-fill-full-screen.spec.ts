@@ -11,8 +11,16 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
 type Point = { x: number; y: number };
 
-/** One finger down, then a second; each then moves to its own place. */
-async function pinch(page: Page, from: [Point, Point], to: [Point, Point]) {
+/**
+ * One finger down at `land`, which slides a little before the second comes
+ * down, as a hand does; each then moves to its own place.
+ */
+async function pinch(
+  page: Page,
+  land: Point,
+  from: [Point, Point],
+  to: [Point, Point],
+) {
   const cdp = await page.context().newCDPSession(page);
   const fingers = (at: number) =>
     from.map((start, finger) => ({
@@ -27,8 +35,21 @@ async function pinch(page: Page, from: [Point, Point], to: [Point, Point]) {
     });
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchStart",
-    touchPoints: [fingers(0)[0]!],
+    touchPoints: [{ id: 1, ...land }],
   });
+  for (let step = 1; step <= 4; step += 1) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [
+        {
+          id: 1,
+          x: land.x + ((from[0].x - land.x) * step) / 4,
+          y: land.y + ((from[0].y - land.y) * step) / 4,
+        },
+      ],
+    });
+    await page.waitForTimeout(16);
+  }
   await send("touchStart", 0);
   const steps = 8;
   for (let step = 1; step <= steps; step += 1) {
@@ -88,6 +109,7 @@ test("a learner spreads two fingers up and down on a full screen video and it zo
       : { x: box.x + box.width * fx, y: box.y + box.height * fy };
   await pinch(
     page,
+    at(0.44, 0.42),
     [at(0.5, 0.42), at(0.5, 0.58)],
     [at(0.5, 0.15), at(0.5, 0.85)],
   );
