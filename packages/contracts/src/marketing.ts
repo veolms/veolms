@@ -646,8 +646,13 @@ export const marketingEmailStatsSchema = z.object({
   sent: z.number().int(),
   failed: z.number().int(),
   skipped: z.number().int(),
+  delivered: z.number().int(),
   opened: z.number().int(),
   clicked: z.number().int(),
+  /** Turned away by the person's mail server. */
+  bounced: z.number().int(),
+  /** Marked as spam. */
+  complained: z.number().int(),
   unsubscribed: z.number().int(),
 });
 export type MarketingEmailStats = z.infer<typeof marketingEmailStatsSchema>;

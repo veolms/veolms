@@ -46,6 +46,12 @@ export interface MarketingEmailTable {
   finished_at: Date | null;
   enabled_at: Date | null;
   resend_of: string | null;
+  /** Why a send stopped by itself. */
+  pause_reason: ColumnType<
+    string | null,
+    string | null | undefined,
+    string | null
+  >;
   created_by: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
@@ -69,6 +75,17 @@ export interface MarketingEmailRecipientTable {
   attempt_count: Generated<number>;
   locked_until: Date | null;
   sent_at: Date | null;
+  /** As the mail provider reports it; null while it says nothing. */
+  delivered_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  bounced_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
+  /** "hard": the address will never work. */
+  bounce_type: ColumnType<
+    "hard" | "soft" | null,
+    "hard" | "soft" | null | undefined,
+    "hard" | "soft" | null
+  >;
+  /** Marked as spam. */
+  complained_at: ColumnType<Date | null, Date | null | undefined, Date | null>;
   opened_at: Date | null;
   clicked_at: Date | null;
   unsubscribed_at: Date | null;

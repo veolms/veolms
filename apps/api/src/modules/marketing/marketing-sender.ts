@@ -34,6 +34,7 @@ import {
 } from "./marketing-automations.ts";
 import { renderMarketingEmail } from "./marketing-render.ts";
 import * as repository from "./marketing.repository.ts";
+import { sesTrackingHeaders } from "./ses-events.ts";
 
 /**
  * Sends marketing email (creator-features/34 §3). It runs inside the
@@ -68,7 +69,14 @@ export interface MarketingSenderConfig {
   NOTIFICATION_RETRY_SECONDS: readonly number[];
   NOTIFICATION_THROTTLE_PAUSE_SECONDS: number;
   NOTIFICATION_LEASE_SECONDS: number;
+  EMAIL_SES_CONFIGURATION_SET?: string | undefined;
 }
+
+/**
+ * Sent copies are noted this many at a time. A server that is killed can
+ * send at most these once more; the provider's reports close even that.
+ */
+const MARK_EVERY = 10;
 
 const AUTOMATION_EVERY_MS = 5 * 60 * 1000;
 
@@ -267,8 +275,45 @@ export function createMarketingSender({
     // Step 1 of Finish your checkout, read when the first reminder needs it.
     let checkoutAutomation: CheckoutReminderAutomation | null | undefined;
     const cycle = newCheckoutReminderCycle();
+    // Checked again as it is sent: the queue may be days old.
+    const allowed = await repository.whoCanStillReceive(
+      database,
+      claimed.flatMap((copy) => {
+        const email = people.get(copy.user_id)?.email;
+        return copy.order_id === null && email
+          ? [{ userId: copy.user_id, email }]
+          : [];
+      }),
+    );
+    let sent: (repository.RecipientLease & { at: Date })[] = [];
+    /** Emails are out: a busy database is asked again, not the mail server. */
+    const noteSent = async (tries: number) => {
+      const group = sent;
+      if (!group.length) return;
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          const lost = await repository.markSent(database, group);
+          sent = [];
+          for (const id of lost) {
+            log.warn(
+              { event: "marketing.mark_lost", recipientId: id },
+              "Marketing email sent but its row was taken over",
+            );
+          }
+          return;
+        } catch (error) {
+          log.warn(
+            { err: error, emails: group.length, attempt },
+            "Sent marketing emails not noted yet",
+          );
+          if (attempt >= tries) return;
+          await new Promise((done) => setTimeout(done, 1_000 * attempt));
+        }
+      }
+    };
 
     for (const copy of claimed) {
+      if (sent.length >= MARK_EVERY) await noteSent(1);
       const key = { id: copy.id, lease: copy.locked_until };
       if (isPaused()) {
         // Back to the queue for after the rest, no try used up.
@@ -319,13 +364,7 @@ export function createMarketingSender({
               return;
             }
           } else {
-            if (
-              !(await repository.canStillReceive(
-                database,
-                copy.user_id,
-                person.email,
-              ))
-            ) {
+            if (!allowed.has(copy.user_id)) {
               await repository.markRecipient(database, key, {
                 status: "skipped",
                 error: "Unsubscribed or address bounced",
@@ -418,19 +457,14 @@ export function createMarketingSender({
                 ...unsubscribeHeaders(unsubscribeUrl),
                 Precedence: "bulk",
                 "X-Entity-Ref-ID": copy.id,
+                ...sesTrackingHeaders(
+                  config.EMAIL_SES_CONFIGURATION_SET,
+                  copy.id,
+                ),
               },
             });
             if (sendResult.status === "failed") throw sendResult.error;
-            const marked = await repository.markRecipient(database, key, {
-              status: "sent",
-              at: new Date(),
-            });
-            if (!marked) {
-              log.warn(
-                { event: "marketing.mark_lost", recipientId: copy.id },
-                "Marketing email sent but its row was taken over",
-              );
-            }
+            sent.push({ ...key, at: new Date() });
             result.sent += 1;
             if (copy.order_id !== null) cycle.sent += 1;
           } catch (error) {
@@ -488,7 +522,10 @@ export function createMarketingSender({
           }
         },
       );
+      // A checkout's next email is decided by this one's mark.
+      if (copy.order_id !== null) await noteSent(5);
     }
+    await noteSent(5);
     logCheckoutReminderCycle(log, cycle);
     await repository.failExhausted(
       database,

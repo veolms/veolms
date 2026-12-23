@@ -35,6 +35,7 @@ import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
+import { emailEventWriter } from "./email-events.ts";
 import { createMarketingService } from "./marketing.service.ts";
 import { createMarketingMedia } from "./marketing-media.ts";
 import { readTrackingToken, TRACKING_PIXEL } from "./marketing-tracking.ts";
@@ -63,6 +64,9 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
   });
   // Every student of the academy: only academy-wide roles count.
   const manage = requires("marketing.manage", "academy");
+  const events = emailEventWriter(app, options.database);
+  /** For the numbers: opens and clicks still waiting are saved first. */
+  const withLatest = [manage, async () => await events.flush()].flat();
   const emailParams = z.object({ emailId: z.uuid() });
   const automationParams = z.object({ key: marketingAutomationKeySchema });
   const tags = ["Marketing"];
@@ -76,7 +80,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/marketing/emails",
     {
-      preHandler: manage,
+      preHandler: withLatest,
       schema: {
         operationId: "listMarketingEmails",
         tags,
@@ -114,7 +118,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/marketing/emails/:emailId",
     {
-      preHandler: manage,
+      preHandler: withLatest,
       schema: {
         operationId: "getMarketingEmail",
         tags,
@@ -201,7 +205,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/marketing/emails/:emailId/schedule",
     {
-      preHandler: manage,
+      preHandler: withLatest,
       schema: {
         operationId: "scheduleMarketingEmail",
         tags,
@@ -313,7 +317,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/marketing/audience/count",
     {
-      preHandler: manage,
+      preHandler: withLatest,
       schema: {
         operationId: "countMarketingAudience",
         tags,
@@ -351,7 +355,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/marketing/overview",
     {
-      preHandler: manage,
+      preHandler: withLatest,
       schema: {
         operationId: "getMarketingOverview",
         tags,
@@ -369,7 +373,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/marketing/leads",
     {
-      preHandler: manage,
+      preHandler: withLatest,
       schema: {
         operationId: "listMarketingLeads",
         tags,
@@ -390,7 +394,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/marketing/emails/:emailId/report",
     {
-      preHandler: manage,
+      preHandler: withLatest,
       schema: {
         operationId: "getMarketingEmailReport",
         tags,
@@ -409,7 +413,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/marketing/emails/:emailId/recipients",
     {
-      preHandler: manage,
+      preHandler: withLatest,
       schema: {
         operationId: "listMarketingEmailRecipients",
         tags,
@@ -430,7 +434,7 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/marketing/automations",
     {
-      preHandler: manage,
+      preHandler: withLatest,
       schema: {
         operationId: "listMarketingAutomations",
         tags,
@@ -606,17 +610,16 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
     },
     async (request, reply) => {
       const claims = readTrackingToken(request.params.token);
-      if (claims?.kind === "open") {
-        await repository
-          .recordOpen(
-            options.database,
+      // HEAD is a mail filter looking, not a person reading.
+      if (claims?.kind === "open" && request.method === "GET") {
+        events.add({
+          kind: "open",
+          at: new Date(),
+          ref:
             claims.version === 2
               ? { recipientId: claims.recipientId }
               : { emailId: claims.emailId, userId: claims.userId },
-          )
-          .catch((error: unknown) =>
-            request.log.warn({ err: error }, "Open not recorded"),
-          );
+        });
       }
       return reply
         .type("image/gif")
@@ -660,11 +663,9 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
           )
         : null;
       if (!url) return reply.redirect(home, 302);
-      await repository
-        .recordClick(options.database, ref)
-        .catch((error: unknown) =>
-          request.log.warn({ err: error }, "Click not recorded"),
-        );
+      if (request.method === "GET") {
+        events.add({ kind: "click", at: new Date(), ref });
+      }
       return reply
         .header("Cache-Control", "no-store, private")
         .redirect(url, 302);

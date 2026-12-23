@@ -15,6 +15,7 @@ import type {
 import { sql } from "kysely";
 
 import { audienceQuery, EMAIL_LEADS } from "./marketing-audience.ts";
+import { config } from "../../config.ts";
 import { countLeads } from "./marketing-leads.ts";
 import { salesAfter } from "./marketing-sales.ts";
 
@@ -62,14 +63,21 @@ const emailColumns = [
   "updated_at",
 ] as const;
 
+/** Whether the mail provider tells us what arrived. */
+export const tracksDelivery = () =>
+  Boolean(config.EMAIL_SES_CONFIGURATION_SET && config.EMAIL_SES_TOPIC_ARN);
+
 export const EMPTY_STATS: MarketingEmailStats = {
   recipients: 0,
   pending: 0,
   sent: 0,
   failed: 0,
   skipped: 0,
+  delivered: 0,
   opened: 0,
   clicked: 0,
+  bounced: 0,
+  complained: 0,
   unsubscribed: 0,
 };
 
@@ -266,6 +274,12 @@ export async function softDeleteEmail(
 
 // --- Numbers ---
 
+/** It arrived: the provider said so, or it was opened. */
+const deliveredRow = sql`(delivered_at is not null or opened_at is not null
+  or clicked_at is not null or complained_at is not null)`;
+/** It never arrived: turned away, and not accepted on a later try. */
+const bouncedRow = sql`(bounced_at is not null and not ${deliveredRow})`;
+
 export async function statsFor(
   database: DatabaseExecutor,
   emailIds: readonly string[],
@@ -279,8 +293,11 @@ export async function statsFor(
     sent: string;
     failed: string;
     skipped: string;
+    delivered: string;
     opened: string;
     clicked: string;
+    bounced: string;
+    complained: string;
     unsubscribed: string;
   }>`
     select email_id,
@@ -289,8 +306,11 @@ export async function statsFor(
       count(*) filter (where status = 'sent') as sent,
       count(*) filter (where status = 'failed') as failed,
       count(*) filter (where status = 'skipped') as skipped,
+      count(*) filter (where ${deliveredRow}) as delivered,
       count(*) filter (where opened_at is not null or clicked_at is not null) as opened,
       count(clicked_at) as clicked,
+      count(*) filter (where ${bouncedRow}) as bounced,
+      count(complained_at) as complained,
       count(unsubscribed_at) as unsubscribed
     from marketing_email_recipients
     where email_id = any(${sql.val(emailIds)}::uuid[])
@@ -303,8 +323,11 @@ export async function statsFor(
       sent: Number(row.sent),
       failed: Number(row.failed),
       skipped: Number(row.skipped),
+      delivered: Number(row.delivered),
       opened: Number(row.opened),
       clicked: Number(row.clicked),
+      bounced: Number(row.bounced),
+      complained: Number(row.complained),
       unsubscribed: Number(row.unsubscribed),
     });
   }
@@ -342,8 +365,14 @@ export async function overview(
 ): Promise<MarketingOverview> {
   const since = sql`now() - make_interval(days => ${days})`;
   const [counts, leads, sales] = await Promise.all([
-    sql<Record<"sent" | "opened" | "clicked" | "stopped" | "failed", string>>`
+    sql<
+      Record<
+        "sent" | "delivered" | "opened" | "clicked" | "stopped" | "failed",
+        string
+      >
+    >`
       select count(*) filter (where status = 'sent') as sent,
+        count(*) filter (where ${deliveredRow}) as delivered,
         count(*) filter (where opened_at is not null or clicked_at is not null) as opened,
         count(clicked_at) as clicked,
         count(unsubscribed_at) as stopped,
@@ -364,7 +393,7 @@ export async function overview(
   const row = counts.rows[0]!;
   return {
     sent: Number(row.sent),
-    delivered: null,
+    delivered: tracksDelivery() ? Number(row.delivered) : null,
     opened: Number(row.opened),
     clicked: Number(row.clicked),
     replied: null,
@@ -688,6 +717,35 @@ export async function holdsLease(
 }
 
 /**
+ * Notes a group of copies as sent. Like `markRecipient`, only for rows whose
+ * lease the caller still holds; returns the others.
+ */
+export async function markSent(
+  database: DatabaseExecutor,
+  sent: readonly (RecipientLease & { at: Date })[],
+): Promise<string[]> {
+  if (!sent.length) return [];
+  const marked = await sql<{ id: string }>`
+    update marketing_email_recipients r
+    set status = 'sent', sent_at = coalesce(r.sent_at, e.at),
+      locked_until = null, last_error = null
+    from unnest(
+      ${sql.val(sent.map((row) => row.id))}::uuid[],
+      ${sql.val(sent.map((row) => row.lease))}::timestamptz[],
+      ${sql.val(sent.map((row) => row.at))}::timestamptz[]
+    ) as e(id, lease, at)
+    where r.id = e.id and (
+      (r.status = 'pending' and r.locked_until = e.lease)
+      -- Its delivery was reported before this.
+      or r.status = 'sent'
+    )
+    returning r.id
+  `.execute(database);
+  const ids = new Set(marked.rows.map((row) => row.id));
+  return sent.map((row) => row.id).filter((id) => !ids.has(id));
+}
+
+/**
  * Records what became of a claimed copy. It only touches the row while the
  * caller still holds the lease; false means the row was taken over (or is no
  * longer pending) and nothing changed.
@@ -798,63 +856,6 @@ export async function failExhausted(
 export type RecipientRef =
   { recipientId: string } | { emailId: string; userId: string };
 
-export async function recordOpen(
-  database: DatabaseExecutor,
-  ref: RecipientRef,
-) {
-  const query = database
-    .updateTable("marketing_email_recipients")
-    .set({ opened_at: new Date() })
-    .where("opened_at", "is", null);
-  await (
-    "recipientId" in ref
-      ? query.where("id", "=", ref.recipientId)
-      : query
-          .where("email_id", "=", ref.emailId)
-          .where("user_id", "=", ref.userId)
-          .where("order_id", "is", null)
-  ).execute();
-}
-
-export async function recordClick(
-  database: DatabaseExecutor,
-  ref: RecipientRef,
-) {
-  const now = new Date();
-  const query = database
-    .updateTable("marketing_email_recipients")
-    .set((eb) => ({
-      clicked_at: eb.fn.coalesce("clicked_at", sql<Date>`${now}`),
-      opened_at: eb.fn.coalesce("opened_at", sql<Date>`${now}`),
-    }));
-  await (
-    "recipientId" in ref
-      ? query.where("id", "=", ref.recipientId)
-      : query
-          .where("email_id", "=", ref.emailId)
-          .where("user_id", "=", ref.userId)
-          .where("order_id", "is", null)
-  ).execute();
-}
-
-/** Only a row of this person's own can be marked unsubscribed. */
-export async function recordUnsubscribe(
-  database: DatabaseExecutor,
-  ref: RecipientRef,
-  userId: string,
-) {
-  const query = database
-    .updateTable("marketing_email_recipients")
-    .set({ unsubscribed_at: new Date() })
-    .where("user_id", "=", userId)
-    .where("unsubscribed_at", "is", null);
-  await (
-    "recipientId" in ref
-      ? query.where("id", "=", ref.recipientId)
-      : query.where("email_id", "=", ref.emailId).where("order_id", "is", null)
-  ).execute();
-}
-
 /** What a click needs: the stored blocks and the copy's course. */
 export async function findClickTarget(
   database: DatabaseExecutor,
@@ -911,27 +912,29 @@ export async function findCourses(
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-/** Still allowed to get marketing email: not suppressed, not opted out. */
-export async function canStillReceive(
+/** Which of these still take marketing email: not suppressed, not opted out. */
+export async function whoCanStillReceive(
   database: DatabaseExecutor,
-  userId: string,
-  email: string,
-): Promise<boolean> {
-  const result = await sql<{ ok: boolean }>`
-    select (
-      exists (
-        select 1 from users u
-        where u.id = ${userId} and ${scopeRowCondition("u")}
+  people: readonly { userId: string; email: string }[],
+): Promise<Set<string>> {
+  if (!people.length) return new Set();
+  const result = await sql<{ user_id: string }>`
+    select u.id as user_id
+    from unnest(
+      ${sql.val(people.map((person) => person.userId))}::uuid[],
+      ${sql.val(people.map((person) => person.email.toLowerCase()))}::text[]
+    ) as e(user_id, email)
+    join users u on u.id = e.user_id and ${scopeRowCondition("u")}
+    where not exists (
+        select 1 from email_suppressions s where s.email = e.email
       )
-      and not exists (select 1 from email_suppressions s where s.email = lower(${email}))
       and not exists (
         select 1 from notification_preferences p
-        where p.user_id = ${userId} and p.notification_type = 'marketing.email'
+        where p.user_id = u.id and p.notification_type = 'marketing.email'
           and p.channel = 'email' and p.enabled = false
       )
-    ) as ok
   `.execute(database);
-  return result.rows[0]?.ok === true;
+  return new Set(result.rows.map((row) => row.user_id));
 }
 
 /** Courses and workshops, for the audience pickers. */

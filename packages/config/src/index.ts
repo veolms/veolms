@@ -643,6 +643,13 @@ const serverConfigSchema = z.object({
    * Unset, WEB_URL/api is assumed.
    */
   EMAIL_API_URL: z.url().optional(),
+  /**
+   * Amazon SES: the configuration set that reports delivered, bounced and
+   * spam for marketing emails, and the SNS topic it reports to. Without
+   * them those numbers are not shown.
+   */
+  EMAIL_SES_CONFIGURATION_SET: z.string().min(1).max(64).optional(),
+  EMAIL_SES_TOPIC_ARN: z.string().startsWith("arn:aws").optional(),
 
   // Notification outbox and email worker
   NOTIFICATION_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),

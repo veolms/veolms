@@ -29,6 +29,7 @@ import {
 import { createAuthService, createSessionService } from "../../auth/index.ts";
 import { config } from "../../../config.ts";
 import { settledChecksSince } from "../../coding-practice/check/settled-checks.ts";
+import { emailEventWriter } from "../../marketing/email-events.ts";
 import { createNotificationStreamHub } from "../notification-stream.ts";
 import { createNotificationController } from "../notifications.controller.ts";
 import { createNotificationService } from "../notifications.service.ts";
@@ -70,9 +71,10 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
   app.addHook("onClose", async () => {
     await hub.stop();
   });
+  const marketingEvents = emailEventWriter(app, options.database);
   const controller = createNotificationController({
     service,
-    database: options.database,
+    recordEmailEvent: (event) => marketingEvents.save(event),
     stream: {
       hub,
       enabled: config.NOTIFICATION_STREAM_ENABLED,
