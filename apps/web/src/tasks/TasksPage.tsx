@@ -211,13 +211,14 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
         ) : null}
       </nav>
 
-      {/* The sideways scroller clips: room for the count badge above and right. */}
+      {/* The sideways scroller clips: room for the count badge and the chosen
+          chip's shadow. */}
       <FilterChips
         ariaLabel="Filter by status"
         items={chips}
         value={chip}
         onChange={setChip}
-        className="-m-1.5 p-1.5"
+        className="-mx-3 -my-3 px-3 py-3"
       />
 
       {view === "team" && stats.data?.people ? (
