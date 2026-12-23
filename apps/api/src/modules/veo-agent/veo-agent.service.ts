@@ -20,6 +20,7 @@ import { config } from "../../config.ts";
 import { AppError, httpError } from "../../lib/errors.ts";
 import { createAcademyBrandService } from "../academy/academy-brand.service.ts";
 import type { AiService } from "../ai/index.ts";
+import { findUserById } from "../auth/authentication/authentication.repository.ts";
 import type {
   AiDecisionAnswer,
   AiDecisionPart,
@@ -54,6 +55,7 @@ import {
   type Understanding,
 } from "./veo-agent.decisions.ts";
 import { MEANS_SELF, searchNames } from "./veo-agent.people.ts";
+import { canEditVeoAgent, veoAgentName } from "./veo-agent.profile.ts";
 import {
   UNKNOWN_QUESTION,
   firstNameOf,
@@ -1125,8 +1127,19 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const conversation = available
       ? await repo.findConversationByUser(database, userId)
       : null;
+    const agent = available
+      ? await findUserById(database, VEO_AGENT_USER_ID)
+      : undefined;
     return {
       available,
+      agent: agent
+        ? {
+            userId: VEO_AGENT_USER_ID,
+            name: agent.display_name ?? "Veo",
+            avatarUrl: agent.avatar_data_url ?? null,
+          }
+        : null,
+      canEditProfile: available && (await canEditVeoAgent(database, userId)),
       roomId: conversation?.room_id ?? null,
       canMakeTasks,
       ready: available && (await ai.decisionsReady()),
@@ -1156,7 +1169,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       await chat
         .send(VEO_AGENT_USER_ID, roomId, {
           clientId: stableId(`welcome-${roomId}`),
-          body: welcomeText(await listenerOf(userId)),
+          body: welcomeText(
+            await listenerOf(userId),
+            await veoAgentName(database),
+          ),
         })
         .catch((error) => {
           logger.warn({ err: error }, "veo-agent welcome failed");

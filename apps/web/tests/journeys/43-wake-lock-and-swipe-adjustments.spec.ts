@@ -150,13 +150,28 @@ test.describe("fullscreen touch swipe adjustments on phone", () => {
     await openLesson(page, course, 1);
     await expectVideoToPlay(page);
 
-    const player = page.getByRole("region", { name: /^Lesson video player/u });
-    const toggleFs = player.getByRole("button", {
+    // On a phone the lower controls sit beside the player's region, not in it.
+    // Also found while the controls are hidden, as they are during a swipe.
+    const toggleFs = page.getByRole("button", {
+      name: "Toggle fullscreen",
+      exact: true,
+      includeHidden: true,
+    });
+    // The controls hide by themselves: a tap on the picture brings them back.
+    const shownToggleFs = page.getByRole("button", {
       name: "Toggle fullscreen",
       exact: true,
     });
-    await toggleFs.tap({ force: true });
-
+    await expect(async () => {
+      if ((await shownToggleFs.count()) === 0) {
+        await page
+          .getByRole("button", {
+            name: "Play or pause video; tap to show controls",
+          })
+          .tap({ timeout: 1_000 });
+      }
+      await shownToggleFs.tap({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
     await expect(toggleFs).toHaveAttribute("aria-pressed", "true");
 
     /**
@@ -192,13 +207,14 @@ test.describe("fullscreen touch swipe adjustments on phone", () => {
       );
 
     // 1. Left 30% swipe down decreases brightness and shows the black scrim.
-    await touchSwipe(
-      page,
-      await playerFractionToClient(0.15, 0.25),
-      await playerFractionToClient(0.15, 0.65),
-    );
-    const brightnessHud = page.locator('[aria-label^="Brightness "]');
-    await expect(brightnessHud).toBeVisible();
+    // The level goes away when the finger lifts, so it is looked for during
+    // the swipe.
+    const dimFrom = await playerFractionToClient(0.15, 0.25);
+    const dimTo = await playerFractionToClient(0.15, 0.65);
+    await Promise.all([
+      page.getByRole("status", { name: /^Brightness \d+%$/u }).waitFor(),
+      touchSwipe(page, dimFrom, dimTo),
+    ]);
     const scrim = page.locator("[data-player-brightness-overlay]");
     await expect(scrim).toBeVisible();
     const dimmedOpacity = await scrim.evaluate((el) =>
@@ -223,12 +239,12 @@ test.describe("fullscreen touch swipe adjustments on phone", () => {
     );
     expect(initialVol).toBe(1);
 
-    await touchSwipe(
-      page,
-      await playerFractionToClient(0.85, 0.25),
-      await playerFractionToClient(0.85, 0.6),
-    );
-    await expect(page.locator('[aria-label^="Volume "]')).toBeVisible();
+    const quietFrom = await playerFractionToClient(0.85, 0.25);
+    const quietTo = await playerFractionToClient(0.85, 0.6);
+    await Promise.all([
+      page.getByRole("status", { name: /^Volume \d+%$/u }).waitFor(),
+      touchSwipe(page, quietFrom, quietTo),
+    ]);
     const loweredVol = await page.evaluate(
       () =>
         document.querySelector<HTMLVideoElement>(

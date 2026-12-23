@@ -2768,9 +2768,10 @@ export function createChatRepository() {
     // -------------------------------------------------------------- the bus
     /** Publishes after the change committed; never call inside its transaction. */
     async publish(db: Executor, payloads: readonly string[]) {
-      for (const payload of payloads) {
-        await sql`select pg_notify(${CHAT_CHANNEL}, ${payload})`.execute(db);
-      }
+      if (payloads.length === 0) return;
+      // One statement: a chat bot renamed tells every chat it is in.
+      await sql`select pg_notify(${CHAT_CHANNEL}, payload)
+        from unnest(${[...payloads]}::text[]) as payload`.execute(db);
     },
   };
 }

@@ -356,7 +356,7 @@ async function answerBootstrap(
   // Asks for the master playlist inline, saving the player that request,
   // for the seek-preview storyboard when the video has one, for where the
   // learner left the lesson, and for the video's subtitle tracks.
-  const path = `${playbackPath(options, "playback-bootstrap")}?inlineManifest=1&storyboard=1&resume=1&subtitles=1`;
+  const path = `${playbackPath(options, "playback-bootstrap")}?inlineManifest=1&storyboard=1&resume=1&subtitles=1&pathToken=1`;
   const askedBy = keptViewer();
   let response: Response;
   try {

@@ -253,3 +253,12 @@ export async function countTurnsSince(
     .executeTakeFirstOrThrow();
   return Number(row.count);
 }
+
+/** Every chat with the agent, to tell them it changed. */
+export async function listConversationRoomIds(database: DatabaseExecutor) {
+  const rows = await database
+    .selectFrom("veo_agent_conversations")
+    .select("room_id")
+    .execute();
+  return rows.map((row) => row.room_id);
+}

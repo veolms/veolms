@@ -172,19 +172,16 @@ test("right-clicking a message near the composer keeps the chat input usable", a
   const startClaude = page.getByRole("button", {
     name: /Claude.*tap to start/u,
   });
-  if (await startClaude.count()) {
-    await startClaude.click();
-    await expect(page.getByText(/Tell Claude what you need/u)).toBeVisible();
-  } else {
-    await page
-      .getByRole("list", { name: "Chats" })
-      .getByText("Claude", { exact: true })
-      .click();
-  }
+  const claudeChat = page
+    .getByRole("list", { name: "Chats" })
+    .getByText("Claude", { exact: true });
+  // One of the two, once the page knows whether the chat was opened before.
+  await expect(startClaude.or(claudeChat)).toBeVisible();
+  await startClaude.or(claudeChat).click();
 
+  // The list of messages is there from the first message on.
   const log = page.getByRole("log", { name: "Messages" });
-  await expect(log).toBeVisible();
-  const composer = page.getByPlaceholder("Type a message");
+  const composer = page.getByPlaceholder(/^Message Claude/u);
   const menu = page.getByRole("menu", { name: "Message options" });
   const expectMenuAboveComposer = async () => {
     await expect(menu).toBeVisible();
@@ -207,11 +204,11 @@ test("right-clicking a message near the composer keeps the chat input usable", a
   for (const body of bodies) {
     await composer.fill(body);
     await composer.press("Enter");
-    await expect(log.getByText(body, { exact: true })).toBeVisible();
+    await expect(log.getByText(body)).toBeVisible();
   }
 
   for (const body of [first, middle, last]) {
-    const message = log.getByText(body, { exact: true });
+    const message = log.getByText(body);
     await message.scrollIntoViewIfNeeded();
     await message.click({ button: "right" });
     await expect(page.getByRole("menuitem", { name: "Reply" })).toBeVisible();
@@ -220,7 +217,7 @@ test("right-clicking a message near the composer keeps the chat input usable", a
     await expect(page.getByRole("menuitem", { name: "Reply" })).toHaveCount(0);
   }
 
-  const bottom = log.getByText(last, { exact: true });
+  const bottom = log.getByText(last);
   await bottom.scrollIntoViewIfNeeded();
   await bottom.click({ button: "right" });
   await expectMenuAboveComposer();
@@ -237,7 +234,5 @@ test("right-clicking a message near the composer keeps the chat input usable", a
   await expect(composer).toBeFocused();
   await composer.fill("composer still works");
   await composer.press("Enter");
-  await expect(
-    log.getByText("composer still works", { exact: true }),
-  ).toBeVisible();
+  await expect(log.getByText("composer still works")).toBeVisible();
 });

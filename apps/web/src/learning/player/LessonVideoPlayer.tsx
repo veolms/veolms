@@ -98,6 +98,7 @@ import {
   writeVolumePreference,
 } from "./lessonPlayerPersistence";
 import { createLearningLessonVideoSource } from "./lessonVideoSource";
+import { showOriginalThumbnail } from "../../courses/courseMedia";
 import { claimNumberKeysForVideo } from "../../keyboardShortcuts";
 import {
   MINI_PLAYER_THEME,
@@ -522,6 +523,8 @@ function LessonPictureBackdrop({
       {src ? (
         <>
           <img
+            // A new element for a new picture: a failed one stays hidden.
+            key={src}
             src={src}
             alt=""
             decoding="async"
@@ -529,7 +532,8 @@ function LessonPictureBackdrop({
             // message; the shade below keeps the message readable.
             className="size-full scale-105 object-cover opacity-70 blur-[3px]"
             onError={(event) => {
-              event.currentTarget.hidden = true;
+              if (!showOriginalThumbnail(event.currentTarget))
+                event.currentTarget.hidden = true;
             }}
           />
           <span className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgb(0_0_0/0.62)_0,rgb(0_0_0/0.32)_55%,rgb(0_0_0/0.6)_100%)] [img[hidden]+&]:hidden" />
@@ -814,6 +818,7 @@ export function LessonVideoPlayer({
         : protectedPlayback,
       segmentToken: playbackBootstrap?.segmentToken,
       segmentTokenExpiresAt: playbackBootstrap?.segmentTokenExpiresAt,
+      pathToken: playbackBootstrap?.pathToken,
       inlinedMasterManifest: playbackBootstrap?.inlinedMasterManifest,
       subtitles: playbackBootstrap?.subtitles,
       refreshSegmentToken:
@@ -2260,6 +2265,7 @@ export function LessonVideoPlayer({
       >
         {media.thumbnailSrc ? (
           <img
+            key={media.thumbnailSrc}
             src={media.thumbnailSrc}
             alt=""
             decoding="async"
@@ -2268,7 +2274,8 @@ export function LessonVideoPlayer({
               playbackUnavailableMessage && "opacity-30",
             )}
             onError={(event) => {
-              event.currentTarget.hidden = true;
+              if (!showOriginalThumbnail(event.currentTarget))
+                event.currentTarget.hidden = true;
             }}
           />
         ) : null}

@@ -72,6 +72,13 @@ export const videoPlaybackBootstrapSchema = z.strictObject({
    * (`subtitles=1`), for the same reason as `inlinedMasterManifest`.
    */
   subtitles: z.array(videoPlaybackSubtitleSchema).optional(),
+  /**
+   * `segmentToken` sits in the URL path (`/t/<token>/`, Veo Media), not in
+   * a query: a renewed token replaces it there. Sent only to callers that
+   * ask for it (`pathToken=1`), for the same reason as
+   * `inlinedMasterManifest`; others get no token for such a video.
+   */
+  pathToken: z.literal(true).optional(),
 });
 
 /** Query of the playback bootstrap request. */
@@ -84,6 +91,8 @@ export const videoPlaybackBootstrapQuerySchema = z.object({
   resume: z.enum(["0", "1"]).optional(),
   /** `1` asks for `subtitles`, the video's subtitle tracks. */
   subtitles: z.enum(["0", "1"]).optional(),
+  /** `1`: the page can renew a token kept in the URL path (`pathToken`). */
+  pathToken: z.enum(["0", "1"]).optional(),
 });
 
 /**
@@ -105,6 +114,8 @@ export const heroVideoPlaybackSchema = z.strictObject({
 export const videoPlaybackTokenSchema = z.strictObject({
   token: z.string().min(1),
   expiresAt: z.number().int().positive(),
+  /** The token goes in the URL path (`/t/<token>/`), not in a query. */
+  pathToken: z.literal(true).optional(),
 });
 
 export type VideoPlaybackBootstrap = z.infer<

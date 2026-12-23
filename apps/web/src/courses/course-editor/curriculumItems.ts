@@ -120,7 +120,7 @@ export const getLessonMediaInfo = (
       undefined,
     thumbnailUrl:
       lesson.contentType === "video"
-        ? mediaService.getVideoThumbnailUrl(mediaId)
+        ? mediaService.getVideoThumbnailUrl(mediaId, 1280)
         : undefined,
   };
 };

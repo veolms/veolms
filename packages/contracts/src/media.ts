@@ -22,6 +22,13 @@ export const MEDIA_MAX_SIZES = {
   document: 100 * 1024 * 1024, // 100MB
 } as const;
 
+/**
+ * The largest file sent to storage in one request. Storage behind
+ * Cloudflare refuses a request body over 100 MB (Free/Pro); a larger file
+ * goes up in parts (`/media/multipart/start`).
+ */
+export const SINGLE_PUT_MAX_BYTES = 95_000_000;
+
 // --- Video Jobs & Transcoding ---
 export const VIDEO_JOB_STATUSES = [
   "queued",
@@ -211,15 +218,12 @@ export const presignMediaResponseSchema = z.object({
 });
 
 /**
- * Resumable video uploads are stored with S3/R2 multipart uploads. The part
+ * Resumable uploads (every video, and any other file over
+ * `SINGLE_PUT_MAX_BYTES`) are stored with S3/R2 multipart uploads. The part
  * size is chosen by the API so a client can slice the file identically on
  * every attempt, including after a reload.
  */
-export const multipartUploadStartRequestSchema =
-  presignMediaRequestSchema.refine((data) => data.type === "video", {
-    message: "Multipart uploads are only available for videos",
-    path: ["type"],
-  });
+export const multipartUploadStartRequestSchema = presignMediaRequestSchema;
 
 export const multipartUploadStartResponseSchema = z.strictObject({
   mediaAssetId: z.uuid(),

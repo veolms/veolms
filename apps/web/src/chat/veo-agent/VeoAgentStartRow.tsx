@@ -20,6 +20,7 @@ export function VeoAgentStartRow({
   const open = useOpenVeoAgent();
   if (!info.data?.available) return null;
   const roomId = info.data.roomId;
+  const name = info.data.agent?.name ?? "Veo";
   if (roomId && listedRoomIds.has(roomId)) return null;
   return (
     <button
@@ -35,9 +36,9 @@ export function VeoAgentStartRow({
       }
       className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover) disabled:cursor-default"
     >
-      <ChatAvatar name="Veo" assistant />
+      <ChatAvatar name={name} url={info.data.agent?.avatarUrl} assistant />
       <span className="min-w-0">
-        <span className="block truncate text-[0.98rem]">Veo</span>
+        <span className="block truncate text-[0.98rem]">{name}</span>
         <span className="block truncate text-[0.8rem] text-(--muted)">
           {info.data.canMakeTasks
             ? "Tasks, messages and support · tap to start"

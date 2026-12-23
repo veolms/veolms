@@ -14,6 +14,8 @@ export {
   isInlinableHlsPlaylist,
   playbackTokenQueryParameter,
   resolveInlinedMasterManifest,
+  pathTokenCacheKey,
+  withPathToken,
 } from "./hls-inline-manifest";
 export {
   abandonEarlyShakaPreloadSession,

@@ -261,16 +261,14 @@ export function createChatAssistantBridge(
 
     /** Asks open chat tabs to reload room metadata (e.g. assistant avatar changes). */
     async notifyRoomsChanged(roomIds: readonly string[]) {
-      await Promise.all(
-        roomIds.map((roomId) =>
-          repository
-            .publish(
-              database,
-              encodeChatEvent({ type: "room", roomId, eventSeq: 0 }),
-            )
-            .catch(() => undefined),
-        ),
-      );
+      await repository
+        .publish(
+          database,
+          roomIds.flatMap((roomId) =>
+            encodeChatEvent({ type: "room", roomId, eventSeq: 0 }),
+          ),
+        )
+        .catch(() => undefined);
     },
   };
 }

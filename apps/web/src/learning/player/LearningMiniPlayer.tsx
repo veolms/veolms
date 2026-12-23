@@ -648,6 +648,7 @@ export function LearningMiniPlayer({
       protectedPlayback: playbackBootstrap.source === "paid-bootstrap-api",
       segmentToken: playbackBootstrap.segmentToken,
       segmentTokenExpiresAt: playbackBootstrap.segmentTokenExpiresAt,
+      pathToken: playbackBootstrap.pathToken,
       inlinedMasterManifest: playbackBootstrap.inlinedMasterManifest,
       subtitles: playbackBootstrap.subtitles,
       refreshSegmentToken: playbackBootstrap.segmentToken

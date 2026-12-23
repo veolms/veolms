@@ -26,9 +26,39 @@ function canvasToBlob(
 }
 
 /**
+ * A drawn picture as a file: WebP when the browser can write it, else JPEG.
+ * Safari cannot write WebP and quietly gives a PNG instead, so the file is
+ * named and typed by what it really is (uploads check the bytes).
+ */
+export async function pictureCanvasToFile(
+  canvas: HTMLCanvasElement,
+  context: CanvasRenderingContext2D,
+  fileName: string,
+  quality: number,
+): Promise<File> {
+  let blob = await canvasToBlob(canvas, "image/webp", quality);
+  if (blob?.type !== "image/webp") {
+    // JPEG has no see-through pixels: paint them white, not black.
+    context.globalCompositeOperation = "destination-over";
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    blob = await canvasToBlob(canvas, "image/jpeg", quality);
+  }
+  if (!blob) throw new Error("This browser could not prepare the picture.");
+
+  const extension = blob.type === "image/webp" ? "webp" : "jpg";
+  // The upload refuses a name over 255 characters, extension included.
+  const base =
+    fileName
+      .replace(/\.[^./]+$/, "")
+      .trim()
+      .slice(0, 255 - extension.length - 1) || "picture";
+  return new File([blob], `${base}.${extension}`, { type: blob.type });
+}
+
+/**
  * The part of a picture the person framed, as a new file in the frame's own
  * shape, at most `maxWidth` wide (never larger than the part's own pixels).
- * WebP when the browser can write it, else JPEG.
  */
 export async function cropPictureToFile(
   imageUrl: string,
@@ -65,22 +95,5 @@ export async function cropPictureToFile(
     height,
   );
 
-  let blob = await canvasToBlob(canvas, "image/webp", 0.9);
-  if (blob?.type !== "image/webp") {
-    // JPEG has no see-through pixels: paint them white, not black.
-    context.globalCompositeOperation = "destination-over";
-    context.fillStyle = "#fff";
-    context.fillRect(0, 0, width, height);
-    blob = await canvasToBlob(canvas, "image/jpeg", 0.9);
-  }
-  if (!blob) throw new Error("This browser could not prepare the picture.");
-
-  const extension = blob.type === "image/webp" ? "webp" : "jpg";
-  // The upload refuses a name over 255 characters, extension included.
-  const base =
-    fileName
-      .replace(/\.[^./]+$/, "")
-      .trim()
-      .slice(0, 255 - extension.length - 1) || "picture";
-  return new File([blob], `${base}.${extension}`, { type: blob.type });
+  return pictureCanvasToFile(canvas, context, fileName, 0.9);
 }

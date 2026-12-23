@@ -43,6 +43,7 @@ export function createLearningLessonVideoSource(options: {
   protectedPlayback?: boolean;
   segmentToken?: string;
   segmentTokenExpiresAt?: number;
+  pathToken?: boolean;
   /** The master playlist from the bootstrap, served in place of fetching it. */
   inlinedMasterManifest?: string;
   /** The video's subtitle tracks from the bootstrap (WebVTT). */
@@ -50,6 +51,7 @@ export function createLearningLessonVideoSource(options: {
   refreshSegmentToken?: () => Promise<{
     token: string;
     expiresAt?: number;
+    pathToken?: boolean;
   } | null>;
 }): VideoSource {
   const hls = isHlsUrl(options.media.src);
@@ -82,6 +84,7 @@ export function createLearningLessonVideoSource(options: {
             protectedPlayback: options.protectedPlayback,
             segmentToken: options.segmentToken,
             segmentTokenExpiresAt: options.segmentTokenExpiresAt,
+            pathToken: options.pathToken,
             refreshSegmentToken: options.refreshSegmentToken,
           }),
         }

@@ -167,6 +167,17 @@ export const veoAgentInfoResponseSchema = z.object({
   /** The agent's AI (Decisions) is switched on and has its key. */
   ready: z.boolean(),
   suggestions: z.array(veoAgentSuggestionSchema),
+  /** Its name and photo; null when not available. */
+  agent: z
+    .object({
+      userId: z.uuid(),
+      name: z.string(),
+      avatarUrl: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
+  /** Whether the signed-in person may change its name and photo. */
+  canEditProfile: z.boolean().optional(),
 });
 export type VeoAgentInfoResponse = z.infer<typeof veoAgentInfoResponseSchema>;
 

@@ -58,6 +58,7 @@ import {
 import { useChatDraft } from "../store/chatDrafts.store";
 import { useTouchLongPress } from "../storage/useTouchLongPress";
 import { useAssistantInfo, useAssistantRoomId } from "../services/assistant";
+import { useVeoAgentInfo } from "../services/veo-agent";
 import { AssistantStartRow } from "./assistant/AssistantStartRow";
 import { VeoAgentStartRow } from "./veo-agent/VeoAgentStartRow";
 import { ChatAvatar } from "./ChatAvatar";
@@ -528,6 +529,9 @@ function ChatRow({
 }) {
   const client = useQueryClient();
   const assistantRoomId = useAssistantRoomId();
+  const agentRoomId = useVeoAgentInfo().data?.roomId;
+  // A bot without a photo shows its mark, not initials.
+  const isBotRoom = room.id === assistantRoomId || room.id === agentRoomId;
   const [photoOpen, setPhotoOpen] = useState(false);
   const myState = useUpdateMyChatState();
   const block = useBlockUser();
@@ -665,7 +669,7 @@ function ChatRow({
           name={room.title}
           url={roomAvatarUrl(room)}
           group={room.kind !== "direct"}
-          assistant={room.id === assistantRoomId}
+          assistant={isBotRoom}
           onClose={() => setPhotoOpen(false)}
           onMessage={() => {
             setPhotoOpen(false);
@@ -698,7 +702,7 @@ function ChatRow({
           name={room.title}
           url={roomAvatarUrl(room)}
           group={room.kind !== "direct"}
-          assistant={room.id === assistantRoomId}
+          assistant={isBotRoom}
         />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex items-baseline gap-2">

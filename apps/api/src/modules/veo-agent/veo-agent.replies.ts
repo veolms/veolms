@@ -65,10 +65,10 @@ const abilities = ({ isTeam, canMessage }: Listener) =>
     ? `I can set up tasks${canMessage ? ", send a message to a learner" : ""} and create support tickets. You confirm before anything happens.`
     : "Tell me about a problem or share an idea and I'll send it to the team.";
 
-export const welcomeText = (who: Listener) =>
+export const welcomeText = (who: Listener, name = "Veo") =>
   who.isTeam
-    ? `Hi ${who.firstName}, I'm Veo, your team bot. How may I help you? ${abilities(who)}`
-    : `Hi ${who.firstName}, I'm Veo, your support bot. How may I help you? Tell me about a problem or share an idea. I'll create a support ticket and message you here when it's resolved.`;
+    ? `Hi ${who.firstName}, I'm ${name}, your team bot. How may I help you? ${abilities(who)}`
+    : `Hi ${who.firstName}, I'm ${name}, your support bot. How may I help you? Tell me about a problem or share an idea. I'll create a support ticket and message you here when it's resolved.`;
 
 const STUCK = "Still stuck? Tell me what happens and I'll send it to the team.";
 

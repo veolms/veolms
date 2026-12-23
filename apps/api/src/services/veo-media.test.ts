@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { test } from "node:test";
-import { isVeoMediaConnected } from "./veo-media.ts";
+import {
+  isVeoMediaConnected,
+  parseVeoMediaPlayback,
+  signVeoMediaPlaybackToken,
+  veoMediaVideoFolder,
+  verifyVeoMediaWebhook,
+} from "./veo-media.ts";
 
 function stubFetch(answer: () => Response | Promise<Response>) {
   const urls: string[] = [];
@@ -98,4 +105,123 @@ await test("without the MediaConvert strategy or an endpoint, nothing is asked",
     false,
   );
   assert.equal(stub.urls.length, 0);
+});
+
+/** As Veo Media signs: t=<seconds>,v1=<hex HMAC of "<t>.<body>">. */
+function sign(secret: string, body: string, t: number) {
+  const mac = createHmac("sha256", secret).update(`${t}.${body}`).digest("hex");
+  return `t=${t},v1=${mac}`;
+}
+
+await test("a Veo Media webhook signed with the secret over the exact body is accepted", () => {
+  const body = '{"type":"video.ready","data":{"video":{"id":"vid_1"}}}';
+  const now = 1_800_000_000;
+  assert.equal(
+    verifyVeoMediaWebhook("whsec", body, sign("whsec", body, now - 60), now),
+    true,
+  );
+});
+
+await test("a tampered body, another secret or a broken header is refused", () => {
+  const body = '{"type":"video.ready","data":{"video":{"id":"vid_1"}}}';
+  const now = 1_800_000_000;
+  const header = sign("whsec", body, now);
+  assert.equal(
+    verifyVeoMediaWebhook("whsec", body.replace("vid_1", "vid_2"), header, now),
+    false,
+  );
+  assert.equal(verifyVeoMediaWebhook("other", body, header, now), false);
+  assert.equal(verifyVeoMediaWebhook("whsec", body, "v1=abc", now), false);
+  assert.equal(
+    verifyVeoMediaWebhook("whsec", body, `t=${now},v1=zz`, now),
+    false,
+  );
+});
+
+await test("a signature more than 5 minutes off is refused (a replay)", () => {
+  const body = "{}";
+  const now = 1_800_000_000;
+  assert.equal(
+    verifyVeoMediaWebhook("whsec", body, sign("whsec", body, now - 301), now),
+    false,
+  );
+  assert.equal(
+    verifyVeoMediaWebhook("whsec", body, sign("whsec", body, now + 301), now),
+    false,
+  );
+});
+
+await test("direct Veo Media counts as connected without asking anything", async () => {
+  const stub = stubFetch(veoMedia);
+  assert.equal(
+    await isVeoMediaConnected(
+      {
+        VIDEO_DISPATCH_STRATEGY: "fleet",
+        MEDIACONVERT_ENDPOINT: undefined,
+        VEO_MEDIA_API_URL: "https://media-api.test",
+        VEO_MEDIA_API_KEY: "key",
+      },
+      { fetch: stub.fetch },
+    ),
+    true,
+  );
+  assert.equal(stub.urls.length, 0);
+});
+
+// Made by Veo Media's own signPlaybackToken (media-core playback.ts) with
+// these inputs; a change on either side breaks playback.
+const VECTOR_FOLDER = "o/org_abc123/v/vid_xyz789/";
+const VECTOR_TOKEN =
+  "pk_test1.1800000000.by9vcmdfYWJjMTIzL3YvdmlkX3h5ejc4OS8.41aa74a05dd0b8c9b322719e1b7a59c736e08dff5f22c01af344b45b55cc3025";
+const VECTOR_VIEWER_TOKEN =
+  "pk_test1.1800000000.by9vcmdfYWJjMTIzL3YvdmlkX3h5ejc4OS8.NTUwZTg0MDAtZTI5Yi00MWQ0LWE3MTYtNDQ2NjU1NDQwMDAw.a21ab66735c0d1bf0b68b93cca66abcb54e5891690b5c2d129aebed9e3f66e33";
+
+void test("playback tokens are signed exactly as Veo Media signs them", () => {
+  assert.equal(veoMediaVideoFolder("org_abc123", "vid_xyz789"), VECTOR_FOLDER);
+  assert.equal(
+    signVeoMediaPlaybackToken(
+      "pk_test1",
+      "secret-for-tests",
+      VECTOR_FOLDER,
+      1800000000,
+    ),
+    VECTOR_TOKEN,
+  );
+  assert.equal(
+    signVeoMediaPlaybackToken(
+      "pk_test1",
+      "secret-for-tests",
+      VECTOR_FOLDER,
+      1800000000,
+      "550e8400-e29b-41d4-a716-446655440000",
+    ),
+    VECTOR_VIEWER_TOKEN,
+  );
+  assert.throws(() =>
+    signVeoMediaPlaybackToken("k", "s", VECTOR_FOLDER, 1, "x".repeat(129)),
+  );
+});
+
+void test("a playback answer gives its token, folder, revision and manifests", () => {
+  assert.deepEqual(
+    parseVeoMediaPlayback({
+      hls: `https://d.test/t/${VECTOR_VIEWER_TOKEN}/r3/master.a.m3u8`,
+      dash: `https://d.test/t/${VECTOR_VIEWER_TOKEN}/r3/manifest-oa.a.mpd`,
+      final: false,
+    }),
+    {
+      token: VECTOR_VIEWER_TOKEN,
+      playback: {
+        folder: VECTOR_FOLDER,
+        revision: 3,
+        hls: "master.a.m3u8",
+        dash: "manifest-oa.a.mpd",
+        final: false,
+      },
+    },
+  );
+  assert.equal(
+    parseVeoMediaPlayback({ hls: "https://d.test/x.m3u8", dash: "" }),
+    null,
+  );
 });

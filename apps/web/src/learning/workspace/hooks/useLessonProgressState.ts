@@ -276,6 +276,7 @@ export function useLessonProgressState({
         thumbnailMediaId: nextLessonRecord?.thumbnailMediaId,
         videoMediaId: nextLessonMediaId,
         fallback: courseThumbnail,
+        width: 640,
       }),
       lectureNumber: nextIndex >= 0 ? nextIndex + 1 : undefined,
       totalLessons: lessonSequence.length,

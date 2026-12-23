@@ -38,6 +38,7 @@ import {
   isSupportedDiscussionUploadMimeType,
 } from "../discussion-uploads/index.ts";
 import { createStorageGuard } from "../storage/index.ts";
+import { veoAgentName } from "../veo-agent/veo-agent.profile.ts";
 import * as staffRepository from "./support-staff.repository.ts";
 import { routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
@@ -287,7 +288,7 @@ export function createSupportService({
               ticketNumber: Number(ticket.number),
               ticketKind: kind,
               ticketTitle: title.slice(0, 200),
-              assignedByName: "Veo",
+              assignedByName: await veoAgentName(trx),
             },
           });
         }

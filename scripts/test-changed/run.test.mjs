@@ -1,10 +1,19 @@
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { atMostTwo, journeyFailures, makeRunDir, packageRuns } from "./run.mjs";
+import {
+  atMostTwo,
+  journeyFailures,
+  makeRunDir,
+  packageRuns,
+  readJson,
+  readJsonLines,
+  runNode,
+} from "./run.mjs";
 
 test("journey failures come out of Playwright's JSON report with file, line and clean message", () => {
   const repoRoot = path.resolve("/repo");
@@ -177,4 +186,69 @@ test("two runs started in the same second get their own folders", () => {
     assert.ok(fs.statSync(dir).isDirectory());
     assert.match(path.basename(dir), /^2026-12-21T06-30-00-/);
   }
+});
+
+// The command keeps printing until its children are up, so only its own start counts as silence.
+const SILENT = 5000;
+
+test("a command that goes silent is stopped, with every child, and its log says so", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "silent-"));
+  const log = path.join(dir, "log.txt");
+  const child =
+    'require("fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)';
+  const parent = `
+    const fs = require("fs"), { spawn } = require("child_process");
+    for (const [name, detached] of [["same.txt", false], ["own-group.txt", true]])
+      spawn(process.execPath, ["-e", ${JSON.stringify(child)}, name], { detached, stdio: "ignore" });
+    const up = (f) => fs.existsSync(f) && fs.readFileSync(f, "utf8") !== "";
+    const giveUp = Date.now() + 60000; // then it falls silent, is stopped, and the test fails
+    const t = setInterval(() => {
+      console.log("starting");
+      if (Date.now() > giveUp || (up("same.txt") && up("own-group.txt"))) clearInterval(t);
+    }, 100);
+    setInterval(() => {}, 1000);`;
+  assert.deepEqual(
+    await runNode(["-e", parent], { cwd: dir, log, silentMs: SILENT }),
+    { code: 1, stopped: true },
+  );
+  assert.match(fs.readFileSync(log, "utf8"), /stopped: no output for/);
+  for (const name of ["same.txt", "own-group.txt"]) {
+    const pid = Number(fs.readFileSync(path.join(dir, name), "utf8"));
+    const alive = () => {
+      if (process.platform !== "win32") {
+        const { stdout } = spawnSync("ps", ["-o", "stat=", "-p", String(pid)]);
+        return /^\s*[^Z\s]/.test(stdout); // Z: dead, only not cleared away yet
+      }
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    for (let i = 0; i < 25 && alive(); i++)
+      await new Promise((r) => setTimeout(r, 200)); // Linux clears a dead process a moment later
+    const survived = alive();
+    if (survived) process.kill(pid, "SIGKILL");
+    assert.ok(!survived, `the child of ${name} is still running`);
+  }
+});
+
+test("a command that keeps printing is left alone past the silent limit", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "talking-"));
+  const talk = `const end = Date.now() + ${SILENT + 1500}; const t = setInterval(() => { console.log("on"); if (Date.now() > end) clearInterval(t); }, 250)`;
+  const log = path.join(dir, "log.txt");
+  assert.deepEqual(
+    await runNode(["-e", talk], { cwd: dir, log, silentMs: SILENT }),
+    { code: 0, stopped: false },
+  );
+});
+
+test("a results file cut off by a forced stop does not crash the tool", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cut-"));
+  const file = path.join(dir, "cut.json");
+  fs.writeFileSync(file, '{"suites":[{"sp');
+  assert.equal(readJson(file), null);
+  assert.equal(readJson(path.join(dir, "missing.json")), null);
+  fs.writeFileSync(file, '{"name":"a"}\n{"name":"b');
+  assert.deepEqual(readJsonLines(file), [{ name: "a" }]);
 });

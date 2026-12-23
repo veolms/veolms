@@ -56,11 +56,12 @@ await test("a few thousand files are searched quickly", () => {
     kind: "video" as const,
     source: "chat" as const,
   }));
-  const started = performance.now();
+  // Processor time, not clock time: other tests run beside this one.
+  const started = process.cpuUsage();
   const found = files.filter((file) =>
     fileMatchesSearch("javscript vdieo", file),
   );
-  const took = performance.now() - started;
+  const took = process.cpuUsage(started).user / 1_000;
   assert.equal(found.length, 2_500);
   assert.ok(took < 1_000, `took ${Math.round(took)} ms`);
 });

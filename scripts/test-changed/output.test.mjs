@@ -182,3 +182,30 @@ test("two journeys that fail inside the same helper count as two failed files", 
   assert.match(text, /^FAIL journeys 2 of 2 files 9\.0s$/m);
   assert.ok(text.includes("apps/web/tests/journeys/support/test.ts:3"));
 });
+
+test("a hung group says that all its files run again, not how many failed", () => {
+  const files = ["apps/api/src/a.test.ts", "apps/api/src/b.test.ts"];
+  const selection = {
+    apiUnit: files,
+    packageUnit: [],
+    flows: [],
+    journeys: [],
+    runAll: false,
+    ruleMissing: [],
+    notCoveredByJourney: [],
+    noTestsNeeded: [],
+  };
+  const result = {
+    group: "api-unit",
+    files,
+    ok: false,
+    stopped: true,
+    seconds: 900,
+    failures: [{ name: "hung, not all tests ran", message: "stopped" }],
+    log: "x.log",
+  };
+  assert.match(
+    formatScreen(selection, [result], "run", 1),
+    /FAIL api-unit hung, all 2 files run again next time 900\.0s/,
+  );
+});
