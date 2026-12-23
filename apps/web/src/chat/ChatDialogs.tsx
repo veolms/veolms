@@ -139,13 +139,15 @@ export function CancelRecordingDialog({
       onClose={onClose}
       closeOnBack={false}
       footer={
-        <div className="mt-6 flex justify-end gap-2">
-          <button type="button" className={pill} onClick={onClose}>
+        /* Two long labels: one line each, the second under the first on a
+           very narrow phone. */
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <button type="button" className={cn(pill, "px-4")} onClick={onClose}>
             Keep recording
           </button>
           <button
             type="button"
-            className={dangerPill}
+            className={cn(dangerPill, "px-4")}
             onClick={onCancelRecording}
           >
             Cancel recording
