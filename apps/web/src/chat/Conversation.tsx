@@ -339,7 +339,11 @@ export function Conversation({
     open: dialog?.kind === "react",
     onDismiss: () => setDialog(null),
   });
-  const [forwarding, setForwarding] = useState<number[] | null>(null);
+  const [forwarding, setForwarding] = useState<{
+    seqs: number[];
+    /** One file of a group, picked in the media viewer. */
+    attachmentIds?: string[];
+  } | null>(null);
   const [person, setPerson] = useState<{
     person: CardPerson;
     anchor: HTMLElement | null;
@@ -594,7 +598,7 @@ export function Conversation({
     }
     switch (action) {
       case "forward":
-        setForwarding([message.seq]);
+        setForwarding({ seqs: [message.seq] });
         return;
       case "select":
         setSelected(new Set([message.seq]));
@@ -753,6 +757,15 @@ export function Conversation({
             onToast("Couldn't copy this image. Use Download instead."),
           );
         return;
+      case "forward":
+        // This file only, not the whole group it was sent in.
+        setForwarding({
+          seqs: [message.seq],
+          ...(message.attachments.length > 1
+            ? { attachmentIds: [item.attachment.id] }
+            : {}),
+        });
+        return;
       default:
         onAction(action, message);
     }
@@ -885,7 +898,9 @@ export function Conversation({
               );
             });
           }}
-          onForward={() => setForwarding([...selected].sort((a, b) => a - b))}
+          onForward={() =>
+            setForwarding({ seqs: [...selected].sort((a, b) => a - b) })
+          }
           single={(() => {
             if (selected.size !== 1) return null;
             const [seq] = [...selected];
@@ -1432,7 +1447,8 @@ export function Conversation({
       {forwarding ? (
         <ForwardDialog
           fromRoomId={room.id}
-          seqs={forwarding}
+          seqs={forwarding.seqs}
+          attachmentIds={forwarding.attachmentIds}
           onClose={() => setForwarding(null)}
           onToast={onToast}
           onDone={(roomIds) => {
