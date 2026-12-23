@@ -1257,4 +1257,41 @@ await test("a team member over a learner's storage limit can still send a file t
   assert.equal(codeOf(refused), "STORAGE_FULL");
 });
 
+await test("a voice message on a card reaches the ticket, and the team can open it", async () => {
+  const sender = await person("vavoice", "Vani Voice");
+  // A recording is refused unless it starts as its kind does (WebM here).
+  const bytes = Buffer.concat([
+    Buffer.from([0x1a, 0x45, 0xdf, 0xa3]),
+    Buffer.from("a voice recording"),
+  ]);
+  const card = await ticketCardWithFile(
+    sender.client,
+    await openChat(sender.client),
+    "The video has a problem, I explain it in the recording",
+    {
+      kind: "audio",
+      name: "voice-message.weba",
+      // What a browser's recorder names its recording.
+      mimeType: "audio/webm;codecs=opus",
+    },
+    bytes,
+  );
+  const made = ok<{ card: Card }>(
+    await confirmWithFile(sender.client, card.id, bytes),
+  ).card;
+
+  const stored = await flow.database
+    .selectFrom("support_attachments")
+    .select(["id", "mime_type", "file_name"])
+    .where("ticket_id", "=", made.result!.id)
+    .execute();
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0]!.mime_type, "audio/webm");
+  const opened = await admin.get(`/v1/support/attachments/${stored[0]!.id}`);
+  assert.equal(opened.status, 200);
+  assert.equal(opened.headers["content-type"], "audio/webm");
+  assert.match(String(opened.headers["content-disposition"]), /^inline;/);
+  assert.equal((opened.body as { raw?: string }).raw, bytes.toString());
+});
+
 await flow.close();
