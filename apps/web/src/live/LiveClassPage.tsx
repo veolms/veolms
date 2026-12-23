@@ -692,6 +692,10 @@ export function LiveClassPage() {
       // home indicator (max of their own padding and the inset).
       insets="sides"
       className="bg-(--canvas)"
+      // No reload for a missing file while on the call (chunk-reload.ts).
+      data-live-class={
+        phase === "call" || phase === "rejoining" ? "" : undefined
+      }
     >
       {body}
       <ToastNotification message={notice} onDismiss={() => setNotice(null)} />

@@ -4,6 +4,7 @@ import type { VideoEngine } from "@veolms/video-player";
 import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerSlash";
 
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { isChunkLoadError, reloadOnceForNewBuild } from "../lib/chunk-reload";
 
 const RETRY_MS = 5_000;
 /** A replay still missing after this many tries is not coming soon. */
@@ -153,6 +154,15 @@ export function LiveStreamPlayer({
         stalledAt = null;
       } catch (error) {
         if (cancelled) return;
+        // A release took the player's files, and without them there is no
+        // class to see: this once, reload into the new build.
+        if (
+          isChunkLoadError(error) &&
+          navigator.onLine &&
+          reloadOnceForNewBuild()
+        ) {
+          return;
+        }
         tries += 1;
         const reason =
           error instanceof Error
