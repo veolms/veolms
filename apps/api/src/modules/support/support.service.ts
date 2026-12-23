@@ -826,7 +826,7 @@ export function createSupportService({
   async function uploadAttachment(
     userId: string,
     file: IncomingSupportFile,
-    roles: readonly string[] = [],
+    roles: readonly string[],
   ): Promise<SupportAttachment> {
     if (!isSupportedDiscussionUploadMimeType(file.mimetype)) {
       throw httpError(
