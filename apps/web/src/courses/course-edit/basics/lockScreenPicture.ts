@@ -14,7 +14,7 @@ export const LOCK_SCREEN_PICTURE: CoursePictureKind = {
   noun: "lock screen picture",
   plural: "Lock screen pictures",
   adjustDescription:
-    "Drag the picture and zoom to frame it. Keep the main subject in the middle: phones may cut off the top and bottom.",
+    "Drag the picture and zoom to frame it. Keep the main subject in the middle: phones may cut off the edges.",
   emptyHint: `Drop a picture here, or choose a file. Square, at least ${COURSE_COVER_ART.minSide} × ${COURSE_COVER_ART.minSide}, up to 10 MB. Shown on the learner's phone, on the lock screen and in notifications, while a lesson keeps playing in the background. Avoid text in it.`,
   shownWhere:
     "Shown on the learner's phone, on the lock screen and in notifications, while a lesson keeps playing in the background.",

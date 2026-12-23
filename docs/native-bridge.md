@@ -480,8 +480,11 @@ screen, notifications) show its title, the course's title and a picture
   is not `https` (debug builds also take `http`) and clears what it showed.
 - **It belongs to the player, not the lesson page:** the lesson plays on in
   the mini player after its page closes. It is cleared when the player closes
-  or its lesson cannot play (locked, a reading), and left alone between two
-  lessons. The editor's preview player names nothing.
+  or its lesson cannot play (locked, a reading, a video that failed for
+  good), and left alone between two lessons. The editor's preview player
+  names nothing.
+- **Send `null` only when nothing plays here.** The app hides its media
+  controls on `null` when the page's video has nothing loaded.
 - A failure is only logged.
 
 ## Haptic feedback

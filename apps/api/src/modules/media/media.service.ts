@@ -22,7 +22,7 @@ import type {
   VideoPlaybackToken,
   VideoQualityLevel,
 } from "@veolms/contracts";
-import { SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
+import { MEDIA_MAX_SIZES, SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
 import { AppError } from "../../lib/errors.ts";
 import {
   IMAGE_SIZE_HEAD_BYTES,
@@ -1262,18 +1262,24 @@ export function createMediaService({
     ) {
       return null;
     }
-    const file = await services.storage.getObject(media.storage_key, {
-      range: `bytes=0-${IMAGE_SIZE_HEAD_BYTES - 1}`,
-    });
-    if (!file) return null;
-    const chunks: Buffer[] = [];
-    let bytes = 0;
-    for await (const chunk of file.body) {
-      chunks.push(Buffer.from(chunk));
-      bytes += chunk.length;
-      if (bytes >= IMAGE_SIZE_HEAD_BYTES) break;
+    // The start is nearly always enough. A JPEG's size can stand behind more
+    // metadata than that, so one not found there is looked for in it all.
+    for (const limit of [IMAGE_SIZE_HEAD_BYTES, MEDIA_MAX_SIZES.image]) {
+      const file = await services.storage.getObject(media.storage_key, {
+        range: `bytes=0-${limit - 1}`,
+      });
+      if (!file) return null;
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      for await (const chunk of file.body) {
+        chunks.push(Buffer.from(chunk));
+        bytes += chunk.length;
+        if (bytes >= limit) break;
+      }
+      const size = readImageSize(Buffer.concat(chunks), type);
+      if (size || type !== "image/jpeg" || bytes < limit) return size;
     }
-    return readImageSize(Buffer.concat(chunks), type);
+    return null;
   }
 
   /**

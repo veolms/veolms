@@ -39,7 +39,12 @@ function png(width: number, height: number): Buffer {
 /** A picture uploaded the way the editor does it. */
 async function uploadPicture(
   bytes: Buffer,
-  options: { contentType?: string; visibility?: "public" | "private" } = {},
+  options: {
+    contentType?: string;
+    visibility?: "public" | "private";
+    /** Leave it as an upload that has not finished. */
+    unfinished?: boolean;
+  } = {},
 ): Promise<string> {
   const contentType = options.contentType ?? "image/png";
   const presigned = await admin.post<PresignMediaResponse>(
@@ -55,6 +60,7 @@ async function uploadPicture(
   assert.equal(presigned.status, 200, JSON.stringify(presigned.body));
   const { uploadUrl, mediaAssetId } = presigned.body.data!;
   flow.storage.upload(uploadUrl, bytes);
+  if (options.unfinished) return mediaAssetId;
   const confirmed = await admin.post(
     `/v1/media/${mediaAssetId}/upload-complete`,
   );
@@ -176,6 +182,10 @@ await test("a picture the phone could not show well is refused", async () => {
     [
       "not public",
       await uploadPicture(png(1400, 1400), { visibility: "private" }),
+    ],
+    [
+      "still uploading",
+      await uploadPicture(png(1400, 1400), { unfinished: true }),
     ],
     ["no such picture", crypto.randomUUID()],
   ];

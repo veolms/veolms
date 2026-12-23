@@ -4,9 +4,9 @@ export interface ImageSize {
 }
 
 /**
- * How much of a file is enough to find its size. A PNG and a WebP say it in
- * their first bytes; a JPEG says it after its metadata, which can hold a
- * colour profile and a preview picture.
+ * How much of a file is nearly always enough to find its size. A PNG and a
+ * WebP say it in their first bytes; a JPEG says it after its metadata, which
+ * can hold a colour profile and a preview picture.
  */
 export const IMAGE_SIZE_HEAD_BYTES = 512 * 1024;
 

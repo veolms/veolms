@@ -701,6 +701,10 @@ export function createCourseService({
     ) {
       throw refuse("This picture must be a JPG, PNG or WebP image.");
     }
+    // An upload that is given up takes its row, and so the course's picture.
+    if (media.status !== "ready" && media.status !== "uploaded") {
+      throw refuse("This picture has not finished uploading.");
+    }
     if (!services.storage.isCdnPublicKey(media.storage_key)) {
       throw refuse("This picture must be uploaded as a public image.");
     }

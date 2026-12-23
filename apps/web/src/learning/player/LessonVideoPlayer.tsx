@@ -43,6 +43,7 @@ import { readLearningPreferences } from "../../settings/settingsPreferences";
 import { LessonAmbientProjection } from "./LessonAmbientProjection";
 import { LessonAudioArtwork } from "./LessonAudioArtwork";
 import { LessonTroubleIllustration } from "./LessonTroubleIllustration";
+import { useLastingPlaybackFailure } from "./useLastingPlaybackFailure";
 import { useMiniPlayerSwipeVolume } from "./useMiniPlayerSwipeVolume";
 import type { SubscribeOutsideFraction } from "./useLearningMiniPlayerGestures";
 import {
@@ -879,12 +880,18 @@ export function LessonVideoPlayer({
         (playbackBootstrapPending || !playbackMedia.src)));
   const playbackPaused = playbackSuspended || holdingPreviousLesson;
 
+  const { failed: videoFailed, noteEvent: notePlaybackFailure } =
+    useLastingPlaybackFailure(mediaKey);
   // A lesson that cannot play here (locked, a reading, failed) names nothing.
-  // One still being fetched leaves the lesson before it named.
+  // One still being fetched, or whose course (and so its title) is, leaves the
+  // lesson before it named.
   useNowPlaying(
-    !courseTitle || playbackAccessError || playbackUnavailableMessage
+    !courseTitle ||
+      playbackAccessError ||
+      playbackUnavailableMessage ||
+      videoFailed
       ? null
-      : playbackBootstrapPending || !playbackMedia.src
+      : playbackBootstrapPending || !playbackMedia.src || !lessonTitle
         ? undefined
         : {
             title: lessonTitle,
@@ -1127,6 +1134,7 @@ export function LessonVideoPlayer({
     (event: VideoPlayerEvent) => {
       trackWatchTime(event);
       playbackTelemetry.handle(event);
+      notePlaybackFailure(event);
       if (event.type === "fullscreenchange") {
         setPlayerFullscreen(event.detail.active);
       }
@@ -1507,6 +1515,7 @@ export function LessonVideoPlayer({
       finishMiniPlayerRestore,
       swipeHeldVolumeRef,
       mediaKey,
+      notePlaybackFailure,
       playbackTelemetry,
       onLessonEnded,
       onProgressChange,

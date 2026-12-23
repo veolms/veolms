@@ -285,3 +285,164 @@ for (const place of ["browser", "app"] as const) {
     }
   });
 }
+
+test("a mini player brought back after a reload names its lesson only if it may play", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    title: "Lock screen journey",
+    pricing: "free",
+    lessons: [{ title: "Breathing", preview: true }],
+  });
+  await academy.signedInLearner();
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page);
+  await page.getByRole("button", { name: /^Minimize/u }).click();
+  const miniPlayer = page.getByRole("complementary", {
+    name: "Mini player for Breathing",
+  });
+  await expect(miniPlayer).toBeVisible();
+
+  await page.reload();
+  await expect(miniPlayer).toBeVisible({ timeout: 60_000 });
+  await expect
+    .poll(async () => (await mediaControls(page))?.title)
+    .toBe("Breathing");
+
+  // The learner has lost the lesson since, or it is no longer published. The
+  // tab's own copy of the answer (kept for ten minutes) is gone.
+  for (const [status, code] of [
+    [403, "FORBIDDEN"],
+    [404, "COURSE_NOT_FOUND"],
+  ] as const) {
+    await context.route("**/playback-bootstrap*", (route) =>
+      route.fulfill({
+        status,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: false,
+          statusCode: status,
+          error: { code, message: "This lesson cannot be watched." },
+        }),
+      }),
+    );
+    const refused = page.waitForResponse(
+      (response) =>
+        response.url().includes("/playback-bootstrap") &&
+        response.status() === status,
+      { timeout: 30_000 },
+    );
+    await page.evaluate((prefix) => {
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+      }
+    }, "veolms-playback-bootstrap:");
+    await page.reload();
+    await refused;
+    await expect(miniPlayer).toBeVisible({ timeout: 60_000 });
+    // Long enough for a name to be given, had one been.
+    await page.waitForTimeout(2_000);
+    expect(await mediaControls(page), code).toBeNull();
+  }
+});
+
+test("going to a lesson of another course never clears the phone's controls", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const [first, second] = await Promise.all(
+    ["Breathing", "Stretching"].map((title) =>
+      academy.createCourse({
+        title: `${title} course`,
+        pricing: "free",
+        lessons: [{ title, preview: true }],
+      }),
+    ),
+  );
+  await academy.signedInLearner();
+  await installFakeApp(page);
+  await openLesson(page, first!, 1);
+  await expectVideoToPlay(page);
+  const lastTitle = async () =>
+    ((await toldToApp(page)).at(-1) as { title?: string } | null)?.title;
+  await expect.poll(lastTitle).toBe("Breathing");
+
+  // The course is slow to load: the video is known before the lesson's name.
+  await context.route(
+    (url) =>
+      new RegExp(
+        `/courses/(?:${second!.slug}|${second!.id})/(?:overview|curriculum)`,
+        "u",
+      ).test(url.pathname),
+    async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      await route.continue();
+    },
+  );
+  // As a link in the app does it: without loading the page anew.
+  await page.evaluate((path) => {
+    history.pushState(null, "", path);
+    dispatchEvent(new PopStateEvent("popstate", { state: null }));
+  }, `/learn/${second!.slug}/lecture-1`);
+  await expect.poll(lastTitle, { timeout: 30_000 }).toBe("Stretching");
+  expect(await toldToApp(page)).not.toContain(null);
+});
+
+test("a picture is not blamed when the crop dialog could not load, and choosing it again works", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await servePictures(context);
+  const course = await academy.createCourse({ status: "draft" });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/basics`);
+  await expect(addButton(page)).toBeVisible({ timeout: 90_000 });
+
+  const dialogFile = "**/PictureAdjustDialog*";
+  await context.route(dialogFile, (route) => route.abort());
+  await choosePicture(page, "cover.png", PICTURE);
+  await expect(page.getByText(/^The picture editor could not/u)).toBeVisible();
+  // What is wrong with the picture itself is still said.
+  await choosePicture(page, "small.png", makePicture(1399, 1600));
+  await expect(page.getByText(/too small \(1399 × 1600\)/u)).toBeVisible();
+
+  await context.unroute(dialogFile);
+  await addPicture(page);
+});
+
+test("a lesson whose video is missing is not named", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    title: "Lock screen journey",
+    pricing: "free",
+    lessons: [{ title: "Breathing", preview: true }],
+  });
+  await academy.signedInLearner();
+  await context.route(`${CDN}/**`, (route) =>
+    route.fulfill({ status: 404, headers: CORS }),
+  );
+  await openLesson(page, course, 1);
+  await expect(
+    page.getByText("This video isn't available right now"),
+  ).toBeVisible({ timeout: 90_000 });
+  await expect.poll(() => mediaControls(page)).toBeNull();
+
+  // Tried again once the video is back, it plays and is named.
+  await context.unroute(`${CDN}/**`);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expectVideoToPlay(page);
+  await expect
+    .poll(async () => (await mediaControls(page))?.title)
+    .toBe("Breathing");
+});

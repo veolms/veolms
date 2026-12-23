@@ -89,8 +89,8 @@ function restoreFocus(opener: Element | null) {
  * once.
  *
  * A shape with a least size cannot be sent unadjusted: with `onRefused`, a
- * picture too small for it, or one that cannot be shown, is refused there
- * with the reason instead of going to `onReady`.
+ * picture too small for it, or one that cannot be shown or adjusted, is
+ * refused there with the reason instead of going to `onReady`.
  *
  * `onReady` is the editor's latest upload, read when the picture is ready,
  * not when it was picked. A pick belongs to its `scope` (the course being
@@ -168,8 +168,12 @@ export function usePictureAdjust(options: {
     const opener = document.activeElement;
     // Everything that can fail happens before the dialog opens, so it is
     // never left blank or crashing the editor.
-    Promise.all([loadImage(url), loadDialog()]).then(
-      ([image]) => {
+    const dialogLoads = loadDialog().then(
+      () => true,
+      () => false,
+    );
+    Promise.all([loadImage(url), dialogLoads]).then(
+      ([image, dialogLoaded]) => {
         if (!mounted.current || turn !== latest.current) {
           URL.revokeObjectURL(url);
           return;
@@ -184,6 +188,17 @@ export function usePictureAdjust(options: {
           onRefusedRef.current(
             `This picture is too small (${image.naturalWidth} × ${image.naturalHeight}). Choose one that is at least ${minWidth} × ${Math.round(minWidth / aspect)} pixels.`,
           );
+          return;
+        }
+        if (!dialogLoaded) {
+          URL.revokeObjectURL(url);
+          if (onRefusedRef.current) {
+            onRefusedRef.current(
+              "The picture editor could not load. Check your connection and choose the picture again. If this keeps happening, reload the page.",
+            );
+          } else {
+            onReadyRef.current(file);
+          }
           return;
         }
         setError(null);
@@ -219,6 +234,7 @@ export function usePictureAdjust(options: {
         imageUrl={pending.url}
         aspect={shape.aspect}
         maxZoom={pending.maxZoom}
+        background={shape.background}
         title={title}
         description={description}
         isSaving={working}

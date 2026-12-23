@@ -25,6 +25,8 @@ export interface PictureAdjustDialogProps {
   aspect: number;
   /** The furthest the person may zoom in; less for a picture with few pixels to spare. */
   maxZoom?: number;
+  /** What see-through parts will be filled with; shown behind the picture. */
+  background?: string;
   title: string;
   description: string;
   isSaving: boolean;
@@ -45,6 +47,7 @@ export function PictureAdjustDialog({
   imageUrl,
   aspect,
   maxZoom = MAX_ZOOM,
+  background,
   title,
   description,
   isSaving,
@@ -172,6 +175,7 @@ export function PictureAdjustDialog({
             minZoom={MIN_ZOOM}
             maxZoom={maxZoom}
             objectFit="cover"
+            style={{ mediaStyle: { backgroundColor: background } }}
             onCropChange={setCrop}
             onCropAreaChange={handleCropArea}
             onCropComplete={handleCropArea}

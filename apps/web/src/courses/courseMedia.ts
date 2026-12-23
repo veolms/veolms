@@ -49,11 +49,15 @@ export function getCourseCoverArtUrl(
     | null
     | undefined,
 ): string | undefined {
+  // The widest copy listed (1280 for most): the original can be many MB.
+  const widestCopy = course?.thumbnailSrcSet?.reduce<
+    { url: string; width: number } | undefined
+  >(
+    (widest, copy) => (copy.width > (widest?.width ?? 0) ? copy : widest),
+    undefined,
+  );
   return (
-    course?.coverArtUrl ||
-    course?.thumbnailSrcSet?.find(({ width }) => width === 1280)?.url ||
-    course?.thumbnailUrl ||
-    undefined
+    course?.coverArtUrl || widestCopy?.url || course?.thumbnailUrl || undefined
   );
 }
 
