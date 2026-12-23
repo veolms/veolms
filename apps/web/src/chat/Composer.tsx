@@ -551,6 +551,10 @@ export const Composer = forwardRef<
     !staged &&
     (text.includes("\n") || (wrapAt !== null && text.length >= wrapAt));
 
+  // Speak to text and a recording take the box's place: it comes back as a
+  // new element, one line high until it is measured again.
+  const boxShown = speech.phase === "idle" && recorder.state !== "recording";
+
   // Grow with the text, up to about eight lines.
   useLayoutEffect(() => {
     const area = textareaRef.current;
@@ -566,7 +570,7 @@ export const Composer = forwardRef<
       setWrapAt(text.length);
     }
     area.style.height = `${Math.min(area.scrollHeight, 200)}px`;
-  }, [text, staged, isLongText, wrapAt]);
+  }, [text, staged, isLongText, wrapAt, boxShown]);
 
   // The box moved to the send screen or back: on a computer it is ready to
   // type in again.
