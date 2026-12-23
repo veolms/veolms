@@ -562,7 +562,7 @@ export async function openOccurrence(
       ${input.scheduledStartAt}, ${input.scheduledEndAt},
       'open', null, ${input.now}
     )
-    on conflict (user_id) where status = 'open' do nothing
+    on conflict do nothing
     returning id
   `.execute(database);
   if (result.rows.length > 0) {
