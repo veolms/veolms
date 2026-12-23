@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CHAT_VOICE_MAX_SECONDS } from "@veolms/contracts";
 
+import { holdPageReload } from "../lib/chunk-reload";
 import { chatDraftVoices } from "../store/chatDrafts.store";
 
 /**
@@ -186,12 +187,17 @@ export function useVoiceRecorder({
     };
   }, [cleanup, draftKey]);
 
-  // Reloading or closing the page would still lose it: the browser asks.
+  // Reloading or closing the page would still lose it: the browser asks, and
+  // the app does not reload itself for a new build.
   useEffect(() => {
     if (state !== "recording") return undefined;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
+    const release = holdPageReload();
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      release();
+    };
   }, [state]);
 
   /** Starts recording; answers why not, or null when it started. */

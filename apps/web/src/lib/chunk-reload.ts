@@ -9,14 +9,15 @@
  * One reload fetches the new build. It is attempted once per short window
  * so a file that is genuinely missing cannot put the tab in a reload loop.
  *
- * It never reloads while a video upload runs: the upload would be lost. The
- * upload tray says a new version is ready instead.
+ * It never reloads while something would be lost by it (see
+ * `isPageReloadSafe`): the new build then waits for the next harmless
+ * moment, a change of page (`takeWaitingBuild`).
  */
 import {
   hasActiveLessonVideoUpload,
   noteNewBuildWaiting,
 } from "../store/lessonVideoUploads";
-import { lessonVideoPlaying } from "./lesson-playing";
+import { LESSON_PLAYERS } from "./lesson-playing";
 
 const RELOAD_MARK_KEY = "veolms-chunk-reload-at";
 const RELOAD_WINDOW_MS = 60_000;
@@ -28,11 +29,94 @@ export function isChunkLoadError(error: unknown): boolean {
   return error instanceof Error && CHUNK_ERROR_PATTERN.test(error.message);
 }
 
-/** Reloads the page unless it was already reloaded for this a moment ago. */
+const holds = new Set<symbol>();
+
+/**
+ * Keeps the page from being reloaded by itself until the returned function
+ * is called: for what a reload would cut off and the page cannot tell from
+ * its document (a meeting, a recording, a quiz being answered, files or
+ * changes not yet saved).
+ */
+export function holdPageReload(): () => void {
+  const hold = Symbol();
+  holds.add(hold);
+  return () => {
+    holds.delete(hold);
+  };
+}
+
+/** The fields the person typed into since the page loaded. */
+const typedInto = new Set<Element>();
+const NOT_TYPED =
+  /^(?:button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/u;
+
+function rememberTyping(event: Event): void {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target instanceof HTMLInputElement && NOT_TYPED.test(target.type)) return;
+  typedInto.add(target);
+}
+
+function typedTextWaiting(): boolean {
+  for (const element of typedInto) {
+    if (!element.isConnected) {
+      typedInto.delete(element);
+      continue;
+    }
+    const text =
+      element instanceof HTMLInputElement ||
+      element instanceof HTMLTextAreaElement
+        ? element.value
+        : element.textContent;
+    if (text?.trim()) return true;
+  }
+  return false;
+}
+
+/** A lesson that is open, playing or paused, or anything heard playing. */
+function mediaOpen(): boolean {
+  for (const media of document.querySelectorAll<HTMLMediaElement>(
+    "video, audio",
+  )) {
+    if (media.currentSrc && media.closest(LESSON_PLAYERS)) return true;
+    // A muted loop (the home page's hero) is decoration.
+    if (!media.paused && !media.ended && !media.muted) return true;
+  }
+  return false;
+}
+
+/** Whether the page can be reloaded by itself without anyone losing anything. */
+export function isPageReloadSafe(): boolean {
+  return (
+    holds.size === 0 &&
+    !hasActiveLessonVideoUpload() &&
+    !mediaOpen() &&
+    !typedTextWaiting()
+  );
+}
+
+let buildWaiting = false;
+
+/** A newer build is out; it is taken at the next harmless change of page. */
+export function noteNewBuild(): void {
+  buildWaiting = true;
+}
+
+/** Called when the page changes: loads the build that was waiting, if safe. */
+export function takeWaitingBuild(): void {
+  if (buildWaiting) reloadOnceForNewBuild();
+}
+
+/**
+ * Reloads the page unless something would be lost by it, or it was already
+ * reloaded for this a moment ago.
+ */
 export function reloadOnceForNewBuild(): boolean {
   if (typeof window === "undefined") return false;
-  if (hasActiveLessonVideoUpload()) {
-    noteNewBuildWaiting();
+  // The upload tray says a new version is ready instead.
+  if (hasActiveLessonVideoUpload()) noteNewBuildWaiting();
+  if (!isPageReloadSafe()) {
+    noteNewBuild();
     return false;
   }
   try {
@@ -55,12 +139,16 @@ export function reloadOnceForNewBuild(): boolean {
 
 /** Vite reports a failed preload of a lazy chunk with this event. */
 export function installChunkReloadHandler(): () => void {
+  // Most of these failures are files fetched ahead of need: when the page
+  // cannot be reloaded, nothing happens here. A screen really opened still
+  // fails into the error screen.
   const onPreloadError = (event: Event) => {
-    // Most of these are files fetched ahead of need: never cut off a lesson
-    // for one. A screen really opened still fails into the error screen.
-    if (lessonVideoPlaying()) return;
     if (reloadOnceForNewBuild()) event.preventDefault();
   };
   window.addEventListener("vite:preloadError", onPreloadError);
-  return () => window.removeEventListener("vite:preloadError", onPreloadError);
+  document.addEventListener("input", rememberTyping, true);
+  return () => {
+    window.removeEventListener("vite:preloadError", onPreloadError);
+    document.removeEventListener("input", rememberTyping, true);
+  };
 }
