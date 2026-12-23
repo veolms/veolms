@@ -21,6 +21,7 @@ import type {
 } from "@veolms/contracts";
 import {
   readPendingSubmit,
+  sameSubmit,
   writePendingSubmit,
 } from "../../coding-practice/learner/deviceStore";
 import { getApiError, isFinalRefusal } from "../../lib/api-error";
@@ -238,7 +239,7 @@ function forgetPendingSubmit(
   answered: SubmitCodingRequest,
 ) {
   const saved = readPendingSubmit(userId, assignmentId);
-  if (saved && saved.attemptId === answered.attemptId)
+  if (saved && sameSubmit(saved, answered))
     writePendingSubmit(userId, assignmentId, null);
 }
 

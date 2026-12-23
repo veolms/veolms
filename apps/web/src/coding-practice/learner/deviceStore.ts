@@ -138,6 +138,17 @@ export function writePendingSubmit(
 }
 
 /**
+ * Whether two submits are the same one. By attempt id; a submit without an id
+ * (sent to an older server) is the same only when its content is identical,
+ * so an answer to one such submit never clears a newer one's saved copy.
+ */
+export function sameSubmit(a: SubmitCodingRequest, b: SubmitCodingRequest) {
+  return a.attemptId
+    ? a.attemptId === b.attemptId
+    : !b.attemptId && JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
  * A submit saved before submits were tied to an account: no one can be shown
  * to own it, so it is dropped, never sent. The learner's code draft is a
  * separate entry and is not touched; they submit again from it.

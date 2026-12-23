@@ -15,6 +15,7 @@ import {
 import {
   dropUnownedPendingSubmit,
   readPendingSubmit,
+  sameSubmit,
   writePendingSubmit,
 } from "./deviceStore";
 import { COULD_NOT_CHECK_TEXT } from "./serverCheck";
@@ -197,7 +198,7 @@ export function useSubmitWithRetry(
       // Cleared by this submit's own answer only, not by an older one's.
       const forget = () => {
         const saved = readPendingSubmit(owner, assignmentId);
-        if (!saved || saved.attemptId === payload.attemptId)
+        if (!saved || sameSubmit(saved, payload))
           writePendingSubmit(owner, assignmentId, null);
       };
       // A retry is still the run it first went out in; only a new submit starts a run.
