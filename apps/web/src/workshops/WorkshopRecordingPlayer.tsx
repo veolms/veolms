@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { VideoEngine } from "@veolms/video-player";
 import { XIcon as X } from "@phosphor-icons/react/X";
 
+import { isChunkLoadError, reloadOnceForNewBuild } from "../lib/chunk-reload";
+
 /**
  * A session's recording, playing in a 16:9 frame above the session list.
  * The stream and its tokens come from the workshop's own playback routes,
@@ -46,6 +48,14 @@ export function WorkshopRecordingPlayer({
       })
       .catch((caught: unknown) => {
         if (cancelled) return;
+        // A release took the player's files: reload into the new build.
+        if (
+          isChunkLoadError(caught) &&
+          navigator.onLine &&
+          reloadOnceForNewBuild()
+        ) {
+          return;
+        }
         console.error("Workshop recording playback failed", caught);
         const failure = caught as
           { status?: number; response?: { status?: number } } | undefined;
@@ -66,7 +76,8 @@ export function WorkshopRecordingPlayer({
   }, [workshopId, sessionId]);
 
   return (
-    <div className="grid gap-2">
+    // No reload for a missing file while this is open (chunk-reload.ts).
+    <div className="grid gap-2" data-live-class>
       <div className="flex items-center justify-between gap-3">
         <p className="min-w-0 truncate text-sm font-semibold text-(--text)">
           Recording · {title}
