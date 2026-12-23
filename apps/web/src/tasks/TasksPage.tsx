@@ -212,6 +212,8 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
       <FilterChips
         ariaLabel="Filter by status"
         items={chips}
+        // Room for the count on a chip's corner, which the row would cut off.
+        className="-mx-3 -my-3 px-3 py-3"
         value={chip}
         onChange={setChip}
       />
