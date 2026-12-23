@@ -1,8 +1,13 @@
-import type { Database, WhatsAppMessageStatus } from "@veolms/database";
+import type {
+  Database,
+  DatabaseExecutor,
+  WhatsAppMessageStatus,
+} from "@veolms/database";
 import {
   type AppServices,
   authenticationTemplate,
   mapWhatsAppError,
+  WHATSAPP_OPT_OUT_PAYLOAD,
   type WhatsAppSendResult,
 } from "@veolms/services";
 import type { FastifyBaseLogger } from "fastify";
@@ -13,9 +18,40 @@ import * as whatsappRepository from "./whatsapp.repository.ts";
 import {
   isOptInText,
   isOptOutText,
+  readPreferences,
+  readTemplateEvents,
   readWebhookPayload,
   type WebhookStatus,
+  type WebhookTemplateEvent,
 } from "./whatsapp.webhook-payload.ts";
+
+/** Meta: the person turned marketing messages off. */
+const MARKETING_OPTED_OUT = 131050;
+
+/**
+ * What another module wants to hear of from Meta's deliveries. Each call is
+ * part of the delivery's own transaction.
+ */
+export interface WhatsAppEventListener {
+  messageStatus(
+    executor: DatabaseExecutor,
+    status: WebhookStatus,
+  ): Promise<void>;
+  /** The person wrote or tapped a button. */
+  reply(
+    executor: DatabaseExecutor,
+    reply: { phoneNo: string; at: Date },
+  ): Promise<void>;
+  /** The person asked for no more offers. */
+  stopped(
+    executor: DatabaseExecutor,
+    stop: { phoneNo: string; at: Date },
+  ): Promise<void>;
+  templateEvent(
+    executor: DatabaseExecutor,
+    event: WebhookTemplateEvent,
+  ): Promise<void>;
+}
 
 /** How long Meta's raw webhook deliveries are kept. */
 export const WEBHOOK_EVENT_RETENTION_DAYS = 30;
@@ -35,6 +71,10 @@ export interface WhatsAppServiceOptions {
   templateLanguage?: string | undefined;
   /** Our sending number's ID; deliveries about other numbers are ignored. */
   phoneNumberId?: string | undefined;
+  /** Our messaging account; template events of others are ignored. */
+  businessAccountId?: string | undefined;
+  /** Given where deliveries are processed. */
+  listener?: WhatsAppEventListener | undefined;
 }
 
 export interface VerificationCodeMessage {
@@ -64,6 +104,8 @@ export function createWhatsAppService({
   templateName = config.WHATSAPP_OTP_TEMPLATE_NAME,
   templateLanguage = config.WHATSAPP_OTP_TEMPLATE_LANGUAGE,
   phoneNumberId = config.WHATSAPP_PHONE_NUMBER_ID,
+  businessAccountId = config.WHATSAPP_BUSINESS_ACCOUNT_ID,
+  listener,
 }: WhatsAppServiceOptions) {
   const log = logger?.child({ feature: "whatsapp" });
 
@@ -168,6 +210,14 @@ export function createWhatsAppService({
       if (phoneNumberId && change.phoneNumberId !== phoneNumberId) continue;
       for (const status of change.statuses) {
         await applyStatus(executor, status);
+        await listener?.messageStatus(executor, status);
+        if (status.errorMetaCode === MARKETING_OPTED_OUT) {
+          const phoneNo = await whatsappRepository.findMessagePhone(
+            executor,
+            status.waMessageId,
+          );
+          if (phoneNo) await stopOffers(executor, phoneNo, status.at);
+        }
       }
       for (const incoming of change.messages) {
         const inserted = await whatsappRepository.insertIncomingMessage(
@@ -175,15 +225,60 @@ export function createWhatsAppService({
           incoming,
         );
         if (!inserted) continue;
+        const optOut =
+          incoming.buttonPayload === WHATSAPP_OPT_OUT_PAYLOAD ||
+          isOptOutText(incoming.body);
         await whatsappRepository.touchContact(executor, {
           phoneNo: incoming.phoneNo,
           profileName: change.profileNames.get(incoming.phoneNo) ?? null,
           incomingAt: incoming.at,
-          optOut: isOptOutText(incoming.body),
+          optOut,
           optIn: isOptInText(incoming.body),
         });
+        await listener?.reply(executor, {
+          phoneNo: incoming.phoneNo,
+          at: incoming.at,
+        });
+        if (optOut) {
+          await listener?.stopped(executor, {
+            phoneNo: incoming.phoneNo,
+            at: incoming.at,
+          });
+        }
       }
     }
+    for (const preference of readPreferences(payload)) {
+      if (phoneNumberId && preference.phoneNumberId !== phoneNumberId) {
+        continue;
+      }
+      if (preference.value === "stop") {
+        await stopOffers(executor, preference.phoneNo, preference.at);
+      } else {
+        await whatsappRepository.resumeMarketing(
+          executor,
+          preference.phoneNo,
+          preference.at,
+        );
+      }
+    }
+    for (const event of readTemplateEvents(payload)) {
+      if (businessAccountId && event.businessAccountId === businessAccountId) {
+        await listener?.templateEvent(executor, event);
+      }
+    }
+  }
+
+  async function stopOffers(
+    executor: DatabaseExecutor,
+    phoneNo: string,
+    at: Date,
+  ) {
+    await whatsappRepository.setMarketingConsent(executor, {
+      phoneNo,
+      agreed: false,
+      at,
+    });
+    await listener?.stopped(executor, { phoneNo, at });
   }
 
   /**

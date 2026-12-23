@@ -351,3 +351,98 @@ export async function purgeWebhookEvents(
     .executeTakeFirst();
   return Number(result.numDeletedRows);
 }
+
+/** The number a message of ours went to. */
+export async function findMessagePhone(
+  database: Executor,
+  waMessageId: string,
+): Promise<string | undefined> {
+  const row = await database
+    .selectFrom("whatsapp_messages")
+    .select("phone_no")
+    .where("wa_message_id", "=", waMessageId)
+    .executeTakeFirst();
+  return row?.phone_no;
+}
+
+/** Numbers we sent something to since `since`, as a subquery. */
+export function messagedPhonesSince(since: Date) {
+  return sql<{ phone_no: string }>`
+    select phone_no from whatsapp_messages
+    where direction = 'outgoing' and status <> 'failed'
+      and created_at > ${since}
+  `;
+}
+
+/** Records that this number agreed to offers, or wants no more. */
+export async function setMarketingConsent(
+  database: Executor,
+  consent: { phoneNo: string; agreed: boolean; at: Date },
+): Promise<void> {
+  const times = {
+    marketing_opted_in_at: consent.agreed ? consent.at : null,
+    marketing_opted_out_at: consent.agreed ? null : consent.at,
+  };
+  await database
+    .insertInto("whatsapp_contacts")
+    .values({
+      phone_no: consent.phoneNo,
+      user_id: sql<string | null>`(
+        select id from users
+        where phone_no = ${consent.phoneNo} and phone_verified_at is not null
+        limit 1
+      )`,
+      profile_name: null,
+      last_incoming_at: null,
+      ...times,
+    })
+    .onConflict((conflict) =>
+      conflict
+        .column("phone_no")
+        .doUpdateSet({ ...times, updated_at: new Date() }),
+    )
+    .execute();
+}
+
+/** Offers wanted again, by someone who had stopped them. */
+export async function resumeMarketing(
+  database: Executor,
+  phoneNo: string,
+  at: Date,
+): Promise<void> {
+  await database
+    .updateTable("whatsapp_contacts")
+    .set({
+      marketing_opted_in_at: at,
+      marketing_opted_out_at: null,
+      updated_at: new Date(),
+    })
+    .where("phone_no", "=", phoneNo)
+    .where("marketing_opted_out_at", "<=", at)
+    .execute();
+}
+
+/** The account's verified mobile number, and whether it takes offers. */
+export async function findOffersConsent(
+  database: Executor,
+  userId: string,
+): Promise<{ phoneNo: string; agreed: boolean } | undefined> {
+  const row = await database
+    .selectFrom("users as u")
+    .leftJoin("whatsapp_contacts as c", "c.phone_no", "u.phone_no")
+    .select([
+      "u.phone_no",
+      "c.marketing_opted_in_at",
+      "c.marketing_opted_out_at",
+    ])
+    .where("u.id", "=", userId)
+    .where("u.phone_verified_at", "is not", null)
+    .executeTakeFirst();
+  if (!row?.phone_no) return undefined;
+  const optedIn = row.marketing_opted_in_at;
+  const optedOut = row.marketing_opted_out_at;
+  return {
+    phoneNo: row.phone_no,
+    agreed: Boolean(optedIn && (!optedOut || optedIn > optedOut)),
+  };
+}
