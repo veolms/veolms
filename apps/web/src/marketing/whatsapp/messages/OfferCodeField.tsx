@@ -9,6 +9,7 @@ import {
   selectTriggerClass,
 } from "../../../workshops/workshopHelpers";
 import { FieldLabel } from "../../marketingUi";
+import { useCouponCheck } from "../../useCouponCheck";
 
 /** No code is written like this: they are in capitals. */
 const TYPE_ONE = "#type";
@@ -35,6 +36,7 @@ export function OfferCodeField({
     (coupon) => usable(coupon, max),
   );
   const listed = coupons.some((coupon) => coupon.code === value);
+  const problem = useCouponCheck()(value);
   const [chosen, setChosen] = useState(false);
   const typing = chosen || (value !== "" && !listed && list.isSuccess);
   return (
@@ -87,6 +89,9 @@ export function OfferCodeField({
             onChange={(event) => onChange(event.target.value)}
             className={`${fieldClass} w-full`}
           />
+          {problem ? (
+            <p className="mt-1 mb-0 text-[12px] text-amber-500">{problem}</p>
+          ) : null}
         </div>
       ) : null}
     </div>

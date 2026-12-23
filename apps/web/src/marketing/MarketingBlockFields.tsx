@@ -21,6 +21,7 @@ import { UserIcon as User } from "@phosphor-icons/react/User";
 import { ThemedSelect } from "../ThemedSelect";
 import { getApiError } from "../lib/api-error";
 import { useCouponsList } from "../services/coupons";
+import { useCouponCheck } from "./useCouponCheck";
 import {
   useMarketingAudienceOptions,
   useMarketingCardFill,
@@ -370,6 +371,7 @@ function CouponFields({
   const list = (coupons.data?.pages ?? []).flatMap((page) => page.items ?? []);
   const codeInvalid =
     block.code.length > 0 && !/^[A-Za-z0-9_-]+$/u.test(block.code);
+  const couponProblem = useCouponCheck()(block.code);
   return (
     <div className="grid gap-3 p-3">
       {list.length ? (
@@ -440,6 +442,10 @@ function CouponFields({
           />
           {codeInvalid ? (
             <FieldError>Letters, numbers, - and _ only.</FieldError>
+          ) : couponProblem ? (
+            <p className="mt-1 mb-0 text-[12px] text-amber-500">
+              {couponProblem}
+            </p>
           ) : null}
         </div>
         <div className="min-w-0">
