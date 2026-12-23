@@ -60,7 +60,7 @@ import { getCutoutSideScript } from "./shell/cutoutSide";
 import { getLegacyBrowserSupportScript } from "./shell/legacyBrowserSupport";
 import { getIosViewportScaleScript } from "./shell/iosViewportScale";
 import { getNavigationOriginBootstrapScript } from "./routing/navigationOriginEarlyState";
-import { isLearningPath } from "./routing/routeAccess";
+import { opensLessonPlayer } from "./routing/routeAccess";
 import { getLessonMenuSectionBootstrapScript } from "./shell/lessonMenuEarlyState";
 import { getCourseCardsEarlyStateBootstrapScript } from "./courses/courseCardEarlyState";
 import { getCoursePricesEarlyBootstrapScript } from "./courses/coursePricesEarlyState";
@@ -627,7 +627,7 @@ function NewBuildOnPageChange() {
     if (shownRef.current === pathname) return undefined;
     shownRef.current = pathname;
     // Not on the way into a lesson: its video is not there yet to be seen.
-    if (isLearningPath(pathname)) return undefined;
+    if (opensLessonPlayer(pathname)) return undefined;
     // After the new page has taken over (a lesson leaves for its mini player).
     const timer = window.setTimeout(takeWaitingBuild, 0);
     return () => window.clearTimeout(timer);
