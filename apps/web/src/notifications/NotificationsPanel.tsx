@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode, Ref } from "react";
+import { useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { ChecksIcon as Checks } from "@phosphor-icons/react/Checks";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
@@ -22,6 +22,10 @@ import { hasAdminRole } from "../shell/workspaceRole";
 import { ThemedSelect } from "../ThemedSelect";
 import { ChatNotificationsCard } from "./ChatNotificationsCard";
 import { NotificationCard } from "./NotificationCard";
+import {
+  createNotificationRowMenu,
+  NotificationRowMenu,
+} from "./NotificationRowMenu";
 import type { NotificationDateGroup } from "./notificationsData";
 import { useNotificationsFilter } from "./useNotificationsFilter";
 
@@ -79,6 +83,9 @@ export function NotificationsPanel({
     loadMore,
     refetch,
   } = useNotificationsFilter(setNotice);
+
+  const [rowMenu] = useState(createNotificationRowMenu);
+  const [menuRow, setMenuRow] = useState<string | null>(null);
 
   // The drawer closes itself before it navigates.
   const open = (destination: string) => onNavigate?.(destination);
@@ -223,9 +230,9 @@ export function NotificationsPanel({
                       <NotificationCard
                         key={item.id}
                         notification={item}
+                        menu={rowMenu}
+                        menuOpen={menuRow === item.id}
                         onMarkRead={markAsRead}
-                        onMarkUnread={markAsUnread}
-                        onDelete={deleteNotification}
                         onOpen={open}
                       />
                     ))}
@@ -233,6 +240,13 @@ export function NotificationsPanel({
                 </section>
               ) : null,
             )}
+            <NotificationRowMenu
+              handle={rowMenu}
+              onOpenRow={setMenuRow}
+              onMarkRead={markAsRead}
+              onMarkUnread={markAsUnread}
+              onDelete={deleteNotification}
+            />
             <InfiniteListEnd
               hasNextPage={hasNextPage}
               isFetchingNextPage={isFetchingNextPage}

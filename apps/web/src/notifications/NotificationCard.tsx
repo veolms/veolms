@@ -4,30 +4,24 @@ import { AtIcon as At } from "@phosphor-icons/react/At";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { ChatTeardropTextIcon as ChatTeardropText } from "@phosphor-icons/react/ChatTeardropText";
-import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
-import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 import { FireIcon as Fire } from "@phosphor-icons/react/Fire";
 import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
-import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { TrophyIcon as Trophy } from "@phosphor-icons/react/Trophy";
 import { WalletIcon as Wallet } from "@phosphor-icons/react/Wallet";
 import type { NotificationItem, NotificationTone } from "./notificationsData";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../components/ui/dropdown-menu";
+import { DropdownMenuTrigger } from "../components/ui/dropdown-menu";
+import type { NotificationRowMenuHandle } from "./NotificationRowMenu";
 
 export interface NotificationCardProps {
   notification: NotificationItem;
+  /** The list's one menu, which this row's dots open. */
+  menu: NotificationRowMenuHandle;
+  menuOpen: boolean;
   onMarkRead: (id: string) => void;
-  onMarkUnread: (id: string) => void;
-  onDelete: (id: string) => void;
   onOpen?: (destination: string) => void;
 }
 
@@ -81,18 +75,12 @@ function NotificationThumbnail({
 
 export function NotificationCard({
   notification,
+  menu,
+  menuOpen,
   onMarkRead,
-  onMarkUnread,
-  onDelete,
   onOpen,
 }: NotificationCardProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const TypeIcon = ICONS[notification.iconType];
-
-  const toggleRead = () =>
-    notification.isRead
-      ? onMarkUnread(notification.id)
-      : onMarkRead(notification.id);
 
   return (
     // The title's button is stretched over the row, so a click anywhere opens
@@ -157,32 +145,15 @@ export function NotificationCard({
             >
               {notification.timestamp}
             </time>
-            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-              <DropdownMenuTrigger
-                aria-label={`Options for: ${notification.title}`}
-                // 32px to see, 44px to tap.
-                className="relative -mr-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) after:absolute after:-inset-1.5 after:content-[''] hover:text-(--text) [@media(hover:hover)]:absolute [@media(hover:hover)]:right-0 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-data-open:opacity-100"
-              >
-                <DotsThreeVertical size={18} weight="bold" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48 min-w-0">
-                <DropdownMenuItem onClick={toggleRead}>
-                  {notification.isRead ? (
-                    <EnvelopeSimple size={18} />
-                  ) : (
-                    <Check size={18} />
-                  )}
-                  {notification.isRead ? "Mark as unread" : "Mark as read"}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="text-(--danger)"
-                  onClick={() => onDelete(notification.id)}
-                >
-                  <Trash size={18} />
-                  Delete
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <DropdownMenuTrigger
+              handle={menu}
+              payload={notification}
+              aria-label={`Options for: ${notification.title}`}
+              // 32px to see, 44px to tap.
+              className="relative -mr-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) after:absolute after:-inset-1.5 after:content-[''] hover:text-(--text) [@media(hover:hover)]:absolute [@media(hover:hover)]:right-0 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-data-open:opacity-100"
+            >
+              <DotsThreeVertical size={18} weight="bold" />
+            </DropdownMenuTrigger>
           </div>
         </div>
 
