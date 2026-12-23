@@ -123,7 +123,7 @@ export function RefundRequestDialog({
             type="button"
             onClick={onCancel}
             autoFocus
-            className="cursor-pointer rounded-xl border border-(--border) px-4 py-2.5 text-sm font-semibold text-(--text) transition-colors hover:bg-(--hover)"
+            className="cursor-pointer rounded-xl border border-[color-mix(in_srgb,var(--text)_16%,transparent)] px-4 py-2.5 text-sm font-semibold text-(--text) transition-colors hover:bg-(--hover)"
           >
             Keep my course
           </button>

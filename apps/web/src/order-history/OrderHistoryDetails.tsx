@@ -46,6 +46,11 @@ export function OrderHistoryDetails({
         <p className="m-0 mt-2 text-2xl font-bold text-(--text) tabular-nums">
           {order.formattedAmount}
         </p>
+        {order.returnedNote ? (
+          <p className="m-0 mt-1 text-sm text-(--text-secondary)">
+            {order.returnedNote}
+          </p>
+        ) : null}
         <h3 className="m-0 mt-1 text-base font-semibold text-(--text)">
           {order.courseTitle}
         </h3>

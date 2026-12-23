@@ -301,6 +301,11 @@ export function OrderHistoryTable({
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 font-mono text-sm font-bold text-(--text)">
                     {order.formattedAmount}
+                    {order.returnedNote ? (
+                      <p className="font-sans text-[11px] font-normal text-(--muted)">
+                        {order.returnedNote}
+                      </p>
+                    ) : null}
                   </td>
                   <td className="px-4 py-3.5">
                     <div className="min-w-0">
@@ -394,6 +399,11 @@ export function OrderHistoryTable({
                   <p className="mt-0.5 font-mono text-sm font-bold text-(--text)">
                     {order.formattedAmount}
                   </p>
+                  {order.returnedNote ? (
+                    <p className="text-[11px] text-(--muted)">
+                      {order.returnedNote}
+                    </p>
+                  ) : null}
                 </div>
                 <div>
                   <p className="text-[11px] text-(--muted)">Date</p>

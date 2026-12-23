@@ -18,6 +18,7 @@ import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { WifiSlashIcon as WifiSlash } from "@phosphor-icons/react/WifiSlash";
 import { AccentGlow } from "../components/AccentGlow";
 import { Button } from "../components/Button";
+import { LoadError } from "../components/LoadError";
 import { PageBackButton } from "../components/PageBackButton";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
@@ -264,6 +265,8 @@ export function WorkshopDetailPage({
             <ActionPanel
               workshop={workshop}
               viewer={viewer}
+              viewerError={viewerQuery.error}
+              onRetryViewer={() => void viewerQuery.refetch()}
               signedIn={Boolean(user)}
               upcoming={upcoming}
               now={now}
@@ -560,6 +563,8 @@ function JoinStatus({
 function ActionPanel({
   workshop,
   viewer,
+  viewerError,
+  onRetryViewer,
   signedIn,
   upcoming,
   now,
@@ -569,6 +574,9 @@ function ActionPanel({
 }: {
   workshop: WorkshopPublic;
   viewer: WorkshopViewer | undefined;
+  /** Why the check of the seat failed, when it did. */
+  viewerError: unknown;
+  onRetryViewer: () => void;
   signedIn: boolean;
   upcoming: WorkshopSessionPublic | undefined;
   now: number;
@@ -607,7 +615,8 @@ function ActionPanel({
     return frame(
       <>
         <p className="m-0 text-sm font-semibold text-rose-500">
-          This workshop was cancelled
+          This {workshop.kind === "meeting" ? "meeting" : "workshop"} was
+          cancelled
         </p>
         {workshop.cancelReason ? (
           <p className="m-0 text-[13px] text-(--muted)">
@@ -656,7 +665,8 @@ function ActionPanel({
       ) : (
         <>
           <p className="m-0 text-sm font-semibold text-(--text)">
-            This workshop has ended
+            This {workshop.kind === "meeting" ? "meeting" : "workshop"} has
+            ended
           </p>
           <p className="m-0 text-[13px] text-(--muted)">
             {hasRecording
@@ -672,7 +682,8 @@ function ActionPanel({
     // Signing in happens in the pop-up over this page, and a new visitor's
     // account is made there too, so "Join for free" is the whole step for
     // a free workshop open to everyone.
-    const openToAll = !workshop.courseId;
+    // A meeting is for the people invited to it: never "Join for free".
+    const openToAll = !workshop.courseId && workshop.kind !== "meeting";
     const free = !workshop.priceMinor;
     return frame(
       <>
@@ -696,6 +707,17 @@ function ActionPanel({
             : "You'll come back here after signing in."}
         </p>
       </>,
+    );
+  }
+
+  if (!viewer && viewerError) {
+    return frame(
+      <LoadError
+        compact
+        subject="your seat"
+        error={viewerError}
+        onRetry={onRetryViewer}
+      />,
     );
   }
 

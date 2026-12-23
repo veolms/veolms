@@ -64,8 +64,15 @@ export const OrderRefundModal = memo(function OrderRefundModal({
 
   if (!order) return null;
 
-  // order.totalAmount is minor units; the input is typed in major units.
-  const totalPaid = toMajorUnits(order.totalAmount, order.currency);
+  // Amounts are minor units; the input is typed in major units.
+  const refundedAmount = order.refundedAmount ?? 0;
+  const remainingAmount = Math.max(order.totalAmount - refundedAmount, 0);
+  const remaining = toMajorUnits(remainingAmount, order.currency);
+  const smallestAmount = 1 / minorUnitsPerMajor(order.currency);
+  // A smaller refund never takes the course away; one that returns all that
+  // is left does, like a full refund.
+  const keepsAccess =
+    refundType === "partial" && !(parseFloat(partialAmountInr) >= remaining);
   // The field was labelled ₹ whatever currency the order was paid in.
   const currencySymbol = getCurrencySymbol(order.currency);
   // An order paid by manual transfer has no gateway payment to refund: staff
@@ -83,9 +90,9 @@ export const OrderRefundModal = memo(function OrderRefundModal({
         setErrorMessage("Please enter a valid partial refund amount.");
         return;
       }
-      if (parsedInr > totalPaid) {
+      if (parsedInr > remaining) {
         setErrorMessage(
-          `Partial refund cannot exceed total paid amount (${formatCurrency(order.totalAmount, order.currency)}).`,
+          `Partial refund cannot exceed what is left to refund (${formatCurrency(remainingAmount, order.currency)}).`,
         );
         return;
       }
@@ -224,7 +231,7 @@ export const OrderRefundModal = memo(function OrderRefundModal({
                     )}
                   </div>
                   <span className="block text-[0.74rem] text-(--muted) mt-1 tabular-nums font-medium">
-                    {formatCurrency(order.totalAmount, order.currency)}
+                    {formatCurrency(remainingAmount, order.currency)}
                   </span>
                 </button>
 
@@ -252,6 +259,13 @@ export const OrderRefundModal = memo(function OrderRefundModal({
                   </span>
                 </button>
               </div>
+              {refundedAmount > 0 && (
+                <p className="m-0 mt-2 text-[0.74rem] leading-snug text-(--muted) tabular-nums">
+                  {formatCurrency(refundedAmount, order.currency)} of{" "}
+                  {formatCurrency(order.totalAmount, order.currency)} already
+                  refunded.
+                </p>
+              )}
             </div>
 
             {/* Custom Amount Field (if partial) */}
@@ -270,10 +284,10 @@ export const OrderRefundModal = memo(function OrderRefundModal({
                   <input
                     id="refund-amount"
                     type="number"
-                    min="1"
-                    max={totalPaid}
-                    step="1"
-                    placeholder={`Max ${formatCurrency(order.totalAmount, order.currency)}`}
+                    min={smallestAmount}
+                    max={remaining}
+                    step={smallestAmount}
+                    placeholder={`Max ${formatCurrency(remainingAmount, order.currency)}`}
                     value={partialAmountInr}
                     onChange={(e) => setPartialAmountInr(e.target.value)}
                     className={`w-full rounded-[12px] border-none bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] ${
@@ -327,14 +341,21 @@ export const OrderRefundModal = memo(function OrderRefundModal({
             </div>
 
             {/* Preserve Access Checkbox */}
-            <label className="flex items-center gap-2.5 cursor-pointer select-none text-[0.78rem] sm:text-[0.82rem] text-(--text-secondary) hover:text-(--text) transition-colors">
+            <label
+              className={`flex items-center gap-2.5 select-none text-[0.78rem] sm:text-[0.82rem] text-(--text-secondary) transition-colors ${keepsAccess ? "cursor-default" : "cursor-pointer hover:text-(--text)"}`}
+            >
               <input
                 type="checkbox"
-                checked={preserveAccess}
+                checked={keepsAccess || preserveAccess}
+                disabled={keepsAccess}
                 onChange={(e) => setPreserveAccess(e.target.checked)}
                 className="h-4 w-4 rounded-[5px] border-none bg-[color-mix(in_srgb,var(--text)_15%,var(--surface))] text-(--accent-ink,var(--accent)) accent-(--accent) focus:ring-0 cursor-pointer"
               />
-              <span>Preserve student course access after refund</span>
+              <span>
+                {keepsAccess
+                  ? "The student keeps access after a partial refund"
+                  : "Preserve student course access after refund"}
+              </span>
             </label>
           </div>
 

@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
-import type { OrderSortOrder } from "@veolms/contracts";
+import type { LearnerOrder, OrderSortOrder } from "@veolms/contracts";
+import { formatMoney } from "@veolms/contracts/commerce/money";
 import {
   DEFAULT_DEBOUNCE_DELAY_MS,
   useDebounceValue,
@@ -37,6 +38,21 @@ export interface UseOrderHistoryFilterReturn {
   isFetchingNextPage: boolean;
   fetchNextPage: () => void;
   refetch: () => void;
+}
+
+/** A partial refund leaves the purchase with the buyer: not "Refunded". */
+function toHistoryItem(order: LearnerOrder): OrderHistoryItem {
+  const item = adaptOrderToOrderHistoryItem(order);
+  if (order.status !== "partially_refunded") return item;
+  return {
+    ...item,
+    statusLabel: "Partly refunded",
+    ...(order.refundedAmount
+      ? {
+          returnedNote: `${formatMoney(order.refundedAmount, { currency: order.currency || "INR" })} returned`,
+        }
+      : {}),
+  };
 }
 
 function getDateBounds(range: string): { from?: Date; to?: Date } {
@@ -102,10 +118,7 @@ export function useOrderHistoryFilter(
   } = useMyOrders(queryParams);
 
   const ordersList = useMemo(
-    () =>
-      (data?.pages.flatMap((page) => page.orders) ?? []).map(
-        adaptOrderToOrderHistoryItem,
-      ),
+    () => (data?.pages.flatMap((page) => page.orders) ?? []).map(toHistoryItem),
     [data?.pages],
   );
 

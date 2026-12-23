@@ -42,6 +42,8 @@ export interface OrderHistoryItem {
   payment: OrderHistoryPayment;
   amount: number; // major units of the order's currency
   formattedAmount: string; // e.g. "$49.00"
+  /** What came back of a partly refunded purchase, e.g. "$10.00 returned". */
+  returnedNote?: string;
   status: OrderHistoryStatus;
   statusLabel: string;
   subtotal: number;

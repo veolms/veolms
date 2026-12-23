@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleNotch } from "@phosphor-icons/react/CircleNotch";
@@ -14,13 +14,14 @@ import { openGatewayCheckout } from "../services/payments/gateways/gatewayChecko
 import {
   useAwaitPaidOrder,
   useCreateCheckoutOrder,
-  useReleaseCheckoutOrder,
   useVerifyPayment,
 } from "../services/payments/payment.mutations";
+import { useClosedPaymentWindow } from "../services/payments/useClosedPaymentWindow";
 import {
   PAYMENT_BEING_CONFIRMED_MESSAGE,
   PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE,
   paymentConfirmationDelayedMessage,
+  unansweredCloseMessage,
   paymentWasRefunded,
 } from "../services/payments/paymentConfirmation";
 import { quizKeys } from "../services/quizzes/quizzes.keys";
@@ -38,6 +39,10 @@ import {
   QuizStageBody,
 } from "./attempt/QuizStage";
 import { QuizStageMessage } from "./attempt/QuizStageMessage";
+
+const PhoneVerificationDialog = lazy(
+  () => import("../auth/PhoneVerificationDialog"),
+);
 
 export interface QuizEnrollmentCardProps {
   courseId: string;
@@ -63,7 +68,7 @@ export function QuizEnrollmentCard({
   const checkoutIntentRef = useRef<{ intent: string; key: string } | null>(
     null,
   );
-  const releaseOrder = useReleaseCheckoutOrder();
+  const closedWindow = useClosedPaymentWindow();
   const verify = useVerifyPayment();
   const awaitPaidOrder = useAwaitPaidOrder();
   const paymentConfirmationRef = useRef<AbortController | null>(null);
@@ -74,6 +79,8 @@ export function QuizEnrollmentCard({
   const [confirmationNotice, setConfirmationNotice] = useState<string | null>(
     null,
   );
+
+  const [needsPhone, setNeedsPhone] = useState(false);
 
   const preview = pricingPreviewQuery.data;
 
@@ -196,6 +203,17 @@ export function QuizEnrollmentCard({
     setErrorMessage(paymentConfirmationDelayedMessage("quiz"));
   };
 
+  /** A window that closed with a payment for it perhaps still on its way. */
+  const followUpUnansweredClose = async (orderId: string) => {
+    setIsProcessing(false);
+    setConfirmationNotice(null);
+    setErrorMessage(unansweredCloseMessage("quiz"));
+    if (await closedWindow.watch(orderId)) {
+      setErrorMessage(null);
+      await finishEnrollment("paid", orderId);
+    }
+  };
+
   const handleEnrollment = async () => {
     setIsProcessing(true);
     setErrorMessage(null);
@@ -247,14 +265,12 @@ export function QuizEnrollmentCard({
       // order had expired): the window closing afterwards is not a
       // cancellation.
       let paymentRefunded = false;
-      const releaseThisOrder = () =>
-        void releaseOrder
-          .mutateAsync(order.order.id)
-          .then((result) => {
-            if (result.released) checkoutIntentRef.current = null;
-          })
-          .catch(() => undefined)
-          .finally(() => setIsProcessing(false));
+      const releaseThisOrder = async () => {
+        const result = await closedWindow.release(order.order.id);
+        if (result.released) checkoutIntentRef.current = null;
+        setIsProcessing(false);
+        return result.mayStillArrive;
+      };
 
       // The gateway the server chose for this buyer (by their country).
       await openGatewayCheckout(
@@ -269,6 +285,7 @@ export function QuizEnrollmentCard({
         },
         {
           onPaid: async (proof) => {
+            closedWindow.stopWatching();
             try {
               const result = await verify.mutateAsync({
                 orderId: order.order.id,
@@ -303,7 +320,9 @@ export function QuizEnrollmentCard({
               outcome: "dismissed",
               props: { item: "quiz" },
             });
-            releaseThisOrder();
+            void releaseThisOrder().then((mayStillArrive) => {
+              if (mayStillArrive) void followUpUnansweredClose(order.order.id);
+            });
           },
           // The window never came up, so nothing can have been paid in it:
           // the reason is shown.
@@ -315,12 +334,23 @@ export function QuizEnrollmentCard({
               props: { item: "quiz" },
             });
             setErrorMessage(message);
-            releaseThisOrder();
+            void releaseThisOrder();
+          },
+          onClosedUnanswered: () => {
+            if (!paymentRefunded) void followUpUnansweredClose(order.order.id);
           },
         },
       );
     } catch (err: unknown) {
       setIsProcessing(false);
+      // The server asks for the number of a new account that has none.
+      if (
+        (err as { code?: string } | null)?.code ===
+        "PHONE_VERIFICATION_REQUIRED"
+      ) {
+        setNeedsPhone(true);
+        return;
+      }
       // A refusal from the server is a plain object, not an `Error`; read
       // the same way as the course checkout so its reason is shown.
       setErrorMessage(
@@ -434,6 +464,19 @@ export function QuizEnrollmentCard({
           </Button>
         </div>
       </QuizStageBody>
+      {needsPhone ? (
+        <Suspense fallback={null}>
+          <PhoneVerificationDialog
+            purpose="pay"
+            savedPhoneNo={user && !user.mobileVerified ? user.phoneNo : null}
+            onClose={() => setNeedsPhone(false)}
+            onVerified={() => {
+              setNeedsPhone(false);
+              void handleEnrollment();
+            }}
+          />
+        </Suspense>
+      ) : null}
     </QuizStage>
   );
 }
