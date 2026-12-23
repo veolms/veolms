@@ -1,4 +1,4 @@
-import type { Generated, JSONColumnType } from "kysely";
+import type { ColumnType, Generated, JSONColumnType } from "kysely";
 
 export type WhatsAppMessageDirection = "outgoing" | "incoming";
 export type WhatsAppMessageKind = "otp" | "utility" | "marketing" | "service";
@@ -54,4 +54,105 @@ export interface WhatsAppContactTable {
   last_incoming_at: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+}
+
+/**
+ * A message template as Meta knows it. `draft` is our own shape
+ * (`WhatsAppTemplateDraft` in contracts); null when it was made in Meta with
+ * parts we do not support.
+ */
+export interface WhatsAppTemplateTable {
+  id: Generated<string>;
+  /** Null while it is only a draft here. */
+  meta_template_id: string | null;
+  name: string;
+  language: string;
+  category: "marketing" | "utility" | "authentication";
+  kind: "standard" | "limited_time_offer" | "carousel" | "one_time_passcode";
+  draft: ColumnType<unknown, string | null, string | null>;
+  /** Meta's components as last seen. */
+  components: ColumnType<unknown, string | undefined, string>;
+  status: Generated<WhatsAppTemplateRowStatus>;
+  quality: Generated<"unknown" | "green" | "yellow" | "red">;
+  rejection_reason: string | null;
+  status_detail: string | null;
+  header_media_url: string | null;
+  submitted_at: Date | null;
+  /** When it was edited at Meta, for Meta's edit limit. */
+  edited_at: Generated<Date[]>;
+  last_synced_at: Date | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  deleted_at: Date | null;
+}
+
+export type WhatsAppTemplateRowStatus =
+  | "draft"
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "paused"
+  | "disabled"
+  | "in_appeal"
+  | "archived"
+  | "locked"
+  | "limit_exceeded"
+  | "pending_deletion";
+
+export type WhatsAppCampaignRowStatus =
+  "draft" | "scheduled" | "sending" | "paused" | "sent" | "cancelled";
+
+export interface WhatsAppCampaignTable {
+  id: Generated<string>;
+  name: string;
+  template_id: string;
+  variables: ColumnType<unknown, string, string>;
+  audience: ColumnType<unknown, string, string>;
+  status: Generated<WhatsAppCampaignRowStatus>;
+  pause_reason: string | null;
+  scheduled_at: Date | null;
+  started_at: Date | null;
+  finished_at: Date | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+  deleted_at: Date | null;
+}
+
+export type WhatsAppRecipientRowStatus =
+  "pending" | "sending" | "sent" | "delivered" | "read" | "failed" | "skipped";
+
+export interface WhatsAppCampaignRecipientTable {
+  id: Generated<string>;
+  campaign_id: string;
+  user_id: string | null;
+  phone_no: string;
+  status: Generated<WhatsAppRecipientRowStatus>;
+  wa_message_id: string | null;
+  due_at: Generated<Date>;
+  /** Set while a send is under way; kept when its outcome is unknown. */
+  locked_until: Date | null;
+  attempt_count: Generated<number>;
+  sent_at: Date | null;
+  delivered_at: Date | null;
+  read_at: Date | null;
+  replied_at: Date | null;
+  stopped_at: Date | null;
+  error_code: string | null;
+  last_error: string | null;
+}
+
+/** A file uploaded for a template's header. */
+export interface WhatsAppTemplateMediaTable {
+  id: Generated<string>;
+  kind: "image" | "video" | "document";
+  content_type: string;
+  size: ColumnType<string, number, number>;
+  file_name: string;
+  storage_key: string;
+  url: string | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
+  completed_at: Date | null;
 }

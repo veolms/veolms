@@ -179,7 +179,11 @@ import type { LegalPageTable } from "./legal-pages.schema.ts";
 import type { QuoteTable } from "./quotes.schema.ts";
 import type { ShortLinkTable } from "./short-links.schema.ts";
 import type {
+  WhatsAppCampaignRecipientTable,
+  WhatsAppCampaignTable,
   WhatsAppContactTable,
+  WhatsAppTemplateMediaTable,
+  WhatsAppTemplateTable,
   WhatsAppMessageTable,
   WhatsAppWebhookEventTable,
 } from "./whatsapp.schema.ts";
@@ -415,6 +419,10 @@ export interface Database {
   whatsapp_messages: WhatsAppMessageTable;
   whatsapp_webhook_events: WhatsAppWebhookEventTable;
   whatsapp_contacts: WhatsAppContactTable;
+  whatsapp_templates: WhatsAppTemplateTable;
+  whatsapp_campaigns: WhatsAppCampaignTable;
+  whatsapp_campaign_recipients: WhatsAppCampaignRecipientTable;
+  whatsapp_template_media: WhatsAppTemplateMediaTable;
   wishlist_items: WishlistItemTable;
 
   // Course certificates
