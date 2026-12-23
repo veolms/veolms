@@ -29,6 +29,8 @@ export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
 export * from "./tasks.schema.ts";
 export * from "./workshops.schema.ts";
+export * from "./marketing.schema.ts";
+export * from "./image-uploads.schema.ts";
 export * from "./chat.schema.ts";
 export * from "./editor-tokens.schema.ts";
 export * from "./coding-practice.schema.ts";
@@ -237,6 +239,11 @@ import type {
   WorkshopSessionTable,
   WorkshopTable,
 } from "./workshops.schema.ts";
+import type {
+  MarketingEmailRecipientTable,
+  MarketingEmailTable,
+} from "./marketing.schema.ts";
+import type { ImageUploadTable } from "./image-uploads.schema.ts";
 import type {
   ChatHiddenMessageTable,
   ChatMemberTable,
@@ -463,6 +470,11 @@ export interface Database {
   workshops: WorkshopTable;
   workshop_sessions: WorkshopSessionTable;
   workshop_registrations: WorkshopRegistrationTable;
+
+  // Email marketing
+  marketing_emails: MarketingEmailTable;
+  marketing_email_recipients: MarketingEmailRecipientTable;
+  image_uploads: ImageUploadTable;
   live_attendance: LiveAttendanceTable;
 
   // Chat
