@@ -64,7 +64,12 @@ import { loadLiveStreamPlayer, LiveStreamPlayer } from "./LiveStreamPlayer";
 import { useLiveRoom } from "./useLiveRoom";
 
 import { LIVE_WORKSHOPS_PATH as WORKSHOPS_PATH } from "./liveClassLink";
-import { forgetOnCall, recallOnCall, rememberOnCall } from "./liveRejoinMemory";
+import {
+  forgetOnCall,
+  liveDeviceId,
+  recallOnCall,
+  rememberOnCall,
+} from "./liveRejoinMemory";
 import { FullScreenLayer } from "../components/layers/FullScreenLayer";
 
 type Dialog =
@@ -269,7 +274,9 @@ export function LiveClassPage() {
       setBusy(true);
       try {
         const access: LiveJoinResponse = await withRetry(() =>
-          liveClassService.join(workshopId, sessionId),
+          liveClassService.join(workshopId, sessionId, {
+            deviceId: liveDeviceId(),
+          }),
         );
         if (access.state !== "live" || !access.serverUrl || !access.token) {
           stopPreview();

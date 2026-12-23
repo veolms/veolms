@@ -1,5 +1,6 @@
 import {
   liveClientEventsRequestSchema,
+  liveJoinRequestSchema,
   liveJoinResponseSchema,
   liveLocksSchema,
   liveModerateRequestSchema,
@@ -51,6 +52,7 @@ const liveRoutes: RoutePlugin = async (app, options) => {
         summary:
           "Join a live class: a live seat (camera/mic) while there is room, else a viewer seat (watch the stream)",
         params: workshopSessionParamsSchema,
+        body: liveJoinRequestSchema.optional(),
         response: {
           200: jsonResponse(
             "Room access or the waiting state.",
@@ -65,6 +67,7 @@ const liveRoutes: RoutePlugin = async (app, options) => {
         request.params.workshopId,
         request.params.sessionId,
         request.user!.id,
+        { deviceId: request.body?.deviceId },
       ),
   );
 

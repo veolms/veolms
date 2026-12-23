@@ -848,7 +848,12 @@ export class LiveRoomController {
     const hosts = [
       ...(this.isHost ? [local.identity] : []),
       ...this.remotes
-        .filter((person) => participantInfo(person).role !== "participant")
+        // Not the one asking (a host's own second device is a host too).
+        .filter(
+          (person) =>
+            person.identity !== to &&
+            participantInfo(person).role !== "participant",
+        )
         .map((person) => person.identity),
     ].sort();
     if (hosts[0] !== local.identity) return;
@@ -1399,8 +1404,15 @@ export class LiveRoomController {
       .on(RoomEvent.ParticipantConnected, this.bump)
       .on(RoomEvent.ParticipantDisconnected, (participant) => {
         const { userId } = participantInfo(participant);
-        this.hands.delete(userId);
-        this.asks.delete(userId);
+        // Their hand and request stay while another of their devices does.
+        const stillHere = this.remotes.some(
+          (other) =>
+            other !== participant && participantInfo(other).userId === userId,
+        );
+        if (!stillHere) {
+          this.hands.delete(userId);
+          this.asks.delete(userId);
+        }
         this.presentingSince.delete(participant.identity);
         this.bump();
       })
@@ -1411,7 +1423,11 @@ export class LiveRoomController {
           publication: RemoteTrackPublication,
           participant: RemoteParticipant,
         ) => {
-          this.attachAudio(track, publication.trackSid);
+          // The same person on another device is not played here: they
+          // would hear themselves, and two open mics howl.
+          if (participantInfo(participant).userId !== this.self.userId) {
+            this.attachAudio(track, publication.trackSid);
+          }
           if (publication.source === Track.Source.ScreenShare) {
             this.presentingSince.set(participant.identity, Date.now());
           }
