@@ -112,7 +112,10 @@ export function useShellWarmUpEffects({
   useEffect(() => {
     // The catalogue module is behind a route-body lazy(); warm it once the
     // shell is idle so navigating to /courses never shows its fallback.
-    return scheduleWarmUp(() => void loadCourseCatalogueModule(), 5000);
+    return scheduleWarmUp(
+      () => void loadCourseCatalogueModule().catch(() => undefined),
+      5000,
+    );
   }, []);
 
   useEffect(() => {
