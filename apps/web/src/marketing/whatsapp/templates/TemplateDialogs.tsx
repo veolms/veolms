@@ -61,7 +61,7 @@ function DeleteDialog({ template, onClose, onDeleted }: DialogProps) {
           {
             onSuccess: () => {
               onClose();
-              onDeleted(`Deleted “${template.name}”.`);
+              onDeleted(`Deleted “${template.name || "Untitled template"}”.`);
             },
           },
         )
@@ -70,32 +70,34 @@ function DeleteDialog({ template, onClose, onDeleted }: DialogProps) {
       tone="danger"
       title="Delete this template?"
       description={
-        template.status === "approved"
-          ? `“${template.name}” can't be used again. You can't use this name again for 30 days.`
-          : `“${template.name}” is removed from your list.`
+        template.status === "draft"
+          ? `“${template.name || "Untitled template"}” is removed.`
+          : `“${template.name}” is also deleted in Meta, and its name can’t be used for 30 days. A record stays here under “Deleted”.`
       }
       cancelLabel="Cancel"
       confirmLabel="Delete"
       pendingLabel="Deleting…"
     >
-      <fieldset className="m-0 grid gap-1 border-0 p-0">
-        <legend className="sr-only">What to delete</legend>
-        {choices.map(([value, label]) => (
-          <label
-            key={label}
-            className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm text-(--text)"
-          >
-            <input
-              type="radio"
-              name="delete-languages"
-              checked={allLanguages === value}
-              onChange={() => setAllLanguages(value)}
-              className="size-4 accent-(--accent)"
-            />
-            {label}
-          </label>
-        ))}
-      </fieldset>
+      {template.name ? (
+        <fieldset className="m-0 grid gap-1 border-0 p-0">
+          <legend className="sr-only">What to delete</legend>
+          {choices.map(([value, label]) => (
+            <label
+              key={label}
+              className="flex min-h-10 cursor-pointer items-center gap-2.5 text-sm text-(--text)"
+            >
+              <input
+                type="radio"
+                name="delete-languages"
+                checked={allLanguages === value}
+                onChange={() => setAllLanguages(value)}
+                className="size-4 accent-(--accent)"
+              />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
       <DialogError
         message={remove.error ? getApiError(remove.error).message : null}
       />

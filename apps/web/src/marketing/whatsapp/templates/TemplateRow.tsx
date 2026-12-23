@@ -65,15 +65,17 @@ function RowMenu({
               onClick={() => onDialog({ kind: "duplicate", template })}
             >
               <Copy />
-              Duplicate
+              {template.deletedAt ? "Make a copy" : "Duplicate"}
             </DropdownMenuItem>
-            <DropdownMenuItem
-              dismissBeforeClick
-              onClick={() => onDialog({ kind: "language", template })}
-            >
-              <Translate />
-              Add a language
-            </DropdownMenuItem>
+            {template.deletedAt ? null : (
+              <DropdownMenuItem
+                dismissBeforeClick
+                onClick={() => onDialog({ kind: "language", template })}
+              >
+                <Translate />
+                Add a language
+              </DropdownMenuItem>
+            )}
           </>
         ) : null}
         {template.status === "approved" && !template.deletedAt ? (

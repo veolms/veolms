@@ -37,8 +37,9 @@ export function WhatsAppTemplateScreen({
   ...props
 }: WhatsAppScreenProps & { id: string }) {
   const { search } = useLocation();
-  const edit = new URLSearchParams(search).has("edit");
-  const query = useWhatsAppTemplate(id);
+  const params = new URLSearchParams(search);
+  const edit = params.has("edit");
+  const query = useWhatsAppTemplate(id, params.has("deleted"));
   // Writing starts from the current copy, not one kept from an earlier visit.
   const current = query.isFetchedAfterMount;
   const opensEditor =

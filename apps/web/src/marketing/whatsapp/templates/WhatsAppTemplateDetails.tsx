@@ -16,6 +16,7 @@ import {
   CATEGORY_LABELS,
   canEditTemplate,
   KIND_LABELS,
+  formatCount,
   formatWhen,
   languageName,
   rejectionText,
@@ -42,13 +43,18 @@ export function WhatsAppTemplateDetails({
 }: WhatsAppScreenProps & { template: WhatsAppTemplateDetail }) {
   const [dialog, setDialog] = useState<TemplateDialog | null>(null);
   const inMessage = useUseInMessage({ onNavigatePage, setNotice });
-  const active = template.status === "approved";
+  const deleted = template.deletedAt !== null;
+  const active = template.status === "approved" && !deleted;
   const changeable = template.editable && !template.locked;
   const facts = [
     ["Category", CATEGORY_LABELS[template.category]],
     ["Type", KIND_LABELS[template.kind]],
     ["Language", languageName(template.language)],
-    ["Last edited", formatWhen(template.updatedAt)],
+    ["Messages sent", formatCount(template.sent)],
+    ["Messages opened", formatCount(template.read)],
+    template.deletedAt
+      ? ["Deleted", formatWhen(template.deletedAt)]
+      : ["Last edited", formatWhen(template.updatedAt)],
   ] as const;
 
   return (
@@ -70,18 +76,22 @@ export function WhatsAppTemplateDetails({
           aria-label="About this template"
           className={cn(surfaceClass, "grid min-w-0 gap-4 p-4 sm:p-6")}
         >
-          <StatusChip
-            tone={templateStatusTone(template.status, template.quality)}
-          >
-            {templateStatusLabel(template.status, template.quality)}
-          </StatusChip>
-          {template.rejectionReason ? (
+          {deleted ? (
+            <StatusChip tone="plain">Deleted</StatusChip>
+          ) : (
+            <StatusChip
+              tone={templateStatusTone(template.status, template.quality)}
+            >
+              {templateStatusLabel(template.status, template.quality)}
+            </StatusChip>
+          )}
+          {deleted ? null : template.rejectionReason ? (
             <ErrorBanner>{rejectionText(template.rejectionReason)}</ErrorBanner>
           ) : null}
-          {template.statusDetail ? (
+          {template.statusDetail && !deleted ? (
             <NoticeBanner>{template.statusDetail}</NoticeBanner>
           ) : null}
-          {template.status === "pending" ? (
+          {template.status === "pending" && !deleted ? (
             <NoticeBanner>
               Meta is checking this template. You can edit it after that.
             </NoticeBanner>
@@ -96,7 +106,7 @@ export function WhatsAppTemplateDetails({
               here.
             </NoticeBanner>
           ) : null}
-          <dl className="m-0 grid grid-cols-2 gap-3">
+          <dl className="m-0 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {facts.map(([label, value]) => (
               <div key={label} className="min-w-0">
                 <dt className="text-[12px] text-(--muted)">{label}</dt>
@@ -113,7 +123,7 @@ export function WhatsAppTemplateDetails({
                 onClick={() => inMessage.start(template)}
               >
                 <Send size={16} weight="bold" />
-                Use in a message
+                New campaign
               </Button>
             ) : null}
             {canEditTemplate(template) ? (
@@ -134,18 +144,20 @@ export function WhatsAppTemplateDetails({
                   onClick={() => setDialog({ kind: "duplicate", template })}
                 >
                   <Copy size={16} />
-                  Duplicate
+                  {deleted ? "Make a copy" : "Duplicate"}
                 </Button>
-                <Button
-                  variant="quiet"
-                  onClick={() => setDialog({ kind: "language", template })}
-                >
-                  <Translate size={16} />
-                  Add a language
-                </Button>
+                {deleted ? null : (
+                  <Button
+                    variant="quiet"
+                    onClick={() => setDialog({ kind: "language", template })}
+                  >
+                    <Translate size={16} />
+                    Add a language
+                  </Button>
+                )}
               </>
             ) : null}
-            {template.locked ? null : (
+            {template.locked || deleted ? null : (
               <Button
                 variant="dangerOutline"
                 onClick={() => setDialog({ kind: "delete", template })}
