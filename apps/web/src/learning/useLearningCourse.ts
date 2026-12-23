@@ -13,6 +13,7 @@ import {
   useStaticCurriculum,
 } from "../services/courses";
 import { curriculumToOverview } from "../courses/staticCurriculum";
+import { isNetworkFailure } from "../lib/offline-data";
 import {
   lessonPageSeedToOverview,
   type LessonPageSeed,
@@ -139,11 +140,20 @@ export function useLearningCourse(
     (file && !fileBehind ? file : undefined) ??
     wholeFromCoursePage;
 
-  const usesPersonal = shouldLoadPersonalCourseOverview({
-    access,
-    publicCurriculumMissing,
-    curriculum: whole ?? (builtBeforeChange ? undefined : seed?.curriculum),
-  });
+  // Without a network the access answer never comes, and nothing below would
+  // ask for the course. The overview query does run then, and reads the copy
+  // kept on the device when there is one (a downloaded course).
+  const offlineWithoutCourse =
+    !whole &&
+    (accessQuery.fetchStatus === "paused" ||
+      isNetworkFailure(accessQuery.error));
+  const usesPersonal =
+    offlineWithoutCourse ||
+    shouldLoadPersonalCourseOverview({
+      access,
+      publicCurriculumMissing,
+      curriculum: whole ?? (builtBeforeChange ? undefined : seed?.curriculum),
+    });
   const personal = useCourseOverview(courseSlug, {
     enabled: enabled && usesPersonal,
   });
