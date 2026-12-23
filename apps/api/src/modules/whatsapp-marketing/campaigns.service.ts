@@ -438,7 +438,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     await required(id);
     await change(id, ["scheduled", "sending"], {
       status: "paused",
-      pause_reason: "Paused by you.",
+      pause_reason: null,
     });
     return await get(id);
   }
