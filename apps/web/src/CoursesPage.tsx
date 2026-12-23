@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { takeReopenNotificationsOnBack } from "./notifications/reopenOnBack";
-import { PrefetchPageLinks, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { isCourseLessonEditPath } from "./courses/courseEditorRouting";
 import {
   AppMenuOpenContext,
@@ -35,6 +35,7 @@ import { ShellDragSurface } from "./shell/ShellDragSurface";
 
 import { academyThemes } from "./themes";
 import type { NavigateTo } from "./routing/navigation";
+import { PrefetchRoute } from "./routing/PrefetchRoute";
 import {
   LogoutConfirmModal,
   NotificationsDrawer,
@@ -1759,7 +1760,9 @@ export function CoursesPage({
       {/* The Settings route's own module and the stylesheets it links,
           asked for ahead of the visit (see the warm-up effect). React puts
           these in the document's head. */}
-      {settingsWarmed ? <PrefetchPageLinks page="/settings" /> : null}
+      {settingsWarmed ? (
+        <PrefetchRoute page="/settings" routeId="settings" />
+      ) : null}
 
       {/* Last, where the shell's `::after` overlay draws it on mouse
           devices: above everything else that shares its level. */}
