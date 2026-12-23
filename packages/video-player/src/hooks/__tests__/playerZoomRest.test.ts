@@ -28,6 +28,15 @@ describe("getPlayerZoomRest", () => {
     assert.equal(getPlayerZoomRest(1.15, 1.16, FILL), "original");
   });
 
+  it("goes back to the original size where filling is only a little over it", () => {
+    for (const fill of [1.03, 1.05]) {
+      assert.equal(getPlayerZoomRest(fill, 1, fill), "original");
+      assert.equal(getPlayerZoomRest(2, 1, fill), "original");
+      assert.equal(getPlayerZoomRest(1, fill, fill), "fill");
+    }
+    assert.equal(getPlayerZoomRest(2, 1.02, 1.05), "original");
+  });
+
   it("has one resting size when the video already fills the player", () => {
     assert.equal(getPlayerZoomRest(1, 1.005, 1), "original");
     assert.equal(getPlayerZoomRest(1, 1.5, 1), null);
