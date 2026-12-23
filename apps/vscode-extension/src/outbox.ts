@@ -91,7 +91,7 @@ const NO_LINKS = new Set(["EPERM", "ENOTSUP", "ENOSYS", "EXDEV", "EACCES"]);
  * with its retry state and any server outcome kept in it, whichever window comes second.
  * The text is written whole to a temp name and then linked to the final name, which fails
  * if the name is taken, so nobody ever reads half of it.
- * shortcut: without hard links the file is made with "wx" and written in place, so a reader in that instant may find it empty; it is then set aside, not lost.
+ * shortcut: without hard links the check for an existing file and the rename are two steps, so two windows adding the same attempt in the same instant can still replace one another's copy.
  */
 async function createOnly(file: string, text: string): Promise<void> {
   const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
@@ -103,18 +103,15 @@ async function createOnly(file: string, text: string): Promise<void> {
       const code = (error as NodeJS.ErrnoException).code ?? "";
       if (code === "EEXIST") return; // already queued
       if (!NO_LINKS.has(code)) throw error;
-      const handle = await open(file, "wx").catch(
-        (e: NodeJS.ErrnoException) => {
-          if (e.code === "EEXIST") return undefined;
-          throw e;
-        },
-      );
-      if (!handle) return;
-      try {
-        await handle.writeFile(text);
-      } finally {
-        await handle.close();
-      }
+      // The whole text arrives in one step, never half of it; the check and the rename are two steps.
+      if (
+        await stat(file).then(
+          () => true,
+          () => false,
+        )
+      )
+        return;
+      await rename(temp, file);
     }
   } finally {
     await rm(temp, { force: true }).catch(() => {});

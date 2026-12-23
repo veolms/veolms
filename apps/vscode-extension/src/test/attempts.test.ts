@@ -775,4 +775,32 @@ describe("attempts", () => {
       assert.ok(found.includes("bad-1")); // not provably answered, so still named
     });
   });
+
+  it("an attempt dropped to stay under the cap is not added again by every refresh from the server", async () => {
+    const { at, key } = fresh();
+    for (let i = 0; i < MAX_ATTEMPTS + 1; i++)
+      await at.add(key, file(`f${i}`), report(false), "v1", {
+        attemptId: `id${i}`,
+        suiteHash: "h",
+        status: "confirmed",
+      });
+    assert.ok(!(await at.list(key)).some((a) => a.attemptId === "id0")); // pruned
+    const row = {
+      source: "editor",
+      attemptId: "id0",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      status: "checked",
+      passed: false,
+      passedCount: 0,
+      totalCount: 1,
+      results: [],
+      files: [{ path: "index.js", content: "f0" }],
+    } as never;
+    const lines = async () =>
+      (await readFile(eventsOf(key), "utf8")).split("\n").filter(Boolean)
+        .length;
+    const before = await lines();
+    assert.equal(await at.mergeServer(key, [row]), false);
+    assert.equal(await lines(), before);
+  });
 });

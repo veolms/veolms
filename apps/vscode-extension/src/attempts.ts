@@ -318,7 +318,8 @@ function fold(base: Attempt[], events: Event[]) {
       if (e.server) a.server = e.server;
     }
   }
-  return { log, made };
+  // `seen`: every attempt id ever added, including ones pruned since, so a refresh does not add them again.
+  return { log, made, seen: new Set(byId.keys()) };
 }
 
 /**
@@ -392,10 +393,19 @@ export function createAttempts(
   async function mark(labKey: string, who: Account, attemptId: string | null) {
     if (!who || !attemptId || !MARKER_SAFE.test(attemptId)) return;
     await mkdir(indexDir, { recursive: true });
-    await writeAtomic(
-      markerOf(attemptId),
-      JSON.stringify({ labKey, account: who }),
-    );
+    const file = markerOf(attemptId);
+    try {
+      await writeAtomic(file, JSON.stringify({ labKey, account: who }));
+    } catch (error) {
+      // Two windows writing the same marker (Windows refuses the second rename): it is there, with the same text.
+      if (
+        !(await stat(file).then(
+          () => true,
+          () => false,
+        ))
+      )
+        throw error;
+    }
   }
   const unmark = async (attemptId: string | null) => {
     if (attemptId && MARKER_SAFE.test(attemptId))
@@ -522,7 +532,7 @@ export function createAttempts(
     mergeServer: (labKey, rows, tests, who) =>
       serial(labKey, async () => {
         const { dir, who: owner } = await target(labKey, who);
-        const { log } = await read(dir);
+        const { log, seen } = await read(dir);
         let changed = false;
         const ordered = rows
           .filter((r) => r.source === "editor" && r.attemptId)
@@ -567,7 +577,8 @@ export function createAttempts(
             }
             continue;
           }
-          if (!row.files) continue;
+          // Dropped from the history to stay under the cap: not brought back on every refresh.
+          if (!row.files || seen.has(row.attemptId!)) continue;
           await mkdir(join(root, "blobs"), { recursive: true });
           const hashes: Record<string, string> = {};
           for (const f of row.files) {
