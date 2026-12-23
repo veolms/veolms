@@ -1,0 +1,124 @@
+/**
+ * A campaign's template filled in for one person, and what still stops it
+ * from being sent.
+ */
+import {
+  WHATSAPP_COPY_CODE_KEY,
+  whatsAppVariables,
+  type WhatsAppCampaignVariables,
+  type WhatsAppTemplateDraft,
+  type WhatsAppVariableValue,
+} from "@veolms/contracts";
+import { toSendComponents, type WhatsAppTemplate } from "@veolms/services";
+
+/** A header file chosen for this campaign in place of the template's. */
+export interface HeaderFile {
+  kind: "image" | "video" | "document";
+  url: string;
+  fileName: string;
+}
+
+export interface CampaignTemplate {
+  name: string;
+  language: string;
+  status: string;
+  category: string;
+  draft: WhatsAppTemplateDraft | null;
+}
+
+const isMedia = (type: string) =>
+  type === "image" || type === "video" || type === "document";
+
+/** Why this campaign can't be sent with this template, or null. */
+export function campaignProblem(
+  template: CampaignTemplate,
+  variables: WhatsAppCampaignVariables,
+  headerFile: HeaderFile | null,
+  now = new Date(),
+): string | null {
+  const draft = template.draft;
+  if (template.category === "authentication" || !draft) {
+    return "This template can't be used for a campaign.";
+  }
+  if (template.status !== "approved") {
+    return "The template is not active yet.";
+  }
+  const missing = whatsAppVariables(draft).find(
+    (variable) => !variables.values[variable.key],
+  );
+  if (missing) return `Fill in {{${missing.name}}}.`;
+  if (isMedia(draft.header.type)) {
+    if (variables.headerMediaId && headerFile?.kind !== draft.header.type) {
+      return "Upload the header file again.";
+    }
+    if (!headerFile && !("mediaId" in draft.header && draft.header.mediaId)) {
+      return "Upload a file for the header.";
+    }
+  }
+  if (
+    draft.cards.some(
+      (card) => !("mediaId" in card.header && card.header.mediaId),
+    )
+  ) {
+    return "This carousel's files were added in Meta. Duplicate it, upload them here and submit it again.";
+  }
+  if (draft.header.type === "location" && !variables.location) {
+    return "Choose the location.";
+  }
+  if (draft.offer?.hasExpiration) {
+    if (!variables.offerExpiresAt) return "Set when the offer ends.";
+    if (new Date(variables.offerExpiresAt) <= now) {
+      return "The offer's end time has passed.";
+    }
+  }
+  return null;
+}
+
+function fill(
+  value: WhatsAppVariableValue,
+  person: { name: string; academyName: string },
+): string {
+  const text =
+    value.source === "text"
+      ? value.value
+      : value.source === "academy_name"
+        ? person.academyName
+        : value.source === "full_name"
+          ? person.name.trim() || value.fallback
+          : (person.name.trim().split(/\s+/u)[0] ?? "") || value.fallback;
+  // Meta refuses a parameter with a new line, a tab or many spaces.
+  return text.replace(/\s+/gu, " ").trim() || "-";
+}
+
+export function campaignMessage(
+  template: CampaignTemplate & { draft: WhatsAppTemplateDraft },
+  variables: WhatsAppCampaignVariables,
+  headerFile: HeaderFile | null,
+  person: { name: string; academyName: string },
+): WhatsAppTemplate {
+  const { draft } = template;
+  const values = Object.fromEntries(
+    Object.entries(variables.values).map(([key, value]) => [
+      key,
+      fill(value, person),
+    ]),
+  );
+  const own = "mediaId" in draft.header ? draft.header : null;
+  return {
+    name: template.name,
+    language: template.language,
+    components: toSendComponents(draft, {
+      variables: values,
+      headerLink: headerFile?.url ?? own?.url,
+      headerFileName: headerFile?.fileName ?? own?.fileName,
+      cardLinks: draft.cards.map((card) =>
+        "url" in card.header ? card.header.url : undefined,
+      ),
+      location: variables.location,
+      offerExpiresAt: variables.offerExpiresAt
+        ? new Date(variables.offerExpiresAt)
+        : undefined,
+      copyCode: values[WHATSAPP_COPY_CODE_KEY],
+    }),
+  };
+}

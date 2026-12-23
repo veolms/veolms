@@ -1,0 +1,520 @@
+/**
+ * Campaigns: one approved template to one audience, now or later. The
+ * sending itself is campaign-sender.ts.
+ */
+import {
+  whatsAppAudienceSchema,
+  whatsAppCampaignVariablesSchema,
+  type CreateWhatsAppCampaignRequest,
+  type UpdateWhatsAppCampaignRequest,
+  type WhatsAppAudience,
+  type WhatsAppAudienceCountResponse,
+  type WhatsAppCampaign,
+  type WhatsAppCampaignCounts,
+  type WhatsAppCampaignListQuery,
+  type WhatsAppCampaignListResponse,
+  type WhatsAppCampaignReportResponse,
+  type WhatsAppCampaignVariables,
+  type WhatsAppMarketingStatusResponse,
+  type WhatsAppRecipientListQuery,
+  type WhatsAppRecipientListResponse,
+} from "@veolms/contracts";
+import type { WhatsAppCampaignRowStatus } from "@veolms/database";
+import type { WhatsAppTemplate } from "@veolms/services";
+
+import { config } from "../../config.ts";
+import { AppError } from "../../lib/errors.ts";
+import { isCursorUuid } from "../../lib/keyset.ts";
+import { insertOutgoingMessage } from "../whatsapp/index.ts";
+import {
+  campaignMessage,
+  campaignProblem,
+  type CampaignTemplate,
+  type HeaderFile,
+} from "./campaign-message.ts";
+import * as repository from "./campaigns.repository.ts";
+import type { CampaignRow } from "./campaigns.repository.ts";
+import { decodeCursor, encodeCursor } from "./cursor.ts";
+import { fromMetaQuality } from "./meta-status.ts";
+import * as templatesRepository from "./templates.repository.ts";
+import { readDraft } from "./templates.service.ts";
+import { isUsNumber } from "./us-numbers.ts";
+import {
+  isLockedName,
+  type WhatsAppMarketingContext,
+} from "./whatsapp-marketing.context.ts";
+
+const NO_COUNTS: WhatsAppCampaignCounts = {
+  total: 0,
+  pending: 0,
+  sent: 0,
+  delivered: 0,
+  read: 0,
+  replied: 0,
+  failed: 0,
+  skipped: 0,
+  stopped: 0,
+};
+
+const readVariables = (value: unknown): WhatsAppCampaignVariables =>
+  whatsAppCampaignVariablesSchema.parse(value);
+
+export function assertSendingEnabled(): void {
+  if (!config.WHATSAPP_MARKETING_ENABLED) {
+    throw new AppError(
+      409,
+      "WHATSAPP_MARKETING_OFF",
+      "Sending WhatsApp offers is switched off on this server.",
+    );
+  }
+}
+
+/** A campaign's template and chosen header file, as they are now. */
+export async function loadCampaignTemplate(
+  context: WhatsAppMarketingContext,
+  templateId: string,
+  variables: WhatsAppCampaignVariables,
+): Promise<{ template: CampaignTemplate; headerFile: HeaderFile | null }> {
+  const row = await templatesRepository.findTemplate(
+    context.database,
+    templateId,
+  );
+  if (!row || isLockedName(row.name)) {
+    throw new AppError(404, "NOT_FOUND", "That template was not found.");
+  }
+  const [upload] = variables.headerMediaId
+    ? await templatesRepository.findMedia(context.database, [
+        variables.headerMediaId,
+      ])
+    : [];
+  return {
+    template: {
+      name: row.name,
+      language: row.language,
+      status: row.status,
+      category: row.category,
+      draft: readDraft(row.draft),
+    },
+    headerFile: upload?.url
+      ? { kind: upload.kind, url: upload.url, fileName: upload.file_name }
+      : null,
+  };
+}
+
+export function createCampaignsService(context: WhatsAppMarketingContext) {
+  const { database } = context;
+
+  async function required(id: string): Promise<CampaignRow> {
+    const row = await repository.findCampaign(database, id);
+    if (!row) {
+      throw new AppError(404, "NOT_FOUND", "That campaign was not found.");
+    }
+    return row;
+  }
+
+  function present(
+    row: CampaignRow,
+    counts: Map<string, WhatsAppCampaignCounts>,
+  ): WhatsAppCampaign {
+    return {
+      id: row.id,
+      name: row.name,
+      templateId: row.template_id,
+      templateName: row.template_name,
+      templateLanguage: row.template_language,
+      status: row.status,
+      pauseReason: row.pause_reason,
+      variables: readVariables(row.variables),
+      audience: whatsAppAudienceSchema.parse(row.audience),
+      scheduledAt: row.scheduled_at?.toISOString() ?? null,
+      startedAt: row.started_at?.toISOString() ?? null,
+      finishedAt: row.finished_at?.toISOString() ?? null,
+      createdAt: row.created_at.toISOString(),
+      updatedAt: row.updated_at.toISOString(),
+      counts: counts.get(row.id) ?? NO_COUNTS,
+    };
+  }
+
+  async function get(id: string): Promise<WhatsAppCampaign> {
+    const row = await required(id);
+    return present(row, await repository.countRecipients(database, [id]));
+  }
+
+  async function list(
+    query: WhatsAppCampaignListQuery,
+  ): Promise<WhatsAppCampaignListResponse> {
+    const rows = await repository.listCampaigns(
+      database,
+      query,
+      decodeCursor(query.cursor),
+    );
+    const page = rows.slice(0, query.limit);
+    const counts = await repository.countRecipients(
+      database,
+      page.map((row) => row.id),
+    );
+    const last = page.at(-1);
+    return {
+      campaigns: page.map((row) => present(row, counts)),
+      nextCursor:
+        rows.length > query.limit && last
+          ? encodeCursor(last.created_at, last.id)
+          : null,
+    };
+  }
+
+  async function assertUsableTemplate(templateId: string) {
+    const { template } = await loadCampaignTemplate(context, templateId, {
+      values: {},
+    });
+    if (template.category === "authentication" || !template.draft) {
+      throw new AppError(
+        409,
+        "WHATSAPP_CAMPAIGN_NOT_READY",
+        "This template can't be used for a campaign.",
+      );
+    }
+  }
+
+  async function create(input: CreateWhatsAppCampaignRequest, userId: string) {
+    await assertUsableTemplate(input.templateId);
+    const id = await repository.insertCampaign(database, {
+      name: input.name,
+      template_id: input.templateId,
+      variables: JSON.stringify(input.variables),
+      audience: JSON.stringify(input.audience),
+      pause_reason: null,
+      scheduled_at: null,
+      started_at: null,
+      finished_at: null,
+      deleted_at: null,
+      created_by: userId,
+    });
+    return await get(id);
+  }
+
+  /** The change, or a 409 naming what the campaign is now. */
+  async function change(
+    id: string,
+    from: readonly WhatsAppCampaignRowStatus[],
+    values: Parameters<typeof repository.changeCampaign>[3],
+    executor: Parameters<typeof repository.changeCampaign>[0] = database,
+  ) {
+    if (!(await repository.changeCampaign(executor, id, from, values))) {
+      const { status } = await required(id);
+      throw new AppError(
+        409,
+        "WHATSAPP_CAMPAIGN_STATE",
+        `This can't be done while the campaign is ${status}.`,
+      );
+    }
+  }
+
+  async function update(id: string, input: UpdateWhatsAppCampaignRequest) {
+    await required(id);
+    if (input.templateId) await assertUsableTemplate(input.templateId);
+    await change(id, ["draft"], {
+      ...(input.name ? { name: input.name } : {}),
+      ...(input.templateId ? { template_id: input.templateId } : {}),
+      ...(input.variables
+        ? { variables: JSON.stringify(input.variables) }
+        : {}),
+      ...(input.audience ? { audience: JSON.stringify(input.audience) } : {}),
+    });
+    return await get(id);
+  }
+
+  async function remove(id: string) {
+    await required(id);
+    await change(id, ["draft", "sent", "cancelled"], {
+      deleted_at: new Date(),
+    });
+    return { deleted: true as const };
+  }
+
+  async function duplicate(id: string, userId: string) {
+    const row = await required(id);
+    const { offerExpiresAt: _past, ...variables } = readVariables(
+      row.variables,
+    );
+    return await create(
+      {
+        name: `${row.name.slice(0, 110)} (copy)`,
+        templateId: row.template_id,
+        variables,
+        audience: whatsAppAudienceSchema.parse(row.audience),
+      },
+      userId,
+    );
+  }
+
+  async function countAudience(
+    audience: WhatsAppAudience,
+  ): Promise<WhatsAppAudienceCountResponse> {
+    const counts = await repository.countAudience(database, audience);
+    return {
+      canGetIt: counts.get(null) ?? 0,
+      leftOut: {
+        noVerifiedNumber: counts.get("no_verified_number") ?? 0,
+        notAgreed: counts.get("not_agreed") ?? 0,
+        stopped: counts.get("stopped") ?? 0,
+        usNumber: counts.get("us_number") ?? 0,
+      },
+    };
+  }
+
+  /** Everything a send of this campaign needs, or why it can't go. */
+  async function ready(row: CampaignRow) {
+    assertSendingEnabled();
+    if (
+      context.services.whatsapp.mode !== "cloud" ||
+      !context.meta.configured
+    ) {
+      throw new AppError(
+        409,
+        "WHATSAPP_NOT_CONFIGURED",
+        "WhatsApp is not set up.",
+      );
+    }
+    const variables = readVariables(row.variables);
+    const loaded = await loadCampaignTemplate(
+      context,
+      row.template_id,
+      variables,
+    );
+    const problem = campaignProblem(
+      loaded.template,
+      variables,
+      loaded.headerFile,
+    );
+    if (problem) {
+      throw new AppError(409, "WHATSAPP_CAMPAIGN_NOT_READY", problem);
+    }
+    return { ...loaded, variables };
+  }
+
+  /** Sends it to the signed-in staff member's own verified number. */
+  async function test(id: string, userId: string) {
+    const { template, headerFile, variables } = await ready(await required(id));
+    const person = await repository.findPerson(database, userId);
+    if (!person?.phone_no || !person.phone_verified_at) {
+      throw new AppError(
+        409,
+        "PHONE_NOT_VERIFIED",
+        "Verify your own mobile number to send yourself a test.",
+      );
+    }
+    if (isUsNumber(person.phone_no)) {
+      throw new AppError(
+        409,
+        "WHATSAPP_US_NUMBER",
+        "Meta does not deliver offers to US numbers.",
+      );
+    }
+    if ((await context.quota()).left === 0) {
+      throw new AppError(
+        429,
+        "WHATSAPP_DAILY_LIMIT",
+        "Today's WhatsApp limit is used up. Try again later.",
+      );
+    }
+    const message: WhatsAppTemplate = campaignMessage(
+      { ...template, draft: template.draft! },
+      variables,
+      headerFile,
+      {
+        name: person.display_name ?? "",
+        academyName: await repository.findAcademyName(database),
+      },
+    );
+    const result = await context.services.whatsapp.sendTemplate(
+      person.phone_no,
+      message,
+    );
+    await insertOutgoingMessage(database, {
+      waMessageId: result.status === "sent" ? result.messageId : null,
+      phoneNo: person.phone_no,
+      userId,
+      kind: template.category === "utility" ? "utility" : "marketing",
+      purpose: "campaign_test",
+      templateName: template.name,
+      status: result.status === "failed" ? "failed" : "accepted",
+      ...(result.status === "failed"
+        ? {
+            errorCode: result.code,
+            errorMetaCode: result.metaCode,
+            errorMessage: result.message.slice(0, 500),
+          }
+        : {}),
+    });
+    if (result.status === "failed") {
+      throw new AppError(
+        409,
+        "WHATSAPP_SEND_FAILED",
+        `WhatsApp refused the message: ${result.message}`,
+      );
+    }
+    return { sent: true as const };
+  }
+
+  async function schedule(id: string, scheduledAt: string) {
+    await ready(await required(id));
+    const at = new Date(scheduledAt);
+    if (at <= new Date()) {
+      throw new AppError(409, "WHATSAPP_PAST_TIME", "Pick a time from now on.");
+    }
+    await change(id, ["draft", "scheduled"], {
+      status: "scheduled",
+      scheduled_at: at,
+      pause_reason: null,
+    });
+    return await get(id);
+  }
+
+  /** Lists the people and starts, in one transaction. */
+  async function start(
+    row: CampaignRow,
+    from: readonly WhatsAppCampaignRowStatus[],
+  ) {
+    await database.transaction().execute(async (transaction) => {
+      await change(
+        row.id,
+        from,
+        { status: "sending", started_at: new Date(), pause_reason: null },
+        transaction,
+      );
+      const added = await repository.insertRecipients(
+        transaction,
+        row.id,
+        whatsAppAudienceSchema.parse(row.audience),
+      );
+      if (added === 0) {
+        throw new AppError(
+          409,
+          "WHATSAPP_NOBODY_TO_SEND",
+          "No one in this audience can get it yet.",
+        );
+      }
+    });
+  }
+
+  async function sendNow(id: string) {
+    const row = await required(id);
+    await ready(row);
+    await start(row, ["draft", "scheduled"]);
+    return await get(id);
+  }
+
+  async function pause(id: string) {
+    await required(id);
+    await change(id, ["scheduled", "sending"], {
+      status: "paused",
+      pause_reason: "Paused by you.",
+    });
+    return await get(id);
+  }
+
+  async function resume(id: string) {
+    const row = await required(id);
+    await ready(row);
+    if (row.started_at) {
+      await change(id, ["paused"], { status: "sending", pause_reason: null });
+    } else if (row.scheduled_at && row.scheduled_at > new Date()) {
+      await change(id, ["paused"], { status: "scheduled", pause_reason: null });
+    } else {
+      await start(row, ["paused"]);
+    }
+    return await get(id);
+  }
+
+  async function cancel(id: string) {
+    await required(id);
+    await database.transaction().execute(async (transaction) => {
+      await change(
+        id,
+        ["scheduled", "sending", "paused"],
+        { status: "cancelled", finished_at: new Date(), pause_reason: null },
+        transaction,
+      );
+      await repository.skipPending(transaction, id, {
+        code: "CANCELLED",
+        message: "The campaign was cancelled",
+      });
+    });
+    return await get(id);
+  }
+
+  async function report(id: string): Promise<WhatsAppCampaignReportResponse> {
+    return {
+      campaign: await get(id),
+      problems: await repository.listProblems(database, id),
+    };
+  }
+
+  async function recipients(
+    id: string,
+    query: WhatsAppRecipientListQuery,
+  ): Promise<WhatsAppRecipientListResponse> {
+    await required(id);
+    const rows = await repository.listRecipients(
+      database,
+      id,
+      query,
+      isCursorUuid(query.cursor) ? query.cursor : null,
+    );
+    const page = rows.slice(0, query.limit);
+    const iso = (value: Date | null) => value?.toISOString() ?? null;
+    return {
+      recipients: page.map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        name: row.display_name ?? "",
+        phoneNo: row.phone_no,
+        status: row.status,
+        reason: row.last_error,
+        sentAt: iso(row.sent_at),
+        deliveredAt: iso(row.delivered_at),
+        readAt: iso(row.read_at),
+        repliedAt: iso(row.replied_at),
+        stoppedAt: iso(row.stopped_at),
+      })),
+      nextCursor: rows.length > query.limit ? page.at(-1)!.id : null,
+    };
+  }
+
+  async function status(): Promise<WhatsAppMarketingStatusResponse> {
+    const quota = await context.quota();
+    return {
+      connected: quota.info !== null,
+      sendingEnabled: config.WHATSAPP_MARKETING_ENABLED,
+      phoneNumber: quota.info?.displayPhoneNumber ?? null,
+      verifiedName: quota.info?.verifiedName ?? null,
+      quality: fromMetaQuality(quota.info?.qualityRating),
+      dailyLimit: quota.limit,
+      reservedForCodes: quota.reserve,
+      usedLast24Hours: quota.used,
+      leftNow: quota.left,
+    };
+  }
+
+  return {
+    status,
+    list,
+    get,
+    create,
+    update,
+    remove,
+    duplicate,
+    countAudience,
+    test,
+    schedule,
+    sendNow,
+    pause,
+    resume,
+    cancel,
+    report,
+    recipients,
+  };
+}
+
+export type CampaignsService = ReturnType<typeof createCampaignsService>;

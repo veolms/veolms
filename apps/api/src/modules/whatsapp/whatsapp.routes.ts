@@ -4,6 +4,7 @@ import { config } from "../../config.ts";
 import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
+import { createWhatsAppMarketingWebhookListener } from "../whatsapp-marketing/index.ts";
 import { createWhatsAppController } from "./whatsapp.controller.ts";
 import { createWhatsAppService } from "./whatsapp.service.ts";
 
@@ -42,6 +43,7 @@ const whatsappRoutes: RoutePlugin = async (app, options) => {
     database: options.database,
     services: options.services,
     logger: app.log,
+    listener: createWhatsAppMarketingWebhookListener(),
   });
   const controller = createWhatsAppController({
     service,
