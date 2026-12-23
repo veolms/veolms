@@ -166,8 +166,10 @@ export function LiveStreamPlayer({
       } catch (error) {
         if (cancelled) return;
         // A release took the player's files, and without them there is no
-        // class to see: this once, reload into the new build.
+        // class to see: reload into the new build. On the first try only: a
+        // file that stays missing must not throw them out every minute.
         if (
+          tries === 0 &&
           isChunkLoadError(error) &&
           navigator.onLine &&
           reloadOnceForNewBuild()
