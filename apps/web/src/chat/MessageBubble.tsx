@@ -529,9 +529,10 @@ export const MessageBubble = memo(function MessageBubble({
           // message: tight at the top on the sender's side.
           outgoing ? "rounded-tr-[6px]" : "rounded-tl-[6px]",
           hasMedia && "p-1",
-          // A photo or video with a caption: the caption wraps at the
-          // photo's width instead of widening the bubble (WhatsApp).
-          hasMedia && !onlyMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
+          // A photo or video sets the bubble's width, as in WhatsApp: its
+          // caption wraps there, and a long quote or name over it is cut
+          // there instead of leaving an empty area beside the picture.
+          hasMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
           reactions.length > 0 && "pb-3.5",
           // Claude's reply: wide like the Claude app, but on the bubble's
           // own background so it never sits on the chat wallpaper.
