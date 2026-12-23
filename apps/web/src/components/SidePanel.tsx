@@ -291,6 +291,11 @@ function DesktopPanel({
   // The page says whether the panel is open; the gutter can change it too.
   // Following the page must not report back to it as a change of the user's.
   const followingPageRef = useRef(false);
+  const followPage = (nowCollapsed: boolean) => {
+    followingPageRef.current = true;
+    setCollapsed(nowCollapsed);
+    followingPageRef.current = false;
+  };
   const {
     paneRef,
     contentRef,
@@ -304,8 +309,12 @@ function DesktopPanel({
     defaultCollapsed: !open,
     onCollapsedChange: (nowCollapsed) => {
       if (followingPageRef.current) return;
-      if (nowCollapsed) onClose();
-      else {
+      if (nowCollapsed) {
+        // Unsaved typing: the pane stays while the question is asked, and
+        // closes with the item if the person leaves.
+        if (unsavedRef.current) followPage(false);
+        onClose();
+      } else {
         const target = lastIdRef.current ?? reopenId;
         if (target) onReopen(target);
         else setCollapsed(true);
@@ -314,9 +323,7 @@ function DesktopPanel({
   });
   useEffect(() => {
     if (collapsed === !open) return;
-    followingPageRef.current = true;
-    setCollapsed(!open);
-    followingPageRef.current = false;
+    followPage(!open);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- follows `open` only
   }, [open]);
   const wideListMax = useWideListPanelMax();
@@ -351,7 +358,8 @@ function DesktopPanel({
           ref={contentRef}
           className="flex min-h-0 w-full min-w-75 shrink-0 flex-col"
         >
-          {!collapsed && itemId && (
+          {/* A drag past the closing point must not drop unsaved typing. */}
+          {itemId && (!collapsed || unsavedRef.current) && (
             <PanelBody
               itemId={itemId}
               value={{
@@ -435,12 +443,12 @@ function PhonePanel({ itemId, noun, onClose, step, children }: SidePanelProps) {
       open={open}
       onOpenChange={(nextOpen, eventDetails) => {
         if (nextOpen) return;
-        // A pop-up over the sheet has the focus: its Escape, not the sheet's.
-        const { event } = eventDetails;
+        // A pop-up is open over the sheet: its Escape, not the sheet's.
         if (
           eventDetails.reason === "escape-key" &&
-          event.target instanceof Element &&
-          event.target.closest("[aria-modal=true]")
+          document.querySelector(
+            "[aria-modal=true]:not([data-slot=drawer-popup])",
+          )
         ) {
           eventDetails.cancel();
           eventDetails.allowPropagation();

@@ -203,7 +203,6 @@ export function CouponsPage({
             <CouponForm
               key={openCoupon}
               couponId={openCoupon}
-              onDone={() => showCoupon(null)}
               setNotice={setNotice}
             />
           ) : null}

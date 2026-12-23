@@ -22,7 +22,11 @@ import {
   useUpdateCoupon,
 } from "../services/coupons";
 import { getApiError } from "../lib/api-error";
-import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
+import {
+  SidePanelHeader,
+  UnsavedPanelGuard,
+  useSidePanel,
+} from "../components/SidePanel";
 import { CouponTicket, CouponUsage } from "./CouponTicket";
 import {
   CouponCourseRatesField,
@@ -43,8 +47,6 @@ import {
 export interface CouponFormProps {
   /** The coupon to edit; "create" for a new one. */
   couponId: string;
-  /** Saved, or given up: the panel closes. */
-  onDone: () => void;
   setNotice?: (message: string) => void;
 }
 
@@ -120,7 +122,8 @@ const lineClass =
  * A coupon, new or existing, in the Coupons page's side panel. What every
  * coupon needs is in view; the rest waits under More options.
  */
-export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
+export function CouponForm({ couponId, setNotice }: CouponFormProps) {
+  const { close } = useSidePanel();
   const isEditMode = couponId !== "create";
   const [searchParams] = useSearchParams();
   const presetCourseId = searchParams.get("courseId");
@@ -458,7 +461,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
         setNotice?.(`${cleanCode} created.`);
       }
       finishedRef.current = true;
-      onDone();
+      close();
     } catch (err) {
       setErrorMessage(getApiError(err).message);
     }
@@ -796,7 +799,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
           <div className="flex items-center justify-end gap-2.5">
             <button
               type="button"
-              onClick={onDone}
+              onClick={close}
               className="h-10 cursor-pointer rounded-xl px-4 text-sm font-semibold text-(--muted) hover:text-(--text)"
             >
               Cancel
