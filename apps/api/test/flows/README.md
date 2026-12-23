@@ -1,3 +1,9 @@
+| `86-marketing.flow.test.ts` | Email marketing: who may use it, audiences and counts, sending, open and click tracking, unsubscribe, resend to non-openers, scheduling, the nudge-to-start automation |
+| `87-checkout-reminders.flow.test.ts` | Checkout reminders: one queued row per unpaid order and step, quiet hours, the two-step editor and its database change |
+| `88-checkout-reminder-sends.flow.test.ts` | Checkout reminders are checked again before each send: paid, owned, paused or unsubscribed stops them; the link opens the course ready to buy |
+| `89-checkout-reminder-report.flow.test.ts` | The report of a checkout reminder step: recovered orders and why steps were skipped |
+| `90-checkout-reminder-coupons.flow.test.ts` | The one-time discount of the second checkout reminder: one code per order, one course, used once, kept out of the coupon list |
+
 # Flow tests
 
 End-to-end checks of what learners do, through the real API: sign in, join or
