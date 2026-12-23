@@ -423,6 +423,8 @@ export default function AcademyLayout() {
   // Set when the lesson page is left to unlock its course: the player it
   // leaves behind is closed then, not minimized. See `openCourseToUnlock`.
   const closePlayerOnLeaveRef = useRef(false);
+  // The lesson whose small player was closed while its page was still up.
+  const closedLessonPathRef = useRef<string | null>(null);
   const playerRestoreVersionRef = useRef(0);
   const learningBackgroundMountedRef = useRef(false);
   const learningMotionStageRef = useRef<HTMLDivElement>(null);
@@ -542,6 +544,9 @@ export default function AcademyLayout() {
 
   useLayoutEffect(() => {
     locationPathRef.current = currentLocationPath;
+    if (!isLearningRoutePath(currentLocationPath)) {
+      closedLessonPathRef.current = null;
+    }
     if (
       !isSettingsPath(currentLocationPath) &&
       !isLessonOpenedFromSettings(currentLocationPath)
@@ -993,6 +998,10 @@ export default function AcademyLayout() {
 
       // From another page, the lesson page's loading state goes up now:
       // the route waits for the lesson page's code before it changes.
+      // A lesson asked for again is opened, closed a moment ago or not.
+      if (isLearningRoutePath(requestedPathname)) {
+        closedLessonPathRef.current = null;
+      }
       if (
         isLearningRoutePath(requestedPathname) &&
         !isLearningRoutePath(locationPathRef.current)
@@ -1220,6 +1229,11 @@ export default function AcademyLayout() {
 
   const registerPersistentPlayer =
     useCallback<RegisterPersistentLearningPlayer>((registration) => {
+      // Its page is on the way out: registering again would bring back the
+      // player just closed (see `closeLearningMiniPlayer`).
+      if (closedLessonPathRef.current === registration.lessonPath) {
+        return () => {};
+      }
       void loadPersistentLearningPlayerHost().catch(() => undefined);
       const token = Symbol("persistent-learning-player-registration");
       const restoreVersionAtRegistration = playerRestoreVersionRef.current;
@@ -1359,14 +1373,20 @@ export default function AcademyLayout() {
     });
   }, [persistentPlayer, playerPresentation]);
 
+  /**
+   * Closes the small player for good. Minimizing steps back through the
+   * history, which lands a moment later (long, on a slow phone): a close in
+   * that moment, with the lesson page still up, must not bring the lesson
+   * back, and that page must not register it again.
+   */
   const closeLearningMiniPlayer = useCallback(() => {
+    const active = persistentPlayerRef.current;
     if (
       playerPresentationRef.current === "mini" &&
-      persistentPlayerRef.current &&
-      isLearningRoutePath(locationPathRef.current)
+      active &&
+      isLearningRoutePath(renderedLocationPathRef.current)
     ) {
-      restoreLearningMiniPlayerRef.current();
-      return;
+      closedLessonPathRef.current = active.lessonPath;
     }
     persistentRegistrationTokenRef.current = null;
     persistentPlayerRef.current = null;
@@ -1379,6 +1399,23 @@ export default function AcademyLayout() {
       window.setTimeout(takeWaitingBuild, 0);
     }
   }, []);
+
+  /**
+   * A lesson page opened from the small player has its picture: the small
+   * one goes. Still over a lesson page as the small one, it is finished as
+   * an expand instead.
+   */
+  const finishLearningMiniPlayerHandoff = useCallback(() => {
+    if (
+      playerPresentationRef.current === "mini" &&
+      persistentPlayerRef.current &&
+      isLearningRoutePath(locationPathRef.current)
+    ) {
+      restoreLearningMiniPlayerRef.current();
+      return;
+    }
+    closeLearningMiniPlayer();
+  }, [closeLearningMiniPlayer]);
 
   const openPersistentPlayerCourseOverview = useCallback(() => {
     const slug =
@@ -2140,7 +2177,8 @@ export default function AcademyLayout() {
                           navigateTo,
                           onLearningPlayerMinimizeGestureChange:
                             handleLearningPlayerMinimizeGestureChange,
-                          onMiniPlayerRestoreReady: closeLearningMiniPlayer,
+                          onMiniPlayerRestoreReady:
+                            finishLearningMiniPlayerHandoff,
                           openLearningMiniPlayer,
                           openCourseToUnlock,
                           persistentPlayerMounted: Boolean(persistentPlayer),
