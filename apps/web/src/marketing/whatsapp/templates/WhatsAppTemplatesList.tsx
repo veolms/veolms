@@ -100,7 +100,7 @@ export function WhatsAppTemplatesList({
           disabled={sync.isPending || connected === false}
           aria-label="Refresh from Meta"
           title="Refresh from Meta"
-          className="w-10 px-0"
+          className="w-10 px-0!"
         >
           <Refresh
             size={16}

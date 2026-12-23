@@ -110,7 +110,7 @@ export function CarouselCard({
           </Button>
           <Button
             variant="quiet"
-            className="w-10 px-0"
+            className="w-10 px-0!"
             aria-label="Move card left"
             disabled={index === 0}
             onClick={() => move(index - 1)}
@@ -119,7 +119,7 @@ export function CarouselCard({
           </Button>
           <Button
             variant="quiet"
-            className="w-10 px-0"
+            className="w-10 px-0!"
             aria-label="Move card right"
             disabled={index === cards.length - 1}
             onClick={() => move(index + 1)}
