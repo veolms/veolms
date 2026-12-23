@@ -4,16 +4,18 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import type {
-  MarketingAudience,
-  MarketingAudienceCountResponse,
   MarketingAudienceOptionsResponse,
+  MarketingAudiencePreviewRequest,
   MarketingAutomationListResponse,
   MarketingEmail,
-  MarketingEmailListResponse,
+  MarketingEmailContent,
+  MarketingEmailTemplate,
   MarketingOverview,
   MarketingRecipientFilter,
   MarketingRecipientsResponse,
   MarketingReport,
+  MarketingTemplateKey,
+  MarketingTemplateSort,
 } from "@veolms/contracts";
 
 import type { ApiError } from "../../lib/api-error";
@@ -21,25 +23,36 @@ import { marketingKeys } from "./marketing.keys";
 import {
   marketingService,
   type MarketingChannelKey,
+  type MarketingEmailFilters,
 } from "./marketing.service";
 
 /** While an email is sending, its numbers refresh on their own. */
 const SENDING_REFRESH_MS = 5_000;
 /** The numbers of a whole channel, while someone looks at them. */
 const OVERVIEW_REFRESH_MS = 30_000;
+/** A list scrolled further than this is not read again and again. */
+const LIVE_PAGES = 4;
+const PREVIEW_PAGE = 30;
 const firstCursor: string | null = null;
 
-export function useMarketingEmails(options?: { enabled?: boolean }) {
-  return useQuery<MarketingEmailListResponse, ApiError>({
+export function useMarketingEmails(filters: MarketingEmailFilters) {
+  return useInfiniteQuery({
     // Scheduled emails go out on their own: ask again on each visit.
     refetchOnMount: "always",
-    queryKey: marketingKeys.list(),
-    queryFn: () => marketingService.list(),
-    enabled: options?.enabled ?? true,
-    refetchInterval: (query) =>
-      query.state.data?.emails.some((email) => email.status === "sending")
+    queryKey: marketingKeys.emailList(filters),
+    queryFn: ({ pageParam }) => marketingService.list(filters, pageParam),
+    initialPageParam: firstCursor,
+    getNextPageParam: (page) => page.nextCursor,
+    placeholderData: keepPreviousData,
+    refetchInterval: (query) => {
+      const pages = query.state.data?.pages ?? [];
+      return pages.length <= LIVE_PAGES &&
+        pages.some((page) =>
+          page.emails.some((email) => email.status === "sending"),
+        )
         ? SENDING_REFRESH_MS
-        : false,
+        : false;
+    },
   });
 }
 
@@ -100,34 +113,41 @@ export function useMarketingReport(
 export function useMarketingRecipients(
   id: string | null,
   filter: MarketingRecipientFilter,
+  search: string,
   options?: { enabled?: boolean; refreshMs?: number | false },
 ) {
   return useInfiniteQuery({
-    queryKey: marketingKeys.recipients(id ?? "", filter),
+    queryKey: marketingKeys.recipients(id ?? "", filter, search),
     queryFn: ({ pageParam }): Promise<MarketingRecipientsResponse> =>
-      marketingService.recipients(id!, filter, pageParam),
+      marketingService.recipients(id!, filter, search, pageParam),
     initialPageParam: 1,
     getNextPageParam: (last, pages) =>
       pages.length * last.pageSize < last.total ? pages.length + 1 : undefined,
     enabled: Boolean(id) && (options?.enabled ?? true),
     placeholderData: keepPreviousData,
-    // A list scrolled far is not read again and again.
     refetchInterval: (query) =>
-      (query.state.data?.pages.length ?? 0) > 4
+      (query.state.data?.pages.length ?? 0) > LIVE_PAGES
         ? false
         : (options?.refreshMs ?? false),
   });
 }
 
-/** How many people an audience reaches now (pass it debounced). */
-export function useMarketingAudienceCount(
-  audience: MarketingAudience | null,
-  options?: { enabled?: boolean },
+/** The people of an audience, a page at a time (pass it debounced). */
+export function useMarketingAudiencePreview(
+  channel: MarketingChannelKey,
+  request: Omit<MarketingAudiencePreviewRequest, "offset" | "limit"> | null,
 ) {
-  return useQuery<MarketingAudienceCountResponse, ApiError>({
-    queryKey: marketingKeys.audienceCount(audience),
-    queryFn: () => marketingService.countAudience(audience!),
-    enabled: Boolean(audience) && (options?.enabled ?? true),
+  return useInfiniteQuery({
+    queryKey: marketingKeys.audiencePreview(channel, request),
+    queryFn: ({ pageParam }) =>
+      marketingService.previewAudience(channel, {
+        ...request!,
+        offset: pageParam,
+        limit: PREVIEW_PAGE,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (page) => page.nextOffset,
+    enabled: request !== null,
     placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
@@ -157,11 +177,15 @@ export function useMarketingOverview(
 }
 
 /** People who clicked or replied and have not bought since. */
-export function useMarketingLeads(channel: MarketingChannelKey, days: number) {
+export function useMarketingLeads(
+  channel: MarketingChannelKey,
+  days: number,
+  search: string,
+) {
   return useInfiniteQuery({
-    queryKey: marketingKeys.leads(channel, days),
+    queryKey: marketingKeys.leads(channel, days, search),
     queryFn: ({ pageParam }) =>
-      marketingService.leads(channel, days, pageParam),
+      marketingService.leads(channel, days, search, pageParam),
     initialPageParam: firstCursor,
     getNextPageParam: (page) => page.nextCursor,
     placeholderData: keepPreviousData,
@@ -174,5 +198,58 @@ export function useMarketingAutomations(options?: { enabled?: boolean }) {
     queryKey: marketingKeys.automations(),
     queryFn: () => marketingService.automations(),
     enabled: options?.enabled ?? true,
+  });
+}
+
+/** The academy's own email templates. */
+export function useEmailTemplates(search: string, sort: MarketingTemplateSort) {
+  return useInfiniteQuery({
+    queryKey: marketingKeys.templateList(search, sort),
+    queryFn: ({ pageParam }) =>
+      marketingService.templates(search, sort, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (page) => page.nextOffset,
+    placeholderData: keepPreviousData,
+    refetchOnMount: "always",
+  });
+}
+
+export function useEmailTemplate(id: string | null) {
+  return useQuery<MarketingEmailTemplate, ApiError>({
+    queryKey: marketingKeys.template(id ?? ""),
+    queryFn: () => marketingService.template(id!),
+    enabled: Boolean(id),
+  });
+}
+
+/** One of the ready-made templates; they never change. */
+export function useReadyEmailTemplate(key: MarketingTemplateKey | null) {
+  return useQuery<MarketingEmailContent, ApiError>({
+    queryKey: marketingKeys.readyTemplate(key ?? ""),
+    queryFn: () => marketingService.readyTemplate(key!),
+    enabled: key !== null,
+    staleTime: Infinity,
+  });
+}
+
+/** The saved lists of people from outside. */
+export function usePeopleLists(search = "") {
+  return useInfiniteQuery({
+    queryKey: marketingKeys.listOfLists(search),
+    queryFn: ({ pageParam }) => marketingService.lists(search, pageParam),
+    initialPageParam: firstCursor,
+    getNextPageParam: (page) => page.nextCursor,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function usePeopleOfList(id: string, search: string) {
+  return useInfiniteQuery({
+    queryKey: marketingKeys.listPeople(id, search),
+    queryFn: ({ pageParam }) =>
+      marketingService.listPeople(id, search, pageParam),
+    initialPageParam: firstCursor,
+    getNextPageParam: (page) => page.nextCursor,
+    placeholderData: keepPreviousData,
   });
 }

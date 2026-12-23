@@ -3,8 +3,6 @@ import type {
   DuplicateWhatsAppTemplateRequest,
   ScheduleWhatsAppCampaignRequest,
   UpdateWhatsAppCampaignRequest,
-  WhatsAppAudience,
-  WhatsAppAudienceCountResponse,
   WhatsAppCampaign,
   WhatsAppCampaignListQuery,
   WhatsAppCampaignListResponse,
@@ -142,14 +140,6 @@ export const whatsAppMarketingService = {
       `${ROOT}/media/${encodeURIComponent(mediaId)}/complete`,
       {},
     );
-  },
-
-  countAudience(
-    audience: WhatsAppAudience,
-  ): Promise<WhatsAppAudienceCountResponse> {
-    return api.post<WhatsAppAudienceCountResponse>(`${ROOT}/audience/count`, {
-      audience,
-    });
   },
 
   campaigns(

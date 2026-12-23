@@ -34,7 +34,7 @@ export async function listTemplates(
 ) {
   let statement = database
     .selectFrom("marketing_email_templates")
-    .select(["id", "name", "subject", "created_at", "updated_at"])
+    .select(["id", "name", "subject", "design", "created_at", "updated_at"])
     .where("deleted_at", "is", null)
     .limit(query.limit + 1)
     .offset(query.offset);

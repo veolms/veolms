@@ -814,6 +814,8 @@ export type MarketingAudienceCountResponse = z.infer<
 
 export const marketingReportSchema = z.object({
   stats: marketingEmailStatsSchema,
+  /** Whether the mail provider tells us what arrived, bounced or was spam. */
+  tracksDelivery: z.boolean(),
   revenue: z.object({
     /** In the smallest unit (paise). */
     amount: z.number().int(),

@@ -1,28 +1,62 @@
 import type {
+  AddMarketingListPeopleRequest,
+  CheckMarketingPeopleRequest,
+  CheckMarketingPeopleResponse,
   CreateMarketingEmailRequest,
-  MarketingAudience,
-  MarketingAudienceCountResponse,
+  CreateMarketingEmailTemplateRequest,
+  CreateMarketingListRequest,
   MarketingAudienceOptionsResponse,
+  MarketingAudiencePreviewRequest,
+  MarketingAudiencePreviewResponse,
   MarketingAutomationKey,
   MarketingAutomationListResponse,
   MarketingCardFill,
   MarketingEmail,
+  MarketingEmailContent,
+  MarketingEmailListQuery,
+  MarketingEmailListResponse,
+  MarketingEmailTemplate,
+  MarketingEmailTemplatesResponse,
   MarketingImageContentType,
   MarketingImagePresignResponse,
-  MarketingEmailListResponse,
   MarketingLeadsResponse,
+  MarketingList,
+  MarketingListPeopleResponse,
+  MarketingListsResponse,
   MarketingOverview,
   MarketingPreviewRequest,
   MarketingPreviewResponse,
   MarketingRecipientFilter,
   MarketingRecipientsResponse,
   MarketingReport,
+  MarketingTemplateKey,
+  MarketingTemplateSort,
   UpdateMarketingEmailRequest,
+  UpdateMarketingEmailTemplateRequest,
 } from "@veolms/contracts";
 import { api } from "../../lib/api-client";
 import { mediaService } from "../media/media.service";
 
 const emailPath = (id: string) => `/marketing/emails/${encodeURIComponent(id)}`;
+const TEMPLATES_PATH = "/marketing/email-templates";
+const templatePath = (id: string) =>
+  `${TEMPLATES_PATH}/${encodeURIComponent(id)}`;
+const LISTS_PATH = "/marketing/lists";
+const listPath = (id: string) => `${LISTS_PATH}/${encodeURIComponent(id)}`;
+
+export type MarketingEmailFilters = Pick<
+  MarketingEmailListQuery,
+  "search" | "status"
+>;
+
+/** Only what is set: an empty search is no search. */
+const setOnly = (params: Record<string, string | number | null | undefined>) =>
+  Object.fromEntries(
+    Object.entries(params).filter(
+      (entry): entry is [string, string | number] =>
+        entry[1] !== undefined && entry[1] !== null && entry[1] !== "",
+    ),
+  );
 
 export type MarketingChannelKey = "email" | "whatsapp";
 const channelRoot: Record<MarketingChannelKey, string> = {
@@ -43,14 +77,20 @@ export const marketingService = {
   leads(
     channel: MarketingChannelKey,
     days: number,
+    search: string,
     cursor: string | null,
   ): Promise<MarketingLeadsResponse> {
     return api.get<MarketingLeadsResponse>(`${channelRoot[channel]}/leads`, {
-      params: { days, ...(cursor ? { cursor } : {}) },
+      params: setOnly({ days, search, cursor }),
     });
   },
-  list(): Promise<MarketingEmailListResponse> {
-    return api.get<MarketingEmailListResponse>("/marketing/emails");
+  list(
+    filters: MarketingEmailFilters,
+    cursor: string | null,
+  ): Promise<MarketingEmailListResponse> {
+    return api.get<MarketingEmailListResponse>("/marketing/emails", {
+      params: setOnly({ ...filters, cursor }),
+    });
   },
   create(body: CreateMarketingEmailRequest): Promise<MarketingEmail> {
     return api.post<MarketingEmail>("/marketing/emails", body);
@@ -75,6 +115,13 @@ export const marketingService = {
   },
   cancel(id: string): Promise<MarketingEmail> {
     return api.post<MarketingEmail>(`${emailPath(id)}/cancel`, {});
+  },
+  /** `pause` holds a send part-way; `resume` goes on where it stopped. */
+  setPaused(id: string, paused: boolean): Promise<MarketingEmail> {
+    return api.post<MarketingEmail>(
+      `${emailPath(id)}/${paused ? "pause" : "resume"}`,
+      {},
+    );
   },
   resend(id: string, subject: string): Promise<MarketingEmail> {
     return api.post<MarketingEmail>(`${emailPath(id)}/resend`, { subject });
@@ -111,12 +158,14 @@ export const marketingService = {
   preview(body: MarketingPreviewRequest): Promise<MarketingPreviewResponse> {
     return api.post<MarketingPreviewResponse>("/marketing/preview", body);
   },
-  countAudience(
-    audience: MarketingAudience,
-  ): Promise<MarketingAudienceCountResponse> {
-    return api.post<MarketingAudienceCountResponse>(
-      "/marketing/audience/count",
-      { audience },
+  /** Who an audience is: each person, and why some don't get it. */
+  previewAudience(
+    channel: MarketingChannelKey,
+    body: MarketingAudiencePreviewRequest,
+  ): Promise<MarketingAudiencePreviewResponse> {
+    return api.post<MarketingAudiencePreviewResponse>(
+      `${channelRoot[channel]}/audience/preview`,
+      body,
     );
   },
   audienceOptions(): Promise<MarketingAudienceOptionsResponse> {
@@ -130,11 +179,85 @@ export const marketingService = {
   recipients(
     id: string,
     filter: MarketingRecipientFilter,
+    search: string,
     page: number,
   ): Promise<MarketingRecipientsResponse> {
-    const query = new URLSearchParams({ filter, page: String(page) });
-    return api.get<MarketingRecipientsResponse>(
-      `${emailPath(id)}/recipients?${query}`,
+    return api.get<MarketingRecipientsResponse>(`${emailPath(id)}/recipients`, {
+      params: setOnly({ filter, search, page }),
+    });
+  },
+
+  templates(
+    search: string,
+    sort: MarketingTemplateSort,
+    offset: number,
+  ): Promise<MarketingEmailTemplatesResponse> {
+    return api.get<MarketingEmailTemplatesResponse>(TEMPLATES_PATH, {
+      params: setOnly({ search, sort, offset }),
+    });
+  },
+  template(id: string): Promise<MarketingEmailTemplate> {
+    return api.get<MarketingEmailTemplate>(templatePath(id));
+  },
+  readyTemplate(key: MarketingTemplateKey): Promise<MarketingEmailContent> {
+    return api.get<MarketingEmailContent>(`${TEMPLATES_PATH}/ready/${key}`);
+  },
+  createTemplate(
+    body: CreateMarketingEmailTemplateRequest,
+  ): Promise<MarketingEmailTemplate> {
+    return api.post<MarketingEmailTemplate>(TEMPLATES_PATH, body);
+  },
+  updateTemplate(
+    id: string,
+    body: UpdateMarketingEmailTemplateRequest,
+  ): Promise<MarketingEmailTemplate> {
+    return api.patch<MarketingEmailTemplate>(templatePath(id), body);
+  },
+  removeTemplate(id: string): Promise<{ deleted: true }> {
+    return api.delete<{ deleted: true }>(templatePath(id));
+  },
+
+  lists(
+    search: string,
+    cursor: string | null,
+  ): Promise<MarketingListsResponse> {
+    return api.get<MarketingListsResponse>(LISTS_PATH, {
+      params: setOnly({ search, cursor }),
+    });
+  },
+  /** What is wrong with the rows of an import, before anything is saved. */
+  checkPeople(
+    body: CheckMarketingPeopleRequest,
+  ): Promise<CheckMarketingPeopleResponse> {
+    return api.post<CheckMarketingPeopleResponse>(`${LISTS_PATH}/check`, body);
+  },
+  createList(body: CreateMarketingListRequest): Promise<MarketingList> {
+    return api.post<MarketingList>(LISTS_PATH, body);
+  },
+  renameList(id: string, name: string): Promise<MarketingList> {
+    return api.patch<MarketingList>(listPath(id), { name });
+  },
+  removeList(id: string): Promise<{ deleted: true }> {
+    return api.delete<{ deleted: true }>(listPath(id));
+  },
+  listPeople(
+    id: string,
+    search: string,
+    cursor: string | null,
+  ): Promise<MarketingListPeopleResponse> {
+    return api.get<MarketingListPeopleResponse>(`${listPath(id)}/people`, {
+      params: setOnly({ search, cursor }),
+    });
+  },
+  addListPeople(
+    id: string,
+    body: AddMarketingListPeopleRequest,
+  ): Promise<MarketingList> {
+    return api.post<MarketingList>(`${listPath(id)}/people`, body);
+  },
+  removeListPerson(id: string, personId: string): Promise<{ deleted: true }> {
+    return api.delete<{ deleted: true }>(
+      `${listPath(id)}/people/${encodeURIComponent(personId)}`,
     );
   },
   automations(): Promise<MarketingAutomationListResponse> {

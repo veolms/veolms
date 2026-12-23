@@ -4,8 +4,6 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import type {
-  WhatsAppAudience,
-  WhatsAppAudienceCountResponse,
   WhatsAppCampaign,
   WhatsAppCampaignReportResponse,
   WhatsAppMarketingStatusResponse,
@@ -153,17 +151,6 @@ export function useWhatsAppRecipients(
     placeholderData: keepPreviousData,
     refetchInterval: (query) =>
       (query.state.data?.pages.length ?? 0) > LIVE_PAGES ? false : refreshMs,
-  });
-}
-
-/** How many people an audience reaches now (pass it debounced). */
-export function useWhatsAppAudienceCount(audience: WhatsAppAudience | null) {
-  return useQuery<WhatsAppAudienceCountResponse, ApiError>({
-    queryKey: keys.audienceCount(audience),
-    queryFn: () => service.countAudience(audience!),
-    enabled: Boolean(audience),
-    placeholderData: keepPreviousData,
-    staleTime: 15_000,
   });
 }
 

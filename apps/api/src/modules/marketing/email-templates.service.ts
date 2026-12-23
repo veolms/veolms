@@ -4,6 +4,7 @@ import {
   type CreateMarketingEmailTemplateRequest,
   type MarketingEmailContent,
   type MarketingEmailTemplate,
+  type MarketingEmailTemplateSummary,
   type MarketingEmailTemplatesQuery,
   type MarketingEmailTemplatesResponse,
   type MarketingTemplateKey,
@@ -38,12 +39,23 @@ const readContent = (row: {
   };
 };
 
-const present = (row: repository.EmailTemplateRow): MarketingEmailTemplate => ({
+const summarize = (
+  row: Omit<
+    repository.EmailTemplateRow,
+    "preheader" | "blocks" | "created_by" | "deleted_at"
+  >,
+): MarketingEmailTemplateSummary => ({
   id: row.id,
   name: row.name,
-  ...readContent(row),
+  subject: row.subject,
+  theme: readMarketingDesign(row.design).theme,
   createdAt: row.created_at.toISOString(),
   updatedAt: row.updated_at.toISOString(),
+});
+
+const present = (row: repository.EmailTemplateRow): MarketingEmailTemplate => ({
+  ...summarize(row),
+  ...readContent(row),
 });
 
 /** The academy's own email templates. */
@@ -72,13 +84,7 @@ export function createEmailTemplatesService(database: Kysely<Database>) {
     ): Promise<MarketingEmailTemplatesResponse> {
       const rows = await repository.listTemplates(database, query);
       return {
-        templates: rows.slice(0, query.limit).map((row) => ({
-          id: row.id,
-          name: row.name,
-          subject: row.subject,
-          createdAt: row.created_at.toISOString(),
-          updatedAt: row.updated_at.toISOString(),
-        })),
+        templates: rows.slice(0, query.limit).map(summarize),
         nextOffset:
           rows.length > query.limit ? query.offset + query.limit : null,
       };

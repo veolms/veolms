@@ -1,4 +1,3 @@
-import type { WhatsAppAudience } from "@veolms/contracts";
 import type {
   WhatsAppCampaignFilters,
   WhatsAppRecipientFilters,
@@ -26,11 +25,5 @@ export const whatsAppMarketingKeys = {
   report: (id: string) => [...whatsAppMarketingKeys.all, "report", id] as const,
   recipients: (id: string, filters: WhatsAppRecipientFilters) =>
     [...whatsAppMarketingKeys.all, "recipients", id, filters] as const,
-  audienceCount: (audience: WhatsAppAudience | null) =>
-    [
-      ...whatsAppMarketingKeys.all,
-      "audience-count",
-      audience ? JSON.stringify(audience) : "none",
-    ] as const,
   offers: () => [...whatsAppMarketingKeys.all, "offers"] as const,
 };

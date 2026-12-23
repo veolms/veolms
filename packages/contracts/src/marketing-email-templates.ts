@@ -4,6 +4,7 @@ import {
   MARKETING_PREHEADER_MAX,
   MARKETING_SUBJECT_MAX,
   MARKETING_TEMPLATE_KEYS,
+  MARKETING_THEMES,
   marketingBlocksSchema,
   marketingDesignSchema,
 } from "./marketing.ts";
@@ -19,6 +20,7 @@ export const marketingEmailTemplateSummarySchema = z.object({
   id: z.uuid(),
   name: z.string(),
   subject: z.string(),
+  theme: z.enum(MARKETING_THEMES),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });

@@ -1,10 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
+  AddMarketingListPeopleRequest,
+  CheckMarketingPeopleRequest,
+  CheckMarketingPeopleResponse,
   CreateMarketingEmailRequest,
+  CreateMarketingEmailTemplateRequest,
+  CreateMarketingListRequest,
   MarketingAutomationKey,
   MarketingCardFill,
   MarketingEmail,
+  MarketingEmailTemplate,
+  MarketingList,
   UpdateMarketingEmailRequest,
+  UpdateMarketingEmailTemplateRequest,
 } from "@veolms/contracts";
 
 import type { ApiError } from "../../lib/api-error";
@@ -15,7 +23,7 @@ function useRefresh() {
   const queryClient = useQueryClient();
   return (email?: MarketingEmail) => {
     if (email) queryClient.setQueryData(marketingKeys.email(email.id), email);
-    void queryClient.invalidateQueries({ queryKey: marketingKeys.list() });
+    void queryClient.invalidateQueries({ queryKey: marketingKeys.emails() });
     void queryClient.invalidateQueries({
       queryKey: marketingKeys.automations(),
     });
@@ -78,6 +86,16 @@ export function useCancelMarketingEmail() {
   });
 }
 
+export function usePauseMarketingEmail() {
+  const refresh = useRefresh();
+  return useMutation<MarketingEmail, ApiError, { id: string; paused: boolean }>(
+    {
+      mutationFn: ({ id, paused }) => marketingService.setPaused(id, paused),
+      onSuccess: refresh,
+    },
+  );
+}
+
 export function useResendMarketingEmail() {
   const refresh = useRefresh();
   return useMutation<MarketingEmail, ApiError, { id: string; subject: string }>(
@@ -132,5 +150,119 @@ export function useMarketingCardFill() {
     { source: "course" | "workshop"; id: string }
   >({
     mutationFn: ({ source, id }) => marketingService.cardFill(source, id),
+  });
+}
+
+// --- Email templates ---
+
+function useRefreshTemplates() {
+  const queryClient = useQueryClient();
+  return (template?: MarketingEmailTemplate) => {
+    if (template) {
+      queryClient.setQueryData(marketingKeys.template(template.id), template);
+    }
+    void queryClient.invalidateQueries({ queryKey: marketingKeys.templates() });
+  };
+}
+
+export function useCreateEmailTemplate() {
+  const refresh = useRefreshTemplates();
+  return useMutation<
+    MarketingEmailTemplate,
+    ApiError,
+    CreateMarketingEmailTemplateRequest
+  >({
+    mutationFn: (body) => marketingService.createTemplate(body),
+    onSuccess: refresh,
+  });
+}
+
+export function useUpdateEmailTemplate() {
+  const refresh = useRefreshTemplates();
+  return useMutation<
+    MarketingEmailTemplate,
+    ApiError,
+    { id: string; body: UpdateMarketingEmailTemplateRequest }
+  >({
+    mutationFn: ({ id, body }) => marketingService.updateTemplate(id, body),
+    onSuccess: refresh,
+  });
+}
+
+export function useDeleteEmailTemplate() {
+  const refresh = useRefreshTemplates();
+  return useMutation<{ deleted: true }, ApiError, string>({
+    mutationFn: (id) => marketingService.removeTemplate(id),
+    onSuccess: () => refresh(),
+  });
+}
+
+// --- Lists of people ---
+
+/** A changed list also changes who an audience reaches. */
+function useRefreshLists() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: marketingKeys.lists() });
+    void queryClient.invalidateQueries({
+      queryKey: marketingKeys.audiencePreviews(),
+    });
+  };
+}
+
+export function useCheckPeople() {
+  return useMutation<
+    CheckMarketingPeopleResponse,
+    ApiError,
+    CheckMarketingPeopleRequest
+  >({ mutationFn: (body) => marketingService.checkPeople(body) });
+}
+
+export function useCreatePeopleList() {
+  const refresh = useRefreshLists();
+  return useMutation<MarketingList, ApiError, CreateMarketingListRequest>({
+    mutationFn: (body) => marketingService.createList(body),
+    onSuccess: refresh,
+  });
+}
+
+export function useAddPeopleToList() {
+  const refresh = useRefreshLists();
+  return useMutation<
+    MarketingList,
+    ApiError,
+    { id: string; body: AddMarketingListPeopleRequest }
+  >({
+    mutationFn: ({ id, body }) => marketingService.addListPeople(id, body),
+    onSuccess: refresh,
+  });
+}
+
+export function useRenamePeopleList() {
+  const refresh = useRefreshLists();
+  return useMutation<MarketingList, ApiError, { id: string; name: string }>({
+    mutationFn: ({ id, name }) => marketingService.renameList(id, name),
+    onSuccess: refresh,
+  });
+}
+
+export function useDeletePeopleList() {
+  const refresh = useRefreshLists();
+  return useMutation<{ deleted: true }, ApiError, string>({
+    mutationFn: (id) => marketingService.removeList(id),
+    onSuccess: refresh,
+  });
+}
+
+export function useRemovePersonFromList() {
+  const refresh = useRefreshLists();
+  return useMutation<
+    { deleted: true },
+    ApiError,
+    { id: string; personId: string }
+  >({
+    mutationFn: ({ id, personId }) =>
+      marketingService.removeListPerson(id, personId),
+    onSuccess: refresh,
   });
 }

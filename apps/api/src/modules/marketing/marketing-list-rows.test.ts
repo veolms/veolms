@@ -5,7 +5,7 @@ import { checkRows } from "./marketing-list-rows.ts";
 
 const row = (email = "", phone = "", name = "Asha") => ({ name, email, phone });
 
-test("addresses are lower case and numbers get their country code", () => {
+void test("addresses are lower case and numbers get their country code", () => {
   const phones = [
     "98765 43210",
     "098765-43210",
@@ -36,7 +36,7 @@ test("addresses are lower case and numbers get their country code", () => {
   });
 });
 
-test("a row keeps its good half and says what is wrong with the other", () => {
+void test("a row keeps its good half and says what is wrong with the other", () => {
   const [badPhone, badEmail, nothing, empty] = checkRows(
     [
       row("a@example.com", "9.87654E+11"),
@@ -56,7 +56,7 @@ test("a row keeps its good half and says what is wrong with the other", () => {
   assert.deepEqual(empty!.notes, ["no_contact"]);
 });
 
-test("nobody is added twice", () => {
+void test("nobody is added twice", () => {
   const rows = checkRows(
     [
       row("a@example.com"),

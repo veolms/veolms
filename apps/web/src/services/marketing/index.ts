@@ -1,8 +1,13 @@
 export { marketingKeys } from "./marketing.keys";
-export { marketingService } from "./marketing.service";
 export {
-  useMarketingAudienceCount,
+  marketingService,
+  type MarketingEmailFilters,
+} from "./marketing.service";
+export {
+  useEmailTemplate,
+  useEmailTemplates,
   useMarketingAudienceOptions,
+  useMarketingAudiencePreview,
   useMarketingAutomations,
   useMarketingEmail,
   emailRefreshMs,
@@ -11,18 +16,31 @@ export {
   useMarketingOverview,
   useMarketingRecipients,
   useMarketingReport,
+  usePeopleLists,
+  usePeopleOfList,
+  useReadyEmailTemplate,
 } from "./marketing.queries";
 export {
+  useAddPeopleToList,
   useCancelMarketingEmail,
+  useCheckPeople,
+  useCreateEmailTemplate,
+  useCreatePeopleList,
+  useDeleteEmailTemplate,
+  useDeletePeopleList,
   useMarketingCardFill,
   useUploadMarketingImage,
   useCreateMarketingEmail,
   useDeleteMarketingEmail,
   useDuplicateMarketingEmail,
   useOpenMarketingAutomation,
+  usePauseMarketingEmail,
+  useRemovePersonFromList,
+  useRenamePeopleList,
   useResendMarketingEmail,
   useScheduleMarketingEmail,
   useSendMarketingTest,
   useSetMarketingAutomationActive,
+  useUpdateEmailTemplate,
   useUpdateMarketingEmail,
 } from "./marketing.mutations";

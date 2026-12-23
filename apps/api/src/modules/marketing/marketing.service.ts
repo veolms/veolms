@@ -717,6 +717,7 @@ export function createMarketingService({
       ]);
       return {
         stats: stats.get(row.id) ?? repository.EMPTY_STATS,
+        tracksDelivery: repository.tracksDelivery(),
         revenue,
         skipReasons,
         coupons,
