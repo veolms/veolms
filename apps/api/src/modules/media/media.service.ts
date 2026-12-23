@@ -98,6 +98,11 @@ export interface MediaServiceOptions {
  * before this lesson or its video existed belongs to another one (a replaced
  * video, a new lesson that took an old number), so the answer is then 0 as of
  * that moment. A re-encode keeps the media row, so it restarts nobody.
+ *
+ * A video is dated by its media row, made when its upload began: when it was
+ * put on the lesson is not saved. A place saved in the old video after that
+ * (during the upload, or since a video uploaded earlier was switched in) is
+ * still taken for the new one.
  */
 function startPosition(
   saved: { seconds: number | null; savedAt: Date } | null | undefined,
