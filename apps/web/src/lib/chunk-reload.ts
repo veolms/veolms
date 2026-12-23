@@ -73,16 +73,58 @@ function typedTextWaiting(): boolean {
   return false;
 }
 
-/** A lesson that is open, playing or paused, or anything heard playing. */
-function mediaOpen(): boolean {
-  for (const media of document.querySelectorAll<HTMLMediaElement>(
-    "video, audio",
-  )) {
-    if (media.currentSrc && media.closest(LESSON_PLAYERS)) return true;
-    // A muted loop (the home page's hero) is decoration.
-    if (!media.paused && !media.ended && !media.muted) return true;
+/** A lesson that is open, playing or paused (the mini player counts). */
+function lessonOpen(): boolean {
+  return [
+    ...document.querySelectorAll<HTMLVideoElement>(`${LESSON_PLAYERS} video`),
+  ].some((video) => Boolean(video.currentSrc));
+}
+
+/** Anything heard playing: a muted loop (the home page's hero) is decoration. */
+function somethingHeard(): boolean {
+  return [...document.querySelectorAll<HTMLMediaElement>("video, audio")].some(
+    (media) => !media.paused && !media.ended && !media.muted,
+  );
+}
+
+/** Paused this long, a lesson is one the learner will come back to. */
+const LEFT_AFTER_MS = 60_000;
+/** When the lesson video last came to rest; 0 while it plays. */
+let stillSince = 0;
+/** The tab was out of sight with the lesson at rest, and it has not played since. */
+let leftWhileStill = false;
+
+function followLesson(event: Event): void {
+  const video = event.target;
+  if (!(video instanceof HTMLVideoElement)) return;
+  if (!video.closest(LESSON_PLAYERS)) return;
+  if (event.type === "playing") {
+    stillSince = 0;
+    leftWhileStill = false;
+    return;
   }
-  return false;
+  stillSince = Date.now();
+  // A phone pauses the video only after the screen has gone.
+  if (document.visibilityState === "hidden") leftWhileStill = true;
+}
+
+function followTab(): void {
+  if (document.visibilityState === "hidden" && !lessonVideoPlaying()) {
+    leftWhileStill = true;
+  }
+}
+
+/**
+ * A paused lesson the learner left and is coming back to: it goes on where it
+ * is. One paused this moment is still reloaded into a new build, so that the
+ * screen asking for a missing file works.
+ */
+function lessonLeftPaused(): boolean {
+  if (!lessonOpen()) return false;
+  return (
+    leftWhileStill ||
+    (stillSince > 0 && Date.now() - stillSince >= LEFT_AFTER_MS)
+  );
 }
 
 /** Whether the page can be reloaded by itself without anyone losing anything. */
@@ -90,7 +132,9 @@ export function isPageReloadSafe(): boolean {
   return (
     holds.size === 0 &&
     !hasActiveLessonVideoUpload() &&
-    !mediaOpen() &&
+    !lessonVideoPlaying() &&
+    !lessonLeftPaused() &&
+    !somethingHeard() &&
     !typedTextWaiting()
   );
 }
@@ -102,9 +146,12 @@ export function noteNewBuild(): void {
   buildWaiting = true;
 }
 
-/** Called when the page changes: loads the build that was waiting, if safe. */
+/**
+ * Called when the page changes: loads the build that was waiting, unless a
+ * lesson is open (in its mini player, say) or something would be lost.
+ */
 export function takeWaitingBuild(): void {
-  if (buildWaiting) reloadOnceForNewBuild();
+  if (buildWaiting && !lessonOpen()) reloadOnceForNewBuild();
 }
 
 /**
@@ -147,8 +194,16 @@ export function installChunkReloadHandler(): () => void {
   };
   window.addEventListener("vite:preloadError", onPreloadError);
   document.addEventListener("input", rememberTyping, true);
+  // Media events do not bubble; they reach a capturing listener.
+  const rest = ["playing", "pause", "loadstart"] as const;
+  for (const name of rest) document.addEventListener(name, followLesson, true);
+  document.addEventListener("visibilitychange", followTab);
   return () => {
     window.removeEventListener("vite:preloadError", onPreloadError);
     document.removeEventListener("input", rememberTyping, true);
+    for (const name of rest) {
+      document.removeEventListener(name, followLesson, true);
+    }
+    document.removeEventListener("visibilitychange", followTab);
   };
 }
