@@ -173,7 +173,7 @@ export interface TreeDeps {
 }
 
 /** Only a server we could not reach or that failed may be answered from the saved copy. */
-const useSaved = (e: unknown) =>
+const canUseSaved = (e: unknown) =>
   !(e instanceof ApiError) || e.status === 0 || e.status >= 500;
 
 function message(
@@ -245,7 +245,7 @@ export function createTreeModel({
       // A download wants the site itself: say what went wrong, not "needs the internet".
       if (needOnline) throw error;
       const copy =
-        account !== undefined && useSaved(error)
+        account !== undefined && canUseSaved(error)
           ? await saved?.readOutline(account, site, courseId)
           : undefined;
       if (!copy) throw error;
@@ -291,7 +291,7 @@ export function createTreeModel({
     } catch (error) {
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
       list =
-        account !== undefined && useSaved(error)
+        account !== undefined && canUseSaved(error)
           ? await saved?.readCourses(account, site)
           : undefined;
       if (!list) throw error;
