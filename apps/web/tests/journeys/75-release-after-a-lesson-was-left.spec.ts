@@ -1,0 +1,87 @@
+/**
+ * A lesson left paused is come back to hours later, often after a release.
+ * The page asks for files that are gone, and used to reload: the lesson came
+ * back through a black screen. A lesson that was left, and anything typed,
+ * now stays as it is.
+ *
+ * As in 72, the page dispatches what the browser reports for a missing file.
+ */
+import type { Page } from "@playwright/test";
+
+import { expect, expectVideoToPlay, openLesson, test } from "./support/test";
+
+type Marked = Window & { sameDocument?: boolean };
+
+/** Marks the document, then reports a file the deploy took away. */
+function loseAFile(page: Page) {
+  return page.evaluate(() => {
+    (window as Marked).sameDocument = true;
+    window.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
+  });
+}
+
+const isSameDocument = (page: Page) =>
+  page.evaluate(() => (window as Marked).sameDocument === true);
+
+/** Puts the tab out of sight, or back, as switching apps does. */
+function setOutOfSight(page: Page, hidden: boolean) {
+  return page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => (value ? "hidden" : "visible"),
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+}
+
+const videoTime = (page: Page) =>
+  page.evaluate(
+    () =>
+      [...document.querySelectorAll("video")].find(
+        (element) => element.currentSrc !== "",
+      )?.currentTime ?? -1,
+  );
+
+test("a paused lesson that was left is not reloaded, and plays on from there", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  const leftAt = await videoTime(page);
+
+  await setOutOfSight(page, true);
+  await setOutOfSight(page, false);
+  await loseAFile(page);
+  // Long enough for a reload that was asked for to have left the page.
+  await page.waitForTimeout(2_000);
+
+  expect(await isSameDocument(page)).toBe(true);
+  expect(await videoTime(page)).toBe(leftAt);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect.poll(() => videoTime(page)).toBeGreaterThan(leftAt + 1);
+});
+
+test("a comment being written is not lost to a release", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("writer");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.getByRole("button", { name: "Open discussion composer" }).click();
+  const editor = page.getByRole("textbox", { name: "Write a comment" });
+  await editor.click();
+  await page.keyboard.type("Half a sentence");
+
+  await loseAFile(page);
+  await page.waitForTimeout(2_000);
+
+  expect(await isSameDocument(page)).toBe(true);
+  await expect(editor).toContainText("Half a sentence");
+});
