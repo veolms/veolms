@@ -53,13 +53,15 @@ function Media({
   header: WhatsAppHeader;
   url: string | null;
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (header.type === "none" || header.type === "text") return null;
   const height = "h-36";
-  if (header.type === "image" && url) {
+  if (header.type === "image" && url && url !== failedUrl) {
     return (
       <img
         src={url}
         alt="Header picture"
+        onError={() => setFailedUrl(url)}
         className={cn("w-full rounded-md object-cover", height)}
       />
     );
