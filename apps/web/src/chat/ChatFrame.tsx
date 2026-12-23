@@ -141,6 +141,9 @@ export function ChatFrame({
             paneOpen &&
               "max-[640px]:fixed max-[640px]:inset-0 max-[640px]:z-200",
           )}
+          // A sideways swipe in the open chat is the message's (Reply,
+          // Message info): it never opens or closes the side panel.
+          {...(paneOpen ? { "data-sidebar-swipe-ignore": "" } : {})}
         >
           {thread}
         </div>
