@@ -22,6 +22,7 @@ import {
   publicApiUrl,
   saveSource,
   sourceOrigin,
+  waitForApi,
   withValues,
 } from "./source.ts";
 
@@ -179,6 +180,25 @@ test("a .env that cannot be changed safely turns off the new keys only", async (
   assert.deepEqual(readdirSync(dir), [".env"]);
 });
 
+test("an API that takes the connection but never answers does not hold the check", async (t) => {
+  const server = createServer(() => {});
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const started = Date.now();
+  const state = await waitForApi(
+    {
+      API_PORT: String((server.address() as AddressInfo).port),
+      VEO_MEDIA_WEBHOOK_SECRET: "s",
+    },
+    500,
+  );
+  assert.equal(state, "down");
+  assert.ok(Date.now() - started < 5_000);
+});
+
 test("older keys are turned off only when the running API has the new one", async (t) => {
   const { file } = envFile(t, `${OLD}API_PUBLIC_URL=https://127.0.0.1:1/\n`);
   const { state, lines, port } = await servers(t, file);
@@ -205,6 +225,7 @@ test("older keys are turned off only when the running API has the new one", asyn
       }
       return answers[asked++]!;
     },
+    3_000,
   );
   assert.equal(done, true);
   assert.equal(asked, 4);
@@ -278,6 +299,7 @@ test("one service alone is saved and proven without touching the other", async (
         }
         return "";
       },
+      3_000,
     );
     assert.equal(asked, 2, "an API still on the old key is refused");
     assert.equal(state.confirms.length, 1);

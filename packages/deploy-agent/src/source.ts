@@ -146,6 +146,7 @@ export async function saveSource(
 export async function probeApi(
   base: string,
   env: Env,
+  timeoutMs = 10_000,
 ): Promise<"new" | "old" | "down"> {
   const sign = (text: string) =>
     createHmac("sha256", env.VEO_MEDIA_WEBHOOK_SECRET!)
@@ -168,7 +169,7 @@ export async function probeApi(
         connection: "close",
       },
       body,
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (response.status >= 500) return "down";
     const answer: any = await response.json().catch(() => null);
@@ -189,13 +190,19 @@ export async function probeApi(
 const PROBES = 20;
 
 /** Gives a restarting API about 15 seconds to answer with the new settings. */
-async function waitForApi(env: Env): Promise<"new" | "old" | "down"> {
+export async function waitForApi(
+  env: Env,
+  waitMs = 15_000,
+): Promise<"new" | "old" | "down"> {
   const base = `http://127.0.0.1:${env.API_PORT || 4000}`;
-  for (let tries = 1; ; tries++) {
-    let state = await probeApi(base, env);
+  const end = Date.now() + waitMs;
+  const probe = () => probeApi(base, env, Math.max(1, end - Date.now()));
+  for (;;) {
+    let state = await probe();
     for (let more = 1; state === "new" && more < PROBES; more++)
-      state = await probeApi(base, env);
-    if (state === "new" || tries === 15) return state;
+      state = await probe();
+    // The next try needs a second to wait and one to ask.
+    if (state === "new" || Date.now() + 2_000 >= end) return state;
     await new Promise((resolve) => setTimeout(resolve, 1_000));
   }
 }
@@ -209,6 +216,7 @@ export async function finishSource(
   { env, restore }: SavedSource,
   link: ConnectLink,
   ask: (question: string, fallback: string) => Promise<string>,
+  waitMs?: number,
 ): Promise<boolean> {
   console.log(`
   The new settings are saved in .env. The earlier ones are in .env.before-settings.
@@ -231,11 +239,11 @@ export async function finishSource(
     }
     if (answer) continue;
     console.log("  Checking the API (up to 15 seconds) ...");
-    const state = await waitForApi(env);
+    const state = await waitForApi(env, waitMs);
     if (state === "new") break;
     console.log(
       state === "old"
-        ? "  The API still runs with the old settings. Restart it, then press Enter."
+        ? "  The API still runs with the old settings. Restart it, then press Enter.\n  If you did restart it, pm2 or systemd may set some of these values itself: they win over .env."
         : `  The API is not answering on port ${env.API_PORT || 4000}. Start it, then press Enter. If it does not start, check its log or type undo.`,
     );
   }

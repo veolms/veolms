@@ -56,6 +56,8 @@ export HTTP_PORT=8080 HTTPS_PORT=8443 PUBLIC_URL=https://localhost:8443
   changed. Choosing your own bucket there asks whether to keep video streaming
   with VeoLMS Media, and confirms before it disconnects anything.
   Set `VEO_MEDIA_CONNECT_URL` to try it against another Veo Media.
+  It needs `veolms-setup.mjs`, which the one-command install includes and a
+  `git clone` does not: there, fill in the settings in `.env` by hand.
 
 ## Without Docker
 

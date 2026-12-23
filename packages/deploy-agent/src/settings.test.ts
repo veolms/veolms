@@ -726,7 +726,7 @@ test("Veo Media hears whether the settings were kept, and never fails the setup"
     ...args: unknown[]
   ) => real(done, delay === 2_000 ? 0 : delay, ...args)) as typeof setTimeout);
   const link = { ...LINK, secret: "link-secret" };
-  for (const { name, save, status, sent, output } of [
+  for (const { name, save, status, sent, output, video } of [
     {
       name: "kept",
       save: "READY\n",
@@ -755,6 +755,14 @@ test("Veo Media hears whether the settings were kept, and never fails the setup"
       sent: [true, true],
       output: /Connected to[^]*Older keys[^]*Website rebuilt/,
     },
+    {
+      name: "new video key refused",
+      save: "READY\n",
+      status: 204,
+      sent: [],
+      video: "TEST_FAILED VeoLMS Media refused the API key (401)",
+      output: /TEST_FAILED[^]*Older keys for this academy were left on/,
+    },
   ])
     await withVeoMedia(
       status,
@@ -765,7 +773,10 @@ test("Veo Media hears whether the settings were kept, and never fails the setup"
             [DOMAIN_LOOKUP, "learn.example.com\n"],
             [SAVE, save],
             [/PutObject/, "TEST_OK wrote and deleted a test file"],
-            [/v1\/project/, "TEST_OK VeoLMS Media accepted the API key"],
+            [
+              /v1\/project/,
+              video ?? "TEST_OK VeoLMS Media accepted the API key",
+            ],
           ],
           [],
         );
@@ -791,7 +802,11 @@ test("Veo Media hears whether the settings were kept, and never fails the setup"
         );
         assert.equal(result.isError, false, name);
         assert.match(result.output, output, name);
-        assert.equal(/Older keys/.test(result.output), status === 500, name);
+        assert.equal(
+          /Older keys/.test(result.output),
+          status === 500 || video !== undefined,
+          name,
+        );
         assert.ok(!result.output.includes(link.secret), name);
         assert.deepEqual(
           requests,

@@ -588,7 +588,6 @@ const configureFeature = defineTool({
       if (link && saved.restored) await connectConfirm(link, false);
       return `${definition.title} FAILED: ${saved.detail}\nTry again with: ${context.settingsCommand(feature)}`;
     }
-    const oldKeys = link ? await retireOldKeys(link) : "";
     const services = link?.services ?? [];
     const isStorage = feature.startsWith("storage");
     const tests: Array<[string, string]> = [];
@@ -605,12 +604,18 @@ const configureFeature = defineTool({
         ? `Connected to VeoLMS Media: ${serviceNames(services)}.\nThe academy restarted and is answering.`
         : `${definition.title} saved (${publicSummary(definition, values)}). ${saved.detail}`,
     ];
-    if (oldKeys) lines.push(oldKeys);
     for (const [name, result] of tests)
       if (result) lines.push(`${name ? `${name} test` : "Test"}: ${result}`);
     const failed = tests
       .filter(([, result]) => isStorage && !result.includes("TEST_OK"))
       .map(([name]) => name);
+    if (link) {
+      // The older keys are the way back while the new ones do not work.
+      const oldKeys = failed.length
+        ? "Older keys for this academy were left on."
+        : await retireOldKeys(link);
+      if (oldKeys) lines.push(oldKeys);
+    }
     if (failed.length)
       lines.push(
         `${failed.join(" and ")} did not pass the test, so uploads may not work yet. Your settings are saved. Set it up again with: ${context.settingsCommand(feature)}`,
