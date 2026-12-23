@@ -348,18 +348,28 @@ export function findLinkCampaign(
   ).executeTakeFirst();
 }
 
-export async function recordClick(
+export async function recordTaps(
   database: Executor,
-  recipientId: string,
+  taps: readonly { recipientId: string; at: Date }[],
 ): Promise<void> {
-  await database
-    .updateTable("whatsapp_campaign_recipients")
-    .set((eb) => ({
-      clicked_at: sql<Date>`coalesce(clicked_at, current_timestamp)`,
-      click_count: eb("click_count", "+", 1),
-    }))
-    .where("id", "=", recipientId)
-    .execute();
+  await sql`
+    with e as (
+      select id, min(at) as at, count(*) as taps
+      from unnest(
+        ${sql.val(taps.map((tap) => tap.recipientId))}::uuid[],
+        ${sql.val(taps.map((tap) => tap.at))}::timestamptz[]
+      ) as e(id, at)
+      group by id
+    ), held as (
+      select id from whatsapp_campaign_recipients
+      where id in (select id from e) order by id for update
+    )
+    update whatsapp_campaign_recipients r
+    set clicked_at = coalesce(r.clicked_at, e.at),
+      click_count = r.click_count + e.taps
+    from e join held on held.id = e.id
+    where r.id = e.id
+  `.execute(database);
 }
 
 export async function listProblems(database: Executor, campaignId: string) {
@@ -414,12 +424,17 @@ export function listRecipients(
   return statement.execute();
 }
 
-/** What a send needs to know about a person, as it is now. */
-export function findPerson(database: Executor, userId: string) {
-  return database
+/** What a send needs to know about people, as it is now. */
+export async function findPeople(
+  database: Executor,
+  userIds: readonly string[],
+) {
+  if (!userIds.length) return [];
+  return await database
     .selectFrom("users as u")
     .leftJoin("whatsapp_contacts as c", "c.phone_no", "u.phone_no")
     .select([
+      "u.id",
       "u.display_name",
       "u.phone_no",
       "u.phone_verified_at",
@@ -427,8 +442,8 @@ export function findPerson(database: Executor, userId: string) {
       "c.marketing_opted_in_at",
       "c.marketing_opted_out_at",
     ])
-    .where("u.id", "=", userId)
-    .executeTakeFirst();
+    .where("u.id", "in", [...userIds])
+    .execute();
 }
 
 export async function findAcademyName(database: Executor): Promise<string> {
@@ -477,19 +492,19 @@ export async function failUnclearSends(
 }
 
 /**
- * Takes the next due person of a sending campaign and marks them "sending"
+ * Takes the next due people of sending campaigns and marks them "sending"
  * before anything is sent.
  */
-export async function claimRecipient(
+export async function claimRecipients(
   database: Executor,
   now: Date,
   leaseUntil: Date,
-): Promise<RecipientRow | undefined> {
+  limit: number,
+): Promise<RecipientRow[]> {
+  // Materialized: as a plain subquery it may run again for each row, and
+  // every run would take `limit` more people.
   const result = await sql<RecipientRow>`
-    update whatsapp_campaign_recipients
-    set status = 'sending', locked_until = ${leaseUntil},
-      attempt_count = attempt_count + 1
-    where id = (
+    with next as materialized (
       select r.id from whatsapp_campaign_recipients r
       join whatsapp_campaigns c on c.id = r.campaign_id
       join whatsapp_templates t on t.id = c.template_id
@@ -497,92 +512,219 @@ export async function claimRecipient(
         and c.status = 'sending' and c.deleted_at is null
         and t.status <> 'pending'
       order by r.due_at, r.id
-      limit 1
+      limit ${limit}
       for update of r skip locked
-    ) and status = 'pending'
-    returning *
+    )
+    update whatsapp_campaign_recipients r
+    set status = 'sending', locked_until = ${leaseUntil},
+      attempt_count = r.attempt_count + 1
+    from next
+    where r.id = next.id
+    returning r.*
   `.execute(database);
-  return result.rows[0];
+  return result.rows;
 }
 
-export async function updateRecipient(
+/** What became of a claimed person. */
+export interface RecipientOutcome {
+  id: string;
+  status: Extract<
+    WhatsAppRecipientRowStatus,
+    "pending" | "sent" | "failed" | "skipped"
+  >;
+  attempts: number;
+  waMessageId?: string | undefined;
+  /** When to try again; for "pending". */
+  dueAt?: Date | undefined;
+  errorCode?: string | undefined;
+  error?: string | undefined;
+  /** It may have gone out, so it still counts against today's limit. */
+  unclear?: boolean | undefined;
+}
+
+/**
+ * Saves a group's outcomes. Meta may have reported on a message before this:
+ * what it said stays. Returns each person's status now.
+ */
+export async function saveOutcomes(
   database: Executor,
-  id: string,
-  values: Updateable<WhatsAppCampaignRecipientTable>,
-): Promise<void> {
-  await database
-    .updateTable("whatsapp_campaign_recipients")
-    .set(values)
-    .where("id", "=", id)
-    .execute();
+  outcomes: readonly RecipientOutcome[],
+): Promise<Map<string, WhatsAppRecipientRowStatus>> {
+  if (!outcomes.length) return new Map();
+  const now = new Date();
+  const result = await sql<{
+    id: string;
+    status: WhatsAppRecipientRowStatus;
+  }>`
+    with e as (
+      select * from unnest(
+        ${sql.val(outcomes.map((row) => row.id))}::uuid[],
+        ${sql.val(outcomes.map((row) => row.status))}::text[],
+        ${sql.val(outcomes.map((row) => row.attempts))}::int[],
+        ${sql.val(outcomes.map((row) => row.waMessageId ?? null))}::text[],
+        ${sql.val(outcomes.map((row) => row.dueAt ?? null))}::timestamptz[],
+        ${sql.val(outcomes.map((row) => row.errorCode ?? null))}::text[],
+        ${sql.val(outcomes.map((row) => row.error?.slice(0, 500) ?? null))}::text[],
+        ${sql.val(outcomes.map((row) => row.unclear ?? false))}::boolean[]
+      ) as e(id, status, attempts, wa_message_id, due_at, error_code, error,
+        unclear)
+    ), held as (
+      select id from whatsapp_campaign_recipients
+      where id in (select id from e) order by id for update
+    )
+    update whatsapp_campaign_recipients r
+    set status = case when r.status = 'sending' then e.status else r.status end,
+      wa_message_id = coalesce(r.wa_message_id, e.wa_message_id),
+      sent_at = case when e.status = 'sent' then coalesce(r.sent_at, ${now})
+        else r.sent_at end,
+      attempt_count = e.attempts,
+      due_at = coalesce(e.due_at, r.due_at),
+      locked_until = case when e.unclear then r.locked_until end,
+      error_code = case when r.status = 'sending' then e.error_code
+        else r.error_code end,
+      last_error = case when r.status = 'sending' then e.error
+        else r.last_error end
+    from e join held on held.id = e.id
+    where r.id = e.id
+    returning r.id, r.status
+  `.execute(database);
+  return new Map(result.rows.map((row) => [row.id, row.status]));
 }
 
-const STATUS_RANK: Record<string, number> = {
+export interface RecipientStatusUpdate {
+  waMessageId: string;
+  /** Our recipient, as sent along with the message. */
+  recipientId?: string | undefined;
+  status: Extract<
+    WhatsAppRecipientRowStatus,
+    "sent" | "delivered" | "read" | "failed"
+  >;
+  at: Date;
+  errorCode?: string | undefined;
+  errorMessage?: string | undefined;
+}
+
+const STATUS_RANK: Record<RecipientStatusUpdate["status"], number> = {
   sent: 2,
   failed: 3,
   delivered: 4,
   read: 5,
 };
 
-/** Meta's report on a message; a status only moves forward. */
-export async function applyRecipientStatus(
-  database: Executor,
-  update: {
-    waMessageId: string;
-    status: Extract<
-      WhatsAppRecipientRowStatus,
-      "sent" | "delivered" | "read" | "failed"
-    >;
-    at: Date;
-    errorCode?: string | undefined;
-    errorMessage?: string | undefined;
-  },
-): Promise<void> {
-  const delivered = update.status === "delivered" || update.status === "read";
-  await database
-    .updateTable("whatsapp_campaign_recipients")
-    .set({
-      status: update.status,
-      ...(delivered
-        ? {
-            delivered_at: sql<Date>`coalesce(delivered_at, ${update.at})`,
-          }
-        : {}),
-      ...(update.status === "read" ? { read_at: update.at } : {}),
-      ...(update.status === "failed"
-        ? { error_code: update.errorCode, last_error: update.errorMessage }
-        : {}),
-    })
-    .where("wa_message_id", "=", update.waMessageId)
-    .where(
-      sql<number>`case status when 'pending' then 0 when 'sending' then 1
-        when 'sent' then 2 when 'failed' then 3 when 'delivered' then 4
-        else 5 end`,
-      "<",
-      STATUS_RANK[update.status]!,
-    )
-    .execute();
+/** One message's news in one: its furthest status and each step's time. */
+function mergeStatuses(updates: readonly RecipientStatusUpdate[]) {
+  const merged = new Map<
+    string,
+    RecipientStatusUpdate & { deliveredAt: Date | null; readAt: Date | null }
+  >();
+  for (const update of updates) {
+    const known = merged.get(update.waMessageId);
+    const furthest =
+      known && STATUS_RANK[known.status] >= STATUS_RANK[update.status]
+        ? known
+        : update;
+    const arrived = update.status === "delivered" || update.status === "read";
+    const before = known?.deliveredAt ?? null;
+    merged.set(update.waMessageId, {
+      ...furthest,
+      recipientId: known?.recipientId ?? update.recipientId,
+      deliveredAt:
+        arrived && (!before || update.at < before) ? update.at : before,
+      readAt: known?.readAt ?? (update.status === "read" ? update.at : null),
+    });
+  }
+  return [...merged.values()];
 }
 
 /**
- * Notes a reply or a stop on the newest campaign message this number got in
- * the 72 hours before it.
+ * Meta's reports on messages; a status only moves forward. A message is known
+ * by Meta's id, or by the recipient we sent along when that id was never
+ * saved: a report can overtake our own note of the send, and it settles a
+ * send whose outcome was unknown.
  */
-export async function markResponse(
+export async function applyRecipientStatuses(
+  database: Executor,
+  updates: readonly RecipientStatusUpdate[],
+): Promise<void> {
+  const rows = mergeStatuses(updates);
+  if (!rows.length) return;
+  const isId = (value: string | undefined) =>
+    value && /^[0-9a-f-]{36}$/iu.test(value) ? value : null;
+  await sql`
+    with e as (
+      select * from unnest(
+        ${sql.val(rows.map((row) => row.waMessageId))}::text[],
+        ${sql.val(rows.map((row) => isId(row.recipientId)))}::uuid[],
+        ${sql.val(rows.map((row) => row.status))}::text[],
+        ${sql.val(rows.map((row) => STATUS_RANK[row.status]))}::int[],
+        ${sql.val(rows.map((row) => row.at))}::timestamptz[],
+        ${sql.val(rows.map((row) => row.deliveredAt))}::timestamptz[],
+        ${sql.val(rows.map((row) => row.readAt))}::timestamptz[],
+        ${sql.val(rows.map((row) => (row.status === "failed" ? (row.errorCode ?? null) : null)))}::text[],
+        ${sql.val(rows.map((row) => (row.status === "failed" ? (row.errorMessage ?? null) : null)))}::text[]
+      ) as e(wa_message_id, recipient_id, status, rank, at, delivered_at,
+        read_at, error_code, error)
+    ), matched as (
+      select r.id, e.* from e
+      join whatsapp_campaign_recipients r on r.wa_message_id = e.wa_message_id
+      union all
+      select r.id, e.* from e
+      join whatsapp_campaign_recipients r on r.id = e.recipient_id
+      where r.wa_message_id is null
+    ), held as (
+      -- Always in the same order, so two servers never wait for each other.
+      select id from whatsapp_campaign_recipients
+      where id in (select id from matched) order by id for update
+    )
+    update whatsapp_campaign_recipients r
+    set status = m.status,
+      wa_message_id = coalesce(r.wa_message_id, m.wa_message_id),
+      sent_at = coalesce(r.sent_at, m.at),
+      delivered_at = coalesce(r.delivered_at, m.delivered_at),
+      read_at = coalesce(r.read_at, m.read_at),
+      error_code = m.error_code,
+      last_error = m.error
+    from matched m join held on held.id = m.id
+    where r.id = m.id and case
+        when r.error_code = 'UNKNOWN_OUTCOME' then 1
+        when r.status = 'pending' then 0
+        when r.status = 'sending' then 1
+        when r.status = 'sent' then 2
+        when r.status = 'failed' then 3
+        when r.status = 'delivered' then 4
+        else 5 end < m.rank
+  `.execute(database);
+}
+
+/**
+ * Notes replies or stops, each on the newest campaign message that number got
+ * in the 72 hours before it.
+ */
+export async function markResponses(
   database: Executor,
   column: "replied_at" | "stopped_at",
-  phoneNo: string,
-  at: Date,
+  responses: readonly { phoneNo: string; at: Date }[],
 ): Promise<void> {
-  const since = new Date(at.getTime() - 72 * 60 * 60 * 1000);
+  if (!responses.length) return;
   await sql`
-    update whatsapp_campaign_recipients
-    set ${sql.ref(column)} = coalesce(${sql.ref(column)}, ${at})
-    where id = (
-      select id from whatsapp_campaign_recipients
-      where phone_no = ${phoneNo} and sent_at >= ${since}
-      order by sent_at desc
-      limit 1
+    with answered as (
+      select newest.id, min(e.at) as at
+      from unnest(
+        ${sql.val(responses.map((response) => response.phoneNo))}::text[],
+        ${sql.val(responses.map((response) => response.at))}::timestamptz[]
+      ) as e(phone_no, at)
+      cross join lateral (
+        select r.id from whatsapp_campaign_recipients r
+        where r.phone_no = e.phone_no
+          and r.sent_at >= e.at - interval '72 hours'
+        order by r.sent_at desc
+        limit 1
+      ) newest
+      group by newest.id
     )
+    update whatsapp_campaign_recipients r
+    set ${sql.ref(column)} = answered.at
+    from answered
+    where r.id = answered.id and r.${sql.ref(column)} is null
   `.execute(database);
 }

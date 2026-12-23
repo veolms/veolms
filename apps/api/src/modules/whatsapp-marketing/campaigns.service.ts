@@ -29,10 +29,11 @@ import { config } from "../../config.ts";
 import { AppError } from "../../lib/errors.ts";
 import { isCursorUuid } from "../../lib/keyset.ts";
 import { listLeads } from "../marketing/marketing-leads.ts";
-import { insertOutgoingMessage } from "../whatsapp/index.ts";
+import { insertOutgoingMessages } from "../whatsapp/index.ts";
 import {
   campaignMessage,
   campaignProblem,
+  messageRecord,
   type CampaignTemplate,
   type HeaderFile,
 } from "./campaign-message.ts";
@@ -303,7 +304,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
   /** Sends it to the signed-in staff member's own verified number. */
   async function test(id: string, userId: string) {
     const { template, headerFile, variables } = await ready(await required(id));
-    const person = await repository.findPerson(database, userId);
+    const [person] = await repository.findPeople(database, [userId]);
     if (!person?.phone_no || !person.phone_verified_at) {
       throw new AppError(
         409,
@@ -339,22 +340,14 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
       person.phone_no,
       message,
     );
-    await insertOutgoingMessage(database, {
-      waMessageId: result.status === "sent" ? result.messageId : null,
-      phoneNo: person.phone_no,
-      userId,
-      kind: template.category === "utility" ? "utility" : "marketing",
-      purpose: "campaign_test",
-      templateName: template.name,
-      status: result.status === "failed" ? "failed" : "accepted",
-      ...(result.status === "failed"
-        ? {
-            errorCode: result.code,
-            errorMetaCode: result.metaCode,
-            errorMessage: result.message.slice(0, 500),
-          }
-        : {}),
-    });
+    await insertOutgoingMessages(database, [
+      messageRecord(
+        template,
+        { phone_no: person.phone_no, user_id: userId },
+        "campaign_test",
+        result,
+      ),
+    ]);
     if (result.status === "failed") {
       throw new AppError(
         409,

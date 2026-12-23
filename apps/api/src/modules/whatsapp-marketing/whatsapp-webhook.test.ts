@@ -28,6 +28,31 @@ await test("template events are read with their account", () => {
   assert.deepEqual(readTemplateEvents(delivery("messages", {})), []);
 });
 
+await test("a status names our recipient and the number it went to", () => {
+  const [change] = readWebhookPayload(
+    delivery("messages", {
+      statuses: [
+        {
+          id: "wamid.1",
+          status: "sent",
+          timestamp: "1764750000",
+          recipient_id: "919876543210",
+          biz_opaque_callback_data: "our-recipient",
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(change?.statuses, [
+    {
+      waMessageId: "wamid.1",
+      status: "sent",
+      at: new Date(1764750000_000),
+      reference: "our-recipient",
+      phoneNo: "+919876543210",
+    },
+  ]);
+});
+
 await test("a marketing stop or resume inside WhatsApp is read", () => {
   const preferences = readPreferences(
     delivery("user_preferences", {

@@ -1,28 +1,35 @@
 /**
- * Sends campaigns. Every message costs money, so a person is marked
- * "sending" before the call and is never sent the same campaign twice: a
- * send whose outcome is unknown stays failed. Campaigns stay inside Meta's
- * daily limit less the reserve for sign-in codes, and wait when it is used
- * up. Several API servers run this; an advisory lock lets one work at a time.
+ * Sends campaigns. Every message costs money, so people are marked "sending"
+ * before the call and are never sent the same campaign twice: a send whose
+ * outcome is unknown stays failed until Meta reports on it. People are taken
+ * and their results saved in groups, so a campaign of thousands costs the
+ * database hundreds of statements. Campaigns stay inside Meta's daily limit
+ * less the reserve for sign-in codes, and wait when it is used up. Several
+ * API servers run this; an advisory lock lets one work at a time.
  */
 import { sql } from "kysely";
 import { ZodError } from "zod";
-import type { WhatsAppSendResult } from "@veolms/services";
 
 import { config } from "../../config.ts";
+import { mapWithConcurrency } from "../../lib/concurrency.ts";
 import { AppError } from "../../lib/errors.ts";
 import {
-  insertOutgoingMessage,
-  setMarketingConsent,
+  insertOutgoingMessages,
+  setMarketingConsents,
+  type OutgoingMessageRecord,
 } from "../whatsapp/index.ts";
 import {
   campaignMessage,
   campaignProblem,
-  type CampaignTemplate,
+  messageRecord,
 } from "./campaign-message.ts";
 import { createLinkToken } from "./campaign-links.ts";
 import * as repository from "./campaigns.repository.ts";
-import type { CampaignRow, RecipientRow } from "./campaigns.repository.ts";
+import type {
+  CampaignRow,
+  RecipientOutcome,
+  RecipientRow,
+} from "./campaigns.repository.ts";
 import { loadCampaignTemplate } from "./campaigns.service.ts";
 import { isUsNumber } from "./us-numbers.ts";
 import {
@@ -35,7 +42,11 @@ import {
 } from "@veolms/contracts";
 
 const LOCK = "veolms:whatsapp-campaigns";
-/** Longer than a send can take. */
+const GROUP_SIZE = 25;
+/** Calls to Meta under way at the same time. */
+const AT_ONCE = 5;
+const SAVE_TRIES = 5;
+/** Longer than sending to a group can take. */
 const LEASE_MS = 5 * 60 * 1000;
 const RETRY_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
@@ -56,6 +67,22 @@ const SKIPPED = {
   stopped: "Stopped offers",
   us_number: "US number: Meta does not deliver offers there",
 };
+
+interface Result {
+  outcome: RecipientOutcome;
+  log?: OutgoingMessageRecord;
+  /** Meta says this number wants no offers. */
+  stopped?: string;
+  /** Ends this pass. */
+  stop?: boolean;
+}
+
+/** To be sent later, without using up an attempt. */
+const putBack = (row: RecipientRow): RecipientOutcome => ({
+  id: row.id,
+  status: "pending",
+  attempts: row.attempt_count - 1,
+});
 
 export function createWhatsAppCampaignSender(
   context: WhatsAppMarketingContext,
@@ -131,115 +158,104 @@ export function createWhatsAppCampaignSender(
     }
   }
 
-  /** Puts a person back to be sent later, without using up an attempt. */
-  const putBack = (row: RecipientRow, attempts: number, dueAt = new Date()) =>
-    repository.updateRecipient(database, row.id, {
-      status: "pending",
-      attempt_count: attempts,
-      due_at: dueAt,
-      locked_until: null,
-    });
-
-  const finish = (
-    row: RecipientRow,
-    status: "failed" | "skipped",
-    code: string,
-    message: string,
-  ) =>
-    repository.updateRecipient(database, row.id, {
-      status,
-      error_code: code,
-      last_error: message.slice(0, 500),
-      locked_until: null,
-    });
-
-  async function record(
-    row: RecipientRow,
-    template: CampaignTemplate,
-    result: WhatsAppSendResult,
-  ) {
-    await insertOutgoingMessage(database, {
-      waMessageId: result.status === "sent" ? result.messageId : null,
-      phoneNo: row.phone_no,
-      userId: row.user_id,
-      kind: template.category === "utility" ? "utility" : "marketing",
-      purpose: "campaign",
-      templateName: template.name,
-      status: result.status === "failed" ? "failed" : "accepted",
-      ...(result.status === "failed"
-        ? {
-            errorCode: result.code,
-            errorMetaCode: result.metaCode,
-            errorMessage: result.message.slice(0, 500),
-          }
-        : {}),
-    });
+  /** What a group's people need: their campaigns, themselves, the academy. */
+  async function loadGroup(rows: readonly RecipientRow[]) {
+    const campaigns = new Map<
+      string,
+      { campaign: CampaignRow; loaded: Awaited<ReturnType<typeof load>> }
+    >();
+    for (const id of new Set(rows.map((row) => row.campaign_id))) {
+      const campaign = await repository.findCampaign(database, id);
+      if (campaign) {
+        campaigns.set(id, { campaign, loaded: await load(campaign) });
+      }
+    }
+    // Checked again as they are sent to: the list may be days old.
+    const people = await repository.findPeople(
+      database,
+      rows.flatMap((row) => row.user_id ?? []),
+    );
+    return {
+      campaigns,
+      people: new Map(people.map((person) => [person.id, person])),
+      academyName: await repository.findAcademyName(database),
+      /** Campaigns to pause, with the reason. */
+      paused: new Map<string, string>(),
+    };
   }
+  type Group = Awaited<ReturnType<typeof loadGroup>>;
 
-  /**
-   * Sends to one claimed person. "sent" used one of the quota; "stop" ends
-   * this pass.
-   */
-  async function sendOne(
+  const blocked = (
     row: RecipientRow,
-  ): Promise<"sent" | "skipped" | "stop"> {
-    const campaign = await repository.findCampaign(database, row.campaign_id);
-    if (!campaign) {
-      await finish(row, "skipped", "CANCELLED", "The campaign was removed");
-      return "skipped";
-    }
-    /** Nothing was sent: the person keeps their attempt. */
-    const hold = async (reason: string) => {
-      await putBack(row, row.attempt_count - 1);
-      await pause(campaign, reason);
-      return "skipped" as const;
-    };
-    const loaded = await load(campaign);
-    if (!loaded) return await hold(TEMPLATE_GONE);
-    const { template, headerFile, variables } = loaded;
-    if (template.status === "pending") {
-      // Its review began since this person was claimed: they wait for it.
-      await putBack(row, row.attempt_count - 1);
-      return "skipped";
-    }
-    const problem = campaignProblem(template, variables, headerFile);
-    if (problem) return await hold(problem);
-
-    // Checked again as it is sent: the list may be days old.
-    const person = row.user_id
-      ? await repository.findPerson(database, row.user_id)
-      : undefined;
-    const skip = async (reason: keyof typeof SKIPPED) => {
-      await finish(row, "skipped", reason.toUpperCase(), SKIPPED[reason]);
-      return "skipped" as const;
-    };
+    { people }: Group,
+  ): keyof typeof SKIPPED | null => {
+    const person = row.user_id ? people.get(row.user_id) : undefined;
     if (
       !person ||
       person.is_deleted ||
       person.phone_no !== row.phone_no ||
       !person.phone_verified_at
     ) {
-      return await skip("no_number");
+      return "no_number";
     }
     const optedIn = person.marketing_opted_in_at;
     const optedOut = person.marketing_opted_out_at;
-    if (optedOut && (!optedIn || optedOut >= optedIn)) {
-      return await skip("stopped");
-    }
-    if (!optedIn) return await skip("not_agreed");
-    if (isUsNumber(row.phone_no)) return await skip("us_number");
+    if (optedOut && (!optedIn || optedOut >= optedIn)) return "stopped";
+    if (!optedIn) return "not_agreed";
+    return isUsNumber(row.phone_no) ? "us_number" : null;
+  };
 
-    const values = {
-      name: person.display_name ?? "",
-      academyName: await repository.findAcademyName(database),
+  /**
+   * Sends to one claimed person. Writes nothing: what became of it is saved
+   * with the rest of the group.
+   */
+  async function sendOne(row: RecipientRow, group: Group): Promise<Result> {
+    const finish = (
+      status: "failed" | "skipped",
+      errorCode: string,
+      error: string,
+    ): RecipientOutcome => ({
+      id: row.id,
+      status,
+      attempts: row.attempt_count,
+      errorCode,
+      error,
+    });
+    const skip = (reason: keyof typeof SKIPPED) =>
+      finish("skipped", reason.toUpperCase(), SKIPPED[reason]);
+
+    const found = group.campaigns.get(row.campaign_id);
+    if (!found) {
+      return {
+        outcome: finish("skipped", "CANCELLED", "The campaign was removed"),
+      };
+    }
+    const { campaign, loaded } = found;
+    if (group.paused.has(campaign.id)) return { outcome: putBack(row) };
+    /** Nothing was sent: the person keeps their attempt. */
+    const hold = (reason: string): Result => {
+      group.paused.set(campaign.id, reason);
+      return { outcome: putBack(row) };
     };
+    if (!loaded) return hold(TEMPLATE_GONE);
+    const { template, headerFile, variables } = loaded;
+    // Its review began since this person was claimed: they wait for it.
+    if (template.status === "pending") return { outcome: putBack(row) };
+    const problem = campaignProblem(template, variables, headerFile);
+    if (problem) return hold(problem);
+    const reason = blocked(row, group);
+    if (reason) return { outcome: skip(reason) };
+
     let message;
     try {
       message = campaignMessage(
         { ...template, draft: template.draft! },
         variables,
         headerFile,
-        values,
+        {
+          name: group.people.get(row.user_id!)?.display_name ?? "",
+          academyName: group.academyName,
+        },
         (place) => createLinkToken({ kind: "recipient", id: row.id, place }),
       );
     } catch (error) {
@@ -247,68 +263,128 @@ export function createWhatsAppCampaignSender(
         { err: error, campaignId: campaign.id },
         "WhatsApp message could not be built",
       );
-      return await hold("This campaign's message can't be built.");
+      return hold("This campaign's message can't be built.");
     }
     const result = await context.services.whatsapp.sendTemplate(
       row.phone_no,
       message,
+      { reference: row.id },
     );
-    if (result.status === "sent") {
-      await repository.updateRecipient(database, row.id, {
-        status: "sent",
-        wa_message_id: result.messageId,
-        sent_at: new Date(),
-        locked_until: null,
-        error_code: null,
-        last_error: null,
-      });
-      await record(row, template, result);
-      return "sent";
-    }
+    // Console mode: nothing left the machine.
     if (result.status === "logged") {
-      await putBack(row, row.attempt_count - 1);
-      return "stop";
+      return { outcome: putBack(row), stop: true };
     }
-    // No answer from Meta: it may have gone out. The lease stays on the row,
-    // so it still counts against today's limit.
+    const log = messageRecord(template, row, "campaign", result);
+    if (result.status === "sent") {
+      return {
+        outcome: {
+          id: row.id,
+          status: "sent",
+          attempts: row.attempt_count,
+          waMessageId: result.messageId,
+        },
+        log,
+      };
+    }
+    // No answer from Meta: it may have gone out, and Meta's report on it
+    // settles that.
     if (result.code === "UNAVAILABLE" && result.metaCode === undefined) {
-      await repository.updateRecipient(database, row.id, {
-        status: "failed",
-        error_code: "UNKNOWN_OUTCOME",
-        last_error: "We can't tell if this went out",
-      });
-      return "stop";
+      return {
+        outcome: {
+          ...finish(
+            "failed",
+            "UNKNOWN_OUTCOME",
+            "We can't tell if this went out",
+          ),
+          unclear: true,
+        },
+        stop: true,
+      };
     }
-    await record(row, template, result);
     const pauseReason = PAUSE_REASONS[result.code];
-    if (pauseReason) {
-      await putBack(row, row.attempt_count - 1);
-      await pause(campaign, pauseReason);
-      return "skipped";
-    }
+    if (pauseReason) return { ...hold(pauseReason), log };
     if (result.metaCode === MARKETING_OPTED_OUT) {
-      await setMarketingConsent(database, {
-        phoneNo: row.phone_no,
-        agreed: false,
-        at: new Date(),
-      });
-      return await skip("stopped");
+      return { outcome: skip("stopped"), log, stopped: row.phone_no };
     }
     if (result.code === "RATE_LIMITED") {
-      if (row.attempt_count >= MAX_ATTEMPTS) {
-        await finish(row, "failed", result.code, "Meta's rate limit");
-      } else {
-        await putBack(
-          row,
-          row.attempt_count,
-          new Date(Date.now() + RETRY_MS * row.attempt_count),
-        );
-      }
-      // Anything but a limit on this one number slows the whole pass.
-      return result.metaCode === PAIR_RATE_LIMIT ? "skipped" : "stop";
+      return {
+        outcome:
+          row.attempt_count >= MAX_ATTEMPTS
+            ? finish("failed", result.code, "Meta's rate limit")
+            : {
+                id: row.id,
+                status: "pending",
+                attempts: row.attempt_count,
+                dueAt: new Date(Date.now() + RETRY_MS * row.attempt_count),
+              },
+        log,
+        // Anything but a limit on this one number slows the whole pass.
+        stop: result.metaCode !== PAIR_RATE_LIMIT,
+      };
     }
-    await finish(row, "failed", result.code, result.message);
-    return "skipped";
+    return { outcome: finish("failed", result.code, result.message), log };
+  }
+
+  /** The messages are out: a busy database is asked again, Meta is not. */
+  async function save(results: readonly Result[], group: Group) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await database.transaction().execute(async (transaction) => {
+          const now = await repository.saveOutcomes(
+            transaction,
+            results.map((result) => result.outcome),
+          );
+          await insertOutgoingMessages(
+            transaction,
+            results.flatMap(({ outcome, log }) => {
+              const status = now.get(outcome.id);
+              // Meta's report may have come first.
+              const ahead =
+                outcome.status === "sent" &&
+                (status === "delivered" ||
+                  status === "read" ||
+                  status === "failed");
+              return log ? [{ ...log, ...(ahead ? { status } : {}) }] : [];
+            }),
+          );
+          await setMarketingConsents(
+            transaction,
+            results.flatMap(({ stopped }) =>
+              stopped
+                ? [{ phoneNo: stopped, agreed: false, at: new Date() }]
+                : [],
+            ),
+          );
+        });
+        break;
+      } catch (error) {
+        if (attempt >= SAVE_TRIES) throw error;
+        logger.warn(
+          { err: error, people: results.length, attempt },
+          "WhatsApp campaign results not saved yet",
+        );
+        await new Promise((done) => setTimeout(done, 1_000 * attempt));
+      }
+    }
+    for (const [id, reason] of group.paused) {
+      await pause(group.campaigns.get(id)!.campaign, reason);
+    }
+  }
+
+  async function sendGroup(rows: RecipientRow[]) {
+    const group = await loadGroup(rows);
+    let stop = false;
+    const results = await mapWithConcurrency(rows, AT_ONCE, async (row) => {
+      if (stop) return { outcome: putBack(row) };
+      const result = await sendOne(row, group);
+      if (result.stop) stop = true;
+      return result;
+    });
+    await save(results, group);
+    return {
+      sent: results.filter((result) => result.outcome.status === "sent").length,
+      stop,
+    };
   }
 
   async function pass(now: Date): Promise<number> {
@@ -322,15 +398,16 @@ export function createWhatsAppCampaignSender(
     );
     let sent = 0;
     while (sent < budget) {
-      const row = await repository.claimRecipient(
+      const rows = await repository.claimRecipients(
         database,
         new Date(),
         new Date(Date.now() + LEASE_MS),
+        Math.min(GROUP_SIZE, budget - sent),
       );
-      if (!row) break;
-      const outcome = await sendOne(row);
-      if (outcome === "sent") sent += 1;
-      if (outcome === "stop") break;
+      if (!rows.length) break;
+      const group = await sendGroup(rows);
+      sent += group.sent;
+      if (group.stop) break;
     }
     await repository.finishCampaigns(database);
     return sent;

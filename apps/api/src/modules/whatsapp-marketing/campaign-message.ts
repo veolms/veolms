@@ -10,8 +10,13 @@ import {
   type WhatsAppTemplateDraft,
   type WhatsAppVariableValue,
 } from "@veolms/contracts";
-import { toSendComponents, type WhatsAppTemplate } from "@veolms/services";
+import {
+  toSendComponents,
+  type WhatsAppSendResult,
+  type WhatsAppTemplate,
+} from "@veolms/services";
 
+import type { OutgoingMessageRecord } from "../whatsapp/index.ts";
 import { linkPlace } from "./campaign-links.ts";
 
 /** A header file chosen for this campaign in place of the template's. */
@@ -28,6 +33,29 @@ export interface CampaignTemplate {
   category: string;
   draft: WhatsAppTemplateDraft | null;
 }
+
+/** The message log's line for a send. */
+export const messageRecord = (
+  template: CampaignTemplate,
+  to: { phone_no: string; user_id: string | null },
+  purpose: "campaign" | "campaign_test",
+  result: WhatsAppSendResult,
+): OutgoingMessageRecord => ({
+  waMessageId: result.status === "sent" ? result.messageId : null,
+  phoneNo: to.phone_no,
+  userId: to.user_id,
+  kind: template.category === "utility" ? "utility" : "marketing",
+  purpose,
+  templateName: template.name,
+  status: result.status === "failed" ? "failed" : "accepted",
+  ...(result.status === "failed"
+    ? {
+        errorCode: result.code,
+        errorMetaCode: result.metaCode,
+        errorMessage: result.message.slice(0, 500),
+      }
+    : {}),
+});
 
 const isMedia = (type: string) =>
   type === "image" || type === "video" || type === "document";

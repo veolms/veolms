@@ -99,6 +99,10 @@ export interface WhatsAppClient {
   sendTemplate(
     to: string,
     template: WhatsAppTemplate,
+    options?: {
+      /** Comes back with every status Meta reports about this message. */
+      reference?: string | undefined;
+    },
   ): Promise<WhatsAppSendResult>;
   /** Free-form text; Meta accepts it only inside the 24-hour window. */
   sendText(to: string, body: string): Promise<WhatsAppSendResult>;
@@ -310,10 +314,13 @@ export function createWhatsAppClient({
 
   return {
     mode: "cloud",
-    sendTemplate: async (to, template) =>
+    sendTemplate: async (to, template, options) =>
       await send(
         to,
         {
+          ...(options?.reference
+            ? { biz_opaque_callback_data: options.reference }
+            : {}),
           type: "template",
           template: {
             name: template.name,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { config } from "../../config.ts";
+import { sharedBatchWriter } from "../../lib/batch-writer.ts";
 import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
@@ -45,8 +46,30 @@ const whatsappRoutes: RoutePlugin = async (app, options) => {
     logger: app.log,
     listener: createWhatsAppMarketingWebhookListener(),
   });
+  // Meta reports every message several times over, so a campaign brings many
+  // deliveries at once: stored together, then processed together.
+  const processing = sharedBatchWriter<string>(app, options.database, {
+    name: "whatsapp-webhook-processing",
+    write: async (ids) => void (await service.processWebhookEvents(ids)),
+    logger: app.log,
+    addDelayMs: 50,
+  });
+  const deliveries = sharedBatchWriter<Record<string, unknown>>(
+    app,
+    options.database,
+    {
+      name: "whatsapp-webhook-deliveries",
+      write: async (payloads) => {
+        for (const id of await service.storeWebhookEvents(payloads)) {
+          processing.add(id);
+        }
+      },
+      logger: app.log,
+      maxBatch: 100,
+    },
+  );
   const controller = createWhatsAppController({
-    service,
+    storeDelivery: (payload) => deliveries.save(payload),
     appSecret: config.WHATSAPP_APP_SECRET,
     verifyToken: config.WHATSAPP_WEBHOOK_VERIFY_TOKEN,
   });

@@ -8,6 +8,10 @@
 
 export interface WebhookStatus {
   waMessageId: string;
+  /** What we sent along with the message, to know it by. */
+  reference?: string | undefined;
+  /** The number it went to, E.164, as Meta writes it. */
+  phoneNo?: string | undefined;
   status: "sent" | "delivered" | "read" | "failed";
   at: Date;
   errorMetaCode?: number | undefined;
@@ -65,10 +69,14 @@ function readStatus(value: unknown): WebhookStatus | null {
   if (!waMessageId || !status || !STATUSES.has(status)) return null;
   const error = asArray(value.errors).find(isRecord);
   const errorData = isRecord(error?.error_data) ? error.error_data : undefined;
+  const reference = asString(value.biz_opaque_callback_data);
+  const phoneNo = fromWhatsAppNumber(asString(value.recipient_id) ?? "");
   return {
     waMessageId,
     status: status as WebhookStatus["status"],
     at: readTime(value.timestamp),
+    ...(reference ? { reference } : {}),
+    ...(phoneNo ? { phoneNo } : {}),
     ...(error
       ? {
           errorMetaCode:

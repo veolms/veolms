@@ -6,6 +6,7 @@ import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { findLinkTarget } from "./campaign-link-target.ts";
 import { linkKey, readLinkToken } from "./campaign-links.ts";
 import * as repository from "./campaigns.repository.ts";
+import { tapWriter } from "./tap-writer.ts";
 import { siteUrl } from "../marketing/marketing-render.ts";
 
 /** Where a tapped button leads, or null when that is no longer known. */
@@ -30,6 +31,7 @@ async function destination(
 
 /** The public page behind a WhatsApp message's tracked buttons. */
 const linksRoutes: RoutePlugin = async (app, options) => {
+  const taps = tapWriter(app, options.database);
   app.get(
     "/whatsapp/c/:token",
     {
@@ -46,11 +48,7 @@ const linksRoutes: RoutePlugin = async (app, options) => {
       const url = claims && (await destination(options.database, claims));
       // HEAD is a link checker looking, not a person tapping.
       if (claims?.kind === "recipient" && url && request.method === "GET") {
-        await repository
-          .recordClick(options.database, claims.id)
-          .catch((error: unknown) =>
-            request.log.warn({ err: error }, "Tap not recorded"),
-          );
+        taps.add({ recipientId: claims.id, at: new Date() });
       }
       return reply
         .header("Cache-Control", "no-store, private")

@@ -33,11 +33,9 @@ export function createWhatsAppOffersService(database: Kysely<Database>) {
       );
     }
     if (consent.agreed !== agreed) {
-      await whatsappRepository.setMarketingConsent(database, {
-        phoneNo: consent.phoneNo,
-        agreed,
-        at: new Date(),
-      });
+      await whatsappRepository.setMarketingConsents(database, [
+        { phoneNo: consent.phoneNo, agreed, at: new Date() },
+      ]);
     }
     return { agreed };
   }

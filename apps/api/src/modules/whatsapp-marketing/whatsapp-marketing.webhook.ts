@@ -83,25 +83,29 @@ function changes(
 
 export function createWhatsAppMarketingWebhookListener(): WhatsAppEventListener {
   return {
-    async messageStatus(executor: DatabaseExecutor, status) {
-      await campaigns.applyRecipientStatus(executor, {
-        waMessageId: status.waMessageId,
-        status: status.status,
-        at: status.at,
-        ...(status.status === "failed"
-          ? {
-              errorCode: mapWhatsAppError(status.errorMetaCode),
-              errorMessage:
-                status.errorMessage?.slice(0, 500) ?? "Not delivered",
-            }
-          : {}),
-      });
+    async messageStatuses(executor: DatabaseExecutor, statuses) {
+      await campaigns.applyRecipientStatuses(
+        executor,
+        statuses.map((status) => ({
+          waMessageId: status.waMessageId,
+          recipientId: status.reference,
+          status: status.status,
+          at: status.at,
+          ...(status.status === "failed"
+            ? {
+                errorCode: mapWhatsAppError(status.errorMetaCode),
+                errorMessage:
+                  status.errorMessage?.slice(0, 500) ?? "Not delivered",
+              }
+            : {}),
+        })),
+      );
     },
-    async reply(executor, { phoneNo, at }) {
-      await campaigns.markResponse(executor, "replied_at", phoneNo, at);
+    async replied(executor, replies) {
+      await campaigns.markResponses(executor, "replied_at", replies);
     },
-    async stopped(executor, { phoneNo, at }) {
-      await campaigns.markResponse(executor, "stopped_at", phoneNo, at);
+    async stopped(executor, stops) {
+      await campaigns.markResponses(executor, "stopped_at", stops);
     },
     async templateEvent(executor, event) {
       const row = await templates.findTemplateForMeta(executor, event);

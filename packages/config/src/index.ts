@@ -1043,8 +1043,8 @@ const serverConfigSchema = z.object({
     .number()
     .int()
     .min(1)
-    .max(1_000)
-    .default(40),
+    .max(5_000)
+    .default(300),
   /** How much of Meta's daily limit campaigns leave for sign-in codes. */
   WHATSAPP_CODES_RESERVE: z.coerce.number().int().min(0).default(500),
   /** Countries never sent a WhatsApp code (paid per message). Unset: none. */

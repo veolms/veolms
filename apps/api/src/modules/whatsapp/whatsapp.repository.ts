@@ -30,41 +30,44 @@ export interface OutgoingMessageRecord {
   templateName?: string | null | undefined;
   /** Never a verification code's text. */
   body?: string | null | undefined;
-  status: "accepted" | "failed";
+  status: Exclude<WhatsAppMessageStatus, "received">;
   errorCode?: string | null | undefined;
   errorMetaCode?: number | null | undefined;
   errorMessage?: string | null | undefined;
 }
 
-export async function insertOutgoingMessage(
+/** The account that owns a number. */
+const ownerOf = (phoneNo: string) => sql<string | null>`(
+  select id from users
+  where phone_no = ${phoneNo} and phone_verified_at is not null
+  limit 1
+)`;
+
+export async function insertOutgoingMessages(
   database: Executor,
-  record: OutgoingMessageRecord,
+  records: readonly OutgoingMessageRecord[],
 ): Promise<void> {
+  if (!records.length) return;
   await database
     .insertInto("whatsapp_messages")
-    .values({
-      wa_message_id: record.waMessageId,
-      direction: "outgoing",
-      phone_no: record.phoneNo,
-      // A sign-in code has no signed-in account behind it: link the account
-      // that owns the number, as for incoming messages.
-      user_id:
-        record.userId ??
-        sql<string | null>`(
-          select id from users
-          where phone_no = ${record.phoneNo} and phone_verified_at is not null
-          limit 1
-        )`,
-      kind: record.kind,
-      purpose: record.purpose ?? null,
-      template_name: record.templateName ?? null,
-      body: record.body ?? null,
-      status: record.status,
-      error_code: record.errorCode ?? null,
-      error_meta_code: record.errorMetaCode ?? null,
-      error_message: record.errorMessage ?? null,
-      status_at: new Date(),
-    })
+    .values(
+      records.map((record) => ({
+        wa_message_id: record.waMessageId,
+        direction: "outgoing" as const,
+        phone_no: record.phoneNo,
+        // A sign-in code has no signed-in account behind it.
+        user_id: record.userId ?? ownerOf(record.phoneNo),
+        kind: record.kind,
+        purpose: record.purpose ?? null,
+        template_name: record.templateName ?? null,
+        body: record.body ?? null,
+        status: record.status,
+        error_code: record.errorCode ?? null,
+        error_meta_code: record.errorMetaCode ?? null,
+        error_message: record.errorMessage ?? null,
+        status_at: new Date(),
+      })),
+    )
     .execute();
 }
 
@@ -78,40 +81,56 @@ export interface StatusUpdate {
 }
 
 /**
- * Moves a message to a later status (see STATUS_RANK). A failure only
+ * Moves messages to a later status (see STATUS_RANK). A failure only
  * replaces a message not yet delivered, and nothing but a delivery or a
- * read replaces a failure. Returns whether a row changed.
+ * read replaces a failure.
  */
-export async function applyStatus(
+export async function applyStatuses(
   database: Executor,
-  update: StatusUpdate,
-): Promise<boolean> {
-  const rank = STATUS_RANK[update.status];
-  const result = await database
-    .updateTable("whatsapp_messages")
-    .set({
-      status: update.status,
-      status_at: update.at,
-      updated_at: new Date(),
-      ...(update.status === "failed"
-        ? {
-            error_code: update.errorCode ?? null,
-            error_meta_code: update.errorMetaCode ?? null,
-            error_message: update.errorMessage ?? null,
-          }
-        : {}),
-    })
-    .where("wa_message_id", "=", update.waMessageId)
-    .where("direction", "=", "outgoing")
-    .where(
-      sql<number>`case status
-        when 'accepted' then 0 when 'sent' then 1 when 'failed' then 2
-        when 'delivered' then 3 else 4 end`,
-      "<",
-      rank,
+  updates: readonly StatusUpdate[],
+): Promise<void> {
+  // One message's furthest status is all that counts.
+  const furthest = new Map<string, StatusUpdate>();
+  for (const update of updates) {
+    const known = furthest.get(update.waMessageId);
+    if (!known || STATUS_RANK[update.status] > STATUS_RANK[known.status]) {
+      furthest.set(update.waMessageId, update);
+    }
+  }
+  if (!furthest.size) return;
+  const rows = [...furthest.values()];
+  const failure = <T>(row: StatusUpdate, value: T | null | undefined) =>
+    row.status === "failed" ? (value ?? null) : null;
+  await sql`
+    with e as (
+      select * from unnest(
+        ${sql.val(rows.map((row) => row.waMessageId))}::text[],
+        ${sql.val(rows.map((row) => row.status))}::text[],
+        ${sql.val(rows.map((row) => STATUS_RANK[row.status]))}::int[],
+        ${sql.val(rows.map((row) => row.at))}::timestamptz[],
+        ${sql.val(rows.map((row) => failure(row, row.errorCode)))}::text[],
+        ${sql.val(rows.map((row) => failure(row, row.errorMetaCode)))}::int[],
+        ${sql.val(rows.map((row) => failure(row, row.errorMessage)))}::text[]
+      ) as e(wa_message_id, status, rank, at, error_code, error_meta_code,
+        error_message)
+    ), held as (
+      -- Always in the same order, so two servers never wait for each other.
+      select id from whatsapp_messages
+      where wa_message_id in (select wa_message_id from e)
+        and direction = 'outgoing'
+      order by id for update
     )
-    .executeTakeFirst();
-  return Number(result.numUpdatedRows) > 0;
+    update whatsapp_messages m
+    set status = e.status, status_at = e.at, updated_at = now(),
+      error_code = coalesce(e.error_code, m.error_code),
+      error_meta_code = coalesce(e.error_meta_code, m.error_meta_code),
+      error_message = coalesce(e.error_message, m.error_message)
+    from e, held
+    where m.wa_message_id = e.wa_message_id and held.id = m.id
+      and case m.status
+        when 'accepted' then 0 when 'sent' then 1 when 'failed' then 2
+        when 'delivered' then 3 else 4 end < e.rank
+  `.execute(database);
 }
 
 export interface IncomingMessageRecord {
@@ -121,84 +140,84 @@ export interface IncomingMessageRecord {
   at: Date;
 }
 
-/** Stores a message someone sent us; a repeat delivery is ignored. */
-export async function insertIncomingMessage(
+/**
+ * Stores messages people sent us; a repeat delivery is ignored. Returns the
+ * ids of the new ones.
+ */
+export async function insertIncomingMessages(
   database: Executor,
-  record: IncomingMessageRecord,
-): Promise<boolean> {
-  const result = await database
+  records: readonly IncomingMessageRecord[],
+): Promise<Set<string>> {
+  if (!records.length) return new Set();
+  const rows = await database
     .insertInto("whatsapp_messages")
-    .values({
-      wa_message_id: record.waMessageId,
-      direction: "incoming",
-      phone_no: record.phoneNo,
-      user_id: sql<string | null>`(
-        select id from users
-        where phone_no = ${record.phoneNo} and phone_verified_at is not null
-        limit 1
-      )`,
-      kind: "service",
-      body: record.body,
-      status: "received",
-      status_at: record.at,
-    })
+    .values(
+      records.map((record) => ({
+        wa_message_id: record.waMessageId,
+        direction: "incoming" as const,
+        phone_no: record.phoneNo,
+        user_id: ownerOf(record.phoneNo),
+        kind: "service" as const,
+        body: record.body,
+        status: "received" as const,
+        status_at: record.at,
+      })),
+    )
     .onConflict((conflict) => conflict.column("wa_message_id").doNothing())
-    .executeTakeFirst();
-  return Number(result.numInsertedOrUpdatedRows ?? 0) > 0;
+    .returning("wa_message_id")
+    .execute();
+  return new Set(rows.map((row) => row.wa_message_id!));
 }
 
-/**
- * Records that this number wrote to us (opening the 24-hour window), and
- * optionally that they opted out of marketing.
- */
-export async function touchContact(
+/** Records that these numbers wrote to us, opening the 24-hour window. */
+export async function touchContacts(
   database: Executor,
-  contact: {
+  contacts: readonly {
     phoneNo: string;
-    profileName?: string | null | undefined;
+    profileName: string | null;
     incomingAt: Date;
-    optOut?: boolean | undefined;
-    optIn?: boolean | undefined;
-  },
+  }[],
 ): Promise<void> {
-  const optedOutAt = contact.optOut ? contact.incomingAt : null;
-  const optedInAt = contact.optIn ? contact.incomingAt : null;
+  const latest = new Map<string, (typeof contacts)[number]>();
+  for (const contact of contacts) {
+    const known = latest.get(contact.phoneNo);
+    latest.set(contact.phoneNo, {
+      phoneNo: contact.phoneNo,
+      profileName: contact.profileName ?? known?.profileName ?? null,
+      incomingAt:
+        known && known.incomingAt > contact.incomingAt
+          ? known.incomingAt
+          : contact.incomingAt,
+    });
+  }
+  if (!latest.size) return;
   await database
     .insertInto("whatsapp_contacts")
-    .values({
-      phone_no: contact.phoneNo,
-      user_id: sql<string | null>`(
-        select id from users
-        where phone_no = ${contact.phoneNo} and phone_verified_at is not null
-        limit 1
-      )`,
-      profile_name: contact.profileName ?? null,
-      last_incoming_at: contact.incomingAt,
-      marketing_opted_out_at: optedOutAt,
-      marketing_opted_in_at: optedInAt,
-    })
+    .values(
+      sortedByPhone(latest.values()).map((contact) => ({
+        phone_no: contact.phoneNo,
+        user_id: ownerOf(contact.phoneNo),
+        profile_name: contact.profileName,
+        last_incoming_at: contact.incomingAt,
+        marketing_opted_out_at: null,
+        marketing_opted_in_at: null,
+      })),
+    )
     .onConflict((conflict) =>
       conflict.column("phone_no").doUpdateSet({
         profile_name: sql<
           string | null
         >`coalesce(excluded.profile_name, whatsapp_contacts.profile_name)`,
         last_incoming_at: sql<Date>`greatest(whatsapp_contacts.last_incoming_at, excluded.last_incoming_at)`,
-        // Opting out clears an opt-in and the other way round.
-        marketing_opted_out_at: contact.optOut
-          ? sql<Date | null>`excluded.marketing_opted_out_at`
-          : contact.optIn
-            ? sql<Date | null>`null`
-            : sql<Date | null>`whatsapp_contacts.marketing_opted_out_at`,
-        marketing_opted_in_at: contact.optIn
-          ? sql<Date | null>`excluded.marketing_opted_in_at`
-          : contact.optOut
-            ? sql<Date | null>`null`
-            : sql<Date | null>`whatsapp_contacts.marketing_opted_in_at`,
         updated_at: new Date(),
       }),
     )
     .execute();
 }
+
+/** One order for everyone, so two servers never wait for each other. */
+const sortedByPhone = <T extends { phoneNo: string }>(rows: Iterable<T>) =>
+  [...rows].sort((a, b) => (a.phoneNo < b.phoneNo ? -1 : 1));
 
 export interface LatestCodeMessage {
   phoneNo: string;
@@ -238,16 +257,16 @@ export async function findLatestCodeMessage(
 
 // Webhook events
 
-export async function insertWebhookEvent(
+export async function insertWebhookEvents(
   database: Executor,
-  payload: Record<string, unknown>,
-): Promise<string> {
-  const row = await database
+  payloads: readonly Record<string, unknown>[],
+): Promise<string[]> {
+  const rows = await database
     .insertInto("whatsapp_webhook_events")
-    .values({ payload: JSON.stringify(payload) })
+    .values(payloads.map((payload) => ({ payload: JSON.stringify(payload) })))
     .returning("id")
-    .executeTakeFirstOrThrow();
-  return row.id;
+    .execute();
+  return rows.map((row) => row.id);
 }
 
 export interface PendingWebhookEvent {
@@ -278,25 +297,28 @@ export async function lockPendingWebhookEvents(
   return rows.map((row) => ({ id: row.id, payload: row.payload }));
 }
 
-/** Locks one event, unless it is processed or another server has it. */
-export async function lockWebhookEvent(
+/**
+ * Locks these events, oldest first, leaving out those already processed and
+ * those another server has.
+ */
+export async function lockWebhookEvents(
   database: Executor,
-  id: string,
-): Promise<PendingWebhookEvent | undefined> {
-  const row = await database
+  ids: readonly string[],
+): Promise<PendingWebhookEvent[]> {
+  return await database
     .selectFrom("whatsapp_webhook_events")
     .select(["id", "payload"])
-    .where("id", "=", id)
+    .where("id", "in", [...ids])
     .where("processed_at", "is", null)
+    .orderBy("received_at")
     .forUpdate()
     .skipLocked()
-    .executeTakeFirst();
-  return row ? { id: row.id, payload: row.payload } : undefined;
+    .execute();
 }
 
-export async function markWebhookEventProcessed(
+export async function markWebhookEventsProcessed(
   database: Executor,
-  id: string,
+  ids: readonly string[],
 ): Promise<void> {
   await database
     .updateTable("whatsapp_webhook_events")
@@ -305,7 +327,7 @@ export async function markWebhookEventProcessed(
       attempts: sql<number>`attempts + 1`,
       last_error: null,
     })
-    .where("id", "=", id)
+    .where("id", "in", [...ids])
     .execute();
 }
 
@@ -352,17 +374,18 @@ export async function purgeWebhookEvents(
   return Number(result.numDeletedRows);
 }
 
-/** The number a message of ours went to. */
-export async function findMessagePhone(
+/** The numbers these messages of ours went to, by message id. */
+export async function findMessagePhones(
   database: Executor,
-  waMessageId: string,
-): Promise<string | undefined> {
-  const row = await database
+  waMessageIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (!waMessageIds.length) return new Map();
+  const rows = await database
     .selectFrom("whatsapp_messages")
-    .select("phone_no")
-    .where("wa_message_id", "=", waMessageId)
-    .executeTakeFirst();
-  return row?.phone_no;
+    .select(["wa_message_id", "phone_no"])
+    .where("wa_message_id", "in", [...waMessageIds])
+    .execute();
+  return new Map(rows.map((row) => [row.wa_message_id!, row.phone_no]));
 }
 
 /** Numbers we sent something to since `since`, as a subquery. */
@@ -374,52 +397,58 @@ export function messagedPhonesSince(since: Date) {
   `;
 }
 
-/** Records that this number agreed to offers, or wants no more. */
-export async function setMarketingConsent(
+export interface MarketingConsent {
+  phoneNo: string;
+  agreed: boolean;
+  at: Date;
+}
+
+/** Records who agreed to offers, and who wants no more. The last one counts. */
+export async function setMarketingConsents(
   database: Executor,
-  consent: { phoneNo: string; agreed: boolean; at: Date },
+  consents: readonly MarketingConsent[],
 ): Promise<void> {
-  const times = {
-    marketing_opted_in_at: consent.agreed ? consent.at : null,
-    marketing_opted_out_at: consent.agreed ? null : consent.at,
-  };
+  const last = new Map(consents.map((consent) => [consent.phoneNo, consent]));
+  if (!last.size) return;
   await database
     .insertInto("whatsapp_contacts")
-    .values({
-      phone_no: consent.phoneNo,
-      user_id: sql<string | null>`(
-        select id from users
-        where phone_no = ${consent.phoneNo} and phone_verified_at is not null
-        limit 1
-      )`,
-      profile_name: null,
-      last_incoming_at: null,
-      ...times,
-    })
+    .values(
+      sortedByPhone(last.values()).map(({ phoneNo, agreed, at }) => ({
+        phone_no: phoneNo,
+        user_id: ownerOf(phoneNo),
+        profile_name: null,
+        last_incoming_at: null,
+        // Opting out clears an opt-in and the other way round.
+        marketing_opted_in_at: agreed ? at : null,
+        marketing_opted_out_at: agreed ? null : at,
+      })),
+    )
     .onConflict((conflict) =>
-      conflict
-        .column("phone_no")
-        .doUpdateSet({ ...times, updated_at: new Date() }),
+      conflict.column("phone_no").doUpdateSet({
+        marketing_opted_in_at: sql<Date | null>`excluded.marketing_opted_in_at`,
+        marketing_opted_out_at: sql<Date | null>`excluded.marketing_opted_out_at`,
+        updated_at: new Date(),
+      }),
     )
     .execute();
 }
 
-/** Offers wanted again, by someone who had stopped them. */
+/** Offers wanted again, by people who had stopped them. */
 export async function resumeMarketing(
   database: Executor,
-  phoneNo: string,
-  at: Date,
+  resumed: readonly { phoneNo: string; at: Date }[],
 ): Promise<void> {
-  await database
-    .updateTable("whatsapp_contacts")
-    .set({
-      marketing_opted_in_at: at,
-      marketing_opted_out_at: null,
-      updated_at: new Date(),
-    })
-    .where("phone_no", "=", phoneNo)
-    .where("marketing_opted_out_at", "<=", at)
-    .execute();
+  if (!resumed.length) return;
+  await sql`
+    update whatsapp_contacts c
+    set marketing_opted_in_at = e.at, marketing_opted_out_at = null,
+      updated_at = now()
+    from unnest(
+      ${sql.val(resumed.map((person) => person.phoneNo))}::text[],
+      ${sql.val(resumed.map((person) => person.at))}::timestamptz[]
+    ) as e(phone_no, at)
+    where c.phone_no = e.phone_no and c.marketing_opted_out_at <= e.at
+  `.execute(database);
 }
 
 /** The account's verified mobile number, and whether it takes offers. */

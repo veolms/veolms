@@ -27,6 +27,7 @@ import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
 import { createCampaignsController } from "./campaigns.controller.ts";
 import { createCampaignsService } from "./campaigns.service.ts";
+import { tapWriter } from "./tap-writer.ts";
 import { createWhatsAppMarketingContext } from "./whatsapp-marketing.context.ts";
 
 const BASE = "/marketing/whatsapp";
@@ -45,6 +46,9 @@ const changeRefused = {
 const campaignsRoutes: RoutePlugin = async (app, options) => {
   const { requires } = createPermissionPreHandlers(options.database);
   const preHandler = requires("marketing.manage", "platform");
+  const taps = tapWriter(app, options.database);
+  /** For the numbers: taps still waiting are saved first. */
+  const withLatest = [preHandler, async () => await taps.flush()].flat();
   const controller = createCampaignsController(
     createCampaignsService(
       createWhatsAppMarketingContext({
@@ -76,7 +80,7 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
   app.post(
     `${BASE}/audience/count`,
     {
-      preHandler,
+      preHandler: withLatest,
       schema: {
         operationId: "countWhatsAppAudience",
         tags,
@@ -93,7 +97,7 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
   app.get(
     `${BASE}/overview`,
     {
-      preHandler,
+      preHandler: withLatest,
       schema: {
         operationId: "getWhatsAppMarketingOverview",
         tags,
@@ -111,7 +115,7 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
   app.get(
     `${BASE}/leads`,
     {
-      preHandler,
+      preHandler: withLatest,
       schema: {
         operationId: "listWhatsAppMarketingLeads",
         tags,
@@ -132,7 +136,7 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
   app.get(
     `${BASE}/campaigns`,
     {
-      preHandler,
+      preHandler: withLatest,
       schema: {
         operationId: "listWhatsAppCampaigns",
         tags,
@@ -166,7 +170,7 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
   app.get(
     `${BASE}/campaigns/:id`,
     {
-      preHandler,
+      preHandler: withLatest,
       schema: {
         operationId: "getWhatsAppCampaign",
         tags,
@@ -272,7 +276,7 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
   app.get(
     `${BASE}/campaigns/:id/report`,
     {
-      preHandler,
+      preHandler: withLatest,
       schema: {
         operationId: "getWhatsAppCampaignReport",
         tags,
@@ -289,7 +293,7 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
   app.get(
     `${BASE}/campaigns/:id/recipients`,
     {
-      preHandler,
+      preHandler: withLatest,
       schema: {
         operationId: "listWhatsAppCampaignRecipients",
         tags,

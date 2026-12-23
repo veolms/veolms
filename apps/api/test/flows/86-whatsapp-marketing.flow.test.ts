@@ -5,9 +5,12 @@
  * Graph server of our own on this machine: nothing leaves it.
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
+
+import { sql } from "kysely";
 
 import "./setup/flow-env.ts";
 
@@ -30,6 +33,7 @@ const graph = {
   sends: [] as {
     to: string;
     id: string;
+    reference?: string | undefined;
     template: {
       name: string;
       components?: { type: string; parameters?: { text?: string }[] }[];
@@ -76,12 +80,14 @@ const server = createServer((request, response) => {
       const message = body as {
         to: string;
         template: (typeof graph.sends)[number]["template"];
+        biz_opaque_callback_data?: string;
       };
       const id = `wamid.wa.${process.pid}.${ids}`;
       graph.sends.push({
         to: `+${message.to}`,
         id,
         template: message.template,
+        reference: message.biz_opaque_callback_data,
       });
       return answer({ messages: [{ id }] });
     }
@@ -437,6 +443,144 @@ await test("a send cut off by a crash is never sent again", async () => {
     report.body.data!.problems[0]!.reason,
     "We can't tell if this went out",
   );
+});
+
+await test("Meta's report settles a send whose outcome was unknown", async () => {
+  await forgetConsent();
+  const templateId = await approvedTemplate("unknown_news");
+  const [first, second] = [await learner(), await learner()];
+  const { id } = await campaign(templateId);
+  assert.equal((await action(id, "send")).status, 200);
+  assert.equal(await sender.runOnce(), 2);
+  assert.equal(
+    graph.sends.at(-1)!.reference?.length,
+    36,
+    "our recipient goes along",
+  );
+  // As left by a server that stopped before it could note either send.
+  await flow.database
+    .updateTable("whatsapp_campaign_recipients")
+    .set({
+      status: "sending",
+      wa_message_id: null,
+      sent_at: null,
+      locked_until: new Date(Date.now() - 1000),
+    })
+    .where("campaign_id", "=", id)
+    .execute();
+  await sender.runOnce();
+  assert.equal((await read(id)).counts.failed, 2);
+
+  const sentTo = (phoneNo: string) =>
+    graph.sends.findLast((send) => send.to === phoneNo)!;
+  await webhook("messages", {
+    metadata,
+    statuses: [
+      { status: "read", at: 30, to: first!.phoneNo },
+      { status: "delivered", at: 20, to: first!.phoneNo },
+      { status: "sent", at: 10, to: first!.phoneNo },
+      { status: "sent", at: 10, to: second!.phoneNo },
+    ].map(({ status, at, to }) => ({
+      id: sentTo(to).id,
+      status,
+      timestamp: String(Number(now()) + at),
+      biz_opaque_callback_data: sentTo(to).reference,
+    })),
+  });
+  const { counts } = await read(id);
+  assert.deepEqual(
+    [counts.failed, counts.sent, counts.delivered, counts.read],
+    [0, 2, 1, 1],
+  );
+  // A late, lesser report changes nothing.
+  await statusOf(sentTo(first!.phoneNo).id, "failed");
+  assert.equal((await read(id)).counts.failed, 0);
+});
+
+await test("a crowd is sent in groups, and a flood of deliveries is counted once each", async () => {
+  await forgetConsent();
+  const templateId = await approvedTemplate("crowd_news");
+  const people = 28;
+  const phones = Array.from({ length: people }, indianNumber);
+  const users = await flow.database
+    .insertInto("users")
+    .values(
+      phones.map((phoneNo, index) => ({
+        id: randomUUID(),
+        username: `crowd-${process.pid}-${index}`,
+        display_name: `Crowd ${index}`,
+        email: `crowd-${process.pid}-${index}@flow.test`,
+        phone_no: phoneNo,
+        phone_verified_at: new Date(),
+      })),
+    )
+    .returning("id")
+    .execute();
+  await sql`
+    insert into user_roles (user_id, role_id)
+    select u.id, r.id from users u cross join roles r
+    where r.name = 'student' and u.phone_no = any(${sql.val(phones)}::text[])
+  `.execute(flow.database);
+  await flow.database
+    .insertInto("whatsapp_contacts")
+    .values(
+      phones.map((phoneNo, index) => ({
+        phone_no: phoneNo,
+        user_id: users[index]!.id,
+        marketing_opted_in_at: new Date(),
+      })),
+    )
+    .execute();
+  const { id } = await campaign(templateId);
+  assert.equal((await action(id, "send")).status, 200);
+  graph.sends.length = 0;
+  assert.equal(await sender.runOnce(), people);
+  assert.equal(new Set(graph.sends.map((send) => send.to)).size, people);
+
+  // Every status in a delivery of its own, twice, all at the same moment.
+  const body = (send: { id: string }, status: string) =>
+    JSON.stringify({
+      object: "whatsapp_business_account",
+      entry: [
+        {
+          id: "waba",
+          changes: [
+            {
+              field: "messages",
+              value: {
+                metadata,
+                statuses: [{ id: send.id, status, timestamp: now() }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+  const answers = await Promise.all(
+    graph.sends.flatMap((send) =>
+      ["delivered", "sent", "read", "delivered"].map((status) => {
+        const text = body(send, status);
+        return flow.visitor().request("POST", "/v1/webhooks/whatsapp", text, {
+          "x-hub-signature-256": signWhatsAppBody(
+            text,
+            "flow_test_whatsapp_app_secret",
+          ),
+        });
+      }),
+    ),
+  );
+  assert.ok(answers.every((answer) => answer.status === 200));
+  await eventually(async () => {
+    const { counts } = await read(id);
+    return counts.read === people && counts.delivered === people;
+  });
+  const logged = await flow.database
+    .selectFrom("whatsapp_messages")
+    .select((eb) => eb.fn.countAll<string>().as("count"))
+    .where("phone_no", "in", phones)
+    .where("status", "=", "read")
+    .executeTakeFirstOrThrow();
+  assert.equal(Number(logged.count), people);
 });
 
 await test("a payment problem pauses the campaign and burns nobody", async () => {
@@ -955,7 +1099,8 @@ await test("people who tapped or replied and bought nothing since are leads", as
   ).body.data!;
   assert.deepEqual(overview, {
     sent: 4,
-    delivered: 0,
+    // Nothing was reported, but a tapped message has arrived.
+    delivered: 2,
     opened: 2,
     clicked: 2,
     replied: 1,
