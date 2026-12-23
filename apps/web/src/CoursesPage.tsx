@@ -53,8 +53,8 @@ import { SidebarTooltipSurface } from "./shell/SidebarTooltipSurface";
 import { SidebarResizeHandle } from "./shell/SidebarResizeHandle";
 import { SidebarBrand } from "./shell/SidebarBrand";
 import { SidebarNavigation } from "./shell/SidebarNavigation";
-import { DiwaliMenuOffer } from "./festive/DiwaliMenuOffer";
-import { DiwaliSidebarOffer } from "./festive/DiwaliSidebarOffer";
+import { FestiveMenuOffer } from "./festive/FestiveMenuOffer";
+import { FestiveSidebarOffer } from "./festive/FestiveSidebarOffer";
 import { SidebarProfileMenuLayer } from "./shell/SidebarProfileMenuLayer";
 import { SidebarProfileButton } from "./shell/SidebarProfileButton";
 import { SidebarAppearanceDock } from "./shell/SidebarAppearanceDock";
@@ -1352,7 +1352,7 @@ export function CoursesPage({
             />
             {/* The festive offer, when an admin has it on; otherwise only
                 the room under the menu. */}
-            <DiwaliSidebarOffer />
+            <FestiveSidebarOffer />
 
             <div className="courses-profile" ref={profileRef}>
               <SidebarProfileMenuLayer
@@ -1679,7 +1679,7 @@ export function CoursesPage({
                 {/* Measured with the rest by useMobileProfileDrawerSize, so
                     the drawer opens tall enough for it and the dock. */}
                 <div className="mobile-menu-sheet__extra">
-                  <DiwaliMenuOffer />
+                  <FestiveMenuOffer />
                 </div>
                 <MobileSheetAppearance
                   mobilePaletteMenu={mobilePaletteMenu}
