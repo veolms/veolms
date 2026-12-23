@@ -6,7 +6,6 @@ import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import {
   DropdownMenu,
@@ -184,10 +183,7 @@ export function NotificationsPanel({
         <ChatNotificationsCard show={unreadCount > 0} onNotice={setNotice} />
 
         {isLoading ? (
-          <CenteredLoadingSpinner
-            label="Loading notifications"
-            className="min-h-60"
-          />
+          <NotificationSkeleton />
         ) : isError ? (
           <EmptyState
             icon={<WarningCircle size={26} weight="duotone" />}
@@ -246,6 +242,29 @@ export function NotificationsPanel({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+const skeletonBar =
+  "animate-pulse rounded bg-[color-mix(in_srgb,var(--text)_9%,transparent)]";
+
+/** Five rows in the list's shape, while the first ones load. */
+function NotificationSkeleton() {
+  return (
+    <div role="status" aria-label="Loading notifications" className="pt-4">
+      {[70, 48, 62, 55, 74].map((width) => (
+        <div key={width} className="flex gap-3 py-3 pr-4 pl-4">
+          <span className={`${skeletonBar} size-9 shrink-0 rounded-full`} />
+          <span className="flex min-w-0 flex-1 flex-col gap-2 pt-1">
+            <span
+              className={`${skeletonBar} h-3.5`}
+              style={{ width: `${width}%` }}
+            />
+            <span className={`${skeletonBar} h-3 w-11/12`} />
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
