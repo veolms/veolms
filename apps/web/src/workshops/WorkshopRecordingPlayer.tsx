@@ -29,10 +29,14 @@ export function WorkshopRecordingPlayer({
     let engine: VideoEngine | undefined;
     let cancelled = false;
     void import("./workshopRecordingEngine")
+      // Closed already: loading now would put a second engine on the video.
       .then(({ loadWorkshopRecording }) =>
-        loadWorkshopRecording(video, workshopId, sessionId),
+        cancelled
+          ? undefined
+          : loadWorkshopRecording(video, workshopId, sessionId),
       )
       .then(async (loaded) => {
+        if (!loaded) return;
         if (cancelled) {
           await loaded.destroy().catch(() => undefined);
           return;
