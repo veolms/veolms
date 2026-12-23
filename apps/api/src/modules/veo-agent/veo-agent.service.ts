@@ -20,7 +20,10 @@ import { config } from "../../config.ts";
 import { AppError, httpError } from "../../lib/errors.ts";
 import { createAcademyBrandService } from "../academy/academy-brand.service.ts";
 import type { AiService } from "../ai/index.ts";
-import { findUserById } from "../auth/authentication/authentication.repository.ts";
+import {
+  findUserById,
+  listUserRoleNames,
+} from "../auth/authentication/authentication.repository.ts";
 import type {
   AiDecisionAnswer,
   AiDecisionPart,
@@ -1500,6 +1503,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   /** Copies the message's files to a support ticket (its own storage). */
   async function ticketFiles(userId: string, roomId: string, turn: Turn) {
     const ids: string[] = [];
+    // Their roles decide whether the storage limit applies: staff have none.
+    const roles = await listUserRoleNames(database, userId);
     for (const file of turn.attachments.slice(0, 5)) {
       const opened = await chat.openFile(
         VEO_AGENT_USER_ID,
@@ -1508,13 +1513,17 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         50 * MB,
       );
       if (!opened) continue;
-      const stored = await support.uploadAttachment(userId, {
-        filename: opened.name,
-        mimetype: opened.mimeType,
-        stream: opened.stream,
-        isTruncated: () => false,
-        dimensions: () => ({ width: null, height: null }),
-      });
+      const stored = await support.uploadAttachment(
+        userId,
+        {
+          filename: opened.name,
+          mimetype: opened.mimeType,
+          stream: opened.stream,
+          isTruncated: () => false,
+          dimensions: () => ({ width: null, height: null }),
+        },
+        roles,
+      );
       ids.push(stored.id);
     }
     return ids;

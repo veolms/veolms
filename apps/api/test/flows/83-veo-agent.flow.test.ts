@@ -1148,4 +1148,103 @@ await test("admins change its name and photo, and everybody sees it", async () =
   }
 });
 
+// -------------------------------------------- files sent on to the support team
+
+/** A support card made from a message that carries one file (faked storage). */
+async function ticketCardWithFile(
+  client: FlowClient,
+  roomId: string,
+  body: string,
+  file: { kind: string; name: string; mimeType: string },
+  bytes: Buffer,
+) {
+  const started = ok<{ uploadId: string; uploadUrl: string }>(
+    await client.post(`/v1/chat/rooms/${roomId}/uploads`, {
+      ...file,
+      size: bytes.length,
+    }),
+  );
+  flow.storage.upload(started.uploadUrl, bytes);
+  ok(await client.post(`/v1/chat/uploads/${started.uploadId}/complete`));
+  const sent = ok<{ message: { seq: number } }>(
+    await client.post(`/v1/chat/rooms/${roomId}/messages`, {
+      clientId: crypto.randomUUID(),
+      body,
+      attachmentIds: [started.uploadId],
+    }),
+    201,
+  );
+  const [card] = await waitFor(client, roomId, sent.message.seq);
+  assert.equal(card!.kind, "ticket");
+  assert.equal(card!.draft?.attachmentCount, 1);
+  return card!;
+}
+
+/**
+ * Confirm copies the chat's file through a signed link, which here points
+ * nowhere: the link's download answers with `bytes`.
+ */
+async function confirmWithFile(
+  client: FlowClient,
+  cardId: string,
+  bytes: Buffer,
+) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) =>
+    String(input).startsWith(process.env.STORAGE_ENDPOINT!)
+      ? new Response(new Uint8Array(bytes))
+      : await realFetch(input, init);
+  try {
+    return await post<{ card: Card }>(client, `${cardId}/confirm`);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+/** Less space than any file takes, whoever they are. */
+async function leaveNoSpace(userId: string) {
+  await flow.database
+    .insertInto("user_storage")
+    .values({ user_id: userId, limit_bytes: 1 })
+    .onConflict((oc) => oc.column("user_id").doUpdateSet({ limit_bytes: 1 }))
+    .execute();
+}
+
+await test("a team member over a learner's storage limit can still send a file to support; a learner cannot", async () => {
+  const staff = await person("vastaffile", "Sana Staff");
+  await grantPlatformRole(flow.database, {
+    userId: staff.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const student = await person("vafullstudent", "Faiz Full");
+  const bytes = Buffer.from("a screenshot");
+  const file = { kind: "image", name: "screen.png", mimeType: "image/png" };
+  const words = "The video has a problem, see the screenshot";
+
+  const staffCard = await ticketCardWithFile(
+    staff.client,
+    await openChat(staff.client),
+    words,
+    file,
+    bytes,
+  );
+  await leaveNoSpace(staff.userId);
+  const sent = ok<{ card: Card }>(
+    await confirmWithFile(staff.client, staffCard.id, bytes),
+  ).card;
+  assert.equal(sent.state, "confirmed");
+
+  const studentCard = await ticketCardWithFile(
+    student.client,
+    await openChat(student.client),
+    words,
+    file,
+    bytes,
+  );
+  await leaveNoSpace(student.userId);
+  const refused = await confirmWithFile(student.client, studentCard.id, bytes);
+  assert.equal(refused.status, 403, JSON.stringify(refused.body));
+  assert.equal(codeOf(refused), "STORAGE_FULL");
+});
+
 await flow.close();
