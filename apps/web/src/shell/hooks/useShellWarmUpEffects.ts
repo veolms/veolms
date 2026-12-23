@@ -35,7 +35,7 @@ export function useShellWarmUpEffects({
 }: UseShellWarmUpEffectsArgs): UseShellWarmUpEffectsResult {
   // Settings and Discussions are fetched once the shell is idle, or sooner
   // if the pointer or the keyboard reaches one of the ways into them. The page's own code comes
-  // with the import, its route module with `PrefetchPageLinks` (rendered
+  // with the import, its route module with `PrefetchRoute` (rendered
   // below once this has run), and the stylesheets that route links are
   // fetched outright.
   const [settingsWarmed, setSettingsWarmed] = useState(false);
