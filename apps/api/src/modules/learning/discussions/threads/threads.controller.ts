@@ -8,6 +8,7 @@ import type {
 import type { ThreadsService } from "./threads.service.ts";
 import { createStaffAudit } from "../../../ta-accounts/index.ts";
 import { discussionActor } from "../shared/discussion.access.ts";
+import { httpError } from "../../../../lib/errors.ts";
 
 export interface ThreadsController {
   createLessonThread(
@@ -81,6 +82,19 @@ export function createThreadsController({
       const user = request.user!;
       const { courseId, lessonId } = request.params;
       const body = request.body;
+
+      // The extension's token asks questions only; comments and the rest need the website.
+      if (
+        request.editorBearer &&
+        !request.session &&
+        body.kind !== "question" &&
+        body.kind !== "qna"
+      )
+        throw httpError(
+          400,
+          "INVALID_THREAD_KIND",
+          "Only a question can be posted from the editor.",
+        );
 
       const thread = await service.createThread(database, {
         userId: user.id,

@@ -927,11 +927,16 @@ export async function takeQuizOutOfLessons(
         where a.lesson_id = l.id)`.execute(database);
 }
 
-/** The learner's most recent attempts, newest first, for their history. */
+/**
+ * The learner's most recent attempts, newest first, for their history; one
+ * quiz's only when `assignmentId` is given (chosen before the limit, so other
+ * quizzes' attempts never push it out).
+ */
 export async function listAttemptHistory(
   database: DatabaseExecutor,
   userId: string,
   limit: number,
+  assignmentId?: string,
 ) {
   return await database
     .selectFrom("quiz_attempts")
@@ -944,6 +949,9 @@ export async function listAttemptHistory(
       "quiz_attempts.submitted_at",
     ])
     .where("quiz_attempts.user_id", "=", userId)
+    .$if(assignmentId !== undefined, (qb) =>
+      qb.where("quiz_attempts.assignment_id", "=", assignmentId!),
+    )
     .where("quiz_attempts.assignment_id", "in", (eb) =>
       eb
         .selectFrom("quiz_assignments")

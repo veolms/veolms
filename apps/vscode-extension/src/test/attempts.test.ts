@@ -210,6 +210,17 @@ describe("attempts", () => {
     );
   });
 
+  it("an answer carries the learner's state along", () => {
+    const state = { failedAttempts: 2 };
+    const r = answerToStatus({
+      passedCount: 0,
+      totalCount: 1,
+      state,
+      check: { status: "checking" },
+    } as never);
+    assert.deepEqual(r, { status: "checking", state });
+  });
+
   it("each signed-in account has its own attempts for a lab", async () => {
     let who: string | undefined = "u1";
     const at = createAttempts(dir, async () => who);
