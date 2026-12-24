@@ -1092,6 +1092,41 @@ export async function countCourseLearners(
   return new Map(rows.map((row) => [row.course_id, Number(row.total)]));
 }
 
+/** People registered for a course's workshop who are not in that course. */
+export async function countGuestsOutsideCourse(
+  database: DatabaseExecutor,
+  workshopIds: readonly string[],
+): Promise<Map<string, number>> {
+  if (workshopIds.length === 0) return new Map();
+  const rows = await database
+    .selectFrom("workshop_registrations as r")
+    .innerJoin("workshops as w", "w.id", "r.workshop_id")
+    .select(["r.workshop_id", (eb) => eb.fn.countAll<number>().as("total")])
+    .where("r.workshop_id", "in", [...workshopIds])
+    .where("r.cancelled_at", "is", null)
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("enrollments as e")
+            .select("e.id")
+            .whereRef("e.course_id", "=", "w.course_id")
+            .whereRef("e.user_id", "=", "r.user_id")
+            .where("e.status", "=", "active")
+            .where((inner) =>
+              inner.or([
+                inner("e.access_expires_at", "is", null),
+                inner("e.access_expires_at", ">", new Date()),
+              ]),
+            ),
+        ),
+      ),
+    )
+    .groupBy("r.workshop_id")
+    .execute();
+  return new Map(rows.map((row) => [row.workshop_id, Number(row.total)]));
+}
+
 /** One page of the attendance list, with the total for the pager. */
 export async function listRegistrantsPage(
   database: DatabaseExecutor,

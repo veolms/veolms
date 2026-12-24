@@ -455,6 +455,58 @@ await test("an import can be checked first: the same answer, and nothing happens
   assert.equal(denied.status, 403);
 });
 
+await test("a course workshop counts the guests who are not in the course", async () => {
+  const mixed = await draftWorkshop(admin, "Course and guests", {
+    courseId: course.id,
+  });
+  const invited = async () =>
+    (await admin.get<WorkshopAdmin>(`/v1/workshops/admin/${mixed.id}`)).body
+      .data!.invitedCount;
+  const learners = await invited();
+  const guest = await signedUpLearner(flow, "wsguest");
+  // The course's learner was counted already; the guest was not.
+  for (const email of [guest.learner.email, learner.learner.email]) {
+    const added = await admin.post(
+      `/v1/workshops/admin/${mixed.id}/registrants`,
+      { email },
+    );
+    assert.ok(added.status < 300, JSON.stringify(added.body));
+  }
+  assert.equal(await invited(), learners + 1);
+});
+
+await test("the same list sent twice at once emails each person once", async () => {
+  const twice = await draftWorkshop(admin, "Sent twice", {});
+  const people = await Promise.all(
+    ["a", "b", "c"].map((name) => signedUpLearner(flow, `wstwice${name}`)),
+  );
+  const rows = people.map((person) => ({ email: person.learner.email }));
+  const answers = await Promise.all(
+    [1, 2].map(() =>
+      admin.post<ImportWorkshopRegistrantsResponse>(
+        `/v1/workshops/admin/${twice.id}/registrants/import`,
+        { rows },
+      ),
+    ),
+  );
+  assert.equal(
+    answers.reduce((sum, { body }) => sum + body.data!.added, 0),
+    3,
+  );
+  const told = await flow.database
+    .selectFrom("outbox_events")
+    .select("payload")
+    .where("event_type", "=", "workshop.registered")
+    .execute();
+  assert.equal(
+    told.filter(
+      (event) =>
+        (event.payload as { workshopId: string }).workshopId === twice.id,
+    ).length,
+    3,
+  );
+});
+
 await test("seats count only free and paid registrations", async () => {
   const small = await draftWorkshop(admin, "Two seats", { capacity: 1 });
   await admin.post(`/v1/workshops/admin/${small.id}/publish`, {});

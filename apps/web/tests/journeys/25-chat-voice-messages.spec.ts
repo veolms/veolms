@@ -161,6 +161,14 @@ test("a recording left behind waits in its chat, can be heard, sent or deleted",
     waiting.getByRole("button", { name: "Pause recording" }),
   ).toBeVisible();
 
+  // The same chat in a second tab shows it too.
+  const other = await context.newPage();
+  await other.goto(`/chat/${roomId}`);
+  const waitingThere = other.getByRole("group", {
+    name: "Voice message not sent yet",
+  });
+  await expect(waitingThere).toBeVisible();
+
   await waiting.getByRole("button", { name: "Send voice message" }).click();
   await expect(waiting).toBeHidden();
   await expect
@@ -172,6 +180,17 @@ test("a recording left behind waits in its chat, can be heard, sent or deleted",
   expect(await decodedSeconds(page, voice!.attachments[0]!.id)).toBeGreaterThan(
     1,
   );
+
+  // Sent once: the other tab does not send it again.
+  await waitingThere
+    .getByRole("button", { name: "Send voice message" })
+    .click();
+  await expect(
+    other.getByText("That recording was already sent or deleted."),
+  ).toBeVisible();
+  await expect(waitingThere).toBeHidden();
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
+  await other.close();
 
   // Deleted: gone for good, and never sent.
   await record();

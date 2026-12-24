@@ -523,6 +523,13 @@ export function WorkshopForm({
           invited: workshop.invitedCount,
         })
       : null;
+  // Changed and changed back: nothing waits, so nothing is held against a
+  // newer time someone else saves.
+  const holdsNothing =
+    isPublished && !waiting && Object.keys(waitingParts).length > 0;
+  useEffect(() => {
+    if (holdsNothing) setWaitingParts({});
+  }, [holdsNothing]);
   // A save can end after the panel has closed: it must not open it again.
   const openRef = useRef(true);
   /** The panel was asked to close while that save still ran. */
@@ -572,6 +579,8 @@ export function WorkshopForm({
   const mayLeave = () => {
     if (finishedRef.current) return true;
     if (uploads.size > 0) return false;
+    // On its way: leaving does not stop it, and its end is told either way.
+    if (isSavingWaiting) return true;
     // The kept copy stays in this browser and is asked about next time.
     if (autosync.isCopyHeld) return true;
     if (waiting) {
@@ -666,7 +675,9 @@ export function WorkshopForm({
       await action();
       setNotice?.(notice);
     } catch (caught) {
-      setErrorMessage(getApiError(caught).message);
+      const { message } = getApiError(caught);
+      if (openRef.current) setErrorMessage(message);
+      else setNotice?.(`The workshop was not changed. ${message}`);
     }
   };
 
@@ -1105,6 +1116,12 @@ export function WorkshopForm({
                 void (async () => {
                   if (!workshop) return;
                   setErrorMessage(null);
+                  if (waiting) {
+                    setErrorMessage(
+                      `${waiting.title}, so the email would say the old one. Save it or put it back first.`,
+                    );
+                    return;
+                  }
                   try {
                     const { queued } = await workshopsService.emailLearners(
                       workshop.id,

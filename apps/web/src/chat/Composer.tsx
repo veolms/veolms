@@ -1569,8 +1569,10 @@ export const Composer = forwardRef<
           iconButton={iconButton}
           onDelete={() => chatDraftVoices.delete(room.id)}
           onSend={() => {
-            chatDraftVoices.delete(room.id);
-            void sendVoice(waitingVoice);
+            void chatDraftVoices.take(room.id).then((voice) => {
+              if (voice) void sendVoice(voice);
+              else onError("That recording was already sent or deleted.");
+            });
           }}
         />
       ) : staged ? (

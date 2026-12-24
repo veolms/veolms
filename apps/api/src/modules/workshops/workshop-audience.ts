@@ -12,9 +12,18 @@ export async function listWorkshopAudienceUserIds(
   database: DatabaseExecutor,
   workshopId: string,
   listCourseLearnerIds: (courseId: string) => Promise<string[]>,
+  /** Who it was for before a change that also moved it: those are told. */
+  before?: { courseId: string | null; priceMinor: number | null },
 ): Promise<string[]> {
-  const info = await repository.findWorkshopAudienceInfo(database, workshopId);
-  if (!info) return [];
+  const found = await repository.findWorkshopAudienceInfo(database, workshopId);
+  if (!found) return [];
+  const info = before
+    ? {
+        ...found,
+        course_id: before.courseId,
+        price_minor: before.priceMinor,
+      }
+    : found;
   const audience = audienceOf(info);
   const [registrants, declined] = await Promise.all([
     repository.listActiveRegistrantUserIds(database, workshopId),

@@ -75,6 +75,12 @@ test("a published workshop's new time goes out only with Save", async ({
   await expect(page.getByText("The new time is not out yet")).toBeHidden();
   expect(await minutes()).toBe(60);
 
+  // Put back by hand, it holds nothing against a time saved elsewhere.
+  await longer();
+  await page.getByRole("button", { name: /^Session 1 duration/u }).click();
+  await page.getByRole("option", { name: "1 hour", exact: true }).click();
+  await expect(page.getByText("The new time is not out yet")).toBeHidden();
+
   await longer();
   const { invitedCount } = await onServer();
   expect(invitedCount).toBeGreaterThan(0);

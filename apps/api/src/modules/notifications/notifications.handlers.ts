@@ -903,8 +903,10 @@ const notificationHandlers: Record<string, NotificationHandler> = {
   "workshop.updated": async (payload, dependencies) => {
     const event = workshopUpdatedEventSchema.parse(payload);
     const recipientUserIds =
-      (await dependencies.listWorkshopRegistrantUserIds?.(event.workshopId)) ??
-      [];
+      (await dependencies.listWorkshopRegistrantUserIds?.(
+        event.workshopId,
+        event.audienceBefore,
+      )) ?? [];
     return recipientUserIds.map((recipientUserId) => ({
       recipientUserId,
       type: "workshop.updated",

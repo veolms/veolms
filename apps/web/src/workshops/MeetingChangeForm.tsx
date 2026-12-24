@@ -127,7 +127,17 @@ export function MeetingChangeForm({
 
   return (
     <>
-      <UnsavedPanelGuard unsaved={changed} allows={() => savedRef.current} />
+      <UnsavedPanelGuard
+        unsaved={changed}
+        allows={() => savedRef.current}
+        {...(update.isPending
+          ? {
+              title: "Still saving",
+              description:
+                "Leaving does not stop it: the change may still be saved and the guests told.",
+            }
+          : {})}
+      />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-x-hidden overflow-y-auto p-5">
         <h2
           ref={heading}
@@ -219,6 +229,7 @@ export function MeetingChangeForm({
             elevation="flat"
             className="bg-transparent! px-2.5! hover:bg-(--hover)!"
             onClick={onDone}
+            disabled={update.isPending}
           >
             Cancel
           </Button>

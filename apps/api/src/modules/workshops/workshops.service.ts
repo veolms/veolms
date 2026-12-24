@@ -374,6 +374,7 @@ export function createWorkshopsService({
   async function invitedCounts(
     rows: readonly Pick<
       repository.WorkshopListRow,
+      | "id"
       | "kind"
       | "course_id"
       | "price_minor"
@@ -382,13 +383,17 @@ export function createWorkshopsService({
     >[],
   ): Promise<number[]> {
     const audiences = rows.map((row) => audienceOf(row));
-    const [learnerTotal, courseLearners] = await Promise.all([
+    const [learnerTotal, courseLearners, courseGuests] = await Promise.all([
       audiences.includes("everyone")
         ? repository.countAllLearners(database)
         : Promise.resolve(0),
       repository.countCourseLearners(
         database,
         rows.flatMap((row) => (row.course_id ? [row.course_id] : [])),
+      ),
+      repository.countGuestsOutsideCourse(
+        database,
+        rows.flatMap((row) => (row.course_id ? [row.id] : [])),
       ),
     ]);
     return rows.map((row, index) => {
@@ -397,7 +402,8 @@ export function createWorkshopsService({
         audience === "everyone"
           ? learnerTotal
           : audience === "course"
-            ? (courseLearners.get(row.course_id!) ?? 0)
+            ? (courseLearners.get(row.course_id!) ?? 0) +
+              (courseGuests.get(row.id) ?? 0)
             : Number(row.registration_count);
       return Math.max(0, base - Number(row.declined_count));
     });
@@ -578,6 +584,10 @@ export function createWorkshopsService({
               startsAt: next ? next.starts_at.toISOString() : null,
               endsAt: next ? next.ends_at.toISOString() : null,
               timeZone: next?.time_zone ?? null,
+              audienceBefore: {
+                courseId: existing.course_id,
+                priceMinor: existing.price_minor,
+              },
             },
           });
         }
@@ -1548,7 +1558,16 @@ export function createWorkshopsService({
         userId = created;
         accountsCreated += 1;
       }
-      await database.transaction().execute(async (trx) => {
+      const isNew = await database.transaction().execute(async (trx) => {
+        // The same list may be on its way twice (a retry after a timeout):
+        // each person is emailed once.
+        await repository.lockWorkshop(trx, workshopId);
+        const existing = await repository.findRegistration(
+          trx,
+          workshopId,
+          userId!,
+        );
+        if (existing && !existing.cancelled_at) return false;
         await createRegistration(trx, {
           workshop: row,
           userId: userId!,
@@ -1556,7 +1575,12 @@ export function createWorkshopsService({
           orderId: null,
           now: new Date(),
         });
+        return true;
       });
+      if (!isNew) {
+        alreadyRegistered += 1;
+        continue;
+      }
       added += 1;
     }
 

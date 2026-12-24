@@ -435,6 +435,13 @@ export const workshopUpdatedEventSchema = z.strictObject({
   startsAt: z.iso.datetime().nullable(),
   endsAt: z.iso.datetime().nullable(),
   timeZone: z.string().nullable(),
+  /** Whom it was for before the change: they planned around the old time. */
+  audienceBefore: z
+    .strictObject({
+      courseId: z.uuid().nullable(),
+      priceMinor: z.number().int().nullable(),
+    })
+    .optional(),
   /** Set for a meeting: worded as one, not as a workshop. */
   meeting: z.boolean().optional(),
 });
