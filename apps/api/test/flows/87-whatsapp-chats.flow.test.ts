@@ -247,18 +247,18 @@ const notices = async () => {
     .execute();
 };
 
-await test("only staff holding whatsapp.answer see the chats", async () => {
-  const learner = await signedUpLearner(flow, "wa_chat_learner");
-  const staff = await signedUpLearner(flow, "wa_chat_staff");
+/** A team member whose own role holds just this permission. */
+async function teamMemberWith(key: string) {
+  const account = await signedUpLearner(flow, "wa_chat_staff");
   const roleId = randomUUID();
   await flow.database
     .insertInto("roles")
-    .values({ id: roleId, name: `wa_chat_marketer_${Date.now()}` })
+    .values({ id: roleId, name: `wa_chat_${Date.now()}` })
     .execute();
   const permission = await flow.database
     .selectFrom("permissions")
     .select("id")
-    .where("permission_key", "=", "marketing.manage")
+    .where("permission_key", "=", key)
     .executeTakeFirstOrThrow();
   await flow.database
     .insertInto("role_permissions")
@@ -266,13 +266,20 @@ await test("only staff holding whatsapp.answer see the chats", async () => {
     .execute();
   await flow.database
     .insertInto("user_roles")
-    .values({ user_id: staff.userId, role_id: roleId })
+    .values({ user_id: account.userId, role_id: roleId })
     .execute();
-  const staffClient = flow.visitor();
-  await staffClient.signIn(staff.learner.email);
+  // A new sign-in, so the session carries the role.
+  const client = flow.visitor();
+  await client.signIn(account.learner.email);
+  return { ...account, client };
+}
+
+await test("only staff holding whatsapp.answer see the chats", async () => {
+  const learner = await signedUpLearner(flow, "wa_chat_learner");
+  const marketer = await teamMemberWith("marketing.manage");
 
   const id = randomUUID();
-  for (const client of [learner.client, staffClient]) {
+  for (const client of [learner.client, marketer.client]) {
     assert.equal((await client.get(BASE)).status, 403);
     assert.equal((await client.get(`${BASE}/summary`)).status, 403);
     assert.equal((await client.get(`${BASE}/${id}/messages`)).status, 403);
@@ -416,6 +423,23 @@ await test("a reply goes out once, its ticks move, and reading it clears the cha
   assert.equal(newest?.status, "read");
   assert.equal(newest?.sentBy?.id, adminId);
   assert.equal(newest?.clientId, clientId);
+
+  // Answered stays answered through a reaction or a STOP; words don't.
+  const owed = async () =>
+    (await list("?filter=unanswered")).chats.some(
+      (item) => item.id === chat.id,
+    );
+  await writes(phoneNo, { type: "reaction", reaction: { emoji: "👍" } });
+  assert.equal(await owed(), false);
+  await writes(phoneNo, said("STOP"));
+  assert.equal(await owed(), false);
+  await writes(phoneNo, said("One more thing"));
+  assert.equal(await owed(), true);
+  await writes(phoneNo, { type: "reaction", reaction: { emoji: "👍" } });
+  assert.equal(await owed(), true);
+  assert.equal((await reply(chat.id, "Tell me.")).status, 200);
+  assert.equal(await owed(), false);
+  assert.equal(graph.sends.length, 2);
 
   // Another chat may not use the id.
   const other = indianNumber();

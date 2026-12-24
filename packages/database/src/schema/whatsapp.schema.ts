@@ -84,6 +84,8 @@ export interface WhatsAppContactTable {
   last_message_at: ColumnType<Date | null, Date | null | undefined, Date>;
   /** Theirs since anyone on the team last looked. */
   unread_count: Generated<number>;
+  /** They said something that no reply of ours has followed. */
+  needs_reply: Generated<boolean>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
