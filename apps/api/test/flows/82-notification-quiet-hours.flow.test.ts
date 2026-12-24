@@ -89,7 +89,13 @@ const quiet = {
 
 function makeWorker(
   groupMaxMembers: number = config.CHAT_PUSH_GROUP_MAX_MEMBERS,
+  /** Runs after a held chat's push was chosen, before it is released. */
+  afterPick?: () => Promise<void>,
 ) {
+  const chat = createChatPushSource({
+    database: flow.database,
+    groupMaxMembers,
+  });
   return createNotificationProcessor({
     database: flow.database,
     email: flow.email,
@@ -102,10 +108,14 @@ function makeWorker(
       sessions: createSessionService({ database: flow.database }),
       fcm: fakeFcm,
     }),
-    chat: createChatPushSource({
-      database: flow.database,
-      groupMaxMembers,
-    }),
+    chat: {
+      ...chat,
+      async pickHeldPush(input) {
+        const picked = await chat.pickHeldPush(input);
+        await afterPick?.();
+        return picked;
+      },
+    },
     calendarInvites: createWorkshopInviteBuilder({
       database: flow.database,
       from: config.EMAIL_FROM,
@@ -843,7 +853,7 @@ await test("chat stays silent in quiet hours, then each chat rings once for its 
   assert.deepEqual(rung().slice(2), [`${unread.id}:${during}`]);
 });
 
-await test("a held chat push follows what changed overnight: a group grown large, an edited message, a cleared chat", async () => {
+await test("a held chat push follows what changed overnight: a large group, edits, a new emoji, hidden and cleared messages", async () => {
   const sender = await signedUpLearner(flow, "ovsender");
   const reader = await signedUpLearner(flow, "ovreader");
   const phoneFid = `ophone${crypto.randomBytes(8).toString("hex")}`;
@@ -873,6 +883,8 @@ await test("a held chat push follows what changed overnight: a group grown large
   const mentioned = await openRoom("Overnight Mention Course");
   const edited = await openRoom("Overnight Edited Course");
   const cleared = await openRoom("Overnight Cleared Course");
+  const hidden = await openRoom("Overnight Hidden Course");
+  const changed = await openRoom("Overnight Emoji Course");
   for (const { client } of [sender, reader])
     ok(await client.get("/v1/chat/rooms"));
   const send = async (
@@ -889,11 +901,11 @@ await test("a held chat push follows what changed overnight: a group grown large
       }),
       201,
     ).message.seq;
-  const react = async (roomId: string, seq: number) =>
+  const react = async (roomId: string, seq: number, emoji = "👍") =>
     ok(
       await sender.client.put(
         `/v1/chat/rooms/${roomId}/messages/${seq}/reaction`,
-        { emoji: "👍" },
+        { emoji },
       ),
     );
 
@@ -906,6 +918,10 @@ await test("a held chat push follows what changed overnight: a group grown large
   const own = await send(reader, edited, "My answer");
   await react(edited, own);
   await react(cleared, await send(reader, cleared, "My old answer"));
+  const gone = await send(reader, hidden, "Hidden by me");
+  await react(hidden, gone);
+  const note = await send(reader, changed, "My note");
+  await react(changed, note);
   await runUntilIdle();
   const held = await flow.database
     .selectFrom("push_deliveries")
@@ -914,7 +930,7 @@ await test("a held chat push follows what changed overnight: a group grown large
     .where("source", "=", "chat")
     .where("status", "=", "pending")
     .execute();
-  assert.equal(held.length, 4, "all four wait for the end of quiet hours");
+  assert.equal(held.length, 6, "all six wait for the end of quiet hours");
 
   ok(
     await reader.client.patch(`/v1/chat/rooms/${edited}/messages/${own}`, {
@@ -922,6 +938,12 @@ await test("a held chat push follows what changed overnight: a group grown large
     }),
   );
   ok(await reader.client.post(`/v1/chat/rooms/${cleared}/clear`, {}));
+  ok(
+    await reader.client.delete(
+      `/v1/chat/rooms/${hidden}/messages/${gone}?for=me`,
+    ),
+  );
+  await react(changed, note, "🎉");
   await flow.database
     .updateTable("notification_quiet_hours_occurrences")
     .set({ scheduled_end_at: new Date() })
@@ -936,8 +958,84 @@ await test("a held chat push follows what changed overnight: a group grown large
       .filter((push) => push.data.kind === "chat_message")
       .map((push) => push.data.text)
       .sort(),
-    ["Can you help?", "Reacted 👍 to: My better answer"],
+    [
+      "Can you help?",
+      "Reacted 🎉 to: My note",
+      "Reacted 👍 to: My better answer",
+    ].sort(),
   );
+});
+
+await test("quiet hours that begin while a held chat is being released keep it held", async () => {
+  const sender = await signedUpLearner(flow, "rcsender");
+  const reader = await signedUpLearner(flow, "rcreader");
+  const phoneFid = `rphone${crypto.randomBytes(8).toString("hex")}`;
+  ok(
+    await reader.client.put("/v1/me/push-devices", {
+      fid: phoneFid,
+      applicationId: FLOW_PHONE_APP_ID,
+      platform: "android",
+      pushAllowed: true,
+    }),
+  );
+  const course = await createCourse(flow, {
+    title: "Quiet Race Course",
+    pricing: "free",
+  });
+  await enrollForFree(sender.client, course);
+  await enrollForFree(reader.client, course);
+  const { room } = ok<{ room: { id: string } }>(
+    await admin.post(`/v1/chat/courses/${course.id}/room`),
+  );
+  ok(
+    await admin.patch(`/v1/chat/rooms/${room.id}/settings`, {
+      postingPolicy: "everyone",
+    }),
+  );
+  for (const { client } of [sender, reader])
+    ok(await client.get("/v1/chat/rooms"));
+  const rung = () =>
+    fakeFcm
+      .pushesFor(phoneFid)
+      .filter((push) => push.data.kind === "chat_message").length;
+  const endWindow = () =>
+    flow.database
+      .updateTable("notification_quiet_hours_occurrences")
+      .set({ scheduled_end_at: new Date() })
+      .where("user_id", "=", reader.userId)
+      .where("status", "=", "open")
+      .execute();
+
+  await ensureOpenOccurrenceFixture(reader.userId, {
+    start: new Date(Date.now() - 60 * 60 * 1000),
+    end: new Date(Date.now() + 8 * 60 * 60 * 1000),
+  });
+  ok(
+    await sender.client.post(`/v1/chat/rooms/${room.id}/messages`, {
+      clientId: crypto.randomUUID(),
+      body: "Good night",
+    }),
+    201,
+  );
+  await runUntilIdle();
+  await endWindow();
+  let started = false;
+  await runUntilIdle(
+    makeWorker(undefined, async () => {
+      if (started) return;
+      started = true;
+      await ensureOpenOccurrenceFixture(reader.userId, {
+        start: new Date(),
+        end: new Date(Date.now() + 60 * 60 * 1000),
+        localDate: "2026-01-01",
+      });
+    }),
+  );
+  assert.ok(started, "the chat was being released");
+  assert.equal(rung(), 0, "the new quiet hours are silent too");
+  await endWindow();
+  await runUntilIdle();
+  assert.equal(rung(), 1, "it rings once when they end");
 });
 
 await test("security notices come through quiet hours at once; ordinary ones wait", async () => {

@@ -22,7 +22,7 @@ import {
   OPTIONAL_NOTIFICATION_GROUPS,
 } from "@veolms/contracts";
 import type { Database, DatabaseExecutor, Json } from "@veolms/database";
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 
 import type { ClaimedOutboxEvent } from "../../events/outbox.repository.ts";
 import * as outboxRepository from "../../events/outbox.repository.ts";
@@ -991,6 +991,22 @@ export function createNotificationService({
   }
 
   /**
+   * One change to a person's quiet hours, one at a time. Their open tabs
+   * hear of it, since each tab keeps its own chat sound quiet.
+   */
+  async function changeQuietHours<T>(
+    userId: string,
+    change: (transaction: Transaction<Database>) => Promise<T>,
+  ): Promise<T> {
+    const result = await database.transaction().execute(async (transaction) => {
+      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+      return await change(transaction);
+    });
+    signalChanged(userId);
+    return result;
+  }
+
+  /**
    * Creates or updates the one-per-user schedule. Editing the timezone, start
    * or end while a window is open recomputes that window's absolute instants
    * from its own local start day, so it is never double-counted and a shorter
@@ -1028,8 +1044,7 @@ export function createNotificationService({
         );
       }
     }
-    return await database.transaction().execute(async (transaction) => {
-      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+    return await changeQuietHours(userId, async (transaction) => {
       // Read the effective time only after the user lock is held, so a
       // concurrent override created while waiting can never have starts_at
       // after our cancellation's ended_at.
@@ -1139,8 +1154,7 @@ export function createNotificationService({
   async function disableQuietHours(
     userId: string,
   ): Promise<NotificationQuietHoursState> {
-    return await database.transaction().execute(async (transaction) => {
-      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+    return await changeQuietHours(userId, async (transaction) => {
       const now = new Date();
       const open = await quietHoursRepository.findOpenOccurrences(
         transaction,
@@ -1175,8 +1189,7 @@ export function createNotificationService({
     userId: string,
     input: NotificationQuietHoursOverride,
   ): Promise<NotificationQuietHoursState> {
-    return await database.transaction().execute(async (transaction) => {
-      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+    return await changeQuietHours(userId, async (transaction) => {
       const now = new Date();
       const schedule = await quietHoursRepository.findSchedule(
         transaction,
@@ -1271,8 +1284,7 @@ export function createNotificationService({
   async function removeQuietHoursOverride(
     userId: string,
   ): Promise<NotificationQuietHoursState> {
-    return await database.transaction().execute(async (transaction) => {
-      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+    return await changeQuietHours(userId, async (transaction) => {
       const now = new Date();
       // Cancel live coverage without erasing the elapsed interval: claims
       // and the finalizer still recognize notifications that arrived during
@@ -1812,18 +1824,32 @@ export function createNotificationService({
     );
     for (const row of held) {
       try {
-        const send = optedOut.has(row.user_id)
+        const now = new Date();
+        const picked = optedOut.has(row.user_id)
           ? null
           : await chat.pickHeldPush({
               userId: row.user_id,
               roomId: row.room_id,
               pushes: row.pushes,
             });
-        await quietHoursRepository.settleHeldChat(database, {
-          deliveryIds: row.pushes.map((push) => push.deliveryId),
-          send,
-          now: new Date(),
-          reason: HELD_DELIVERY_SKIP_REASON,
+        const [delivery] = picked
+          ? chatPushDeliveries(picked.message, new Set([row.user_id]), now)
+          : [];
+        await database.transaction().execute(async (transaction) => {
+          await quietHoursRepository.lockUserQuietHours(
+            transaction,
+            row.user_id,
+          );
+          await quietHoursRepository.settleHeldChat(transaction, {
+            userId: row.user_id,
+            deliveryIds: row.pushes.map((push) => push.deliveryId),
+            send:
+              picked && delivery
+                ? { deliveryId: picked.deliveryId, payload: delivery.payload }
+                : null,
+            now,
+            reason: HELD_DELIVERY_SKIP_REASON,
+          });
         });
       } catch (error) {
         logWarningForQuietHours(error, row.user_id);

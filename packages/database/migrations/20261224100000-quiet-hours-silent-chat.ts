@@ -167,14 +167,28 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     end;
     $$;
   `.execute(database);
+  // Chat pushes already waiting in an open window are held as well: touching
+  // them runs the trigger above.
+  await sql`
+    update push_deliveries
+    set updated_at = now()
+    where source = 'chat'
+      and (
+        status = 'pending'
+        or (status = 'processing' and locked_until < now())
+      )
+  `.execute(database);
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
   await restorePreviousHolds(database);
-  // The previous version never holds chat, so nothing would release these.
+  // The previous version cannot sort out held chat pushes (read, deleted, no
+  // longer allowed), so they are dropped; the messages stay in the chat.
   await sql`
     update push_deliveries
-    set next_attempt_at = quiet_hours_prior_next_attempt_at,
+    set status = 'skipped',
+        last_error = 'Held through quiet hours when they were rolled back',
+        next_attempt_at = quiet_hours_prior_next_attempt_at,
         quiet_hours_prior_next_attempt_at = null
     where source = 'chat'
       and status = 'pending'

@@ -8,6 +8,7 @@ import type {
 
 import { getApiError, type ApiError } from "../lib/api-error";
 import { getDeviceTimeZone } from "../lib/device-time-zone";
+import type { QuietHoursSchedule } from "../lib/quiet-hours";
 import { authStore, useAuthStore } from "../store/auth.store";
 import {
   notificationKeys,
@@ -20,7 +21,6 @@ import {
 import type {
   QuietHoursOverride,
   QuietHoursSaveStatus,
-  QuietHoursSchedule,
 } from "./DailyQuietHoursCard";
 
 const DEFAULT_SCHEDULE: QuietHoursSchedule = {

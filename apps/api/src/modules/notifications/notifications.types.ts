@@ -199,8 +199,8 @@ export interface ChatPushSource {
 
 export interface HeldChatPick {
   deliveryId: string;
-  /** What to show when it differs from the held text (edited while held). */
-  editedText: string | null;
+  /** The message as it is now, for this one person. */
+  message: ChatMessagePush;
 }
 
 export const CHAT_MESSAGE_SENT_EVENT = "chat.message_sent";

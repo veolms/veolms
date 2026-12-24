@@ -12,8 +12,6 @@ import type {
 } from "@veolms/database";
 import { sql, type Selectable } from "kysely";
 
-import type { HeldChatPick } from "./notifications.types.ts";
-
 export type NotificationQuietHoursScheduleRow =
   Selectable<NotificationQuietHoursScheduleTable>;
 export type NotificationQuietHoursOverrideRow =
@@ -1647,31 +1645,27 @@ export async function listChatsHeldPastQuietHours(
   return result.rows;
 }
 
-/** Sends the one push chosen for a held chat (if any) and skips the rest. */
+/**
+ * Sends the one push chosen for a held chat (if any) and skips the rest.
+ * Run it under the user's quiet-hours lock: if new quiet hours began since
+ * the chat was listed, everything stays held.
+ */
 export async function settleHeldChat(
   database: DatabaseExecutor,
   input: {
+    userId: string;
     deliveryIds: readonly string[];
-    send: HeldChatPick | null;
+    send: { deliveryId: string; payload: Json } | null;
     now: Date;
     reason: string;
   },
 ): Promise<void> {
   const sendId = input.send?.deliveryId ?? null;
-  const text = input.send?.editedText ?? null;
   await sql`
     update push_deliveries
     set payload = case
-          when id = ${sendId}::uuid and ${text}::text is not null then
-            jsonb_set(
-              jsonb_set(payload, '{data,text}', to_jsonb(${text}::text)),
-              '{body}',
-              to_jsonb(
-                case when payload->'data'->>'roomKind' = 'direct' then ''
-                  else (payload->'data'->>'senderName') || ': ' end
-                || ${text}::text
-              )
-            )
+          when id = ${sendId}::uuid
+            then ${JSON.stringify(input.send?.payload ?? null)}::jsonb
           else payload
         end,
         status = case when id = ${sendId}::uuid then 'pending' else 'skipped' end,
@@ -1682,6 +1676,13 @@ export async function settleHeldChat(
     where id = any(${[...input.deliveryIds]}::uuid[])
       and status = 'pending'
       and quiet_hours_prior_next_attempt_at is not null
+      and not exists (
+        select 1
+        from notification_quiet_hours_occurrences o
+        where o.user_id = ${input.userId}
+          and o.status = 'open'
+          and o.scheduled_end_at > now()
+      )
   `.execute(database);
 }
 

@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   chatPreviewText,
   type AssistantCardEvent,
@@ -9,14 +9,16 @@ import {
   type ChatStreamReadEvent,
   type ChatStreamReadyEvent,
   type ChatStreamTypingEvent,
+  type NotificationQuietHoursState,
 } from "@veolms/contracts";
 
+import { isAccountQuiet } from "../../lib/quiet-hours";
 import { setChatStreamCarriesNotifications } from "../../lib/tabLiveStream";
 import { getChatPrefs, inQuietHours } from "../../store/chatPrefs.store";
 import { setNativeChatOnScreen } from "../../native-bridge";
 import { assistantKeys } from "../assistant/assistant.keys";
 import { applyAssistantCardEvent } from "../assistant/assistant.live";
-import { notificationKeys, notificationsService } from "../notifications";
+import { notificationKeys, quietHoursQueryOptions } from "../notifications";
 import { whatsAppChatKeys } from "../whatsapp-chats/whatsapp-chats.keys";
 import {
   closeChatNotifications,
@@ -67,6 +69,8 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let retryDelay = REFUSED_RETRY_MIN_MS;
 let live = false;
 let stopPersisting: (() => void) | undefined;
+/** Keeps the account's quiet hours loaded while the stream is used. */
+let stopQuietHours: (() => void) | undefined;
 const liveListeners = new Set<() => void>();
 
 /** The chats this tab's stream carries (from `ready`, then added/removed). */
@@ -95,35 +99,18 @@ function desktopAlertsOn() {
 
 /**
  * The account's daily quiet hours are on now: no sound and no alert here
- * either. Asked each time a message would ring: a kept answer would be wrong
- * right after quiet hours start, end or are changed.
+ * either. Answered from the saved times, so nothing can change while a
+ * message waits for it. Not known yet counts as quiet.
  */
-async function accountIsQuiet(): Promise<boolean> {
-  if (!client || !viewer) return false;
-  const userId = viewer;
-  try {
-    const state = await client.fetchQuery({
-      queryKey: [...notificationKeys.quietHours(userId), "chat-alerts"],
-      queryFn: () => notificationsService.getQuietHours(userId),
-      staleTime: 0,
-    });
-    return state.active;
-  } catch {
-    return false;
-  }
+function accountIsQuiet(): boolean {
+  const state = client?.getQueryData<NotificationQuietHoursState>(
+    notificationKeys.quietHours(viewer),
+  );
+  return !state || isAccountQuiet(state);
 }
 
 /** Chats on screen right now: their new messages are read, not unread. */
 const visibleRooms = new Set<string>();
-
-/** Another tab or app in front counts as away, as on WhatsApp Web. */
-function isAway() {
-  return document.visibilityState === "hidden" || !document.hasFocus();
-}
-
-function isBeingRead(roomId: string) {
-  return !isAway() && visibleRooms.has(roomId);
-}
 
 export function setChatOnScreen(roomId: string, onScreen: boolean) {
   // The phone app does not draw pushes for the chat on screen.
@@ -283,7 +270,7 @@ async function catchUp(roomId: string) {
  * alert for a private message, or an @mention in a group, unless the chat
  * is muted or already on screen.
  */
-async function alertFor(message: ChatMessage) {
+function alertFor(message: ChatMessage) {
   if (!client || message.kind === "system" || message.sender?.id === viewer) {
     return;
   }
@@ -298,10 +285,10 @@ async function alertFor(message: ChatMessage) {
   const wanted =
     room.kind === "direct" ? room.me.notifyLevel === "all" : mentioned;
   if (!wanted) return;
-  if (isBeingRead(message.roomId)) return;
-  // The chat may be opened while quiet hours are looked up.
-  if ((await accountIsQuiet()) || isBeingRead(message.roomId)) return;
-  const away = isAway();
+  // Another tab or app in front counts as away, as on WhatsApp Web.
+  const away = document.visibilityState === "hidden" || !document.hasFocus();
+  if (!away && visibleRooms.has(message.roomId)) return;
+  if (accountIsQuiet()) return;
   const prefs = getChatPrefs();
   const quiet = inQuietHours(prefs.quietHours);
   if (prefs.messageSound && !quiet) chime();
@@ -334,6 +321,17 @@ async function alertFor(message: ChatMessage) {
   }
 }
 
+/** The chat, if a reaction in it may alert you now. */
+function reactionAlertRoom(roomId: string) {
+  const room = client
+    ?.getQueryData<{ rooms: ChatRoomSummary[] }>(chatKeys.rooms())
+    ?.rooms.find((r) => r.id === roomId);
+  if (!room || isRoomMuted(room.me) || room.me.notifyLevel === "none") return;
+  const away = document.visibilityState === "hidden" || !document.hasFocus();
+  if ((!away && visibleRooms.has(roomId)) || accountIsQuiet()) return;
+  return { room, away };
+}
+
 /**
  * Someone reacted to your message (WhatsApp: "Reacted 👍 to: …"): a sound,
  * and while you're away a notification, unless the chat is muted. With web
@@ -347,22 +345,20 @@ function reactionAlertFor(before: ChatMessage, after: ChatMessage) {
     ([emoji, count]) => count > (before.reactions[emoji] ?? 0),
   );
   if (!added) return;
-  const list = client.getQueryData<{ rooms: ChatRoomSummary[] }>(
-    chatKeys.rooms(),
-  );
-  const room = list?.rooms.find((r) => r.id === after.roomId);
-  if (!room || isRoomMuted(room.me) || room.me.notifyLevel === "none") return;
-  if (isBeingRead(after.roomId)) return;
+  if (!reactionAlertRoom(after.roomId)) return;
+  const owner = viewer;
   const [emoji] = added;
   // Who reacted (the newest first); your own reaction alerts no one.
   void chatService
     .messageReactions(after.roomId, after.seq)
-    .then(({ reactions }) => reactions.find((r) => r.id !== viewer))
+    .then(({ reactions }) => reactions.find((r) => r.id !== owner))
     .catch(() => undefined)
-    .then(async (person) => {
-      if (!person || (await accountIsQuiet())) return;
-      if (isBeingRead(after.roomId)) return;
-      const away = isAway();
+    .then((person) => {
+      // Meanwhile: signed out, or the chat was opened or muted.
+      if (!person || users === 0 || viewer !== owner) return;
+      const alerting = reactionAlertRoom(after.roomId);
+      if (!alerting) return;
+      const { room, away } = alerting;
       const prefs = getChatPrefs();
       const quiet = inQuietHours(prefs.quietHours);
       if (prefs.messageSound && !quiet) chime();
@@ -431,7 +427,7 @@ function onMessage(
     visibleRooms.has(message.roomId) && document.visibilityState === "visible";
   applyToRoomList(client, message, { viewerId: viewer, isNew, open });
   if (isNew) {
-    void alertFor(message);
+    alertFor(message);
     stopTyping(message.roomId, message.sender?.id);
     if (message.sender && message.sender.id !== viewer) {
       // In a private chat, the other person writing means they have read
@@ -547,6 +543,9 @@ function attach(next: EventSource) {
     }
     if (readyBefore) {
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({
+        queryKey: notificationKeys.quietHours(viewer),
+      });
       // Read receipts and presence sent while the stream was away are not
       // sent again: the chats' details (ticks, "last seen", online) are
       // asked for afresh. Only the open ones reload now.
@@ -624,6 +623,10 @@ function attach(next: EventSource) {
   next.addEventListener("notifications.changed", () => {
     void client?.invalidateQueries({ queryKey: notificationKeys.summary() });
     void client?.invalidateQueries({ queryKey: notificationKeys.lists() });
+    // Quiet hours may have been changed on another device.
+    void client?.invalidateQueries({
+      queryKey: notificationKeys.quietHours(viewer),
+    });
     // Also says a WhatsApp chat changed; only what is on screen reloads.
     void client?.invalidateQueries({ queryKey: whatsAppChatKeys.all });
   });
@@ -721,6 +724,10 @@ export function startChatStream(
     if (viewerId) {
       void restoreChatCache(queryClient, viewerId);
       stopPersisting = startChatCachePersistence(queryClient, viewerId);
+      stopQuietHours = new QueryObserver(
+        queryClient,
+        quietHoursQueryOptions(queryClient, viewerId),
+      ).subscribe(() => {});
     }
     open();
   }
@@ -732,6 +739,8 @@ export function startChatStream(
     if (users === 0) {
       stopPersisting?.();
       stopPersisting = undefined;
+      stopQuietHours?.();
+      stopQuietHours = undefined;
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("online", onOnline);
       clearInterval(watchTimer);

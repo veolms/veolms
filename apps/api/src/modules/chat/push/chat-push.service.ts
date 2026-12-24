@@ -3,7 +3,6 @@ import type { S3StorageService } from "@veolms/storage";
 import type { Kysely } from "kysely";
 import { z } from "zod";
 
-import { clampText } from "../../../lib/text.ts";
 import { avatarPushUrl, pushPictureUrl } from "../../avatars/index.ts";
 import type {
   ChatMessagePush,
@@ -104,10 +103,6 @@ export function roomPushIconUrl(
   return pushPictureUrl(source.thumbnail_url);
 }
 
-function reactionPushText(emoji: string, messageText: string) {
-  return `Reacted ${emoji} to: ${messageText || "your message"}`;
-}
-
 export function createChatPushSource({
   database,
   groupMaxMembers,
@@ -130,10 +125,11 @@ export function createChatPushSource({
     );
   }
 
-  async function resolveMessagePush(
-    payload: unknown,
+  /** With `onlyUserId`, asks about that person alone. */
+  async function resolvePush(
+    event: ChatMessageSentEvent,
+    onlyUserId?: string,
   ): Promise<ChatMessagePush | null> {
-    const event = chatMessageSentEventSchema.parse(payload);
     const room = await repository.findRoom(database, event.roomId);
     if (!room || room.status === "archived") return null;
     if (room.kind === "direct" && room.direct_status === "declined") {
@@ -165,6 +161,7 @@ export function createChatPushSource({
           seq: event.seq,
           senderId: event.senderId,
           mentionsOnly: await pushesMentionsOnly(room),
+          onlyUserId,
         });
     // Member rows outlive access (a refund, an ended grant, a ban): only
     // those the chat would still let in hear about it.
@@ -189,7 +186,7 @@ export function createChatPushSource({
       if (!reactor || reactor.is_deleted) return null;
       senderName = reactor.display_name;
       senderAvatarUrl = avatarPushUrl(reactor.avatar_data_url);
-      text = reactionPushText(event.reaction.emoji, text);
+      text = `Reacted ${event.reaction.emoji} to: ${text || "your message"}`;
     }
     // A picture is a nice-to-have: if looking it up fails, the message is
     // still pushed, without it.
@@ -233,8 +230,6 @@ export function createChatPushSource({
   }: Parameters<ChatPushSource["pickHeldPush"]>[0]): ReturnType<
     ChatPushSource["pickHeldPush"]
   > {
-    const readers = await views.filterCanRead(database, roomId, [userId]);
-    if (!readers.has(userId)) return null;
     const room = await repository.findRoom(database, roomId);
     if (!room) return null;
     const picked = await repository.newestHeldPush(database, {
@@ -244,22 +239,24 @@ export function createChatPushSource({
       mentionsOnly: await pushesMentionsOnly(room),
     });
     if (!picked) return null;
-    const message = await repository.findMessage(
-      database,
-      roomId,
-      Number(picked.seq),
+    // Built as if it were sent now: today's text, reaction and unread count,
+    // and nothing if this person may no longer hear it.
+    const message = await resolvePush(
+      {
+        roomId,
+        messageId: picked.message_id,
+        seq: Number(picked.seq),
+        senderId: picked.sender_id,
+        ...(picked.emoji ? { reaction: { emoji: picked.emoji } } : {}),
+      },
+      userId,
     );
-    let editedText: string | null = null;
-    if (message?.edited_at) {
-      const text = messagePushText(message.body, message.attachments ?? []);
-      editedText =
-        clampText(
-          picked.emoji ? reactionPushText(picked.emoji, text) : text,
-          500,
-        ) || "New message";
-    }
-    return { deliveryId: picked.delivery_id, editedText };
+    return message && { deliveryId: picked.delivery_id, message };
   }
 
-  return { resolveMessagePush, pickHeldPush };
+  return {
+    resolveMessagePush: (payload) =>
+      resolvePush(chatMessageSentEventSchema.parse(payload)),
+    pickHeldPush,
+  };
 }

@@ -1,5 +1,7 @@
 import {
   keepPreviousData,
+  queryOptions,
+  type QueryClient,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -94,10 +96,15 @@ function quietHoursWriteVersion(userId: string | null | undefined): number {
   return quietHoursWriteVersions.get(userId ?? "guest") ?? 0;
 }
 
-export function useNotificationQuietHours(options?: { enabled?: boolean }) {
-  const userId = useAuthStore((state) => state.user?.id);
-  const queryClient = useQueryClient();
-  return useQuery({
+/**
+ * One account's quiet hours, shared by Settings and the chat alerts, so a
+ * save in Settings is known to the alerts at once.
+ */
+export function quietHoursQueryOptions(
+  queryClient: QueryClient,
+  userId: string | undefined,
+) {
+  return queryOptions({
     queryKey: notificationKeys.quietHours(userId),
     queryFn: () => {
       const generation = authStore.getWriteGeneration();
@@ -141,12 +148,20 @@ export function useNotificationQuietHours(options?: { enabled?: boolean }) {
         return response;
       });
     },
-    enabled: Boolean(userId) && (options?.enabled ?? true),
     staleTime: 30_000,
     // No focus refetch: a refetch that read an older answer could restore
     // it over a save already in the cache (the mutations publish the
     // server's answer into the same key).
     refetchOnWindowFocus: false,
+  });
+}
+
+export function useNotificationQuietHours(options?: { enabled?: boolean }) {
+  const userId = useAuthStore((state) => state.user?.id);
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...quietHoursQueryOptions(queryClient, userId),
+    enabled: Boolean(userId) && (options?.enabled ?? true),
   });
 }
 
