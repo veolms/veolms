@@ -1,4 +1,4 @@
-import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
+import type { WhatsAppChatFilter } from "@veolms/contracts";
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 
@@ -7,6 +7,7 @@ import { usePageSearchShortcut } from "../../hooks/usePageSearchShortcut";
 import { getApiError } from "../../lib/api-error";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
 import { useCurrentUser } from "../../services/auth";
+import { useCapabilities } from "../../services/authorization";
 import {
   useRestoreWhatsAppOutbox,
   useWhatsAppChat,
@@ -19,6 +20,7 @@ import { usePhoneLayout } from "../usePhoneLayout";
 import { WHATSAPP_COMPOSER_ID } from "./WhatsAppComposer";
 import { WhatsAppChatList, WHATSAPP_SEARCH_ID } from "./WhatsAppChatList";
 import { WhatsAppConversation } from "./WhatsAppConversation";
+import { WhatsAppHome } from "./WhatsAppHome";
 
 const ROOT = "/chat/whatsapp";
 /** History state of a chat opened from the list: back steps to it. */
@@ -34,6 +36,8 @@ export function WhatsAppChatPage() {
   const { chats } = useWhatsAppChats({ filter: "all" });
   const [toast, setToast] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [filter, setFilter] = useState<WhatsAppChatFilter>("all");
+  const { can } = useCapabilities();
   usePageSearchShortcut(WHATSAPP_SEARCH_ID);
   // Unsent words go on their way whichever chat is open.
   useRestoreWhatsAppOutbox();
@@ -112,6 +116,8 @@ export function WhatsAppChatPage() {
         <WhatsAppChatList
           selectedId={chatId}
           onSelect={open}
+          filter={filter}
+          onFilter={setFilter}
           starting={starting}
           onStarting={setStarting}
           onToast={setToast}
@@ -143,10 +149,18 @@ export function WhatsAppChatPage() {
             <ChatThreadSkeleton />
           </div>
         ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-(--chat-bg) p-8 text-center text-(--muted)">
-            <WhatsappLogo size={48} aria-hidden="true" />
-            <p className="m-0 text-[0.9rem]">Select a chat to reply.</p>
-          </div>
+          <WhatsAppHome
+            onNewChat={() => setStarting(true)}
+            onUnanswered={() => {
+              setStarting(false);
+              setFilter("unanswered");
+            }}
+            onTemplates={
+              can("marketing.manage")
+                ? () => void navigate("/marketing/whatsapp/templates")
+                : null
+            }
+          />
         )
       }
     >
