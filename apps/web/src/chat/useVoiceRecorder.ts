@@ -59,32 +59,27 @@ function createAudioContext(): AudioContext | null {
 
 /** Longest wait for a microphone's first sound before recording anyway. */
 const SOUND_WAIT_MS = 1_500;
-/**
- * Left out after it: microphones fade in, and the browser's noise
- * suppression takes this long to learn the room. Speech it hears before
- * that comes out about 12 dB quieter for the first half second.
- */
-const SOUND_SETTLE_MS = 500;
 
 const pause = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * Resolves once the microphone delivers sound. A waking one sends exact
- * zeros first, up to a second on a computer, then fades in: recorded, every
- * voice message began silent and quiet, and the first word was lost
- * (23 Dec 2026). A microphone that stays silent is not waited for long.
+ * zeros first, up to a second and a half on a computer: the recording bar,
+ * which tells the person to speak, came up while nothing was heard yet
+ * (23 Dec 2026). Recording starts with the first sound and no later: all
+ * the microphone hears is kept, even while the browser is still raising
+ * its level. A microphone that stays silent is not waited for long.
  */
 async function soundFlows(analyser: AnalyserNode): Promise<void> {
   const data = new Float32Array(analyser.fftSize);
   const until = Date.now() + SOUND_WAIT_MS;
   for (;;) {
     analyser.getFloatTimeDomainData(data);
-    if (data.some((value) => Math.abs(value) > 0.0001)) break;
+    if (data.some((value) => Math.abs(value) > 0.0001)) return;
     if (Date.now() >= until) return;
     await pause(20);
   }
-  await pause(SOUND_SETTLE_MS);
 }
 
 /**
