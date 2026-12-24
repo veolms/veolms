@@ -150,6 +150,15 @@ function flash(row: HTMLElement) {
 }
 const RUN_GAP_MS = 5 * 60_000;
 
+/**
+ * One row from sending to sent: a sent message keeps the id the app gave it.
+ * A row that changed its key was drawn anew, and a menu open on it was gone.
+ */
+const rowKey = (message: ChatMessage) =>
+  message.clientId
+    ? `c${message.sender?.id}:${message.clientId}`
+    : `m${message.seq}`;
+
 /** A message on its way, drawn as a bubble (clock tick, local previews). */
 function asMessage(
   outgoing: OutgoingMessage,
@@ -157,6 +166,7 @@ function asMessage(
 ): ChatMessage {
   return {
     id: outgoing.clientId,
+    clientId: outgoing.clientId,
     roomId: outgoing.roomId,
     seq: 0,
     eventSeq: 0,
@@ -671,7 +681,7 @@ export function MessageList({
     const previous = rows[index - 1];
     if (!previous || !sameDay(previous.createdAt, message.createdAt)) {
       days.push({
-        key: message.seq > 0 ? `d${message.seq}` : `dp${message.id}`,
+        key: rowKey(message),
         label: dayLabel(message.createdAt),
         start: index,
       });
@@ -761,11 +771,7 @@ export function MessageList({
                           ?.outgoing
                       : undefined;
                   return (
-                    <Fragment
-                      key={
-                        message.seq > 0 ? `m${message.seq}` : `p${message.id}`
-                      }
-                    >
+                    <Fragment key={rowKey(message)}>
                       {showUnread ? (
                         <div
                           data-unread-divider
