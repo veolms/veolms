@@ -200,11 +200,15 @@ export function withDefaults(
   return { ...typed, values };
 }
 
-/** A course picked for a button also names it, in boxes still empty. */
+/**
+ * A course picked for a button also names it, in boxes still empty or still
+ * naming the course picked before (`previous`).
+ */
 export function withCourseName(
   draft: WhatsAppTemplateDraft,
   values: MessageValues["values"],
   title: string,
+  previous?: string,
 ): MessageValues["values"] {
   const filled = { ...values };
   for (const { key, name } of whatsAppVariables(draft)) {
@@ -212,7 +216,7 @@ export function withCourseName(
     if (
       isCourseNameVariable(name) &&
       value?.source === "text" &&
-      !value.value.trim()
+      (!value.value.trim() || value.value === previous)
     ) {
       filled[key] = { source: "text", value: title };
     }

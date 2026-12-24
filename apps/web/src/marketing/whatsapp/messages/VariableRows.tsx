@@ -5,7 +5,6 @@ import {
   type WhatsAppTemplateDraft,
   type WhatsAppVariableValue,
 } from "@veolms/contracts";
-
 import { useState } from "react";
 
 import { ThemedDateTimePicker } from "../../../ThemedDateTimePicker";
@@ -244,11 +243,18 @@ export function VariableRows({
       <LinkRows
         draft={draft}
         links={typed.links}
-        onChange={(links, courseTitle) =>
+        onChange={(links, course) =>
           onChange({
             links,
-            ...(courseTitle
-              ? { values: withCourseName(draft, typed.values, courseTitle) }
+            ...(course
+              ? {
+                  values: withCourseName(
+                    draft,
+                    typed.values,
+                    course.title,
+                    course.previous,
+                  ),
+                }
               : {}),
           })
         }
