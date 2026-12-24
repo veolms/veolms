@@ -21,9 +21,11 @@ import {
 import { LANGUAGE_OPTIONS, languageName } from "../whatsappHelpers";
 import { FieldLabel } from "../../marketingUi";
 import { toTemplateName } from "../editor/templateDraft";
+import { SendFromTemplate } from "./SendTemplateDialog";
 
 export type TemplateDialog =
   | { kind: "delete"; template: WhatsAppTemplateSummary }
+  | { kind: "send"; template: WhatsAppTemplateSummary }
   | { kind: "duplicate"; template: WhatsAppTemplateSummary }
   | { kind: "language"; template: WhatsAppTemplateSummary };
 
@@ -195,11 +197,22 @@ function CopyDialog({
 
 export function TemplateDialogs({
   dialog,
+  onSent,
   ...props
-}: Omit<DialogProps, "template"> & { dialog: TemplateDialog | null }) {
+}: Omit<DialogProps, "template"> & {
+  dialog: TemplateDialog | null;
+  onSent?: (message: string) => void;
+}) {
   if (!dialog) return null;
   const key = `${dialog.kind}:${dialog.template.id}`;
-  return dialog.kind === "delete" ? (
+  return dialog.kind === "send" ? (
+    <SendFromTemplate
+      key={key}
+      template={dialog.template}
+      onSent={(message) => onSent?.(message)}
+      onClose={props.onClose}
+    />
+  ) : dialog.kind === "delete" ? (
     <DeleteDialog key={key} template={dialog.template} {...props} />
   ) : (
     <CopyDialog

@@ -15,7 +15,7 @@ import { apiBaseUrl } from "../notifications/email-unsubscribe.ts";
 export interface LinkClaims {
   /** "test" is a message sent to oneself: its taps aren't counted. */
   kind: "recipient" | "test";
-  /** The recipient's row, or the campaign of a test. */
+  /** The recipient's row; of a test, the campaign or the template. */
   id: string;
   place: number;
 }
