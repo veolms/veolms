@@ -10,6 +10,8 @@ import {
   createMediaRetentionService,
   type MediaRetentionService,
 } from "../../media/index.ts";
+import { listMediaIdsUsedByCommerce } from "../../commerce/index.ts";
+import { listMediaIdsUsedByWorkshops } from "../../workshops/index.ts";
 import { mayManageCourse } from "../shared/courses.utils.ts";
 import { config } from "../../../config.ts";
 import {
@@ -230,13 +232,15 @@ export function createCourseDeletionService({
         trx,
       );
       const lockedMediaIds = lockedMedia.map((media) => media.id);
-      const sharedMediaIds = new Set(
-        await deletionRepo.findMediaAssetIdsReferencedByOtherCourses(
+      const sharedMediaIds = new Set([
+        ...(await deletionRepo.findMediaAssetIdsReferencedByOtherCourses(
           trx,
           lockedMediaIds,
           courseId,
-        ),
-      );
+        )),
+        ...(await listMediaIdsUsedByCommerce(trx, lockedMedia)),
+        ...(await listMediaIdsUsedByWorkshops(trx, lockedMediaIds)),
+      ]);
       const removableMediaIds = lockedMediaIds.filter(
         (mediaId) => !sharedMediaIds.has(mediaId),
       );

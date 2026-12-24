@@ -11,7 +11,6 @@ import { useLocation } from "react-router";
 
 import { Button } from "../../../components/Button";
 import { InfiniteListEnd } from "../../../components/InfiniteListEnd";
-import { CenteredLoadingSpinner } from "../../../components/LoadingSpinner";
 import { getApiError } from "../../../lib/api-error";
 import { cn } from "../../../lib/utils";
 import {
@@ -36,6 +35,7 @@ import {
   dividerClass,
 } from "../../marketingUi";
 import { newCampaignPath } from "../../marketingHelpers";
+import { Bone, MoreRowsSkeleton, RowsSkeleton } from "../../MarketingSkeletons";
 import { MarketingToolbar } from "../../MarketingToolbar";
 import { AccountLine } from "./AccountLine";
 import { rememberTemplateFilters } from "./listAddress";
@@ -85,6 +85,25 @@ export function WhatsAppTemplatesList({
     });
   }
 
+  const columns = (
+    <div
+      aria-hidden="true"
+      className={cn(
+        "hidden border-y pr-16 pl-7 text-xs font-semibold text-(--muted) @4xl:block",
+        dividerClass,
+      )}
+    >
+      <div className={`grid gap-4 py-2 ${templateColumnsClass}`}>
+        <span>Template name</span>
+        <span>Category</span>
+        <span>Language</span>
+        <span>Status</span>
+        <span>Messages sent</span>
+        <span>Messages opened</span>
+        <span>Last edited</span>
+      </div>
+    </div>
+  );
   return (
     <>
       <MarketingToolbar
@@ -115,7 +134,13 @@ export function WhatsAppTemplatesList({
         aria-label="Message templates"
         className={cn(surfaceClass, "@container min-w-0")}
       >
-        {connected ? <AccountLine status={status.data!} /> : null}
+        {connected ? (
+          <AccountLine status={status.data!} />
+        ) : status.isPending ? (
+          <div className={cn("border-b px-4 py-2.5 sm:px-7", dividerClass)}>
+            <Bone className="h-5 w-72 max-w-full" />
+          </div>
+        ) : null}
         {connected === false && templates.length ? (
           <div className="px-4 pt-3 sm:px-7">
             <NoticeBanner>
@@ -127,10 +152,10 @@ export function WhatsAppTemplatesList({
         <TemplateFilters values={values} onChange={setValues} />
 
         {list.isPending ? (
-          <CenteredLoadingSpinner
-            label="Loading templates"
-            className="min-h-40 py-16"
-          />
+          <>
+            {columns}
+            <RowsSkeleton label="Loading templates" />
+          </>
         ) : list.isError ? (
           <LoadFailed
             text="The templates couldn’t load."
@@ -176,23 +201,7 @@ export function WhatsAppTemplatesList({
           )
         ) : (
           <>
-            <div
-              aria-hidden="true"
-              className={cn(
-                "hidden border-y pr-16 pl-7 text-xs font-semibold text-(--muted) @4xl:block",
-                dividerClass,
-              )}
-            >
-              <div className={`grid gap-4 py-2 ${templateColumnsClass}`}>
-                <span>Template name</span>
-                <span>Category</span>
-                <span>Language</span>
-                <span>Status</span>
-                <span>Messages sent</span>
-                <span>Messages opened</span>
-                <span>Last edited</span>
-              </div>
-            </div>
+            {columns}
             <ul className={`m-0 list-none p-0 ${divideClass}`}>
               {templates.map((template) => (
                 <TemplateRow
@@ -226,6 +235,7 @@ export function WhatsAppTemplatesList({
               isFetchingNextPage={list.isFetchingNextPage}
               fetchNextPage={list.fetchNextPage}
               label="templates"
+              loading={<MoreRowsSkeleton label="Loading more templates" />}
             />
             {list.hasNextPage ? null : (
               <p
@@ -249,6 +259,7 @@ export function WhatsAppTemplatesList({
           onClose={() => setDialog(null)}
           onCreated={(id) => onNavigatePage?.(whatsAppTemplateEditPath(id))}
           onDeleted={(message) => setNotice?.(message)}
+          onSent={(message) => setNotice?.(message)}
         />
       </section>
     </>

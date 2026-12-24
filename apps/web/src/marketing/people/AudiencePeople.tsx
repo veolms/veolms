@@ -12,6 +12,7 @@ import { useMarketingAudiencePreview } from "../../services/marketing";
 import { surfaceClass } from "../../workshops/workshopHelpers";
 import { formatCount, type MarketingChannel } from "../marketingHelpers";
 import { divideClass, dividerClass } from "../marketingUi";
+import { RowsSkeleton } from "../MarketingSkeletons";
 import { SearchField } from "../SearchField";
 import { LEFT_OUT_WORDS } from "./peopleWords";
 
@@ -142,17 +143,26 @@ export function AudiencePeople({
               isFetchingNextPage={list.isFetchingNextPage}
               fetchNextPage={list.fetchNextPage}
               label="people"
+              loading={
+                <RowsSkeleton
+                  label="Loading more people"
+                  rows={2}
+                  rowClassName="px-4 py-2.5"
+                />
+              }
             />
+          </li>
+        ) : audience && list.isPending ? (
+          <li>
+            <RowsSkeleton label="Loading people" rowClassName="px-4 py-2.5" />
           </li>
         ) : people.length === 0 ? (
           <li className="px-4 py-8 text-center text-[13px] text-(--muted)">
             {!audience
               ? "They show here."
-              : list.isPending
-                ? "Loading…"
-                : list.isError
-                  ? "The people couldn’t load."
-                  : "Nobody here."}
+              : list.isError
+                ? "The people couldn’t load."
+                : "Nobody here."}
           </li>
         ) : null}
       </ul>

@@ -1,3 +1,4 @@
+export { listMediaIdsUsedByWorkshops } from "./workshop-media-use.ts";
 export {
   createWorkshopsService,
   type WorkshopsService,

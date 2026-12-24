@@ -19,7 +19,6 @@ import {
   filterSelectTriggerClasses,
 } from "../../components/FilterBar";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
-import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +40,7 @@ import {
   formatWhen,
   newCampaignPath,
 } from "../marketingHelpers";
+import { MoreRowsSkeleton, RowsSkeleton } from "../MarketingSkeletons";
 import { MarketingToolbar } from "../MarketingToolbar";
 import { EmptyState, LoadFailed, divideClass } from "../marketingUi";
 import { SearchField } from "../SearchField";
@@ -189,9 +189,10 @@ export function EmailTemplatesList({
           </FilterBar>
         )}
         {list.isPending ? (
-          <CenteredLoadingSpinner
+          <RowsSkeleton
             label="Loading templates"
-            className="min-h-40 py-16"
+            thumb
+            rowClassName="px-4 py-3 sm:px-7"
           />
         ) : list.isError ? (
           <LoadFailed
@@ -242,6 +243,13 @@ export function EmailTemplatesList({
               isFetchingNextPage={list.isFetchingNextPage}
               fetchNextPage={list.fetchNextPage}
               label="templates"
+              loading={
+                <MoreRowsSkeleton
+                  label="Loading more templates"
+                  thumb
+                  rowClassName="px-4 py-3 sm:px-7"
+                />
+              }
             />
           </>
         )}

@@ -76,5 +76,7 @@ export {
 // reads it. For other modules that must agree with checkout on it.
 export { resolveCoursePricing } from "./pricing/purchasable.ts";
 
+export { listMediaIdsUsedByCommerce } from "./shared/media-use.service.ts";
+
 export * from "./shared/commerce.types.ts";
 export { CommerceErrors } from "./shared/commerce.errors.ts";
