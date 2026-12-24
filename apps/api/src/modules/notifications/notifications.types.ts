@@ -26,6 +26,7 @@ export type NotificationTemplateKey =
   | "moderation.report_resolved"
   | "support.reply_posted"
   | "support.ticket_created"
+  | "whatsapp.message_received"
   | "access.validity_extended"
   | "support.assigned"
   | "chat.mentioned"
