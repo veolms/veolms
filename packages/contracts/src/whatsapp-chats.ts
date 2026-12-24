@@ -194,3 +194,8 @@ export const readWhatsAppChatRequestSchema = z.object({
 export type ReadWhatsAppChatRequest = z.input<
   typeof readWhatsAppChatRequestSchema
 >;
+
+export const whatsAppChatResponseSchema = z.object({
+  chat: whatsAppChatSchema,
+});
+export type WhatsAppChatResponse = z.infer<typeof whatsAppChatResponseSchema>;
