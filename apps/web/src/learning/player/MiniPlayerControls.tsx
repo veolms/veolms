@@ -464,11 +464,12 @@ export function MiniPlayerControls({
         />
       </div>
 
-      {/* While the window grows back into the full player, everything drawn
-          on the video is hidden and the window takes no press, yet the video
-          plays on until the lesson page arrives. This layer keeps it
-          pausable meanwhile: it draws nothing and a press plays or pauses.
-          `visible` and `pointer-events-auto` opt it out of both. */}
+      {/* While the window grows back into the full player it takes no press,
+          yet the video plays on until the lesson page arrives. This layer
+          keeps it pausable for all of that wait: it draws nothing and a press
+          plays or pauses. `visible` and `pointer-events-auto` opt it out of
+          the window's hiding. Not drawn over a failure or the end screen,
+          which return above with their own buttons. */}
       <button
         type="button"
         aria-label={paused ? "Play lesson" : "Pause lesson"}
@@ -479,7 +480,7 @@ export function MiniPlayerControls({
           if (event.detail > 1) return;
           void controller.togglePlayback();
         }}
-        className="pointer-events-auto absolute inset-0 z-60 hidden cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white [[data-learning-player-restore-phase=expanding]_&]:visible! [[data-learning-player-restore-phase=expanding]_&]:block"
+        className="pointer-events-auto absolute inset-0 z-60 hidden cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white [[data-learning-player-expand-wait]_&]:visible! [[data-learning-player-expand-wait]_&]:block"
       />
     </div>
   );
