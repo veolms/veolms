@@ -149,6 +149,8 @@ export function useVoiceRecorder({
   const busyRef = useRef(false);
   /** Gone from the page: a microphone granted after that is let go at once. */
   const unmountedRef = useRef(false);
+  /** Goes up when a recording still starting is called off. */
+  const attemptRef = useRef(0);
   const samplesRef = useRef<number[]>([]);
   const startedAtRef = useRef(0);
   const frameRef = useRef<number | null>(null);
@@ -174,6 +176,7 @@ export function useVoiceRecorder({
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
+      attemptRef.current += 1;
       // Never left recording when the box goes away: stopped, not sent.
       cancelledRef.current = true;
       const recorder = recorderRef.current;
@@ -189,6 +192,9 @@ export function useVoiceRecorder({
     // the browser asks for the microphone): the one recording goes on.
     if (busyRef.current) return null;
     busyRef.current = true;
+    const attempt = ++attemptRef.current;
+    /** Cancelled, or its box went, before it recorded anything. */
+    const calledOff = () => attemptRef.current !== attempt;
     setError(null);
     if (
       typeof MediaRecorder === "undefined" ||
@@ -209,7 +215,8 @@ export function useVoiceRecorder({
     setStarting(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (unmountedRef.current) {
+      // Called off while the browser was still asking.
+      if (calledOff()) {
         stream.getTracks().forEach((track) => track.stop());
         void context?.close().catch(() => {});
         return null;
@@ -232,10 +239,9 @@ export function useVoiceRecorder({
         // "Recording" is shown, and recorded, only from here on.
         if (context.state === "running") await soundFlows(analyser);
       }
-      // Left, or cancelled, while it was waking: the microphone is let go.
-      if (streamRef.current !== stream) {
+      // Called off while it was waking: the microphone is let go.
+      if (calledOff()) {
         stream.getTracks().forEach((track) => track.stop());
-        if (!busyRef.current) setStarting(false);
         return null;
       }
       const mimeType = pickMimeType();
@@ -337,6 +343,8 @@ export function useVoiceRecorder({
       frameRef.current = requestAnimationFrame(tick);
       return null;
     } catch {
+      // Nothing to say about one nobody is waiting for.
+      if (calledOff()) return null;
       cleanup();
       busyRef.current = false;
       const message = "Allow the microphone to record a voice message.";
@@ -381,9 +389,11 @@ export function useVoiceRecorder({
     [release],
   );
 
+  /** Drops the recording; one still starting is called off. */
   const cancel = useCallback(() => {
     if (release()) return;
     cancelledRef.current = true;
+    attemptRef.current += 1;
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== "inactive") recorder.stop();
     else {
