@@ -5,6 +5,7 @@ import {
   type WhatsAppTemplateDraft,
   type WhatsAppVariableValue,
 } from "@veolms/contracts";
+import { useState } from "react";
 
 import { ThemedDateTimePicker } from "../../../ThemedDateTimePicker";
 import { ThemedSelect } from "../../../ThemedSelect";
@@ -18,19 +19,25 @@ import { OfferCodeField } from "./OfferCodeField";
 import {
   hasCopyCode,
   needsOfferEnd,
+  sampleOf,
   takesOfferCode,
   variableTitle,
+  withCourseName,
   type LocationFields,
   type MessageValues,
   type ValueSource,
 } from "./messageFields";
+import { defaultValue, takesOnlyWords } from "./variableNames";
 
-const SOURCES: readonly (readonly [ValueSource | "", string])[] = [
-  ["", "Choose what goes here"],
+const SOURCES: readonly (readonly [ValueSource, string])[] = [
   ["first_name", "First name"],
   ["full_name", "Full name"],
   ["academy_name", "Academy name"],
   ["text", "My own words"],
+];
+const NUMBERED_SOURCES: readonly (readonly [ValueSource | "", string])[] = [
+  ["", "Choose what goes here"],
+  ...SOURCES,
 ];
 
 function valueFor(source: ValueSource): WhatsAppVariableValue {
@@ -40,17 +47,110 @@ function valueFor(source: ValueSource): WhatsAppVariableValue {
     : { source, fallback: "there" };
 }
 
+/** The box for own words, or for the name used when a person has none. */
+function ValueBox({
+  id,
+  label,
+  example,
+  value,
+  onChange,
+}: {
+  id: string;
+  label?: string | undefined;
+  example: string;
+  value: Exclude<WhatsAppVariableValue, { source: "academy_name" }>;
+  onChange: (value: WhatsAppVariableValue) => void;
+}) {
+  const words = value.source === "text";
+  return (
+    <>
+      {label ? <FieldLabel htmlFor={id}>{label}</FieldLabel> : null}
+      <input
+        id={id}
+        value={words ? value.value : value.fallback}
+        maxLength={1024}
+        // Shown, never filled in: a sample must not reach students.
+        placeholder={words && example ? `For example: ${example}` : undefined}
+        onChange={(event) =>
+          onChange(
+            value.source === "text"
+              ? { ...value, value: event.target.value }
+              : { ...value, fallback: event.target.value },
+          )
+        }
+        className={`${fieldClass} w-full`}
+      />
+    </>
+  );
+}
+
 function VariableRow({
   id,
   title,
+  name,
+  example,
   value,
   onChange,
 }: {
   id: string;
   title: string;
+  name: string;
+  example: string;
   value: WhatsAppVariableValue | undefined;
   onChange: (value: WhatsAppVariableValue | undefined) => void;
 }) {
+  const usual = defaultValue(name)?.source;
+  const [opened, setOpened] = useState(false);
+  const choosing = !usual || opened || Boolean(value && value.source !== usual);
+
+  if (!choosing) {
+    const other = takesOnlyWords(name) ? undefined : (
+      <button
+        type="button"
+        onClick={() => setOpened(true)}
+        className="cursor-pointer border-none bg-transparent p-0 text-[12px] text-(--muted) underline-offset-2 hover:text-(--text) hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)"
+      >
+        Use something else
+      </button>
+    );
+    return (
+      <div className="min-w-0">
+        <FieldLabel
+          htmlFor={value?.source === "text" ? id : undefined}
+          hint={other}
+        >
+          {title}
+        </FieldLabel>
+        {value?.source === "text" ? (
+          <ValueBox
+            id={id}
+            example={example}
+            value={value}
+            onChange={onChange}
+          />
+        ) : (
+          <>
+            <p className="m-0 text-[12px] text-(--muted)">
+              {value?.source === "academy_name"
+                ? "Added for you"
+                : "Added for each student"}
+            </p>
+            {value && value.source !== "academy_name" ? (
+              <div className="mt-2">
+                <ValueBox
+                  id={id}
+                  label="If the name is missing"
+                  example={example}
+                  value={value}
+                  onChange={onChange}
+                />
+              </div>
+            ) : null}
+          </>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="grid min-w-0 gap-3 sm:grid-cols-2">
       <div className="min-w-0">
@@ -59,41 +159,25 @@ function VariableRow({
           <ThemedSelect<ValueSource | "">
             id={id}
             value={value?.source ?? ""}
-            onValueChange={(source) =>
-              onChange(source ? valueFor(source) : undefined)
-            }
-            options={SOURCES}
+            onValueChange={(source) => {
+              // Stays open when the usual one is picked again.
+              setOpened(true);
+              onChange(source ? valueFor(source) : undefined);
+            }}
+            options={usual ? SOURCES : NUMBERED_SOURCES}
             ariaLabel={title}
             triggerClassName={selectTriggerClass}
           />
         </div>
       </div>
-      {value?.source === "text" ? (
+      {value && value.source !== "academy_name" ? (
         <div className="min-w-0">
-          <FieldLabel htmlFor={`${id}-words`}>Words</FieldLabel>
-          <input
+          <ValueBox
             id={`${id}-words`}
-            value={value.value}
-            maxLength={1024}
-            onChange={(event) =>
-              onChange({ source: "text", value: event.target.value })
-            }
-            className={`${fieldClass} w-full`}
-          />
-        </div>
-      ) : value && value.source !== "academy_name" ? (
-        <div className="min-w-0">
-          <FieldLabel htmlFor={`${id}-fallback`}>
-            If the name is missing
-          </FieldLabel>
-          <input
-            id={`${id}-fallback`}
-            value={value.fallback}
-            maxLength={1024}
-            onChange={(event) =>
-              onChange({ ...value, fallback: event.target.value })
-            }
-            className={`${fieldClass} w-full`}
+            label={value.source === "text" ? "Words" : "If the name is missing"}
+            example={example}
+            value={value}
+            onChange={onChange}
           />
         </div>
       ) : null}
@@ -150,6 +234,8 @@ export function VariableRows({
           key={variable.key}
           id={`whatsapp-value-${variable.key}`}
           title={variableTitle(variable)}
+          name={variable.name}
+          example={sampleOf(draft, variable)}
           value={typed.values[variable.key]}
           onChange={(value) => set(variable.key, value)}
         />
@@ -157,7 +243,21 @@ export function VariableRows({
       <LinkRows
         draft={draft}
         links={typed.links}
-        onChange={(links) => onChange({ links })}
+        onChange={(links, course) =>
+          onChange({
+            links,
+            ...(course
+              ? {
+                  values: withCourseName(
+                    draft,
+                    typed.values,
+                    course.title,
+                    course.previous,
+                  ),
+                }
+              : {}),
+          })
+        }
       />
       {takesOfferCode(draft, typed) ? (
         <OfferCodeField

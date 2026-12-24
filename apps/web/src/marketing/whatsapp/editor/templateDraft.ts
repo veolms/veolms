@@ -111,16 +111,6 @@ export function newButton(
   }
 }
 
-/** A ready example's links are chosen when a campaign is sent. */
-export const fromExample = (
-  example: WhatsAppTemplateDraft,
-): WhatsAppTemplateDraft => ({
-  ...example,
-  buttons: example.buttons.map((button) =>
-    button.type === "url" ? { ...button, url: "", tracked: true } : button,
-  ),
-});
-
 /** The same button as another type; words the creator wrote are kept. */
 export function changeButtonType(
   button: WhatsAppButton,

@@ -11,6 +11,15 @@ import {
   type WhatsAppVariableValue,
 } from "@veolms/contracts";
 
+import {
+  defaultValue,
+  isCourseNameVariable,
+  isNameVariable,
+  isNumberedVariable,
+  plainName,
+  takesOnlyWords,
+} from "./variableNames.ts";
+
 export type ValueSource = WhatsAppVariableValue["source"];
 
 export interface LocationFields {
@@ -148,28 +157,71 @@ export const linkTitle = (link: WhatsAppTrackedLink) =>
   `${cardPrefix(link.key)}“${link.text}” opens`;
 
 export function variableTitle(variable: WhatsAppVariable): string {
+  const { name, part, key } = variable;
+  if (!isNumberedVariable(name)) return `${cardPrefix(key)}${plainName(name)}`;
   const place =
-    variable.part === "header"
+    part === "header"
       ? "Header"
-      : variable.part === "url"
+      : part === "url"
         ? "Website button"
         : "Message";
-  return `${cardPrefix(variable.key)}${place} {{${variable.name}}}`;
+  return `${cardPrefix(key)}${place} {{${name}}}`;
 }
 
-/** The obvious choice for a variable whose name says what it is. */
-export function suggestedValue(
+/** The template's own example of a variable. */
+export function sampleOf(
+  draft: WhatsAppTemplateDraft,
   variable: WhatsAppVariable,
-): WhatsAppVariableValue | undefined {
-  if (variable.name === "first_name") {
-    return { source: "first_name", fallback: "there" };
+): string {
+  if (variable.part !== "url") return draft.samples[variable.key] ?? "";
+  const [, card, place] =
+    /^(?:card\.(\d+)\.)?button\.(\d+)$/u.exec(variable.key) ?? [];
+  const buttons =
+    card === undefined ? draft.buttons : draft.cards[Number(card)]?.buttons;
+  const button = buttons?.[Number(place)];
+  return button?.type === "url" ? (button.sample ?? "") : "";
+}
+
+/**
+ * The typed values with every named variable started off. What was already
+ * chosen stays, except a name where only words can go.
+ */
+export function withDefaults(
+  draft: WhatsAppTemplateDraft,
+  typed: MessageValues,
+): MessageValues {
+  const values = { ...typed.values };
+  for (const { key, name } of whatsAppVariables(draft)) {
+    const chosen = values[key];
+    if (chosen && (chosen.source === "text" || !takesOnlyWords(name))) continue;
+    const start = defaultValue(name);
+    if (start) values[key] = start;
   }
-  if (variable.name === "full_name") {
-    return { source: "full_name", fallback: "there" };
+  return { ...typed, values };
+}
+
+/**
+ * A course picked for a button also names it, in boxes still empty or still
+ * naming the course picked before (`previous`).
+ */
+export function withCourseName(
+  draft: WhatsAppTemplateDraft,
+  values: MessageValues["values"],
+  title: string,
+  previous?: string,
+): MessageValues["values"] {
+  const filled = { ...values };
+  for (const { key, name } of whatsAppVariables(draft)) {
+    const value = filled[key];
+    if (
+      isCourseNameVariable(name) &&
+      value?.source === "text" &&
+      (!value.value.trim() || value.value === previous)
+    ) {
+      filled[key] = { source: "text", value: title };
+    }
   }
-  return variable.name === "academy_name"
-    ? { source: "academy_name" }
-    : undefined;
+  return filled;
 }
 
 export const hasCopyCode = (draft: WhatsAppTemplateDraft) =>
@@ -219,7 +271,13 @@ export function messageProblems(
   return problems;
 }
 
-/** What the preview shows: the words typed, or an example of a name. */
+/** Stands in for a person where a name is put in another variable. */
+const EXAMPLE_PERSON = { first_name: "Rahul", full_name: "Rahul Sharma" };
+
+/**
+ * What the preview shows: what really goes there. An empty box is left as
+ * its {{name}}.
+ */
 export function previewValues(
   draft: WhatsAppTemplateDraft,
   typed: MessageValues,
@@ -229,14 +287,41 @@ export function previewValues(
   for (const variable of whatsAppVariables(draft)) {
     const value = typed.values[variable.key];
     if (!value) continue;
-    shown[variable.key] =
+    const words =
       value.source === "text"
         ? value.value
         : value.source === "academy_name"
           ? academyName
-          : (draft.samples[variable.key] ?? "");
+          : // The sample of another variable would hide the mistake.
+            isNameVariable(variable.name)
+            ? (draft.samples[variable.key] ?? "")
+            : EXAMPLE_PERSON[value.source];
+    if (words.trim()) shown[variable.key] = words;
   }
   return shown;
+}
+
+/**
+ * What a test's boxes start with: the campaign's own words. A name, and
+ * anything not filled in, is left to the template's sample.
+ */
+export function testStartValues(
+  draft: WhatsAppTemplateDraft,
+  typed: MessageValues,
+  academyName: string,
+): Record<string, string> {
+  const start: Record<string, string> = {};
+  for (const variable of whatsAppVariables(draft)) {
+    const value = typed.values[variable.key];
+    const words =
+      value?.source === "text"
+        ? value.value
+        : value?.source === "academy_name"
+          ? academyName
+          : "";
+    if (words.trim()) start[variable.key] = words;
+  }
+  return start;
 }
 
 /** The preview's template with the typed offer code in it. */
