@@ -219,6 +219,8 @@ export const workshopAdminSchema = z.strictObject({
   linkAccess: meetingLinkAccessSchema,
   sessions: z.array(workshopSessionAdminSchema),
   registrationCount: z.number().int().nonnegative(),
+  /** Who hears of a new time: the audience, less those not going. */
+  invitedCount: z.number().int().nonnegative(),
   publishedAt: z.iso.datetime().nullable(),
   cancelledAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),

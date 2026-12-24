@@ -304,15 +304,55 @@ export function createWorkshopsService({
     }
   }
 
+  /**
+   * Invited = the audience, less those not going: every learner, the
+   * course's learners, or the seats sold (plus anyone staff added).
+   */
+  async function invitedCounts(
+    rows: readonly Pick<
+      repository.WorkshopListRow,
+      | "kind"
+      | "course_id"
+      | "price_minor"
+      | "registration_count"
+      | "declined_count"
+    >[],
+  ): Promise<number[]> {
+    const audiences = rows.map((row) => audienceOf(row));
+    const [learnerTotal, courseLearners] = await Promise.all([
+      audiences.includes("everyone")
+        ? repository.countAllLearners(database)
+        : Promise.resolve(0),
+      repository.countCourseLearners(
+        database,
+        rows.flatMap((row) => (row.course_id ? [row.course_id] : [])),
+      ),
+    ]);
+    return rows.map((row, index) => {
+      const audience = audiences[index];
+      const base =
+        audience === "everyone"
+          ? learnerTotal
+          : audience === "course"
+            ? (courseLearners.get(row.course_id!) ?? 0)
+            : Number(row.registration_count);
+      return Math.max(0, base - Number(row.declined_count));
+    });
+  }
+
   async function getAdmin(workshopId: string): Promise<WorkshopAdmin> {
     const row = await load(workshopId);
     const now = new Date();
-    const sessions = await repository.listSessions(database, workshopId);
+    const [sessions, [invited = 0]] = await Promise.all([
+      repository.listSessions(database, workshopId),
+      invitedCounts([row]),
+    ]);
     return presentWorkshopAdmin(
       row,
       sessions.map((session) =>
         presentSession(session, joinUrlOf(session), now, row.course_slug),
       ),
+      invited,
     );
   }
 
@@ -328,29 +368,10 @@ export function createWorkshopsService({
       }),
       repository.countAdminTabs(database, now),
     ]);
-    // Invited = the audience, less those not going: every learner, the
-    // course's learners, or the seats sold (plus anyone staff added).
-    const audiences = rows.map((row) => audienceOf(row));
-    const [learnerTotal, courseLearners] = await Promise.all([
-      audiences.includes("everyone")
-        ? repository.countAllLearners(database)
-        : Promise.resolve(0),
-      repository.countCourseLearners(
-        database,
-        rows.flatMap((row) => (row.course_id ? [row.course_id] : [])),
-      ),
-    ]);
-    const items = rows.map((row, index) => {
-      const audience = audiences[index];
-      const base =
-        audience === "everyone"
-          ? learnerTotal
-          : audience === "course"
-            ? (courseLearners.get(row.course_id!) ?? 0)
-            : Number(row.registration_count);
-      const invited = Math.max(0, base - Number(row.declined_count));
-      return presentWorkshopListItem(row, invited);
-    });
+    const invited = await invitedCounts(rows);
+    const items = rows.map((row, index) =>
+      presentWorkshopListItem(row, invited[index]),
+    );
     return { items, counts };
   }
 
