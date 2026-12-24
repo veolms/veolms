@@ -43,6 +43,8 @@ const graph = {
   }[],
   /** Meta's error code for every send while set. */
   sendError: null as number | null,
+  /** Meta's words for refusing a new template while set. */
+  createRefused: null as string | null,
   /** Meta answers a delete with an error while set. */
   deleteRefused: false,
   listed: [] as Record<string, unknown>[],
@@ -105,6 +107,10 @@ const server = createServer((request, response) => {
     if (path === "app1/uploads") return answer({ id: "upload:abc" });
     if (path === "upload:abc") return answer({ h: "handle-1" });
     if (path === "waba/message_templates") {
+      if (method === "POST" && graph.createRefused) {
+        const error = { code: 100, error_user_msg: graph.createRefused };
+        return answer({ error }, 400);
+      }
       if (method === "POST") {
         return answer({ id: String(ids), status: "PENDING" });
       }
@@ -734,6 +740,31 @@ await test("the sign-in code template is locked", async () => {
     assert.equal(refused.status, 409, JSON.stringify(refused.body));
   }
   assert.ok(!graph.calls.some((call) => call.method === "DELETE"));
+});
+
+await test("a name Meta still holds for a deleted template is refused plainly", async () => {
+  const made = await admin.post<WhatsAppTemplateDetail>(
+    `${BASE}/templates`,
+    draft("held_name"),
+  );
+  const id = made.body.data!.id;
+  graph.createRefused =
+    "You can't change the category for this message template while the existing English content is being deleted. Try again in 4 weeks or use MARKETING as the category.";
+  const refused = await admin.post(
+    `${BASE}/templates/${id}/submit`,
+    draft("held_name"),
+  );
+  graph.createRefused = null;
+  assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  assert.equal(refused.body.error?.code, "WHATSAPP_TEMPLATE_NAME_HELD");
+
+  // It stays a draft, and goes through under another name.
+  const sent = await admin.post<WhatsAppTemplateDetail>(
+    `${BASE}/templates/${id}/submit`,
+    draft("held_name_v2"),
+  );
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  assert.equal(sent.body.data!.status, "pending");
 });
 
 await test("an image header is uploaded, checked and given to Meta; edits are limited", async () => {

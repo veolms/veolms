@@ -86,33 +86,33 @@ export function WhatsAppTemplateEditor({
   const sent = useWhatsAppTemplate(sentId);
   const remove = useDeleteWhatsAppTemplate();
 
-  const nameTaken = form.isNameTaken();
+  const nameRefusal = form.nameRefusal();
   const problems = useMemo(() => {
     const found = whatsAppTemplateProblems(draft);
-    return nameTaken
+    return nameRefusal
       ? [
           ...found,
           {
             field: "name",
             severity: "error" as const,
-            message: "Another template has this name in this language.",
+            message: nameRefusal,
           },
         ]
       : found;
-  }, [draft, nameTaken]);
+  }, [draft, nameRefusal]);
   const errors = problems.filter((problem) => problem.severity === "error");
   const context = useMemo(
     () => ({
       problems,
       // Said at once: until it changes, nothing here can be saved.
-      touched: nameTaken ? new Set(touched).add("name") : touched,
+      touched: nameRefusal ? new Set(touched).add("name") : touched,
       showAll,
       touch: (field: string) =>
         setTouched((current) =>
           current.has(field) ? current : new Set(current).add(field),
         ),
     }),
-    [problems, touched, showAll, nameTaken],
+    [problems, touched, showAll, nameRefusal],
   );
 
   const patch = (changes: Partial<WhatsAppTemplateDraft>) =>
@@ -153,7 +153,7 @@ export function WhatsAppTemplateEditor({
       setSentId(saved.id);
       goTo(3);
     } catch (error) {
-      if (form.isNameTaken()) showProblem("name");
+      if (form.nameRefusal()) showProblem("name");
       else setFailure(getApiError(error).message);
     }
   }
