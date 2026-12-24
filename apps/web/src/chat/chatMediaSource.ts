@@ -127,6 +127,20 @@ function adopt(key: string, blob: Blob): MediaHandle {
   return retain(entry);
 }
 
+/**
+ * A photo just uploaded from here is that upload's photo from now on: it is
+ * shown from these bytes, nothing is downloaded. In memory only; see
+ * `keepSentPhoto`.
+ */
+export function adoptSentPhoto(uploadId: string, blob: Blob): void {
+  adopt(chatMediaKey("image", uploadId), blob).release();
+}
+
+/** Kept on this device once the server has its message. */
+export function keepSentPhoto(uploadId: string, blob: Blob): void {
+  void keepChatMedia("image", uploadId, blob, blob.type || "image/*");
+}
+
 /** A file that could not be shown: forgotten here and on the device. */
 export function discardShown(kind: ChatMediaKind, uploadId: string): void {
   const key = chatMediaKey(kind, uploadId);
