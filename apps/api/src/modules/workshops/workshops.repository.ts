@@ -1203,12 +1203,18 @@ export async function listMeetingInvitees(
     user_id: string;
     display_name: string | null;
     avatar_data_url: string | null;
+    declined_at: Date | null;
   }[]
 > {
   return await database
     .selectFrom("workshop_registrations as r")
     .innerJoin("users as u", "u.id", "r.user_id")
-    .select(["r.user_id", "u.display_name", "u.avatar_data_url"])
+    .select([
+      "r.user_id",
+      "u.display_name",
+      "u.avatar_data_url",
+      "r.declined_at",
+    ])
     .where("r.workshop_id", "=", workshopId)
     .where("r.cancelled_at", "is", null)
     .orderBy("r.registered_at", "asc")

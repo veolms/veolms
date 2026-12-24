@@ -144,6 +144,11 @@ export class Academy {
     return code;
   }
 
+  /** The notices that are waiting go out, as the background worker sends them. */
+  runNotifications() {
+    return callTestServer("POST", "/notifications/run");
+  }
+
   /** Staff give `learner` the course (Students → Give access). */
   giveCourse(learner: TestLearner, course: TestCourse) {
     return callTestServer("POST", "/grants", {
