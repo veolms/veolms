@@ -39,6 +39,36 @@ export function blankDraft(): WhatsAppTemplateDraft {
   };
 }
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Whether a draft kept on the device still has what the editor reads: an
+ * unfinished one is fine, one in an older shape is not.
+ */
+export function isDraftShaped(value: unknown): value is WhatsAppTemplateDraft {
+  if (!isObject(value)) return false;
+  const { header, buttons, cards, samples } = value;
+  return (
+    Object.entries(blankDraft()).every(
+      ([name, blank]) =>
+        typeof blank !== "string" || typeof value[name] === "string",
+    ) &&
+    isObject(header) &&
+    isObject(samples) &&
+    Array.isArray(buttons) &&
+    buttons.every(isObject) &&
+    Array.isArray(cards) &&
+    cards.every(
+      (card) =>
+        isObject(card) &&
+        isObject(card.header) &&
+        Array.isArray(card.buttons) &&
+        typeof card.body === "string",
+    )
+  );
+}
+
 export type MediaHeaderType = "image" | "video" | "document";
 
 export function emptyHeader(type: WhatsAppHeader["type"]): WhatsAppHeader {
