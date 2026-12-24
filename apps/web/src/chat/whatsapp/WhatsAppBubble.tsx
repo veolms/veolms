@@ -122,7 +122,7 @@ export const WhatsAppBubble = memo(function WhatsAppBubble({
           </div>
         ) : null}
         <Attachment message={message} />
-        <div>
+        <div className="whitespace-pre-wrap break-words">
           {message.type === "unsupported" ? (
             <span className="text-(--muted) italic">
               <Prohibit
