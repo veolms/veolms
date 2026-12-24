@@ -19,11 +19,13 @@ import { createCourse } from "./setup/flow-courses.ts";
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
 
-async function buy(client: FlowClient, courseId: string) {
+async function buy(client: FlowClient, ...courseIds: string[]) {
   const started = await client.post<{
     order: { id: string };
     gateway: { gatewayOrderId: string; amount: number };
-  }>("/v1/checkout/orders", { items: [{ itemType: "course", courseId }] });
+  }>("/v1/checkout/orders", {
+    items: courseIds.map((courseId) => ({ itemType: "course", courseId })),
+  });
   assert.equal(started.status, 200, JSON.stringify(started.body));
   const { order, gateway } = started.body.data!;
   const confirmed = await client.post("/v1/payments/verify", {
@@ -137,6 +139,20 @@ await test("a refund is taken off once on Home and Analytics, and named on the o
     assert.equal(order.status, "partially_refunded");
     assert.equal(order.refundedAmount, part);
   }
+});
+
+await test("a refund on an order of two courses is shared, not taken off each", async () => {
+  const dear = await createCourse(flow, { price: 90_000 });
+  const cheap = await createCourse(flow, { price: 30_000 });
+  const { client: learner } = await signedUpLearner(flow);
+  const { orderId, amount } = await buy(learner, dear.id, cheap.id);
+  await refund(orderId, amount / 4);
+
+  const { revenue } = await totals();
+  const keptOf = (id: string) =>
+    revenue.byProduct.find((row) => row.id === id)?.netRevenue;
+  assert.equal(keptOf(dear.id), ((amount * 3) / 4) * 0.75);
+  assert.equal(keptOf(cheap.id), (amount / 4) * 0.75);
 });
 
 await flow.close();

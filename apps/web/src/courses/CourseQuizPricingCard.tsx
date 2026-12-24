@@ -200,6 +200,9 @@ export function CourseQuizPricingCard({
     validationError && !validationError.startsWith("Sale price")
       ? validationError
       : null;
+  // Emptying the field of a price already on sale does not make it free.
+  const waitsForPrice =
+    !priceInput.trim() && savedPricing?.pricingType !== "paid";
   const saleError =
     validationError && validationError.startsWith("Sale price")
       ? validationError
@@ -266,7 +269,7 @@ export function CourseQuizPricingCard({
                   value={priceInput}
                   placeholder={DEFAULT_PASS_PRICE}
                   disabled={false}
-                  error={priceInput.trim() ? priceError : null}
+                  error={waitsForPrice ? null : priceError}
                   onChange={(value) => {
                     const val = value.replace(/\D/g, "");
                     setPriceInput(val);
@@ -302,9 +305,9 @@ export function CourseQuizPricingCard({
                   </span>
                 ) : null}
                 <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
-                  {priceInput.trim()
-                    ? "Changes to the price are saved as you type."
-                    : "Type a price to make the quizzes paid. Until then they stay free."}
+                  {waitsForPrice
+                    ? "Type a price to make the quizzes paid. Until then they stay free."
+                    : "Changes to the price are saved as you type."}
                 </p>
               </div>
             </>

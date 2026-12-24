@@ -182,9 +182,10 @@ export function RoleEditorPanel({
       }
       panel.done();
     } catch (cause) {
-      setError(
-        (cause as { message?: string }).message ?? "Something went wrong.",
-      );
+      const message =
+        (cause as { message?: string }).message ?? "Something went wrong.";
+      if (panel.gone()) setNotice?.({ type: "error", message });
+      else setError(message);
     }
   };
 
@@ -195,9 +196,10 @@ export function RoleEditorPanel({
       setNotice?.({ type: "success", message: `${existing.name} deleted.` });
       panel.done();
     } catch (cause) {
-      setError(
-        (cause as { message?: string }).message ?? "Something went wrong.",
-      );
+      const message =
+        (cause as { message?: string }).message ?? "Something went wrong.";
+      if (panel.gone()) setNotice?.({ type: "error", message });
+      else setError(message);
     } finally {
       setConfirmingDelete(false);
     }

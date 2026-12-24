@@ -194,6 +194,8 @@ export function StudentsPage({
   // right after typing comes before `searchParams` has the new one.
   const showStudent = (username: string | null) => {
     const query = new URLSearchParams(searchParams);
+    // "Add student" gives way to the student opened.
+    query.delete("student");
     if (debouncedSearch) query.set("q", debouncedSearch);
     else query.delete("q");
     void navigate(

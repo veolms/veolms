@@ -30,6 +30,7 @@ export function OrderHistoryPage({
   setNotice,
 }: OrderHistoryPageProps) {
   const {
+    orders,
     paginatedOrders,
     totalFilteredCount,
     totalLoadedCount,
@@ -59,7 +60,13 @@ export function OrderHistoryPage({
 
   usePageSearchShortcut("order-history-search-input");
 
-  const panel = usePanelItem("order", paginatedOrders, (order) => order.id);
+  const panel = usePanelItem(
+    "order",
+    paginatedOrders,
+    (order) => order.id,
+    // A link can name an order of a later page.
+    orders,
+  );
   const requestRefund = useRequestRefund();
   const [refundOrder, setRefundOrder] = useState<OrderHistoryItem | null>(null);
   const [refundError, setRefundError] = useState<string | null>(null);

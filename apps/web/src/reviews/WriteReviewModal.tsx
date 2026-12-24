@@ -59,16 +59,17 @@ export function WriteReviewModal({
 
   // Asked only when there is something written to lose.
   const close = () => {
-    if (!title.trim() && !content.trim()) onClose();
-    else
-      askFirst(
-        {
-          title: "Leave without posting?",
-          description: "What you wrote is lost.",
-          confirmLabel: "Leave",
-        },
-        onClose,
-      );
+    if (!title.trim() && !content.trim()) return onClose();
+    askFirst(
+      {
+        title: "Leave without posting?",
+        description: "What you wrote is lost.",
+        confirmLabel: "Leave",
+      },
+      onClose,
+    );
+    // Still open while it asks.
+    return false;
   };
 
   const currentDisplayRating = hoverRating ?? rating;

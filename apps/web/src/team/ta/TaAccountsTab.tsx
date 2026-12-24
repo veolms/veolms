@@ -67,7 +67,12 @@ export function TaAccountsTab({
   const [firstTab, setFirstTab] = useState<"account" | "activity">("account");
   const accounts = query.data?.accounts ?? [];
   const shown = accounts.filter((account) => matches(account, deferredSearch));
-  const panel = usePanelItem("account", shown, (account) => account.userId);
+  const panel = usePanelItem(
+    "account",
+    shown,
+    (account) => account.userId,
+    accounts,
+  );
   const open = (userId: string, tab: "account" | "activity") => {
     setFirstTab(tab);
     panel.open(userId);

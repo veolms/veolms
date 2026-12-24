@@ -82,12 +82,13 @@ export function MakeTaPanel({
         type: "success",
         message: `${account.email} is a TA account now. Its sign-in codes go to ${learner.name}'s chats.`,
       });
-      onCreated?.(account);
+      if (!panel.gone()) onCreated?.(account);
       panel.done();
     } catch (cause) {
-      setError(
-        (cause as { message?: string }).message ?? "Something went wrong.",
-      );
+      const message =
+        (cause as { message?: string }).message ?? "Something went wrong.";
+      if (panel.gone()) setNotice?.({ type: "error", message });
+      else setError(message);
     }
   };
 

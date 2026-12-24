@@ -21,8 +21,16 @@ import {
   type DiscussionDraft,
 } from "./discussion-editor/types";
 
+/**
+ * Replies on their way. Their box opened again meanwhile starts empty, so
+ * nothing is offered to send a second time.
+ */
+const sendingReplies = new Set<string>();
+
 const keptReply = (key: string) =>
-  createDiscussionDraft(readKept(key, isKeptText) ?? "");
+  createDiscussionDraft(
+    (sendingReplies.has(key) ? null : readKept(key, isKeptText)) ?? "",
+  );
 
 const REPLY_PLACEHOLDER_TEXT = "Write a reply…";
 
@@ -184,14 +192,25 @@ export function ThreadReplyComposer({
     const submittedDraft = draft;
     const submittedAttachments = replyAttachments;
     const submittedEntryKey = entryKey;
+    // A refused reply is kept again, unless something newer is.
+    const keepAgain = () => {
+      sendingReplies.delete(storageKey);
+      if (readKept(storageKey, isKeptText) === null)
+        writeKept(storageKey, submittedDraft.markdown || null);
+    };
+    const stillHere = () =>
+      isMountedRef.current && entryKeyRef.current === submittedEntryKey;
+    sendingReplies.add(storageKey);
     // A reply that failed to post used to leave only a toast: the composer
     // had already been emptied, so the text was gone. Put it back, but only
     // into this thread's composer and only while it is still empty, so it
     // never replaces newer input.
     const restoreSubmittedReply = () => {
+      if (!stillHere()) {
+        keepAgain();
+        return;
+      }
       if (
-        !isMountedRef.current ||
-        entryKeyRef.current !== submittedEntryKey ||
         hasDiscussionDraftContent(draftRef.current) ||
         replyAttachmentsRef.current.length > 0
       ) {
@@ -220,16 +239,25 @@ export function ThreadReplyComposer({
         replyAttachments,
         restoreSubmittedReply,
       );
-      if (success) {
+      if (!success) {
+        keepAgain();
+        if (stillHere())
+          setSubmitError("Couldn't post your reply. Please try again.");
+        return;
+      }
+      sendingReplies.delete(storageKey);
+      if (readKept(storageKey, isKeptText) === submittedDraft.markdown)
+        writeKept(storageKey, null);
+      if (stillHere()) {
         setDraft(createEmptyDiscussionDraft());
         setReplyAttachments([]);
         setComposerKey((k) => k + 1);
         setSubmitError("");
-      } else {
-        setSubmitError("Couldn't post your reply. Please try again.");
       }
     } catch {
-      setSubmitError("Couldn't post your reply. Please try again.");
+      keepAgain();
+      if (stillHere())
+        setSubmitError("Couldn't post your reply. Please try again.");
     } finally {
       setIsSubmitting(false);
     }

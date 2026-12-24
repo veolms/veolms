@@ -105,6 +105,10 @@ test("a learner can reply to a discussion on a phone, and an unsaved change to i
   await edit.click();
   await page.keyboard.press("End");
   await page.keyboard.type(", changed");
+  await page.goBack();
+  await expect(edit).toHaveCount(0);
+  await page.getByText("A question from my phone").first().click();
+  await expect(edit).toContainText("A reply from my phone, changed");
   await page.goto("/courses");
   await page.goto("/discussions/all");
   await page.getByText("A question from my phone").first().click();

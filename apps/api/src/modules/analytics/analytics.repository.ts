@@ -36,11 +36,14 @@ const refundsOfOrder = sql<number>`(
 
 /**
  * Processed refunds against order line `oi`. An order-level refund (one not
- * tied to a line) is counted against every line of that order: a one-item
- * order, the usual case, is exact.
+ * tied to a line) is shared over the lines by what each cost.
  */
 const refundsOfLine = sql<number>`(
-  select coalesce(sum(r.amount), 0)
+  select coalesce(sum(case when r.order_item_id = oi.id then r.amount
+    else r.amount * oi.final_amount / nullif((
+      select sum(line.final_amount)::numeric from order_items line
+      where line.order_id = o.id
+    ), 0) end), 0)
   from refunds r
   where r.order_id = o.id and r.status = 'processed'
     and (r.order_item_id = oi.id or r.order_item_id is null)

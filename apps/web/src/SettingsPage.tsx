@@ -477,27 +477,30 @@ export function SettingsPage({
           {renderSettingsTab(activeTab)}
         </div>
       ) : (
-        <PanelSlotContext value={panelSlot}>
-          <SwipeableTabPanel
-            tabs={visibleTabIds}
-            activeTab={activeTab}
-            onTabChange={(nextTab) => void navigateTab(nextTab)}
-            tabListRef={tabListRef}
-            id="settings-tab-panel"
-            className="settings-tab-content pb-8"
-            stateAttribute="data-settings-tab"
-            labelledBy={`settings-tab-${activeTab}`}
-            onSwipeStart={prepareSwipeNeighbors}
-            nativeOnFinePointer
-            focusable={false}
-          >
-            {(panelTab) =>
-              panelTab === activeTab || preparedTabs.has(panelTab)
-                ? renderSettingsTab(panelTab)
-                : null
-            }
-          </SwipeableTabPanel>
-        </PanelSlotContext>
+        <SwipeableTabPanel
+          tabs={visibleTabIds}
+          activeTab={activeTab}
+          onTabChange={(nextTab) => void navigateTab(nextTab)}
+          tabListRef={tabListRef}
+          id="settings-tab-panel"
+          className="settings-tab-content pb-8"
+          stateAttribute="data-settings-tab"
+          labelledBy={`settings-tab-${activeTab}`}
+          onSwipeStart={prepareSwipeNeighbors}
+          nativeOnFinePointer
+          focusable={false}
+        >
+          {(panelTab) =>
+            panelTab === activeTab || preparedTabs.has(panelTab) ? (
+              // A tab kept ready out of sight shows no panel.
+              <PanelSlotContext
+                value={panelTab === activeTab ? panelSlot : null}
+              >
+                {renderSettingsTab(panelTab)}
+              </PanelSlotContext>
+            ) : null
+          }
+        </SwipeableTabPanel>
       )}
       <div ref={setPanelSlot} className="contents" />
     </div>

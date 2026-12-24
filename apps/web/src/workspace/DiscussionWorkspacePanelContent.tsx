@@ -17,7 +17,7 @@ import { DiscussionAvatar } from "../learning/DiscussionAvatar";
 import {
   isKeptText,
   readKept,
-  useKeptWriting,
+  useAccountKey,
   writeKept,
 } from "../learning/keptWriting";
 import { accountScopedStorageKey } from "../store/accountScopedStorage";
@@ -218,8 +218,16 @@ function PanelEditForm({
 }) {
   // Kept for the tab until saved or cancelled: closing the panel, or another
   // page, does not lose it.
-  const [kept, setKept] = useKeptWriting(keptName, isKeptText);
-  const draft = createDiscussionDraft(kept ?? initialContent);
+  const keptKey = useAccountKey(keptName);
+  // Read at once: the editor takes its text only as it mounts.
+  const [text, setText] = useState(
+    () => readKept(keptKey, isKeptText) ?? initialContent,
+  );
+  const draft = createDiscussionDraft(text);
+  const change = (next: string) => {
+    setText(next);
+    writeKept(keptKey, next === initialContent ? null : next);
+  };
   const save = () => {
     const content = draft.markdown.trim();
     if (!hasDiscussionDraftContent(draft) || saving) return;
@@ -249,9 +257,7 @@ function PanelEditForm({
         maxHeight="50dvh"
         className="min-h-24"
         mentionsEnabled
-        onChange={(next) =>
-          setKept(next.markdown === initialContent ? null : next.markdown)
-        }
+        onChange={(next) => change(next.markdown)}
       />
       <PanelEditFooter
         saving={saving}

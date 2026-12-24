@@ -56,9 +56,11 @@ export function CourseReorderPanel({
 
   const drag = useCourseDragOrder(ids, setIds);
   const changed = !sameOrder(ids, savedIds);
-  const onOpenChange = (next: boolean) => {
+  const onOpenChange = (next: boolean, details?: { cancel: () => void }) => {
     if (next || !changed || saving) setOpen(next);
-    else
+    else {
+      // Still open while it asks.
+      details?.cancel();
       askFirst(
         {
           title: "Discard the new order?",
@@ -67,6 +69,7 @@ export function CourseReorderPanel({
         },
         () => setOpen(false),
       );
+    }
   };
   const shown = drag.order.filter((id) => byId.has(id));
 

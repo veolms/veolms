@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { useSidePanel } from "./SidePanel";
 
@@ -11,10 +11,21 @@ import { useSidePanel } from "./SidePanel";
 export function useSavedPanel(onBack?: () => void) {
   const { close, unsavedRef } = useSidePanel();
   const savedRef = useRef(false);
+  const goneRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+    };
+  }, []);
   return {
     allows: () => savedRef.current,
     cancel: onBack ?? close,
+    /** A slow save ended after the panel moved on: nobody sees the form. */
+    gone: () => goneRef.current,
     done: () => {
+      // What is open by then is another item: it stays open.
+      if (goneRef.current) return;
       savedRef.current = true;
       unsavedRef.current = false;
       (onBack ?? close)();
