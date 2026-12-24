@@ -51,8 +51,10 @@ function useDrawable(
   // Another upload's picture is never left standing in for this one (the
   // composer's reply quote changes what it quotes).
   const other = loaded?.file && file && loaded.file !== file;
-  const shown =
-    address && drawn.has(address) ? address : other ? undefined : loaded?.url;
+  const ready = address !== undefined && drawn.has(address);
+  // Remembered too, to stand in while the next address loads.
+  if (ready && loaded?.url !== address) setLoaded({ url: address, file });
+  const shown = ready ? address : other ? undefined : loaded?.url;
   const failed = useRef(onFail);
   useEffect(() => {
     failed.current = onFail;
