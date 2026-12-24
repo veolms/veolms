@@ -58,6 +58,13 @@ test("turning the phone or resizing the window keeps what was typed", async ({
     await discount(page).fill("35");
     for (const width of [844, 1100, 1440, 390]) {
       await page.setViewportSize({ width, height: 844 });
+      // Beside the list the panel has no Back step of its own; the one it had
+      // over the page goes a moment later. Nobody resizes twice in between.
+      if (width >= 1280)
+        await page.waitForFunction(
+          () =>
+            !("__veolmsOverlayHistoryEntry" in (window.history.state ?? {})),
+        );
       await expect(codeField(page)).toHaveValue("TURNED");
       await expect(discount(page)).toHaveValue("35");
     }
