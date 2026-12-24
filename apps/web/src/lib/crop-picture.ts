@@ -59,12 +59,14 @@ export async function pictureCanvasToFile(
 /**
  * The part of a picture the person framed, as a new file in the frame's own
  * shape, at most `maxWidth` wide (never larger than the part's own pixels).
+ * With `background`, see-through parts are filled with that colour.
  */
 export async function cropPictureToFile(
   imageUrl: string,
   area: PictureCropArea,
   maxWidth: number,
   fileName: string,
+  background?: string,
 ): Promise<File> {
   if (!(area.width >= 1 && area.height >= 1)) {
     throw new Error(
@@ -83,6 +85,10 @@ export async function cropPictureToFile(
     throw new Error("This browser could not prepare the picture.");
   }
   context.imageSmoothingQuality = "high";
+  if (background) {
+    context.fillStyle = background;
+    context.fillRect(0, 0, width, height);
+  }
   context.drawImage(
     image,
     area.x,

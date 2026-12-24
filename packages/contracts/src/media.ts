@@ -22,6 +22,21 @@ export const MEDIA_MAX_SIZES = {
   document: 100 * 1024 * 1024, // 100MB
 } as const;
 
+/**
+ * A course's cover art: the square picture a phone's media controls show
+ * while a lesson plays in the background. A picture's kept part is at least
+ * `minSide` and is stored at `storedSide`: the CDN's image Worker opens the
+ * whole original in little memory, so it is not stored larger than it needs
+ * to be. `width` is the copy the apps are given, one of the widths the CDN
+ * makes.
+ */
+export const COURSE_COVER_ART = {
+  minSide: 1400,
+  storedSide: 1400,
+  width: 1280,
+  mimeTypes: ["image/jpeg", "image/png", "image/webp"],
+} as const;
+
 // --- Video Jobs & Transcoding ---
 export const VIDEO_JOB_STATUSES = [
   "queued",
