@@ -7,6 +7,7 @@ import type {
 import { sql } from "kysely";
 
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
+import { repeatKey } from "./support-repeats.ts";
 
 export interface NewSupportTicket {
   id: string;
@@ -420,16 +421,36 @@ export async function countUserUnread(
   return Number(row?.count ?? 0);
 }
 
+/** Only tickets with one of these values or, excluding, all the others. */
+export interface TicketChoice<Value> {
+  values: readonly Value[];
+  exclude: boolean;
+}
+
 export interface AdminTicketFilters {
   kind: SupportTicketKind;
-  status?: SupportTicketStatus;
-  category?: SupportTicketCategory;
-  rating?: number;
-  /** A person's id, or null for nobody. */
-  assigneeId?: string | null;
+  status?: TicketChoice<SupportTicketStatus>;
+  category?: TicketChoice<SupportTicketCategory>;
+  rating?: TicketChoice<number>;
+  /** People's ids, null for nobody. */
+  assignee?: TicketChoice<string | null>;
   /** Leave out resolved reports. */
   active?: boolean;
   search?: string;
+}
+
+/** A ticket without a value (nobody, no rating) counts as the value null. */
+function chosen(
+  column: "t.status" | "t.category" | "t.rating" | "t.assignee_id",
+  { values, exclude }: TicketChoice<string | number | null>,
+) {
+  const matches = sql.join(
+    values.map(
+      (value) => sql`${sql.ref(column)} is not distinct from ${value}`,
+    ),
+    sql` or `,
+  );
+  return exclude ? sql<boolean>`not (${matches})` : sql<boolean>`(${matches})`;
 }
 
 function adminTicketsQuery(
@@ -441,17 +462,15 @@ function adminTicketsQuery(
     .innerJoin("users as requester", "requester.id", "t.user_id")
     .leftJoin("users as assignee", "assignee.id", "t.assignee_id")
     .where("t.kind", "=", filters.kind);
-  if (filters.status) query = query.where("t.status", "=", filters.status);
+  if (filters.status) query = query.where(chosen("t.status", filters.status));
   if (filters.active) query = query.where("t.status", "<>", "resolved");
-  if (filters.assigneeId === null) {
-    query = query.where("t.assignee_id", "is", null);
-  } else if (filters.assigneeId) {
-    query = query.where("t.assignee_id", "=", filters.assigneeId);
+  if (filters.assignee) {
+    query = query.where(chosen("t.assignee_id", filters.assignee));
   }
   if (filters.category) {
-    query = query.where("t.category", "=", filters.category);
+    query = query.where(chosen("t.category", filters.category));
   }
-  if (filters.rating) query = query.where("t.rating", "=", filters.rating);
+  if (filters.rating) query = query.where(chosen("t.rating", filters.rating));
   const search = filters.search?.trim();
   if (search) {
     const number = /^#?(\d{1,12})$/u.exec(search)?.[1];
@@ -470,6 +489,38 @@ function adminTicketsQuery(
   return query;
 }
 
+/** The matching tickets as rows: repeats together, led by the newest. */
+function adminTicketRows(
+  database: DatabaseExecutor,
+  filters: AdminTicketFilters,
+) {
+  return database
+    .selectFrom(
+      adminTicketsQuery(database, filters)
+        .select([
+          "t.id",
+          "t.number",
+          "t.created_at",
+          "t.staff_unread",
+          repeatKey.as("key"),
+        ])
+        .as("matched"),
+    )
+    .select([
+      sql<string>`(array_agg(id order by created_at desc, id desc))[1]`.as(
+        "lead_id",
+      ),
+      sql<
+        { id: string; number: number }[]
+      >`json_agg(json_build_object('id', id, 'number', number) order by created_at desc, id desc)`.as(
+        "members",
+      ),
+      sql<boolean>`bool_or(staff_unread)`.as("unread"),
+    ])
+    .groupBy("key")
+    .as("listed");
+}
+
 export async function listAdminTickets(
   database: DatabaseExecutor,
   filters: AdminTicketFilters,
@@ -479,7 +530,12 @@ export async function listAdminTickets(
     cursor: { id: string; createdAt: Date } | null;
   },
 ) {
-  let query = adminTicketsQuery(database, filters).select([
+  const listed = adminTicketsQuery(database, filters).innerJoin(
+    adminTicketRows(database, filters),
+    "listed.lead_id",
+    "t.id",
+  );
+  let query = listed.select([
     "t.id",
     "t.number",
     "t.kind",
@@ -487,12 +543,14 @@ export async function listAdminTickets(
     "t.rating",
     "t.status",
     "t.title",
+    "t.content",
     "t.plain_text",
     "t.page_label",
     "t.contact_allowed",
     "t.created_at",
     "t.last_message_at",
-    "t.staff_unread as unread",
+    "listed.unread",
+    "listed.members",
     "t.priority",
     "t.assignee_id",
     "assignee.display_name as assignee_name",

@@ -1,461 +1,355 @@
+import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
-import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
+import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
 import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
+import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import type {
   SupportAdminTicketSummary,
-  SupportTicketCategory,
   SupportTicketKind,
-  SupportTicketStatus,
 } from "@veolms/contracts/support";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 
-import { InfiniteListEnd } from "../../components/InfiniteListEnd";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { filterTriggerClasses } from "../../components/FilterDropdown";
+import { InfiniteListEnd } from "../../components/InfiniteListEnd";
 import { PageHeading } from "../../components/PageHeading";
-import { TimeAgo } from "../../components/TimeAgo";
-import { DiscussionAvatar } from "../../learning/DiscussionAvatar";
+import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 import { useCapabilities } from "../../services/authorization";
 import {
-  getApplicationScrollElement,
-  scrollApplicationTo,
-  withKeepScroll,
-} from "../../shell/applicationScroll";
-import {
+  useChangeSupportRow,
   useStaffSupportStats,
   useStaffSupportTickets,
   useSupportTeam,
-  type SupportAdminFilters,
 } from "../../services/support";
-import { useAuthStore } from "../../store/auth.store";
+import { withKeepScroll } from "../../shell/applicationScroll";
+import { getNavigationIconColor } from "../../shell/navigation";
 import { SearchField } from "../../team/TeamBits";
-import {
-  CategoryBadge,
-  FEEDBACK_CATEGORY_ORDER,
-  FEEDBACK_STATUS_ORDER,
-  PROBLEM_CATEGORY_ORDER,
-  PROBLEM_STATUS_ORDER,
-  RatingFace,
-  StatusChip,
-  SUPPORT_CATEGORIES,
-  SUPPORT_RATINGS,
-  SUPPORT_STATUSES,
-} from "../supportCatalog";
 import { supportInboxPageClasses } from "../supportLayout";
-import { SupportSelect } from "../SupportSelect";
 import { AutoAssignPanel } from "./AutoAssignPanel";
 import { FeedbackSummary } from "./FeedbackSummary";
+import { ListNotice, type ListNoticeMessage } from "./ListNotice";
 import { StaffTicketPanel } from "./StaffTicketPanel";
-import {
-  AssigneeAvatar,
-  PriorityIcon,
-  QUEUE_PRIORITIES,
-  StatusIcon,
-} from "./supportQueueCatalog";
+import { SupportFiltersBar } from "./SupportFiltersBar";
+import { TicketRow, type RowChange } from "./TicketRow";
+import { defaultFilters, useSupportFilters } from "./useSupportFilters";
+import { useTicketFieldOptions } from "./useTicketFieldOptions";
 
-const ALL = "all";
-/** Reports not resolved yet. */
-const ACTIVE = "active";
-const ANYONE = "anyone";
-type StatusFilter = SupportTicketStatus | typeof ALL | typeof ACTIVE;
+const PAGES = {
+  problem: {
+    title: "Support",
+    description: "Problems reported by learners.",
+    icon: Lifebuoy,
+    search: "Search reports",
+    list: "Reports",
+    noun: "reports",
+  },
+  feedback: {
+    title: "Feedback",
+    description: "What learners think of ProCodrr.",
+    icon: Smiley,
+    search: "Search feedback",
+    list: "Feedback",
+    noun: "feedback",
+  },
+} as const;
 
-/** /support-inbox(/feedback): what learners reported and the feedback they sent. */
+/** /support-inbox: what learners reported. /support-inbox/feedback: what they think. */
 export function SupportInboxPage() {
   const capabilities = useCapabilities();
-  if (capabilities.isLoading) {
-    return <InboxSkeleton />;
-  }
-  if (!capabilities.can("support.read")) return <AccessDenied />;
-  return <SupportInbox canManage={capabilities.can("support.manage")} />;
-}
-
-function SupportInbox({ canManage }: { canManage: boolean }) {
   const { inboxTab } = useParams();
   const kind: SupportTicketKind =
     inboxTab === "feedback" ? "feedback" : "problem";
+  if (capabilities.isLoading) return <InboxSkeleton kind={kind} />;
+  if (!capabilities.can("support.read")) return <AccessDenied />;
+  return (
+    // Two pages: each starts with its own filters.
+    <SupportInbox
+      key={kind}
+      kind={kind}
+      canManage={capabilities.can("support.manage")}
+    />
+  );
+}
+
+function InboxHeading({ kind }: { kind: SupportTicketKind }) {
+  const page = PAGES[kind];
+  const phone = useSidePanelVariant() === "phone";
+  return (
+    <PageHeading
+      id="support-inbox-title"
+      title={page.title}
+      description={phone ? undefined : page.description}
+      icon={
+        <page.icon
+          size={33}
+          weight="fill"
+          aria-hidden="true"
+          className="mr-0.5 shrink-0"
+          style={{ color: getNavigationIconColor(page.title) }}
+        />
+      }
+    />
+  );
+}
+
+function SupportInbox({
+  kind,
+  canManage,
+}: {
+  kind: SupportTicketKind;
+  canManage: boolean;
+}) {
+  const page = PAGES[kind];
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("ticket");
-  const stats = useStaffSupportStats();
-  const viewerId = useAuthStore((state) => state.user?.id);
-
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
-
-  // Reports open on what is still to do; feedback on all of it.
-  const defaultStatus = kind === "problem" ? ACTIVE : ALL;
-  const [status, setStatus] = useState<StatusFilter>(defaultStatus);
-  const [category, setCategory] = useState<SupportTicketCategory | typeof ALL>(
-    ALL,
-  );
-  const [rating, setRating] = useState<string>(ALL);
-  const [assignee, setAssignee] = useState<string>(ANYONE);
-  const [sort, setSort] = useState<"newest" | "oldest">("newest");
+  const stats = useStaffSupportStats(kind === "feedback");
   const team = useSupportTeam(canManage);
+  const members = team.data?.members;
+  const options = useTicketFieldOptions(kind, members);
   const [autoAssignOpen, setAutoAssignOpen] = useState(false);
-  // Filters belong to one tab.
-  useEffect(() => {
-    setStatus(kind === "problem" ? ACTIVE : ALL);
-    setCategory(ALL);
-    setRating(ALL);
-    setAssignee(ANYONE);
-  }, [kind]);
+  const {
+    filters,
+    setFilters,
+    searchInput,
+    setSearchInput,
+    query,
+    inUse,
+    narrowed,
+    clear,
+  } = useSupportFilters(kind);
 
-  const filters = useMemo<SupportAdminFilters>(
-    () => ({
-      kind,
-      sort,
-      ...(status === ACTIVE
-        ? { active: true }
-        : status !== ALL
-          ? { status }
-          : {}),
-      ...(category !== ALL ? { category } : {}),
-      ...(rating !== ALL ? { rating: Number(rating) } : {}),
-      ...(assignee !== ANYONE ? { assignee } : {}),
-      ...(search ? { search } : {}),
-    }),
-    [kind, sort, status, category, rating, assignee, search],
-  );
-  // What is open and listed now, for a page that finishes loading later.
-  const latestView = useRef({ selectedId, filters });
+  const list = useStaffSupportTickets(query);
+  const tickets = list.data?.pages.flatMap((loaded) => loaded.tickets) ?? [];
+  // What is open and listed now, for an answer that comes later.
+  const latestView = useRef({ selectedId, query, tickets });
   useEffect(() => {
-    latestView.current = { selectedId, filters };
+    latestView.current = { selectedId, query, tickets };
   });
-  const list = useStaffSupportTickets(filters);
-  const tickets = list.data?.pages.flatMap((page) => page.tickets) ?? [];
-  const total = list.data?.pages[0]?.totalCount ?? 0;
 
   // The open one is kept in the address, so it can be shared and reloaded.
   // Stepping to the next one replaces the entry rather than adding to it.
-  const select = (ticketId: string | null) => {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (ticketId) next.set("ticket", ticketId);
-        else next.delete("ticket");
-        return next;
-      },
-      // Only the open one changes: the page keeps its scroll position.
-      { replace: Boolean(selectedId), state: withKeepScroll(null) },
-    );
-  };
-  const selectedIndex = tickets.findIndex((ticket) => ticket.id === selectedId);
+  const select = useCallback(
+    (ticketId: string | null) => {
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          if (ticketId) next.set("ticket", ticketId);
+          else next.delete("ticket");
+          return next;
+        },
+        // Only the open one changes: the page keeps its scroll position.
+        {
+          replace: Boolean(latestView.current.selectedId),
+          state: withKeepScroll(null),
+        },
+      );
+    },
+    [setParams],
+  );
+  // One report of a row that stands for several opens the row.
+  const selectedIndex = tickets.findIndex(
+    (ticket) =>
+      ticket.id === selectedId ||
+      ticket.repeats.some((repeat) => repeat.id === selectedId),
+  );
   const selectedTicket = selectedIndex >= 0 ? tickets[selectedIndex] : null;
   const prevId = selectedIndex > 0 ? tickets[selectedIndex - 1]?.id : undefined;
   const nextId =
     selectedIndex >= 0 ? tickets[selectedIndex + 1]?.id : undefined;
 
-  const problems = stats.data?.problems;
-  const feedback = stats.data?.feedback;
+  const [notice, setNotice] = useState<ListNoticeMessage | null>(null);
+  const clearNotice = useCallback(() => setNotice(null), []);
+  const { mutateAsync: changeRow, isPending: changing } = useChangeSupportRow();
+  const change = useCallback(
+    async (
+      ticket: SupportAdminTicketSummary,
+      { body, undo, said }: RowChange,
+    ) => {
+      const repeatIds = ticket.repeats
+        .map((repeat) => repeat.id)
+        .filter((id) => id !== ticket.id);
+      const row = repeatIds.length > 0 ? { repeatIds } : {};
+      const send = (values: typeof body) =>
+        changeRow({ ticketId: ticket.id, body: { ...values, ...row } });
+      setNotice(null);
+      try {
+        const { senderTold } = await send(body);
+        const stays = latestView.current.tickets.some(
+          (item) =>
+            item.id === ticket.id ||
+            item.repeats.some((repeat) => repeat.id === ticket.id),
+        );
+        if (stays) return;
+        setNotice({
+          text: `${said}. It left this list.`,
+          onUndo: () => {
+            setNotice(null);
+            send({ ...undo, undo: true }).then(
+              () =>
+                setNotice({
+                  text: senderTold
+                    ? `Undone. ${ticket.requester.name.split(" ")[0]} was already told, in a chat message, that it was done.`
+                    : "Undone.",
+                }),
+              (error: { message: string }) =>
+                setNotice({ text: error.message, tone: "error" }),
+            );
+          },
+        });
+      } catch (error) {
+        setNotice({
+          text: (error as { message: string }).message,
+          tone: "error",
+        });
+      }
+    },
+    [changeRow],
+  );
 
   return (
     <main
       className={supportInboxPageClasses}
       aria-labelledby="support-inbox-title"
     >
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <PageHeading
-          id="support-inbox-title"
-          title="Support"
-          description="Problems reported by learners, and their feedback on ProCodrr."
-        />
-        <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+      <div className="grid grid-cols-[minmax(max-content,1fr)_minmax(0,318px)_auto] items-start gap-x-3 @max-[480px]/support:grid-cols-[minmax(0,1fr)_auto] @max-[480px]/support:gap-y-3.5 max-[780px]:grid-cols-[minmax(0,1fr)_auto] max-[780px]:gap-y-3.5">
+        <InboxHeading kind={kind} />
+        <div className="flex gap-2.5 @max-[480px]/support:col-span-full @max-[480px]/support:row-start-2 max-[780px]:col-span-full max-[780px]:row-start-2">
           <SearchField
             value={searchInput}
             onChange={setSearchInput}
-            label={kind === "problem" ? "Search reports" : "Search feedback"}
-            placeholder="Search by name, email, text or #number"
+            label={page.search}
+            placeholder={page.search}
             shortcut
-            className="max-w-sm min-w-60 max-sm:flex-1"
+            className="@max-[860px]/support:[&_kbd]:hidden"
           />
-          {canManage ? (
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              onClick={() => setAutoAssignOpen(true)}
-              className={filterTriggerClasses}
-            >
-              <UsersThree size={16} weight="duotone" aria-hidden="true" />
-              Auto-assign
-            </button>
-          ) : null}
+          {/* On a phone the filters are one button here. */}
+          <PhoneOnly>
+            <SupportFiltersBar
+              kind={kind}
+              members={members}
+              filters={filters}
+              onChange={setFilters}
+              inUse={inUse}
+              narrowed={narrowed}
+              total={list.data?.pages[0]?.totalCount}
+              onClear={clear}
+            />
+          </PhoneOnly>
         </div>
+        {canManage ? (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setAutoAssignOpen(true)}
+            className={filterTriggerClasses}
+          >
+            <UsersThree size={17} weight="duotone" aria-hidden="true" />
+            Auto-assign
+          </button>
+        ) : null}
       </div>
       {autoAssignOpen ? (
         <AutoAssignPanel onClose={() => setAutoAssignOpen(false)} />
       ) : null}
 
-      <nav
-        aria-label="Support"
-        className="flex gap-1 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)]"
-      >
-        <InboxTab
-          to="/support-inbox"
-          active={kind === "problem"}
-          label="Reports"
-        >
-          {problems
-            ? `${problems.open + problems.in_progress + problems.waiting} active`
-            : null}
-        </InboxTab>
-        <InboxTab
-          to="/support-inbox/feedback"
-          active={kind === "feedback"}
-          label="Feedback"
-        >
-          {feedback ? `${feedback.new} new` : null}
-        </InboxTab>
-      </nav>
+      {kind === "feedback" ? (
+        <FeedbackSummary stats={stats.data?.feedback} />
+      ) : null}
 
-      {kind === "feedback" ? <FeedbackSummary stats={feedback} /> : null}
-
-      {/* Status chips with their counts, and the viewer's own work. */}
-      <div
-        className="flex flex-wrap items-center gap-1.5"
-        role="toolbar"
-        aria-label="Filter by status"
-      >
-        {kind === "problem" ? (
-          <>
-            <FilterChip
-              selected={status === ACTIVE}
-              onClick={() => setStatus(ACTIVE)}
-              label="All active"
-              count={
-                problems
-                  ? problems.open + problems.in_progress + problems.waiting
-                  : undefined
-              }
-            />
-            {PROBLEM_STATUS_ORDER.map((value) => (
-              <FilterChip
-                key={value}
-                selected={status === value}
-                onClick={() => setStatus(status === value ? ACTIVE : value)}
-                icon={<StatusIcon status={value} size={14} />}
-                label={SUPPORT_STATUSES[value].staffLabel}
-                count={problems?.[value]}
-              />
-            ))}
-          </>
-        ) : (
-          <>
-            <FilterChip
-              selected={status === ALL}
-              onClick={() => setStatus(ALL)}
-              label="Any triage"
-              count={feedback?.total}
-            />
-            {FEEDBACK_STATUS_ORDER.map((value) => (
-              <FilterChip
-                key={value}
-                selected={status === value}
-                onClick={() => setStatus(status === value ? ALL : value)}
-                icon={<StatusIcon status={value} size={14} />}
-                label={SUPPORT_STATUSES[value].staffLabel}
-                count={feedback?.[value]}
-              />
-            ))}
-          </>
-        )}
-        <span
-          className="mx-1 h-5 w-px bg-[color-mix(in_srgb,var(--text)_12%,transparent)]"
-          aria-hidden="true"
+      <PhoneOnly except>
+        <SupportFiltersBar
+          kind={kind}
+          members={members}
+          filters={filters}
+          onChange={setFilters}
+          inUse={inUse}
+          narrowed={narrowed}
+          total={list.data?.pages[0]?.totalCount}
+          onClear={clear}
         />
-        <FilterChip
-          selected={assignee === "me"}
-          onClick={() => setAssignee(assignee === "me" ? ANYONE : "me")}
-          icon={
-            <AssigneeAvatar
-              person={
-                team.data?.members.find((member) => member.id === viewerId) ??
-                null
-              }
-              size={16}
-            />
-          }
-          label="Assigned to me"
-          count={
-            kind === "problem" ? problems?.assignedToMe : feedback?.assignedToMe
-          }
-        />
-      </div>
+      </PhoneOnly>
 
-      <div className="flex flex-wrap items-center gap-2.5">
-        {kind === "feedback" ? (
-          <div
-            className="flex flex-wrap gap-1.5"
-            role="radiogroup"
-            aria-label="Type"
+      {list.isPending ? (
+        <ListSkeleton />
+      ) : list.error && !list.data ? (
+        <ElevatedCard padded className="text-sm text-(--muted)">
+          {list.error.message}{" "}
+          <button
+            type="button"
+            onClick={() => void list.refetch()}
+            className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
           >
-            {([ALL, ...FEEDBACK_CATEGORY_ORDER] as const).map((value) => {
-              const selected = category === value;
-              const count =
-                value === ALL ? feedback?.total : feedback?.[value as "idea"];
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  onClick={() => setCategory(value)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-(--surface-strong) px-3.5 text-[0.8rem] font-semibold text-(--text-secondary) ring-1 ring-transparent ring-inset hover:text-(--text) aria-checked:bg-(--accent)/12 aria-checked:text-(--text) aria-checked:ring-(--accent)"
-                >
-                  {value === ALL ? "All" : SUPPORT_CATEGORIES[value].short}
-                  {count !== undefined ? (
-                    <span className="text-(--muted)">{count}</span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="m-0 mr-auto text-sm text-(--muted)">
-            {total} {total === 1 ? "report" : "reports"}
-          </p>
-        )}
-        <div className="ml-auto flex flex-wrap gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
-          <SupportSelect
-            value={assignee}
-            onValueChange={setAssignee}
-            ariaLabel="Assignee"
-            className="w-48 max-sm:col-span-2 max-sm:w-full"
-            options={[
-              [ANYONE, "Assignee: Anyone"],
-              ["none", "Unassigned"],
-              ["me", "Assigned to me"],
-              ...(team.data?.members ?? [])
-                .filter((member) => member.id !== viewerId)
-                .map((member) => [member.id, member.name] as const),
-            ]}
-          />
-          {kind === "problem" ? (
-            <SupportSelect
-              value={category}
-              onValueChange={setCategory}
-              ariaLabel="Category"
-              className="w-52 max-sm:w-full"
-              options={[
-                [ALL, "All categories"],
-                ...PROBLEM_CATEGORY_ORDER.map(
-                  (value) => [value, SUPPORT_CATEGORIES[value].label] as const,
-                ),
-              ]}
-            />
-          ) : (
-            <>
-              <SupportSelect
-                value={rating}
-                onValueChange={setRating}
-                ariaLabel="Rating"
-                className="w-40 max-sm:w-full"
-                options={[
-                  [ALL, "All ratings"],
-                  ...[...SUPPORT_RATINGS]
-                    .reverse()
-                    .map((item) => [String(item.value), item.label] as const),
-                ]}
+            Try again
+          </button>
+        </ElevatedCard>
+      ) : tickets.length === 0 ? (
+        <EmptyList
+          kind={kind}
+          query={query}
+          narrowed={narrowed}
+          statusUntouched={
+            filters.status.selected.join() ===
+              defaultFilters(kind).status.selected.join() &&
+            filters.status.mode === "include"
+          }
+          onClear={clear}
+          onShowResolved={() =>
+            setFilters({
+              ...filters,
+              status: { selected: ["resolved"], mode: "include" },
+            })
+          }
+        />
+      ) : (
+        <div className={listClasses}>
+          <ul aria-label={page.list} className="m-0 list-none p-0">
+            {tickets.map((ticket) => (
+              <TicketRow
+                key={ticket.id}
+                ticket={ticket}
+                open={ticket === selectedTicket}
+                options={options}
+                canManage={canManage}
+                busy={changing}
+                onOpen={select}
+                onChange={change}
               />
-            </>
-          )}
-          <SupportSelect
-            value={sort}
-            onValueChange={setSort}
-            ariaLabel="Sort"
-            className="w-40 max-sm:w-full"
-            options={[
-              ["newest", "Newest first"],
-              ["oldest", "Oldest first"],
-            ]}
-          />
-        </div>
-      </div>
-
-      <div>
-        {list.isPending ? (
-          <ListSkeleton />
-        ) : list.error && !list.data ? (
-          <ElevatedCard padded className="text-sm text-(--muted)">
-            {list.error.message}{" "}
+            ))}
+          </ul>
+          {list.isFetchNextPageError && !list.isFetchingNextPage ? (
+            <InfiniteListEnd
+              hasNextPage={list.hasNextPage}
+              isFetchingNextPage={list.isFetchingNextPage}
+              isFetchNextPageError
+              fetchNextPage={() => list.fetchNextPage()}
+              label={page.noun}
+            />
+          ) : list.hasNextPage ? (
             <button
               type="button"
-              onClick={() => void list.refetch()}
-              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+              onClick={() => void list.fetchNextPage()}
+              disabled={list.isFetchingNextPage}
+              className="h-12 w-full border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] text-sm font-semibold text-(--text-secondary) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) disabled:opacity-60"
             >
-              Try again
+              {list.isFetchingNextPage ? "Loading…" : "Show more"}
             </button>
-          </ElevatedCard>
-        ) : tickets.length === 0 ? (
-          <ElevatedCard
-            padded
-            className="flex flex-col items-center gap-2 py-12 text-center"
-          >
-            <Tray
-              size={36}
-              weight="duotone"
-              className="text-(--accent-ink,var(--accent))"
-              aria-hidden="true"
-            />
-            <p className="m-0 font-semibold text-(--text)">
-              {kind === "problem" ? "No reports here" : "No feedback here"}
-            </p>
-            <p className="m-0 text-sm text-(--muted)">
-              {search ||
-              status !== defaultStatus ||
-              category !== ALL ||
-              rating !== ALL ||
-              assignee !== ANYONE
-                ? "Nothing matches these filters."
-                : kind === "problem"
-                  ? "Nice work: nothing is waiting."
-                  : "When learners send feedback, it shows up here."}
-            </p>
-          </ElevatedCard>
-        ) : (
-          <div className="flex flex-col gap-3">
-            <ul
-              className={`m-0 grid list-none grid-cols-[minmax(0,1fr)] gap-2.5 p-0 ${kind === "feedback" ? "2xl:grid-cols-2" : ""}`}
-            >
-              {tickets.map((ticket) => (
-                <TicketCard
-                  key={ticket.id}
-                  ticket={ticket}
-                  selected={ticket.id === selectedId}
-                  onSelect={() => select(ticket.id)}
-                />
-              ))}
-            </ul>
-            {list.isFetchNextPageError && !list.isFetchingNextPage ? (
-              <InfiniteListEnd
-                hasNextPage={list.hasNextPage}
-                isFetchingNextPage={list.isFetchingNextPage}
-                isFetchNextPageError
-                fetchNextPage={() => list.fetchNextPage()}
-                label={kind === "problem" ? "reports" : "feedback"}
-              />
-            ) : list.hasNextPage ? (
-              <button
-                type="button"
-                onClick={() => void list.fetchNextPage()}
-                disabled={list.isFetchingNextPage}
-                className="h-10 rounded-lg bg-(--surface-strong) text-sm font-semibold text-(--text-secondary) hover:bg-(--hover) hover:text-(--text) disabled:opacity-60"
-              >
-                {list.isFetchingNextPage ? "Loading…" : "Show more"}
-              </button>
-            ) : null}
-          </div>
-        )}
-      </div>
+          ) : null}
+        </div>
+      )}
+
+      <ListNotice notice={notice} onDone={clearNotice} />
 
       {/* The open report or feedback, in the Discussions page's side panel. */}
       <StaffTicketPanel
         ticketId={selectedId}
-        ticketNumber={selectedTicket?.number ?? null}
+        ticketNumber={
+          selectedTicket?.repeats.find((repeat) => repeat.id === selectedId)
+            ?.number ??
+          selectedTicket?.number ??
+          null
+        }
+        repeats={selectedTicket?.repeats ?? []}
         canManage={canManage}
         onClose={() => select(null)}
         onReopen={select}
@@ -474,13 +368,13 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
             }
             // The last one loaded: bring the next page and open its first.
             if (!list.hasNextPage || list.isFetchingNextPage) return;
-            const requested = { selectedId, filters };
+            const requested = { selectedId, query };
             void list.fetchNextPage().then((result) => {
               // Another one opened, or the filters changed, while it loaded.
               const current = latestView.current;
               if (
                 current.selectedId !== requested.selectedId ||
-                current.filters !== requested.filters
+                current.query !== requested.query
               )
                 return;
               const first = result.data?.pages.at(-1)?.tickets[0];
@@ -493,250 +387,115 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
   );
 }
 
-function InboxTab({
-  to,
-  active,
-  label,
+/** Its content on a phone only or, with `except`, everywhere else. */
+function PhoneOnly({
+  except = false,
   children,
 }: {
-  to: string;
-  active: boolean;
-  label: string;
-  children?: React.ReactNode;
+  except?: boolean;
+  children: React.ReactNode;
 }) {
-  return (
-    <Link
-      to={to}
-      aria-current={active ? "page" : undefined}
-      className="-mb-px inline-flex h-11 items-center gap-2 border-b-2 border-transparent px-3 text-sm font-semibold text-(--muted) no-underline transition-colors hover:text-(--text) aria-[current=page]:border-(--accent) aria-[current=page]:text-(--text)"
-    >
-      {label}
-      {children ? (
-        <span className="rounded-full bg-(--surface-strong) px-2 py-0.5 text-xs font-semibold text-(--text-secondary)">
-          {children}
-        </span>
-      ) : null}
-    </Link>
-  );
+  const phone = useSidePanelVariant() === "phone";
+  return phone === except ? null : children;
 }
 
-/** A filter that is on or off, with how many it would show. */
-function FilterChip({
-  selected,
-  onClick,
-  icon,
-  label,
-  count,
+const listClasses =
+  "overflow-clip rounded-2xl bg-(--card-surface) shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_5%,transparent)]";
+
+function EmptyList({
+  kind,
+  query,
+  narrowed,
+  statusUntouched,
+  onClear,
+  onShowResolved,
 }: {
-  selected: boolean;
-  onClick: () => void;
-  icon?: React.ReactNode;
-  label: string;
-  count: number | undefined;
+  kind: SupportTicketKind;
+  query: Parameters<typeof useStaffSupportTickets>[0];
+  narrowed: boolean;
+  statusUntouched: boolean;
+  onClear: () => void;
+  onShowResolved: () => void;
 }) {
+  // Looked for among the active ones only: say when the match is resolved.
+  const lookInResolved = kind === "problem" && narrowed && statusUntouched;
+  const resolved = useStaffSupportTickets(
+    { ...query, statuses: "resolved", statusMode: "include" },
+    lookInResolved,
+  );
+  const resolvedCount = lookInResolved
+    ? (resolved.data?.pages[0]?.totalCount ?? 0)
+    : 0;
+  const buttonClasses =
+    "mt-2 h-10 rounded-lg bg-(--surface-strong) px-4 text-sm font-semibold text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)";
   return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={onClick}
-      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-(--surface-strong) px-2.5 text-[0.8rem] font-semibold text-(--text-secondary) ring-1 ring-transparent transition-colors ring-inset hover:text-(--text) aria-pressed:bg-(--accent)/12 aria-pressed:text-(--text) aria-pressed:ring-(--accent)/60"
+    <div
+      className={`${listClasses} flex flex-col items-center gap-1.5 px-5 py-12 text-center`}
     >
-      {icon}
-      {label}
-      {count !== undefined ? (
-        <span className="rounded-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-1.5 text-[0.7rem] text-(--text-secondary) tabular-nums">
-          {count}
-        </span>
+      <Tray
+        size={36}
+        weight="duotone"
+        className="text-(--muted)"
+        aria-hidden="true"
+      />
+      <p className="m-0 font-semibold text-(--text)">
+        {kind === "problem" ? "No reports here" : "No feedback here"}
+      </p>
+      <p className="m-0 text-sm text-(--muted)">
+        {resolvedCount > 0
+          ? resolvedCount === 1
+            ? "1 resolved report matches."
+            : `${resolvedCount} resolved reports match.`
+          : narrowed
+            ? "Nothing matches these filters."
+            : kind === "problem"
+              ? "Nice work: nothing is waiting."
+              : "When learners send feedback, it shows up here."}
+      </p>
+      {resolvedCount > 0 ? (
+        <button
+          type="button"
+          onClick={onShowResolved}
+          className={buttonClasses}
+        >
+          Show resolved
+        </button>
+      ) : narrowed ? (
+        <button type="button" onClick={onClear} className={buttonClasses}>
+          Clear filters
+        </button>
       ) : null}
-    </button>
+    </div>
   );
-}
-
-function TicketCard({
-  ticket,
-  selected,
-  onSelect,
-}: {
-  ticket: SupportAdminTicketSummary;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  const rating = SUPPORT_RATINGS.find((item) => item.value === ticket.rating);
-  const isFeedback = ticket.kind === "feedback";
-  const itemRef = useRef<HTMLLIElement>(null);
-  // Stepped to with the panel's arrows: brought to the middle of the list
-  // when it is not fully in view, as on the Discussions page.
-  useEffect(() => {
-    if (selected) revealInList(itemRef.current);
-  }, [selected]);
-  return (
-    <li ref={itemRef}>
-      <ElevatedCard
-        as="button"
-        type="button"
-        aria-current={selected ? "true" : undefined}
-        onClick={onSelect}
-        className="flex w-full flex-col gap-2.5 px-4 py-3.5 text-left item-look"
-      >
-        <span className="flex w-full items-start gap-3">
-          {isFeedback && rating ? (
-            <span
-              className="grid size-10 shrink-0 place-items-center rounded-xl"
-              style={{
-                color: rating.color,
-                backgroundColor: `color-mix(in srgb, ${rating.color} 14%, transparent)`,
-              }}
-              aria-hidden="true"
-            >
-              <RatingFace rating={rating.value} size={24} />
-            </span>
-          ) : (
-            <CategoryBadge category={ticket.category} />
-          )}
-          <span className="min-w-0 flex-1">
-            <span className="flex items-start gap-2">
-              {ticket.unread ? (
-                <span
-                  className="mt-1.5 size-2 shrink-0 rounded-full bg-(--accent)"
-                  aria-label="New"
-                />
-              ) : null}
-              <span
-                className={`line-clamp-2 text-[0.92rem] leading-snug [overflow-wrap:anywhere] text-(--text) ${ticket.unread ? "font-bold" : "font-semibold"}`}
-              >
-                {isFeedback ? ticket.snippet : ticket.title}
-              </span>
-            </span>
-            <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-(--muted)">
-              <span
-                className="font-semibold"
-                style={{ color: SUPPORT_CATEGORIES[ticket.category].color }}
-              >
-                {SUPPORT_CATEGORIES[ticket.category].short}
-              </span>
-              {rating && isFeedback ? (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{rating.label}</span>
-                </>
-              ) : null}
-              <span aria-hidden="true">·</span>
-              <span>#{ticket.number}</span>
-              <span aria-hidden="true">·</span>
-              <TimeAgo value={ticket.createdAt} />
-            </span>
-          </span>
-          <span className="flex shrink-0 flex-col items-end gap-1.5">
-            <StatusChip status={ticket.status} staff />
-            {ticket.priority ? (
-              <span
-                className="inline-flex items-center gap-1 text-[0.7rem] font-semibold text-(--muted)"
-                title={`Priority: ${QUEUE_PRIORITIES[ticket.priority].label}`}
-              >
-                <PriorityIcon priority={ticket.priority} size={13} />
-                {QUEUE_PRIORITIES[ticket.priority].label}
-              </span>
-            ) : null}
-          </span>
-        </span>
-        {isFeedback ? null : (
-          <span className="line-clamp-2 text-[0.82rem] leading-5 text-(--text-secondary)">
-            {ticket.snippet}
-          </span>
-        )}
-        <span className="flex w-full items-center gap-2 text-xs text-(--muted)">
-          <DiscussionAvatar
-            src={ticket.requester.avatarUrl}
-            className="size-5"
-            width={20}
-            height={20}
-          />
-          <span className="truncate font-medium text-(--text-secondary)">
-            {ticket.requester.name}
-          </span>
-          {ticket.pageLabel ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="truncate">{ticket.pageLabel}</span>
-            </>
-          ) : null}
-          {isFeedback && ticket.contactAllowed ? (
-            <span className="ml-auto shrink-0 rounded-full bg-emerald-400/12 px-2 py-0.5 font-semibold text-emerald-700 [:root[data-theme=dark]_&]:text-emerald-300">
-              Can contact
-            </span>
-          ) : null}
-          {ticket.replyCount > 0 ? (
-            <span
-              className={`shrink-0 ${isFeedback && ticket.contactAllowed ? "" : "ml-auto"}`}
-            >
-              {ticket.replyCount}{" "}
-              {ticket.replyCount === 1 ? "reply" : "replies"}
-            </span>
-          ) : null}
-          {/* Who works on it, at the card's bottom-right. */}
-          <span
-            className={`shrink-0 ${ticket.replyCount > 0 || (isFeedback && ticket.contactAllowed) ? "" : "ml-auto"}`}
-            title={
-              ticket.assignee
-                ? `Assigned to ${ticket.assignee.name}`
-                : "Unassigned"
-            }
-          >
-            <AssigneeAvatar person={ticket.assignee} size={22} />
-            <span className="sr-only">
-              {ticket.assignee
-                ? `Assigned to ${ticket.assignee.name}`
-                : "Unassigned"}
-            </span>
-          </span>
-        </span>
-      </ElevatedCard>
-    </li>
-  );
-}
-
-function revealInList(item: HTMLElement | null) {
-  if (!item) return;
-  const scroller = getApplicationScrollElement();
-  const view = scroller?.getBoundingClientRect() ?? {
-    top: 0,
-    bottom: window.innerHeight,
-    height: window.innerHeight,
-  };
-  const rect = item.getBoundingClientRect();
-  if (rect.top >= view.top && rect.bottom <= view.bottom) return;
-  const current = scroller ? scroller.scrollTop : window.scrollY;
-  scrollApplicationTo({
-    top: current + rect.top - view.top - (view.height - rect.height) / 2,
-    behavior: "smooth",
-  });
 }
 
 function ListSkeleton() {
   return (
-    <div className="flex flex-col gap-2.5" aria-hidden="true">
-      {[0, 1, 2, 3].map((row) => (
-        <ElevatedCard
+    <div className={listClasses} aria-hidden="true">
+      {[0, 1, 2, 3, 4].map((row) => (
+        <div
           key={row}
-          as="div"
-          className="flex items-start gap-3 px-4 py-4"
+          className="grid grid-cols-[44px_132px_minmax(0,1fr)] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 py-4 first:border-t-0 max-[780px]:grid-cols-[44px_minmax(0,1fr)] max-[780px]:px-4"
         >
-          <span className="size-10 rounded-xl bg-(--surface-strong)" />
-          <span className="flex-1">
-            <span className="block h-3.5 w-1/2 rounded bg-(--surface-strong)" />
-            <span className="mt-2 block h-3 w-1/3 rounded bg-(--surface-strong)" />
-            <span className="mt-3 block h-3 w-4/5 rounded bg-(--surface-strong)" />
+          <span className="size-11 rounded-full bg-(--surface-strong)" />
+          <span className="flex flex-col gap-2.5 pt-1.5">
+            <span className="h-3.5 w-24 rounded bg-(--surface-strong)" />
+            <span className="h-3 w-16 rounded bg-(--surface-strong)" />
           </span>
-        </ElevatedCard>
+          <span className="flex flex-col gap-2.5 pt-1.5 max-[780px]:col-span-full max-[780px]:mt-2">
+            <span className="h-3.5 w-4/5 rounded bg-(--surface-strong)" />
+            <span className="h-3 w-2/5 rounded bg-(--surface-strong)" />
+          </span>
+        </div>
       ))}
     </div>
   );
 }
 
-function InboxSkeleton() {
+function InboxSkeleton({ kind }: { kind: SupportTicketKind }) {
   return (
     <main className={supportInboxPageClasses} aria-busy="true">
-      <span className="block h-9 w-40 rounded-lg bg-(--surface-strong)" />
+      <InboxHeading kind={kind} />
       <ListSkeleton />
     </main>
   );

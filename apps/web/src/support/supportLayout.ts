@@ -7,7 +7,7 @@ export const supportPageClasses =
 
 /** The team's Support page uses the full width, like Orders. */
 export const supportInboxPageClasses =
-  "mx-auto flex w-full min-w-0 max-w-[1800px] flex-col gap-5 font-sans";
+  "@container/support mx-auto flex w-full min-w-0 max-w-[1800px] flex-col gap-4";
 
 export const supportFieldLabelClasses =
   "mb-2.5 block text-sm font-semibold text-(--text)";

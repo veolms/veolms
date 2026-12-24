@@ -20,6 +20,8 @@ export interface StaffTicketPanelProps {
   ticketId: string | null;
   /** Its reference, shown in the panel's header while it loads. */
   ticketNumber: number | null;
+  /** The reports its row stands for, when the same error came several times. */
+  repeats: readonly { id: string; number: number }[];
   canManage: boolean;
   onClose: () => void;
   /** Shows this one again (the last one shown). */
@@ -31,6 +33,7 @@ export interface StaffTicketPanelProps {
 export function StaffTicketPanel({
   ticketId,
   ticketNumber,
+  repeats,
   canManage,
   onClose,
   onReopen,

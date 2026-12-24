@@ -129,10 +129,10 @@ export const QUEUE_PRIORITIES: Record<
 
 export const PRIORITY_ORDER = [
   NO_PRIORITY,
-  "urgent",
-  "high",
-  "medium",
   "low",
+  "medium",
+  "high",
+  "urgent",
 ] as const;
 
 export function PriorityIcon({

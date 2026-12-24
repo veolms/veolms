@@ -1,34 +1,24 @@
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
-import type {
-  SupportPriority,
-  SupportTicketCategory,
-  SupportTicketDetail,
-  SupportTicketStatus,
-} from "@veolms/contracts/support";
+import type { SupportTicketDetail } from "@veolms/contracts/support";
 import { useEffect, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { useSupportTeam, useUpdateSupportTicket } from "../../services/support";
 import { useAuthStore } from "../../store/auth.store";
-import {
-  FEEDBACK_CATEGORY_ORDER,
-  FEEDBACK_STATUS_ORDER,
-  PROBLEM_CATEGORY_ORDER,
-  PROBLEM_STATUS_ORDER,
-  SUPPORT_CATEGORIES,
-  SUPPORT_STATUSES,
-} from "../supportCatalog";
-import { PropertyPicker, type PickerOption } from "./PropertyPicker";
+import { SUPPORT_CATEGORIES, SUPPORT_STATUSES } from "../supportCatalog";
+import { PropertyPicker } from "./PropertyPicker";
 import {
   AssigneeAvatar,
   NO_PRIORITY,
-  NoAssigneeIcon,
-  PRIORITY_ORDER,
   PriorityIcon,
   QUEUE_PRIORITIES,
-  QUEUE_STATUSES,
   StatusIcon,
 } from "./supportQueueCatalog";
+import {
+  CategoryIcon,
+  UNASSIGNED,
+  useTicketFieldOptions,
+} from "./useTicketFieldOptions";
 
 export type TicketField = "status" | "assignee" | "priority" | "category";
 type Field = TicketField;
@@ -40,8 +30,6 @@ const FIELD_KEYS: Record<string, Field> = {
   p: "priority",
   c: "category",
 };
-
-const UNASSIGNED = "none";
 
 /**
  * The ticket's Properties, one row per field, each a picker: Status (S),
@@ -89,75 +77,10 @@ export function TicketProperties({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [canManage, setOpenField]);
 
-  const statusOrder = isProblem ? PROBLEM_STATUS_ORDER : FEEDBACK_STATUS_ORDER;
-  const statusOptions: PickerOption<SupportTicketStatus>[] = statusOrder.map(
-    (status, index) => ({
-      value: status,
-      label: SUPPORT_STATUSES[status].staffLabel,
-      description: QUEUE_STATUSES[status].description,
-      icon: <StatusIcon status={status} size={17} />,
-      shortcut: String(index + 1),
-    }),
-  );
-
-  const members = team.data?.members ?? [];
-  const assigneeOptions: PickerOption<string>[] = [
-    {
-      value: UNASSIGNED,
-      label: "No assignee",
-      icon: <NoAssigneeIcon size={22} />,
-      shortcut: "0",
-    },
-    ...members.map((member) => {
-      const open = isProblem ? member.openReports : member.openFeedback;
-      return {
-        value: member.id,
-        label: member.name,
-        note: member.id === viewerId ? "(you)" : undefined,
-        description: `${member.roleLabel} · ${open} ${isProblem ? "open" : "feedback"}`,
-        icon: <AssigneeAvatar person={member} size={22} />,
-        group: member.id === viewerId ? undefined : "Team",
-      };
-    }),
-  ];
+  const options = useTicketFieldOptions(ticket.kind, team.data?.members);
   // Someone assigned who has since left the team still shows as assigned.
   const assignee = staff?.assignee ?? null;
-
-  const priorityOptions: PickerOption<SupportPriority | typeof NO_PRIORITY>[] =
-    PRIORITY_ORDER.map((priority, index) => ({
-      value: priority,
-      label: QUEUE_PRIORITIES[priority].label,
-      icon: (
-        <PriorityIcon
-          priority={priority === NO_PRIORITY ? null : priority}
-          size={17}
-        />
-      ),
-      shortcut: String(index),
-    }));
-
-  const categoryOptions: PickerOption<SupportTicketCategory>[] = (
-    isProblem ? PROBLEM_CATEGORY_ORDER : FEEDBACK_CATEGORY_ORDER
-  ).map((category) => {
-    const info = SUPPORT_CATEGORIES[category];
-    const CategoryGlyph = info.icon;
-    return {
-      value: category,
-      label: info.label,
-      icon: (
-        <CategoryGlyph
-          size={17}
-          weight="duotone"
-          aria-hidden="true"
-          className="shrink-0"
-          style={{ color: info.color }}
-        />
-      ),
-    };
-  });
-
   const category = SUPPORT_CATEGORIES[ticket.category];
-  const CategoryGlyph = category.icon;
   const pickerProps = (field: Field) => ({
     open: openField === field,
     onOpenChange: (next: boolean) => setOpenField(next ? field : null),
@@ -174,7 +97,7 @@ export function TicketProperties({
           <PropertyPicker
             label="Status"
             value={ticket.status}
-            options={statusOptions}
+            options={options.status}
             onSelect={(status) => update.mutate({ status })}
             searchPlaceholder="Change status…"
             shortcutKey="S"
@@ -194,7 +117,7 @@ export function TicketProperties({
           <PropertyPicker
             label="Assignee"
             value={assignee?.id ?? UNASSIGNED}
-            options={assigneeOptions}
+            options={options.assignee}
             onSelect={(id) =>
               update.mutate({ assigneeId: id === UNASSIGNED ? null : id })
             }
@@ -234,7 +157,7 @@ export function TicketProperties({
           <PropertyPicker
             label="Priority"
             value={staff?.priority ?? NO_PRIORITY}
-            options={priorityOptions}
+            options={options.priority}
             onSelect={(priority) =>
               update.mutate({
                 priority: priority === NO_PRIORITY ? null : priority,
@@ -257,19 +180,13 @@ export function TicketProperties({
           <PropertyPicker
             label="Category"
             value={ticket.category}
-            options={categoryOptions}
+            options={options.category}
             onSelect={(next) => update.mutate({ category: next })}
             searchPlaceholder="Change category…"
             shortcutKey="C"
             trigger={
               <>
-                <CategoryGlyph
-                  size={15}
-                  weight="duotone"
-                  aria-hidden="true"
-                  className="shrink-0"
-                  style={{ color: category.color }}
-                />
+                <CategoryIcon category={ticket.category} size={15} />
                 <span className="truncate">{category.label}</span>
               </>
             }

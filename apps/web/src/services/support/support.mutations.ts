@@ -7,6 +7,7 @@ import type {
   SupportTicketCategory,
   SupportTicketDetail,
   UpdateSupportTicketRequest,
+  UpdateSupportTicketResponse,
 } from "@veolms/contracts";
 
 import type { ApiError } from "../../lib/api-error";
@@ -68,6 +69,33 @@ export function useUpdateSupportTicket(ticketId: string) {
       },
     },
   );
+}
+
+/**
+ * The same from a row of the list. Resolves once the list is up to date, so
+ * the page can say when the row left it.
+ */
+export function useChangeSupportRow() {
+  const queryClient = useQueryClient();
+  const refresh = async () => {
+    for (const queryKey of [
+      // The other reports of the row may be open or kept too.
+      [...supportKeys.all, "ticket"],
+      supportKeys.staffStats(),
+      supportKeys.team(),
+    ])
+      void queryClient.invalidateQueries({ queryKey });
+    await queryClient.invalidateQueries({ queryKey: supportKeys.staffLists() });
+  };
+  return useMutation<
+    UpdateSupportTicketResponse,
+    ApiError,
+    { ticketId: string; body: UpdateSupportTicketRequest }
+  >({
+    mutationFn: ({ ticketId, body }) =>
+      supportService.updateTicket(ticketId, body),
+    onSettled: refresh,
+  });
 }
 
 export type SupportMessageAction =

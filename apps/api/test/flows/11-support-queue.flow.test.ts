@@ -76,6 +76,8 @@ interface Detail {
 }
 interface Summary {
   id: string;
+  snippet: string;
+  unread: boolean;
   assignee: Person | null;
   priority: string | null;
 }
@@ -270,6 +272,301 @@ test("the list filters by assignee and leaves out what is done", async () => {
     await helper.client.get("/v1/support/admin/stats"),
   );
   assert.equal(stats.problems.assignedToMe, 1);
+});
+
+test("the list takes several choices at once, or everything but those", async () => {
+  // first: in progress, a bug, the helper's. second: resolved, video, the admin's.
+  const third = await report("Coupon code is refused at checkout");
+  ok(
+    await admin.patch(`/v1/support/tickets/${third.id}`, {
+      assigneeId: null,
+      category: "payment",
+    }),
+  );
+  const found = async (query: string) => {
+    const all = await list(admin, `limit=100&${query}`);
+    return [first.id, second.id, third.id].map((id) =>
+      all.some((ticket) => ticket.id === id),
+    );
+  };
+  assert.deepEqual(await found("statuses=open,in_progress"), [
+    true,
+    false,
+    true,
+  ]);
+  assert.deepEqual(await found("statuses=open&statusMode=exclude"), [
+    true,
+    true,
+    false,
+  ]);
+  assert.deepEqual(await found("categories=bug,payment"), [true, false, true]);
+  assert.deepEqual(await found("categories=bug&categoryMode=exclude"), [
+    false,
+    true,
+    true,
+  ]);
+  assert.deepEqual(await found("assignees=me,none"), [false, true, true]);
+  assert.deepEqual(await found(`assignees=${helper.userId}`), [
+    true,
+    false,
+    false,
+  ]);
+  // Everyone but the caller: a report nobody has is not the caller's.
+  assert.deepEqual(await found("assignees=me&assigneeMode=exclude"), [
+    true,
+    false,
+    true,
+  ]);
+  assert.deepEqual(await found("assignees=none&assigneeMode=exclude"), [
+    true,
+    true,
+    false,
+  ]);
+  assert.equal(
+    (await admin.get("/v1/support/admin/tickets?kind=problem&statuses=lost"))
+      .status,
+    400,
+  );
+});
+
+test("feedback is filtered by several ratings, and Exclude keeps what has none", async () => {
+  const send = async (rating: number | null) =>
+    ok<{ id: string }>(
+      await learner.client.post("/v1/support/tickets", {
+        kind: "feedback",
+        category: "idea",
+        rating,
+        content: `Rated ${rating}`,
+      }),
+      201,
+    ).id;
+  const sent = [await send(1), await send(4), await send(null)];
+  const found = async (query: string) => {
+    const { tickets } = ok<{ tickets: Summary[] }>(
+      await admin.get(`/v1/support/admin/tickets?kind=feedback&${query}`),
+    );
+    return sent.map((id) => tickets.some((ticket) => ticket.id === id));
+  };
+  assert.deepEqual(await found("ratings=1,4"), [true, true, false]);
+  assert.deepEqual(await found("ratings=1&ratingMode=exclude"), [
+    false,
+    true,
+    true,
+  ]);
+});
+
+test("a row shows the whole message, and changing it from there leaves it unread", async () => {
+  const words = "The payment went through but the course is still locked. ";
+  const long = await report(words.repeat(12));
+  const row = async () =>
+    (await list(admin, "limit=100")).find((ticket) => ticket.id === long.id);
+  assert.equal((await row())?.snippet, words.repeat(12).trim());
+  assert.equal((await row())?.unread, true);
+
+  ok(await admin.patch(`/v1/support/tickets/${long.id}`, { priority: "high" }));
+  assert.equal((await row())?.priority, "high");
+  assert.equal((await row())?.unread, true);
+
+  ok(await admin.get(`/v1/support/tickets/${long.id}?as=staff`));
+  assert.equal((await row())?.unread, false);
+});
+
+/** What the player's "Report" button writes (videoProblemReport.ts). */
+function playerReport(second: number, lesson = "Event loop", code = "3016") {
+  return [
+    "Video error reported by the learner from the player.",
+    "",
+    `Lesson: ${lesson}`,
+    "Page: https://procodrr.test/learn/node/event-loop",
+    `Error: ${code} (media): The video got stuck.`,
+    `Reported at: 2026-12-24T10:00:${String(second).padStart(2, "0")}.000Z`,
+    "Requests in the last minutes: 4, failed: 0",
+    "",
+    "The screenshot and the full request list are attached (video-report.json).",
+  ].join("\n");
+}
+
+test("the player's repeated error is one row; what a person wrote never is", async () => {
+  const viewer = await signedUpLearner(flow, "viewer");
+  const send = async (content: string, pageLabel = "Event loop") => {
+    const { id } = ok<{ id: string }>(
+      await viewer.client.post("/v1/support/tickets", {
+        kind: "problem",
+        category: "video",
+        content,
+        pagePath: "/learn/node/event-loop",
+        pageLabel,
+      }),
+      201,
+    );
+    // Auto-assign shares them out; here nobody has them.
+    ok(await admin.patch(`/v1/support/tickets/${id}`, { assigneeId: null }));
+    return id;
+  };
+  const oldest = await send(playerReport(1));
+  const middle = await send(playerReport(2));
+  const newest = await send(playerReport(3));
+  const otherLesson = await send(playerReport(4, "Streams"), "Streams");
+  const otherError = await send(playerReport(5, "Event loop", "1001"));
+  const written = await send("The video got stuck");
+  const writtenAgain = await send("The video got stuck");
+  const mine = [
+    ...[oldest, middle, newest, otherLesson, otherError],
+    ...[written, writtenAgain],
+  ];
+  const page = async (query: string) =>
+    ok<{ tickets: Row[]; totalCount: number; nextCursor: string | null }>(
+      await admin.get(
+        `/v1/support/admin/tickets?kind=problem&search=got%20stuck&${query}`,
+      ),
+    );
+  interface Row extends Summary {
+    repeats: { id: string; number: number }[];
+  }
+  const rows = async () => (await page("limit=100")).tickets;
+
+  assert.deepEqual(
+    (await rows()).map((row) => row.id),
+    [writtenAgain, written, otherError, otherLesson, newest],
+  );
+  const folded = (await rows()).find((row) => row.id === newest)!;
+  assert.deepEqual(
+    folded.repeats.map((repeat) => repeat.id),
+    [newest, middle, oldest],
+  );
+  assert.equal(folded.snippet, "Video player: The video got stuck.");
+  assert.deepEqual((await rows())[0]?.repeats, []);
+
+  // Pages hold rows; the total counts every report.
+  const seen: string[] = [];
+  let cursor: string | null = "";
+  while (cursor !== null) {
+    const next = await page(`limit=2${cursor ? `&cursor=${cursor}` : ""}`);
+    assert.equal(next.totalCount, mine.length);
+    seen.push(...next.tickets.map((row) => row.id));
+    cursor = next.nextCursor;
+  }
+  assert.deepEqual(
+    seen,
+    (await rows()).map((row) => row.id),
+  );
+
+  // Only true repeats change together, and only for who may change them.
+  const change = (client: FlowClient, body: Record<string, unknown>) =>
+    client.patch(`/v1/support/tickets/${newest}`, body);
+  refused(
+    await change(viewer.client, {
+      status: "resolved",
+      repeatIds: [middle, oldest],
+    }),
+    403,
+    "PERMISSION_DENIED",
+  );
+  refused(
+    await change(admin, { priority: "high", repeatIds: [middle, written] }),
+    409,
+    "SUPPORT_REPEATS_CHANGED",
+  );
+  refused(
+    await change(admin, { priority: "high", repeatIds: [otherLesson] }),
+    409,
+    "SUPPORT_REPEATS_CHANGED",
+  );
+  assert.ok((await rows()).every((row) => row.priority === null));
+
+  // Given to the helper: all three, one notice, still new to everyone.
+  ok(
+    await change(admin, {
+      assigneeId: helper.userId,
+      repeatIds: [middle, oldest],
+    }),
+  );
+  const given = (await rows()).find((row) => row.id === newest)!;
+  assert.equal(given.repeats.length, 3);
+  assert.equal(given.assignee?.id, helper.userId);
+  assert.equal(given.unread, true);
+  const notices = async () =>
+    (
+      await flow.database
+        .selectFrom("outbox_events")
+        .select("id")
+        .where("event_type", "=", "support.assigned")
+        .where((eb) =>
+          eb.or(
+            [newest, middle, oldest].map((id) =>
+              eb("dedupe_key", "like", `support.assigned:${id}:%`),
+            ),
+          ),
+        )
+        .execute()
+    ).length;
+  const told = await notices();
+
+  // Taken back and undone: it is the helper's again, and no second notice.
+  ok(await change(admin, { assigneeId: null, repeatIds: [middle, oldest] }));
+  ok(
+    await change(admin, {
+      assigneeId: helper.userId,
+      repeatIds: [middle, oldest],
+      undo: true,
+    }),
+  );
+  assert.equal(await notices(), told);
+
+  // Someone takes one: it leaves the row, and the old row changes nothing.
+  ok(
+    await admin.patch(`/v1/support/tickets/${oldest}`, { assigneeId: adminId }),
+  );
+  refused(
+    await change(admin, { priority: "low", repeatIds: [middle, oldest] }),
+    409,
+    "SUPPORT_REPEATS_CHANGED",
+  );
+
+  // Opening the row reads the reports in it, not the one that left it.
+  ok(await admin.get(`/v1/support/tickets/${newest}?as=staff`));
+  const unread = new Map((await rows()).map((row) => [row.id, row.unread]));
+  assert.equal(unread.get(newest), false);
+  assert.equal(unread.get(oldest), true);
+
+  // Once somebody writes in one, it stands alone.
+  ok(
+    await viewer.client.post(`/v1/support/tickets/${middle}/messages`, {
+      content: "It happens every evening",
+    }),
+    201,
+  );
+  assert.ok((await rows()).every((row) => row.repeats.length === 0));
+});
+
+test("reading reports is not enough to change one from the list", async () => {
+  const reader = await signedUpLearner(flow, "reader");
+  const roleId = crypto.randomUUID();
+  await flow.database
+    .insertInto("roles")
+    .values({ id: roleId, name: `support_reader_${Date.now()}` })
+    .execute();
+  const permission = await flow.database
+    .selectFrom("permissions")
+    .select("id")
+    .where("permission_key", "=", "support.read")
+    .executeTakeFirstOrThrow();
+  await flow.database
+    .insertInto("role_permissions")
+    .values({ role_id: roleId, permission_id: permission.id, effect: "allow" })
+    .execute();
+  await flow.database
+    .insertInto("user_roles")
+    .values({ user_id: reader.userId, role_id: roleId })
+    .execute();
+  assert.ok((await list(reader.client, "limit=100")).length > 0);
+  refused(
+    await reader.client.patch(`/v1/support/tickets/${first.id}`, {
+      priority: "low",
+    }),
+    403,
+    "PERMISSION_DENIED",
+  );
 });
 
 test("a note is edited, pinned and deleted by its author or an admin", async () => {

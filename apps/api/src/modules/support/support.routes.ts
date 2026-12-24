@@ -24,6 +24,7 @@ import {
   supportTicketViewQuerySchema,
   supportUnreadResponseSchema,
   updateSupportTicketRequestSchema,
+  updateSupportTicketResponseSchema,
 } from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
 
@@ -196,15 +197,16 @@ const supportRoutes: RoutePlugin = async (app, options) => {
         summary:
           "Change the status, assignee, priority or category of a report or feedback",
         description:
-          "Each change is logged in the ticket's Activity. A new assignee other than the caller is notified by email and in the app.",
+          "Each change is logged in the ticket's Activity. A new assignee other than the caller is notified by email and in the app. With `repeatIds`, the row's other reports change in the same step, or none do; the sender and the assignee are told once.",
         params: supportTicketParamsSchema,
         body: updateSupportTicketRequestSchema,
         response: {
-          200: jsonResponse("The ticket.", supportTicketDetailSchema),
+          200: jsonResponse("The ticket.", updateSupportTicketResponseSchema),
           400: errorResponse("Status does not apply"),
           401: errorResponse("Authentication required"),
           403: errorResponse("Missing support.manage"),
           404: errorResponse("Not found"),
+          409: errorResponse("The row's reports are no longer the same"),
         },
       },
     },
