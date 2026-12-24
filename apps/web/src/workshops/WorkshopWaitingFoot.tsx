@@ -32,6 +32,7 @@ export function WorkshopWaitingFoot({
         <Button
           variant="quiet"
           elevation="flat"
+          className="bg-transparent! px-2.5! hover:bg-(--hover)!"
           onClick={onPutBack}
           disabled={isBusy}
         >
