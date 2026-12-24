@@ -161,6 +161,11 @@ await test("days are the viewer's, with none left out", async () => {
     assert.deepEqual(sent.email, { sent: 2, opened: 2, clicked: 1 });
     assert.deepEqual(sent.whatsapp, { sent: 1, opened: 1, clicked: 1 });
   }
+  // Names browsers use that the database may not know: India's old one, and
+  // one it never knows.
+  const india = await read("days=7&timeZone=Asia/Calcutta");
+  assert.deepEqual(india, await read("days=7&timeZone=Asia/Kolkata"));
+  assert.equal((await read("days=7&timeZone=CTT")).days.length, 8);
   for (const timeZone of ["Mars/Base", "%2B05:30", "UTC'"]) {
     const { status } = await admin.get(
       `/v1/marketing/analytics?timeZone=${timeZone}`,
