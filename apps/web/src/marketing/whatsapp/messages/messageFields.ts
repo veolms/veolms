@@ -239,6 +239,29 @@ export function previewValues(
   return shown;
 }
 
+/**
+ * What a test's boxes start with: the campaign's own words. A name, and
+ * anything not filled in, is left to the template's sample.
+ */
+export function testStartValues(
+  draft: WhatsAppTemplateDraft,
+  typed: MessageValues,
+  academyName: string,
+): Record<string, string> {
+  const start: Record<string, string> = {};
+  for (const variable of whatsAppVariables(draft)) {
+    const value = typed.values[variable.key];
+    const words =
+      value?.source === "text"
+        ? value.value
+        : value?.source === "academy_name"
+          ? academyName
+          : "";
+    if (words.trim()) start[variable.key] = words;
+  }
+  return start;
+}
+
 /** The preview's template with the typed offer code in it. */
 export function withOfferCode(
   draft: WhatsAppTemplateDraft,
