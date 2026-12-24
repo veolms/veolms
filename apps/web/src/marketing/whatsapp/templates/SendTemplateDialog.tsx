@@ -34,16 +34,10 @@ import {
 import { FieldsSkeleton } from "../../MarketingSkeletons";
 import { FieldLabel } from "../../marketingUi";
 import { previewDraftOf } from "../editor/templateDraft";
+import { WhatsAppPreview } from "../preview/WhatsAppPreview";
 import { sampleOf, variableTitle } from "../messages/messageFields";
+import { shownNumber } from "./shownNumber";
 import { defaultTestNumber, rememberTestNumber } from "./testNumber";
-
-/** `+919000000000` as `+91 90000 00000`. */
-function shownNumber(phoneNo: string): string {
-  const country = findCountryByPhoneNumber(phoneNo);
-  return country
-    ? `${country.dialCode} ${formatNationalPhoneNumber(phoneNo, country)}`
-    : phoneNo;
-}
 
 interface TypedForm {
   /** Null until the default number is changed. */
@@ -52,7 +46,10 @@ interface TypedForm {
   values: Record<string, string>;
 }
 
-/** A number, the words for each variable, and Send. */
+/**
+ * A number, the words for each variable, and Send. With `to` the number is
+ * settled: the message is previewed and every box starts empty unless given.
+ */
 export function SendTemplateDialog({
   title,
   draft,
@@ -61,7 +58,9 @@ export function SendTemplateDialog({
   onSend,
   onSent,
   onClose,
+  to,
 }: {
+  to?: string;
   title: string;
   /** Undefined while it loads. */
   draft: WhatsAppTemplateDraft | undefined;
@@ -84,16 +83,18 @@ export function SendTemplateDialog({
   const sending = useRef(false);
 
   const fallback = defaultTestNumber(user);
-  const editing = form.number !== null || fallback === null;
+  const editing = !to && (form.number !== null || fallback === null);
   const country =
     findCountry(form.number?.countryId ?? "") ?? getDefaultCountry();
   const digits = form.number?.digits ?? "";
   const invalid = editing ? validateMobile(digits, country) : null;
-  const phoneNo = !editing
-    ? fallback
-    : invalid
-      ? null
-      : toInternationalPhoneNumber(digits, country);
+  const phoneNo =
+    to ??
+    (!editing
+      ? fallback
+      : invalid
+        ? null
+        : toInternationalPhoneNumber(digits, country));
 
   const variables = draft ? whatsAppVariables(draft) : [];
   const values = Object.fromEntries(
@@ -101,7 +102,8 @@ export function SendTemplateDialog({
       variable.key,
       form.values[variable.key] ??
         initialValues?.[variable.key] ??
-        sampleOf(draft!, variable),
+        // A real person gets no example words by accident.
+        (to ? "" : sampleOf(draft!, variable)),
     ]),
   );
   const incomplete =
@@ -125,7 +127,7 @@ export function SendTemplateDialog({
     setError("");
     try {
       await onSend({ phoneNo, values });
-      if (user) rememberTestNumber(user.id, phoneNo);
+      if (user && !to) rememberTestNumber(user.id, phoneNo);
       onClose();
       onSent(`Sent to ${shownNumber(phoneNo)}`);
     } catch (failure) {
@@ -145,12 +147,21 @@ export function SendTemplateDialog({
       onConfirm={() => void send()}
       icon={Send}
       title={title}
-      description="See it on a phone."
+      description={to ? "They get it on WhatsApp." : "See it on a phone."}
       cancelLabel="Cancel"
       confirmLabel="Send"
       pendingLabel="Sending…"
     >
-      {editing ? (
+      {to && draft ? (
+        <WhatsAppPreview
+          draft={draft}
+          values={Object.fromEntries(
+            Object.entries(values).filter(([, words]) => words.trim()),
+          )}
+          className="rounded-xl"
+        />
+      ) : null}
+      {to ? null : editing || fallback === null ? (
         <div className="min-w-0">
           <FieldLabel htmlFor="whatsapp-send-number">Mobile number</FieldLabel>
           <div className="flex min-w-0 gap-2">
@@ -207,6 +218,7 @@ export function SendTemplateDialog({
             <input
               id={`whatsapp-send-${variable.key}`}
               value={values[variable.key]}
+              placeholder={to ? sampleOf(draft, variable) : undefined}
               maxLength={1024}
               onChange={(event) =>
                 setForm((current) => ({
