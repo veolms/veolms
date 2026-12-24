@@ -655,8 +655,11 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           : "/support-inbox?ticket=" + event.ticketId,
     }));
   },
-  "whatsapp.message_received": async (payload) => {
+  "whatsapp.message_received": async (payload, dependencies) => {
     const event = whatsAppMessageReceivedEventSchema.parse(payload);
+    // Somebody had the chat open and has seen it already.
+    if ((await dependencies.isWhatsAppChatUnread?.(event.chatId)) === false)
+      return [];
     return event.recipientUserIds.map((recipientUserId) => ({
       recipientUserId,
       type: "whatsapp.message_received",

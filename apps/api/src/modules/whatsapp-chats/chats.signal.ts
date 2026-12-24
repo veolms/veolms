@@ -8,7 +8,10 @@ import type { Kysely } from "kysely";
 
 import { listPlatformPermissionHolders } from "../authorization/index.ts";
 import { encodeNotificationSignal } from "../notifications/notification-signal.ts";
-import { publishSignal } from "../notifications/notifications.repository.ts";
+import {
+  markLinkRead,
+  publishSignal,
+} from "../notifications/notifications.repository.ts";
 
 /** A busy inbox signals often; who answers it changes rarely. */
 const HOLDERS_TTL_MS = 60_000;
@@ -26,6 +29,19 @@ async function holders(database: Kysely<Database>): Promise<string[]> {
   );
   cache.set(database, { ids, at: Date.now() });
   return ids;
+}
+
+/** One of us read the chat: nobody's bell needs to say it any more. */
+export async function clearWhatsAppNotices(
+  database: Kysely<Database>,
+  chatId: string,
+): Promise<void> {
+  await markLinkRead(
+    database,
+    await holders(database),
+    "whatsapp.message_received",
+    `/chat/whatsapp/${chatId}`,
+  );
 }
 
 /** Call after the change has committed. Never throws: pages also refetch. */

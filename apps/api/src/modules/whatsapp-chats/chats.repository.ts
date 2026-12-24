@@ -199,6 +199,18 @@ export async function setUnread(
   return result.numUpdatedRows > 0n;
 }
 
+export async function isChatUnread(
+  database: DatabaseExecutor,
+  id: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("whatsapp_contacts")
+    .select("unread_count")
+    .where("id", "=", id)
+    .executeTakeFirst();
+  return (row?.unread_count ?? 0) > 0;
+}
+
 /** Meta's id of their newest message, to show it read. */
 export async function findNewestIncomingWaId(
   database: DatabaseExecutor,

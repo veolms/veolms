@@ -28,6 +28,7 @@ import { listPlatformPermissionHolderIds } from "../modules/authorization/author
 import { createMarketingSender } from "../modules/marketing/marketing-sender.ts";
 import { createServices } from "../services/index.ts";
 import { createEmailService } from "@veolms/services/email";
+import { isChatUnread } from "../modules/whatsapp-chats/chats.repository.ts";
 
 const database = createDatabase(config.DATABASE_URL, {
   applicationName: "veolms-notification-worker",
@@ -109,6 +110,7 @@ try {
       listAllLearnerUserIds: () => listAllLearnerUserIds(database),
       listPermissionHolderUserIds: (permissionKey) =>
         listPlatformPermissionHolderIds(database, permissionKey),
+      isWhatsAppChatUnread: (chatId) => isChatUnread(database, chatId),
     },
     recipients: {
       findRecipient: async (userId) => {
