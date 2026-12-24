@@ -77,6 +77,8 @@ Words used below:
 
 ### 1. How should the AI find a learner?
 
+**Decided by Adarsh, 24 Dec 2026 (card VEO-6): exact match only.**
+
 **Recommended:** only by a whole email, phone number or username, matched exactly.
 
 **Why:** with part-matching, the AI, or someone with a stolen key, can work out emails and phone numbers letter by letter from which learner codes come back.

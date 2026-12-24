@@ -12,11 +12,11 @@
 
 **Owner's open cards (the plan uses the recommended answer):**
 
-| Card  | Recommended answer used here                                                                              | Where                                    |
-| ----- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| VEO-6 | Learner search by exact match only. **P2 has no job that finds learners**, so nothing here depends on it. | waits for VEO-6 (P5)                     |
-| VEO-7 | Ask for the passkey or authenticator code at Allow and Make a key, and send a notice.                     | Tasks 4, 6, 7, 12, 13: "waits for VEO-7" |
-| VEO-8 | Marketing stays out. `courses_read` and `whoami` list nothing of it.                                      | Tasks 8 to 10: "waits for VEO-8"         |
+| Card  | Recommended answer used here                                                                                                                 | Where                                    |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| VEO-6 | **Decided 24 Dec: exact match only** (whole email, phone or username). **P2 has no job that finds learners**, so nothing here depends on it. | decided; built in P5                     |
+| VEO-7 | Ask for the passkey or authenticator code at Allow and Make a key, and send a notice.                                                        | Tasks 4, 6, 7, 12, 13: "waits for VEO-7" |
+| VEO-8 | Marketing stays out. `courses_read` and `whoami` list nothing of it.                                                                         | Tasks 8 to 10: "waits for VEO-8"         |
 
 ## Global Constraints
 
