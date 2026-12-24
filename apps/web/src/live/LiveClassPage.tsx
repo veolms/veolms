@@ -254,8 +254,6 @@ export function LiveClassPage() {
       workshopSlug ? `${WORKSHOPS_PATH}/${workshopSlug}` : WORKSHOPS_PATH,
     );
   }, [inOwnWindow, navigate, workshopSlug]);
-  // Meet's word: the class has a tab of its own, and Leave closes it.
-  const backLabel = inOwnWindow ? "Leave" : "Back to the workshop";
 
   const connect = useCallback(
     async (
@@ -481,6 +479,10 @@ export function LiveClassPage() {
   // A refused check has no data; the workshop's page still says which it is.
   const meeting = peek.data?.meeting ?? workshop.data?.kind === "meeting";
   const noun = meeting ? "meeting" : "class";
+  // Meet's word: the class has a tab of its own, and Leave closes it.
+  const backLabel = inOwnWindow
+    ? "Leave"
+    : `Back to the ${meeting ? "meeting" : "workshop"}`;
   let body: ReactNode;
   // A failed check never covers a running call, nor what is already shown
   // when it only failed to get through (network, busy server).
