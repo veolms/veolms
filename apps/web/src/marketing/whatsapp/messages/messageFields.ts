@@ -11,6 +11,8 @@ import {
   type WhatsAppVariableValue,
 } from "@veolms/contracts";
 
+import { isNameVariable } from "./variableNames.ts";
+
 export type ValueSource = WhatsAppVariableValue["source"];
 
 export interface LocationFields {
@@ -219,7 +221,13 @@ export function messageProblems(
   return problems;
 }
 
-/** What the preview shows: the words typed, or an example of a name. */
+/** Stands in for a person where a name is put in another variable. */
+const EXAMPLE_PERSON = { first_name: "Rahul", full_name: "Rahul Sharma" };
+
+/**
+ * What the preview shows: what really goes there. An empty box is left as
+ * its {{name}}.
+ */
 export function previewValues(
   draft: WhatsAppTemplateDraft,
   typed: MessageValues,
@@ -229,12 +237,16 @@ export function previewValues(
   for (const variable of whatsAppVariables(draft)) {
     const value = typed.values[variable.key];
     if (!value) continue;
-    shown[variable.key] =
+    const words =
       value.source === "text"
         ? value.value
         : value.source === "academy_name"
           ? academyName
-          : (draft.samples[variable.key] ?? "");
+          : // The sample of another variable would hide the mistake.
+            isNameVariable(variable.name)
+            ? (draft.samples[variable.key] ?? "")
+            : EXAMPLE_PERSON[value.source];
+    if (words.trim()) shown[variable.key] = words;
   }
   return shown;
 }
