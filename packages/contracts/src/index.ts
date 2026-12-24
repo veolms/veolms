@@ -12,6 +12,7 @@ export * from "./quotes.ts";
 export * from "./short-links.ts";
 export * from "./wishlist.ts";
 export * from "./whatsapp-marketing.ts";
+export * from "./whatsapp-chats.ts";
 export * from "./certificate.ts";
 export * from "./certificate-design.ts";
 export * from "./commerce/index.ts";
