@@ -1,7 +1,7 @@
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import type { SupportTicketDetail } from "@veolms/contracts/support";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, type ComponentProps, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { useSupportTeam, useUpdateSupportTicket } from "../../services/support";
@@ -34,8 +34,8 @@ const FIELD_KEYS: Record<string, Field> = {
 
 /**
  * The ticket's Properties, each a picker: Status (S), Assignee (A),
- * Priority (P) and Category (C). They stay in sight while the rest scrolls. Read-only without
- * support.manage.
+ * Priority (P) and Category (C). They stay in sight while the rest scrolls.
+ * Plain words without support.manage.
  */
 export function TicketProperties({
   ticket,
@@ -84,10 +84,10 @@ export function TicketProperties({
   const priority = staff?.priority ?? null;
   const category = SUPPORT_CATEGORIES[ticket.category];
   const pickerProps = (field: Field) => ({
-    triggerClassName: chipClasses,
+    canManage,
     open: openField === field,
     onOpenChange: (next: boolean) => setOpenField(next ? field : null),
-    disabled: !canManage || update.isPending,
+    disabled: update.isPending,
   });
 
   return (
@@ -96,7 +96,7 @@ export function TicketProperties({
       className="sticky -top-4.5 z-2 -mx-5 -my-2 bg-(--panel-ground,var(--surface)) px-5 py-2 max-sm:-mx-4 max-sm:px-4"
     >
       <div className="grid grid-cols-2 gap-2.5">
-        <PropertyPicker
+        <Property
           label={`Status: ${SUPPORT_STATUSES[ticket.status].staffLabel}`}
           value={ticket.status}
           options={options.status}
@@ -111,7 +111,7 @@ export function TicketProperties({
           footer="Changes are kept in History, for the team only."
           {...pickerProps("status")}
         />
-        <PropertyPicker
+        <Property
           label={`Assignee: ${assignee?.name ?? "nobody"}`}
           value={assignee?.id ?? UNASSIGNED}
           options={options.assignee}
@@ -145,7 +145,7 @@ export function TicketProperties({
           }
           {...pickerProps("assignee")}
         />
-        <PropertyPicker
+        <Property
           label={`Priority: ${QUEUE_PRIORITIES[priority ?? NO_PRIORITY].label}`}
           value={staff?.priority ?? NO_PRIORITY}
           options={options.priority}
@@ -165,7 +165,7 @@ export function TicketProperties({
           }
           {...pickerProps("priority")}
         />
-        <PropertyPicker
+        <Property
           label={`${isProblem ? "Category" : "Type"}: ${category.label}`}
           value={ticket.category}
           options={options.category}
@@ -192,17 +192,45 @@ export function TicketProperties({
 const chipClasses =
   "flex h-10 w-full min-w-0 items-center gap-2 rounded-xl bg-(--surface-strong) px-2.5 text-left text-[0.8125rem]! font-semibold! text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 disabled:hover:bg-(--surface-strong) data-popup-open:bg-(--hover) max-[780px]:h-11";
 
-/** What a value's button shows: its sign, its words and the caret. */
+/** One value: a button that opens its picker, or plain words for who may only read. */
+function Property<Value extends string>({
+  canManage,
+  ...picker
+}: ComponentProps<typeof PropertyPicker<Value>> & { canManage: boolean }) {
+  if (!canManage) {
+    return (
+      <span className="flex min-h-7 min-w-0 items-center gap-2 text-[0.8125rem] font-semibold text-(--text)">
+        <span className="sr-only">{picker.label}</span>
+        <span aria-hidden="true" className="contents">
+          {picker.trigger}
+        </span>
+      </span>
+    );
+  }
+  return (
+    <PropertyPicker
+      {...picker}
+      triggerClassName={chipClasses}
+      trigger={
+        <>
+          {picker.trigger}
+          <CaretDown
+            size={13}
+            aria-hidden="true"
+            className="shrink-0 text-(--muted)"
+          />
+        </>
+      }
+    />
+  );
+}
+
+/** What a value shows: its sign and its words. */
 function Chip({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
     <>
       {icon}
       <span className="min-w-0 flex-1 truncate">{children}</span>
-      <CaretDown
-        size={13}
-        aria-hidden="true"
-        className="shrink-0 text-(--muted)"
-      />
     </>
   );
 }

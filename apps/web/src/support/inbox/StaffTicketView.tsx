@@ -91,8 +91,10 @@ export function StaffTicketView({
       {repeats.length > 1 ? (
         <nav aria-label="The same error" className="text-[0.8125rem]/5">
           <p className="m-0 text-(--muted)">
-            The player sent this error {repeats.length} times. A change here is
-            for the open one only; in the list it is for all.
+            The player sent this error {repeats.length} times.
+            {canManage
+              ? " A change here is for the open one only; in the list it is for all."
+              : null}
           </p>
           <ul className="m-0 mt-2 flex list-none flex-wrap gap-1.5 p-0">
             {repeats.map((repeat) => (
