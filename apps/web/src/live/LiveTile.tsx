@@ -36,6 +36,12 @@ export function LiveTrackVideo({
   onShape?: (ratio: number) => void;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
+  // Held in a ref: a parent passes a new function on each render, and asking
+  // again because of that renders the parent again, without end.
+  const shapeRef = useRef(onShape);
+  useEffect(() => {
+    shapeRef.current = onShape;
+  });
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
@@ -46,10 +52,10 @@ export function LiveTrackVideo({
   }, [track]);
   useEffect(() => {
     const element = ref.current;
-    if (!element || !onShape) return;
+    if (!element) return;
     const report = () => {
       if (element.videoWidth > 0 && element.videoHeight > 0) {
-        onShape(element.videoWidth / element.videoHeight);
+        shapeRef.current?.(element.videoWidth / element.videoHeight);
       }
     };
     report();
@@ -59,7 +65,7 @@ export function LiveTrackVideo({
       element.removeEventListener("resize", report);
       element.removeEventListener("loadedmetadata", report);
     };
-  }, [track, onShape]);
+  }, [track]);
   return (
     <video
       ref={ref}

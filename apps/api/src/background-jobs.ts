@@ -18,6 +18,7 @@ import { CommerceFulfillmentScheduler } from "./modules/commerce/fulfillment/ful
 import { LearningReminderWorker } from "./modules/learning-progress/learning-reminder.worker.ts";
 import { WorkshopReminderWorker } from "./modules/workshops/workshop-reminder.worker.ts";
 import { createWorkshopsService } from "./modules/workshops/workshops.service.ts";
+import { createMarketingSender } from "./modules/marketing/marketing-sender.ts";
 import { createMediaService } from "./modules/media/media.service.ts";
 import { createAuthorizationService } from "./modules/authorization/authorization.service.ts";
 import { createWorkshopInviteBuilder } from "./modules/workshops/workshop-invites.ts";
@@ -42,6 +43,11 @@ import {
 import { createTaskReminders } from "./modules/tasks/tasks.reminder.ts";
 import { createStorageService } from "./modules/storage/index.ts";
 import { createWhatsAppService } from "./modules/whatsapp/index.ts";
+import {
+  createWhatsAppCampaignSender,
+  createWhatsAppMarketingContext,
+  createWhatsAppMarketingWebhookListener,
+} from "./modules/whatsapp-marketing/index.ts";
 import { startYoutubeImportWorker } from "./modules/media/youtube-import/youtube-import.worker.ts";
 import { startQuestionJobsWorker } from "./modules/question-ai/question-jobs.worker.ts";
 import { startWrittenGradingWorker } from "./modules/quizzes/grading/written-grading.worker.ts";
@@ -168,6 +174,11 @@ export function registerBackgroundJobs(
     ? startWhatsAppSweep(app, database, services)
     : null;
 
+  // WhatsApp offers: off unless an operator turns it on.
+  const stopWhatsAppCampaigns = config.WHATSAPP_MARKETING_ENABLED
+    ? startWhatsAppCampaigns(app, database, services)
+    : null;
+
   const stopStorageRecount =
     config.STORAGE_RECOUNT_INTERVAL_MINUTES > 0
       ? startStorageRecount(app, database)
@@ -257,6 +268,7 @@ export function registerBackgroundJobs(
     await stopChatTaskReminders?.();
     await stopStorageRecount?.();
     await stopWhatsAppSweep?.();
+    await stopWhatsAppCampaigns?.();
     await stopYoutubeImportWorker?.();
     await stopQuestionJobsWorker();
     await stopWrittenGradingWorker();
@@ -288,6 +300,7 @@ function startWhatsAppSweep(
     database,
     services,
     logger: app.log,
+    listener: createWhatsAppMarketingWebhookListener(),
   });
   let stopped = false;
   let activeCycle: Promise<void> | null = null;
@@ -328,6 +341,56 @@ function startWhatsAppSweep(
   };
 
   const timer = setInterval(runCycle, WHATSAPP_SWEEP_INTERVAL_MS);
+  timer.unref();
+
+  return async () => {
+    stopped = true;
+    clearInterval(timer);
+    await activeCycle;
+  };
+}
+
+const WHATSAPP_CAMPAIGN_JOB = "whatsapp-campaigns";
+const WHATSAPP_CAMPAIGN_INTERVAL_MS = 60_000;
+
+/**
+ * Every minute, sends the next batch of WhatsApp campaign messages. Every API
+ * server runs it; an advisory lock lets one send at a time.
+ */
+function startWhatsAppCampaigns(
+  app: FastifyInstance,
+  database: Kysely<Database>,
+  services: AppServices,
+): () => Promise<void> {
+  const sender = createWhatsAppCampaignSender(
+    createWhatsAppMarketingContext({ database, services, logger: app.log }),
+  );
+  let stopped = false;
+  let activeCycle: Promise<void> | null = null;
+
+  const runCycle = () => {
+    if (stopped || activeCycle) return;
+    activeCycle = (async () => {
+      try {
+        const sent = await sender.runOnce();
+        if (sent > 0) {
+          app.log.info(
+            { job: WHATSAPP_CAMPAIGN_JOB, sent },
+            "Sent WhatsApp campaign messages",
+          );
+        }
+      } catch (error) {
+        app.log.error(
+          { err: error, job: WHATSAPP_CAMPAIGN_JOB },
+          "WhatsApp campaign sending failed",
+        );
+      }
+    })().finally(() => {
+      activeCycle = null;
+    });
+  };
+
+  const timer = setInterval(runCycle, WHATSAPP_CAMPAIGN_INTERVAL_MS);
   timer.unref();
 
   return async () => {
@@ -798,6 +861,12 @@ function startInlineNotificationLoop(
     email: services.email,
     logger: app.log,
     config,
+    marketing: createMarketingSender({
+      database,
+      email: services.email,
+      logger: app.log,
+      config,
+    }),
     push: createPushPipeline({
       database,
       logger: app.log,
