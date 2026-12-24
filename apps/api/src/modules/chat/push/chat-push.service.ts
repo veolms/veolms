@@ -104,6 +104,10 @@ export function roomPushIconUrl(
   return pushPictureUrl(source.thumbnail_url);
 }
 
+function reactionPushText(emoji: string, messageText: string) {
+  return `Reacted ${emoji} to: ${messageText || "your message"}`;
+}
+
 export function createChatPushSource({
   database,
   groupMaxMembers,
@@ -117,6 +121,14 @@ export function createChatPushSource({
   const repository = createChatRepository();
   const access = createChatAccess(repository);
   const views = createRoomViews({ repository, access });
+
+  /** In a group over the size limit only @mentions are pushed. */
+  async function pushesMentionsOnly(room: { id: string; kind: string }) {
+    return (
+      room.kind !== "direct" &&
+      (await repository.countActiveMembers(database, room.id)) > groupMaxMembers
+    );
+  }
 
   async function resolveMessagePush(
     payload: unknown,
@@ -152,10 +164,7 @@ export function createChatPushSource({
           roomId: room.id,
           seq: event.seq,
           senderId: event.senderId,
-          mentionsOnly:
-            room.kind !== "direct" &&
-            (await repository.countActiveMembers(database, room.id)) >
-              groupMaxMembers,
+          mentionsOnly: await pushesMentionsOnly(room),
         });
     // Member rows outlive access (a refund, an ended grant, a ban): only
     // those the chat would still let in hear about it.
@@ -180,7 +189,7 @@ export function createChatPushSource({
       if (!reactor || reactor.is_deleted) return null;
       senderName = reactor.display_name;
       senderAvatarUrl = avatarPushUrl(reactor.avatar_data_url);
-      text = `Reacted ${event.reaction.emoji} to: ${text || "your message"}`;
+      text = reactionPushText(event.reaction.emoji, text);
     }
     // A picture is a nice-to-have: if looking it up fails, the message is
     // still pushed, without it.
@@ -226,24 +235,30 @@ export function createChatPushSource({
   > {
     const readers = await views.filterCanRead(database, roomId, [userId]);
     if (!readers.has(userId)) return null;
+    const room = await repository.findRoom(database, roomId);
+    if (!room) return null;
     const picked = await repository.newestHeldPush(database, {
       userId,
       roomId,
       pushes,
+      mentionsOnly: await pushesMentionsOnly(room),
     });
     if (!picked) return null;
-    const message = picked.is_reaction
-      ? undefined
-      : await repository.findMessage(database, roomId, Number(picked.seq));
-    return {
-      deliveryId: picked.delivery_id,
-      editedText: message?.edited_at
-        ? clampText(
-            messagePushText(message.body, message.attachments ?? []),
-            500,
-          ) || "New message"
-        : null,
-    };
+    const message = await repository.findMessage(
+      database,
+      roomId,
+      Number(picked.seq),
+    );
+    let editedText: string | null = null;
+    if (message?.edited_at) {
+      const text = messagePushText(message.body, message.attachments ?? []);
+      editedText =
+        clampText(
+          picked.emoji ? reactionPushText(picked.emoji, text) : text,
+          500,
+        ) || "New message";
+    }
+    return { deliveryId: picked.delivery_id, editedText };
   }
 
   return { resolveMessagePush, pickHeldPush };

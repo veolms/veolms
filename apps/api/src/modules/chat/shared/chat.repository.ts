@@ -1323,17 +1323,20 @@ export function createChatRepository() {
           messageId: string;
           senderId: string;
         }[];
+        /** A large group: only @mentions are pushed. */
+        mentionsOnly: boolean;
       },
     ) {
       const result = await sql<{
         delivery_id: string;
         seq: string;
-        is_reaction: boolean;
+        /** Set when the push is a reaction to this person's own message. */
+        emoji: string | null;
       }>`
         select
           h."deliveryId" as delivery_id,
           m.seq,
-          (m.sender_id is not distinct from cm.user_id) as is_reaction
+          cr.emoji
         from jsonb_to_recordset(${JSON.stringify(input.pushes)}::jsonb)
           as h("deliveryId" uuid, "messageId" uuid, "senderId" uuid)
         join chat_messages m
@@ -1341,7 +1344,13 @@ export function createChatRepository() {
         join chat_rooms r on r.id = m.room_id
         join chat_members cm
           on cm.room_id = m.room_id and cm.user_id = ${input.userId}
+        left join chat_reactions cr
+          on m.sender_id = cm.user_id
+          and cr.room_id = m.room_id and cr.seq = m.seq
+          and cr.user_id = h."senderId"
         where m.deleted_at is null
+          -- Not from before this person cleared or deleted the chat.
+          and m.seq > coalesce(cm.cleared_seq, 0)
           and r.status <> 'archived'
           and r.direct_status is distinct from 'declined'
           and cm.state = 'active'
@@ -1353,14 +1362,14 @@ export function createChatRepository() {
           and case
             -- Someone reacted to this person's own message.
             when m.sender_id = cm.user_id then
-              cm.notify_level <> 'none'
-              and exists (
-                select 1 from chat_reactions cr
-                where cr.room_id = m.room_id and cr.seq = m.seq
-                  and cr.user_id = h."senderId"
-              )
+              cm.notify_level <> 'none' and cr.emoji is not null
             else
               cm.last_read_seq < m.seq
+              and (
+                ${!input.mentionsOnly}
+                or m.mention_all
+                or cm.user_id = any (m.mentions)
+              )
               and (
                 cm.notify_level = 'all'
                 or (
@@ -1377,7 +1386,7 @@ export function createChatRepository() {
                 where newer.room_id = m.room_id and newer.seq > m.seq
               )
           end
-        order by is_reaction, m.seq desc
+        order by cr.emoji is not null, m.seq desc
         limit 1
       `.execute(db);
       return result.rows[0] ?? null;

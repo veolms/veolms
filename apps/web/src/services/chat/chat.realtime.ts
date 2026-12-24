@@ -95,7 +95,8 @@ function desktopAlertsOn() {
 
 /**
  * The account's daily quiet hours are on now: no sound and no alert here
- * either. Asked only when a message would ring, at most every 5 seconds.
+ * either. Asked each time a message would ring: a kept answer would be wrong
+ * right after quiet hours start, end or are changed.
  */
 async function accountIsQuiet(): Promise<boolean> {
   if (!client || !viewer) return false;
@@ -104,12 +105,9 @@ async function accountIsQuiet(): Promise<boolean> {
     const state = await client.fetchQuery({
       queryKey: [...notificationKeys.quietHours(userId), "chat-alerts"],
       queryFn: () => notificationsService.getQuietHours(userId),
-      staleTime: 5_000,
+      staleTime: 0,
     });
-    return (
-      state.active &&
-      (!state.windowEndsAt || Date.parse(state.windowEndsAt) > Date.now())
-    );
+    return state.active;
   } catch {
     return false;
   }
@@ -117,6 +115,15 @@ async function accountIsQuiet(): Promise<boolean> {
 
 /** Chats on screen right now: their new messages are read, not unread. */
 const visibleRooms = new Set<string>();
+
+/** Another tab or app in front counts as away, as on WhatsApp Web. */
+function isAway() {
+  return document.visibilityState === "hidden" || !document.hasFocus();
+}
+
+function isBeingRead(roomId: string) {
+  return !isAway() && visibleRooms.has(roomId);
+}
 
 export function setChatOnScreen(roomId: string, onScreen: boolean) {
   // The phone app does not draw pushes for the chat on screen.
@@ -291,10 +298,10 @@ async function alertFor(message: ChatMessage) {
   const wanted =
     room.kind === "direct" ? room.me.notifyLevel === "all" : mentioned;
   if (!wanted) return;
-  // Another tab or app in front counts as away, as on WhatsApp Web.
-  const away = document.visibilityState === "hidden" || !document.hasFocus();
-  if (!away && visibleRooms.has(message.roomId)) return;
-  if (await accountIsQuiet()) return;
+  if (isBeingRead(message.roomId)) return;
+  // The chat may be opened while quiet hours are looked up.
+  if ((await accountIsQuiet()) || isBeingRead(message.roomId)) return;
+  const away = isAway();
   const prefs = getChatPrefs();
   const quiet = inQuietHours(prefs.quietHours);
   if (prefs.messageSound && !quiet) chime();
@@ -345,8 +352,7 @@ function reactionAlertFor(before: ChatMessage, after: ChatMessage) {
   );
   const room = list?.rooms.find((r) => r.id === after.roomId);
   if (!room || isRoomMuted(room.me) || room.me.notifyLevel === "none") return;
-  const away = document.visibilityState === "hidden" || !document.hasFocus();
-  if (!away && visibleRooms.has(after.roomId)) return;
+  if (isBeingRead(after.roomId)) return;
   const [emoji] = added;
   // Who reacted (the newest first); your own reaction alerts no one.
   void chatService
@@ -355,6 +361,8 @@ function reactionAlertFor(before: ChatMessage, after: ChatMessage) {
     .catch(() => undefined)
     .then(async (person) => {
       if (!person || (await accountIsQuiet())) return;
+      if (isBeingRead(after.roomId)) return;
+      const away = isAway();
       const prefs = getChatPrefs();
       const quiet = inQuietHours(prefs.quietHours);
       if (prefs.messageSound && !quiet) chime();

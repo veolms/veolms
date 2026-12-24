@@ -199,7 +199,7 @@ export interface ChatPushSource {
 
 export interface HeldChatPick {
   deliveryId: string;
-  /** The message was edited while held: what it says now. */
+  /** What to show when it differs from the held text (edited while held). */
   editedText: string | null;
 }
 

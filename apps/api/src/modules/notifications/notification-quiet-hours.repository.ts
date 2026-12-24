@@ -778,6 +778,13 @@ export async function updateOccurrenceWindow(
     effectiveEnd: input.scheduledEndAt,
     now: input.now,
   });
+  // An earlier start can cover a delivery that was already waiting.
+  await deferHeldDeliveriesForOccurrence(database, {
+    userId: updated.user_id,
+    scheduledStartAt: input.scheduledStartAt,
+    scheduledEndAt: input.scheduledEndAt,
+    now: input.now,
+  });
   return updated;
 }
 

@@ -87,7 +87,9 @@ const quiet = {
   },
 } as never;
 
-function makeWorker() {
+function makeWorker(
+  groupMaxMembers: number = config.CHAT_PUSH_GROUP_MAX_MEMBERS,
+) {
   return createNotificationProcessor({
     database: flow.database,
     email: flow.email,
@@ -102,7 +104,7 @@ function makeWorker() {
     }),
     chat: createChatPushSource({
       database: flow.database,
-      groupMaxMembers: config.CHAT_PUSH_GROUP_MAX_MEMBERS,
+      groupMaxMembers,
     }),
     calendarInvites: createWorkshopInviteBuilder({
       database: flow.database,
@@ -839,6 +841,103 @@ await test("chat stays silent in quiet hours, then each chat rings once for its 
     .execute();
   await runUntilIdle();
   assert.deepEqual(rung().slice(2), [`${unread.id}:${during}`]);
+});
+
+await test("a held chat push follows what changed overnight: a group grown large, an edited message, a cleared chat", async () => {
+  const sender = await signedUpLearner(flow, "ovsender");
+  const reader = await signedUpLearner(flow, "ovreader");
+  const phoneFid = `ophone${crypto.randomBytes(8).toString("hex")}`;
+  ok(
+    await reader.client.put("/v1/me/push-devices", {
+      fid: phoneFid,
+      applicationId: FLOW_PHONE_APP_ID,
+      platform: "android",
+      pushAllowed: true,
+    }),
+  );
+  const openRoom = async (title: string) => {
+    const course = await createCourse(flow, { title, pricing: "free" });
+    await enrollForFree(sender.client, course);
+    await enrollForFree(reader.client, course);
+    const { room } = ok<{ room: { id: string } }>(
+      await admin.post(`/v1/chat/courses/${course.id}/room`),
+    );
+    ok(
+      await admin.patch(`/v1/chat/rooms/${room.id}/settings`, {
+        postingPolicy: "everyone",
+      }),
+    );
+    return room.id;
+  };
+  const grown = await openRoom("Overnight Grown Course");
+  const mentioned = await openRoom("Overnight Mention Course");
+  const edited = await openRoom("Overnight Edited Course");
+  const cleared = await openRoom("Overnight Cleared Course");
+  for (const { client } of [sender, reader])
+    ok(await client.get("/v1/chat/rooms"));
+  const send = async (
+    from: typeof sender,
+    roomId: string,
+    body: string,
+    mentions: string[] = [],
+  ) =>
+    ok<{ message: { seq: number } }>(
+      await from.client.post(`/v1/chat/rooms/${roomId}/messages`, {
+        clientId: crypto.randomUUID(),
+        body,
+        mentions,
+      }),
+      201,
+    ).message.seq;
+  const react = async (roomId: string, seq: number) =>
+    ok(
+      await sender.client.put(
+        `/v1/chat/rooms/${roomId}/messages/${seq}/reaction`,
+        { emoji: "👍" },
+      ),
+    );
+
+  await ensureOpenOccurrenceFixture(reader.userId, {
+    start: new Date(Date.now() - 60 * 60 * 1000),
+    end: new Date(Date.now() + 8 * 60 * 60 * 1000),
+  });
+  await send(sender, grown, "Anyone here?");
+  await send(sender, mentioned, "Can you help?", [reader.userId]);
+  const own = await send(reader, edited, "My answer");
+  await react(edited, own);
+  await react(cleared, await send(reader, cleared, "My old answer"));
+  await runUntilIdle();
+  const held = await flow.database
+    .selectFrom("push_deliveries")
+    .select("id")
+    .where("user_id", "=", reader.userId)
+    .where("source", "=", "chat")
+    .where("status", "=", "pending")
+    .execute();
+  assert.equal(held.length, 4, "all four wait for the end of quiet hours");
+
+  ok(
+    await reader.client.patch(`/v1/chat/rooms/${edited}/messages/${own}`, {
+      body: "My better answer",
+    }),
+  );
+  ok(await reader.client.post(`/v1/chat/rooms/${cleared}/clear`, {}));
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({ scheduled_end_at: new Date() })
+    .where("user_id", "=", reader.userId)
+    .where("status", "=", "open")
+    .execute();
+  // The groups are now over the size where only @mentions are pushed.
+  await runUntilIdle(makeWorker(1));
+  assert.deepEqual(
+    fakeFcm
+      .pushesFor(phoneFid)
+      .filter((push) => push.data.kind === "chat_message")
+      .map((push) => push.data.text)
+      .sort(),
+    ["Can you help?", "Reacted 👍 to: My better answer"],
+  );
 });
 
 await test("security notices come through quiet hours at once; ordinary ones wait", async () => {
@@ -1981,6 +2080,53 @@ await test("editing a schedule keeps the occurrence on the API window", async ()
     new Date(edited.body.data!.windowEndsAt!).getTime(),
     "stored occurrence matches the API window",
   );
+});
+
+await test("moving the start earlier also holds a chat push that was already waiting", async () => {
+  const { client, userId } = await signedUpLearner(flow, "editearlier");
+  const now = new Date();
+  const local = kolkataLocalMinutes(now);
+  const save = async (startedMinutesAgo: number) =>
+    ok(
+      await client.put("/v1/notification-quiet-hours", {
+        timezone: "Asia/Kolkata",
+        startTime: formatLocalMinutes(local - startedMinutesAgo),
+        endTime: formatLocalMinutes(local + 120),
+        enabled: true,
+      }),
+    );
+  await save(30);
+  // Sent before quiet hours began and still waiting for a retry.
+  const id = crypto.randomUUID();
+  await flow.database
+    .insertInto("push_deliveries")
+    .values({
+      id,
+      user_id: userId,
+      source: "chat",
+      dedupe_key: `chat:${crypto.randomUUID()}:${userId}`,
+      payload: JSON.stringify({ kind: "chat_message", data: {} }),
+      created_at: new Date(now.getTime() - 60 * 60 * 1000),
+      next_attempt_at: new Date(now.getTime() + 60 * 1000),
+      expires_at: new Date(now.getTime() + 24 * 60 * 60 * 1000),
+      updated_at: now,
+    })
+    .execute();
+  const heldSince = async () =>
+    (
+      await flow.database
+        .selectFrom("push_deliveries")
+        .select("quiet_hours_prior_next_attempt_at")
+        .where("id", "=", id)
+        .executeTakeFirstOrThrow()
+    ).quiet_hours_prior_next_attempt_at;
+  assert.equal(await heldSince(), null);
+  await save(90);
+  assert.ok(await heldSince(), "held, so it is checked again before it rings");
+  await flow.database
+    .deleteFrom("push_deliveries")
+    .where("id", "=", id)
+    .execute();
 });
 
 await test("closing an overdue occurrence opens the window in force now", async () => {
