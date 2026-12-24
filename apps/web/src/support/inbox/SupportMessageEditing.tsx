@@ -5,7 +5,7 @@ import { useSupportDraft } from "../useSupportDraft";
 
 /** The writing cursor in the text's colour: the editor's own is violet in every theme. */
 export const editorCursorClasses =
-  "[--atomic-editor-accent-bright:var(--text)]";
+  "[&_.atomic-cm-editor]:[--atomic-editor-accent-bright:var(--text)]!";
 
 /**
  * Edits a sent message in the composer it was written in, prefilled. Text
