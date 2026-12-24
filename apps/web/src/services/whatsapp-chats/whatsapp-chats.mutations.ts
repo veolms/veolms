@@ -59,3 +59,14 @@ export function useSendWhatsAppChatTemplate(chatId: string) {
     onSuccess: (message) => addSentWhatsAppMessage(client, chatId, message),
   });
 }
+
+/** Opens the conversation with a number, new or not. */
+export function useStartWhatsAppChat() {
+  const client = useQueryClient();
+  return useMutation<WhatsAppChat, ApiError, string>({
+    mutationFn: (phoneNo) => service.start(phoneNo),
+    onSuccess: (chat) => {
+      client.setQueryData(whatsAppChatKeys.chat(chat.id), chat);
+    },
+  });
+}

@@ -32,10 +32,12 @@ export function WhatsAppChatPage() {
   // The list's own first page, for stepping between chats by keyboard.
   const { chats } = useWhatsAppChats({ filter: "all" });
   const [toast, setToast] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   usePageSearchShortcut(WHATSAPP_SEARCH_ID);
 
   const open = useCallback(
     (id: string | null) => {
+      setStarting(false);
       void navigate(id ? `${ROOT}/${id}` : ROOT, {
         state: id ? { [OPENED_FROM_LIST]: true } : undefined,
       });
@@ -58,6 +60,7 @@ export function WhatsAppChatPage() {
       else void navigate(ROOT, { replace: true });
     },
   });
+  useBackDismiss({ open: starting, onDismiss: () => setStarting(false) });
   const back = () => {
     if (backLayerOpen) window.history.back();
     else open(null);
@@ -74,6 +77,10 @@ export function WhatsAppChatPage() {
     previousChat: () => step(-1),
     nextChat: () => step(1),
     escape: () => {
+      if (starting) {
+        setStarting(false);
+        return true;
+      }
       // A dialog or menu over the chat closes itself first.
       if (
         !chatId ||
@@ -87,7 +94,7 @@ export function WhatsAppChatPage() {
       document
         .getElementById(WHATSAPP_COMPOSER_ID)
         ?.focus({ preventScroll: true }),
-    newChat: nothing,
+    newChat: () => setStarting(true),
     info: nothing,
     archive: nothing,
     mute: nothing,
@@ -98,7 +105,15 @@ export function WhatsAppChatPage() {
   return (
     <ChatFrame
       paneOpen={Boolean(chatId)}
-      list={<WhatsAppChatList selectedId={chatId} onSelect={open} />}
+      list={
+        <WhatsAppChatList
+          selectedId={chatId}
+          onSelect={open}
+          starting={starting}
+          onStarting={setStarting}
+          onToast={setToast}
+        />
+      }
       thread={
         chatId && chat.data ? (
           <WhatsAppConversation

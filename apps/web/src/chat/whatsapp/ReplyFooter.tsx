@@ -41,7 +41,9 @@ export function ReplyFooter({
       ) : (
         <div className="flex flex-col items-center gap-2 px-4 pt-3 pb-1 text-center">
           <p role="status" className="m-0 text-[0.88rem] text-(--muted)">
-            They last wrote more than 24 hours ago.
+            {chat.replyUntil
+              ? "They last wrote more than 24 hours ago."
+              : "Start with a template. You can write freely once they reply."}
           </p>
           {canPick ? (
             <button

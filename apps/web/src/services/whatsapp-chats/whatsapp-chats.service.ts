@@ -2,6 +2,7 @@ import type {
   ReadWhatsAppChatRequest,
   SendWhatsAppChatMessageRequest,
   SendWhatsAppChatTemplateRequest,
+  StartWhatsAppChatRequest,
   WhatsAppChat,
   WhatsAppChatListResponse,
   WhatsAppChatMessage,
@@ -42,6 +43,11 @@ export const whatsAppChatService = {
   async sendTemplate(id: string, body: SendWhatsAppChatTemplateRequest) {
     return (await api.post<MessageResponse>(`${chatPath(id)}/templates`, body))
       .message;
+  },
+  /** The chat of a number, made if there is none. */
+  async start(phoneNo: string): Promise<WhatsAppChat> {
+    const body = { phoneNo } satisfies StartWhatsAppChatRequest;
+    return (await api.post<WhatsAppChatResponse>(ROOT, body)).chat;
   },
   read(id: string, body: ReadWhatsAppChatRequest) {
     return api.post<unknown>(`${chatPath(id)}/read`, body);
