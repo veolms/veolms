@@ -67,7 +67,7 @@ export function WhatsAppConversation({
   const navigate = useNavigate();
   const canViewStudents = useCapabilities().can("student.read");
   const thread = useWhatsAppChatMessages(chat.id);
-  const { outgoing, send, retry } = useWhatsAppOutbox(chat.id);
+  const { outgoing, send, retry } = useWhatsAppOutbox(chat.id, thread.messages);
   const { mutate: markRead } = useReadWhatsAppChat();
 
   const messages = useMemo(() => {
