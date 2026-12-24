@@ -15,7 +15,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { useBackDismiss } from "../navigation/useBackDismiss";
-import { chatService } from "../services/chat";
+import { chatService, queuedFileId } from "../services/chat";
 import { ChatVideoFrame } from "./ChatVideoFrame";
 import { cn } from "../lib/utils";
 import { ChatAvatar } from "./ChatAvatar";
@@ -35,6 +35,10 @@ import { useViewerSwipe } from "../components/photo-viewer/useViewerSwipe";
 import { VideoThumb } from "./VideoThumb";
 import { FullScreenLayer } from "../components/layers/FullScreenLayer";
 import { markDrawerOpen } from "../components/ui/drawerPresence";
+
+/** A file's key on screen: a photo's is the same before and after sending. */
+const mediaKey = (media: ViewableMedia) =>
+  media.kind === "image" ? queuedFileId(media.attachment.id) : media.url;
 
 /**
  * Full screen photos, videos and documents (WhatsApp's media viewer): the
@@ -120,7 +124,7 @@ export function MediaViewer({
   const zoom = usePhotoZoom(
     stageRef,
     photoRef,
-    `${index}:${item?.kind === "image" ? item.url : ""}`,
+    item?.kind === "image" ? mediaKey(item) : `${index}:`,
   );
   // A finger swipes between the files (WhatsApp); a zoomed photo pans.
   const slideRef = useRef<HTMLDivElement>(null);
@@ -353,7 +357,7 @@ export function MediaViewer({
             {item.kind === "image" ? (
               <div
                 ref={photoRef}
-                key={item.url}
+                key={mediaKey(item)}
                 className="flex size-full items-center justify-center"
                 // On desktop, clicks on the photo stay here and clicks on the
                 // space around it close the viewer; on phones, taps anywhere
@@ -492,7 +496,8 @@ function MediaStrip({
 }) {
   const stripRef = useRef<HTMLDivElement>(null);
   const currentRef = useRef<HTMLButtonElement>(null);
-  const currentUrl = items[index]?.url;
+  const open = items[index];
+  const openKey = open && mediaKey(open);
   const nearStart = useRef(onNearStart);
   useEffect(() => {
     nearStart.current = onNearStart;
@@ -506,20 +511,20 @@ function MediaStrip({
       inline: "center",
       behavior: "smooth",
     });
-  }, [currentUrl]);
+  }, [openKey]);
 
   // Earlier files added in front keep what you see where it was (as older
   // messages do in the chat): the strip moves by the room they took.
-  const anchor = useRef<{ url?: string; left: number }>({ left: 0 });
+  const anchor = useRef<{ key?: string; left: number }>({ left: 0 });
   useLayoutEffect(() => {
     const strip = stripRef.current;
     const current = currentRef.current;
     if (!strip || !current) return;
     const before = anchor.current;
-    if (before.url === currentUrl && current.offsetLeft !== before.left)
+    if (before.key === openKey && current.offsetLeft !== before.left)
       strip.scrollLeft += current.offsetLeft - before.left;
-    anchor.current = { url: currentUrl, left: current.offsetLeft };
-  }, [items, currentUrl]);
+    anchor.current = { key: openKey, left: current.offsetLeft };
+  }, [items, openKey]);
 
   useEffect(() => {
     const strip = stripRef.current;
@@ -557,7 +562,7 @@ function MediaStrip({
         const current = at === index;
         return (
           <button
-            key={media.url}
+            key={mediaKey(media)}
             ref={current ? currentRef : undefined}
             type="button"
             role="option"
