@@ -100,6 +100,34 @@ await test("a second device is another participant on the same seat", async () =
   assert.equal(status.body.data?.viewers, 0);
 });
 
+await test("an unreadable room is an error, not a removal that missed", async () => {
+  // The fake answers every call through `handle`; fail the listing only.
+  const fake = livekit as unknown as {
+    handle: (call: string, body: unknown) => unknown;
+  };
+  const answer = fake.handle.bind(livekit);
+  fake.handle = (call, body) => {
+    if (call === "RoomService/ListParticipants") {
+      throw new Error("listing fails");
+    }
+    return answer(call, body);
+  };
+  try {
+    const removed = await admin.delete(
+      `${live}/participants/${learner.userId}`,
+    );
+    assert.equal(removed.status, 503, JSON.stringify(removed.body));
+    const moved = await admin.put(
+      `${live}/participants/${learner.userId}/seat`,
+      { seat: "viewer" },
+    );
+    assert.equal(moved.status, 503, JSON.stringify(moved.body));
+  } finally {
+    fake.handle = answer;
+  }
+  assert.equal(livekit.rooms.get(room)!.size, 2);
+});
+
 await test("the host's controls reach every device of the person", async () => {
   const back = await admin.put<LiveRoomStatus>(
     `${live}/participants/${learner.userId}/seat`,

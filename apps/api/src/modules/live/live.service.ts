@@ -274,13 +274,28 @@ export function createLiveService(dependencies: {
     }
   }
 
-  /** Every device this person has in the room (their plain id if none). */
+  /**
+   * Every device this person has in the room (their plain id if none). The
+   * host acts on these, so a list that cannot be read is an error: guessing
+   * would miss their devices and could still look like it worked.
+   */
   async function identitiesOf(
     node: LiveNode,
     room: string,
     userId: string,
   ): Promise<string[]> {
-    const found = (await listParticipants(node, room))
+    let participants: ParticipantInfo[];
+    try {
+      participants = await node.rooms.listParticipants(room);
+    } catch (error) {
+      log.warn({ err: error, room }, "live: could not list participants");
+      throw new AppError(
+        503,
+        "LIVE_SERVER_UNREACHABLE",
+        "The live server did not answer. Try again.",
+      );
+    }
+    const found = participants
       .map((participant) => participant.identity)
       .filter((identity) => liveUserId(identity) === userId);
     return found.length > 0 ? found : [liveIdentity(userId)];
