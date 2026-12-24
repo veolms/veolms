@@ -70,7 +70,11 @@ interface CouponDraft {
 export interface CouponOpening {
   draft: CouponDraft | null;
   /** The form on the screen now; none once it closed. */
-  form: { close: () => void; saveFailed: (message: string) => void } | null;
+  form: {
+    close: () => void;
+    saved: () => void;
+    saveFailed: (message: string) => void;
+  } | null;
   saving: boolean;
   /** Saved: it closes without a question. */
   finished: boolean;
@@ -270,11 +274,17 @@ export function CouponForm({
     openingRef.current.draft = unsaved
       ? { ...typedValues, savedValues, showMore }
       : null;
+    // Its save is in: what is typed from here on is asked about again.
+    if (!unsaved) openingRef.current.finished = false;
   });
   useEffect(() => {
     const opening = openingRef.current;
     opening.form = {
       close,
+      saved: () => {
+        setSavedValues(null);
+        setSaving(false);
+      },
       saveFailed: (message) => {
         setErrorMessage(message);
         setSaving(false);
@@ -593,6 +603,9 @@ export function CouponForm({
       opening.finished = true;
       // Not when another coupon or page was opened meanwhile.
       opening.form?.close();
+      // Its row pressed again before the page is drawn without it: the form
+      // stays, so it must not stay locked.
+      opening.form?.saved();
     } catch (err) {
       const { message } = getApiError(err);
       if (opening.form) opening.form.saveFailed(message);
