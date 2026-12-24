@@ -14,6 +14,8 @@ import {
   type CouponListResponse,
 } from "@veolms/contracts";
 
+import { sql } from "kysely";
+
 import {
   signedInAdmin,
   signedUpLearner,
@@ -146,6 +148,62 @@ test("a status or type that does not exist is refused", async () => {
   }
 });
 
+test("a search that is too long, and a made-up place in the list, are refused", async () => {
+  const tooFar = Buffer.from(
+    JSON.stringify([new Date(now).toISOString(), crypto.randomUUID(), 1e20]),
+  ).toString("base64url");
+  const queries: Record<string, string>[] = [
+    { search: "a".repeat(201) },
+    { sortBy: "discount_high", cursor: tooFar },
+  ];
+  for (const query of queries) {
+    const response = await admin.get(
+      `/v1/coupons?${new URLSearchParams(query)}`,
+    );
+    assert.equal(response.status, 400, JSON.stringify(response.body));
+  }
+});
+
+test("coupons saved within one thousandth of a second are each listed once", async () => {
+  // The database keeps millionths, a JavaScript date only thousandths.
+  const words = `Instant${process.pid}`;
+  await db
+    .insertInto("coupons")
+    .values(
+      [1, 2, 3].map((millionths) => ({
+        id: crypto.randomUUID(),
+        code: code(`INSTANT${millionths}`),
+        description: words,
+        discount_type: "fixed" as const,
+        discount_value: 10,
+        starts_at: new Date(now - 3 * DAY),
+        expires_at: sql<Date>`${new Date(now + soonest + DAY)}::timestamptz + ${millionths} * interval '1 microsecond'`,
+        is_active: false,
+        created_at: sql<Date>`${new Date(now)}::timestamptz + ${millionths} * interval '1 microsecond'`,
+      })),
+    )
+    .execute();
+  try {
+    for (const sortBy of ["newest", "oldest", "expiring_soon"]) {
+      for (const reverse of ["false", "true"]) {
+        const codes = await codesOf({
+          search: words,
+          limit: "1",
+          sortBy,
+          reverse,
+        });
+        assert.deepEqual(
+          codes.toSorted(),
+          [1, 2, 3].map((each) => code(`INSTANT${each}`)),
+          `${sortBy}, reverse ${reverse}`,
+        );
+      }
+    }
+  } finally {
+    await db.deleteFrom("coupons").where("description", "=", words).execute();
+  }
+});
+
 test("a reversed sort is the same list from its end, over every page", async () => {
   for (const sortBy of ["newest", "oldest", "discount_high", "expiring_soon"]) {
     const forward = await codesOf({ sortBy });
@@ -237,6 +295,8 @@ test("a coupon made for a checkout reminder is in no list, search, filter or tot
   ] as const) {
     assert.equal(counted[total], summaryBefore[total] + 1, total);
   }
+  const used = await admin.get<Coupon>(`/v1/coupons/${reminders[0]!.id}`);
+  assert.equal(used.body.data!.redemptionCount, 1);
 
   for (const { id } of reminders) {
     const email = await db

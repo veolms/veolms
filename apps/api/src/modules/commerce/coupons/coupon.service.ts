@@ -87,7 +87,9 @@ function decodeCouponCursor(
     if (!isCursorUuid(id)) throw new Error("Malformed cursor");
     const place = { createdAt: dateOf(createdAt), id };
     if (sortBy === "discount_high") {
-      if (!Number.isInteger(sortedBy)) throw new Error("Malformed cursor");
+      // The column is a 32-bit integer; the database fails on a larger number.
+      if (sortedBy !== (Number(sortedBy) | 0))
+        throw new Error("Malformed cursor");
       return { ...place, discountValue: sortedBy as number };
     }
     if (sortBy === "expiring_soon") {

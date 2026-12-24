@@ -204,11 +204,9 @@ export function sanitizeNumberInput(
   options?: { max?: number; min?: number },
 ): number | "" {
   if (value === "" || value === null || value === undefined) return "";
-  const str = String(value);
-  const digitsOnly = str.replace(/[^0-9]/g, "");
-  if (!digitsOnly) return "";
-  const stripped = digitsOnly.replace(/^0+(?=\d)/, "");
-  let num = parseInt(stripped, 10);
+  // A decimal is kept as typed, and saving asks for a whole number: without
+  // its point 12.5 would become 125.
+  let num = Math.abs(Number(value));
   if (Number.isNaN(num)) return "";
   if (options?.max !== undefined && num > options.max) {
     num = options.max;

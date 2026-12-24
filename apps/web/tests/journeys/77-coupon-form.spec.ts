@@ -1,0 +1,188 @@
+/**
+ * Typing in the coupon panel on the Coupons page: what is typed survives the
+ * window changing size, a slow save leaves the coupon opened meanwhile alone,
+ * a decimal is refused, not read as a bigger number, an error names the course
+ * it is about, and Next goes on past the coupons loaded so far.
+ */
+import type { Page } from "@playwright/test";
+
+import { PORTS, WEB_URL } from "./support/ports";
+import { expect, test } from "./support/test";
+
+const API = `http://127.0.0.1:${PORTS.api}/v1`;
+const DAY = 24 * 60 * 60 * 1000;
+let made = 0;
+
+/** A 20% coupon that is on for a month, made through the API. */
+async function createCoupon(page: Page, more: object = {}) {
+  made += 1;
+  const code = `T${Date.now().toString(36)}${made}`.toUpperCase();
+  const response = await page.request.post(`${API}/coupons`, {
+    headers: { origin: WEB_URL },
+    data: {
+      code,
+      discountType: "percentage",
+      discountValue: 20,
+      startsAt: new Date(Date.now() - DAY).toISOString(),
+      expiresAt: new Date(Date.now() + 30 * DAY).toISOString(),
+      ...more,
+    },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  const { data } = (await response.json()) as { data: { id: string } };
+  return { id: data.id, code };
+}
+
+const discount = (page: Page) =>
+  page.getByRole("spinbutton", { name: /Discount Value/u });
+const codeField = (page: Page) =>
+  page.getByRole("textbox", { name: /Coupon Code/u });
+const openRow = (page: Page, code: string) =>
+  page.getByRole("button", { name: code, exact: true }).click();
+
+test("turning the phone or resizing the window keeps what was typed", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { id, code } = await createCoupon(page);
+
+  await test.step("a new coupon", async () => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/coupons");
+    await page
+      .getByRole("button", { name: "Create coupon" })
+      .first()
+      .click({ timeout: 60_000 });
+    await codeField(page).fill("TURNED");
+    await discount(page).fill("35");
+    for (const width of [844, 1100, 1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(codeField(page)).toHaveValue("TURNED");
+      await expect(discount(page)).toHaveValue("35");
+    }
+  });
+
+  await test.step("it still counts as not saved, and Leave throws it away", async () => {
+    await page.getByRole("button", { name: "Cancel" }).click();
+    const question = page.getByRole("dialog", {
+      name: "Leave without saving?",
+    });
+    await question.getByRole("button", { name: "Leave" }).click();
+    await expect(page).toHaveURL(/\/coupons$/u);
+    await page.getByRole("button", { name: "Create coupon" }).first().click();
+    await expect(discount(page)).toHaveValue("20");
+    await expect(codeField(page)).not.toHaveValue("TURNED");
+  });
+
+  await test.step("a coupon that exists, saved after the turn", async () => {
+    await page.goto(`/coupons/${id}`);
+    await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+    await discount(page).fill("45");
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(discount(page)).toHaveValue("45");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page).toHaveURL(/\/coupons$/u);
+    const saved = await page.request.get(`${API}/coupons/${id}`);
+    expect((await saved.json()).data.discountValue).toBe(45);
+  });
+});
+
+test("a slow save leaves the coupon opened meanwhile open", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const first = await createCoupon(page);
+  const second = await createCoupon(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`**/v1/coupons/${first.id}`, async (route) => {
+    if (route.request().method() === "PATCH") await held;
+    await route.continue();
+  });
+
+  await page.goto(`/coupons/${first.id}`);
+  await expect(codeField(page)).toHaveValue(first.code, { timeout: 60_000 });
+  await discount(page).fill("30");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await openRow(page, second.code);
+  await page
+    .getByRole("dialog", { name: "Leave without saving?" })
+    .getByRole("button", { name: "Leave" })
+    .click();
+  await expect(codeField(page)).toHaveValue(second.code);
+
+  answer();
+  await expect(page.getByText(`${first.code} updated.`)).toBeVisible();
+  // Closing it was the very next thing the page did.
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(new RegExp(`/coupons/${second.id}$`, "u"));
+  await expect(codeField(page)).toHaveValue(second.code);
+});
+
+test("a discount with a decimal point is never saved as a bigger number", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { id, code } = await createCoupon(page);
+  await page.goto(`/coupons/${id}`);
+  await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+
+  await discount(page).fill("");
+  await discount(page).pressSequentially("12.5");
+  await expect(discount(page)).toHaveValue("12.5");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("alert")).toContainText("whole numbers");
+
+  await discount(page).fill("12");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page).toHaveURL(/\/coupons$/u);
+  const saved = await page.request.get(`${API}/coupons/${id}`);
+  expect((await saved.json()).data.discountValue).toBe(12);
+});
+
+test("a course with its own discount outside the coupon's courses is named", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const inside = await academy.createCourse();
+  const outside = await academy.createCourse();
+  const { id, code } = await createCoupon(page, {
+    discountRules: [
+      {
+        targetType: "course",
+        targetId: outside.id,
+        discountType: "percentage",
+        discountValue: 40,
+        maxDiscountAmount: null,
+      },
+    ],
+  });
+  await page.goto(`/coupons/${id}`);
+  await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+  await page.getByRole("button", { name: /^Search courses/u }).click();
+  await page.getByRole("option", { name: inside.title }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("alert")).toContainText(outside.title);
+});
+
+test("Next goes on past the coupons loaded so far", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const coupons = [];
+  for (let index = 0; index < 11; index += 1)
+    coupons.push(await createCoupon(page));
+  // Newest first, ten at a time: the tenth is the second one made.
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await page.goto(`/coupons/${coupons[1]!.id}`);
+  await expect(codeField(page)).toHaveValue(coupons[1]!.code, {
+    timeout: 60_000,
+  });
+  await page.getByRole("button", { name: /Next/u }).click();
+  await expect(codeField(page)).toHaveValue(coupons[0]!.code);
+});

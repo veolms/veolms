@@ -25,19 +25,19 @@ const rateTypeOptions: readonly [string, string][] = [
  */
 export function CouponCourseRatesField({
   courses,
+  titleOf,
   rates,
   onChange,
   defaultLabel,
 }: {
   /** Courses the coupon applies to, so only those can have a rate. */
   courses: ReadonlyArray<{ id: string; title: string }>;
+  titleOf: (courseId: string) => string;
   rates: readonly CourseRateDraft[];
   onChange: (rates: CourseRateDraft[]) => void;
   /** The coupon's own discount, e.g. "20%". */
   defaultLabel: string;
 }) {
-  const titleOf = (courseId: string) =>
-    courses.find((course) => course.id === courseId)?.title ?? "Course";
   const options = courses
     .filter((course) => !rates.some((rate) => rate.courseId === course.id))
     .map((course) => [course.id, course.title] as const);

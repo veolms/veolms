@@ -261,6 +261,7 @@ export function CouponFiltersBar({
             id="coupons-search-input"
             type="text"
             value={searchQuery}
+            maxLength={200}
             onChange={(event) => onSearchChange(event.target.value)}
             placeholder="Search coupons"
             aria-label="Search coupons"
