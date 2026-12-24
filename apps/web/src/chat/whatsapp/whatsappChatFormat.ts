@@ -1,6 +1,13 @@
 import type { WhatsAppChat, WhatsAppChatMessageType } from "@veolms/contracts";
 
+import { shownNumber } from "../../marketing/whatsapp/templates/shownNumber";
 import { plainPreview } from "../chatFormat";
+
+/** Who it is: a name, or only the number until one is known. */
+export function personOf(chat: WhatsAppChat) {
+  const unnamed = chat.name === chat.phoneNo;
+  return { unnamed, title: unnamed ? shownNumber(chat.phoneNo) : chat.name };
+}
 
 /** What a message that is not words is called. */
 export const TYPE_LABELS: Record<WhatsAppChatMessageType, string> = {
