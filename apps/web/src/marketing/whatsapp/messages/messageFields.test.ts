@@ -96,3 +96,17 @@ await test("a picked course names only the boxes still empty", () => {
   });
   assert.deepEqual(withCourseName(draft, filled, "React"), filled);
 });
+
+await test("picking another course renames only what the first one named", () => {
+  const { values } = withDefaults(draft, messageValuesFrom({ values: {} }));
+  const first = withCourseName(draft, values, "Git in a week");
+  const second = withCourseName(draft, first, "React", "Git in a week");
+  assert.deepEqual(second["body.course_name"], {
+    source: "text",
+    value: "React",
+  });
+  assert.deepEqual(
+    withCourseName(draft, second, "Node.js", "Git in a week"),
+    second,
+  );
+});
