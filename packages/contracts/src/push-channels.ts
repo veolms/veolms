@@ -329,6 +329,11 @@ export const PUSH_ROUTES: Readonly<Record<string, PushRoute>> = {
     ttlSeconds: 7 * DAY,
     collapse: false,
   },
+  "auth.ai_app_connected": {
+    androidChannelId: "account_security",
+    ttlSeconds: 7 * DAY,
+    collapse: false,
+  },
   "auth.session_revoked": {
     androidChannelId: "account_security",
     ttlSeconds: 7 * DAY,

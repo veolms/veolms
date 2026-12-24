@@ -1,6 +1,7 @@
 import {
   authMfaEnabledEventSchema,
   authAccountDeactivatedEventSchema,
+  authAiAppConnectedEventSchema,
   authPasskeyAddedEventSchema,
   authSessionRevokedEventSchema,
   certificateGeneratedEventSchema,
@@ -236,6 +237,27 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         templateData: {},
         channels: commonChannels,
         mandatory: true,
+        deepLink: "/settings/security",
+      },
+    ];
+  },
+  "auth.ai_app_connected": async (payload) => {
+    const event = authAiAppConnectedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "auth.ai_app_connected",
+        category: "system",
+        templateKey: "auth.ai_app_connected",
+        templateData: {
+          // The app's own claim, and as long as it likes.
+          appName: event.appName.slice(0, 60),
+          returnHost: event.returnHost ?? "",
+        },
+        channels: commonChannels,
+        mandatory: true,
+        // shortcut: the Connected apps page is not built yet, point there
+        // once its screens are.
         deepLink: "/settings/security",
       },
     ];

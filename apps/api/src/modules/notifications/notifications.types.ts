@@ -14,6 +14,7 @@ export type NotificationTemplateKey =
   | "video.processing_failed"
   | "auth.mfa_enabled"
   | "auth.passkey_added"
+  | "auth.ai_app_connected"
   | "auth.session_revoked"
   | "auth.account_deactivated"
   | "user.mentioned"

@@ -4,6 +4,7 @@ import {
   revokeAllEditorTokensForUser,
   revokeEditorTokenRow,
 } from "../editor-tokens/editor-token.repository.ts";
+import { revokeConnections } from "../ai-connections/ai-connections.repository.ts";
 import {
   evictCachedSession,
   evictCachedUserSessions,
@@ -99,13 +100,15 @@ export async function listRevokedSessionIds(
 
 /**
  * Signed out everywhere includes the VS Code editor: its tokens go first, so
- * none can start an embedded page's login after the sessions are gone.
+ * none can start an embedded page's login after the sessions are gone. The
+ * connected AI apps end too.
  */
 export async function deleteAllUserSessions(
   database: Executor,
   userId: string,
 ): Promise<void> {
   await revokeAllEditorTokensForUser(database, userId, new Date());
+  await revokeConnections(database, userId, new Date());
   await database.deleteFrom("sessions").where("user_id", "=", userId).execute();
   evictCachedUserSessions(userId);
 }
@@ -130,7 +133,7 @@ export async function revokeUserSession(
 
 /**
  * Every session of the user but `keepSessionId`; all of them without one.
- * The user's editor tokens end too: a token is a device that cannot be kept.
+ * The user's editor tokens and connected AI apps end too: neither is a device that can be kept.
  */
 export async function revokeOtherUserSessions(
   database: Executor,
@@ -139,6 +142,7 @@ export async function revokeOtherUserSessions(
   now: Date = new Date(),
 ): Promise<void> {
   await revokeAllEditorTokensForUser(database, userId, now);
+  await revokeConnections(database, userId, now);
   await database
     .updateTable("sessions")
     .set({ revoked_at: now })
