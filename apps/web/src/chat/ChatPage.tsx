@@ -28,7 +28,6 @@ import { ChatFrame } from "./ChatFrame";
 import { ChatHome } from "./ChatHome";
 import { ChatList, type ListPanel } from "./ChatList";
 import { ChatSettingsPanel } from "./ChatSettingsPanel";
-import { ChatSwitch } from "./ChatSwitch";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
 import { Conversation } from "./Conversation";
 import { DraftConversation, useDraftRoom } from "./DraftConversation";
@@ -400,11 +399,7 @@ export function ChatPage() {
       />
     ) : (
       <ChatList
-        switcher={
-          capabilities.can("whatsapp.answer") ? (
-            <ChatSwitch value="chats" />
-          ) : null
-        }
+        withWhatsApp={capabilities.can("whatsapp.answer")}
         rooms={rooms.data?.rooms}
         loading={rooms.isLoading}
         requestsCount={rooms.data?.requestsCount ?? 0}

@@ -7,7 +7,6 @@ import { FilterChips } from "../../components/FilterChips";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
 import { useDebounce } from "../../hooks/useDebounce";
 import { shownNumber } from "../../marketing/whatsapp/templates/shownNumber";
-import { productName } from "../../routing/routeDescriptors";
 import {
   useStartWhatsAppChat,
   useWhatsAppChats,
@@ -15,7 +14,7 @@ import {
 } from "../../services/whatsapp-chats";
 import { chatIconButton, SearchBox } from "../ChatControls";
 import { ChatListSkeleton } from "../ChatSkeletons";
-import { ChatSwitch } from "../ChatSwitch";
+import { ChatHeading } from "../ChatHeading";
 import { NewWhatsAppChatPanel } from "./NewWhatsAppChatPanel";
 import { typedNumber } from "./typedNumber";
 import { WhatsAppChatRow } from "./WhatsAppChatRow";
@@ -69,9 +68,7 @@ export function WhatsAppChatList({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="@container/chat-head flex h-16 shrink-0 items-center pr-2 pl-5">
-        <h1 className="m-0 min-w-0 flex-1 truncate text-[1.2rem] font-bold tracking-[-0.01em] text-(--text) @[18rem]/chat-head:text-[1.4rem]">
-          {productName} Chats
-        </h1>
+        <ChatHeading side="whatsapp" withWhatsApp />
         <button
           type="button"
           className={`${chatIconButton} size-11`}
@@ -82,7 +79,6 @@ export function WhatsAppChatList({
           <NotePencil size={24} />
         </button>
       </div>
-      <ChatSwitch value="whatsapp" />
       <SearchBox
         id={WHATSAPP_SEARCH_ID}
         value={search}
@@ -96,7 +92,7 @@ export function WhatsAppChatList({
         ariaLabel="Filter chats"
         value={filter}
         onChange={setFilter}
-        className="shrink-0 px-3 pt-1 pb-3"
+        className="shrink-0 px-3 pt-2 pb-3"
         items={FILTERS.map((item) => ({
           ...item,
           count: item.id === "unread" ? unread : undefined,
