@@ -39,6 +39,9 @@ export async function claimBatch(
   database: Kysely<Database>,
   input: { limit: number; leaseUntil: Date; now: Date; maxAttempts: number },
 ): Promise<ClaimedOutboxEvent[]> {
+  // A row saved with the database's now() has microseconds and `now` whole
+  // milliseconds: due means saved before the next millisecond.
+  const dueBefore = new Date(input.now.getTime() + 1);
   return await database.transaction().execute(async (transaction) => {
     const rows = await transaction
       .selectFrom("outbox_events")
@@ -47,7 +50,7 @@ export async function claimBatch(
         expression.or([
           expression.and([
             expression("status", "=", "pending"),
-            expression("available_at", "<=", input.now),
+            expression("available_at", "<", dueBefore),
           ]),
           expression.and([
             expression("status", "=", "processing"),

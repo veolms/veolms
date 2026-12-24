@@ -218,9 +218,9 @@ export function LearnerGoalCard({
                 <BookOpen
                   weight="fill"
                   aria-hidden="true"
-                  // The same blue in every theme, beside the amber and
-                  // green of the other two.
-                  className={`${chipIconClasses} text-[#5b82ff]`}
+                  // Blue beside the amber and green of the other two, deepened
+                  // on light themes as they are (see lib/tone.ts).
+                  className={`${chipIconClasses} text-[oklch(from_#5b82ff_min(l,var(--tone-max-l))_c_h)]`}
                 />
               }
             >

@@ -88,7 +88,7 @@ export function PageSaveControls({
               role="status"
               aria-live="polite"
               title={said}
-              className="mr-1 max-w-44 truncate text-[0.75rem] font-medium text-(--text-secondary) max-md:max-w-28"
+              className="mr-1 line-clamp-3 max-w-44 text-[0.75rem] leading-tight font-medium wrap-break-word text-(--text-secondary) max-md:max-w-28"
             >
               {said}
             </span>

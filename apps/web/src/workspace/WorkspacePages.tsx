@@ -60,13 +60,13 @@ function LogoutWorkspace({
         </span>
         <div>
           <h1 id="signout-heading">Sign out</h1>
-          <p>End this local workspace session on this device.</p>
+          <p>Sign out of your account on this device.</p>
         </div>
         <div className="workspace-signout__actions">
           {ready && (
             <p role="status">
-              This clears the local workspace session and returns you to the
-              home screen.
+              This signs you out on this device and returns you to the home
+              screen.
             </p>
           )}
           <button
@@ -85,9 +85,7 @@ function LogoutWorkspace({
                 return;
               }
               onSignOut?.();
-              setNotice?.(
-                "Local workspace session ended. You are back at home.",
-              );
+              setNotice?.("You are signed out. You are back at home.");
               onNavigatePage("home");
             }}
           >
