@@ -166,6 +166,23 @@ describe("lab setup", () => {
     assert.equal((await ensureLab(SITE, root, location)).folder, a.folder);
   });
 
+  it("a folder from an older version gets its owner when it is opened, before anything is synced", async () => {
+    const location = oneLab();
+    const { ensureLab, ids } = setup((id) => filesFor(id));
+    const old = await ensureLab(SITE, root, location);
+    assert.equal((await readLabState(old.folder))!.account, undefined);
+    await writeFile(old.entryFile, "A's work");
+    assert.equal(
+      (await ensureLab(SITE, root, location, "A")).folder,
+      old.folder,
+    );
+    assert.equal((await readLabState(old.folder))!.account, "A");
+    assert.equal(await readFile(old.entryFile, "utf8"), "A's work");
+    assert.equal(ids.length, 1); // offline is fine: the site was not asked again
+    const b = await ensureLab(SITE, root, location, "B");
+    assert.equal(b.folder, `${old.folder}-2`);
+  });
+
   it("starts from the online draft", async () => {
     const { ensureLab } = setup((id) =>
       filesFor(id, {

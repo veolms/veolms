@@ -299,6 +299,9 @@ export function createTreeModel({
     if (cached) return cached;
     const asked = ++asks;
     const account = await who?.(site);
+    // What a later request already brought.
+    const newer = () =>
+      asked < (outlineAt.get(key) ?? 0) ? outlines.get(key) : undefined;
     let fresh: EditorOutline;
     let online = true;
     let listed = false;
@@ -322,7 +325,13 @@ export function createTreeModel({
         account !== undefined && canUseSaved(error)
           ? await saved?.readOutline(account, site, courseId)
           : undefined;
-      if (!copy) throw error;
+      if (!copy) {
+        // Looked at after the account, with no await between.
+        if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+        const later = newer();
+        if (later) return later;
+        throw error;
+      }
       fresh = copy;
       online = false;
       const list = await saved
@@ -331,8 +340,8 @@ export function createTreeModel({
       listed = !!list?.find((c) => c.id === courseId)?.progress;
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
     }
-    const newer = outlines.get(key);
-    if (newer && asked < outlineAt.get(key)!) return newer;
+    const later = newer();
+    if (later) return later;
     // A saved copy is not remembered, so the next refresh asks the server again.
     if (online) {
       outlineAt.set(key, asked);

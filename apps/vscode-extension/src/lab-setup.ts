@@ -20,7 +20,7 @@ export const reason = (error: unknown): string =>
 
 /**
  * Set labs up on disk from the server's starter files. A lab that already has
- * a state file is left to sync (Task 5): nothing is fetched or written.
+ * a state file is left to sync (Task 5): nothing is fetched, and only a missing owner is written.
  */
 export function createLabSetup({
   api,
@@ -56,8 +56,13 @@ export function createLabSetup({
         old.site === site &&
         old.assignmentId === location.assignmentId &&
         isFor(old, account)
-      )
+      ) {
+        // A folder from an older version belongs to the first account that opens
+        // it, from here on: offline too, and before any sync is tried or retried.
+        if (old.account === undefined && account !== undefined)
+          await writeLabState(folder, { ...old, account });
         return { folder, entryFile: join(folder, old.entry), skipped: [] };
+      }
     }
     const skipped: string[] = [];
 

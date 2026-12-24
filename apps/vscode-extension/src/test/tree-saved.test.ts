@@ -275,6 +275,29 @@ describe("tree with a saved copy", () => {
     assert.equal((await first).sections[0]!.lessons[0]!.done, true);
   });
 
+  it("an outline that fails with no saved copy gives the newer one that arrived meanwhile", async () => {
+    const one = lesson();
+    let fail = (_: unknown) => {};
+    let calls = 0;
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      who: async () => "a",
+      api: {
+        get: (_s: string, _p: string, schema: z.ZodType) =>
+          calls++ === 0
+            ? new Promise((_, reject) => (fail = reject))
+            : Promise.resolve(
+                schema.parse(outlineOf([{ ...one, done: true }])),
+              ),
+      },
+    } as never);
+    const first = model.outline(SITE, course.id);
+    await new Promise((r) => setTimeout(r, 5));
+    await model.outline(SITE, course.id, true);
+    fail(new ApiError(0, "offline"));
+    assert.equal((await first).sections[0]!.lessons[0]!.done, true);
+  });
+
   it("a saved outline is not given to an account that signed in while the saved list was read", async () => {
     const saved = memory();
     let account = "a";
