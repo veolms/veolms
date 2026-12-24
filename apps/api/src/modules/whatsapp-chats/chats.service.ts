@@ -224,11 +224,13 @@ export function createChatsService({
       },
     ]);
     if (rowId) {
+      // What they write while it is on its way still needs an answer.
+      const writtenAt = new Date();
       const result = await deliver(rowId);
       await settleSend(database, rowId, outcomeOf(result));
       if (result.status !== "failed") {
         await markAnswered(database, [
-          { phoneNo: chat.phone_no, at: new Date() },
+          { phoneNo: chat.phone_no, at: writtenAt },
         ]);
         await setRead(chat, false);
       }

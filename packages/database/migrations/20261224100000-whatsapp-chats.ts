@@ -75,7 +75,23 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     alter table whatsapp_contacts
       add column id uuid not null default gen_random_uuid() unique,
       add column last_message_at timestamptz,
-      add column unread_count integer not null default 0
+      add column unread_count integer not null default 0,
+      add column needs_reply boolean not null default false
+  `.execute(database);
+  // Owed an answer: the newest message is theirs, and not a STOP or START.
+  await sql`
+    update whatsapp_contacts c set needs_reply = true
+    where (
+      select m.direction = 'incoming' and m.body is not null
+        and lower(btrim(m.body, ' .!')) not in (
+          'stop', 'stop all', 'stop promotions', 'unsubscribe', 'opt out',
+          'optout', 'cancel', 'start', 'subscribe', 'opt in', 'optin'
+        )
+      from whatsapp_messages m
+      where m.phone_no = c.phone_no and m.kind <> 'otp'
+      order by m.created_at desc, m.id desc
+      limit 1
+    )
   `.execute(database);
   // Whole milliseconds, so a list's cursor finds its place again.
   await sql`
@@ -96,7 +112,7 @@ export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
     create index idx_whatsapp_contacts_unanswered
       on whatsapp_contacts (last_message_at desc, id desc)
-      where last_incoming_at >= last_message_at
+      where needs_reply
   `.execute(database);
 }
 
@@ -105,7 +121,8 @@ export async function down(database: Kysely<unknown>): Promise<void> {
     alter table whatsapp_contacts
       drop column id,
       drop column last_message_at,
-      drop column unread_count
+      drop column unread_count,
+      drop column needs_reply
   `.execute(database);
   await sql`drop index if exists idx_whatsapp_messages_chat`.execute(database);
   await sql`

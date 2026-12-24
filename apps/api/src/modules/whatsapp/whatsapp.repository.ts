@@ -308,6 +308,7 @@ export async function touchContacts(
         last_incoming_at: contact.incomingAt,
         last_message_at: contact.messageAt,
         unread_count: contact.unread,
+        needs_reply: contact.unread > 0,
         marketing_opted_out_at: null,
         marketing_opted_in_at: null,
       })),
@@ -320,6 +321,7 @@ export async function touchContacts(
         last_incoming_at: sql<Date>`greatest(whatsapp_contacts.last_incoming_at, excluded.last_incoming_at)`,
         last_message_at: sql<Date>`greatest(whatsapp_contacts.last_message_at, excluded.last_message_at)`,
         unread_count: sql<number>`whatsapp_contacts.unread_count + excluded.unread_count`,
+        needs_reply: sql<boolean>`whatsapp_contacts.needs_reply or excluded.needs_reply`,
         updated_at: new Date(),
       }),
     )
@@ -353,7 +355,10 @@ export async function addContact(
     .execute();
 }
 
-/** A message of the team's: the chat moves up. */
+/**
+ * A message of the team's, written `at`: the chat moves up and is answered,
+ * unless they have written since.
+ */
 export async function markAnswered(
   database: Executor,
   chats: readonly { phoneNo: string; at: Date }[],
@@ -362,6 +367,7 @@ export async function markAnswered(
   await sql`
     update whatsapp_contacts c
     set last_message_at = greatest(c.last_message_at, date_trunc('milliseconds', e.at)),
+      needs_reply = c.needs_reply and coalesce(c.last_incoming_at > e.at, false),
       updated_at = now()
     from unnest(
       ${sql.val(chats.map((chat) => chat.phoneNo))}::text[],

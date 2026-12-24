@@ -46,8 +46,7 @@ export async function listChats(
     query = query.where("k.unread_count", ">", 0);
   }
   if (options.filter === "unanswered") {
-    // Only a reply moves a chat's last message past theirs: campaigns don't.
-    query = query.where(sql<boolean>`k.last_incoming_at >= k.last_message_at`);
+    query = query.where("k.needs_reply", "=", true);
   }
   const term = options.search?.replace(/^@/u, "");
   if (term) {
