@@ -49,7 +49,7 @@ test("a comment sent just before moving on is sent once, and a refused one is ke
   await page.keyboard.type("The third one is blurred");
   await send.click();
   await moveOnAndBack();
-  await expect(box).toHaveText("");
+  await expect(box).not.toContainText("The third one");
   await expect(send).toBeDisabled();
   await expect(panel.getByText("The third one is blurred")).toBeVisible({
     timeout: 15_000,

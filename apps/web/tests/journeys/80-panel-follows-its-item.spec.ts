@@ -33,7 +33,7 @@ test("a slow save of one role leaves the next role open", async ({
   const panel = page.getByRole("complementary", { name: "Role details" });
   const name = panel.getByRole("textbox", { name: /name/iu }).first();
   await expect(name).toHaveValue("Slow save one", { timeout: 60_000 });
-  await name.fill("Slow save one, renamed");
+  await name.fill("Slow save one renamed");
   await panel.getByRole("button", { name: "Save role" }).click();
   await page
     .getByRole("navigation", { name: "Roles" })
@@ -44,7 +44,7 @@ test("a slow save of one role leaves the next role open", async ({
   await expect(name).toHaveValue("Slow save two");
   expect(saved).toBe(false);
 
-  await expect(page.getByText("Slow save one, renamed saved.")).toBeVisible({
+  await expect(page.getByText("Slow save one renamed saved.")).toBeVisible({
     timeout: 15_000,
   });
   await expect(name).toHaveValue("Slow save two");
