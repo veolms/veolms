@@ -15,6 +15,9 @@ import { useWhatsAppTemplate } from "../../services/whatsapp-marketing";
 import { useSendWhatsAppChatTemplate } from "../../services/whatsapp-chats";
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
 
+/** Over the chat, which covers a phone's screen (z-200). */
+const OVER_CHAT = "z-250";
+
 /** The person's name in the name variables; the rest is typed by staff. */
 function startValues(draft: WhatsAppTemplateDraft, chat: WhatsAppChat) {
   const name = (chat.student?.name ?? chat.profileName ?? "").trim();
@@ -48,6 +51,7 @@ function TemplateForm({
   return (
     <SendTemplateDialog
       title="Send template"
+      overlayClassName={OVER_CHAT}
       to={chat.phoneNo}
       draft={draft}
       initialValues={draft ? startValues(draft, chat) : {}}
@@ -103,6 +107,7 @@ export function SendChatTemplate({
   return (
     <ConfirmActionModal
       id="whatsapp-chat-template"
+      overlayClassName={OVER_CHAT}
       isOpen
       onClose={() => {
         if (!next.current) onClose();

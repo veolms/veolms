@@ -53,8 +53,10 @@ export function SendTemplateDialog({
   onSent,
   onClose,
   to,
+  overlayClassName,
 }: {
   to?: string;
+  overlayClassName?: string;
   title: string;
   /** Undefined while it loads. */
   draft: WhatsAppTemplateDraft | undefined;
@@ -134,6 +136,7 @@ export function SendTemplateDialog({
   return (
     <ConfirmActionModal
       id="whatsapp-template-send"
+      overlayClassName={overlayClassName}
       isOpen
       isPending={isPending}
       confirmDisabled={incomplete}
