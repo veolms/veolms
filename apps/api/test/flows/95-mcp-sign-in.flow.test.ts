@@ -35,6 +35,8 @@ import {
 } from "./setup/ai-app-sign-in.ts";
 import { enrolTotp } from "./setup/flow-mfa.ts";
 
+const { config } = await import("../../src/config.ts");
+
 const flow = await startFlowApp();
 const SCOPES = ["procodrr.read", "procodrr.write", "procodrr.confirm"];
 
@@ -242,6 +244,7 @@ await test("the browser is sent to the consent page with everything the app aske
   const answer = await flow.visitor().get(`/oauth/authorize?${query}`);
   assert.equal(answer.status, 302);
   const to = new URL(answer.headers.location as string);
+  assert.equal(to.origin, new URL(config.WEB_URL).origin);
   assert.equal(to.pathname, "/connect");
   assert.equal(to.search, `?${query}`);
 });

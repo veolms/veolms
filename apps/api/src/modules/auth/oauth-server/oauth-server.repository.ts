@@ -97,15 +97,15 @@ export async function findConnectionOfCode(
     .executeTakeFirst();
 }
 
-/** The connection a token of any kind belongs to, over or not. */
-export async function findConnectionOfToken(
+/** Whose code it is, used or not. */
+export async function findCodeOwner(
   database: Executor,
-  tokenHash: string,
-): Promise<{ id: string; user_id: string } | undefined> {
-  return await database
-    .selectFrom("ai_connection_tokens as t")
-    .innerJoin("ai_connections as c", "c.id", "t.connection_id")
-    .select(["c.id", "c.user_id"])
-    .where("t.token_hash", "=", tokenHash)
+  codeHash: string,
+): Promise<string | undefined> {
+  const row = await database
+    .selectFrom("ai_auth_codes")
+    .select("user_id")
+    .where("code_hash", "=", codeHash)
     .executeTakeFirst();
+  return row?.user_id;
 }

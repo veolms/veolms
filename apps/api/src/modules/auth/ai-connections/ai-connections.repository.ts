@@ -84,9 +84,23 @@ export async function consumeRefreshToken(
     .where("t.replaced_at", "is", null)
     .where("t.expires_at", ">", now)
     .where("c.client_id", "=", clientId)
+    .where("c.revoked_at", "is", null)
     .returning("t.connection_id")
     .executeTakeFirst();
   return row?.connection_id ?? null;
+}
+
+/** The connection a token of any kind belongs to, over or not. */
+export async function findByAnyToken(
+  database: Executor,
+  tokenHash: string,
+): Promise<AiConnectionRow | undefined> {
+  return await database
+    .selectFrom("ai_connection_tokens as t")
+    .innerJoin("ai_connections as c", "c.id", "t.connection_id")
+    .selectAll("c")
+    .where("t.token_hash", "=", tokenHash)
+    .executeTakeFirst();
 }
 
 /** The connection a used refresh token belongs to: a sign it was stolen. */

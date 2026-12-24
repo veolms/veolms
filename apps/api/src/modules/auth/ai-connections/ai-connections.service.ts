@@ -140,6 +140,9 @@ export function createAiConnectionService({
    */
   async function rotate(refreshToken: string, clientId: string) {
     const hash = hashToken(refreshToken);
+    // Before the token is used up: if this read fails, the app can try again.
+    const known = await repository.findByAnyToken(database, hash);
+    if (!known || !(await liveRoles(known))) return null;
     const issued = await database.transaction().execute(async (trx) => {
       const id = await repository.consumeRefreshToken(
         trx,
@@ -148,14 +151,13 @@ export function createAiConnectionService({
         now(),
       );
       const row = id && (await repository.findConnection(trx, id));
-      return row ? { row, tokens: await issueTokens(row, trx) } : null;
+      return row ? await issueTokens(row, trx) : null;
     });
     if (!issued) {
       const stolen = await repository.findByReplacedToken(database, hash);
       if (stolen) await revoke(stolen.user_id, stolen.id);
-      return null;
     }
-    return (await liveRoles(issued.row)) ? issued.tokens : null;
+    return issued;
   }
 
   /** A personal key; the key itself is returned here once and never again. */

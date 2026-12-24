@@ -12,6 +12,8 @@ import { test } from "node:test";
 import { clearAllCaches } from "@veolms/api-core";
 import { grantPlatformRole, revokePlatformRole } from "@veolms/database";
 
+import { sql } from "kysely";
+
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import {
   newLearner,
@@ -33,6 +35,10 @@ import { enrolTotp } from "./setup/flow-mfa.ts";
 // flow database.
 const { createAiConnectionService } =
   await import("../../src/modules/auth/ai-connections/ai-connections.service.ts");
+const { createConnectService } =
+  await import("../../src/modules/auth/ai-connections/connect.service.ts");
+const { createOAuthService } =
+  await import("../../src/modules/auth/oauth-server/oauth-server.service.ts");
 const { createSessionService } =
   await import("../../src/modules/auth/session/session.service.ts");
 const { createPendingActionService } =
@@ -109,6 +115,12 @@ async function assertEnded(
 }
 
 await test("the switch for AI apps is off until an admin turns it on, and other saves leave it", async () => {
+  // The flow files share a database, and an earlier one saved this switch.
+  await sql`
+    update platform_settings
+    set settings = settings #- '{security,allowAiApps}'
+  `.execute(flow.database);
+  clearAllCaches();
   const read = async () =>
     (
       await admin.get<{ settings: { security: { allowAiApps: boolean } } }>(
@@ -408,7 +420,91 @@ await test("a sign-in code works only for the app that asked, as it asked", asyn
     assert.equal(refused.status, 400, label);
     assert.equal(refused.body.error, error, label);
     assert.equal(refused.body.access_token, undefined, label);
+    if (error === "invalid_target") continue;
+    // The wrong try used the code up, so nobody can go on guessing.
+    const right = await swapCode(flow, attempt, code);
+    assert.equal(right.body.error, "invalid_grant", label);
   }
+});
+
+await test("who lost the staff role after Allow gets no connection and no notice", async () => {
+  const { person, attempt, code } = await allowed("codeexstaff");
+  // Taken in the database, so only the check at the swap can notice.
+  await flow.database.transaction().execute((trx) =>
+    revokePlatformRole(trx, {
+      userId: person.userId,
+      roleId: SYSTEM_ROLES.instructor.id,
+    }),
+  );
+  clearAllCaches();
+  const refused = await swapCode(flow, attempt, code);
+  assert.equal(refused.body.error, "invalid_grant");
+  const rows = await flow.database
+    .selectFrom("ai_connections")
+    .select("id")
+    .where("user_id", "=", person.userId)
+    .execute();
+  assert.deepEqual(rows, []);
+});
+
+await test("an app's own file is kept for a day, and only when staff may allow it", async () => {
+  const learner = await signedUpLearner(flow, "filelearner");
+  const person = await staff("filestaff");
+  const { request } = await startSignIn(flow);
+  const clientId = "https://app.flow.test/client.json";
+  let name = "First name";
+  let reads = 0;
+  const connect = createConnectService({
+    database: flow.database,
+    connections,
+    oauth: createOAuthService({
+      database: flow.database,
+      connections,
+      resource: request.resource,
+      fetchMetadata: async () => {
+        reads += 1;
+        return { name, redirectUris: [request.redirectUri] };
+      },
+    }),
+    // Not reached: nobody presses Allow here.
+    mfaService: {
+      verifyTotpCode: () => assert.fail(),
+      verifyPasskeyLogin: () => assert.fail(),
+    },
+    platformSettings: { allowsAiApps: async () => true },
+  });
+  const ask = { ...request, codeChallengeMethod: "S256" as const, clientId };
+  const saved = () =>
+    flow.database
+      .selectFrom("ai_clients")
+      .select("name")
+      .where("id", "=", clientId)
+      .executeTakeFirst();
+
+  const seen = await connect.previewConsent(learner.userId, ask);
+  assert.equal(seen.eligibility, "not_staff");
+  const session = { userId: learner.userId, sessionId: "unused" };
+  await connect.answerConsent(session, {
+    ...ask,
+    allow: false,
+    write: false,
+    confirm: false,
+  });
+  assert.equal(await saved(), undefined, "a learner fills no storage");
+
+  await connect.previewConsent(person.userId, ask);
+  assert.deepEqual(await saved(), { name: "First name" });
+  const before = reads;
+  await connect.previewConsent(person.userId, ask);
+  assert.equal(reads, before, "the saved copy is used");
+  name = "Second name";
+  await flow.database
+    .updateTable("ai_clients")
+    .set({ fetched_at: new Date(Date.now() - 25 * 3_600_000) })
+    .where("id", "=", clientId)
+    .execute();
+  const later = await connect.previewConsent(person.userId, ask);
+  assert.equal(later.appName, "Second name");
 });
 
 await test("a sign-in code is over after 60 seconds, and after signing out everywhere", async () => {
@@ -529,9 +625,8 @@ await test("a page inside VS Code cannot see or answer the consent page", async 
   }
 });
 
-await test("a database fault refuses the call but does not end the connection", async () => {
-  const person = await staff("mcpfault");
-  const { key } = await keyWithRequest(person.userId);
+/** The connections' rules while one read of the account fails. */
+function duringAFault() {
   const faulty = new Proxy(flow.database, {
     get(target, property) {
       if (property === "selectFrom")
@@ -544,12 +639,30 @@ await test("a database fault refuses the call but does not end the connection", 
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const during = createAiConnectionService({
+  return createAiConnectionService({
     database: flow.database,
     sessionService: createSessionService({ database: faulty }),
   });
-  await assert.rejects(during.authenticate(key), /connection lost/u);
+}
+
+await test("a database fault refuses the call but does not end the connection", async () => {
+  const person = await staff("mcpfault");
+  const { key } = await keyWithRequest(person.userId);
+  await assert.rejects(duringAFault().authenticate(key), /connection lost/u);
   assert.ok(await connections.authenticate(key), "it works again afterwards");
+});
+
+await test("a database fault during a refresh does not use the refresh token up", async () => {
+  const { attempt, code } = await allowed("refreshfault");
+  const { body } = await swapCode(flow, attempt, code);
+  const refresh = body.refresh_token!;
+  await assert.rejects(
+    duringAFault().rotate(refresh, attempt.clientId),
+    /connection lost/u,
+  );
+  const next = await connections.rotate(refresh, attempt.clientId);
+  assert.ok(next, "the app's second try works");
+  assert.equal((await mcp(bearer(next.accessToken))).status, 200);
 });
 
 await test("made-up tokens from one address are held back; a real app is not", async () => {

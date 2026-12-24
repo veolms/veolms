@@ -13,6 +13,7 @@ import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import { secureCompare } from "../../../lib/secure-compare.ts";
+import { findByAnyToken } from "../ai-connections/ai-connections.repository.ts";
 import type { AiConnectionService } from "../ai-connections/ai-connections.service.ts";
 import { publishConnected } from "../ai-connections/connected-notice.ts";
 import { hashToken } from "../shared/auth.utils.ts";
@@ -52,7 +53,7 @@ export function createOAuthService({
   database: Kysely<Database>;
   connections: Pick<
     AiConnectionService,
-    "createConnection" | "issueTokens" | "rotate" | "revoke"
+    "accountState" | "createConnection" | "issueTokens" | "rotate" | "revoke"
   >;
   /** The one address tokens are made for. */
   resource: string;
@@ -76,29 +77,38 @@ export function createOAuthService({
     });
   }
 
-  /** A registered app, or one known by its web file, read once a day. */
-  async function findClient(id: string): Promise<repository.AiClientRow> {
+  /** A registered app, or one known by its web file, read once a day. The
+   * file is kept only when `keep`: anyone signed in may ask about any. */
+  async function findClient(id: string, keep: boolean) {
     const saved = await repository.findClient(database, id);
     const age = Date.now() - (saved?.fetched_at?.getTime() ?? 0);
     if (saved && (saved.kind === "dcr" || age < DAY_MS)) return saved;
     if (!id.startsWith("https://")) throw invalidRequest("Unknown app.");
     const file = await fetchMetadata(id);
-    return await repository.saveClient(database, {
+    if (keep)
+      await repository.saveClient(database, {
+        id,
+        kind: "cimd",
+        name: file.name,
+        redirectUris: file.redirectUris,
+        fetchedAt: new Date(),
+      });
+    return {
       id,
-      kind: "cimd",
+      kind: "cimd" as const,
       name: file.name,
-      redirectUris: file.redirectUris,
-      fetchedAt: new Date(),
-    });
+      redirect_uris: file.redirectUris,
+    };
   }
 
   /** The app and its return address, checked: a wrong one is never sent to. */
   async function checkAsk(
     ask: Pick<AiConsentPreviewRequest, "clientId" | "redirectUri" | "resource">,
+    keep: boolean,
   ) {
     if (ask.resource !== undefined && ask.resource !== resource)
       throw invalidRequest("The app asks for another server.");
-    const client = await findClient(ask.clientId);
+    const client = await findClient(ask.clientId, keep);
     if (
       !isAllowedRedirect(client.kind, ask.redirectUri) ||
       !matchesRedirect(client.redirect_uris, ask.redirectUri)
@@ -147,6 +157,10 @@ export function createOAuthService({
   >;
   async function swapCode(request: CodeSwap) {
     const hash = hashToken(request.code);
+    // The person may have lost the right since Allow.
+    const owner = await repository.findCodeOwner(database, hash);
+    if (!owner || (await connections.accountState(owner)).state !== "ok")
+      throw invalidGrant();
     const made = await database.transaction().execute(async (trx) => {
       const code = await repository.consumeCode(trx, hash, new Date());
       const challenge = crypto
@@ -206,10 +220,7 @@ export function createOAuthService({
 
   /** Whoever holds a token of a connection may end it. */
   async function revokeToken(raw: string): Promise<void> {
-    const found = await repository.findConnectionOfToken(
-      database,
-      hashToken(raw),
-    );
+    const found = await findByAnyToken(database, hashToken(raw));
     if (found) await connections.revoke(found.user_id, found.id);
   }
 

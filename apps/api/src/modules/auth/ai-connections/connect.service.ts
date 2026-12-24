@@ -108,10 +108,11 @@ export function createConnectService({
     userId: string,
     ask: AiConsentPreviewRequest,
   ): Promise<AiConsentPreviewResponse> {
+    const state = await eligibility(userId);
     return {
-      ...(await oauth.checkAsk(ask)),
+      ...(await oauth.checkAsk(ask, state === "ok")),
       scopes: askedScopes(ask.scope),
-      eligibility: await eligibility(userId),
+      eligibility: state,
     };
   }
 
@@ -120,14 +121,14 @@ export function createConnectService({
     session: { userId: string; sessionId: string },
     ask: AiConsentRequest,
   ): Promise<{ redirectTo: string }> {
-    await oauth.checkAsk(ask);
+    if (ask.allow) await assertEligible(session.userId);
+    await oauth.checkAsk(ask, ask.allow);
     const back = new URL(ask.redirectUri);
     if (ask.state !== undefined) back.searchParams.set("state", ask.state);
     if (!ask.allow || !ask.proof) {
       back.searchParams.set("error", "access_denied");
       return { redirectTo: back.href };
     }
-    await assertEligible(session.userId);
     const mfaAt = await checkProof(session, ask.proof);
     const asked = askedScopes(ask.scope);
     const code = await oauth.createCode({
