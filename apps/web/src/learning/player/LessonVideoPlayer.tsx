@@ -37,11 +37,13 @@ import {
   useHaptics,
   useNativeMediaScreenHandlers,
   useNativeMediaVolume,
+  useNowPlaying,
 } from "../../native-bridge";
 import { readLearningPreferences } from "../../settings/settingsPreferences";
 import { LessonAmbientProjection } from "./LessonAmbientProjection";
 import { LessonAudioArtwork } from "./LessonAudioArtwork";
 import { LessonTroubleIllustration } from "./LessonTroubleIllustration";
+import { useLastingPlaybackFailure } from "./useLastingPlaybackFailure";
 import { useMiniPlayerSwipeVolume } from "./useMiniPlayerSwipeVolume";
 import type { SubscribeOutsideFraction } from "./useLearningMiniPlayerGestures";
 import {
@@ -237,7 +239,13 @@ export interface LessonVideoPlayerProps {
   description?: string | null;
   lessonTitle: string;
   lessonId?: string | number;
+  /**
+   * With it the lesson is named in the phone's media controls (see
+   * useNowPlaying); the editor's preview player leaves it out.
+   */
   courseTitle?: string;
+  /** The picture in those media controls. */
+  coverArtUrl?: string;
   lessonIndex?: number;
   totalLessons?: number;
   theaterMode: boolean;
@@ -559,6 +567,7 @@ export function LessonVideoPlayer({
   courseLessonsVideoWidthPercent = 60,
   chaptersPanelHost,
   courseTitle,
+  coverArtUrl,
   engineFactory,
   audioOnly = false,
   audioAnalysable = false,
@@ -870,6 +879,27 @@ export function LessonVideoPlayer({
         !playbackUnavailableMessage &&
         (playbackBootstrapPending || !playbackMedia.src)));
   const playbackPaused = playbackSuspended || holdingPreviousLesson;
+
+  const { failed: videoFailed, noteEvent: notePlaybackFailure } =
+    useLastingPlaybackFailure(mediaKey);
+  // A lesson that cannot play here (locked, a reading, failed) names nothing.
+  // One still being fetched, or whose course (and so its title) is, leaves the
+  // lesson before it named: "no video" is not the end then, as it can still
+  // turn out to be an audio lesson.
+  useNowPlaying(
+    !courseTitle ||
+      playbackAccessError ||
+      (playbackUnavailableMessage && !playbackBootstrapPending) ||
+      videoFailed
+      ? null
+      : playbackBootstrapPending || !playbackMedia.src || !lessonTitle
+        ? undefined
+        : {
+            title: lessonTitle,
+            subtitle: courseTitle,
+            artworkUrl: coverArtUrl,
+          },
+  );
   // Read by the player's events, which can arrive (the new lesson loading)
   // before the callback that handles them is replaced.
   const holdingPlaybackRef = useRef(holdingPreviousLesson);
@@ -1105,6 +1135,7 @@ export function LessonVideoPlayer({
     (event: VideoPlayerEvent) => {
       trackWatchTime(event);
       playbackTelemetry.handle(event);
+      notePlaybackFailure(event);
       if (event.type === "fullscreenchange") {
         setPlayerFullscreen(event.detail.active);
       }
@@ -1485,6 +1516,7 @@ export function LessonVideoPlayer({
       finishMiniPlayerRestore,
       swipeHeldVolumeRef,
       mediaKey,
+      notePlaybackFailure,
       playbackTelemetry,
       onLessonEnded,
       onProgressChange,

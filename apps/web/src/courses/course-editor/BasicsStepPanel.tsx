@@ -110,6 +110,8 @@ export interface BasicsStepPanelProps {
   removeLater: DelayedRemoval["remove"];
   /** The banner's row, before the trailer. */
   bannerUpload?: ReactNode;
+  /** The lock screen picture's row, after the banner. */
+  coverArtUpload?: ReactNode;
   LessonVideoUpload: LazyExoticComponent<
     typeof import("../lesson-video-upload/LessonVideoUpload").LessonVideoUpload
   >;
@@ -427,6 +429,7 @@ export function BasicsStepPanel({
   handleRemoveTrailer,
   removeLater,
   bannerUpload,
+  coverArtUpload,
   LessonVideoUpload,
   editorData,
   handleTrailerMediaAttached,
@@ -686,6 +689,7 @@ export function BasicsStepPanel({
               className="hidden"
             />
             {bannerUpload}
+            {coverArtUpload}
             <CourseTrailerRow
               courseId={currentCourseId}
               disabled={!isDownstreamUnlocked || isBasicsSaving}
