@@ -674,6 +674,13 @@ export const Composer = forwardRef<
     }
     const next =
       value.slice(0, active.start) + suggestion.emoji + value.slice(active.end);
+    // An emoji that would take the message past its length is not put in:
+    // what was typed stays as it is.
+    if (next.length > CHAT_BODY_MAX_CHARS) {
+      clearEmojiQuery();
+      onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`);
+      return;
+    }
     const afterEmoji = active.start + suggestion.emoji.length;
     clearEmojiQuery();
     updateText(next);
