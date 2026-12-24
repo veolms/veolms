@@ -160,9 +160,9 @@ function LimitName({
 }
 
 const fieldClass = `${inputClass} h-11! rounded-xl text-sm!`;
-// In a light theme the date fields take the other fields' colours (inputClass).
+// The date fields take the other fields' colours (inputClass).
 const dateFieldClass =
-  "h-11 rounded-xl! text-sm! [[data-theme=light]_&]:[--le-field:color-mix(in_srgb,var(--canvas)_75%,var(--surface))] [[data-theme=light]_&]:[--le-field-line:color-mix(in_srgb,var(--text)_12%,transparent)]";
+  "h-11 rounded-xl! text-sm! [--le-field:color-mix(in_srgb,var(--canvas)_75%,var(--surface))] [--le-field-line:color-mix(in_srgb,var(--text)_12%,transparent)]";
 const lineClass =
   "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
 
