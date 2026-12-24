@@ -1,14 +1,18 @@
 import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "../components/ui/popover";
+import { lazyPart, PartNotLoadedNotice } from "../lib/lazy-part";
 import type { DiscussionEditorController } from "./discussion-editor/DiscussionEditor";
 import type { DiscussionEditorSelection } from "./discussion-editor/commands";
 
-const EmojiPicker = lazy(() => import("emoji-picker-react"));
+const EmojiPicker = lazyPart(
+  () => import("emoji-picker-react").then((module) => module.default),
+  PartNotLoadedNotice,
+);
 
 const RECENT_EMOJIS_STORAGE_KEY = "veolms:comment-recent-emojis";
 const MAX_RECENT_EMOJIS = 24;
