@@ -437,6 +437,7 @@ function PhonePanel({ itemId, noun, onClose, step, children }: SidePanelProps) {
     else setOpen(false);
   }, [onClose]);
   const swipe = useSidePanelSwipe(step);
+  const [openedFrom] = useState(() => document.activeElement);
 
   return (
     <Drawer
@@ -470,7 +471,11 @@ function PhonePanel({ itemId, noun, onClose, step, children }: SidePanelProps) {
     >
       <DrawerContent
         aria-label={`${capitalize(noun)} details`}
-        finalFocus={false}
+        finalFocus={() =>
+          openedFrom instanceof HTMLElement && openedFrom.isConnected
+            ? openedFrom
+            : false
+        }
         // The part of the sheet below the screen's edge is kept empty, so
         // what sits at the panel's foot (a reply box, its buttons) shows at
         // 70% too. Read here because the drawer's own variable is not

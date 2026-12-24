@@ -17,6 +17,7 @@ export function PanelRowButton({
   return (
     <button
       type="button"
+      data-opens-row=""
       aria-expanded={open}
       onClick={onOpen}
       className="min-w-0 cursor-pointer truncate text-left font-[inherit] text-inherit outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-(--accent)"
