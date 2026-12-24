@@ -33,7 +33,8 @@ const graph = {
   /** Meta's error code for every send while set. */
   sendError: null as number | null,
 };
-let ids = 1000;
+// Meta's template ids are unique, and other flow files share the database.
+let ids = Date.now();
 
 const server = createServer((request, response) => {
   void (async () => {
@@ -499,7 +500,9 @@ await test("a refused send is failed, and an unheard one is settled by Meta's st
 });
 
 /** Saves, submits and has Meta approve a template. */
-async function approvedTemplate(name: string, category: string) {
+async function approvedTemplate(label: string, category: string) {
+  // Other flow files share the database, and may run again over it.
+  const name = `${label}_${Date.now()}`;
   const draft = {
     name,
     language: "en",
@@ -575,7 +578,7 @@ await test("after 24 hours only a template goes, and not an offer to who stopped
   assert.equal(graph.sends.length, 1);
   const { message } = sent.body.data!;
   assert.equal(message.type, "template");
-  assert.equal(message.templateName, "chat_update");
+  assert.match(message.templateName!, /^chat_update_/u);
   assert.equal(message.status, "sent");
   assert.equal(
     message.text,
@@ -667,7 +670,7 @@ await test("who only answers WhatsApp reads approved templates and no more", asy
   const draft = await admin.post<WhatsAppTemplateDetail>(
     "/v1/marketing/whatsapp/templates",
     {
-      name: "chat_unsent",
+      name: `chat_unsent_${Date.now()}`,
       language: "en",
       category: "utility",
       parameterFormat: "named",
