@@ -18,7 +18,11 @@ import type {
   CodingSubmissionTable,
 } from "@veolms/database";
 import type { Selectable } from "kysely";
-import { DEFAULT_CODING_SETTINGS, type CodingContent } from "./coding.suite.ts";
+import {
+  DEFAULT_CODING_SETTINGS,
+  withoutAnswers,
+  type CodingContent,
+} from "./coding.suite.ts";
 
 export type VersionRow = Selectable<CodingExerciseVersionTable>;
 export type StateRow = Selectable<CodingLearnerStateTable>;
@@ -61,6 +65,7 @@ export function readContent(row: VersionRow): CodingContent {
     hints: json<CodingHint[]>(row.hints, []),
     settings: readSettings(row.settings),
     editorial: row.editorial ?? "",
+    slowSolutionFiles: readFiles(row.slow_solution_files),
   };
 }
 
@@ -82,7 +87,8 @@ export function presentVersion(row: VersionRow): CodingExerciseVersion {
     id: row.id,
     versionNumber: row.version_number,
     ...content,
-    slowSolutionFiles: readFiles(row.slow_solution_files),
+    tests: withoutAnswers(content.tests),
+    slowSolutionFiles: content.slowSolutionFiles ?? [],
     suiteHash: row.suite_hash,
     validatedAt: iso(row.validated_at),
     publishedAt: iso(row.published_at),

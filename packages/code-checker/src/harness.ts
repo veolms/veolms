@@ -4,10 +4,13 @@
  * run-checks as `node [--import tsx] harness <job.json>`; talks by stdout
  * lines that start with PREFIX (learner console output is ignored).
  */
+import { createHash } from "node:crypto";
 import { readFileSync, rmSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { types } from "node:util";
 import vm from "node:vm";
+import { canonicalJson } from "./canonical-json.ts";
 import { compileModule, needsCompile } from "./compile.ts";
 import { pristine } from "./pristine.ts";
 import { snapshot } from "./snapshot.ts";
@@ -33,6 +36,29 @@ const nativeThen = Promise.prototype.then;
 const nativeApply = Reflect.apply;
 // JSON.stringify can be replaced AND locked by the learner; the report is serialised with this.
 const nativeStringify = JSON.stringify;
+// A big test's time and hash: learner code can replace the clock and the hash methods.
+// The verdict itself is the parent's: this process never holds the stored answer.
+const nativeNow = performance.now.bind(performance);
+const nativeIsProxy = types.isProxy;
+/** Built-in kinds whose contents are not their own properties. */
+const otherKinds = [
+  types.isMap,
+  types.isSet,
+  types.isDate,
+  types.isRegExp,
+  types.isArrayBufferView,
+  types.isAnyArrayBuffer,
+  types.isBoxedPrimitive,
+  types.isPromise,
+  types.isWeakMap,
+  types.isWeakSet,
+];
+/** Deeper than this, writing an answer out would overflow the stack. */
+const MAX_DEPTH = 2000;
+const nativeCreateHash = createHash;
+const hashMethods = Object.getPrototypeOf(createHash("sha256"));
+const nativeUpdate = hashMethods.update;
+const nativeDigest = hashMethods.digest;
 
 const SOURCE_EXTENSIONS = [
   ".js",
@@ -162,7 +188,7 @@ async function prepare(job: CaseJob | ScriptJob, withEntrySuffix: boolean) {
       )._compile(filename === entryAbs ? code + "\n" + suffix : code, filename);
     };
   }
-  return { veo: safe, require, entryAbs, name };
+  return { veo: safe, require, entryAbs, name, compiled };
 }
 
 async function runScript(job: ScriptJob) {
@@ -352,6 +378,81 @@ async function runScript(job: ScriptJob) {
   }
 }
 
+function sha256(text: string) {
+  const hash = nativeApply(nativeUpdate, nativeCreateHash("sha256"), [text]);
+  return nativeApply(nativeDigest, hash, ["hex"]) as string;
+}
+
+/**
+ * Why `value` cannot be written out as JSON; null when it can. Own enumerable
+ * properties count, class instances too. Getters and Proxies are refused.
+ */
+function notJson(value: unknown, path: unknown[] = []): string | null {
+  if (value === null || typeof value === "boolean") return null;
+  if (typeof value === "string") return null;
+  if (typeof value === "number")
+    return Number.isFinite(value) ? null : holds(String(value));
+  if (typeof value !== "object") return holds(typeof value);
+  if (nativeIsProxy(value)) return holds("a Proxy");
+  for (let i = 0; i < otherKinds.length; i++)
+    if (otherKinds[i]!(value))
+      return holds("a Map, Set, Date or another kind of object");
+  if (path.includes(value)) return holds("a value inside itself");
+  if (path.length >= MAX_DEPTH) return "is nested too deeply to check";
+  path[path.length] = value;
+  const keys = Array.isArray(value) ? null : Object.keys(value);
+  const length = keys ? keys.length : (value as unknown[]).length;
+  for (let i = 0; i < length; i++) {
+    const own = Object.getOwnPropertyDescriptor(value, keys ? keys[i]! : i);
+    if (!own) return holds("a gap in a list");
+    if (!Object.hasOwn(own, "value")) return holds("a getter");
+    const problem = notJson(own.value, path);
+    if (problem !== null) return problem;
+  }
+  path.length -= 1;
+  return null;
+}
+
+function holds(what: string) {
+  return `holds ${what}, which JSON cannot carry`;
+}
+
+/** A generated case's answer for the parent: its JSON text, or a long one's hash. */
+function pack(value: unknown, maxBytes: number) {
+  const problem = notJson(value);
+  if (problem !== null) return { problem };
+  const text = canonicalJson(value);
+  return Buffer.byteLength(text) > maxBytes
+    ? { hash: sha256(text) }
+    : { json: text };
+}
+
+/**
+ * The arguments of a generated case, from the lab's own hidden file. The file,
+ * its module and its compiled code are gone before any learner code runs.
+ */
+function generate(
+  dir: string,
+  compiled: Map<string, string>,
+  { file, name, seed, size }: NonNullable<CaseJob["test"]["generate"]>,
+) {
+  const abs = path.join(dir, file);
+  // Its own require: the learner's `module.parent` never lists the generator.
+  const load = createRequire(path.join(dir, "__veo_generator.cjs"));
+  const make = load(abs)?.[name];
+  if (typeof make !== "function")
+    throw new Error(`${file} has no function named ${name}.`);
+  const args = make(seed, size);
+  if (!Array.isArray(args))
+    throw new Error(
+      `${name} must return a list: the arguments of your function.`,
+    );
+  delete load.cache[load.resolve(abs)];
+  compiled.delete(abs);
+  rmSync(abs, { force: true });
+  return args as unknown[];
+}
+
 async function main() {
   const jobFile = process.argv[2]!;
   const job = JSON.parse(readFileSync(jobFile, "utf8")) as CaseJob | ScriptJob;
@@ -360,7 +461,7 @@ async function main() {
   nonce = job.nonce;
   if ("testSource" in job) return runScript(job);
   const { dir, test } = job;
-  const { veo, require, entryAbs, name } = await prepare(job, true);
+  const { veo, require, entryAbs, name, compiled } = await prepare(job, true);
 
   let crash: { error: unknown } | undefined;
   const onCrash = (error: unknown) => {
@@ -369,7 +470,32 @@ async function main() {
   process.on("uncaughtException", onCrash);
   process.on("unhandledRejection", onCrash);
 
+  // A generated case: its input is built before any learner file runs.
+  // shortcut: what a case writes into os.tmpdir() stays for later cases; only
+  // a sandbox per case closes that.
+  let args: unknown[] | undefined;
+  if (test.generate) {
+    send({ type: "generating" });
+    try {
+      args = generate(dir, compiled, test.generate);
+    } catch (error) {
+      send(
+        {
+          type: "result",
+          passed: false,
+          ms: 0,
+          broken: true,
+          message: "The generator failed: " + veo.errorText(error),
+        },
+        true,
+      );
+      return;
+    }
+  }
+  const big = args !== undefined;
+
   const timeoutMs = test.timeoutMs;
+  let begun = 0;
   const started = performance.now();
   const finish = (result: Record<string, unknown>) =>
     send(
@@ -380,7 +506,12 @@ async function main() {
       },
       true,
     );
-  send({ type: "loading" });
+  // A big test's clock covers loading the file too: work done at the top level
+  // would otherwise be free. From here the parent takes no other message.
+  if (big) {
+    send({ type: "start" });
+    begun = nativeNow();
+  } else send({ type: "loading" });
   try {
     const exported = require(entryAbs);
     const fn =
@@ -393,12 +524,22 @@ async function main() {
         `Could not find the function ${name || "to test"}. Keep its name as in the starter code.`,
       );
     }
-    send({ type: "start" });
-    let value = fn.apply(undefined, clone(test.args ?? []));
+    if (!big) send({ type: "start" });
+    let value = fn.apply(undefined, args ?? clone(test.args ?? []));
     if (value && typeof value.then === "function")
       value = await race(value, timeoutMs);
     await new Promise((resolve) => setTimeout(resolve, 0));
     if (crash) throw crash.error;
+    if (big) {
+      // Written out inside the timed part: work hidden in a setter or a
+      // patched hash counts.
+      const answer = pristine(() => pack(value, job.answerBytes!));
+      const took = nativeNow() - begun;
+      finish({
+        ...(took > timeoutMs ? { timedOut: true } : answer),
+        ms: Math.round(took),
+      });
+    }
     // Copied first (its own call, so a getter that patches built-ins is undone). The copies
     // have no prototype, so describe()'s JSON.stringify can run no learner toJSON on either
     // side; the verdict is decided before anything is described.
@@ -422,6 +563,10 @@ async function main() {
     const where = locate(error, job.files, dir);
     finish({
       passed: false,
+      // A promise given up on at the limit (a timer may fire a shade early).
+      ...(big
+        ? { crashed: true, timedOut: nativeNow() - begun > timeoutMs - 5 }
+        : {}),
       message: veo.errorText(error),
       file: where?.file,
       line: where?.line,

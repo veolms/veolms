@@ -1,10 +1,11 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CODING_LIMITS } from "@veolms/contracts";
+import { canonicalJson } from "./canonical-json.ts";
 import {
   PREFIX,
   type CaseJob,
@@ -22,6 +23,16 @@ const LOAD_LIMIT_MS = 3000;
 export const SUITE_TIMEOUT_MS = 10_000;
 const STOPPED = "Stopped: the tests ran out of time.";
 const NOT_RUN = "Not run: the tests ran out of time.";
+/** Building a big input is not the learner's time. */
+const GENERATE_LIMIT_MS = 5000;
+/** All a learner is told about a big test they got wrong, or that crashed. */
+export const WRONG_BIG = "Wrong answer on a big input.";
+export const CRASH_BIG = "Your code stopped with an error on a big input.";
+/** A stored answer longer than this is kept as its hash. */
+const MAX_ANSWER_BYTES = 64 * 1024;
+// An approximate compare needs the value itself, and a right one can be written
+// with many more digits than the stored one.
+const MAX_APPROX_BYTES = 1024 * 1024;
 
 /** VS Code has no separate node inside it: its own program acts as one when this is set. */
 export const runAsNode = (node: string): Record<string, string> =>
@@ -46,56 +57,51 @@ export async function runChecks(
   const began = Date.now();
   const deadline = began + (options.suiteTimeoutMs ?? SUITE_TIMEOUT_MS);
   const { tests } = input;
-  const rawDir = await mkdtemp(path.join(tmpdir(), "veo-check-"));
-  // The real path: on macOS the temp folder is behind a symlink (/var -> /private/var), and
-  // Node's require uses real paths, so the harness's compiled-code lookup would miss.
-  let dir: string;
-  try {
-    dir = await realpath(rawDir);
-  } catch (err) {
-    // mkdtemp succeeded but realpath did not: clean up the folder it made before giving up.
-    try {
-      await rm(rawDir, {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-        retryDelay: 100,
-      });
-    } catch {
-      // best effort: the realpath error below is the one the caller needs
-    }
-    throw err;
+  if (
+    !input.capture &&
+    tests.format === "cases" &&
+    tests.cases.some((test) => test.generate && !test.answer)
+  )
+    return {
+      results: [],
+      durationMs: 0,
+      error: "A big test has no stored answer.",
+    };
+  for (const file of input.files) {
+    const rel = path.relative(".", path.resolve(".", file.path));
+    if (path.isAbsolute(rel) || rel === ".." || rel.startsWith(".." + path.sep))
+      return {
+        results: [],
+        durationMs: Date.now() - began,
+        error: `The file "${file.path}" is outside the lab folder.`,
+      };
   }
+  const generators = new Set(
+    tests.format === "cases"
+      ? tests.cases.flatMap((test) => test.generate?.file ?? [])
+      : [],
+  );
   const results: CheckResult[] = [];
   let error: string | undefined;
+  // A lab with big tests gets a new folder for each case, so one case cannot
+  // leave files for another; a generator's file is written for its case only.
+  let shared: string | undefined;
   try {
-    for (const file of input.files) {
-      const target = path.resolve(dir, file.path);
-      const rel = path.relative(dir, target);
-      if (
-        path.isAbsolute(rel) ||
-        rel === ".." ||
-        rel.startsWith(".." + path.sep)
-      )
-        return {
-          results: [],
-          durationMs: Date.now() - began,
-          error: `The file "${file.path}" is outside the lab folder.`,
-        };
-      await mkdir(path.dirname(target), { recursive: true });
-      await writeFile(target, file.content);
-    }
+    if (generators.size === 0) shared = await makeFolder(input.files);
     const nodeArgs = options.harness.endsWith(".ts")
       ? ["--import", import.meta.resolve("tsx/esm"), options.harness]
       : [options.harness];
-    const files = input.files.map((file) => file.path);
     const hookFile = fileURLToPath(
       new URL("./server-hook.cjs", import.meta.url),
     );
     const jobs: {
       base: CheckResult;
-      job: Omit<CaseJob, "nonce"> | Omit<ScriptJob, "nonce">;
+      job:
+        | Omit<CaseJob, "nonce" | "dir" | "files">
+        | Omit<ScriptJob, "nonce" | "dir" | "files">;
       timeoutMs: number;
+      /** Set for a generated case: what the parent judges it by. */
+      big?: BigCase;
     }[] =
       tests.format === "cases"
         ? tests.cases.map((test) => {
@@ -103,24 +109,37 @@ export async function runChecks(
               test.timeoutMs ?? CODING_LIMITS.defaultTestTimeoutMs;
             return {
               timeoutMs,
+              big: test.generate && {
+                capture: input.capture === true,
+                approx: test.compare === "approx",
+                answer: test.answer,
+              },
               base: {
                 id: test.id,
                 name: test.name,
                 hidden: test.hidden,
                 passed: false,
                 ms: 0,
-                call: `${input.entry.name ?? "fn"}(${test.args.map((a) => JSON.stringify(a)).join(", ")})`,
+                ...(test.generate
+                  ? {}
+                  : {
+                      call: `${input.entry.name ?? "fn"}(${test.args.map((a) => JSON.stringify(a)).join(", ")})`,
+                    }),
               },
               job: {
-                dir,
                 entry: input.entry,
-                files,
+                answerBytes:
+                  test.compare === "approx"
+                    ? MAX_APPROX_BYTES
+                    : MAX_ANSWER_BYTES,
+                // Never the stored answer: the learner's process could read it.
                 test: {
                   id: test.id,
                   args: test.args,
                   expected: test.expected,
                   compare: test.compare,
                   timeoutMs,
+                  generate: test.generate,
                 },
               },
             };
@@ -138,9 +157,7 @@ export async function runChecks(
                 ms: 0,
               },
               job: {
-                dir,
                 entry: input.entry,
-                files,
                 node: options.node,
                 hookFile,
                 testSource: tests.source,
@@ -150,17 +167,35 @@ export async function runChecks(
             };
           });
     let outOfTime = false;
-    for (const [index, { base, job, timeoutMs }] of jobs.entries()) {
+    for (const [index, { base, job, timeoutMs, big }] of jobs.entries()) {
       if (options.signal?.aborted) break;
       if (outOfTime || Date.now() >= deadline) {
-        const result: CheckResult = { ...base, message: NOT_RUN };
+        const result: CheckResult = {
+          ...base,
+          message: NOT_RUN,
+          // Cut off by the suite's limit: too slow, for publishing.
+          ...(big && { timedOut: true }),
+        };
         results.push(result);
         options.onResult?.(result);
         continue;
       }
+      const own = "test" in job ? job.test.generate?.file : undefined;
+      const files = input.files.filter(
+        (file) => !generators.has(file.path) || file.path === own,
+      );
+      const dir = shared ?? (await makeFolder(files));
       const jobFile = path.join(dir, `.veo-job-${index}.json`);
       const nonce = randomBytes(16).toString("hex");
-      await writeFile(jobFile, JSON.stringify({ ...job, nonce }));
+      await writeFile(
+        jobFile,
+        JSON.stringify({
+          ...job,
+          dir,
+          files: files.map((file) => file.path),
+          nonce,
+        }),
+      );
       const outcome = await runCase(
         options,
         nonce,
@@ -168,7 +203,9 @@ export async function runChecks(
         dir,
         timeoutMs,
         deadline,
+        big,
       );
+      if (!shared) await removeFolder(dir);
       if (outcome === "aborted") break;
       if ("unavailable" in outcome) {
         // Node itself would not start: not a verdict on the learner's code.
@@ -182,14 +219,131 @@ export async function runChecks(
     }
     if (options.signal?.aborted) error = "Stopped.";
   } finally {
-    await rm(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: 5,
-      retryDelay: 100,
-    });
+    if (shared) await removeFolder(shared);
   }
   return { results, durationMs: Date.now() - began, error };
+}
+
+/** A new temporary folder holding `files`, whose paths are already checked. */
+async function makeFolder(files: CheckInput["files"]) {
+  const rawDir = await mkdtemp(path.join(tmpdir(), "veo-check-"));
+  try {
+    // The real path: on macOS the temp folder is behind a symlink (/var -> /private/var), and
+    // Node's require uses real paths, so the harness's compiled-code lookup would miss.
+    const dir = await realpath(rawDir);
+    for (const file of files) {
+      const target = path.resolve(dir, file.path);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, file.content);
+    }
+    return dir;
+  } catch (error) {
+    // Best effort: the error from above is the one the caller needs.
+    await removeFolder(rawDir).catch(() => {});
+    throw error;
+  }
+}
+
+const removeFolder = (dir: string) =>
+  rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+
+type BigCase = {
+  capture: boolean;
+  approx: boolean;
+  answer?: { value?: unknown; hash?: string };
+};
+
+/** What the harness sends for a case; the last four for a big test only. */
+type Raw = Partial<CheckResult> & {
+  json?: unknown;
+  hash?: unknown;
+  problem?: unknown;
+  crashed?: boolean;
+};
+
+const sha256 = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
+/** The sandbox's approximate compare (shared.js), for parsed JSON. */
+function near(a: unknown, b: unknown): boolean {
+  if (typeof a === "number" && typeof b === "number")
+    return a === b || Math.abs(a - b) <= 1e-6;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b)
+    return a === b;
+  const keys = Object.keys(a);
+  return (
+    Array.isArray(a) === Array.isArray(b) &&
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      (key) =>
+        Object.hasOwn(b, key) &&
+        near(
+          (a as Record<string, unknown>)[key],
+          (b as Record<string, unknown>)[key],
+        ),
+    )
+  );
+}
+
+/**
+ * A big test's verdict, decided here: the learner's process holds no answer, so
+ * nothing it sends can pass but the right one. A learner is told one of three
+ * fixed texts, never a value or an exact time (both could carry the input out).
+ */
+function judgeBig(
+  from: Raw,
+  big: BigCase,
+  timeoutMs: number,
+  tooSlow: string,
+): Partial<CheckResult> {
+  const ms = from.ms ?? 0;
+  const failed = (message: string): Partial<CheckResult> => ({
+    passed: false,
+    // Publishing sees the real time and what went wrong.
+    ms: big.capture ? ms : 0,
+    message: big.capture ? (from.message ?? message) : message,
+  });
+  if (from.timedOut)
+    return {
+      passed: false,
+      timedOut: true,
+      ms: big.capture ? ms : timeoutMs,
+      message: tooSlow,
+    };
+  if (from.crashed) return failed(CRASH_BIG);
+  const text = typeof from.json === "string" ? from.json : undefined;
+  const hash =
+    text !== undefined
+      ? sha256(text)
+      : typeof from.hash === "string"
+        ? from.hash
+        : undefined;
+  if (big.capture) {
+    if (typeof from.problem === "string")
+      return failed(`The answer ${from.problem}.`);
+    if (hash === undefined) return failed(WRONG_BIG);
+    // The database cannot store a NUL or half a surrogate pair: keep the hash.
+    const keep =
+      text !== undefined &&
+      Buffer.byteLength(text) <= MAX_ANSWER_BYTES &&
+      !/\\u(0000|d[89a-f])/.test(text);
+    return {
+      passed: true,
+      ms,
+      output: keep ? { value: JSON.parse(text) } : { hash },
+    };
+  }
+  const answer = big.answer!;
+  let right = false;
+  try {
+    if (answer.hash !== undefined) right = hash === answer.hash;
+    else if (big.approx)
+      right = text !== undefined && near(JSON.parse(text), answer.value);
+    else right = hash === sha256(canonicalJson(answer.value));
+  } catch {
+    // not JSON, or nested too deeply: wrong
+  }
+  return right ? { passed: true, ms: 0 } : failed(WRONG_BIG);
 }
 
 type Outcome = Partial<CheckResult> | { unavailable: string };
@@ -202,6 +356,7 @@ function runCase(
   cwd: string,
   timeoutMs: number,
   deadline: number,
+  big?: BigCase,
 ): Promise<Outcome | "aborted"> {
   return new Promise((resolve) => {
     const child = spawn(options.node, args, {
@@ -217,6 +372,14 @@ function runCase(
     let buffer = "";
     const marker = PREFIX + nonce + " ";
     let stderr = "";
+    let generating = false;
+    // A big test: learner code runs only after "start".
+    let started = false;
+    const tooSlow = big
+      ? `Too slow: over ${timeoutMs / 1000} s on a big input.`
+      : `Timed out after ${timeoutMs / 1000} s. Is there a loop that never ends?`;
+    const verdict = (from: Raw): Partial<CheckResult> =>
+      !big || from.broken ? from : judgeBig(from, big, timeoutMs, tooSlow);
     const done = (value: Outcome | "aborted") => {
       if (settled) return;
       settled = true;
@@ -235,13 +398,18 @@ function runCase(
     };
     const onAbort = () => done("aborted");
     options.signal?.addEventListener("abort", onAbort, { once: true });
-    const arm = (ms: number, message: string) => {
+    const arm = (ms: number, message: string, flags?: Partial<CheckResult>) => {
       clearTimeout(timer);
       // Never past the whole suite's end; then the reason is the website's.
       const left = deadline - Date.now();
-      if (ms >= left) [ms, message] = [Math.max(50, left), STOPPED];
+      if (ms >= left)
+        [ms, message, flags] = [
+          Math.max(50, left),
+          STOPPED,
+          big && { timedOut: true },
+        ];
       timer = setTimeout(
-        () => done({ passed: false, message, ms: timeoutMs }),
+        () => done({ passed: false, message, ms: timeoutMs, ...flags }),
         ms,
       );
     };
@@ -255,22 +423,32 @@ function runCase(
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
         if (!line.startsWith(marker)) continue;
-        let message: { type: string } & Partial<CheckResult>;
+        let message: { type: string } & Raw;
         try {
           message = JSON.parse(line.slice(marker.length));
         } catch {
           continue; // a learner line that only looks like ours
         }
-        if (message.type === "loading") {
+        // Once a big test has started, a second "start" (or any other stage)
+        // could only be learner code stretching its own time.
+        if (big && started && message.type !== "result") continue;
+        if (message.type === "generating") {
+          generating = true;
+          arm(
+            GENERATE_LIMIT_MS,
+            `The generator did not finish within ${GENERATE_LIMIT_MS / 1000} s.`,
+            { broken: true },
+          );
+        } else if (message.type === "loading") {
+          generating = false;
           arm(
             LOAD_LIMIT_MS,
             "Your code did not finish loading within 3 s. Is there a loop at the top level that never ends?",
           );
         } else if (message.type === "start") {
-          arm(
-            timeoutMs + KILL_GRACE_MS,
-            `Timed out after ${timeoutMs / 1000} s. Is there a loop that never ends?`,
-          );
+          generating = false;
+          started = true;
+          arm(timeoutMs + KILL_GRACE_MS, tooSlow, big && { timedOut: true });
         } else if (message.type === "waiting") {
           // server() waiting for the server (up to 5 s) is not the test's time.
           arm(
@@ -285,7 +463,9 @@ function runCase(
           );
         } else if (message.type === "result") {
           const { type: _type, ...rest } = message;
-          result ??= rest; // the first result wins
+          // Only the harness's own generator can call a run broken.
+          if (big && started) delete rest.broken;
+          result ??= verdict(rest); // the first result wins
         }
       }
     });
@@ -298,10 +478,13 @@ function runCase(
     );
     child.on("close", () =>
       done(
-        result ?? {
-          passed: false,
-          message: `The checker stopped unexpectedly.${stderr ? " " + stderr.trim() : ""}`,
-        },
+        result ??
+          verdict({
+            passed: false,
+            ...(big && { crashed: true }),
+            message: `The checker stopped unexpectedly.${stderr ? " " + stderr.trim() : ""}`,
+            ...(generating ? { broken: true } : {}),
+          }),
       ),
     );
   });
