@@ -564,6 +564,21 @@ export const submitCodingResponseSchema = z.strictObject({
   rerun: z.boolean().default(false),
   state: codingLearnerStateSchema,
 });
+/**
+ * The website submit's answer. A submit without an attempt id comes from a
+ * page loaded before attempt ids: its reader refuses fields it does not know
+ * and would send the submit again, so it gets only the fields of that time.
+ * An API from that time answers the same way.
+ */
+export const submitCodingOlderResponseSchema = submitCodingResponseSchema.omit({
+  attemptId: true,
+  check: true,
+  rerun: true,
+});
+export const submitCodingWebsiteResponseSchema = z.union([
+  submitCodingResponseSchema,
+  submitCodingOlderResponseSchema,
+]);
 
 export const codingSubmissionSummarySchema = z.strictObject({
   id: uuid,
