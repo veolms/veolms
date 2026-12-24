@@ -3,6 +3,7 @@ import type {
   CreateWhatsAppCampaignRequest,
   DuplicateWhatsAppTemplateRequest,
   SendWhatsAppTemplateRequest,
+  SendWhatsAppTestRequest,
   UpdateWhatsAppCampaignRequest,
   WhatsAppCampaign,
   WhatsAppCampaignTestResponse,
@@ -148,8 +149,12 @@ export function useDuplicateWhatsAppCampaign() {
 }
 
 export function useTestWhatsAppCampaign() {
-  return useMutation<WhatsAppCampaignTestResponse, ApiError, string>({
-    mutationFn: (id) => service.testCampaign(id),
+  return useMutation<
+    WhatsAppCampaignTestResponse,
+    ApiError,
+    { id: string; body: SendWhatsAppTestRequest }
+  >({
+    mutationFn: ({ id, body }) => service.testCampaign(id, body),
   });
 }
 
