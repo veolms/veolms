@@ -145,13 +145,11 @@ await test("a learner has 2 GB to start with; staff have no limit", async () => 
 });
 
 await test("the academy's own Notices sender is not one of the learners", async () => {
-  const listed = ok<{
-    learners: Learner[];
-    summary: { learners: number };
-  }>(await admin.get("/v1/storage/learners?limit=100"));
-  assert.ok(listed.learners.some((l) => l.userId === ana.userId));
-  assert.ok(!listed.learners.some((l) => l.userId === SYSTEM_NOTICES_USER_ID));
-  assert.equal(listed.summary.learners, listed.learners.length);
+  // Looked for by name: the list is shared with the other flows' learners.
+  const found = ok<{ learners: Learner[] }>(
+    await admin.get("/v1/storage/learners?search=notices"),
+  );
+  assert.ok(!found.learners.some((l) => l.userId === SYSTEM_NOTICES_USER_ID));
 });
 
 await test("a file that does not fit is refused; one that fits goes through and counts", async () => {
