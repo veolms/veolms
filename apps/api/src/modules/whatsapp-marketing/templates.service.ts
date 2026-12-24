@@ -275,6 +275,15 @@ export function createTemplatesService(
     );
   }
 
+  /** One ready to send; any other is as good as not there. */
+  async function getApproved(id: string): Promise<WhatsAppTemplateDetail> {
+    const row = await required(id);
+    if (row.status !== "approved") {
+      throw new AppError(404, "NOT_FOUND", "That template was not found.");
+    }
+    return await detail(database, row);
+  }
+
   async function create(
     input: WhatsAppTemplateDraft,
     userId: string,
@@ -610,7 +619,17 @@ export function createTemplatesService(
     return counts;
   }
 
-  return { list, get, create, update, submit, duplicate, remove, sync };
+  return {
+    list,
+    get,
+    getApproved,
+    create,
+    update,
+    submit,
+    duplicate,
+    remove,
+    sync,
+  };
 }
 
 const comparableJson = (value: unknown) => {

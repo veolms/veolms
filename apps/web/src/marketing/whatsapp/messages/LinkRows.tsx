@@ -49,7 +49,13 @@ function LinkRow({
           <ThemedSelect<LinkFields["to"]>
             id={id}
             value={link.to}
-            onValueChange={(to) => onChange({ ...NEW_LINK, to, url: link.url })}
+            onValueChange={(to) => {
+              const previous = course ? titleOf(link.itemId) : undefined;
+              onChange(
+                { ...NEW_LINK, to, url: link.url },
+                previous ? { title: "", previous } : undefined,
+              );
+            }}
             options={PLACES}
             ariaLabel={title}
             triggerClassName={selectTriggerClass}
@@ -77,10 +83,14 @@ function LinkRow({
               id={`${id}-item`}
               value={link.itemId}
               onValueChange={(itemId) => {
-                const title = course ? titleOf(itemId) : undefined;
                 onChange(
                   { ...link, itemId },
-                  title ? { title, previous: titleOf(link.itemId) } : undefined,
+                  course
+                    ? {
+                        title: titleOf(itemId) ?? "",
+                        previous: titleOf(link.itemId),
+                      }
+                    : undefined,
                 );
               }}
               options={[
@@ -115,7 +125,11 @@ export function LinkRows({
 }: {
   draft: WhatsAppTemplateDraft;
   links: Record<string, LinkFields>;
-  onChange: (links: Record<string, LinkFields>, course?: PickedCourse) => void;
+  /** `key` is the button the course was picked for. */
+  onChange: (
+    links: Record<string, LinkFields>,
+    course?: PickedCourse & { key: string },
+  ) => void;
 }) {
   return whatsAppTrackedLinks(draft).map((link) => (
     <LinkRow
@@ -124,7 +138,10 @@ export function LinkRows({
       title={linkTitle(link)}
       link={links[link.key] ?? NEW_LINK}
       onChange={(next, course) =>
-        onChange({ ...links, [link.key]: next }, course)
+        onChange(
+          { ...links, [link.key]: next },
+          course && { ...course, key: link.key },
+        )
       }
     />
   ));

@@ -17,6 +17,7 @@ import { setNativeChatOnScreen } from "../../native-bridge";
 import { assistantKeys } from "../assistant/assistant.keys";
 import { applyAssistantCardEvent } from "../assistant/assistant.live";
 import { notificationKeys, notificationsService } from "../notifications";
+import { whatsAppChatKeys } from "../whatsapp-chats/whatsapp-chats.keys";
 import {
   closeChatNotifications,
   isWebPushActive,
@@ -615,6 +616,8 @@ function attach(next: EventSource) {
   next.addEventListener("notifications.changed", () => {
     void client?.invalidateQueries({ queryKey: notificationKeys.summary() });
     void client?.invalidateQueries({ queryKey: notificationKeys.lists() });
+    // Also says a WhatsApp chat changed; only what is on screen reloads.
+    void client?.invalidateQueries({ queryKey: whatsAppChatKeys.all });
   });
   next.onerror = () => {
     setLive(false);

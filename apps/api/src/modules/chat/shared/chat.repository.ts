@@ -1807,11 +1807,13 @@ export function createChatRepository() {
       return rows.map((row) => row.sender_id!);
     },
 
+    /** Newest first; `firstUserId`'s own comes before them, inside the limit. */
     async listReactions(
       db: Executor,
       roomId: string,
       seq: number,
       limit: number,
+      firstUserId: string,
     ) {
       return db
         .selectFrom("chat_reactions as r")
@@ -1826,6 +1828,7 @@ export function createChatRepository() {
         ])
         .where("r.room_id", "=", roomId)
         .where("r.seq", "=", String(seq))
+        .orderBy((eb) => eb("r.user_id", "=", firstUserId), "desc")
         .orderBy("r.created_at", "desc")
         .limit(limit)
         .execute();

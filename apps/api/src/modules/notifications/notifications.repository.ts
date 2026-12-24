@@ -198,6 +198,24 @@ export async function markUnread(
     .executeTakeFirst();
 }
 
+/** One thing was dealt with for all of these people: its notices are read. */
+export async function markLinkRead(
+  database: DatabaseExecutor,
+  userIds: readonly string[],
+  type: string,
+  deepLink: string,
+): Promise<void> {
+  if (!userIds.length) return;
+  await database
+    .updateTable("notifications")
+    .set({ read_at: new Date() })
+    .where("recipient_user_id", "in", userIds)
+    .where("type", "=", type)
+    .where("deep_link", "=", deepLink)
+    .where("read_at", "is", null)
+    .execute();
+}
+
 export async function markAllRead(
   database: DatabaseExecutor,
   userId: string,

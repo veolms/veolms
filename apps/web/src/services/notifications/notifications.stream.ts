@@ -10,6 +10,7 @@ import {
 } from "../../lib/tabLiveStream";
 import { codingKeys } from "../coding-practice/coding-practice.keys";
 import { notificationKeys } from "./notifications.keys";
+import { whatsAppChatKeys } from "../whatsapp-chats/whatsapp-chats.keys";
 import { notificationsService } from "./notifications.service";
 
 /**
@@ -50,6 +51,8 @@ function setLive(next: boolean) {
 function refetchNotifications() {
   void queryClient?.invalidateQueries({ queryKey: notificationKeys.summary() });
   void queryClient?.invalidateQueries({ queryKey: notificationKeys.lists() });
+  // Also says a WhatsApp chat changed; only what is on screen reloads.
+  void queryClient?.invalidateQueries({ queryKey: whatsAppChatKeys.all });
 }
 
 /** A node or function lab's check finished: its lab and submit list are read again. */

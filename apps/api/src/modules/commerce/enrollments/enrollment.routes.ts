@@ -60,7 +60,8 @@ const enrollmentRoutes: RoutePlugin = async (app, options) => {
         summary: "List enrolled courses",
         description:
           "Returns the authenticated student's active enrolled courses with course details and progress. " +
-          "Excludes revoked, refunded, and expired enrollments.",
+          "Excludes revoked, refunded, and expired enrollments. " +
+          "Courses whose access period ran out are listed apart, with the day it ended.",
         response: {
           200: jsonResponse(
             "List of enrolled courses with details",
