@@ -2801,13 +2801,25 @@ export function createChatRepository() {
       return Number(result.numAffectedRows ?? 0);
     },
 
-    /** Clears the text of messages deleted before `cutoff` (no longer restorable). */
+    /**
+     * Clears the text of messages deleted before `cutoff` (no longer
+     * restorable), and the words written out from their voice messages.
+     */
     async clearDeletedBodies(db: Executor, cutoff: Date, limit: number) {
       const result = await sql`
-        update chat_messages m set body = '', reaction_counts = '{}'::jsonb
+        update chat_messages m set body = '', reaction_counts = '{}'::jsonb,
+          attachments = case
+            when jsonb_path_exists(m.attachments, '$[*].transcript ? (@ != null)')
+            then (
+              select jsonb_agg(a - 'transcript' order by ord)
+              from jsonb_array_elements(m.attachments) with ordinality as t (a, ord)
+            )
+            else m.attachments end
         from (
           select room_id, seq from chat_messages
-          where deleted_at < ${cutoff} and body <> ''
+          where deleted_at < ${cutoff}
+            and (body <> ''
+              or jsonb_path_exists(attachments, '$[*].transcript ? (@ != null)'))
           limit ${limit}
         ) old
         where m.room_id = old.room_id and m.seq = old.seq
