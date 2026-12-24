@@ -19,10 +19,10 @@
 
    Depth (spec 2.1): inside the page (`lesson-editor-depth`) the work area,
    cards and fields take five clear steps instead of the site's near-equal
-   greys. Ocean dark has hand-picked values; other dark themes get the same
-   steps by formula from their own tokens; light themes keep their own
-   surfaces. The rail, inner lists and right panels (`lesson-editor-chrome`)
-   get the site's values back, so they look exactly as before. Contrast,
+   greys. Ocean dark has hand-picked values; the other dark themes get the
+   same steps counted from their own --canvas; light themes keep their own
+   cards on a page that is never greyer than 96.5% lightness. The rail, inner lists and right panels (`lesson-editor-chrome`)
+   get the site's surfaces back. Contrast,
    dark (ocean): purpose line (#cdd8ea) 11.5:1 on the work (#1a1f27) and
    10.1:1 on a card (#232a35); helper text (#a3b3ca) 6.8:1 on a card; quiet
    facts (#93a5c0) 6.6:1 on the work and 5.8:1 on a card; a field value
@@ -60,10 +60,11 @@
 
   --lesson-editor-ease: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* Notice, the calm blue note (Notice.tsx). Defined on :root so a window
+  /* Notice, the calm note (Notice.tsx): the theme's card with a little
+     blue, the same meaning in every theme. Defined on :root so a window
      drawn in a portal reaches them too. */
-  --le-notice-bg: #1f2b40;
-  --le-notice-border: #34476b;
+  --le-notice-bg: color-mix(in oklab, #3f5fae 18%, var(--le-card));
+  --le-notice-border: color-mix(in oklab, #6f8be0 38%, var(--le-card));
   --le-notice-icon: #9db4ff;
   --le-notice-title: #eef2f8;
 
@@ -80,12 +81,15 @@
   --le-theme-surface: var(--surface);
   --le-theme-track: var(--track);
 
-  /* Depth steps, dark themes: the theme's surfaces moved toward black by
-     the same share as ocean's hand-picked values. */
+  /* Depth steps for a browser without relative colours; the steps every
+     other browser gets are in the @supports block below. */
   --le-work: color-mix(in srgb, var(--main-surface) 86.5%, #000);
   --le-card: color-mix(in srgb, var(--surface) 89%, #000);
   --le-card-line: color-mix(in srgb, var(--text) 7%, transparent);
   --le-strip: color-mix(in srgb, var(--surface) 84%, #000);
+
+  /* A code box in the note being written. */
+  --le-code: color-mix(in srgb, var(--canvas) 82%, #111827);
 
   /* The bar on a right panel's resize grip (ResizeGrip.tsx). */
   --le-grip: color-mix(in srgb, var(--text) 32%, transparent);
@@ -98,6 +102,8 @@
   --le-card-line: rgba(255, 255, 255, 0.07);
   --le-strip: #202733;
   --le-grip: #5d6b80;
+  --le-notice-bg: #1f2b40;
+  --le-notice-border: #34476b;
 }
 
 :root[data-theme="light"] {
@@ -120,8 +126,8 @@
   --tile-indigo: #5b63d3;
   --tile-red: #c2413a;
 
-  --le-notice-bg: #eaf0fc;
-  --le-notice-border: #b9c9ee;
+  --le-notice-bg: color-mix(in oklab, #2f55c8 7%, var(--le-card));
+  --le-notice-border: color-mix(in oklab, #2f55c8 28%, var(--le-card));
   --le-notice-icon: #2f55c8;
   --le-notice-title: var(--text);
 
@@ -130,6 +136,36 @@
   --le-card: var(--surface);
   --le-strip: var(--surface-strong);
   --le-card-line: color-mix(in srgb, var(--text) 14%, transparent);
+  --le-code: var(--le-field);
+}
+
+/* Ocean's steps for every theme, in points of lightness from the theme's
+   --canvas (the panels): the work 1.7 above it, a card 6.4, a strip 5.0, a
+   code box 1.2 below it. The tint grows with the step, as ocean's does. */
+@supports (color: oklab(from red l a b)) {
+  :root:not([data-theme="light"]):not([data-palette="ocean"]) {
+    --le-work: oklab(
+      from var(--canvas) calc(l + 0.017) calc(a * 1.25) calc(b * 1.25)
+    );
+    --le-card: oklab(
+      from var(--canvas) calc(l + 0.064) calc(a * 1.5) calc(b * 1.5)
+    );
+    --le-strip: oklab(
+      from var(--canvas) calc(l + 0.05) calc(a * 1.45) calc(b * 1.45)
+    );
+    --le-code: oklab(from var(--canvas) calc(l - 0.012) a b);
+  }
+
+  /* Barbie's own surface is a warmer pink than its --canvas; the formula
+     would turn its cards plum. */
+  :root[data-palette="barbie"]:not([data-theme="light"]) {
+    --le-card: color-mix(in srgb, var(--surface) 97%, #000);
+    --le-strip: color-mix(in srgb, var(--surface) 91%, #000);
+  }
+
+  :root[data-theme="light"] {
+    --le-work: oklab(from var(--main-surface) max(l, 0.965) a b);
+  }
 }
 
 /* The page's depth: on its root (and the note builder's), every shared
@@ -139,6 +175,20 @@
   --main-surface: var(--le-work);
   --surface: var(--le-card);
   --track: var(--le-field);
+  --muted: var(--le-muted);
+}
+
+/* Three themes whose chosen row all but disappears on the rail. */
+:root[data-palette="brainwave"]:not([data-theme="light"]) .lesson-editor-depth {
+  --selected: #2b3d52;
+}
+
+:root[data-theme="light"][data-palette="codex"] .lesson-editor-depth {
+  --selected: #d8d8dd;
+}
+
+:root[data-theme="light"][data-palette="live"] .lesson-editor-depth {
+  --selected: #dedede;
 }
 
 /* On light themes, the contract's --danger (#e5675f) reads 3.3:1 on white;

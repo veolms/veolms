@@ -8,15 +8,16 @@
    them too. Plain CSS: theme tokens that change with :root[data-theme]. */
 
 :root {
-  /* Depth steps, dark themes: the theme's surfaces moved toward black by
-     the same share as ocean's hand-picked values. */
+  /* Depth steps for a browser without relative colours; the steps every
+     other browser gets are in the @supports block below. */
+  --le-muted: var(--muted);
   --le-field: color-mix(in srgb, var(--track) 94%, #000);
   --le-field-panel: color-mix(in srgb, var(--canvas) 96%, #000);
   --le-field-line: color-mix(in srgb, var(--text) 13%, var(--le-field));
   --le-field-line-hover: color-mix(in srgb, var(--text) 20%, var(--le-field));
   --le-text-2: color-mix(in srgb, var(--text) 80%, var(--muted));
-  --le-text-3: color-mix(in srgb, var(--text) 35%, var(--muted));
-  --le-text-4: var(--muted);
+  --le-text-3: color-mix(in srgb, var(--text) 35%, var(--le-muted));
+  --le-text-4: var(--le-muted);
 
   /* The three question categories (quizzes/categoryLook.tsx): the word
      and the lit bars. Warm orange, purple, green; the word is never the
@@ -54,6 +55,29 @@
   --le-field-line: color-mix(in srgb, var(--text) 14%, transparent);
   --le-field-line-hover: color-mix(in srgb, var(--text) 24%, transparent);
   --le-text-2: var(--text-secondary);
-  --le-text-3: var(--muted);
-  --le-text-4: var(--muted);
+  --le-text-3: var(--le-muted);
+  --le-text-4: var(--le-muted);
+}
+
+/* Every theme gets ocean's steps. In dark a field is 2.6 points of
+   lightness above the theme's --canvas (3.8 below a card); in light it is a
+   pale tint of the theme, not a grey slab that reads as switched off.
+   Quiet text gets a floor (dark) or a ceiling (light), so it stays at 4.5:1
+   or more on every surface of the editors. oklab, not oklch: a browser
+   drops the hue of a near-grey colour in oklch and it turns pink. */
+@supports (color: oklab(from red l a b)) {
+  :root:not([data-theme="light"]):not([data-palette="ocean"]) {
+    --le-field: oklab(
+      from var(--canvas) calc(l + 0.026) calc(a * 1.3) calc(b * 1.3)
+    );
+    --le-muted: oklab(from var(--muted) max(l, 0.76) a b);
+  }
+
+  :root[data-theme="light"] {
+    --le-field: oklab(from var(--track) 0.957 calc(a * 0.65) calc(b * 0.65));
+    --le-field-panel: oklab(
+      from var(--canvas) 0.982 calc(a * 0.6) calc(b * 0.6)
+    );
+    --le-muted: oklab(from var(--muted) min(l, 0.48) a b);
+  }
 }
