@@ -221,3 +221,34 @@ test("a photo sent with no connection waits and goes by itself when the connecti
     .toBe(1);
   await expect(waiting(page)).toHaveCount(0);
 });
+
+test("the menu opened on a message while it is being sent stays open once it is sent", async ({
+  page,
+  academy,
+}) => {
+  await openGroupChat(page, academy);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/chat\/rooms\/[^/]+\/messages$/u, async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  const box = page.getByRole("textbox", { name: "Type a message" });
+  await box.fill("on its way");
+  await box.press("Enter");
+  await page
+    .getByRole("log", { name: "Messages" })
+    .getByText("on its way")
+    .click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Reply" })).toBeVisible();
+  const info = page.getByRole("menuitem", { name: "Message info" });
+  await expect(info).toHaveCount(0);
+
+  release();
+  // Only a sent message has its info: the same menu, now for the sent one.
+  await expect(info).toBeVisible();
+  await page.getByRole("menuitem", { name: "Reply" }).click();
+  await expect(
+    page.getByRole("button", { name: "Cancel reply" }),
+  ).toBeVisible();
+});
