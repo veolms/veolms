@@ -458,11 +458,24 @@ export function queuedFileId(id: string): string {
 }
 
 /**
+ * As a send starts, for a message with photos: where they are handed over,
+ * and what keeps them once sent. Never fails the send.
+ */
+async function photoHandover(message: OutgoingMessage) {
+  if (!message.files.some((file) => file.kind === "image")) return null;
+  const source = await import("../../chat/chatMediaSource").catch(() => null);
+  return source && { source, keep: source.sentPhotoKeeper() };
+}
+
+/**
  * Before the message is sent (the live stream may bring it before the send
  * answers): the photos' own bytes become this page's copies of the uploads,
  * so the sender never downloads them again. Returns what to keep once sent.
  */
-async function handOverPhotos(message: OutgoingMessage) {
+function handOverPhotos(
+  message: OutgoingMessage,
+  handover: Awaited<ReturnType<typeof photoHandover>>,
+) {
   const photos = message.files.flatMap((file) => {
     if (file.kind !== "image" || !file.attachment) return [];
     sentFiles.set(file.localId, file.attachment.id);
@@ -470,12 +483,9 @@ async function handOverPhotos(message: OutgoingMessage) {
       ? [[file.attachment.id, file.file] as const]
       : [];
   });
-  if (photos.length === 0) return () => undefined;
-  // Never fails the send.
-  const source = await import("../../chat/chatMediaSource").catch(() => null);
-  for (const [id, blob] of photos) source?.adoptSentPhoto(id, blob);
+  for (const [id, blob] of photos) handover?.source.adoptSentPhoto(id, blob);
   return () => {
-    for (const [id, blob] of photos) source?.keepSentPhoto(id, blob);
+    for (const [id, blob] of photos) handover?.keep(id, blob);
   };
 }
 
@@ -576,12 +586,13 @@ async function sendOne(
     remove(roomId, next.clientId);
     return;
   }
+  const handover = await photoHandover(next);
   for (let attempt = 1; ; attempt += 1) {
     const attachments: ChatAttachment[] = [];
     for (const file of next.files) {
       attachments.push(await uploadFile(roomId, next, file));
     }
-    const keepPhotos = await handOverPhotos(next);
+    const keepPhotos = handOverPhotos(next, handover);
     // Deleted (discarded) while its files went up: not sent after all.
     if (!outbox.get(roomId)?.some((m) => m.clientId === next.clientId)) {
       return;
