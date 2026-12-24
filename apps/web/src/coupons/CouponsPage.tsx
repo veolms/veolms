@@ -18,7 +18,7 @@ import { CouponsTable } from "./CouponsTable";
 import { CouponsAccessDenied } from "./CouponsAccessDenied";
 import { SidePanel } from "../components/SidePanel";
 import { withKeepScroll } from "../shell/applicationScroll";
-import { CouponForm, newCouponOpening } from "./CouponForm";
+import { CouponForm, couponOpening } from "./CouponForm";
 import { useCompactList } from "./useCompactList";
 import { useCouponsFilter } from "./useCouponsFilter";
 
@@ -82,8 +82,7 @@ export function CouponsPage({
   };
 
   const openingRef = useMemo(
-    () => ({ current: newCouponOpening() }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new one each time
+    () => ({ current: couponOpening(openCoupon) }),
     [openCoupon],
   );
 
@@ -152,7 +151,7 @@ export function CouponsPage({
           >
             Coupons
           </h1>
-          <p className="mt-1.5 max-w-2xl text-[0.88rem] leading-6 text-(--muted) group-data-compact/coupons:sm:order-1 group-data-compact/coupons:sm:col-span-full group-data-compact/coupons:sm:mt-0 group-data-compact/coupons:sm:max-w-none">
+          <p className="mt-1.5 max-w-2xl text-[0.88rem] leading-6 text-[color-mix(in_srgb,var(--muted)_55%,var(--text))] group-data-compact/coupons:sm:order-1 group-data-compact/coupons:sm:col-span-full group-data-compact/coupons:sm:mt-0 group-data-compact/coupons:sm:max-w-none">
             Create discount codes, schedule campaigns, and track redemptions
             from one library.
           </p>

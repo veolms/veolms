@@ -33,6 +33,7 @@ import {
   type CourseRateDraft,
 } from "./CouponCourseRatesField";
 import {
+  clearGreyClass,
   couponMoneyToForm,
   formatCouponAmount,
   getCouponStatus,
@@ -75,12 +76,17 @@ export interface CouponOpening {
   finished: boolean;
 }
 
-export const newCouponOpening = (): CouponOpening => ({
-  draft: null,
-  form: null,
-  saving: false,
-  finished: false,
-});
+/** Coupons whose save is on its way, also after their form was left. */
+const savingOpenings = new Map<string, CouponOpening>();
+
+/** Opened again during its own save, a coupon is still locked, as it was left. */
+export const couponOpening = (couponId: string | null): CouponOpening =>
+  savingOpenings.get(couponId ?? "") ?? {
+    draft: null,
+    form: null,
+    saving: false,
+    finished: false,
+  };
 
 export interface CouponFormProps {
   /** The coupon to edit; "create" for a new one. */
@@ -530,6 +536,7 @@ export function CouponForm({
     });
 
     opening.saving = true;
+    if (existingCoupon) savingOpenings.set(existingCoupon.id, opening);
     setSaving(true);
     try {
       if (existingCoupon) {
@@ -577,6 +584,7 @@ export function CouponForm({
       else setNotice?.(`${cleanCode} was not saved. ${message}`);
     } finally {
       opening.saving = false;
+      if (existingCoupon) savingOpenings.delete(existingCoupon.id);
     }
   };
 
@@ -645,265 +653,275 @@ export function CouponForm({
           inert={saving}
           className="flex min-h-0 flex-1 flex-col gap-4.25 overflow-y-auto px-5 py-4.5"
         >
-          <div>
-            <CouponTicket
-              {...typed}
-              status={status}
-              code={code}
-              worksOn={worksOn}
-              expiresAt={expiresAt}
-              setNotice={setNotice}
-            />
-            {existingCoupon?.redemptionCount === undefined ? null : (
-              <CouponUsage
-                used={existingCoupon.redemptionCount}
-                limit={hasUsageLimit && usageLimit ? usageLimit : undefined}
+          {/* Drawn anew when a save starts: an open calendar or menu lies
+              outside the locked fields, and closes with them. */}
+          <div key={String(saving)} className="contents">
+            <div>
+              <CouponTicket
+                {...typed}
+                status={status}
+                code={code}
+                worksOn={worksOn}
+                expiresAt={expiresAt}
+                setNotice={setNotice}
               />
-            )}
-          </div>
-          <div className="min-w-0">
-            <FieldLabel htmlFor="coupon-code" required>
-              Coupon Code
-            </FieldLabel>
-            <div className={`${fieldClass} flex w-full items-center gap-2`}>
-              <input
-                id="coupon-code"
-                type="text"
-                value={code}
-                disabled={isEditMode}
-                onChange={(event) =>
-                  setCode(
-                    event.target.value
-                      .toUpperCase()
-                      .replace(/[^A-Z0-9_-]/g, ""),
-                  )
-                }
-                placeholder="DIWALI50"
-                maxLength={30}
-                required
-                className="w-full min-w-0 border-0 bg-transparent text-sm! font-semibold! uppercase outline-none disabled:opacity-60"
-              />
-              {isEditMode ? null : (
-                <button
-                  type="button"
-                  onClick={() => setCode(generateRandomCode())}
-                  title="Generate code"
-                  className="shrink-0 text-(--muted) hover:text-(--text) cursor-pointer"
-                >
-                  <DiceFive size={18} weight="bold" />
-                </button>
+              {existingCoupon?.redemptionCount === undefined ? null : (
+                <CouponUsage
+                  used={existingCoupon.redemptionCount}
+                  limit={hasUsageLimit && usageLimit ? usageLimit : undefined}
+                />
               )}
             </div>
-            <p className="mt-1.5 text-[12px] text-(--muted)">
-              Use uppercase letters, numbers only
-            </p>
-          </div>
-          <div className="grid w-full gap-4 grid-cols-2">
             <div className="min-w-0">
-              <FieldLabel required>Discount Type</FieldLabel>
-              <div className={`${fieldClass} flex w-full items-center`}>
-                <ThemedSelect
-                  id="coupon-discount-type"
-                  value={discountType}
-                  onValueChange={handleDiscountTypeChange}
-                  options={discountTypeOptions}
-                  ariaLabel="Discount type"
-                  triggerClassName="h-11! p-0! bg-transparent! shadow-none! border-0! text-sm! font-medium! hover:bg-transparent! flex w-full items-center justify-between"
-                />
-              </div>
-            </div>
-            <div className="min-w-0">
-              <FieldLabel htmlFor="coupon-discount-value" required>
-                Discount Value
+              <FieldLabel htmlFor="coupon-code" required>
+                Coupon Code
               </FieldLabel>
               <div className={`${fieldClass} flex w-full items-center gap-2`}>
                 <input
-                  id="coupon-discount-value"
-                  type="number"
-                  min={1}
-                  max={discountType === "percentage" ? 100 : 100000}
-                  value={discountValue}
-                  onChange={handleDiscountValueChange}
-                  placeholder={discountType === "percentage" ? "20" : "500"}
+                  id="coupon-code"
+                  type="text"
+                  value={code}
+                  disabled={isEditMode}
+                  onChange={(event) =>
+                    setCode(
+                      event.target.value
+                        .toUpperCase()
+                        .replace(/[^A-Z0-9_-]/g, ""),
+                    )
+                  }
+                  placeholder="DIWALI50"
+                  maxLength={30}
                   required
-                  className="w-full min-w-0 border-0 bg-transparent text-sm! outline-none"
+                  className="w-full min-w-0 border-0 bg-transparent text-sm! font-semibold! uppercase outline-none disabled:opacity-60"
                 />
-                <span className="text-sm font-semibold text-(--muted)">
-                  {discountType === "percentage" ? "%" : "₹"}
-                </span>
-              </div>
-              {discountType === "fixed" ? (
-                <p className="m-0 mt-1.5 text-xs text-(--muted)">
-                  On a course sold in dollars outside India, it takes off the
-                  same share of the price.
-                </p>
-              ) : null}
-            </div>
-          </div>
-
-          <div>
-            <FieldLabel htmlFor="coupon-expires-at" required>
-              Expires
-            </FieldLabel>
-            <ThemedDateTimePicker
-              id="coupon-expires-at"
-              value={expiresAt}
-              onChange={setExpiresAt}
-              ariaLabel="Expires"
-              placeholder="dd/mm/yyyy --:--"
-              className="w-full"
-              triggerClassName={dateFieldClass}
-            />
-          </div>
-
-          {isPending || courses.length > 0 || restrictedCourseIds.length > 0 ? (
-            <div>
-              <FieldLabel htmlFor="coupon-restrict-courses">Courses</FieldLabel>
-              <div className={`${fieldClass} flex w-full items-center`}>
-                <ThemedSelect
-                  id="coupon-restrict-courses"
-                  value=""
-                  onValueChange={addRestrictedCourse}
-                  options={availableCourseOptions}
-                  searchable
-                  searchPlaceholder="Search courses..."
-                  defaultLimit={6}
-                  disabled={availableCourseOptions.length === 0}
-                  ariaLabel="Search courses"
-                  className="w-full"
-                  triggerClassName="h-11! p-0! bg-transparent! shadow-none! border-0! text-sm! font-medium! hover:bg-transparent! flex w-full items-center justify-between"
-                />
-              </div>
-              {restrictedCourseIds.length > 0 ? (
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  {restrictedCourseIds.map((courseId) => {
-                    const course = courses.find((item) => item.id === courseId);
-                    const label = course?.title ?? "Course";
-                    return (
-                      <span
-                        key={courseId}
-                        className="inline-flex max-w-full items-center gap-1 rounded-full border border-(--accent)/40 bg-(--accent)/12 py-1 pl-3 pr-1.5 text-xs font-semibold text-(--accent-ink,var(--accent))"
-                      >
-                        <span className="truncate">{label}</span>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${label}`}
-                          onClick={() => removeRestrictedCourse(courseId)}
-                          className="flex size-5 shrink-0 items-center justify-center rounded-full hover:bg-(--accent)/20 cursor-pointer"
-                        >
-                          <X size={11} weight="bold" />
-                        </button>
-                      </span>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="mt-1.5 text-[12px] text-(--muted)">
-                  {bundlesLabel
-                    ? `Works on ${bundlesLabel} only, until you pick courses.`
-                    : "Works on every course until you pick some."}
-                </p>
-              )}
-            </div>
-          ) : null}
-
-          <div className={`${lineClass} pt-2`}>
-            <button
-              type="button"
-              aria-expanded={showMore}
-              onClick={() => setShowMore((shown) => !shown)}
-              className="flex min-h-11 w-full cursor-pointer items-center gap-2 text-left"
-            >
-              <CaretRight
-                size={14}
-                weight="bold"
-                aria-hidden="true"
-                className={`shrink-0 text-(--muted) transition-transform ${showMore ? "rotate-90" : ""}`}
-              />
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-(--text)">
-                  More options
-                </span>
-                {showMore ? null : (
-                  <span className="block text-xs text-(--muted)">
-                    {moreSummary}
-                  </span>
+                {isEditMode ? null : (
+                  <button
+                    type="button"
+                    onClick={() => setCode(generateRandomCode())}
+                    title="Generate code"
+                    className="shrink-0 text-(--muted) hover:text-(--text) cursor-pointer"
+                  >
+                    <DiceFive size={18} weight="bold" />
+                  </button>
                 )}
-              </span>
-            </button>
-          </div>
-
-          {showMore ? (
-            <>
-              {rateCourses.length > 0 || courseRates.length > 0 ? (
-                <>
-                  <CouponCourseRatesField
-                    courses={rateCourses}
-                    titleOf={titleOf}
-                    rates={courseRates}
-                    onChange={setCourseRates}
-                    defaultLabel={formatCouponAmount(typed)}
+              </div>
+              <p className="mt-1.5 text-[12px] text-(--muted)">
+                Use uppercase letters, numbers only
+              </p>
+            </div>
+            <div className="grid w-full gap-4 grid-cols-2">
+              <div className="min-w-0">
+                <FieldLabel required>Discount Type</FieldLabel>
+                <div className={`${fieldClass} flex w-full items-center`}>
+                  <ThemedSelect
+                    id="coupon-discount-type"
+                    value={discountType}
+                    onValueChange={handleDiscountTypeChange}
+                    options={discountTypeOptions}
+                    ariaLabel="Discount type"
+                    triggerClassName="h-11! p-0! bg-transparent! shadow-none! border-0! text-sm! font-medium! hover:bg-transparent! flex w-full items-center justify-between"
                   />
-                  <div className={lineClass} />
-                </>
-              ) : null}
-
-              <div>
-                <FieldLabel htmlFor="coupon-starts-at" required>
-                  Starts at
+                </div>
+              </div>
+              <div className="min-w-0">
+                <FieldLabel htmlFor="coupon-discount-value" required>
+                  Discount Value
                 </FieldLabel>
-                <ThemedDateTimePicker
-                  id="coupon-starts-at"
-                  value={startsAt}
-                  onChange={setStartsAt}
-                  ariaLabel="Starts at"
-                  placeholder="dd/mm/yyyy --:--"
-                  className="w-full"
-                  triggerClassName={dateFieldClass}
-                />
+                <div className={`${fieldClass} flex w-full items-center gap-2`}>
+                  <input
+                    id="coupon-discount-value"
+                    type="number"
+                    min={1}
+                    max={discountType === "percentage" ? 100 : 100000}
+                    value={discountValue}
+                    onChange={handleDiscountValueChange}
+                    placeholder={discountType === "percentage" ? "20" : "500"}
+                    required
+                    className="w-full min-w-0 border-0 bg-transparent text-sm! outline-none"
+                  />
+                  <span className={`text-sm font-semibold ${clearGreyClass}`}>
+                    {discountType === "percentage" ? "%" : "₹"}
+                  </span>
+                </div>
+                {discountType === "fixed" ? (
+                  <p className="m-0 mt-1.5 text-xs text-(--muted)">
+                    On a course sold in dollars outside India, it takes off the
+                    same share of the price.
+                  </p>
+                ) : null}
               </div>
+            </div>
 
-              <div className="flex items-center gap-3">
-                <LimitName
-                  htmlFor="coupon-usage-limit"
-                  name="Set usage limit"
-                  hint="Uses in all, by everyone"
-                />
-                <ToggleSwitch
-                  size="small"
-                  checked={hasUsageLimit}
-                  onChange={setHasUsageLimit}
-                  label="Set usage limit"
-                />
-                <input
-                  id="coupon-usage-limit"
-                  type="number"
-                  min={1}
-                  value={usageLimit}
-                  disabled={!hasUsageLimit}
-                  onChange={handleUsageLimitChange}
-                  placeholder="2000"
-                  className={`${fieldClass} w-21 shrink-0 disabled:opacity-40`}
-                />
+            <div>
+              <FieldLabel htmlFor="coupon-expires-at" required>
+                Expires
+              </FieldLabel>
+              <ThemedDateTimePicker
+                id="coupon-expires-at"
+                value={expiresAt}
+                onChange={setExpiresAt}
+                ariaLabel="Expires"
+                placeholder="dd/mm/yyyy --:--"
+                className="w-full"
+                triggerClassName={dateFieldClass}
+              />
+            </div>
+
+            {isPending ||
+            courses.length > 0 ||
+            restrictedCourseIds.length > 0 ? (
+              <div>
+                <FieldLabel htmlFor="coupon-restrict-courses">
+                  Courses
+                </FieldLabel>
+                <div className={`${fieldClass} flex w-full items-center`}>
+                  <ThemedSelect
+                    id="coupon-restrict-courses"
+                    value=""
+                    onValueChange={addRestrictedCourse}
+                    options={availableCourseOptions}
+                    searchable
+                    searchPlaceholder="Search courses..."
+                    defaultLimit={6}
+                    disabled={availableCourseOptions.length === 0}
+                    ariaLabel="Search courses"
+                    className="w-full"
+                    triggerClassName="h-11! p-0! bg-transparent! shadow-none! border-0! text-sm! font-medium! hover:bg-transparent! flex w-full items-center justify-between"
+                  />
+                </div>
+                {restrictedCourseIds.length > 0 ? (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {restrictedCourseIds.map((courseId) => {
+                      const course = courses.find(
+                        (item) => item.id === courseId,
+                      );
+                      const label = course?.title ?? "Course";
+                      return (
+                        <span
+                          key={courseId}
+                          className="inline-flex max-w-full items-center gap-1 rounded-full border border-(--accent)/40 bg-(--accent)/12 py-1 pl-3 pr-1.5 text-xs font-semibold text-(--accent-ink,var(--accent))"
+                        >
+                          <span className="truncate">{label}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${label}`}
+                            onClick={() => removeRestrictedCourse(courseId)}
+                            className="flex size-5 shrink-0 items-center justify-center rounded-full hover:bg-(--accent)/20 cursor-pointer"
+                          >
+                            <X size={11} weight="bold" />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="mt-1.5 text-[12px] text-(--muted)">
+                    {bundlesLabel
+                      ? `Works on ${bundlesLabel} only, until you pick courses.`
+                      : "Works on every course until you pick some."}
+                  </p>
+                )}
               </div>
-              <div className="flex items-center gap-3">
-                <LimitName
-                  htmlFor="coupon-per-user-limit"
-                  name="Limit per user"
-                  hint="Uses by one person"
+            ) : null}
+
+            <div className={`${lineClass} pt-2`}>
+              <button
+                type="button"
+                aria-expanded={showMore}
+                onClick={() => setShowMore((shown) => !shown)}
+                className="flex min-h-11 w-full cursor-pointer items-center gap-2 text-left"
+              >
+                <CaretRight
+                  size={14}
+                  weight="bold"
+                  aria-hidden="true"
+                  className={`shrink-0 text-(--muted) transition-transform ${showMore ? "rotate-90" : ""}`}
                 />
-                <input
-                  id="coupon-per-user-limit"
-                  type="number"
-                  min={1}
-                  value={perUserLimit}
-                  onChange={handlePerUserLimitChange}
-                  placeholder="1"
-                  className={`${fieldClass} w-21 shrink-0`}
-                />
-              </div>
-            </>
-          ) : null}
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-(--text)">
+                    More options
+                  </span>
+                  {showMore ? null : (
+                    <span className="block text-xs text-(--muted)">
+                      {moreSummary}
+                    </span>
+                  )}
+                </span>
+              </button>
+            </div>
+
+            {showMore ? (
+              <>
+                {rateCourses.length > 0 || courseRates.length > 0 ? (
+                  <>
+                    <CouponCourseRatesField
+                      courses={rateCourses}
+                      titleOf={titleOf}
+                      rates={courseRates}
+                      onChange={setCourseRates}
+                      defaultLabel={formatCouponAmount(typed)}
+                    />
+                    <div className={lineClass} />
+                  </>
+                ) : null}
+
+                <div>
+                  <FieldLabel htmlFor="coupon-starts-at" required>
+                    Starts at
+                  </FieldLabel>
+                  <ThemedDateTimePicker
+                    id="coupon-starts-at"
+                    value={startsAt}
+                    onChange={setStartsAt}
+                    ariaLabel="Starts at"
+                    placeholder="dd/mm/yyyy --:--"
+                    className="w-full"
+                    triggerClassName={dateFieldClass}
+                  />
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <LimitName
+                    htmlFor="coupon-usage-limit"
+                    name="Set usage limit"
+                    hint="Uses in all, by everyone"
+                  />
+                  <ToggleSwitch
+                    size="small"
+                    checked={hasUsageLimit}
+                    onChange={setHasUsageLimit}
+                    label="Set usage limit"
+                  />
+                  <input
+                    id="coupon-usage-limit"
+                    type="number"
+                    min={1}
+                    value={usageLimit}
+                    disabled={!hasUsageLimit}
+                    onChange={handleUsageLimitChange}
+                    placeholder="2000"
+                    className={`${fieldClass} w-21 shrink-0 disabled:opacity-40`}
+                  />
+                </div>
+                <div className="flex items-center gap-3">
+                  <LimitName
+                    htmlFor="coupon-per-user-limit"
+                    name="Limit per user"
+                    hint="Uses by one person"
+                  />
+                  <input
+                    id="coupon-per-user-limit"
+                    type="number"
+                    min={1}
+                    value={perUserLimit}
+                    onChange={handlePerUserLimitChange}
+                    placeholder="1"
+                    className={`${fieldClass} w-21 shrink-0`}
+                  />
+                </div>
+              </>
+            ) : null}
+          </div>
         </div>
 
         <div className={`${lineClass} shrink-0 px-5 py-4`}>

@@ -203,6 +203,93 @@ test("nothing can be typed during a save, and typing works again when it fails",
   await expect(field).toHaveValue("35");
 });
 
+test("a calendar or menu left open closes when a save starts", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { id, code } = await createCoupon(page);
+  let answer = () => {};
+  await page.route(`**/v1/coupons/${id}`, async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    await new Promise<void>((resolve) => (answer = resolve));
+    return route.abort();
+  });
+  await page.goto(`/coupons/${id}`);
+  await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+  await discount(page).fill("30");
+  await page.getByRole("button", { name: /More options/u }).click();
+  const save = page.getByRole("button", { name: "Save changes" });
+  const expires = page.getByRole("button", { name: /^Expires/u });
+  const before = await expires.textContent();
+
+  for (const [field, popup] of [
+    [expires, page.getByRole("dialog", { name: "Expires" })],
+    [
+      page.getByRole("button", { name: /^Starts at/u }),
+      page.getByRole("dialog", { name: "Starts at" }),
+    ],
+    [
+      page.locator("#coupon-discount-type"),
+      page.getByRole("listbox", { name: "Discount type" }),
+    ],
+  ] as const) {
+    // Scrolling to the field closes its menu again; a person is slower.
+    await field.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await field.focus();
+    await page.keyboard.press("Enter");
+    await expect(popup).toBeVisible();
+    // On to Save with the keyboard, which leaves a calendar open.
+    await save.focus();
+    await page.keyboard.press("Enter");
+    await expect(save).toBeDisabled();
+    await expect(popup).toBeHidden();
+    answer();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(save).toBeEnabled();
+  }
+  await expect(expires).toHaveText(before!);
+  await expect(discount(page)).toHaveValue("30");
+});
+
+test("a coupon opened again during its own save stays locked until it is saved", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { id, code } = await createCoupon(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`**/v1/coupons/${id}`, async (route) => {
+    if (route.request().method() === "PATCH") await held;
+    await route.continue();
+  });
+  await page.goto(`/coupons/${id}`);
+  await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+  await discount(page).fill("30");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page
+    .getByRole("dialog", { name: "Leave without saving?" })
+    .getByRole("button", { name: "Leave" })
+    .click();
+  await expect(page).toHaveURL(/\/coupons$/u);
+
+  await openRow(page, code);
+  await expect(page.locator("#coupon-discount-value")).toHaveValue("30");
+  await expect(
+    page.getByRole("button", { name: "Save changes" }),
+  ).toBeDisabled();
+  answer();
+  await expect(page).toHaveURL(/\/coupons$/u);
+  await openRow(page, code);
+  await expect(discount(page)).toHaveValue("30");
+  await expect(
+    page.getByRole("button", { name: "Save changes" }),
+  ).toBeEnabled();
+});
+
 test("saving keeps a bundle's discount that changed while the coupon was open", async ({
   page,
   academy,
