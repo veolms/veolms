@@ -19,7 +19,16 @@ const CALL_TIMEOUT_MS = 15_000;
 /** The whole job, from upload to text. */
 const JOB_TIMEOUT_MS = 90_000;
 const POLL_MS = 1_000;
-const RETRY_MS = 400;
+const RETRY_MS = 500;
+/** Extra tries for a step that makes something at Soniox. */
+const MAKE_RETRIES = 2;
+/** The connection was never made: nothing can have arrived. */
+const NEVER_CONNECTED = new Set([
+  "UND_ERR_CONNECT_TIMEOUT",
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+]);
 
 export interface TranscriptionInput {
   bytes: Uint8Array;
@@ -37,13 +46,39 @@ export interface TranscriptionProvider {
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * A failure that may pass. "unsent": Soniox certainly did nothing. "server":
+ * it answered with an error. "unclear": the request may have been acted on.
+ */
+class Blip extends SpeechProviderError {
+  readonly kind: "unsent" | "server" | "unclear";
+
+  constructor(
+    code: SpeechProviderErrorCode,
+    message: string,
+    kind: Blip["kind"],
+  ) {
+    super(code, message);
+    this.kind = kind;
+  }
+}
+
+const unreachable = (error: unknown) => {
+  const { name, cause } = error as { name?: string; cause?: { code?: string } };
+  const kind = NEVER_CONNECTED.has(cause?.code ?? "") ? "unsent" : "unclear";
+  return name === "TimeoutError" || name === "AbortError"
+    ? new Blip("timeout", "The speech service did not answer in time.", kind)
+    : new Blip("network", "The speech service could not be reached.", kind);
+};
+
 export function createSonioxProvider(
   options: { apiKey: string; baseUrl: string },
   fetchImpl: typeof fetch = fetch,
-  timing: { pollMs?: number; jobTimeoutMs?: number } = {},
+  timing: { pollMs?: number; retryMs?: number; jobTimeoutMs?: number } = {},
 ): TranscriptionProvider {
   const base = options.baseUrl.replace(/\/+$/u, "");
   const pollMs = timing.pollMs ?? POLL_MS;
+  const retryMs = timing.retryMs ?? RETRY_MS;
   const jobTimeoutMs = timing.jobTimeoutMs ?? JOB_TIMEOUT_MS;
 
   const failed = (code: SpeechProviderErrorCode, message: string) =>
@@ -68,17 +103,18 @@ export function createSonioxProvider(
         signal: AbortSignal.timeout(Math.max(1, init.timeoutMs)),
       });
     } catch (error) {
-      const name = (error as { name?: string }).name;
-      throw name === "TimeoutError" || name === "AbortError"
-        ? failed("timeout", "The speech service did not answer in time.")
-        : failed("network", "The speech service could not be reached.");
+      throw unreachable(error);
     }
     if (response.ok) return response;
     if (response.status === 429) {
-      throw failed("rate_limited", "Speech service is busy.");
+      throw new Blip("rate_limited", "Speech service is busy.", "unsent");
     }
     if (response.status >= 500) {
-      throw failed("unavailable", `Speech service error ${response.status}.`);
+      throw new Blip(
+        "unavailable",
+        `Speech service error ${response.status}.`,
+        response.status === 503 ? "unsent" : "server",
+      );
     }
     // The key, the balance or the request: trying again changes nothing.
     throw failed(
@@ -88,7 +124,16 @@ export function createSonioxProvider(
   }
 
   async function json(response: Response): Promise<Record<string, unknown>> {
-    const body = (await response.json().catch(() => null)) as unknown;
+    // Cut off part way is the connection's fault; bad JSON is not.
+    const text = await response.text().catch((error: unknown) => {
+      throw unreachable(error);
+    });
+    let body: unknown = null;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // Falls to the check below.
+    }
     if (!body || typeof body !== "object") {
       throw failed("bad_response", "Unexpected answer.");
     }
@@ -102,60 +147,104 @@ export function createSonioxProvider(
     return encodeURIComponent(body.id);
   };
 
-  async function upload(input: TranscriptionInput, timeoutMs: number) {
-    const once = async () => {
-      const form = new FormData();
-      form.append(
-        "file",
-        new Blob([input.bytes as Uint8Array<ArrayBuffer>], {
-          type: input.mimeType,
-        }),
-        input.fileName,
-      );
-      return idOf(
-        await json(await call("POST", "/v1/files", { body: form, timeoutMs })),
-      );
-    };
-    try {
-      return await once();
-    } catch (error) {
-      // One retry for a blip; not for a refusal.
-      if (
-        error instanceof SpeechProviderError &&
-        ["network", "rate_limited", "unavailable"].includes(error.code)
-      ) {
-        await pause(RETRY_MS);
-        return await once();
+  /**
+   * Runs one step again while it fails in a way that `again` accepts, as long
+   * as the job's time allows and no more than `retries` times.
+   */
+  async function retrying<T>(
+    step: () => Promise<T>,
+    again: (blip: Blip) => boolean,
+    { retries = Infinity, deadline = Infinity } = {},
+  ): Promise<T> {
+    for (let tries = 0; ; tries += 1) {
+      try {
+        return await step();
+      } catch (error) {
+        if (
+          !(error instanceof Blip) ||
+          !again(error) ||
+          tries >= retries ||
+          deadline - Date.now() <= retryMs
+        ) {
+          throw error;
+        }
+        await pause(retryMs);
       }
-      throw error;
     }
   }
 
-  /** Best effort: a job still running (409) is left to Soniox's own expiry. */
+  /**
+   * Best effort, with one more try: a job still running (409) is left to
+   * Soniox's own expiry. Never rejects.
+   */
   async function remove(path: string) {
-    await call("DELETE", path, { timeoutMs: CALL_TIMEOUT_MS }).catch(
-      () => undefined,
-    );
+    await retrying(
+      () => call("DELETE", path, { timeoutMs: CALL_TIMEOUT_MS }),
+      () => true,
+      { retries: 1 },
+    ).catch(() => undefined);
   }
 
   return {
     async transcribeFile(input) {
       const deadline = Date.now() + jobTimeoutMs;
       const within = (most: number) => Math.min(most, deadline - Date.now());
+      /** A look at something: any blip is worth asking again after. */
+      const read = (path: string) =>
+        retrying(
+          async () =>
+            json(
+              await call("GET", path, {
+                timeoutMs: within(CALL_TIMEOUT_MS),
+              }),
+            ),
+          () => true,
+          { deadline },
+        );
       let fileId: string | null = null;
       let jobId: string | null = null;
       try {
-        fileId = await upload(input, within(UPLOAD_TIMEOUT_MS));
-        const created = await json(
-          await call("POST", "/v1/transcriptions", {
-            body: JSON.stringify({
-              model: MODEL,
-              file_id: decodeURIComponent(fileId),
-              language_hints: LANGUAGE_HINTS,
-              context: { terms: input.terms },
-            }),
-            timeoutMs: within(CALL_TIMEOUT_MS),
-          }),
+        // Sent again only if it cannot have left a second copy behind,
+        // or Soniox answered that it failed.
+        fileId = await retrying(
+          async () => {
+            const form = new FormData();
+            form.append(
+              "file",
+              new Blob([input.bytes as Uint8Array<ArrayBuffer>], {
+                type: input.mimeType,
+              }),
+              input.fileName,
+            );
+            return idOf(
+              await json(
+                await call("POST", "/v1/files", {
+                  body: form,
+                  timeoutMs: within(UPLOAD_TIMEOUT_MS),
+                }),
+              ),
+            );
+          },
+          (blip) => blip.kind !== "unclear",
+          { retries: MAKE_RETRIES, deadline },
+        );
+        const file = decodeURIComponent(fileId);
+        // Sent again only if it surely started no job.
+        const created = await retrying(
+          async () =>
+            json(
+              await call("POST", "/v1/transcriptions", {
+                body: JSON.stringify({
+                  model: MODEL,
+                  file_id: file,
+                  language_hints: LANGUAGE_HINTS,
+                  context: { terms: input.terms },
+                }),
+                timeoutMs: within(CALL_TIMEOUT_MS),
+              }),
+            ),
+          (blip) => blip.kind === "unsent",
+          { retries: MAKE_RETRIES, deadline },
         );
         jobId = idOf(created);
         let job = created;
@@ -173,17 +262,9 @@ export function createSonioxProvider(
             throw failed("timeout", "The transcription took too long.");
           }
           await pause(pollMs);
-          job = await json(
-            await call("GET", `/v1/transcriptions/${jobId}`, {
-              timeoutMs: within(CALL_TIMEOUT_MS),
-            }),
-          );
+          job = await read(`/v1/transcriptions/${jobId}`);
         }
-        const transcript = await json(
-          await call("GET", `/v1/transcriptions/${jobId}/transcript`, {
-            timeoutMs: within(CALL_TIMEOUT_MS),
-          }),
-        );
+        const transcript = await read(`/v1/transcriptions/${jobId}/transcript`);
         if (typeof transcript.text !== "string") {
           throw failed("bad_response", "Unexpected answer.");
         }
@@ -195,8 +276,11 @@ export function createSonioxProvider(
               : null,
         };
       } finally {
-        if (jobId) await remove(`/v1/transcriptions/${jobId}`);
-        if (fileId) await remove(`/v1/files/${fileId}`);
+        // Behind the answer: the words need not wait for the tidying up.
+        void (async () => {
+          if (jobId) await remove(`/v1/transcriptions/${jobId}`);
+          if (fileId) await remove(`/v1/files/${fileId}`);
+        })();
       }
     },
   };
