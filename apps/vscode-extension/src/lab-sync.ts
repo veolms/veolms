@@ -77,7 +77,7 @@ export function decideSync(input: {
 }
 
 export interface LabSyncDeps {
-  api: Pick<Api, "get" | "put">;
+  api: Pick<Api, "get" | "put"> & Partial<Pick<Api, "account">>;
   now(): number;
   timers: {
     setTimeout(fn: () => void, ms: number): unknown;
@@ -303,6 +303,7 @@ export function createLabSync(deps: LabSyncDeps) {
             ...(activeSeconds > 0 && { activeSeconds }),
           },
           saveCodingDraftResponseSchema,
+          state.account,
         )
         .catch((error: unknown) => {
           deps.active?.giveBack(folder, activeSeconds);
@@ -389,14 +390,20 @@ export function createLabSync(deps: LabSyncDeps) {
   ): Promise<Result | Question> {
     const open = questions.get(folder);
     if (open) return { pending: open };
-    const raw = await readLabState(folder);
-    if (!raw) return "none";
+    const stored = await readLabState(folder);
+    if (!stored) return "none";
     try {
+      // The folder's owner, not whoever is signed in: another account's call is refused before it is sent.
+      const account = stored.account ?? (await api.account?.(stored.site));
+      const raw = { ...stored, account };
       const data = await api.get(
         raw.site,
         `/editor/labs/${enc(raw.assignmentId)}/files`,
         editorLabFilesSchema,
+        account,
       );
+      // A folder from an older version belongs to the first account that syncs it.
+      if (account !== stored.account) await writeLabState(folder, raw);
       const editable = data.editable.filter((f) => safe(f.path));
       const editablePaths = editable.map((f) => f.path);
       // The web's rule: a draft counts for editable paths only.

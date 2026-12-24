@@ -4,7 +4,7 @@ import { editorLabFilesSchema, type EditorOutline } from "@veolms/contracts";
 
 import type { Api } from "./api.ts";
 import { labLocations, type LabLocation } from "./lab-layout.ts";
-import { readLabState, writeLabState } from "./lab-state.ts";
+import { isFor, readLabState, writeLabState } from "./lab-state.ts";
 import {
   OpenFileError,
   placeFile,
@@ -22,16 +22,22 @@ export const reason = (error: unknown): string =>
  * Set labs up on disk from the server's starter files. A lab that already has
  * a state file is left to sync (Task 5): nothing is fetched or written.
  */
-export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
+export function createLabSetup({
+  api,
+}: {
+  api: Pick<Api, "get"> & Partial<Pick<Api, "account">>;
+}) {
   async function ensureLab(
     site: string,
     root: string,
     location: LabLocation,
     /** Asked as this account: a switch meanwhile throws WrongAccountError and nothing is written. */
-    account?: string,
+    asked?: string,
   ): Promise<{ folder: string; entryFile: string; skipped: string[] }> {
+    const account = asked ?? (await api.account?.(site));
     // The first folder that is free or already this lab's. One that holds
-    // another lab (a title collision, or another site) is never touched.
+    // another lab (a title collision, or another site) or another account's
+    // work on this lab is never touched.
     // Checked folder by folder from the root; the probe name is never written.
     const last = location.segments.at(-1)!;
     const parents = location.segments.slice(0, -1);
@@ -46,7 +52,11 @@ export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
       );
       const old = await readLabState(folder);
       if (!old) break;
-      if (old.site === site && old.assignmentId === location.assignmentId)
+      if (
+        old.site === site &&
+        old.assignmentId === location.assignmentId &&
+        isFor(old, account)
+      )
         return { folder, entryFile: join(folder, old.entry), skipped: [] };
     }
     const skipped: string[] = [];
@@ -103,6 +113,7 @@ export function createLabSetup({ api }: { api: Pick<Api, "get"> }) {
       syncedAt: data.draft?.updatedAt ?? null,
       files,
       readOnly,
+      account,
     });
     return { folder, entryFile: join(folder, data.entry.file), skipped };
   }

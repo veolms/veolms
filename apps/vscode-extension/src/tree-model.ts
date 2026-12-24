@@ -331,10 +331,10 @@ export function createTreeModel({
       listed = !!list?.find((c) => c.id === courseId)?.progress;
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
     }
+    const newer = outlines.get(key);
+    if (newer && asked < outlineAt.get(key)!) return newer;
     // A saved copy is not remembered, so the next refresh asks the server again.
     if (online) {
-      const newer = outlines.get(key);
-      if (newer && asked < outlineAt.get(key)!) return newer;
       outlineAt.set(key, asked);
       outlines.set(key, fresh);
       loaded?.(fresh);

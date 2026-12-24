@@ -152,6 +152,20 @@ describe("lab setup", () => {
     assert.deepEqual(state.readOnly, { "spec.json": sha256("{}") });
   });
 
+  it("another account gets its own folder; the first one's is found again", async () => {
+    const location = oneLab();
+    const { ensureLab } = setup((id) => filesFor(id));
+    const a = await ensureLab(SITE, root, location, "A");
+    await writeFile(a.entryFile, "A's work");
+    const b = await ensureLab(SITE, root, location, "B");
+    assert.equal(b.folder, `${a.folder}-2`);
+    assert.equal((await readLabState(b.folder))!.account, "B");
+    assert.equal(await readFile(a.entryFile, "utf8"), "A's work");
+    assert.equal((await ensureLab(SITE, root, location, "A")).folder, a.folder);
+    // Signed out, the lab on disk still opens.
+    assert.equal((await ensureLab(SITE, root, location)).folder, a.folder);
+  });
+
   it("starts from the online draft", async () => {
     const { ensureLab } = setup((id) =>
       filesFor(id, {

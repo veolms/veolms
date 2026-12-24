@@ -68,7 +68,7 @@ export function createSavedOutlines(root: string): SavedOutlines {
       coursesFile(account, site),
       editorCoursesSchema.shape.courses,
     )) as EditorCourse[] | undefined;
-  // One change of a course list at a time: writeProgress reads the file first.
+  // One write at a time, in the order asked: writeProgress reads the list first, and an older outline must not land last.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = (job: () => Promise<void>): Promise<void> => {
     const mine = last.then(job, job);
@@ -91,6 +91,6 @@ export function createSavedOutlines(root: string): SavedOutlines {
     readOutline: (account, site, courseId) =>
       read(outlineFile(account, site, courseId), editorOutlineSchema),
     writeOutline: (account, site, courseId, outline) =>
-      write(outlineFile(account, site, courseId), outline),
+      inTurn(() => write(outlineFile(account, site, courseId), outline)),
   };
 }

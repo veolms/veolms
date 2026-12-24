@@ -22,7 +22,7 @@ export type PendingSetup =
       courseId: string;
       lessonId: string;
       assignmentId: string;
-      /** The account that asked, as for a section; missing when nobody was signed in. */
+      /** The account that asked, as for a section; missing in a request from an older version. */
       account?: string;
     };
 
