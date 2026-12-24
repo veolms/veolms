@@ -11,6 +11,7 @@ import { sql, type Kysely } from "kysely";
  * may report "delivered" before "sent", and a late "sent" must not undo it.
  */
 const STATUS_RANK: Record<WhatsAppMessageStatus, number> = {
+  pending: -1,
   accepted: 0,
   sent: 1,
   // After "sent" (a send can fail after it left), before "delivered" (a
