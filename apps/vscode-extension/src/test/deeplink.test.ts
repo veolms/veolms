@@ -194,6 +194,20 @@ describe("a vscode:// open link", () => {
       { site: KNOWN, course: COURSE, lesson: LESSON, kind: "video" },
     ],
     ["no kind", { site: KNOWN, course: COURSE, lesson: LESSON }],
+    [
+      "a lab link with no lab",
+      { site: KNOWN, course: COURSE, lesson: LESSON, kind: "lab" },
+    ],
+    [
+      "a lab that is not an id",
+      {
+        site: KNOWN,
+        course: COURSE,
+        lesson: LESSON,
+        kind: "lab",
+        lab: "../x",
+      },
+    ],
   ];
   for (const [name, params] of bad)
     it(`refuses a link with ${name}, with a plain message`, async () => {
@@ -204,6 +218,24 @@ describe("a vscode:// open link", () => {
       assert.equal(t.log.errors.length, 1);
       assert.deepEqual(t.sites.list(), [KNOWN]);
     });
+
+  it("opens a lab by its id, once signed in", async () => {
+    const lab = id();
+    const t = setup({ signedIn: [] });
+    await t.open({ ...t.good, kind: "lab", lab });
+    t.signedIn.add(KNOWN);
+    await t.link.resume();
+    await t.link.resume();
+    assert.deepEqual(t.log.opened, [
+      {
+        site: KNOWN,
+        courseId: COURSE,
+        lessonId: LESSON,
+        kind: "lab",
+        assignmentId: lab,
+      },
+    ]);
+  });
 
   it("passes only the four things it checked, never a page path from the link", async () => {
     const t = setup();

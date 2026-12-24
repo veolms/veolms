@@ -95,22 +95,27 @@ export function embeddedPagePath(next: string | null): string | null {
   return `${target.pathname}${target.search}${target.hash}`;
 }
 
+/** What the editor is asked to open: a lesson's notes or quiz, or one of its labs. */
+export type EditorOpenTarget = { courseId: string; lessonId: string } & (
+  { kind: "notes" | "quiz" } | { kind: "lab"; labId: string }
+);
+
 /**
- * The link the extension handles to open a lesson's notes or quiz in the
- * editor: the website's own origin (never a fixed domain) and the ids of the
- * lesson. It names no page: the extension finds the page from the course's
- * outline.
+ * The link the extension handles to open a lesson's notes, quiz or lab in the
+ * editor: the website's own origin (never a fixed domain) and the ids. It
+ * names no page: the extension finds the page from the course's outline.
  */
 export function buildEditorOpenLink(
   app: EditorApp,
   siteOrigin: string,
-  lesson: { courseId: string; lessonId: string; kind: "notes" | "quiz" },
+  target: EditorOpenTarget,
 ): string {
   const query = new URLSearchParams({
     site: siteOrigin,
-    course: lesson.courseId,
-    lesson: lesson.lessonId,
-    kind: lesson.kind,
+    course: target.courseId,
+    lesson: target.lessonId,
+    kind: target.kind,
   });
+  if (target.kind === "lab") query.set("lab", target.labId);
   return `${app}://${editorExtensionFor(siteOrigin).id}/open?${query}`;
 }

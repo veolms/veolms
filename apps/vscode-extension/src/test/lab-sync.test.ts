@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
-import { ApiError } from "../api.ts";
+import { ApiError, WrongAccountError } from "../api.ts";
 import {
   COMPARE,
   KEEP_LOCAL,
@@ -218,6 +218,8 @@ describe("lab sync", () => {
       answers,
       online,
       gets: 0,
+      /** Who is signed in; a call made for another account is refused, as the real one does. */
+      who: undefined as string | undefined,
       putError: undefined as Error | undefined,
       getError: undefined as Error | undefined,
       /** Held PUTs wait here: lets a test change a file while one is in flight. */
@@ -230,8 +232,14 @@ describe("lab sync", () => {
       seconds: 0,
       credited: [] as string[],
     };
+    const only = (account?: string) => {
+      if (account !== undefined && account !== h.who)
+        throw new WrongAccountError(SITE);
+    };
     const api = {
-      get: async () => {
+      account: async () => h.who,
+      get: async (_s: string, _p: string, _z: unknown, account?: string) => {
+        only(account);
         h.gets++;
         if (h.getError) throw h.getError;
         const o = h.online;
@@ -254,7 +262,14 @@ describe("lab sync", () => {
             : null,
         };
       },
-      put: async (_site: string, path: string, body: unknown) => {
+      put: async (
+        _site: string,
+        path: string,
+        body: unknown,
+        _z: unknown,
+        account?: string,
+      ) => {
+        only(account);
         puts.push({ path, body });
         await h.putGate;
         if (h.putError) throw h.putError;
@@ -299,6 +314,51 @@ describe("lab sync", () => {
       (await readdir(dir)).filter((n) => n.includes("backup")),
       [],
     );
+  });
+
+  it("one learner's code never goes into another learner's draft", async () => {
+    const dir = await labFolder("A's work", { account: "A" });
+    const h = harness();
+    h.who = "B";
+    assert.equal(await h.sync.check(dir, { wait: true }), "signed-out");
+    assert.equal(await h.sync.flush(dir), "failed");
+    assert.equal(h.gets, 0);
+    assert.deepEqual(h.puts, []);
+    assert.equal(await readFile(join(dir, "index.js"), "utf8"), "A's work");
+    h.who = "A";
+    assert.equal(await h.sync.check(dir, { wait: true }), "pushed");
+  });
+
+  it("a switch while a question is open uploads nothing as the new account", async () => {
+    const dir = await labFolder("B", { account: "A" });
+    const h = harness({ draft: { text: "C", at: LATER } });
+    h.who = "A";
+    h.askImpl = async () => {
+      h.who = "B";
+      return KEEP_LOCAL;
+    };
+    assert.equal(await h.sync.check(dir, { wait: true }), "signed-out");
+    assert.deepEqual(h.puts, []);
+  });
+
+  it("a sync asked for by one account never gives an older folder to the next one", async () => {
+    const dir = await labFolder("A's work");
+    const h = harness();
+    h.who = "B";
+    assert.equal(
+      await h.sync.check(dir, { wait: true, account: "A" }),
+      "signed-out",
+    );
+    assert.deepEqual(h.puts, []);
+    assert.equal((await stateOf(dir)).account, undefined);
+  });
+
+  it("a folder from an older version belongs to the first account that syncs it", async () => {
+    const dir = await labFolder("A");
+    const h = harness();
+    h.who = "A";
+    assert.equal(await h.sync.check(dir, { wait: true }), "none");
+    assert.equal((await stateOf(dir)).account, "A");
   });
 
   it("with the state file missing or corrupt nothing is touched", async () => {

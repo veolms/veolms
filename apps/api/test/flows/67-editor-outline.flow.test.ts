@@ -161,7 +161,12 @@ await test("the tree lists a learner's courses, by cookie or by the extension's 
   );
   assert.deepEqual(
     listed.find((course) => course.id === mine.course.id),
-    { id: mine.course.id, title: mine.course.title, slug: mine.course.slug },
+    {
+      id: mine.course.id,
+      title: mine.course.title,
+      slug: mine.course.slug,
+      progress: { done: 0, total: 5 },
+    },
   );
   assert.ok(
     !listed.some((course) => course.id === stranger.id),
@@ -325,6 +330,65 @@ await test("a lesson's notes and quiz show on it, a hidden quiz does not, and a 
     [true, false, false],
     "only published notes count",
   );
+});
+
+await test("the list counts each course as its outline does: published lessons, finished by this learner only", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}, {}, {}],
+  });
+  const untouched = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}],
+  });
+  const busy = await signedUpLearner(flow, "countbusy");
+  const idle = await signedUpLearner(flow, "countidle");
+  for (const learner of [busy, idle]) {
+    assert.equal((await enrollForFree(learner.client, course)).status, 200);
+  }
+  assert.equal((await enrollForFree(busy.client, untouched)).status, 200);
+  const saved = await report(
+    busy.client,
+    course,
+    [100, 100, 99, 100].map((progressPercent, index) => ({
+      lessonId: course.lessons[index]!.id,
+      progressPercent,
+      positionSeconds: 600,
+    })),
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  // Lesson 4, finished, is unpublished afterwards.
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ is_published: false })
+    .where("id", "=", course.lessons[3]!.id)
+    .execute();
+  clearAllCaches();
+
+  for (const [learner, expected] of [
+    [busy, { done: 2, total: 3 }],
+    [idle, { done: 0, total: 3 }],
+  ] as const) {
+    const { editor, token } = await editorToken(learner.client);
+    const listed = await editor.request<{
+      courses: { id: string; progress: { done: number; total: number } }[];
+    }>("GET", "/v1/editor/courses", undefined, bearer(token));
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    for (const row of listed.body.data!.courses) {
+      const outline = (
+        await outlineAs(editor, token, { ...course, id: row.id })
+      ).body.data!;
+      const lessons = outline.sections.flatMap((section) => section.lessons);
+      assert.deepEqual(row.progress, {
+        done: lessons.filter((lesson) => lesson.done).length,
+        total: lessons.length,
+      });
+    }
+    assert.deepEqual(
+      listed.body.data!.courses.find((row) => row.id === course.id)!.progress,
+      expected,
+    );
+  }
 });
 
 await test("a learner who is not in a course is refused its outline; a bad id, a visitor and a revoked token get no answer either", async () => {

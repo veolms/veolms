@@ -1437,6 +1437,17 @@ describe("a run that lost the lab to a newer run", () => {
 });
 
 describe("one account at a time", () => {
+  it("another account's folder is not run: no attempt is saved or sent", async () => {
+    const t = setup({ author: "acct-B" });
+    await createRunCheck(t.deps).run(
+      { ...lab("function"), account: "acct-A" },
+      "/f",
+    );
+    assert.deepEqual(t.addedFor, []);
+    assert.deepEqual(t.queued, []);
+    assert.deepEqual(t.revealed, []);
+  });
+
   it("the account is fixed when the run starts: a sign-in switch during the run does not move the attempt", async () => {
     const t = setup({ author: "acct-A" });
     const who = { current: "acct-A" };

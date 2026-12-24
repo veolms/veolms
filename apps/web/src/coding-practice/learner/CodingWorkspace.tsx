@@ -34,6 +34,14 @@ import {
   type CodeEditorHandle,
 } from "../editor/CodeEditor";
 import { SymbolBar } from "../editor/SymbolBar";
+import { useHydrated } from "../../courses/viewerCourseState";
+import type { EditorOpenTarget } from "../../editor/editorLink";
+import {
+  DoItInEditorInstallLine,
+  DoItInEditorMenu,
+} from "../../quizzes/attempt/DoItInEditorButton";
+import { useEditorOutline } from "../../services/editor";
+import { useEmbedMode } from "../../shell/embedMode";
 import {
   createRunner,
   type ConsoleEntry,
@@ -206,6 +214,31 @@ export function CodingWorkspace({
    * the browser; no code, submit, time or progress is saved.
    */
   const preview = lesson.preview === true;
+  const embedded = useEmbedMode();
+  const hydrated = useHydrated();
+  const { courseId, lessonId, id: labId } = lesson.assignment;
+  // "Do it in VS Code": the labs the extension runs itself.
+  const runsLocally = Boolean(
+    lessonId &&
+    hydrated &&
+    !embedded &&
+    !preview &&
+    (exercise.kind === "function" || exercise.kind === "node"),
+  );
+  // And only one it will find: its list of the course leaves out courses not
+  // joined, note-only labs and locked lessons.
+  const listedInEditor = useEditorOutline(courseId, {
+    enabled: runsLocally,
+  }).data?.sections.some((section) =>
+    section.lessons.some((row) =>
+      row.labs?.some((l) => l.assignmentId === labId),
+    ),
+  );
+  const editorTarget: EditorOpenTarget | null =
+    runsLocally && lessonId && listedInEditor
+      ? { courseId, lessonId, kind: "lab", labId }
+      : null;
+  const [editorChosen, setEditorChosen] = useState(false);
   const activeTime = useActiveTime();
   const draft = useCodingDraft(lesson, activeTime);
   // Starts when the learner does (types, runs or submits), not on open.
@@ -640,6 +673,16 @@ export function CodingWorkspace({
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {preview ? null : <SaveStatusBadge status={draft.saveStatus} />}
+            {editorTarget ? (
+              // Gone where Run and Submit leave the bar: phones have no VS Code.
+              <DoItInEditorMenu
+                target={editorTarget}
+                onChosen={() => setEditorChosen(true)}
+                className="@max-2xl:hidden"
+                // In the page: the menu's own layer lies under this one.
+                portalContainer={panelRef}
+              />
+            ) : null}
             <ShortcutsButton />
             {preview ? null : <TimerControl timer={timer} />}
             {lesson.state.passed ? (
@@ -656,6 +699,9 @@ export function CodingWorkspace({
           </div>
         </header>
       )}
+      {editorTarget && !keyboardOpen ? (
+        <DoItInEditorInstallLine shown={editorChosen} />
+      ) : null}
 
       {draft.fromOlderVersion ? (
         <div

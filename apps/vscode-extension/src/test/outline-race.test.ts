@@ -39,6 +39,7 @@ test("A's outline is not remembered for B when the switch lands during the saved
     saved: {
       readCourses: async () => undefined,
       writeCourses: async () => {},
+      writeProgress: async () => {},
       readOutline: async () => undefined,
       // The switch (sign in as B, then model.refresh()) lands while A's copy is written to disk.
       writeOutline: async () => {
