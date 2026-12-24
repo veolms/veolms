@@ -259,6 +259,7 @@ export function WhatsAppTemplatesList({
           onClose={() => setDialog(null)}
           onCreated={(id) => onNavigatePage?.(whatsAppTemplateEditPath(id))}
           onDeleted={(message) => setNotice?.(message)}
+          onSent={(message) => setNotice?.(message)}
         />
       </section>
     </>

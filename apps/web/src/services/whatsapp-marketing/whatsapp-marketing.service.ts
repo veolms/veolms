@@ -19,6 +19,7 @@ import type {
   WhatsAppTemplateDetail,
   WhatsAppTemplateDraft,
   WhatsAppTemplateListQuery,
+  SendWhatsAppTemplateRequest,
   WhatsAppTemplateListResponse,
   WhatsAppTemplateSyncResponse,
 } from "@veolms/contracts";
@@ -96,6 +97,15 @@ export const whatsAppMarketingService = {
     return api.post<WhatsAppTemplateDetail>(
       `${templatePath(id)}/submit`,
       draft,
+    );
+  },
+  sendTemplate(
+    id: string,
+    body: SendWhatsAppTemplateRequest,
+  ): Promise<WhatsAppCampaignTestResponse> {
+    return api.post<WhatsAppCampaignTestResponse>(
+      `${templatePath(id)}/send`,
+      body,
     );
   },
   duplicateTemplate(
