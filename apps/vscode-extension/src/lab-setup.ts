@@ -60,7 +60,8 @@ export function createLabSetup({
         // A folder from an older version belongs to the first account that opens
         // it, from here on: offline too, and before any sync is tried or retried.
         if (old.account === undefined && account !== undefined)
-          await writeLabState(folder, { ...old, account });
+          // Best effort: a lab that is on disk always opens.
+          await writeLabState(folder, { ...old, account }).catch(() => {});
         return { folder, entryFile: join(folder, old.entry), skipped: [] };
       }
     }
