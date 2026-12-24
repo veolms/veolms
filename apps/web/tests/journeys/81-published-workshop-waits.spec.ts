@@ -32,7 +32,10 @@ test("a published workshop's new time goes out only with Save", async ({
   expect(made.ok(), await made.text()).toBe(true);
   const { id } = (await made.json()).data as { id: string };
   const address = `${API}/${id}`;
-  expect((await page.request.post(`${address}/publish`)).ok()).toBe(true);
+  const published = await page.request.post(`${address}/publish`, {
+    data: { announce: false },
+  });
+  expect(published.ok(), await published.text()).toBe(true);
   const onServer = async () =>
     (await (await page.request.get(address)).json()).data as {
       title: string;
