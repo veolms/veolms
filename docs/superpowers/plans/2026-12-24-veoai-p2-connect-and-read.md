@@ -12,11 +12,11 @@
 
 **Owner's open cards (the plan uses the recommended answer):**
 
-| Card  | Recommended answer used here                                                                                                                 | Where                                    |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| VEO-6 | **Decided 24 Dec: exact match only** (whole email, phone or username). **P2 has no job that finds learners**, so nothing here depends on it. | decided; built in P5                     |
-| VEO-7 | Ask for the passkey or authenticator code at Allow and Make a key, and send a notice.                                                        | Tasks 4, 6, 7, 12, 13: "waits for VEO-7" |
-| VEO-8 | Marketing stays out. `courses_read` and `whoami` list nothing of it.                                                                         | Tasks 8 to 10: "waits for VEO-8"         |
+| Card  | Recommended answer used here                                                                                                                 | Where                                                     |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| VEO-6 | **Decided 24 Dec: exact match only** (whole email, phone or username). **P2 has no job that finds learners**, so nothing here depends on it. | decided; built in P5                                      |
+| VEO-7 | **Decided 24 Dec: yes.** Ask for the passkey or authenticator code at Allow and Make a key, and send a notice.                               | decided; tasks 4, 6, 7 go ahead, 12, 13 wait for drawings |
+| VEO-8 | Marketing stays out. `courses_read` and `whoami` list nothing of it.                                                                         | Tasks 8 to 10: "waits for VEO-8"                          |
 
 ## Global Constraints
 
@@ -51,7 +51,7 @@
 Server tasks 1 to 11 do not wait for this. Tasks 12 and 13 do.
 
 - [ ] Open the `example-skills:frontend-design` and `ui-ux-pro-max:ui-ux-pro-max` skills (new pages). Use the live site's colours and type. Design work goes through the chat "DESIGN with Adarsh", one page at a time.
-- [ ] Page 1, consent "Allow this app?" (`/connect`), at 1440 and 390, with: app name; **large** return host ("Sends you back to: claude.ai"; for an app on this computer "Sends you back to an app on this computer (localhost)"); "Checked: from claude.ai" or **"Unverified app"** with its address; the three scopes in plain words, read fixed; the passkey or code step (waits for VEO-7); Allow and Cancel. Also the states: not staff, no passkey or code set up, switch off, request not valid.
+- [ ] Page 1, consent "Allow this app?" (`/connect`), at 1440 and 390, with: app name; **large** return host ("Sends you back to: claude.ai"; for an app on this computer "Sends you back to an app on this computer (localhost)"); "Checked: from claude.ai" or **"Unverified app"** with its address; the three scopes in plain words, read fixed; the passkey or code step (VEO-7 decided: yes); Allow and Cancel. Also the states: not staff, no passkey or code set up, switch off, request not valid.
 - [ ] Page 2, Profile, "Connected apps": list (app, key or browser sign-in, scopes, made, last used), last 50 calls per connection, Revoke, "Make a key" (name, two tick boxes off, code step, key shown once with copy and the three setup lines). Show two ways to place it in the profile, with a pick. Empty state.
 - [ ] Page 3, the admin switch "Allow connected AI apps" inside Platform, Security: one row, off.
 - [ ] Put one card per page on the board with the pick and why. Record the yes (page and drawing) in the card. No build before that.
@@ -136,7 +136,7 @@ Server tasks 1 to 11 do not wait for this. Tasks 12 and 13 do.
 - `security.allowAiApps: boolean`, saved default false; **optional in the update request** (absent = keep what is saved).
 - `session.repository.ts`: `deleteAllUserSessions` and `revokeOtherUserSessions` call `revokeAllAiConnections(database, userId, now)` beside `revokeAllEditorTokensForUser`. This covers email or phone change (the app has no passwords), "sign out everywhere", account block, and setting up a new passkey or authenticator.
 - `disableTotp`, `deletePasskeys`, `setMemberRoles`, member removal: also call it. A change to what a role may do is caught by the per-call permission check, not by revoking.
-- Event `auth.ai_app_connected { recipientUserId, connectionId, appName, returnHost }`, mandatory, `deepLink` to Connected apps; title "An AI app was connected", body names the app (cut at 60 characters; the name is the app's own claim) and the return host. **waits for VEO-7**
+- Event `auth.ai_app_connected { recipientUserId, connectionId, appName, returnHost }`, mandatory, `deepLink` to Connected apps; title "An AI app was connected", body names the app (cut at 60 characters; the name is the app's own claim) and the return host. (VEO-7 decided: yes)
 
 - [ ] Add to flow 97 (create `apps/api/test/flows/97-mcp-security.flow.test.ts`; helpers in new `test/flows/setup/flow-mfa.ts`: move `totpCode` from `50-nuclei-access-fixes.flow.test.ts` there, add `enrolTotp(client)` returning the backup codes; each later passkey-or-code step uses one backup code, because a 6-digit code works once per 30 seconds and enrolment has used the current one): a settings save of `security` without `allowAiApps` keeps `true`; create a key row through the service, then each of email change, sign out everywhere, MFA switched off, staff role removed leaves it revoked and its `waiting` pending action `cancelled`.
 - [ ] Run flow 97 (command as Task 1 with `97-mcp-security.flow.test.ts`). Expected FAIL.
@@ -176,7 +176,7 @@ Server tasks 1 to 11 do not wait for this. Tasks 12 and 13 do.
 - Under `/v1`, `browserMfaVerified` (which refuses the VS Code embed sign-in), `perAccount(10, "1 minute")`:
   - `POST /v1/ai-connections/consent/preview` `{ clientId, redirectUri, codeChallenge, codeChallengeMethod: "S256", scope?, resource?, state? }` to `{ appName, returnHost, checked, onThisComputer, scopes, eligibility: "ok"|"not_staff"|"needs_mfa"|"switched_off" }`. A bad client or return address is 400 (the page never redirects there). A CIMD id is fetched here and kept for a day.
   - `POST /v1/ai-connections/consent` `{ ...the same, allow: boolean, write: boolean, confirm: boolean, proof?: FreshProof }` to `{ redirectTo }`. Cancel: `error=access_denied`. Allow: check `eligibility`, check `proof`, save a code (60 s).
-- `FreshProof = { kind: "code", code: string } | { kind: "passkey", response }`, checked with the existing `mfaService.verifyTotpCode({ userId, sessionId, code })` or `verifyPasskeyLogin({ userId, sessionId, response })` (passkey options come from the existing `/v1/auth/passkey/login/options`). `last_mfa_at` = that moment. **waits for VEO-7**
+- `FreshProof = { kind: "code", code: string } | { kind: "passkey", response }`, checked with the existing `mfaService.verifyTotpCode({ userId, sessionId, code })` or `verifyPasskeyLogin({ userId, sessionId, response })` (passkey options come from the existing `/v1/auth/passkey/login/options`). `last_mfa_at` = that moment. (VEO-7 decided: yes)
 - The consent page is shown every time for every app: there is no "already allowed" path.
 
 - [ ] Flow 95 tests (instructor A with TOTP, not enrolled in their own course): register (`client_name: "Gemini CLI MCP Client"`, redirect `http://localhost:7777/oauth/callback`) is 201; preview says `checked: false`; consent without proof is 400, wrong code 401, right code returns `redirectTo` starting with the address and holding `code` and `state`; token answers `access_token` starting `veo_mcp_`, `refresh_token`, `expires_in: 3600`; `ai_connections` has one row; one `auth.ai_app_connected` outbox row; refresh gives new tokens; the old refresh token answers `invalid_grant` and the connection is revoked. A second connect, then `/oauth/revoke`, then the access token is dead. Switch off: preview says `switched_off`, consent is 403.
@@ -193,7 +193,7 @@ Server tasks 1 to 11 do not wait for this. Tasks 12 and 13 do.
 
 - `GET /v1/ai-connections` to `{ connections: [{ id, appName, kind, checked, returnHost, scopes, createdAt, lastUsedAt, endsAt }] }` (live ones only).
 - `GET /v1/ai-connections/:id/calls` to `{ calls: [{ door, action, kind, outcome, createdAt }] }`, newest 50, own connection only.
-- `POST /v1/ai-connections/keys` `{ name: string(1..60), write: boolean, confirm: boolean, proof: FreshProof }` to `{ key, connection }`; same eligibility as consent; sends the same notice. **waits for VEO-7**
+- `POST /v1/ai-connections/keys` `{ name: string(1..60), write: boolean, confirm: boolean, proof: FreshProof }` to `{ key, connection }`; same eligibility as consent; sends the same notice. (VEO-7 decided: yes)
 - `DELETE /v1/ai-connections/:id` to `{ revoked: true }`; another person's id is 404.
 
 - [ ] Flow tests: a key starts `veo_key_`, default scopes `["procodrr.read"]`, the plain key is nowhere in the database; list shows it; person B gets 404 on A's calls and delete; delete then the key is dead; VS Code embed session gets 401 on make key and delete.
@@ -281,7 +281,7 @@ Media ids are not tied to a course: ownership is `{ by: "service" }` and `doors.
 
 **Files:** Create `apps/web/src/services/ai-connections/{ai-connections.service.ts,ai-connections.keys.ts,ai-connections.queries.ts,ai-connections.mutations.ts,index.ts}`, `apps/web/src/ai-connections/ConsentPage.tsx` (+ css), route file in `apps/web/src/routes/`. Modify `apps/web/src/routing/routeDescriptors.ts`, `packages/web-core` route factory, `apps/web/src/routing/securityHeaders.ts`, `apps/web/cloudflare/spa-fallback-worker.js`, `deploy/Caddyfile`.
 
-**Interfaces:** `/connect?client_id&redirect_uri&code_challenge&code_challenge_method&scope&resource&state`. Signed out: sign in with `returnTo` back to the full address (`sanitizeReturnTo`). `needs_mfa`: link to Settings, Privacy & Security. Then preview, the drawn page, the passkey or code step (**waits for VEO-7**), `window.location.assign(redirectTo)`. A preview error shows a message and never redirects. `/connect` answers `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` (headers file, worker, Caddy), also with `?embed=editor`.
+**Interfaces:** `/connect?client_id&redirect_uri&code_challenge&code_challenge_method&scope&resource&state`. Signed out: sign in with `returnTo` back to the full address (`sanitizeReturnTo`). `needs_mfa`: link to Settings, Privacy & Security. Then preview, the drawn page, the passkey or code step (decided: yes, VEO-7), `window.location.assign(redirectTo)`. A preview error shows a message and never redirects. `/connect` answers `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` (headers file, worker, Caddy), also with `?embed=editor`.
 
 - [ ] Open the two design skills again; build exactly the approved drawing, with existing components.
 - [ ] `pnpm --filter @veolms/web typecheck`: no errors. Look at 1440 and 390 with `live-app.sh` and `shot.mjs`, every state of the drawing, with keyboard only as well.

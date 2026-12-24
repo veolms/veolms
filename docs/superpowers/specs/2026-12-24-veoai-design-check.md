@@ -88,6 +88,8 @@ Words used below:
 
 ### 2. How careful should connecting a new AI app be?
 
+**Decided by Adarsh, 24 Dec 2026 (card VEO-7): yes, ask for the code and send a notice.**
+
 **Recommended:** ask for your MFA code at "Allow" and "Make a key", and send you a notice each time.
 
 **Why:** today anyone at your open session could make a key that works for 90 days, and you would not be told.
