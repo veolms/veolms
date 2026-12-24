@@ -525,11 +525,20 @@ function PhonePanel({
     >
       <DrawerContent
         aria-label={`${capitalize(noun)} details`}
-        finalFocus={() =>
-          openedFrom instanceof HTMLElement && openedFrom.isConnected
+        finalFocus={() => {
+          // A turned phone moves the content, and its focus, to another
+          // frame: that is no closing, so the focus stays there.
+          const active = document.activeElement;
+          const elsewhere =
+            active &&
+            active !== document.body &&
+            !active.closest("[data-slot=drawer-popup]");
+          return !elsewhere &&
+            openedFrom instanceof HTMLElement &&
+            openedFrom.isConnected
             ? openedFrom
-            : false
-        }
+            : false;
+        }}
         // The part of the sheet below the screen's edge is kept empty, so
         // what sits at the panel's foot (a reply box, its buttons) shows at
         // 70% too. Read here because the drawer's own variable is not
