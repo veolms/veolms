@@ -4,7 +4,7 @@ import { memo } from "react";
 import { cn } from "../../lib/utils";
 import { ChatAvatar } from "../ChatAvatar";
 import { listTime } from "../chatFormat";
-import { previewOf } from "./whatsappChatFormat";
+import { personOf, previewOf } from "./whatsappChatFormat";
 import { WhatsAppTicks } from "./WhatsAppTicks";
 
 /** A conversation in the list, in Chat's row's shape. */
@@ -19,6 +19,7 @@ export const WhatsAppChatRow = memo(function WhatsAppChatRow({
 }) {
   const last = chat.lastMessage;
   const unread = chat.unreadCount > 0;
+  const { title, unnamed } = personOf(chat);
   return (
     <li>
       <button
@@ -32,7 +33,11 @@ export const WhatsAppChatRow = memo(function WhatsAppChatRow({
             : "bg-transparent hover:bg-(--chat-hover)",
         )}
       >
-        <ChatAvatar name={chat.name} url={chat.student?.avatarUrl ?? null} />
+        <ChatAvatar
+          name={title}
+          url={chat.student?.avatarUrl ?? null}
+          unnamed={unnamed}
+        />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex items-baseline gap-2">
             <span
@@ -41,7 +46,7 @@ export const WhatsAppChatRow = memo(function WhatsAppChatRow({
                 unread ? "font-semibold" : "font-medium",
               )}
             >
-              {chat.name}
+              {title}
             </span>
             <span
               className={cn(

@@ -116,7 +116,7 @@ export function ChatHeader({
   active: boolean;
   avatar: Pick<
     ComponentProps<typeof ChatAvatar>,
-    "url" | "group" | "assistant"
+    "url" | "group" | "assistant" | "unnamed"
   >;
   infoLabel: string;
   onBack: () => void;
@@ -152,17 +152,19 @@ export function ChatHeader({
           <span className="block truncate text-[1rem] font-semibold">
             {title}
           </span>
-          <span
-            // Cut with "…" on the smallest screens; the whole line is in
-            // the tooltip (and contact info shows it too).
-            title={subtitle || undefined}
-            className={cn(
-              "block truncate text-[0.8rem]",
-              active ? "text-(--accent-ink)" : "text-(--muted)",
-            )}
-          >
-            {subtitle}
-          </span>
+          {subtitle ? (
+            <span
+              // Cut with "…" on the smallest screens; the whole line is in
+              // the tooltip (and contact info shows it too).
+              title={subtitle}
+              className={cn(
+                "block truncate text-[0.8rem]",
+                active ? "text-(--accent-ink)" : "text-(--muted)",
+              )}
+            >
+              {subtitle}
+            </span>
+          ) : null}
         </span>
       </button>
       {children}

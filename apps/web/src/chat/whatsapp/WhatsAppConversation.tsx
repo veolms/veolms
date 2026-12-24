@@ -26,6 +26,7 @@ import { ChatHeader, chatIconButton } from "../ChatControls";
 import { ChatThreadSkeleton } from "../ChatSkeletons";
 import { ReplyFooter } from "./ReplyFooter";
 import { useReplyWindow } from "./useReplyWindow";
+import { personOf } from "./whatsappChatFormat";
 import { WhatsAppThread } from "./WhatsAppThread";
 
 /** Words still on their way, shaped like the server's messages. */
@@ -104,7 +105,7 @@ export function WhatsAppConversation({
   );
 
   const windowOpen = useReplyWindow(chat.replyUntil) > 0;
-  const number = shownNumber(chat.phoneNo);
+  const { title, unnamed } = personOf(chat);
   const student = canViewStudents ? chat.student : null;
   const viewStudent = student?.username
     ? () => void navigate(`/students/${encodeURIComponent(student.username!)}`)
@@ -112,14 +113,14 @@ export function WhatsAppConversation({
 
   return (
     <section
-      aria-label={chat.name}
+      aria-label={title}
       className="relative flex h-full min-w-0 flex-1 flex-col bg-(--chat-bg)"
     >
       <ChatHeader
-        title={chat.name}
-        subtitle={number}
+        title={title}
+        subtitle={unnamed ? "" : shownNumber(chat.phoneNo)}
         active={false}
-        avatar={{ url: chat.student?.avatarUrl ?? null }}
+        avatar={{ url: chat.student?.avatarUrl ?? null, unnamed }}
         infoLabel="View student"
         onBack={onBack}
         onOpenInfo={viewStudent}
