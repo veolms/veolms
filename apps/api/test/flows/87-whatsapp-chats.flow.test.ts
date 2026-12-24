@@ -111,6 +111,9 @@ const { config } = await import("../../src/config.ts");
 const { createNotificationProcessor } =
   await import("../../src/modules/notifications/index.ts");
 
+const { isChatUnread } =
+  await import("../../src/modules/whatsapp-chats/chats.repository.ts");
+
 const flow = await startFlowApp();
 flow.services.whatsapp = createWhatsAppClient({
   logger: flow.app.log,
@@ -126,7 +129,10 @@ const worker = createNotificationProcessor({
   email: flow.email,
   logger: flow.app.log,
   config,
-  handlers: { listActiveCourseRecipientUserIds: async () => [] },
+  handlers: {
+    listActiveCourseRecipientUserIds: async () => [],
+    isWhatsAppChatUnread: (id) => isChatUnread(flow.database, id),
+  },
   recipients: { findRecipient: async (id) => ({ id, email: null }) },
 });
 const admin = await signedInAdmin(flow);
@@ -457,6 +463,34 @@ await test("a reply goes out once, its ticks move, and reading it clears the cha
   assert.equal(summary.body.data!.unreadChats, filtered.chats.length);
   await admin.post(`${BASE}/${chat.id}/read`, {});
   assert.equal((await chatOf(phoneNo)).unreadCount, 0);
+});
+
+await test("reading a chat clears its notification, and one already read raises none", async () => {
+  const phoneNo = indianNumber();
+  await writes(phoneNo, said("Hello"));
+  const chat = await chatOf(phoneNo);
+  const link = `/chat/whatsapp/${chat.id}`;
+  const mine = async () => {
+    await notices();
+    return await flow.database
+      .selectFrom("notifications")
+      .select(["body", "read_at"])
+      .where("recipient_user_id", "=", adminId)
+      .where("deep_link", "=", link)
+      .execute();
+  };
+  const [notice] = await mine();
+  assert.equal(notice?.read_at, null);
+  await admin.post(`${BASE}/${chat.id}/read`, {});
+  assert.ok((await mine())[0]?.read_at);
+
+  // The chat is open: it is read before the worker gets to it.
+  await writes(phoneNo, said("And this"));
+  await admin.post(`${BASE}/${chat.id}/read`, {});
+  assert.deepEqual(
+    (await mine()).map((item) => item.body),
+    ["Hello"],
+  );
 });
 
 await test("a refused send is failed, and an unheard one is settled by Meta's status", async () => {

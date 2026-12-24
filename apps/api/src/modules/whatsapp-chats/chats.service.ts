@@ -36,7 +36,7 @@ import {
   UNCONFIRMED,
 } from "./chats.presenter.ts";
 import * as repository from "./chats.repository.ts";
-import { signalWhatsAppStaff } from "./chats.signal.ts";
+import { clearWhatsAppNotices, signalWhatsAppStaff } from "./chats.signal.ts";
 
 /** One send of the team's, not yet made. */
 interface Draft {
@@ -165,6 +165,7 @@ export function createChatsService({
    */
   async function setRead(chat: repository.ChatRow, unread: boolean) {
     if (!(await repository.setUnread(database, chat.id, unread))) return;
+    if (!unread) await clearWhatsAppNotices(database, chat.id);
     await changed();
     if (unread) return;
     void (async () => {
