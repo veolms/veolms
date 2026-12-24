@@ -20,6 +20,11 @@ export const fieldClass = `${inputClass} h-11 rounded-xl`;
 export const selectTriggerClass =
   "h-11! p-0! bg-transparent! shadow-none! border-0! text-sm font-medium hover:bg-transparent! flex w-full items-center justify-between";
 
+/** One workshop, open in the panel beside the list. The learner's page links here too. */
+export function workshopEditPath(workshopId: string): string {
+  return `/workshops/${workshopId}/edit`;
+}
+
 /** What a card says about a workshop, in one word. */
 export type WorkshopDisplayStatus =
   "draft" | "upcoming" | "live" | "past" | "cancelled";

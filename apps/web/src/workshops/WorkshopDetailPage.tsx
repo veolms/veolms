@@ -47,7 +47,6 @@ import { WorkshopStateCard } from "./WorkshopStateCard";
 import { AddToCalendarButton } from "./AddToCalendarButton";
 import { CalendarConsentPrompt } from "./CalendarConsentPrompt";
 import { absoluteClassUrl } from "./calendarLinks";
-import { workshopEditPath } from "./WorkshopsAdminPage";
 import { WORKSHOPS_PATH } from "./WorkshopsPage";
 import { LIVE_PAGE_CLASS, ListCardHeader } from "./LivePageParts";
 import {
@@ -58,6 +57,7 @@ import {
   formatSessionTime,
   surfaceClass,
   timeZoneShortName,
+  workshopEditPath,
 } from "./workshopHelpers";
 import { formatCountdown, JOIN_OPENS_MS, useNow } from "./useNow";
 

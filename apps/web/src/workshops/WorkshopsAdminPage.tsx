@@ -31,15 +31,10 @@ import {
   LiveToolbar,
   type LiveKind,
 } from "./LivePageParts";
-import { surfaceClass } from "./workshopHelpers";
+import { surfaceClass, workshopEditPath } from "./workshopHelpers";
 
 /** Tells an open meeting's panel from a workshop's. */
 const MEETING_PREFIX = "meeting:";
-
-/** One workshop, open in the panel beside the list. */
-export function workshopEditPath(workshopId: string): string {
-  return `/workshops/${workshopId}/edit`;
-}
 
 // The form brings the text editor; learners share this page's code.
 const WorkshopForm = lazy(() =>
