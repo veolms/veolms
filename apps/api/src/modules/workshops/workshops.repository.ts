@@ -844,6 +844,38 @@ export async function listRegistrants(
     .execute()) as WorkshopRegistrantRow[];
 }
 
+/** The accounts behind these addresses, deleted ones too (any case). */
+export async function listAccountsByEmails(
+  database: DatabaseExecutor,
+  emails: readonly string[],
+): Promise<
+  Map<string, { id: string; displayName: string; isDeleted: boolean }>
+> {
+  if (emails.length === 0) return new Map();
+  const rows = await database
+    .selectFrom("users")
+    .select([
+      "id",
+      "display_name",
+      "is_deleted",
+      sql<string>`lower(email)`.as("email"),
+    ])
+    .where(sql`lower(email)`, "in", emails)
+    // A live account wins over a deleted one in the map below.
+    .orderBy("is_deleted", "desc")
+    .execute();
+  return new Map(
+    rows.map((row) => [
+      row.email,
+      {
+        id: row.id,
+        displayName: row.display_name,
+        isDeleted: row.is_deleted,
+      },
+    ]),
+  );
+}
+
 export async function findUserIdByEmail(
   database: DatabaseExecutor,
   email: string,
