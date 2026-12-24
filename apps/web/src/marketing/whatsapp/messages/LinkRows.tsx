@@ -28,7 +28,7 @@ function LinkRow({
   id: string;
   title: string;
   link: LinkFields;
-  onChange: (link: LinkFields) => void;
+  onChange: (link: LinkFields, courseTitle?: string) => void;
 }) {
   const options = useMarketingAudienceOptions().data;
   const course = link.to === "course";
@@ -69,7 +69,14 @@ function LinkRow({
             <ThemedSelect
               id={`${id}-item`}
               value={link.itemId}
-              onValueChange={(itemId) => onChange({ ...link, itemId })}
+              onValueChange={(itemId) =>
+                onChange(
+                  { ...link, itemId },
+                  course
+                    ? items.find((item) => item.id === itemId)?.title
+                    : undefined,
+                )
+              }
               options={[
                 ["", course ? "Choose a course" : "Choose a live session"],
                 ...items.map((item) => [item.id, item.title] as const),
@@ -102,7 +109,7 @@ export function LinkRows({
 }: {
   draft: WhatsAppTemplateDraft;
   links: Record<string, LinkFields>;
-  onChange: (links: Record<string, LinkFields>) => void;
+  onChange: (links: Record<string, LinkFields>, courseTitle?: string) => void;
 }) {
   return whatsAppTrackedLinks(draft).map((link) => (
     <LinkRow
@@ -110,7 +117,9 @@ export function LinkRows({
       id={`whatsapp-link-${link.key}`}
       title={linkTitle(link)}
       link={links[link.key] ?? NEW_LINK}
-      onChange={(next) => onChange({ ...links, [link.key]: next })}
+      onChange={(next, courseTitle) =>
+        onChange({ ...links, [link.key]: next }, courseTitle)
+      }
     />
   ));
 }

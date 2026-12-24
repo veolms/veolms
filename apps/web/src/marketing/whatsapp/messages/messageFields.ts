@@ -13,6 +13,7 @@ import {
 
 import {
   defaultValue,
+  isCourseNameVariable,
   isNameVariable,
   isNumberedVariable,
   plainName,
@@ -197,6 +198,26 @@ export function withDefaults(
     if (start) values[key] = start;
   }
   return { ...typed, values };
+}
+
+/** A course picked for a button also names it, in boxes still empty. */
+export function withCourseName(
+  draft: WhatsAppTemplateDraft,
+  values: MessageValues["values"],
+  title: string,
+): MessageValues["values"] {
+  const filled = { ...values };
+  for (const { key, name } of whatsAppVariables(draft)) {
+    const value = filled[key];
+    if (
+      isCourseNameVariable(name) &&
+      value?.source === "text" &&
+      !value.value.trim()
+    ) {
+      filled[key] = { source: "text", value: title };
+    }
+  }
+  return filled;
 }
 
 export const hasCopyCode = (draft: WhatsAppTemplateDraft) =>
