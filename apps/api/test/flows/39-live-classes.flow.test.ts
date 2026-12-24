@@ -771,5 +771,27 @@ await test("a meeting ended for everyone stays ended: Join doesn't open it again
   );
 });
 
+await test("cancelling a meeting closes its running room", async () => {
+  const created = await admin.post<Meeting>("/v1/meetings", {
+    title: "Called off mid-way",
+    timeZone: "Asia/Kolkata",
+    linkAccess: "anyone",
+  });
+  const meeting = created.body.data!;
+  const meetingLive = `/v1/workshops/${meeting.workshop.id}/sessions/${meeting.sessionId}/live`;
+  const opened = await first.client.post<LiveJoinResponse>(
+    `${meetingLive}/join`,
+  );
+  assert.equal(opened.status, 200, JSON.stringify(opened.body));
+  assert.ok(livekit.rooms.has(`ws-${meeting.sessionId}`));
+
+  const cancelled = await admin.post<Meeting>(
+    `/v1/meetings/${meeting.workshop.id}/cancel`,
+  );
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  assert.ok(!livekit.rooms.has(`ws-${meeting.sessionId}`));
+  assert.equal(cancelled.body.data?.workshop.sessions[0]?.liveState, "ended");
+});
+
 await flow.close();
 await livekit.stop();

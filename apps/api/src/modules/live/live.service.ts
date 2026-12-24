@@ -1538,6 +1538,11 @@ export function createLiveService(dependencies: {
       return await status(await reload(sessionId));
     },
 
+    /** A cancelled meeting: its room is closed if one is running. */
+    async closeRoom(sessionId: string): Promise<void> {
+      await finish(await reload(sessionId));
+    },
+
     /** LiveKit webhooks: attendance, peak, and rooms that closed by themselves. */
     async webhook(body: string, authorization: string | undefined) {
       const apiKey = apiKeyOf(authorization);

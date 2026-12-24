@@ -919,6 +919,7 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         startsAt: event.startsAt ?? "",
         endsAt: event.endsAt ?? "",
         timeZone: event.timeZone ?? "",
+        meeting: event.meeting ? "yes" : "",
       },
       channels: commonChannels,
       // A cancellation or a new time is about something they signed up for.

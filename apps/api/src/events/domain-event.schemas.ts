@@ -435,6 +435,8 @@ export const workshopUpdatedEventSchema = z.strictObject({
   startsAt: z.iso.datetime().nullable(),
   endsAt: z.iso.datetime().nullable(),
   timeZone: z.string().nullable(),
+  /** Set for a meeting: worded as one, not as a workshop. */
+  meeting: z.boolean().optional(),
 });
 
 /** Someone turned off a group of emails from an email's unsubscribe link. */

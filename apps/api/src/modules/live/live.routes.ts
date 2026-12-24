@@ -25,12 +25,11 @@ import { createWorkshopsService } from "../workshops/workshops.service.ts";
 import { createLiveNodes } from "./live-nodes.ts";
 import { createLiveService } from "./live.service.ts";
 
-/**
- * Live classes in our own room (live-classes/prd-v2/15). Paths sit under
- * the workshop session they belong to; the LiveKit webhook has its own.
- */
-const liveRoutes: RoutePlugin = async (app, options) => {
-  const { signedIn } = createPermissionPreHandlers(options.database);
+/** The live service as the routes use it; meetings close rooms with it too. */
+export function liveServiceFor(
+  app: Parameters<RoutePlugin>[0],
+  options: Parameters<RoutePlugin>[1],
+) {
   const authorization = createAuthorizationService(options.database);
   const workshops = createWorkshopsService({
     database: options.database,
@@ -41,7 +40,7 @@ const liveRoutes: RoutePlugin = async (app, options) => {
     authorization,
     paymentGateways: options.services.paymentGateways,
   });
-  const service = createLiveService({
+  return createLiveService({
     database: options.database,
     nodes: createLiveNodes(config.LIVE_NODES),
     workshops,
@@ -63,6 +62,15 @@ const liveRoutes: RoutePlugin = async (app, options) => {
       },
     },
   });
+}
+
+/**
+ * Live classes in our own room (live-classes/prd-v2/15). Paths sit under
+ * the workshop session they belong to; the LiveKit webhook has its own.
+ */
+const liveRoutes: RoutePlugin = async (app, options) => {
+  const { signedIn } = createPermissionPreHandlers(options.database);
+  const service = liveServiceFor(app, options);
 
   const tags = ["Live classes"];
   const base = "/workshops/:workshopId/sessions/:sessionId/live";

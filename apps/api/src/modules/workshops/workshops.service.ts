@@ -422,11 +422,27 @@ export function createWorkshopsService({
     return await getAdmin(id);
   }
 
+  /**
+   * A meeting is changed and cancelled only by the person who made it,
+   * through the meeting endpoints; these would be a way around that.
+   */
+  async function loadNotMeeting(workshopId: string) {
+    const row = await load(workshopId);
+    if (row.kind === "meeting") {
+      throw new AppError(
+        409,
+        "WORKSHOP_IS_MEETING",
+        "This is a meeting. Change it from the Live page.",
+      );
+    }
+    return row;
+  }
+
   async function update(
     workshopId: string,
     input: UpdateWorkshopRequest,
   ): Promise<WorkshopAdmin> {
-    const existing = await load(workshopId);
+    const existing = await loadNotMeeting(workshopId);
     if (input.hostUserId) await assertHost(input.hostUserId);
     if (input.courseId) await assertCourse(input.courseId);
     if (input.slug !== undefined && input.slug !== existing.slug) {
@@ -659,7 +675,7 @@ export function createWorkshopsService({
   }
 
   async function unpublish(workshopId: string): Promise<WorkshopAdmin> {
-    const row = await load(workshopId);
+    const row = await loadNotMeeting(workshopId);
     if (row.status === "published") {
       await repository.updateWorkshop(
         database,
@@ -676,7 +692,7 @@ export function createWorkshopsService({
     reason: string,
     options: { refundPaid?: boolean; actorUserId?: string } = {},
   ): Promise<WorkshopAdmin> {
-    const row = await load(workshopId);
+    const row = await loadNotMeeting(workshopId);
     if (row.status !== "cancelled") {
       const now = new Date();
       const wasPublished = row.status === "published";
@@ -719,7 +735,7 @@ export function createWorkshopsService({
   }
 
   async function remove(workshopId: string): Promise<void> {
-    const row = await load(workshopId);
+    const row = await loadNotMeeting(workshopId);
     if (row.status === "published") {
       throw new AppError(
         409,
@@ -1138,6 +1154,14 @@ export function createWorkshopsService({
       sessionId,
     );
     if (!session) throw notFound();
+    // A cancelled meeting's link is shut, for its host too.
+    if (workshop.kind === "meeting" && workshop.status === "cancelled") {
+      throw new AppError(
+        409,
+        "WORKSHOP_CANCELLED",
+        "This meeting was cancelled.",
+      );
+    }
     const isHost = workshop.host_user_id === userId;
     if (isHost || options.staff) return { workshop, session, isHost };
     const attendance = await attends(workshop, userId);
@@ -1442,7 +1466,7 @@ export function createWorkshopsService({
     workshopId: string,
     userId: string,
   ): Promise<WorkshopRegistrantsResponse> {
-    await load(workshopId);
+    await loadNotMeeting(workshopId);
     await repository.cancelRegistration(
       database,
       workshopId,
