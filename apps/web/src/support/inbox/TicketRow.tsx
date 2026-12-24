@@ -41,9 +41,9 @@ export interface RowChange {
 }
 
 const valueClasses =
-  "relative inline-flex min-h-7.5 -my-1 max-w-full min-w-0 items-center gap-2 text-sm/5.5! min-[781px]:@max-[480px]/support:gap-1.5";
+  "relative inline-flex min-h-7.5 max-w-full min-w-0 items-center gap-2 px-1.75 text-sm/5.5! group-data-narrow/support:min-h-10";
 /** The same place, with a soft box around it while it is pointed at. */
-const valueButtonClasses = `${valueClasses} -mx-2 rounded-lg px-2 transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 data-popup-open:bg-(--hover) max-[780px]:-my-2.25 max-[780px]:min-h-10`;
+const valueButtonClasses = `${valueClasses} group-data-narrow/support:min-w-10 rounded-lg transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 data-popup-open:bg-(--hover)`;
 
 /**
  * One report or feedback in the team's list: who and when, the whole
@@ -83,11 +83,11 @@ export const TicketRow = memo(function TicketRow({
     <li
       data-open={open ? "" : undefined}
       // `item-look` only marks the row for the panel; its line and tint are off.
-      className={`item-look bg-none! relative grid grid-cols-[44px_132px_minmax(0,1fr)_28px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 py-4 first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[480px]/support:gap-x-2.5 @max-[480px]/support:px-3.5 min-[781px]:@max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_28px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 max-[780px]:grid-cols-[44px_minmax(0,1fr)_28px] max-[780px]:gap-x-3.5 max-[780px]:px-4 ${openRowLineClasses}`}
+      className={`item-look bg-none! relative grid grid-cols-[44px_132px_minmax(0,1fr)_28px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 pt-4 pb-3 first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_28px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 group-data-narrow/support:grid-cols-[44px_minmax(0,1fr)_28px] group-data-narrow/support:px-4 group-data-narrow/support:pb-2.25 ${openRowLineClasses}`}
     >
       {ticket.unread ? (
         <span
-          className="absolute top-8.5 left-2 size-1.75 rounded-full bg-(--text) max-[780px]:left-1.5"
+          className="absolute top-8.5 left-2 size-1.75 rounded-full bg-(--text) group-data-narrow/support:left-1.5"
           role="img"
           aria-label="New"
         />
@@ -111,14 +111,14 @@ export const TicketRow = memo(function TicketRow({
           <TimeAgo value={ticket.createdAt} />
         </p>
       </div>
-      <div className="min-w-0 max-[780px]:col-span-full max-[780px]:row-start-2 max-[780px]:mt-2.5">
+      <div className="min-w-0 group-data-narrow/support:col-span-full group-data-narrow/support:row-start-2 group-data-narrow/support:mt-2.5">
         <p
           dir="auto"
-          className={`m-0 line-clamp-8 max-w-[84ch] text-base/6.25 [overflow-wrap:anywhere] @max-[620px]/support:line-clamp-12 max-[780px]:line-clamp-12 ${ticket.unread ? "font-semibold text-(--text)" : "font-medium text-(--text-secondary)"}`}
+          className={`m-0 line-clamp-8 max-w-[84ch] text-base/6.25 [overflow-wrap:anywhere] group-data-narrow/support:line-clamp-12 ${ticket.unread ? "font-semibold text-(--text)" : "font-medium text-(--text-secondary)"}`}
         >
           {message}
         </p>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-5 gap-y-1 min-[781px]:@max-[480px]/support:gap-x-2 max-[780px]:mt-2 max-[780px]:gap-y-3">
+        <div className="mt-1.75 -ml-1.75 flex flex-wrap items-center gap-x-2.5 gap-y-1 group-data-narrow/support:mt-0.5 group-data-narrow/support:gap-y-0">
           <RowField
             {...field}
             name="Status"
@@ -146,7 +146,7 @@ export const TicketRow = memo(function TicketRow({
             </span>
           ) : null}
           {/* Together on one line: the priority's bars never stand alone. */}
-          <div className="flex max-w-full items-center gap-x-5 min-[781px]:@max-[480px]/support:gap-x-2">
+          <div className="flex max-w-full items-center gap-x-2.5">
             <RowField
               {...field}
               name={ticket.kind === "problem" ? "Category" : "Type"}
@@ -201,7 +201,7 @@ export const TicketRow = memo(function TicketRow({
           </div>
         </div>
       </div>
-      <div className="self-center max-[780px]:col-start-3 max-[780px]:row-start-1">
+      <div className="self-center group-data-narrow/support:col-start-3 group-data-narrow/support:row-start-1">
         <RowField
           {...field}
           name="Assignee"
@@ -273,7 +273,7 @@ function RowField<Value extends string>({
   const [open, setOpen] = useState(false);
   if (!canManage) {
     return (
-      <span className={valueClasses}>
+      <span className={className === valueButtonClasses ? valueClasses : ""}>
         <span className="sr-only">
           {name}: {valueName}
         </span>

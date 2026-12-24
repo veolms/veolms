@@ -14,7 +14,6 @@ import { ElevatedCard } from "../../components/ElevatedCard";
 import { filterTriggerClasses } from "../../components/FilterDropdown";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
 import { PageHeading } from "../../components/PageHeading";
-import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 import { useCapabilities } from "../../services/authorization";
 import {
   useChangeSupportRow,
@@ -25,7 +24,10 @@ import {
 import { withKeepScroll } from "../../shell/applicationScroll";
 import { getNavigationIconColor } from "../../shell/navigation";
 import { SearchField } from "../../team/TeamBits";
-import { supportInboxPageClasses } from "../supportLayout";
+import {
+  useNarrowSupportList,
+  supportInboxPageClasses,
+} from "../supportLayout";
 import { AutoAssignPanel } from "./AutoAssignPanel";
 import { FeedbackSummary } from "./FeedbackSummary";
 import { ListNotice, type ListNoticeMessage } from "./ListNotice";
@@ -72,14 +74,19 @@ export function SupportInboxPage() {
   );
 }
 
-function InboxHeading({ kind }: { kind: SupportTicketKind }) {
+function InboxHeading({
+  kind,
+  narrow = false,
+}: {
+  kind: SupportTicketKind;
+  narrow?: boolean;
+}) {
   const page = PAGES[kind];
-  const phone = useSidePanelVariant() === "phone";
   return (
     <PageHeading
       id="support-inbox-title"
       title={page.title}
-      description={phone ? undefined : page.description}
+      description={narrow ? undefined : page.description}
       icon={
         <page.icon
           size={33}
@@ -101,6 +108,7 @@ function SupportInbox({
   canManage: boolean;
 }) {
   const page = PAGES[kind];
+  const { narrow, pageProps } = useNarrowSupportList();
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("ticket");
   const stats = useStaffSupportStats(kind === "feedback");
@@ -202,15 +210,30 @@ function SupportInbox({
     [changeRow, isListed],
   );
 
+  const filterBar = (
+    <SupportFiltersBar
+      narrow={narrow}
+      kind={kind}
+      members={members}
+      filters={filters}
+      onChange={setFilters}
+      inUse={inUse}
+      narrowed={narrowed}
+      total={list.data?.pages[0]?.totalCount}
+      onClear={clear}
+    />
+  );
+
   return (
     <main
+      {...pageProps}
       className={supportInboxPageClasses}
       aria-labelledby="support-inbox-title"
     >
-      <div className="grid grid-cols-[minmax(max-content,1fr)_minmax(0,318px)_auto] items-start gap-x-3 @max-[480px]/support:grid-cols-[minmax(0,1fr)_auto] @max-[480px]/support:gap-y-3.5 max-[780px]:grid-cols-[minmax(0,1fr)_auto] max-[780px]:gap-y-3.5 max-[359px]:grid-cols-1!">
-        <InboxHeading kind={kind} />
+      <div className="grid grid-cols-[minmax(max-content,1fr)_minmax(0,318px)_auto] items-start gap-x-3 group-data-narrow/support:grid-cols-[minmax(0,1fr)_auto] group-data-narrow/support:gap-y-3.5 max-[359px]:grid-cols-1!">
+        <InboxHeading kind={kind} narrow={narrow} />
         <div
-          className={`flex gap-2.5 ${canManage ? "" : "col-span-2"} @max-[480px]/support:col-span-full @max-[480px]/support:row-start-2 max-[780px]:col-span-full max-[780px]:row-start-2 max-[359px]:row-start-3!`}
+          className={`flex gap-2.5 ${canManage ? "" : "col-span-2"} group-data-narrow/support:col-span-full group-data-narrow/support:row-start-2 max-[359px]:row-start-3!`}
         >
           <SearchField
             value={searchInput}
@@ -220,19 +243,8 @@ function SupportInbox({
             shortcut
             className="@max-[860px]/support:[&_kbd]:hidden"
           />
-          {/* On a phone the filters are one button here. */}
-          <PhoneOnly>
-            <SupportFiltersBar
-              kind={kind}
-              members={members}
-              filters={filters}
-              onChange={setFilters}
-              inUse={inUse}
-              narrowed={narrowed}
-              total={list.data?.pages[0]?.totalCount}
-              onClear={clear}
-            />
-          </PhoneOnly>
+          {/* In a narrow list the filters are one button here. */}
+          {narrow ? filterBar : null}
         </div>
         {canManage ? (
           <button
@@ -254,18 +266,7 @@ function SupportInbox({
         <FeedbackSummary stats={stats.data?.feedback} />
       ) : null}
 
-      <PhoneOnly except>
-        <SupportFiltersBar
-          kind={kind}
-          members={members}
-          filters={filters}
-          onChange={setFilters}
-          inUse={inUse}
-          narrowed={narrowed}
-          total={list.data?.pages[0]?.totalCount}
-          onClear={clear}
-        />
-      </PhoneOnly>
+      {narrow ? null : filterBar}
 
       {list.isPending ? (
         <ListSkeleton />
@@ -384,18 +385,6 @@ function SupportInbox({
   );
 }
 
-/** Its content on a phone only or, with `except`, everywhere else. */
-function PhoneOnly({
-  except = false,
-  children,
-}: {
-  except?: boolean;
-  children: React.ReactNode;
-}) {
-  const phone = useSidePanelVariant() === "phone";
-  return phone === except ? null : children;
-}
-
 const listClasses =
   "overflow-clip rounded-2xl bg-(--card-surface) shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_5%,transparent)]";
 
@@ -472,14 +461,14 @@ function ListSkeleton() {
       {[0, 1, 2, 3, 4].map((row) => (
         <div
           key={row}
-          className="grid grid-cols-[44px_132px_minmax(0,1fr)] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 py-4 first:border-t-0 max-[780px]:grid-cols-[44px_minmax(0,1fr)] max-[780px]:px-4"
+          className="grid grid-cols-[44px_132px_minmax(0,1fr)] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 py-4 first:border-t-0 group-data-narrow/support:grid-cols-[44px_minmax(0,1fr)] group-data-narrow/support:px-4"
         >
           <span className="size-11 rounded-full bg-(--surface-strong)" />
           <span className="flex flex-col gap-2.5 pt-1.5">
             <span className="h-3.5 w-24 rounded bg-(--surface-strong)" />
             <span className="h-3 w-16 rounded bg-(--surface-strong)" />
           </span>
-          <span className="flex flex-col gap-2.5 pt-1.5 max-[780px]:col-span-full max-[780px]:mt-2">
+          <span className="flex flex-col gap-2.5 pt-1.5 group-data-narrow/support:col-span-full group-data-narrow/support:mt-2">
             <span className="h-3.5 w-4/5 rounded bg-(--surface-strong)" />
             <span className="h-3 w-2/5 rounded bg-(--surface-strong)" />
           </span>
@@ -490,9 +479,10 @@ function ListSkeleton() {
 }
 
 function InboxSkeleton({ kind }: { kind: SupportTicketKind }) {
+  const { narrow, pageProps } = useNarrowSupportList();
   return (
-    <main className={supportInboxPageClasses} aria-busy="true">
-      <InboxHeading kind={kind} />
+    <main {...pageProps} className={supportInboxPageClasses} aria-busy="true">
+      <InboxHeading kind={kind} narrow={narrow} />
       <ListSkeleton />
     </main>
   );

@@ -95,7 +95,7 @@ export function TicketProperties({
       aria-label="Properties"
       className="sticky -top-4.5 z-2 -mx-5 -my-2 bg-(--panel-ground,var(--surface)) px-5 py-2 max-sm:-mx-4 max-sm:px-4"
     >
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2.5">
         <PropertyPicker
           label={`Status: ${SUPPORT_STATUSES[ticket.status].staffLabel}`}
           value={ticket.status}

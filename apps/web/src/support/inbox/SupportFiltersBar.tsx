@@ -23,8 +23,6 @@ import {
   type MultiSelectOption,
   type MultiSelectValue,
 } from "../../components/MultiSelectFilter";
-import { Drawer, DrawerContent, DrawerTitle } from "../../components/ui/drawer";
-import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 import { useAuthStore } from "../../store/auth.store";
 import {
   FEEDBACK_CATEGORY_ORDER,
@@ -175,6 +173,8 @@ const outlineClasses =
 /** Of equal width, whatever the words in it: nothing moves on a choice. */
 const buttonClasses =
   "w-full px-3! [&>span]:flex-1 [&>span]:text-left @max-[860px]/support:gap-1.75! @max-[860px]/support:px-2.5! @max-[860px]/support:[&>svg:last-child]:hidden";
+/** A long choice takes its own width; only it is cut when nothing else fits. */
+const longClasses = "min-w-0! max-w-none! flex-initial!";
 const inUseClasses = "border-[color-mix(in_srgb,var(--text)_50%,transparent)]!";
 /** On a phone each filter is a line of the window: its name, its choice, ›. */
 const lineClasses =
@@ -189,10 +189,10 @@ function FilterControls({
 }: FiltersProps & { asLines?: boolean }) {
   const choices = useChoiceFilters(kind, members);
   const usual = defaultFilters(kind);
-  const look = (inUse: boolean) =>
+  const look = (inUse: boolean, long = false) =>
     asLines
       ? lineClasses
-      : `${buttonClasses} ${surfaceClasses} ${inUse ? inUseClasses : outlineClasses}`;
+      : `${buttonClasses} ${surfaceClasses} ${inUse ? inUseClasses : outlineClasses} ${long ? longClasses : ""}`;
   const leading = (FilterIcon: Icon, name: string) => (
     <>
       <FilterIcon
@@ -207,6 +207,7 @@ function FilterControls({
     <>
       {choices.map((choice) => {
         const value = filters[choice.field];
+        const label = choiceLabel(choice, value, usual[choice.field]);
         const groups: MultiSelectGroup[] = [
           { id: choice.field, options: choice.options },
         ];
@@ -214,12 +215,8 @@ function FilterControls({
           <MultiSelectFilter
             key={choice.field}
             name={choice.name}
-            buttonLabel={
-              asLines && value.selected.length === 0
-                ? "All"
-                : choiceLabel(choice, value, usual[choice.field])
-            }
-            buttonLeading={leading(choice.icon, choice.name)}
+            buttonLabel={asLines && value.selected.length === 0 ? "" : label}
+            buttonLeading={leading(choice.icon, choice.plural)}
             noun={
               choice.field === "status"
                 ? "statuses"
@@ -234,14 +231,17 @@ function FilterControls({
                 ? `Find ${choice.plural.toLowerCase()}`
                 : undefined
             }
-            triggerClassName={look(!sameChoice(value, usual[choice.field]))}
+            triggerClassName={look(
+              !sameChoice(value, usual[choice.field]),
+              label.length > 12,
+            )}
           />
         );
       })}
       <SortFilter
         value={filters.sort}
         onChange={(sort) => onChange({ ...filters, sort })}
-        leading={leading(ArrowsDownUp, "Sort by")}
+        leading={leading(ArrowsDownUp, "Order")}
         triggerClassName={look(filters.sort !== usual.sort)}
       />
     </>
@@ -306,87 +306,93 @@ function SortFilter({
   );
 }
 
-/** The phone's one filter button and the window with all of them. */
-function FilterWindow({ inUse, ...props }: FiltersProps & { inUse: number }) {
+/** One filter button and, in its window, all the filters as lines. */
+function FilterWindow({
+  inUse,
+  total,
+  ...props
+}: FiltersProps & { inUse: number; total: number | undefined }) {
   const [open, setOpen] = useState(false);
   const count = props.kind === "problem" ? 4 : 5;
-  const title = props.kind === "problem" ? "Filter reports" : "Filter feedback";
   return (
-    <>
-      <button
-        type="button"
-        aria-label={inUse > 0 ? `Filters, ${inUse} in use` : "Filters"}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        data-open={open ? "" : undefined}
-        onClick={() => setOpen(true)}
-        className={`${filterTriggerClasses} ${surfaceClasses} ${outlineClasses} relative w-11 shrink-0 justify-center px-0!`}
-      >
-        <Funnel size={19} aria-hidden="true" />
-        {inUse > 0 ? (
-          <span
-            aria-hidden="true"
-            className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-(--accent) text-[0.6875rem] font-bold text-(--on-accent)"
-          >
-            {inUse}
+    <FilterDropdown
+      open={open}
+      onOpenChange={setOpen}
+      label={inUse > 0 ? `Filters, ${inUse} in use` : "Filters"}
+      align="end"
+      hideCaret
+      triggerClassName={`${surfaceClasses} ${outlineClasses} relative w-11 shrink-0 justify-center px-0!`}
+      contentClassName="w-81.5"
+      trigger={
+        <>
+          <Funnel size={19} aria-hidden="true" />
+          {inUse > 0 ? (
+            <span
+              aria-hidden="true"
+              className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-(--accent) text-[0.6875rem] font-bold text-(--on-accent)"
+            >
+              {inUse}
+            </span>
+          ) : null}
+        </>
+      }
+    >
+      <p className="m-0 px-4 pt-3 pb-3 text-base font-bold text-(--text)">
+        {props.kind === "problem" ? "Filter reports" : "Filter feedback"}
+        {total === undefined ? null : (
+          <span className="ml-2 text-xs font-medium text-(--muted)">
+            {total} found
           </span>
-        ) : null}
-      </button>
-      <Drawer open={open} onOpenChange={setOpen} showSwipeHandle>
-        <DrawerContent aria-label={title} className="bg-(--surface)">
-          <DrawerTitle className="px-4 pt-1 pb-3 text-base font-bold text-(--text)">
-            {title}
-          </DrawerTitle>
-          <div className="flex min-h-0 flex-1 flex-col pb-(--app-inset-bottom)">
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
-              <FilterControls {...props} asLines />
-            </div>
-            <div className="flex items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3">
-              <span className="mr-auto text-xs text-(--muted)" role="status">
-                {inUse} of {count} in use
-              </span>
-              <button
-                type="button"
-                onClick={() => props.onChange(defaultFilters(props.kind))}
-                className="h-10 rounded-lg px-3 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
-              >
-                Reset
-              </button>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="h-10 rounded-lg bg-(--accent) px-4 text-sm font-bold text-(--on-accent) hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </DrawerContent>
-      </Drawer>
-    </>
+        )}
+      </p>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
+        <FilterControls {...props} asLines />
+      </div>
+      <div className="flex items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3">
+        <span className="mr-auto text-xs text-(--muted)" role="status">
+          {inUse} of {count} in use
+        </span>
+        <button
+          type="button"
+          onClick={() => props.onChange(defaultFilters(props.kind))}
+          className="h-10 rounded-lg px-3 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
+        >
+          Reset
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="h-10 rounded-lg bg-(--accent) px-4 text-sm font-bold text-(--on-accent) hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+        >
+          Done
+        </button>
+      </div>
+    </FilterDropdown>
   );
 }
 
 /**
  * The filters above the list: on the right, with how many match and "Clear
- * filters" on the left in a kept place. On a phone one button beside the
+ * filters" on the left in a kept place. In a narrow list one button beside the
  * search opens them all.
  */
 export function SupportFiltersBar({
+  narrow,
   inUse,
   narrowed,
   total,
   onClear,
   ...props
 }: FiltersProps & {
+  /** The list is as narrow as on a phone. */
+  narrow: boolean;
   inUse: number;
   /** A filter or the search is in use. */
   narrowed: boolean;
   total: number | undefined;
   onClear: () => void;
 }) {
-  const phone = useSidePanelVariant() === "phone";
-  if (phone) return <FilterWindow {...props} inUse={inUse} />;
+  if (narrow) return <FilterWindow {...props} inUse={inUse} total={total} />;
   const noun =
     props.kind === "feedback" ? "found" : total === 1 ? "report" : "reports";
   return (
@@ -413,14 +419,7 @@ export function SupportFiltersBar({
           </button>
         ) : null}
       </div>
-      <div
-        // A second line before a word is cut off.
-        className={`flex min-w-0 flex-1 flex-wrap justify-end gap-2.5 *:max-w-50 *:min-w-max *:flex-1 *:basis-30 @max-[860px]/support:gap-2 ${
-          props.kind === "problem"
-            ? "@max-[620px]/support:*:max-w-none @max-[620px]/support:*:basis-[calc(50%-0.25rem)]"
-            : "@max-[720px]/support:*:max-w-none @max-[720px]/support:*:basis-[30%]"
-        }`}
-      >
+      <div className="flex min-w-0 flex-1 justify-end gap-2.5 *:max-w-50 *:min-w-max *:flex-1 *:basis-30">
         <FilterControls {...props} />
       </div>
     </div>
