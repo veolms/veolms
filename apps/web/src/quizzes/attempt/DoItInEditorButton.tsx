@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,8 +13,10 @@ import {
   editorExtensionFor,
   extensionStoreLinks,
   type EditorApp,
+  type EditorOpenTarget,
 } from "../../editor/editorLink";
 import { useLessonEditorTarget } from "../../learning/lessonEditorTarget";
+import { cn } from "../../lib/utils";
 import { useEmbedMode } from "../../shell/embedMode";
 
 /** False inside the editor's own panel, before hydration, or with no lesson ids. */
@@ -33,25 +36,51 @@ export function DoItInEditorButton({ onChosen }: { onChosen?: () => void }) {
   const target = useLessonEditorTarget();
   if (!useDoItInEditorAvailable() || !target) return null;
   return (
+    <DoItInEditorMenu
+      target={{ ...target, kind: "quiz" }}
+      onChosen={onChosen}
+    />
+  );
+}
+
+/** The logo button and its menu, for whatever `target` names (the lab page's too). */
+export function DoItInEditorMenu({
+  target,
+  onChosen,
+  className,
+  portalContainer,
+}: {
+  target: EditorOpenTarget;
+  onChosen?: () => void;
+  className?: string;
+  /** Where the menu is drawn, for a page layered above the menus. */
+  portalContainer?: ComponentProps<
+    typeof DropdownMenuContent
+  >["portalContainer"];
+}) {
+  return (
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="Do it in VS Code"
         title="Do it in VS Code"
-        className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) data-popup-open:bg-(--hover) active:scale-[0.96]"
+        className={cn(
+          "grid size-10 shrink-0 cursor-pointer place-items-center rounded-full transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) data-popup-open:bg-(--hover) active:scale-[0.96]",
+          className,
+        )}
       >
         <EditorLogo app="vscode" size={20} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         aria-label="Do it in VS Code"
         className="w-max min-w-44"
+        portalContainer={portalContainer}
       >
         {EDITORS.map(({ app, name }) => (
           <EditorLink
             key={app}
             app={app}
             name={name}
-            courseId={target.courseId}
-            lessonId={target.lessonId}
+            target={target}
             onChosen={onChosen}
           />
         ))}
@@ -64,21 +93,15 @@ export function DoItInEditorButton({ onChosen }: { onChosen?: () => void }) {
 function EditorLink({
   app,
   name,
-  courseId,
-  lessonId,
+  target,
   onChosen,
 }: {
   app: EditorApp;
   name: string;
-  courseId: string;
-  lessonId: string;
+  target: EditorOpenTarget;
   onChosen?: () => void;
 }) {
-  const href = buildEditorOpenLink(app, window.location.origin, {
-    courseId,
-    lessonId,
-    kind: "quiz",
-  });
+  const href = buildEditorOpenLink(app, window.location.origin, target);
   return (
     <DropdownMenuItem render={<a href={href} />} onClick={onChosen}>
       <EditorLogo app={app} />
