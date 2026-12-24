@@ -114,7 +114,7 @@ export const TicketRow = memo(function TicketRow({
       <div className="min-w-0 max-[780px]:col-span-full max-[780px]:row-start-2 max-[780px]:mt-2.5">
         <p
           dir="auto"
-          className={`m-0 line-clamp-8 max-w-[84ch] text-base/6.25 [overflow-wrap:anywhere] max-[780px]:line-clamp-12 ${ticket.unread ? "font-semibold text-(--text)" : "font-medium text-(--text-secondary)"}`}
+          className={`m-0 line-clamp-8 max-w-[84ch] text-base/6.25 [overflow-wrap:anywhere] @max-[620px]/support:line-clamp-12 max-[780px]:line-clamp-12 ${ticket.unread ? "font-semibold text-(--text)" : "font-medium text-(--text-secondary)"}`}
         >
           {message}
         </p>

@@ -167,6 +167,11 @@ interface FiltersProps {
   onChange: (filters: SupportListFilters) => void;
 }
 
+/** The search box's own surface and outline (`filterControlClasses`). */
+const surfaceClasses =
+  "not-data-open:not-hover:bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]!";
+const outlineClasses =
+  "not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]!";
 /** Of equal width, whatever the words in it: nothing moves on a choice. */
 const buttonClasses =
   "w-full px-3! [&>span]:flex-1 [&>span]:text-left @max-[860px]/support:gap-1.75! @max-[860px]/support:px-2.5! @max-[860px]/support:[&>svg:last-child]:hidden";
@@ -185,7 +190,9 @@ function FilterControls({
   const choices = useChoiceFilters(kind, members);
   const usual = defaultFilters(kind);
   const look = (inUse: boolean) =>
-    asLines ? lineClasses : `${buttonClasses} ${inUse ? inUseClasses : ""}`;
+    asLines
+      ? lineClasses
+      : `${buttonClasses} ${surfaceClasses} ${inUse ? inUseClasses : outlineClasses}`;
   const leading = (FilterIcon: Icon, name: string) => (
     <>
       <FilterIcon
@@ -313,7 +320,7 @@ function FilterWindow({ inUse, ...props }: FiltersProps & { inUse: number }) {
         aria-expanded={open}
         data-open={open ? "" : undefined}
         onClick={() => setOpen(true)}
-        className={`${filterTriggerClasses} relative w-11 shrink-0 justify-center px-0!`}
+        className={`${filterTriggerClasses} ${surfaceClasses} ${outlineClasses} relative w-11 shrink-0 justify-center px-0!`}
       >
         <Funnel size={19} aria-hidden="true" />
         {inUse > 0 ? (
