@@ -1,9 +1,25 @@
+import type { WhatsAppChatMessageType } from "@veolms/contracts";
 import type { ColumnType, Generated, JSONColumnType } from "kysely";
 
 export type WhatsAppMessageDirection = "outgoing" | "incoming";
 export type WhatsAppMessageKind = "otp" | "utility" | "marketing" | "service";
 export type WhatsAppMessageStatus =
-  "accepted" | "sent" | "delivered" | "read" | "failed" | "received";
+  | "pending"
+  | "accepted"
+  | "sent"
+  | "delivered"
+  | "read"
+  | "failed"
+  | "received";
+
+/** A file someone sent us, kept so it can be fetched from Meta later. */
+export interface WhatsAppMedia {
+  /** Meta's media id. */
+  id: string;
+  mimeType: string | null;
+  sha256: string | null;
+  fileName: string | null;
+}
 
 /**
  * A WhatsApp message sent or received, with its latest delivery state. A
@@ -29,6 +45,16 @@ export interface WhatsAppMessageTable {
   error_message: string | null;
   /** When Meta reported the current status. */
   status_at: Date | null;
+  message_type: ColumnType<
+    WhatsAppChatMessageType,
+    WhatsAppChatMessageType | undefined,
+    never
+  >;
+  media: ColumnType<WhatsAppMedia | null, string | null | undefined, never>;
+  /** The staff member who wrote it in Chat. */
+  sent_by: ColumnType<string | null, string | null | undefined, never>;
+  /** The writer's own id for it: sent again with it, it goes out once. */
+  client_id: ColumnType<string | null, string | null | undefined, never>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
@@ -52,6 +78,14 @@ export interface WhatsAppContactTable {
   marketing_opted_out_at: Date | null;
   /** The 24-hour customer-service window runs from here. */
   last_incoming_at: Date | null;
+  /** The chat's address, so a number is never in one. */
+  id: Generated<string>;
+  /** The newest thing said in the chat: the inbox's order. */
+  last_message_at: ColumnType<Date | null, Date | null | undefined, Date>;
+  /** Theirs since anyone on the team last looked. */
+  unread_count: Generated<number>;
+  /** They said something that no reply of ours has followed. */
+  needs_reply: Generated<boolean>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

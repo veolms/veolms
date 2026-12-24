@@ -91,8 +91,8 @@ export interface ConfirmActionModalProps {
    * quiet one. Only in the default look.
    */
   emphasizedActions?: boolean;
-  /** Its stacking layer: `z-250` over a phone's sheet. Default look only. */
-  layerClassName?: string;
+  /** For the backdrop: a higher layer, over a screen that has its own. */
+  overlayClassName?: string;
 }
 
 /** The default frame's own close button: 32px square, 8px corners. */
@@ -130,7 +130,7 @@ export function ConfirmActionModal({
   appearance = "default",
   hideIcon = false,
   emphasizedActions = false,
-  layerClassName,
+  overlayClassName,
 }: ConfirmActionModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const fieldsRef = useRef<HTMLFormElement | null>(null);
@@ -323,6 +323,7 @@ export function ConfirmActionModal({
     return createPortal(
       <ModalOverlay
         tone="page"
+        className={overlayClassName}
         onClick={dismissModal}
         role={alert ? "alertdialog" : "dialog"}
         aria-modal="true"
@@ -389,7 +390,7 @@ export function ConfirmActionModal({
   return createPortal(
     <ModalOverlay
       tone="page"
-      className={cn("overscroll-contain", layerClassName)}
+      className={cn("overscroll-contain", overlayClassName)}
       onClick={dismissModal}
       role={alert ? "alertdialog" : "dialog"}
       aria-modal="true"
