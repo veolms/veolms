@@ -211,9 +211,12 @@ export function installChunkReloadHandler(): () => void {
   const onPreloadError = (event: Event) => {
     // Most of these are files fetched ahead of need: never cut off a lesson,
     // a live class or its recording for one. A screen really opened still
-    // fails into the error screen.
-    if (lessonVideoPlaying()) return;
-    if (document.querySelector("[data-live-class]")) return;
+    // fails into the error screen. The new build is remembered all the same:
+    // most releases are first noticed while a lesson plays.
+    if (lessonVideoPlaying() || document.querySelector("[data-live-class]")) {
+      noteNewBuild();
+      return;
+    }
     if (reloadOnceForNewBuild()) event.preventDefault();
   };
   window.addEventListener("vite:preloadError", onPreloadError);

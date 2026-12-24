@@ -146,12 +146,19 @@ test("the new build is taken once the small player is closed", async ({
   await academy.giveCourse(learner, course);
   await openCoursePage(page, course);
   await page.getByRole("button", { name: "Start Learning" }).first().click();
-  await expectVideoToPlay(page);
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
-  await setOutOfSight(page, true);
-  await setOutOfSight(page, false);
-  // Refused while the lesson is open: the build waits.
+  await expect(
+    page.getByRole("button", { name: /elapsed of 0:12/u }),
+  ).toBeVisible();
+  // Most releases are first noticed while a lesson plays.
+  await page.evaluate(async () => {
+    const lesson = [...document.querySelectorAll("video")].find(
+      (video) => video.currentSrc && !video.dataset.playerStandby,
+    );
+    await lesson!.play();
+  });
+  // Never cut off: the build waits.
   await loseAFile(page);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
   await page.getByRole("button", { name: "Minimize" }).click();
   const small = page.locator("[data-learning-mini-player]");
   await expect(small).toBeVisible();
