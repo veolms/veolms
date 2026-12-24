@@ -1,5 +1,7 @@
 # VeoAI, chat first: creators and admins work from their own Claude, Codex or Gemini
 
+> **24 Dec 2026:** checked against the code of that day. The builder changes and three open questions are in `2026-12-24-veoai-design-check.md`; they count for every part from P2 on.
+
 Design update, 2026-12-22. Owner: Adarsh. Status: waiting for the owner's yes. Revision 2: a
 hostile review's fixes applied (list of points not taken at the end).
 
