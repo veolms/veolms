@@ -21,6 +21,12 @@ import {
   type FlowClient,
 } from "./setup/flow-app.ts";
 import { createCourse } from "./setup/flow-courses.ts";
+import {
+  allow,
+  codeIn,
+  startSignIn,
+  swapCode,
+} from "./setup/ai-app-sign-in.ts";
 import { enrolTotp } from "./setup/flow-mfa.ts";
 
 // App modules load after the flow setup has pointed the settings at the
@@ -374,6 +380,152 @@ await test("an AI app's token is signed out everywhere but on /mcp", async () =>
       await as("POST", "/v1/veo-ai/tools/list_my_courses"),
     ])
       assert.equal(answer.status, 401, JSON.stringify(answer.body));
+  }
+});
+
+/** A person who has just pressed Allow, and the code their app was given. */
+async function allowed(label: string) {
+  const person = await staff(label);
+  const attempt = await startSignIn(flow);
+  const answer = await allow(person.client, attempt, person.codes[0]);
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  return { person, attempt, code: codeIn(answer.body.data!.redirectTo) };
+}
+
+await test("a sign-in code works only for the app that asked, as it asked", async () => {
+  for (const [label, more, error] of [
+    ["verifier", { code_verifier: "x".repeat(43) }, "invalid_grant"],
+    [
+      "address",
+      { redirect_uri: "http://localhost:7777/other" },
+      "invalid_grant",
+    ],
+    ["app", { client_id: "veo_client_other" }, "invalid_grant"],
+    ["resource", { resource: "https://evil.test/mcp" }, "invalid_target"],
+  ] as const) {
+    const { attempt, code } = await allowed(`code${label}`);
+    const refused = await swapCode(flow, attempt, code, more);
+    assert.equal(refused.status, 400, label);
+    assert.equal(refused.body.error, error, label);
+    assert.equal(refused.body.access_token, undefined, label);
+  }
+});
+
+await test("a sign-in code is over after 60 seconds, and after signing out everywhere", async () => {
+  const late = await allowed("codelate");
+  const saved = await flow.database
+    .selectFrom("ai_auth_codes")
+    .select("expires_at")
+    .where("user_id", "=", late.person.userId)
+    .executeTakeFirstOrThrow();
+  const left = saved.expires_at.getTime() - Date.now();
+  assert.ok(left > 0 && left <= 60_000, String(left));
+  await flow.database
+    .updateTable("ai_auth_codes")
+    .set({ expires_at: new Date(Date.now() - 1) })
+    .where("user_id", "=", late.person.userId)
+    .execute();
+  const refused = await swapCode(flow, late.attempt, late.code);
+  assert.equal(refused.body.error, "invalid_grant");
+
+  const gone = await allowed("codegone");
+  assert.equal((await gone.person.client.delete("/v1/auth/totp")).status, 200);
+  const after = await swapCode(flow, gone.attempt, gone.code);
+  assert.equal(after.body.error, "invalid_grant");
+});
+
+await test("a sign-in code used twice ends what the first use made", async () => {
+  const { attempt, code } = await allowed("codetwice");
+  const first = await swapCode(flow, attempt, code);
+  assert.equal((await mcp(bearer(first.body.access_token!))).status, 200);
+  const second = await swapCode(flow, attempt, code);
+  assert.equal(second.body.error, "invalid_grant");
+  assert.equal((await mcp(bearer(first.body.access_token!))).status, 401);
+
+  const twin = await allowed("codeatonce");
+  const both = await Promise.all([
+    swapCode(flow, twin.attempt, twin.code),
+    swapCode(flow, twin.attempt, twin.code),
+  ]);
+  const given = both.flatMap(({ body }) => body.access_token ?? []);
+  assert.equal(given.length, 1);
+  assert.equal((await mcp(bearer(given[0]!))).status, 401);
+});
+
+const PREVIEW = "/v1/ai-connections/consent/preview";
+
+await test("a return address the app did not register, or another server's resource, is refused before anything is shown", async () => {
+  const person = await staff("previewbad");
+  const { request } = await startSignIn(flow);
+  for (const change of [
+    { redirectUri: "http://localhost:7777/other" },
+    { redirectUri: "https://evil.test/cb" },
+    { clientId: "veo_client_unknown" },
+    { clientId: "https://127.0.0.1/app.json" },
+    { resource: "https://evil.test/mcp" },
+    { codeChallengeMethod: "plain" },
+  ]) {
+    const body = { ...request, ...change };
+    const name = JSON.stringify(change);
+    assert.equal((await person.client.post(PREVIEW, body)).status, 400, name);
+    const cancel = await person.client.post("/v1/ai-connections/consent", {
+      ...body,
+      allow: false,
+      write: false,
+      confirm: false,
+    });
+    assert.equal(cancel.status, 400, name);
+  }
+});
+
+await test("learners, helper accounts, and staff with no second step cannot allow an app", async () => {
+  const learner = await signedUpLearner(flow, "consentlearner");
+  const helper = await staff("consentta");
+  await flow.database
+    .insertInto("ta_accounts")
+    .values({
+      user_id: helper.userId,
+      main_user_id: learner.userId,
+      status: "active",
+    })
+    .execute();
+  const bare = await signedUpLearner(flow, "consentbare");
+  await grantPlatformRole(flow.database, {
+    userId: bare.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  clearAllCaches();
+  for (const [client, eligibility, code] of [
+    [learner.client, "not_staff", "AI_APPS_NOT_STAFF"],
+    [helper.client, "not_staff", "AI_APPS_NOT_STAFF"],
+    [bare.client, "needs_mfa", "AI_APPS_NEEDS_MFA"],
+  ] as const) {
+    const attempt = await startSignIn(flow);
+    const preview = await client.post<{ eligibility: string }>(
+      PREVIEW,
+      attempt.request,
+    );
+    assert.equal(
+      preview.body.data?.eligibility,
+      eligibility,
+      JSON.stringify(preview.body),
+    );
+    const refused = await allow(client, attempt, helper.codes[0]);
+    assert.equal(refused.status, 403);
+    assert.equal(refused.body.error?.code, code);
+  }
+});
+
+await test("a page inside VS Code cannot see or answer the consent page", async () => {
+  const person = await staff("consentvscode");
+  const page = await vsCodePage(person.client);
+  const attempt = await startSignIn(flow);
+  for (const answer of [
+    await page.post(PREVIEW, attempt.request),
+    await allow(page, attempt, person.codes[0]),
+  ]) {
+    assert.equal(answer.status, 401);
+    assert.equal(answer.body.error?.code, "SESSION_REQUIRED");
   }
 });
 

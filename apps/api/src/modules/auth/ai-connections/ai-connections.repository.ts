@@ -149,6 +149,13 @@ export async function revokeConnections(
   now: Date,
   connectionId?: string,
 ): Promise<boolean> {
+  // All of them: also an app allowed a moment ago that has no tokens yet.
+  if (connectionId === undefined)
+    await database
+      .deleteFrom("ai_auth_codes")
+      .where("user_id", "=", userId)
+      .where("used_at", "is", null)
+      .execute();
   const ended = await database
     .updateTable("ai_connections")
     .set({ revoked_at: now })

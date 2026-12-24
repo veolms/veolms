@@ -85,3 +85,78 @@ export const createAiKeyResponseSchema = z.object({
   connection: aiConnectionSchema,
 });
 export type CreateAiKeyResponse = z.infer<typeof createAiKeyResponseSchema>;
+
+/** What an AI app asks for when its person signs in with the browser. */
+const consentAsk = {
+  clientId: z.string().min(1).max(2048),
+  redirectUri: z.string().min(1).max(2048),
+  /** SHA-256 of the app's secret for this sign-in (PKCE). */
+  codeChallenge: z.string().regex(/^[\w-]{43}$/u),
+  codeChallengeMethod: z.literal("S256"),
+  /** Space between them; left out, the app asks for everything. */
+  scope: z.string().max(500).optional(),
+  resource: z.string().max(2048).optional(),
+  /** The app's own note, handed back unchanged. */
+  state: z.string().max(4096).optional(),
+};
+export const aiConsentPreviewRequestSchema = z.strictObject(consentAsk);
+export type AiConsentPreviewRequest = z.output<
+  typeof aiConsentPreviewRequestSchema
+>;
+
+export const aiConsentPreviewResponseSchema = z.object({
+  /** The app's own claim. */
+  appName: z.string(),
+  returnHost: z.string(),
+  checked: z.boolean(),
+  /** It goes back to an app on this computer, not to a website. */
+  onThisComputer: z.boolean(),
+  scopes: z.array(aiConnectionScopeSchema),
+  eligibility: z.enum(["ok", "not_staff", "needs_mfa", "switched_off"]),
+});
+export type AiConsentPreviewResponse = z.infer<
+  typeof aiConsentPreviewResponseSchema
+>;
+
+export const aiConsentRequestSchema = z
+  .strictObject({
+    ...consentAsk,
+    allow: z.boolean(),
+    write: z.boolean(),
+    confirm: z.boolean(),
+    proof: freshProofSchema.optional(),
+  })
+  .refine((body) => !body.allow || body.proof !== undefined, {
+    message: "Prove it is you with a code or your passkey.",
+    path: ["proof"],
+  });
+export type AiConsentRequest = z.output<typeof aiConsentRequestSchema>;
+
+/** Where the browser goes next: back to the app. */
+export const aiConsentResponseSchema = z.object({ redirectTo: z.string() });
+
+/** What an AI app sends to `/oauth/*`; the standards fix these names. More
+ * fields may come and are ignored. */
+export const aiAppRegisterRequestSchema = z.object({
+  client_name: z.string().trim().min(1).catch("An AI app"),
+  redirect_uris: z.array(z.string().max(2048)).min(1).max(10),
+});
+const oauthValue = z.string().min(1).max(2048);
+export const aiAppTokenRequestSchema = z.discriminatedUnion("grant_type", [
+  z.object({
+    grant_type: z.literal("authorization_code"),
+    code: oauthValue,
+    client_id: oauthValue,
+    redirect_uri: oauthValue,
+    code_verifier: oauthValue,
+    resource: oauthValue.optional(),
+  }),
+  z.object({
+    grant_type: z.literal("refresh_token"),
+    refresh_token: oauthValue,
+    client_id: oauthValue,
+    resource: oauthValue.optional(),
+  }),
+]);
+export type AiAppTokenRequest = z.output<typeof aiAppTokenRequestSchema>;
+export const aiAppRevokeRequestSchema = z.object({ token: oauthValue });

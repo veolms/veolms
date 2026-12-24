@@ -3,6 +3,10 @@ import {
   aiConnectionParamsSchema,
   aiConnectionRevokedResponseSchema,
   aiConnectionsResponseSchema,
+  aiConsentPreviewRequestSchema,
+  aiConsentPreviewResponseSchema,
+  aiConsentRequestSchema,
+  aiConsentResponseSchema,
   createAiKeyRequestSchema,
   createAiKeyResponseSchema,
 } from "@veolms/contracts";
@@ -11,6 +15,8 @@ import { errorResponse } from "../../../lib/errors.ts";
 import { perAccount } from "../../../lib/rate-limits.ts";
 import { jsonResponse } from "../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../lib/route-plugin.ts";
+import { mcpAddresses } from "../../veo-ai/mcp/address.ts";
+import { createOAuthService } from "../oauth-server/oauth-server.service.ts";
 import { createAuthContext } from "../shared/auth.context.ts";
 import { createAiConnectionsController } from "./ai-connections.controller.ts";
 import { createAiConnectionService } from "./ai-connections.service.ts";
@@ -31,6 +37,11 @@ const aiConnectionsRoutes: RoutePlugin = async (app, options) => {
     connect: createConnectService({
       database,
       connections,
+      oauth: createOAuthService({
+        database,
+        connections,
+        resource: mcpAddresses(config).resource,
+      }),
       mfaService,
       platformSettings,
     }),
@@ -98,6 +109,53 @@ const aiConnectionsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.makeKey,
+  );
+
+  app.post(
+    "/ai-connections/consent/preview",
+    {
+      config: changing,
+      preHandler: browserMfaVerified,
+      schema: {
+        operationId: "previewAiAppConsent",
+        tags,
+        summary: "What an AI app asks for, before I allow it",
+        description:
+          "400 when the app or its return address is not valid: the page then shows a message and never goes to that address.",
+        body: aiConsentPreviewRequestSchema,
+        response: {
+          200: jsonResponse("The app", aiConsentPreviewResponseSchema),
+          400: errorResponse("Unknown app or return address."),
+          401: errorResponse("Sign in with a browser."),
+          429: errorResponse("Too many tries."),
+        },
+      },
+    },
+    controller.previewConsent,
+  );
+
+  app.post(
+    "/ai-connections/consent",
+    {
+      config: changing,
+      preHandler: browserMfaVerified,
+      schema: {
+        operationId: "answerAiAppConsent",
+        tags,
+        summary: "Allow an AI app, or cancel",
+        description:
+          "Allowing takes a fresh code or passkey. The answer is where the browser goes next: back to the app.",
+        body: aiConsentRequestSchema,
+        response: {
+          200: jsonResponse("Where to go", aiConsentResponseSchema),
+          400: errorResponse("Unknown app or return address, or no proof."),
+          401: errorResponse("Sign in with a browser, or a wrong code."),
+          403: errorResponse("Not staff, no second step, or turned off."),
+          429: errorResponse("Too many tries."),
+        },
+      },
+    },
+    controller.answerConsent,
   );
 
   app.delete(

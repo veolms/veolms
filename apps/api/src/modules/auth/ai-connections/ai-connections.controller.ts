@@ -1,4 +1,9 @@
-import type { AiConnectionParams, CreateAiKeyRequest } from "@veolms/contracts";
+import type {
+  AiConnectionParams,
+  AiConsentPreviewRequest,
+  AiConsentRequest,
+  CreateAiKeyRequest,
+} from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
   connectionNotFound,
@@ -31,6 +36,19 @@ export function createAiConnectionsController({
         request.body,
       );
       return reply.code(201).header("Cache-Control", "no-store").send(made);
+    },
+    previewConsent: async (
+      request: FastifyRequest<{ Body: AiConsentPreviewRequest }>,
+    ) => await connect.previewConsent(request.user!.id, request.body),
+    answerConsent: async (
+      request: FastifyRequest<{ Body: AiConsentRequest }>,
+      reply: FastifyReply,
+    ) => {
+      reply.header("Cache-Control", "no-store");
+      return await connect.answerConsent(
+        { userId: request.user!.id, sessionId: request.session!.id },
+        request.body,
+      );
     },
     revoke: async (request: ById) => {
       if (!(await connections.revoke(request.user!.id, request.params.id)))
