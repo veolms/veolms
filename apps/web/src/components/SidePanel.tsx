@@ -7,12 +7,15 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type Ref,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { XIcon as X } from "@phosphor-icons/react/X";
@@ -26,6 +29,7 @@ import {
   useSplitFrameWidth,
 } from "./SplitFramePane";
 import { Drawer, DrawerContent, type DrawerDismissThen } from "./ui/drawer";
+import { useMovablePanelBody } from "./useMovablePanelBody";
 import { useSidePanelSwipe } from "./useSidePanelSwipe";
 import {
   useSidePanelVariant,
@@ -143,6 +147,7 @@ const subscribeToWideList = (listener: () => void) => {
  * frame's edge. The page owns which item is open, normally in the address.
  */
 export function SidePanel(props: SidePanelProps) {
+  const { itemId, noun, onClose, step, children } = props;
   const size = useSidePanelVariant();
   const roomForWideList = useSyncExternalStore(
     subscribeToWideList,
@@ -155,27 +160,86 @@ export function SidePanel(props: SidePanelProps) {
   useEffect(() => {
     const frame = requestAnimationFrame(revealOpenRow);
     return () => cancelAnimationFrame(frame);
-  }, [props.itemId]);
-  if (variant === "desktop") return <DesktopPanel {...props} />;
-  if (!props.itemId) return null;
+  }, [itemId]);
+
   // Over the page the panel has a Back entry of its own: the address changes
   // beneath it.
-  const { onClose, step } = props;
-  const over: SidePanelProps = {
+  const overPage = variant !== "desktop";
+  const close = overPage ? () => beneathBackEntry(onClose) : onClose;
+  const steps =
+    overPage && step
+      ? {
+          ...step,
+          onPrev: () => beneathBackEntry(step.onPrev),
+          onNext: () => beneathBackEntry(step.onNext),
+        }
+      : step;
+
+  const dismissThenRef = useRef<DrawerDismissThen | null>(null);
+  const unsavedRef = useRef(false);
+  const leave = useLeave(dismissThenRef, unsavedRef);
+  // The phone's sheet slides away before it closes.
+  const sheetCloseRef = useRef<(() => void) | null>(null);
+
+  // What the panel holds stays mounted while the frame around it changes.
+  const body = useMovablePanelBody(variant, Boolean(itemId));
+  // On the sheet each item arrives as a new one; elsewhere the page's own
+  // keys decide.
+  const [shown, setShown] = useState({ itemId, turn: 0 });
+  if (shown.itemId !== itemId)
+    setShown({
+      itemId,
+      turn: shown.turn + (variant === "phone" ? 1 : 0),
+    });
+
+  const frame = {
     ...props,
-    onClose: () => beneathBackEntry(onClose),
-    step: step && {
-      ...step,
-      onPrev: () => beneathBackEntry(step.onPrev),
-      onNext: () => beneathBackEntry(step.onNext),
-    },
+    onClose: close,
+    step: steps,
+    slot: body.dock,
+    unsavedRef,
+    dismissThenRef,
   };
-  return variant === "tablet" ? (
-    <TabletPanel {...over} />
-  ) : (
-    <PhonePanel {...over} />
+
+  return (
+    <>
+      {variant === "desktop" ? (
+        <DesktopPanel {...frame} />
+      ) : !itemId ? null : variant === "tablet" ? (
+        <TabletPanel {...frame} />
+      ) : (
+        <PhonePanel {...frame} closeRef={sheetCloseRef} />
+      )}
+      {itemId &&
+        body.element &&
+        createPortal(
+          <PanelBody
+            key={shown.turn}
+            itemId={itemId}
+            value={{
+              variant,
+              close:
+                variant === "phone" ? () => sheetCloseRef.current?.() : close,
+              step: steps,
+              noun,
+              leave: overPage ? leave : leaveAtOnce,
+              unsavedRef,
+            }}
+          >
+            {children}
+          </PanelBody>,
+          body.element,
+        )}
+    </>
   );
 }
+
+/** What each frame is given: the panel's props and where its content goes. */
+type PanelFrameProps = SidePanelProps & {
+  slot: Ref<HTMLDivElement>;
+  unsavedRef: RefObject<boolean>;
+  dismissThenRef: RefObject<DrawerDismissThen | null>;
+};
 
 function revealOpenRow() {
   // A list can draw its rows twice, for a table and for a phone.
@@ -215,20 +279,23 @@ function PanelBody({
   // The address changed under the panel: its Back entry goes on top again.
   useEffect(scheduleActiveLayerRestoration, [itemId]);
 
+  // Read at the closing: a change of frame is not one.
+  const takesFocusRef = useRef(takesFocus);
+  takesFocusRef.current = takesFocus;
   useEffect(() => {
-    if (!takesFocus) return undefined;
     const body = bodyRef.current;
     const opener = document.activeElement;
     return () => {
       const active = document.activeElement;
       if (
+        takesFocusRef.current &&
         opener instanceof HTMLElement &&
         opener.isConnected &&
         (!active || active === document.body || body?.contains(active))
       )
         opener.focus({ preventScroll: true });
     };
-  }, [takesFocus]);
+  }, []);
   useEffect(() => {
     const body = bodyRef.current;
     if (takesFocus && body && !body.contains(document.activeElement))
@@ -299,13 +366,12 @@ function DesktopPanel({
   onReopen,
   reopenId,
   shortcut,
-  step,
   wideList = false,
   wideItem = false,
-  children,
-}: SidePanelProps) {
+  slot,
+  unsavedRef,
+}: PanelFrameProps) {
   const open = Boolean(itemId);
-  const unsavedRef = useRef(false);
   // The gutter reopens the one shown last.
   const lastIdRef = useRef<string | null>(null);
   if (itemId) lastIdRef.current = itemId;
@@ -383,21 +449,7 @@ function DesktopPanel({
         >
           {/* Kept while a drag has it shut: unmounting would empty a form
               before anything could ask. */}
-          {itemId && (
-            <PanelBody
-              itemId={itemId}
-              value={{
-                variant: "desktop",
-                close: onClose,
-                step,
-                noun,
-                leave: leaveAtOnce,
-                unsavedRef,
-              }}
-            >
-              {children}
-            </PanelBody>
-          )}
+          {itemId && <div ref={slot} className="contents" />}
         </div>
       </div>
     </SplitFramePane>
@@ -405,15 +457,12 @@ function DesktopPanel({
 }
 
 function TabletPanel({
-  itemId,
   noun,
   onClose,
-  step,
-  children,
-}: SidePanelProps) {
-  const dismissThenRef = useRef<DrawerDismissThen | null>(null);
-  const unsavedRef = useRef(false);
-  const leave = useLeave(dismissThenRef, unsavedRef);
+  slot,
+  unsavedRef,
+  dismissThenRef,
+}: PanelFrameProps) {
   return (
     <SlideOverFrame
       label={`${capitalize(noun)} details`}
@@ -426,19 +475,7 @@ function TabletPanel({
       backdropClassName="bg-black/35"
       dismissThenRef={dismissThenRef}
     >
-      <PanelBody
-        itemId={itemId!}
-        value={{
-          variant: "tablet",
-          close: onClose,
-          step,
-          noun,
-          leave,
-          unsavedRef,
-        }}
-      >
-        {children}
-      </PanelBody>
+      <div ref={slot} className="contents" />
     </SlideOverFrame>
   );
 }
@@ -447,16 +484,23 @@ function TabletPanel({
 const PHONE_REST = 0.7;
 const PHONE_STOPS = [PHONE_REST, 1];
 
-function PhonePanel({ itemId, noun, onClose, step, children }: SidePanelProps) {
+function PhonePanel({
+  itemId,
+  noun,
+  onClose,
+  step,
+  slot,
+  unsavedRef,
+  dismissThenRef,
+  closeRef,
+}: PanelFrameProps & { closeRef: Ref<() => void> }) {
   const [open, setOpen] = useState(true);
   const [stop, setStop] = useState<number | null>(PHONE_REST);
-  const dismissThenRef = useRef<DrawerDismissThen | null>(null);
-  const unsavedRef = useRef(false);
-  const leave = useLeave(dismissThenRef, unsavedRef);
   const close = useCallback(() => {
     if (unsavedRef.current) onClose();
     else setOpen(false);
-  }, [onClose]);
+  }, [onClose, unsavedRef]);
+  useImperativeHandle(closeRef, () => close, [close]);
   const swipe = useSidePanelSwipe(step);
 
   return (
@@ -500,19 +544,7 @@ function PhonePanel({ itemId, noun, onClose, step, children }: SidePanelProps) {
             key={itemId}
             className={`flex min-h-0 flex-1 flex-col ${swipe.enterClassName}`}
           >
-            <PanelBody
-              itemId={itemId!}
-              value={{
-                variant: "phone",
-                close,
-                step,
-                noun,
-                leave,
-                unsavedRef,
-              }}
-            >
-              {children}
-            </PanelBody>
+            <div ref={slot} className="contents" />
           </div>
         </div>
       </DrawerContent>
