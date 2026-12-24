@@ -1427,6 +1427,17 @@ export type WhatsAppCampaignTestResponse = z.infer<
   typeof whatsAppCampaignTestResponseSchema
 >;
 
+/** One approved template to one number, to see it on a phone. */
+export const sendWhatsAppTemplateRequestSchema = z.object({
+  /** With the country code: +919876543210. */
+  phoneNo: z.string().max(20),
+  /** By variable key; what is left out is filled with the template's sample. */
+  values: z.record(z.string().max(100), value.min(1)).default({}),
+});
+export type SendWhatsAppTemplateRequest = z.input<
+  typeof sendWhatsAppTemplateRequestSchema
+>;
+
 export const whatsAppCampaignReportResponseSchema = z.object({
   campaign: whatsAppCampaignSchema,
   /** Paid orders within 7 days after a tap on one of its links. */

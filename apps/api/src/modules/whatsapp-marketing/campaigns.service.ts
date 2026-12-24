@@ -10,6 +10,7 @@ import {
   type MarketingLeadsQuery,
   type MarketingLeadsResponse,
   type MarketingOverview,
+  type SendWhatsAppTemplateRequest,
   type UpdateWhatsAppCampaignRequest,
   type WhatsAppAudience,
   type WhatsAppAudienceCountResponse,
@@ -40,6 +41,7 @@ import {
   campaignMessage,
   campaignProblem,
   messageRecord,
+  sampleVariables,
   type CampaignTemplate,
   type HeaderFile,
 } from "./campaign-message.ts";
@@ -51,7 +53,7 @@ import { fromMetaQuality } from "./meta-status.ts";
 import * as templatesRepository from "./templates.repository.ts";
 import { readDraft } from "./templates.service.ts";
 import { isUsNumber } from "./us-numbers.ts";
-import { WHATSAPP } from "./whatsapp-audience.ts";
+import { hasStoppedOffers, WHATSAPP } from "./whatsapp-audience.ts";
 import {
   isLockedName,
   type WhatsAppMarketingContext,
@@ -288,8 +290,8 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
   ): Promise<MarketingAudiencePreviewResponse> =>
     previewPeople(database, WHATSAPP, input);
 
-  /** Everything a send of this campaign needs, or why it can't go. */
-  async function ready(row: CampaignRow) {
+  /** Why nothing at all can be sent now. */
+  function assertCanSend() {
     assertSendingEnabled();
     if (
       context.services.whatsapp.mode !== "cloud" ||
@@ -301,6 +303,11 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
         "WhatsApp is not set up.",
       );
     }
+  }
+
+  /** Everything a send of this campaign needs, or why it can't go. */
+  async function ready(row: CampaignRow) {
+    assertCanSend();
     const variables = readVariables(row.variables);
     const loaded = await loadCampaignTemplate(
       context,
@@ -329,13 +336,41 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
         "Verify your own mobile number to send yourself a test.",
       );
     }
-    if (isUsNumber(person.phone_no)) {
+    assertNotUsNumber(person.phone_no);
+    return await deliverTest(
+      { id, template, headerFile, variables },
+      { phone_no: person.phone_no, user_id: userId },
+      person.display_name ?? "",
+    );
+  }
+
+  function assertNotUsNumber(phoneNo: string) {
+    if (isUsNumber(phoneNo)) {
       throw new AppError(
         409,
         "WHATSAPP_US_NUMBER",
         "Meta does not deliver offers to US numbers.",
       );
     }
+  }
+
+  /** One message to one number, outside any campaign's own sending. */
+  async function deliverTest(
+    {
+      id,
+      template,
+      headerFile,
+      variables,
+    }: {
+      /** The campaign's or the template's, for its tracked buttons. */
+      id: string;
+      template: CampaignTemplate;
+      headerFile: HeaderFile | null;
+      variables: WhatsAppCampaignVariables;
+    },
+    to: { phone_no: string; user_id: string | null },
+    name: string,
+  ) {
     if ((await context.quota()).left === 0) {
       throw new AppError(
         429,
@@ -347,23 +382,15 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
       { ...template, draft: template.draft! },
       variables,
       headerFile,
-      {
-        name: person.display_name ?? "",
-        academyName: await repository.findAcademyName(database),
-      },
+      { name, academyName: await repository.findAcademyName(database) },
       (place) => createLinkToken({ kind: "test", id, place }),
     );
     const result = await context.services.whatsapp.sendTemplate(
-      person.phone_no,
+      to.phone_no,
       message,
     );
     await insertOutgoingMessages(database, [
-      messageRecord(
-        template,
-        { phone_no: person.phone_no, user_id: userId },
-        "campaign_test",
-        result,
-      ),
+      messageRecord(template, to, "campaign_test", result),
     ]);
     if (result.status === "failed") {
       throw new AppError(
@@ -373,6 +400,61 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
       );
     }
     return { sent: true as const };
+  }
+
+  /** A template by itself to any one number, with no campaign. */
+  async function sendTemplate(
+    templateId: string,
+    { phoneNo, values }: SendWhatsAppTemplateRequest,
+  ) {
+    assertCanSend();
+    const { template, headerFile } = await loadCampaignTemplate(
+      context,
+      templateId,
+      { values: {} },
+    );
+    if (template.draft?.header.type === "location") {
+      throw new AppError(
+        409,
+        "WHATSAPP_CAMPAIGN_NOT_READY",
+        "A template with a location can only be sent in a campaign.",
+      );
+    }
+    const variables = template.draft
+      ? sampleVariables(template.draft, values ?? {})
+      : { values: {} };
+    const problem = campaignProblem(
+      template,
+      variables,
+      headerFile,
+      new Date(),
+      false,
+    );
+    if (problem) {
+      throw new AppError(409, "WHATSAPP_CAMPAIGN_NOT_READY", problem);
+    }
+    if (!/^\+[1-9]\d{7,14}$/u.test(phoneNo)) {
+      throw new AppError(
+        409,
+        "WHATSAPP_INVALID_NUMBER",
+        "Enter a valid mobile number with its country code.",
+      );
+    }
+    if (template.category === "marketing") {
+      assertNotUsNumber(phoneNo);
+      if (await hasStoppedOffers(database, phoneNo)) {
+        throw new AppError(
+          409,
+          "WHATSAPP_STOPPED",
+          "This number has stopped our offers.",
+        );
+      }
+    }
+    return await deliverTest(
+      { id: templateId, template, headerFile, variables },
+      { phone_no: phoneNo, user_id: null },
+      "",
+    );
   }
 
   async function schedule(id: string, scheduledAt: string) {
@@ -547,6 +629,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     countAudience,
     previewAudience,
     test,
+    sendTemplate,
     schedule,
     sendNow,
     unschedule,

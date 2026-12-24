@@ -6,6 +6,7 @@ import {
   marketingOverviewQuerySchema,
   marketingOverviewSchema,
   scheduleWhatsAppCampaignRequestSchema,
+  sendWhatsAppTemplateRequestSchema,
   updateWhatsAppCampaignRequestSchema,
   whatsAppAudienceCountRequestSchema,
   whatsAppAudienceCountResponseSchema,
@@ -294,6 +295,26 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.test,
+  );
+  app.post(
+    `${BASE}/templates/:id/send`,
+    {
+      preHandler,
+      config: { rateLimit: perAccount(10, "1 minute") },
+      schema: {
+        operationId: "sendWhatsAppTemplate",
+        tags,
+        summary: "Send an approved template to one number",
+        params,
+        body: sendWhatsAppTemplateRequestSchema,
+        response: {
+          200: jsonResponse("Sent.", whatsAppCampaignTestResponseSchema),
+          429: errorResponse("Today's limit is used up."),
+          ...changeRefused,
+        },
+      },
+    },
+    controller.sendTemplate,
   );
   app.get(
     `${BASE}/campaigns/:id/report`,
