@@ -387,6 +387,7 @@ export function createLabSync(deps: LabSyncDeps) {
   async function reconcile(
     folder: string,
     timeOnly = false,
+    asked?: string,
   ): Promise<Result | Question> {
     const open = questions.get(folder);
     if (open) return { pending: open };
@@ -394,7 +395,8 @@ export function createLabSync(deps: LabSyncDeps) {
     if (!stored) return "none";
     try {
       // The folder's owner, not whoever is signed in: another account's call is refused before it is sent.
-      const account = stored.account ?? (await api.account?.(stored.site));
+      const account =
+        stored.account ?? asked ?? (await api.account?.(stored.site));
       const raw = { ...stored, account };
       const data = await api.get(
         raw.site,
@@ -521,8 +523,8 @@ export function createLabSync(deps: LabSyncDeps) {
   }
 
   /** One round for a folder: read, decide, act. A question is returned, not waited on. */
-  const run = (folder: string): Promise<Result | Question> =>
-    locked(folder, () => reconcile(folder));
+  const run = (folder: string, asked?: string): Promise<Result | Question> =>
+    locked(folder, () => reconcile(folder, false, asked));
 
   return {
     /** Sends the coding time while the learner types: the site counts at most two minutes for a first save, and later only the time since the last one. */
@@ -531,9 +533,13 @@ export function createLabSync(deps: LabSyncDeps) {
       await locked(folder, () => reconcile(folder, true));
     },
     /** "blocked": a question is open. "offline": the site could not be reached. "signed-out": a 401. "failed": the site refused. "error": this computer's files. */
-    async check(folder: string, opts: { wait: boolean }): Promise<Result> {
+    async check(
+      folder: string,
+      /** `account`: who asked; a folder that names no owner is synced as them, not as whoever is signed in by now. */
+      opts: { wait: boolean; account?: string },
+    ): Promise<Result> {
       dismissed.delete(folder);
-      const result = await run(folder);
+      const result = await run(folder, opts.account);
       return typeof result === "string"
         ? result
         : opts.wait

@@ -3,7 +3,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 
 import * as vscode from "vscode";
 
-import { ApiError, wayOut, type Api } from "./api.ts";
+import { ApiError, wayOut, WrongAccountError, type Api } from "./api.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
@@ -427,7 +427,7 @@ export function createLabs(deps: LabsDeps) {
     updateRunnable();
     if (skipped.length) showInfo(`Skipped: ${skipped.join(", ")}`);
     // Newer online code is pulled (or asked about) before anything runs or opens.
-    await sync.check(folder, { wait: true }).catch(logSyncError);
+    await sync.check(folder, { wait: true, account }).catch(logSyncError);
     return { folder, entryFile };
   }
 
@@ -515,6 +515,8 @@ export function createLabs(deps: LabsDeps) {
         }
       }
     } catch (error) {
+      // A request that outlived a reload is dropped quietly for another account.
+      if (asked !== undefined && error instanceof WrongAccountError) return;
       fail(error);
     }
   }

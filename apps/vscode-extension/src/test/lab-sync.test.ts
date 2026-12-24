@@ -341,6 +341,18 @@ describe("lab sync", () => {
     assert.deepEqual(h.puts, []);
   });
 
+  it("a sync asked for by one account never gives an older folder to the next one", async () => {
+    const dir = await labFolder("A's work");
+    const h = harness();
+    h.who = "B";
+    assert.equal(
+      await h.sync.check(dir, { wait: true, account: "A" }),
+      "signed-out",
+    );
+    assert.deepEqual(h.puts, []);
+    assert.equal((await stateOf(dir)).account, undefined);
+  });
+
   it("a folder from an older version belongs to the first account that syncs it", async () => {
     const dir = await labFolder("A");
     const h = harness();
