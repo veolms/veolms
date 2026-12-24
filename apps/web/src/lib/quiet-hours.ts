@@ -57,11 +57,14 @@ function toMinutes(time: string): number {
  * saved times: the state's own `active` is only true for when it was read.
  */
 export function isAccountQuiet(
-  { schedule, override }: NotificationQuietHoursState,
+  { schedule, override, windowEndsAt }: NotificationQuietHoursState,
   now = new Date(),
 ): boolean {
   if (!schedule) return false;
   if (override && now.getTime() < Date.parse(override.expiresAt)) return false;
+  // A window the server says is running lasts until its own end, also when
+  // the clocks go back and the end time comes round twice.
+  if (windowEndsAt && now.getTime() < Date.parse(windowEndsAt)) return true;
   return isQuietAt(
     now,
     {

@@ -84,7 +84,10 @@ export function useNotificationPreferences(options?: { enabled?: boolean }) {
 
 const quietHoursWriteVersions = new Map<string, number>();
 
-/** Marks a successful quiet-hours save for one account. */
+/**
+ * Marks a quiet-hours change for one account (saved here, or heard of from
+ * another device): an answer asked for before it is old.
+ */
 export function noteNotificationQuietHoursWrite(
   accountId: string | null,
 ): void {
@@ -136,7 +139,8 @@ export function quietHoursQueryOptions(
       if (quietHoursWriteVersion(userId) !== writeVersion) {
         const cached =
           queryClient.getQueryData<NotificationQuietHoursState>(key);
-        if (cached) return cached;
+        // Nothing kept yet: the change came from another device.
+        return cached ?? load();
       }
       return response;
     });

@@ -18,7 +18,11 @@ import { getChatPrefs, inQuietHours } from "../../store/chatPrefs.store";
 import { setNativeChatOnScreen } from "../../native-bridge";
 import { assistantKeys } from "../assistant/assistant.keys";
 import { applyAssistantCardEvent } from "../assistant/assistant.live";
-import { notificationKeys, quietHoursQueryOptions } from "../notifications";
+import {
+  notificationKeys,
+  noteNotificationQuietHoursWrite,
+  quietHoursQueryOptions,
+} from "../notifications";
 import { whatsAppChatKeys } from "../whatsapp-chats/whatsapp-chats.keys";
 import {
   closeChatNotifications,
@@ -625,7 +629,9 @@ function attach(next: EventSource) {
   next.addEventListener("notifications.changed", () => {
     void client?.invalidateQueries({ queryKey: notificationKeys.summary() });
     void client?.invalidateQueries({ queryKey: notificationKeys.lists() });
-    // Quiet hours may have been changed on another device.
+    // Quiet hours may have been changed on another device: an answer still
+    // on its way may be from before that.
+    noteNotificationQuietHoursWrite(viewer);
     void client?.invalidateQueries({
       queryKey: notificationKeys.quietHours(viewer),
     });
