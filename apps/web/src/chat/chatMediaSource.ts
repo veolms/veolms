@@ -31,12 +31,25 @@ const UPLOAD_ID =
   /\/chat\/uploads\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=[/?#]|$)/i;
 
 /** The upload a chat file's address points at, or null (a local copy). */
-export function chatUploadIdOf(src: string): string | null {
+export function chatFileIdIn(src: string): string | null {
   if (!src || src.startsWith("blob:") || src.startsWith("data:")) return null;
-  if (!canKeepChatMedia()) return null;
   // A CDN link (`?t=`) stands for the API path it came with.
   const path = chatService.apiPathOf(src) ?? src;
   return UPLOAD_ID.exec(path)?.[1] ?? null;
+}
+
+/** The same, on a device that can keep files; null on one that cannot. */
+export function chatUploadIdOf(src: string): string | null {
+  return canKeepChatMedia() ? chatFileIdIn(src) : null;
+}
+
+/**
+ * The upload whose photo this page can show from its own copy: kept on the
+ * device, or (a device that cannot keep files) just sent from here.
+ */
+export function chatPhotoIdOf(src: string): string | null {
+  const id = chatFileIdIn(src);
+  return id && (canKeepChatMedia() || peekShown("image", id)) ? id : null;
 }
 
 const uploadRef = (uploadId: string) => ({
