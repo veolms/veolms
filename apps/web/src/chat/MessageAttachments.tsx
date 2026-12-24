@@ -107,7 +107,13 @@ export function MessageAttachments({
             <div className="grid w-72 max-w-full grid-cols-2 gap-1">
               {media.slice(0, 4).map((attachment, index) => (
                 <MediaTile
-                  key={attachment.id}
+                  // A photo keeps its tile when the message is sent (the
+                  // server gives the file another id).
+                  key={
+                    attachment.kind === "image"
+                      ? `photo-${index}`
+                      : attachment.id
+                  }
                   attachment={attachment}
                   more={index === 3 && media.length > 4 ? media.length - 4 : 0}
                   onOpen={() => onOpenMedia(viewable, index)}
