@@ -5,6 +5,7 @@ export {
   type WhatsAppService,
 } from "./whatsapp.service.ts";
 export {
+  addContact,
   addListConsents,
   insertOutgoingMessages,
   markAnswered,

@@ -17,6 +17,7 @@ import type { Kysely } from "kysely";
 import { AppError } from "../../lib/errors.ts";
 import { decodeCursor, encodeCursor } from "../../lib/time-cursor.ts";
 import {
+  addContact,
   insertOutgoingMessages,
   markAnswered,
   sendOutcome,
@@ -26,6 +27,7 @@ import {
 import {
   templateRecord,
   type CampaignsService,
+  type WhatsAppMarketingContext,
 } from "../whatsapp-marketing/index.ts";
 import {
   presentChat,
@@ -57,11 +59,13 @@ export function createChatsService({
   database,
   services,
   campaigns,
+  numberInfo,
   logger,
 }: {
   database: Kysely<Database>;
   services: Pick<AppServices, "whatsapp">;
   campaigns: Pick<CampaignsService, "prepareTemplate">;
+  numberInfo: WhatsAppMarketingContext["numberInfo"];
   logger: FastifyBaseLogger;
 }) {
   const changed = () => signalWhatsAppStaff(database, logger);
@@ -110,6 +114,22 @@ export function createChatsService({
 
   async function get(id: string) {
     const [chat] = await present([await required(id)]);
+    return { chat: chat! };
+  }
+
+  /** The chat with a number, made if there is none. Sends nothing. */
+  async function start(phoneNo: string) {
+    const own = (await numberInfo())?.displayPhoneNumber?.replace(/\D/gu, "");
+    if (own === phoneNo.slice(1)) {
+      throw new AppError(
+        409,
+        "WHATSAPP_OWN_NUMBER",
+        "This is our own WhatsApp number.",
+      );
+    }
+    await addContact(database, phoneNo);
+    const row = await repository.findChatByNumber(database, phoneNo);
+    const [chat] = await present([row]);
     return { chat: chat! };
   }
 
@@ -224,11 +244,14 @@ export function createChatsService({
   ) {
     const chat = await required(id);
     return await once(chat, userId, clientId, async () => {
-      if (replyUntil(chat.last_incoming_at!) <= new Date()) {
+      const wrote = chat.last_incoming_at;
+      if (!wrote || replyUntil(wrote) <= new Date()) {
         throw new AppError(
           409,
           "WHATSAPP_WINDOW_CLOSED",
-          "They last wrote more than 24 hours ago. Send a template instead.",
+          wrote
+            ? "They last wrote more than 24 hours ago. Send a template instead."
+            : "They haven't written to us yet. Send a template instead.",
         );
       }
       return {
@@ -265,7 +288,7 @@ export function createChatsService({
     });
   }
 
-  return { list, get, summary, messages, read, send, sendTemplate };
+  return { list, start, get, summary, messages, read, send, sendTemplate };
 }
 
 export type ChatsService = ReturnType<typeof createChatsService>;

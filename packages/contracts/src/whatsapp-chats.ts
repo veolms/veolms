@@ -152,6 +152,23 @@ export type WhatsAppChatSummary = z.infer<typeof whatsAppChatSummarySchema>;
 
 export const whatsAppChatParamsSchema = z.object({ id: z.uuid() });
 
+/**
+ * Opens the chat with a number, to write to someone new. Nothing is sent, and
+ * it joins the list with its first message.
+ */
+export const startWhatsAppChatRequestSchema = z.object({
+  /** With the country code: +919876543210. */
+  phoneNo: z
+    .string()
+    .regex(
+      /^\+[1-9]\d{7,14}$/u,
+      "Enter a valid mobile number with its country code.",
+    ),
+});
+export type StartWhatsAppChatRequest = z.input<
+  typeof startWhatsAppChatRequestSchema
+>;
+
 export const whatsAppChatMessagesQuerySchema = z.object({
   /** Older than this page. */
   cursor: z.string().max(200).optional(),

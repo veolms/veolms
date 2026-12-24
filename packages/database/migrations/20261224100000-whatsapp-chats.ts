@@ -9,7 +9,8 @@ import { sql, type Kysely } from "kysely";
  *   who wrote it and their own id for it (so it is sent once), and `pending`
  *   while it is on its way.
  * - `whatsapp_contacts`: an id for addresses (never the number), and what
- *   the inbox is ordered and badged by. Chats from before start as read.
+ *   the inbox is ordered and badged by. A chat is listed once something was
+ *   said in it (`last_message_at`); those from before start as read.
  */
 const permission = {
   key: "whatsapp.answer",
@@ -85,7 +86,7 @@ export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
     create index idx_whatsapp_contacts_inbox
       on whatsapp_contacts (last_message_at desc, id desc)
-      where last_incoming_at is not null
+      where last_message_at is not null
   `.execute(database);
   await sql`
     create index idx_whatsapp_contacts_unread

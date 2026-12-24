@@ -2,6 +2,7 @@ import type {
   ReadWhatsAppChatRequest,
   SendWhatsAppChatMessageRequest,
   SendWhatsAppChatTemplateRequest,
+  StartWhatsAppChatRequest,
   WhatsAppChatListQuery,
 } from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
@@ -16,6 +17,9 @@ export function createChatsController(service: ChatsService) {
       request: FastifyRequest<{ Querystring: WhatsAppChatListQuery }>,
     ) => await service.list(request.query),
     summary: async () => await service.summary(),
+    start: async (
+      request: FastifyRequest<{ Body: StartWhatsAppChatRequest }>,
+    ) => await service.start(request.body.phoneNo),
     get: async (request: WithId) => await service.get(request.params.id),
     messages: async (
       request: FastifyRequest<{

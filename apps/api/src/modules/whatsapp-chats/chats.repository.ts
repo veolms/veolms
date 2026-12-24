@@ -1,6 +1,6 @@
 /**
- * The team's WhatsApp inbox: one chat per number that wrote to us. A
- * verification code (`kind = 'otp'`) is never read here.
+ * The team's WhatsApp inbox: one chat per number, listed once something was
+ * said in it. A verification code (`kind = 'otp'`) is never read here.
  */
 import type { WhatsAppChatFilter } from "@veolms/contracts";
 import type { DatabaseExecutor } from "@veolms/database";
@@ -16,14 +16,11 @@ interface Place {
 }
 
 /** `k`, because that is what `STOPPED` reads. */
-const chats = (database: DatabaseExecutor) =>
-  database
-    .selectFrom("whatsapp_contacts as k")
-    .where("k.last_incoming_at", "is not", null)
-    .where("k.last_message_at", "is not", null);
+const contacts = (database: DatabaseExecutor) =>
+  database.selectFrom("whatsapp_contacts as k");
 
 const chatRows = (database: DatabaseExecutor) =>
-  chats(database).select([
+  contacts(database).select([
     "k.id",
     "k.phone_no",
     "k.profile_name",
@@ -44,7 +41,7 @@ export async function listChats(
     limit: number;
   },
 ) {
-  let query = chatRows(database);
+  let query = chatRows(database).where("k.last_message_at", "is not", null);
   if (options.filter === "unread") {
     query = query.where("k.unread_count", ">", 0);
   }
@@ -79,14 +76,22 @@ export async function listChats(
     .execute();
 }
 
+/** Listed or not: a chat just started is open before it has a message. */
 export function findChat(database: DatabaseExecutor, id: string) {
   return chatRows(database).where("k.id", "=", id).executeTakeFirst();
+}
+
+export function findChatByNumber(database: DatabaseExecutor, phoneNo: string) {
+  return chatRows(database)
+    .where("k.phone_no", "=", phoneNo)
+    .executeTakeFirstOrThrow();
 }
 
 export async function countUnreadChats(
   database: DatabaseExecutor,
 ): Promise<number> {
-  const row = await chats(database)
+  const row = await contacts(database)
+    .where("k.last_message_at", "is not", null)
     .where("k.unread_count", ">", 0)
     .select((eb) => eb.fn.countAll<string>().as("total"))
     .executeTakeFirstOrThrow();
