@@ -13,9 +13,13 @@ import { Academy, expect, test } from "./support/test";
 
 test.use(FAKE_MICROPHONE);
 
-async function openGroupChat(page: Page, academy: Academy) {
+async function openGroupChat(
+  page: Page,
+  academy: Academy,
+  title = "Voice Course",
+) {
   const course = await academy.createCourse({
-    title: "Voice Course",
+    title,
     pricing: "free",
   });
   await academy.signInAsAdmin();
@@ -835,4 +839,38 @@ test("a voice message plays from the device while it is still on its way", async
     page.getByRole("button", { name: "Pause voice message" }),
   ).toHaveCount(1);
   await expect(page.getByText("Can’t be played")).toHaveCount(0);
+});
+
+test("Back leaves a chat whose recording has stopped, and keeps it as the draft", async ({
+  page,
+  academy,
+}) => {
+  // A title of its own: the list holds the chats of the tests before.
+  const roomId = await openGroupChat(page, academy, "Draft Course");
+  // Into the chat from the list, so Back has the list to go to.
+  await page.goto("/chat");
+  const row = page
+    .getByRole("list", { name: "Chats" })
+    .getByText("Draft Course");
+  await row.first().click();
+  await expect(page).toHaveURL(new RegExp(roomId, "u"));
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  const send = page.getByRole("button", { name: "Send voice message" });
+  await expect(send).toBeVisible();
+  await page.waitForTimeout(1_500);
+
+  // Leaving for another page stops it and keeps it.
+  await page
+    .getByRole("link", { name: "Courses", exact: true })
+    .first()
+    .click();
+  await expect(send).toHaveCount(0);
+  await page.goBack();
+  await expect(send).toBeVisible();
+
+  await page.goBack();
+  await expect(page).not.toHaveURL(new RegExp(roomId, "u"));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await row.first().click();
+  await expect(send).toBeVisible();
 });
