@@ -151,6 +151,12 @@ type PhotoProps = Omit<
   holdingClassName?: string;
 };
 
+/**
+ * The address of a photo that will never load: its message didn't send and
+ * this browser can no longer read the file.
+ */
+export const LOST_PHOTO = "blob:gone";
+
 /** A chat photo, or, once it can't be loaded, what stands for it. */
 export function ChatImage({
   failure,
@@ -159,8 +165,10 @@ export function ChatImage({
   /** Shown when it can't be loaded (the default: a broken-picture icon). */
   failure?: ReactNode;
 }) {
+  const failed = useChatPhotoFailed(props.src);
+  const lost = props.src === LOST_PHOTO;
   // While failed the photo is gone, so a retry starts it from the beginning.
-  if (!useChatPhotoFailed(props.src)) return <Photo {...props} />;
+  if (!failed && !lost) return <Photo {...props} />;
   return (
     failure ?? (
       <span

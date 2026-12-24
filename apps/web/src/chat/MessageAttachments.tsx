@@ -10,7 +10,12 @@ import { chatService } from "../services/chat";
 import { fileTone } from "../lib/fileTone";
 import { cn } from "../lib/utils";
 import { formatBytes, formatDuration } from "./chatFormat";
-import { ChatImage, retryChatPhoto, useChatPhotoFailed } from "./ChatImage";
+import {
+  ChatImage,
+  LOST_PHOTO,
+  retryChatPhoto,
+  useChatPhotoFailed,
+} from "./ChatImage";
 import { previewKind } from "./FilePreview";
 import { PdfFirstPage } from "./PdfFirstPage";
 import { VoiceMessage } from "./VoiceMessage";
@@ -196,13 +201,16 @@ function MediaTile({
             decoding="async"
             className="size-full object-cover"
             failure={
-              <span
-                data-photo-state="failed"
-                className="flex size-full flex-col items-center justify-center gap-1 px-2 text-center text-[0.72rem] leading-snug text-(--muted)"
-              >
-                <ImageBroken size={24} aria-hidden="true" />
-                Couldn’t load. Tap to try again
-              </span>
+              // A lost one has nothing to try again: the icon alone.
+              url === LOST_PHOTO ? undefined : (
+                <span
+                  data-photo-state="failed"
+                  className="flex size-full flex-col items-center justify-center gap-1 px-2 text-center text-[0.72rem] leading-snug text-(--muted)"
+                >
+                  <ImageBroken size={24} aria-hidden="true" />
+                  Couldn’t load. Tap to try again
+                </span>
+              )
             }
           />
         ) : (

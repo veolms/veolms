@@ -19,6 +19,7 @@ import type { ChatThread, OutgoingMessage } from "../services/chat";
 import { StorageFullNotice } from "../storage/StorageFullNotice";
 import { useHasMouse } from "./useHasMouse";
 import { dayLabel, sameDay } from "./chatFormat";
+import { LOST_PHOTO } from "./ChatImage";
 import { DAY_PILL } from "./chatTheme";
 import { useFloatingDayChip } from "./useFloatingDayChip";
 import { FailedMark } from "./BubbleMeta";
@@ -190,7 +191,11 @@ function asMessage(
       height: file.height ?? null,
       durationMs: file.durationMs ?? null,
       waveform: file.waveform ?? null,
-      url: file.previewUrl ?? "blob:pending",
+      url:
+        file.previewUrl ??
+        (file.kind === "image" && outgoing.status === "failed"
+          ? LOST_PHOTO
+          : "blob:pending"),
     })),
     pinned: false,
     createdAt: outgoing.createdAt,
