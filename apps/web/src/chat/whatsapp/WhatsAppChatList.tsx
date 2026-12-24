@@ -36,19 +36,22 @@ export const WHATSAPP_SEARCH_ID = "whatsapp-chat-search";
 export function WhatsAppChatList({
   selectedId,
   onSelect,
+  filter,
+  onFilter,
   starting,
   onStarting,
   onToast,
 }: {
   selectedId: string | null;
   onSelect: (id: string) => void;
+  filter: WhatsAppChatFilter;
+  onFilter: (filter: WhatsAppChatFilter) => void;
   /** The "New chat" panel is over the list. */
   starting: boolean;
   onStarting: (starting: boolean) => void;
   onToast: (message: string) => void;
 }) {
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<WhatsAppChatFilter>("all");
   const term = useDebounce(search.trim(), 300);
   const list = useWhatsAppChats({ filter, search: term || undefined });
   const unread = useWhatsAppUnreadChats(true);
@@ -91,7 +94,7 @@ export function WhatsAppChatList({
       <FilterChips
         ariaLabel="Filter chats"
         value={filter}
-        onChange={setFilter}
+        onChange={onFilter}
         className="shrink-0 px-3 pt-2 pb-3"
         items={FILTERS.map((item) => ({
           ...item,

@@ -2,6 +2,7 @@ import "./chat.css";
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   type DragEvent as ReactDragEvent,
   type ReactNode,
@@ -38,6 +39,13 @@ export function ChatFrame({
   children?: ReactNode;
 }) {
   const areaRef = useRef<HTMLDivElement>(null);
+  // The shell's padding comes off while Chats is open (chat.css). Before the
+  // list is measured, and with no paint without it between Chats and WhatsApp.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-chat-page", "");
+    return () => root.removeAttribute("data-chat-page");
+  }, []);
   const { width: listWidth, handleProps } = useChatListWidth(areaRef);
   const prefs = useChatPrefs();
 
@@ -59,13 +67,6 @@ export function ChatFrame({
       window.removeEventListener("dragover", ignore);
       window.removeEventListener("drop", ignore);
     };
-  }, []);
-
-  // The shell's padding comes off while Chats is open (chat.css).
-  useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-chat-page", "");
-    return () => root.removeAttribute("data-chat-page");
   }, []);
 
   return (
