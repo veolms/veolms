@@ -3,6 +3,7 @@ import {
   workshopCourseSectionsResponseSchema,
   importWorkshopRegistrantsRequestSchema,
   importWorkshopRegistrantsResponseSchema,
+  checkWorkshopImportResponseSchema,
   publishWorkshopRequestSchema,
   emailWorkshopLearnersRequestSchema,
   emailWorkshopLearnersResponseSchema,
@@ -474,6 +475,32 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.importRegistrants,
+  );
+
+  app.post(
+    "/workshops/admin/:workshopId/registrants/import/check",
+    {
+      preHandler: manages,
+      schema: {
+        operationId: "checkWorkshopImport",
+        tags,
+        summary:
+          "What importing these rows would do; writes nothing, sends nothing",
+        params: workshopIdParamsSchema,
+        body: importWorkshopRegistrantsRequestSchema,
+        response: {
+          200: jsonResponse(
+            "One entry for each row, in order.",
+            checkWorkshopImportResponseSchema,
+          ),
+          400: errorResponse("Invalid request"),
+          ...common,
+          404: errorResponse("Workshop not found"),
+          409: errorResponse("The workshop was cancelled"),
+        },
+      },
+    },
+    controller.checkImport,
   );
 
   app.delete(

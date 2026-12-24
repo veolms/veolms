@@ -255,6 +255,14 @@ export function createWorkshopsController({
     );
   }
 
+  async function checkImport(
+    request: FastifyRequest<
+      WorkshopParams & { Body: ImportWorkshopRegistrantsRequest }
+    >,
+  ) {
+    return await service.checkImport(request.params.workshopId, request.body);
+  }
+
   async function listCourseSections(request: FastifyRequest<WorkshopParams>) {
     return {
       items: await service.listCourseSections(request.params.workshopId),
@@ -311,6 +319,7 @@ export function createWorkshopsController({
     addRegistrant,
     removeRegistrant,
     importRegistrants,
+    checkImport,
     listCourseSections,
     myNextWorkshop,
     myHomeWorkshops,
