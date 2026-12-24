@@ -16,6 +16,14 @@ import { blankDraft } from "./templateDraft";
 const nameKey = (draft: WhatsAppTemplateDraft) =>
   `${draft.name} ${draft.language}`;
 
+/** Why a name can't be used, by the server's code. */
+const NAME_REFUSALS: Record<string, string | undefined> = {
+  WHATSAPP_TEMPLATE_NAME_TAKEN:
+    "Another template has this name in this language.",
+  WHATSAPP_TEMPLATE_NAME_HELD:
+    "This name was used by a deleted template. Choose another name.",
+};
+
 interface FormValue {
   /** Null until a new template is first saved. */
   id: string | null;
@@ -36,8 +44,8 @@ export function useTemplateForm(
   const update = useUpdateWhatsAppTemplate();
   const submit = useSubmitWhatsAppTemplate();
   const savedId = useRef<string | null>(template?.id ?? null);
-  /** The name and language the server said another template has. */
-  const taken = useRef<string | null>(null);
+  /** The name and language that can't be used, and why. */
+  const taken = useRef<{ key: string; message: string } | null>(null);
   // What the server had on opening: its later copies never replace typing.
   const [serverDraft] = useState(() => template?.draft ?? blankDraft());
 
@@ -48,9 +56,9 @@ export function useTemplateForm(
     try {
       return await work();
     } catch (error) {
-      if (getApiError(error).code === "WHATSAPP_TEMPLATE_NAME_TAKEN") {
-        taken.current = nameKey(draft);
-      }
+      const { code } = getApiError(error);
+      const message = code ? NAME_REFUSALS[code] : undefined;
+      if (message) taken.current = { key: nameKey(draft), message };
       throw error;
     }
   }
@@ -116,8 +124,9 @@ export function useTemplateForm(
     /** Forgets what was typed, for "Discard". */
     discard: autosync.discard,
     isSaved: savedId.current !== null,
-    /** Whether another template has this name in this language. */
-    isNameTaken: () => taken.current === nameKey(draft),
+    /** Why the name can't be used, or null. */
+    nameRefusal: () =>
+      taken.current?.key === nameKey(draft) ? taken.current.message : null,
     /** The draft's id once it has one, also right after a save. */
     savedId: () => savedId.current,
   };
