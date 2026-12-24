@@ -2,11 +2,11 @@ import { lazy, Suspense, useState } from "react";
 import { Navigate } from "react-router";
 
 import type { Route } from "./+types/whatsapp";
-import { ChatListSkeleton } from "../../chat/ChatSkeletons";
 import {
   loadedWhatsAppChatPage,
   loadWhatsAppChatPage,
 } from "../../chat/whatsapp/loadWhatsAppChatPage";
+import { WhatsAppChatLoading } from "../../chat/whatsapp/WhatsAppChatLoading";
 import { getRouteMeta } from "../../routing/routeDescriptors";
 import { useCapabilities } from "../../services/authorization";
 
@@ -30,9 +30,9 @@ export default function WhatsAppChatRoute() {
   if (isSuccess && !can("whatsapp.answer"))
     return <Navigate to="/chat" replace />;
   return isPending ? (
-    <ChatListSkeleton />
+    <WhatsAppChatLoading withSwitch={false} />
   ) : (
-    <Suspense fallback={<ChatListSkeleton />}>
+    <Suspense fallback={<WhatsAppChatLoading withSwitch />}>
       <WhatsAppChatPage />
     </Suspense>
   );
