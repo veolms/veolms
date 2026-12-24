@@ -120,7 +120,8 @@ export function ChatHeader({
   >;
   infoLabel: string;
   onBack: () => void;
-  onOpenInfo: () => void;
+  /** Without it the name is not a button. */
+  onOpenInfo?: (() => void) | undefined;
   hidden?: boolean;
   children?: ReactNode;
 }) {
@@ -142,8 +143,9 @@ export function ChatHeader({
       <button
         type="button"
         onClick={onOpenInfo}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent py-1 pr-2 pl-0 text-left text-(--text)"
-        aria-label={infoLabel}
+        disabled={!onOpenInfo}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent py-1 pr-2 pl-0 text-left text-(--text) disabled:cursor-default"
+        aria-label={onOpenInfo ? infoLabel : undefined}
       >
         <ChatAvatar name={title} size="md" {...avatar} />
         <span className="min-w-0">
