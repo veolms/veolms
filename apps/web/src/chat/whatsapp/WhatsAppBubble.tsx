@@ -122,22 +122,24 @@ export const WhatsAppBubble = memo(function WhatsAppBubble({
           </div>
         ) : null}
         <Attachment message={message} />
-        {message.type === "unsupported" ? (
-          <span className="text-(--muted) italic">
-            <Prohibit
-              size={15}
-              aria-hidden="true"
-              className="mr-1.5 inline-block align-[-0.15em]"
-            />
-            This message can’t be shown here.
-          </span>
-        ) : message.text ? (
-          <MessageText text={message.text} />
-        ) : message.type === "template" ? (
-          <span>{message.templateName}</span>
-        ) : null}
-        {/* Keeps the last line clear of the time, as in Chat's bubbles. */}
-        <BubbleMeta spacer overlay={false} time={time} ticks={ticks} />
+        <div>
+          {message.type === "unsupported" ? (
+            <span className="text-(--muted) italic">
+              <Prohibit
+                size={15}
+                aria-hidden="true"
+                className="mr-1.5 inline-block align-[-0.15em]"
+              />
+              This message can’t be shown here.
+            </span>
+          ) : message.text ? (
+            <MessageText text={message.text} />
+          ) : message.type === "template" ? (
+            <span>{message.templateName}</span>
+          ) : null}
+          {/* Keeps the last line clear of the time, as in Chat's bubbles. */}
+          <BubbleMeta spacer overlay={false} time={time} ticks={ticks} />
+        </div>
         <BubbleMeta overlay={false} time={time} ticks={ticks} />
       </div>
       {message.status === "failed" ? (
