@@ -81,13 +81,15 @@ function RowMenu({
         ) : null}
         {template.status === "approved" && !template.deletedAt ? (
           <>
-            <DropdownMenuItem
-              dismissBeforeClick
-              onClick={() => onDialog({ kind: "send", template })}
-            >
-              <Phone />
-              Send template
-            </DropdownMenuItem>
+            {template.editable ? (
+              <DropdownMenuItem
+                dismissBeforeClick
+                onClick={() => onDialog({ kind: "send", template })}
+              >
+                <Phone />
+                Send template
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem dismissBeforeClick onClick={onUse}>
               <Send />
               New campaign
