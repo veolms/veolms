@@ -159,7 +159,11 @@ export function useVoiceRecorder({
       // Never left recording when the box goes away: stopped, not sent.
       // One already being sent goes where it was asked to.
       if (!leave) cancelledRef.current = true;
-      else if (!resolveRef.current) {
+      else if (
+        recorder &&
+        recorder.state !== "inactive" &&
+        !resolveRef.current
+      ) {
         resolveRef.current = (recording) => {
           if (recording) leave(recording);
         };
