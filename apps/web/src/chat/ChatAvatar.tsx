@@ -36,6 +36,18 @@ const TONES = [
   "#8d8d86",
 ] as const;
 
+/**
+ * Pictures that lately failed to load. Drawn again (another list, another
+ * page), such a one goes straight to its mark instead of a blank circle.
+ */
+const broken = new Set<string>();
+const BROKEN_MS = 5 * 60_000;
+
+function rememberBroken(url: string) {
+  broken.add(url);
+  setTimeout(() => broken.delete(url), BROKEN_MS);
+}
+
 function toneFor(name: string): string {
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
@@ -69,7 +81,9 @@ export function ChatAvatar({
   size?: keyof typeof SIZES;
   className?: string;
 }) {
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(() =>
+    url && broken.has(url) ? url : null,
+  );
   // A group picture's CDN link that stopped working: read through the API.
   const [fallback, setFallback] = useState<{ from: string; to: string }>();
   const shown = url && fallback?.from === url ? fallback.to : url;
@@ -93,7 +107,10 @@ export function ChatAvatar({
           onError={() => {
             const to = chatService.fileFallbackUrl(shown);
             if (to && url) setFallback({ from: url, to });
-            else setFailed(shown);
+            else {
+              setFailed(shown);
+              if (url) rememberBroken(url);
+            }
           }}
           className="size-full object-cover"
         />

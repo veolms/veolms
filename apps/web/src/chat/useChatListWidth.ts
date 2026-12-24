@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 const STORAGE_KEY = "veolms.chat.listWidth";
 const MIN_WIDTH = 300;
@@ -35,10 +35,13 @@ export function useChatListWidth(areaRef: React.RefObject<HTMLElement | null>) {
   const [areaWidth, setAreaWidth] = useState(0);
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
-  useEffect(() => {
+  // Before the first paint: drawn at its narrowest first, the whole page
+  // jumped sideways each time Chats and WhatsApp were switched.
+  useLayoutEffect(() => {
     setChosen(readSaved());
     const area = areaRef.current;
     if (!area) return;
+    setAreaWidth(area.clientWidth);
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setAreaWidth(entry.contentRect.width);
     });
