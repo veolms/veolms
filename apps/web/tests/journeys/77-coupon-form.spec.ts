@@ -153,11 +153,54 @@ test("turning the phone during a save still closes the coupon once it is saved",
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(discount(page)).toHaveValue("30");
   // Pressed again meanwhile: it is not sent twice.
-  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(
+    page.getByRole("button", { name: "Save changes" }),
+  ).toBeDisabled();
   answer();
   await expect(page).toHaveURL(/\/coupons$/u);
   await expect(discount(page)).toBeHidden();
   expect(saves).toBe(1);
+});
+
+test("nothing can be typed during a save, and typing works again when it fails", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { id, code } = await createCoupon(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`**/v1/coupons/${id}`, async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    await held;
+    return route.abort();
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/coupons/${id}`);
+  await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+  const field = page.getByLabel(/Discount Value/u);
+  const pressAndType = async (key: string) => {
+    const box = (await field.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 3, box.y + box.height / 2);
+    await page.keyboard.press("End");
+    await page.keyboard.type(key);
+  };
+  await field.fill("3");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await pressAndType("5");
+  await expect(field).toHaveValue("3");
+
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect(field).toHaveValue("3");
+  // The panel has slid in.
+  await page.getByRole("button", { name: "Cancel" }).click({ trial: true });
+  await pressAndType("5");
+  await expect(field).toHaveValue("3");
+
+  answer();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await pressAndType("5");
+  await expect(field).toHaveValue("35");
 });
 
 test("saving keeps a bundle's discount that changed while the coupon was open", async ({

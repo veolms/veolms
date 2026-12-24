@@ -69,7 +69,7 @@ interface CouponDraft {
 export interface CouponOpening {
   draft: CouponDraft | null;
   /** The form on the screen now; none once it closed. */
-  form: { close: () => void; showError: (message: string) => void } | null;
+  form: { close: () => void; saveFailed: (message: string) => void } | null;
   saving: boolean;
   /** Saved: it closes without a question. */
   finished: boolean;
@@ -236,6 +236,7 @@ export function CouponForm({
   // Bundle rules have no editor here; they are kept as they are on save.
   const [otherRules, setOtherRules] = useState<CouponDiscountRule[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(() => openingRef.current.saving);
   const [showMore, setShowMore] = useState(draft?.showMore ?? false);
 
   // What the form held when it was filled in, to tell unsaved typing.
@@ -266,7 +267,13 @@ export function CouponForm({
   });
   useEffect(() => {
     const opening = openingRef.current;
-    opening.form = { close, showError: setErrorMessage };
+    opening.form = {
+      close,
+      saveFailed: (message) => {
+        setErrorMessage(message);
+        setSaving(false);
+      },
+    };
     return () => {
       opening.form = null;
     };
@@ -523,12 +530,9 @@ export function CouponForm({
     });
 
     opening.saving = true;
+    setSaving(true);
     try {
-      if (isEditMode) {
-        if (!existingCoupon) {
-          setErrorMessage("Could not load coupon details to update.");
-          return;
-        }
+      if (existingCoupon) {
         // No minOrderAmount, description or isActive: this form does not
         // edit them, so the stored ones must be left as they are.
         const payload: UpdateCouponRequest = {
@@ -569,14 +573,13 @@ export function CouponForm({
       opening.form?.close();
     } catch (err) {
       const { message } = getApiError(err);
-      if (opening.form) opening.form.showError(message);
+      if (opening.form) opening.form.saveFailed(message);
       else setNotice?.(`${cleanCode} was not saved. ${message}`);
     } finally {
       opening.saving = false;
     }
   };
 
-  const isSubmitting = createMutation.isPending || updateMutation.isPending;
   const header = (
     <SidePanelHeader title={isEditMode ? "Edit coupon" : "New coupon"} />
   );
@@ -637,7 +640,11 @@ export function CouponForm({
         noValidate
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-4.25 overflow-y-auto px-5 py-4.5">
+        <div
+          // What is typed during a save would be lost when it closes.
+          inert={saving}
+          className="flex min-h-0 flex-1 flex-col gap-4.25 overflow-y-auto px-5 py-4.5"
+        >
           <div>
             <CouponTicket
               {...typed}
@@ -917,8 +924,8 @@ export function CouponForm({
             >
               Cancel
             </button>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? (
+            <Button type="submit" disabled={saving}>
+              {saving ? (
                 <CircleNotch size={16} className="animate-spin" />
               ) : null}
               {isEditMode ? "Save changes" : "Create coupon"}
