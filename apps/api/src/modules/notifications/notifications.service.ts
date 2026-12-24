@@ -22,7 +22,7 @@ import {
   OPTIONAL_NOTIFICATION_GROUPS,
 } from "@veolms/contracts";
 import type { Database, DatabaseExecutor, Json } from "@veolms/database";
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 
 import type { ClaimedOutboxEvent } from "../../events/outbox.repository.ts";
 import * as outboxRepository from "../../events/outbox.repository.ts";
@@ -52,6 +52,7 @@ import {
 } from "./notifications.templates.ts";
 import type {
   ChatMessagePush,
+  ChatPushSource,
   NotificationIntent,
   NotificationRecipientDirectory,
 } from "./notifications.types.ts";
@@ -116,6 +117,8 @@ export interface NotificationService {
   processQuietHours(input?: {
     limit?: number;
   }): Promise<NotificationQuietHoursProcessingResult>;
+  /** Rings once per chat for messages held through quiet hours now over. */
+  releaseHeldChats(chat: ChatPushSource): Promise<void>;
   /** See the implementation: null for an invalid or expired link. */
   unsubscribeByToken(
     token: string,
@@ -988,6 +991,22 @@ export function createNotificationService({
   }
 
   /**
+   * One change to a person's quiet hours, one at a time. Their open tabs
+   * hear of it, since each tab keeps its own chat sound quiet.
+   */
+  async function changeQuietHours<T>(
+    userId: string,
+    change: (transaction: Transaction<Database>) => Promise<T>,
+  ): Promise<T> {
+    const result = await database.transaction().execute(async (transaction) => {
+      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+      return await change(transaction);
+    });
+    signalChanged(userId);
+    return result;
+  }
+
+  /**
    * Creates or updates the one-per-user schedule. Editing the timezone, start
    * or end while a window is open recomputes that window's absolute instants
    * from its own local start day, so it is never double-counted and a shorter
@@ -1025,8 +1044,7 @@ export function createNotificationService({
         );
       }
     }
-    return await database.transaction().execute(async (transaction) => {
-      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+    return await changeQuietHours(userId, async (transaction) => {
       // Read the effective time only after the user lock is held, so a
       // concurrent override created while waiting can never have starts_at
       // after our cancellation's ended_at.
@@ -1136,8 +1154,7 @@ export function createNotificationService({
   async function disableQuietHours(
     userId: string,
   ): Promise<NotificationQuietHoursState> {
-    return await database.transaction().execute(async (transaction) => {
-      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+    return await changeQuietHours(userId, async (transaction) => {
       const now = new Date();
       const open = await quietHoursRepository.findOpenOccurrences(
         transaction,
@@ -1172,8 +1189,7 @@ export function createNotificationService({
     userId: string,
     input: NotificationQuietHoursOverride,
   ): Promise<NotificationQuietHoursState> {
-    return await database.transaction().execute(async (transaction) => {
-      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+    return await changeQuietHours(userId, async (transaction) => {
       const now = new Date();
       const schedule = await quietHoursRepository.findSchedule(
         transaction,
@@ -1196,17 +1212,33 @@ export function createNotificationService({
             now,
           },
         );
-        // Cover the whole of today: through the end of today's window (which
-        // for an overnight schedule ends tomorrow) or next local midnight,
-        // whichever is later.
+        const current = await quietHoursRepository.currentWindowForSchedule(
+          transaction,
+          {
+            timezone: schedule.timezone,
+            startTime: schedule.start_time,
+            endTime: schedule.end_time,
+            now,
+          },
+        );
+        // After midnight in an overnight window, "today" is the night under
+        // way: skip only that one, so tonight's still starts.
+        const lastNight =
+          current && current.local_date !== coverage.localDate
+            ? current
+            : undefined;
+        // Otherwise cover the whole of today: through the end of today's
+        // window (which for an overnight schedule ends tomorrow) or next
+        // local midnight, whichever is later.
         const expiresAt =
-          coverage.windowEnd &&
+          lastNight?.scheduled_end_at ??
+          (coverage.windowEnd &&
           coverage.windowEnd.getTime() > coverage.nextMidnight.getTime()
             ? coverage.windowEnd
-            : coverage.nextMidnight;
+            : coverage.nextMidnight);
         await quietHoursRepository.insertTodayOverride(transaction, {
           userId,
-          localDate: coverage.localDate,
+          localDate: lastNight?.local_date ?? coverage.localDate,
           startsAt: now,
           expiresAt,
           now,
@@ -1252,8 +1284,7 @@ export function createNotificationService({
   async function removeQuietHoursOverride(
     userId: string,
   ): Promise<NotificationQuietHoursState> {
-    return await database.transaction().execute(async (transaction) => {
-      await quietHoursRepository.lockUserQuietHours(transaction, userId);
+    return await changeQuietHours(userId, async (transaction) => {
       const now = new Date();
       // Cancel live coverage without erasing the elapsed interval: claims
       // and the finalizer still recognize notifications that arrived during
@@ -1775,6 +1806,57 @@ export function createNotificationService({
     return result;
   }
 
+  /**
+   * Chat pushes whose quiet hours are over: each chat rings once, for its
+   * newest message still unread, instead of once per message.
+   */
+  async function releaseHeldChats(chat: ChatPushSource): Promise<void> {
+    const held = await quietHoursRepository.listChatsHeldPastQuietHours(
+      database,
+      200,
+    );
+    if (held.length === 0) return;
+    const optedOut = await notificationRepository.listUsersWithPreferenceOff(
+      database,
+      [...new Set(held.map((row) => row.user_id))],
+      CHAT_MESSAGE_PUSH_TYPE,
+      "push",
+    );
+    for (const row of held) {
+      try {
+        const now = new Date();
+        const picked = optedOut.has(row.user_id)
+          ? null
+          : await chat.pickHeldPush({
+              userId: row.user_id,
+              roomId: row.room_id,
+              pushes: row.pushes,
+            });
+        const [delivery] = picked
+          ? chatPushDeliveries(picked.message, new Set([row.user_id]), now)
+          : [];
+        await database.transaction().execute(async (transaction) => {
+          await quietHoursRepository.lockUserQuietHours(
+            transaction,
+            row.user_id,
+          );
+          await quietHoursRepository.settleHeldChat(transaction, {
+            userId: row.user_id,
+            deliveryIds: row.pushes.map((push) => push.deliveryId),
+            send:
+              picked && delivery
+                ? { deliveryId: picked.deliveryId, payload: delivery.payload }
+                : null,
+            now,
+            reason: HELD_DELIVERY_SKIP_REASON,
+          });
+        });
+      } catch (error) {
+        logWarningForQuietHours(error, row.user_id);
+      }
+    }
+  }
+
   async function processChatMessageEvent(
     event: ClaimedOutboxEvent,
     message: ChatMessagePush | null,
@@ -1824,6 +1906,7 @@ export function createNotificationService({
     setQuietHoursOverride,
     removeQuietHoursOverride,
     processQuietHours,
+    releaseHeldChats,
     unsubscribeByToken,
     processClaimedEvent,
     processChatMessageEvent,

@@ -9,6 +9,8 @@ import type {
 } from "@veolms/database";
 import { sql, type Kysely, type Selectable } from "kysely";
 
+import { HOLDABLE_PUSHES } from "../notification-quiet-hours.repository.ts";
+
 export type ClaimedPushDelivery = Selectable<PushDeliveryTable>;
 
 export interface NewPushDelivery {
@@ -68,7 +70,7 @@ export async function claimPushDeliveries(
      * Opening quiet-hour occurrences failed globally or was incomplete: hold
      * originals for users with an enabled schedule fail-closed, narrowed to
      * `holdScheduleUserIds` when the affected accounts are known. Digests,
-     * chat pushes, and overridden notifications remain claimable.
+     * urgent and overridden notifications remain claimable.
      */
     holdEnabledSchedules?: boolean;
     holdScheduleUserIds?: readonly string[];
@@ -79,57 +81,53 @@ export async function claimPushDeliveries(
     input.holdEnabledSchedules === true
       ? sql<boolean>`true`
       : holdScheduleUserIds.length > 0
-        ? sql<boolean>`n.recipient_user_id = any(${holdScheduleUserIds}::uuid[])`
+        ? sql<boolean>`h.user_id = any(${holdScheduleUserIds}::uuid[])`
         : sql<boolean>`false`;
   return await database.transaction().execute(async (transaction) => {
     const rows = await transaction
       .selectFrom("push_deliveries")
       .selectAll()
-      // Held original notification pushes wait out the user's quiet hours;
-      // chat and digest pushes are never suppressed and their rows stay
-      // untouched. Notifications created during a temporary override are
-      // released at claim time.
+      // Notification and chat pushes sent in the user's quiet hours wait
+      // them out; digests, "chat read" and urgent notifications do not. One
+      // sent during a temporary override goes out. A chat push once held is
+      // released by the worker (one per chat), never by its due time alone.
       .where(
-        sql<boolean>`(
-          push_deliveries.source <> 'notification'
-          or not exists (
-            select 1
-            from notifications n
-            where n.id = push_deliveries.notification_id
-              and (
-                exists (
+        sql<boolean>`not (
+          push_deliveries.source = 'chat'
+          and push_deliveries.quiet_hours_prior_next_attempt_at is not null
+        )`,
+      )
+      .where(
+        sql<boolean>`not exists (
+          select 1
+          from ${HOLDABLE_PUSHES} h
+          where h.id = push_deliveries.id
+            and (
+              exists (
+                select 1
+                from notification_quiet_hours_occurrences o
+                where o.user_id = h.user_id
+                  and o.status = 'open'
+                  and h.sent_at >= o.scheduled_start_at
+                  and h.sent_at < o.scheduled_end_at
+              )
+              or (
+                ${holdsRecipient}
+                and exists (
                   select 1
-                  from notification_quiet_hours_occurrences o
-                  where o.user_id = n.recipient_user_id
-                    and o.status = 'open'
-                    and n.created_at >= o.scheduled_start_at
-                    and n.created_at < o.scheduled_end_at
-                    and not exists (
-                      select 1
-                      from notification_quiet_hours_overrides ov
-                      where ov.user_id = n.recipient_user_id
-                        and ov.starts_at <= n.created_at
-                        and n.created_at < coalesce(ov.ended_at, ov.expires_at)
-                    )
-                )
-                or (
-                  ${holdsRecipient}
-                  and exists (
-                    select 1
-                    from notification_quiet_hours_schedules s
-                    where s.user_id = n.recipient_user_id
-                      and s.enabled
-                  )
-                  and not exists (
-                    select 1
-                    from notification_quiet_hours_overrides ov
-                    where ov.user_id = n.recipient_user_id
-                      and ov.starts_at <= n.created_at
-                      and n.created_at < coalesce(ov.ended_at, ov.expires_at)
-                  )
+                  from notification_quiet_hours_schedules s
+                  where s.user_id = h.user_id
+                    and s.enabled
                 )
               )
-          )
+            )
+            and not exists (
+              select 1
+              from notification_quiet_hours_overrides ov
+              where ov.user_id = h.user_id
+                and ov.starts_at <= h.sent_at
+                and h.sent_at < coalesce(ov.ended_at, ov.expires_at)
+            )
         )`,
       )
       .where((eb) =>

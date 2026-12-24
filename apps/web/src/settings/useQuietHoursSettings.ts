@@ -8,6 +8,7 @@ import type {
 
 import { getApiError, type ApiError } from "../lib/api-error";
 import { getDeviceTimeZone } from "../lib/device-time-zone";
+import type { QuietHoursSchedule } from "../lib/quiet-hours";
 import { authStore, useAuthStore } from "../store/auth.store";
 import {
   notificationKeys,
@@ -20,7 +21,6 @@ import {
 import type {
   QuietHoursOverride,
   QuietHoursSaveStatus,
-  QuietHoursSchedule,
 } from "./DailyQuietHoursCard";
 
 const DEFAULT_SCHEDULE: QuietHoursSchedule = {
@@ -603,7 +603,8 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
     saveStatus,
     saveError,
     isLoading: looksSignedIn && query.isPending,
-    isError: query.isError,
+    // A failed refresh keeps the saved times: only having none is an error.
+    isError: query.isError && !query.data,
     retry,
     refresh: retry,
     retrySave: flushSchedule,

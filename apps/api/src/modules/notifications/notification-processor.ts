@@ -610,6 +610,11 @@ export function createNotificationProcessor({
         );
         return emptyQuietHoursResult();
       });
+    if (push && chat) {
+      await service.releaseHeldChats(chat).catch((error: unknown) => {
+        log.error({ err: error }, "Could not release held chat pushes");
+      });
+    }
     const incompleteUserIds = quietHours.openingIncomplete
       ? quietHours.openingIncompleteUserIds
       : [];
