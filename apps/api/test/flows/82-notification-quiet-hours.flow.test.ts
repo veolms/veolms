@@ -856,6 +856,7 @@ await test("chat stays silent in quiet hours, then each chat rings once for its 
 await test("a held chat push follows what changed overnight: a large group, edits, a new emoji, hidden and cleared messages", async () => {
   const sender = await signedUpLearner(flow, "ovsender");
   const reader = await signedUpLearner(flow, "ovreader");
+  const friend = await signedUpLearner(flow, "ovfriend");
   const phoneFid = `ophone${crypto.randomBytes(8).toString("hex")}`;
   ok(
     await reader.client.put("/v1/me/push-devices", {
@@ -869,6 +870,7 @@ await test("a held chat push follows what changed overnight: a large group, edit
     const course = await createCourse(flow, { title, pricing: "free" });
     await enrollForFree(sender.client, course);
     await enrollForFree(reader.client, course);
+    await enrollForFree(friend.client, course);
     const { room } = ok<{ room: { id: string } }>(
       await admin.post(`/v1/chat/courses/${course.id}/room`),
     );
@@ -885,7 +887,8 @@ await test("a held chat push follows what changed overnight: a large group, edit
   const cleared = await openRoom("Overnight Cleared Course");
   const hidden = await openRoom("Overnight Hidden Course");
   const changed = await openRoom("Overnight Emoji Course");
-  for (const { client } of [sender, reader])
+  const shared = await openRoom("Overnight Two Reactions Course");
+  for (const { client } of [sender, reader, friend])
     ok(await client.get("/v1/chat/rooms"));
   const send = async (
     from: typeof sender,
@@ -901,9 +904,14 @@ await test("a held chat push follows what changed overnight: a large group, edit
       }),
       201,
     ).message.seq;
-  const react = async (roomId: string, seq: number, emoji = "👍") =>
+  const react = async (
+    roomId: string,
+    seq: number,
+    emoji: string | null = "👍",
+    from = sender,
+  ) =>
     ok(
-      await sender.client.put(
+      await from.client.put(
         `/v1/chat/rooms/${roomId}/messages/${seq}/reaction`,
         { emoji },
       ),
@@ -922,6 +930,8 @@ await test("a held chat push follows what changed overnight: a large group, edit
   await react(hidden, gone);
   const note = await send(reader, changed, "My note");
   await react(changed, note);
+  const liked = await send(reader, shared, "My joke");
+  await react(shared, liked);
   await runUntilIdle();
   const held = await flow.database
     .selectFrom("push_deliveries")
@@ -930,7 +940,7 @@ await test("a held chat push follows what changed overnight: a large group, edit
     .where("source", "=", "chat")
     .where("status", "=", "pending")
     .execute();
-  assert.equal(held.length, 6, "all six wait for the end of quiet hours");
+  assert.equal(held.length, 7, "all seven wait for the end of quiet hours");
 
   ok(
     await reader.client.patch(`/v1/chat/rooms/${edited}/messages/${own}`, {
@@ -944,6 +954,9 @@ await test("a held chat push follows what changed overnight: a large group, edit
     ),
   );
   await react(changed, note, "🎉");
+  // A second person reacts, then the first takes theirs back.
+  await react(shared, liked, "😂", friend);
+  await react(shared, liked, null);
   await flow.database
     .updateTable("notification_quiet_hours_occurrences")
     .set({ scheduled_end_at: new Date() })
@@ -961,6 +974,7 @@ await test("a held chat push follows what changed overnight: a large group, edit
     [
       "Can you help?",
       "Reacted 🎉 to: My note",
+      "Reacted 😂 to: My joke",
       "Reacted 👍 to: My better answer",
     ].sort(),
   );

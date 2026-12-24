@@ -104,50 +104,46 @@ export function quietHoursQueryOptions(
   queryClient: QueryClient,
   userId: string | undefined,
 ) {
+  const load = (): Promise<NotificationQuietHoursState> => {
+    const generation = authStore.getWriteGeneration();
+    const key = notificationKeys.quietHours(userId);
+    // A retry or refetch must still belong to the account that started it:
+    // never send this request with the stale account id after a switch.
+    if ((authStore.getState().user?.id ?? null) !== (userId ?? null)) {
+      const stale: ApiError = {
+        status: 401,
+        code: "AUTH_STALE",
+        message: "The account changed.",
+      };
+      throw stale;
+    }
+    // Track successful writes by version, not by cache object identity:
+    // TanStack Query keeps the same reference when a save response equals
+    // the cached value, and a delayed older GET must still not overwrite it.
+    const writeVersion = quietHoursWriteVersion(userId);
+    return notificationsService.getQuietHours(userId).then((response) => {
+      // A sign-in, sign-out or account switch while the request was in
+      // flight makes its answer old: never publish another account's (or
+      // a signed-out) state into this tab's cache. Asked again, which
+      // stops above unless it is still this account (a sign-in window
+      // saves the same person twice).
+      if (generation !== authStore.getWriteGeneration()) return load();
+      // A save already published a newer answer into this same key while
+      // this read was out (the mutations write the server's answer on
+      // success). The read's own snapshot is older than that write, so
+      // keep the write: publishing the older answer would restore state
+      // the server has already moved past.
+      if (quietHoursWriteVersion(userId) !== writeVersion) {
+        const cached =
+          queryClient.getQueryData<NotificationQuietHoursState>(key);
+        if (cached) return cached;
+      }
+      return response;
+    });
+  };
   return queryOptions({
     queryKey: notificationKeys.quietHours(userId),
-    queryFn: () => {
-      const generation = authStore.getWriteGeneration();
-      const key = notificationKeys.quietHours(userId);
-      // A retry or refetch must still belong to the account that started it:
-      // never send this request with the stale account id after a switch.
-      if ((authStore.getState().user?.id ?? null) !== (userId ?? null)) {
-        const stale: ApiError = {
-          status: 401,
-          code: "AUTH_STALE",
-          message: "The account changed.",
-        };
-        throw stale;
-      }
-      // Track successful writes by version, not by cache object identity:
-      // TanStack Query keeps the same reference when a save response equals
-      // the cached value, and a delayed older GET must still not overwrite it.
-      const writeVersion = quietHoursWriteVersion(userId);
-      return notificationsService.getQuietHours(userId).then((response) => {
-        // A sign-in, sign-out or account switch while the request was in
-        // flight makes its answer old: never publish another account's (or
-        // a signed-out) state into this tab's cache.
-        if (generation !== authStore.getWriteGeneration()) {
-          const stale: ApiError = {
-            status: 401,
-            code: "AUTH_STALE",
-            message: "The account changed.",
-          };
-          throw stale;
-        }
-        // A save already published a newer answer into this same key while
-        // this read was out (the mutations write the server's answer on
-        // success). The read's own snapshot is older than that write, so
-        // keep the write: publishing the older answer would restore state
-        // the server has already moved past.
-        if (quietHoursWriteVersion(userId) !== writeVersion) {
-          const cached =
-            queryClient.getQueryData<NotificationQuietHoursState>(key);
-          if (cached) return cached;
-        }
-        return response;
-      });
-    },
+    queryFn: load,
     staleTime: 30_000,
     // No focus refetch: a refetch that read an older answer could restore
     // it over a save already in the cache (the mutations publish the

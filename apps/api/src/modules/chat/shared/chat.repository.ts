@@ -1363,7 +1363,7 @@ export function createChatRepository() {
         select
           h."deliveryId" as delivery_id,
           m.id as message_id,
-          h."senderId" as sender_id,
+          coalesce(cr.user_id, h."senderId") as sender_id,
           m.seq,
           cr.emoji
         from jsonb_to_recordset(${JSON.stringify(input.pushes)}::jsonb)
@@ -1372,25 +1372,38 @@ export function createChatRepository() {
           on m.id = h."messageId" and m.room_id = ${input.roomId}
         join chat_members cm
           on cm.room_id = m.room_id and cm.user_id = ${input.userId}
-        left join chat_reactions cr
-          on m.sender_id = cm.user_id
-          and cr.room_id = m.room_id and cr.seq = m.seq
-          and cr.user_id = h."senderId"
-        where ${mayHearOf(sql`h."senderId"`)}
+        -- One push is held per message, so whoever still reacts to it counts,
+        -- the person it was held for first.
+        left join lateral (
+          select r.user_id, r.emoji from chat_reactions r
+          where m.sender_id = cm.user_id
+            and r.room_id = m.room_id and r.seq = m.seq
+            and r.user_id <> cm.user_id
+          order by r.user_id = h."senderId" desc, r.user_id
+          limit 1
+        ) cr on true
+        where ${mayHearOf(sql`coalesce(cr.user_id, h."senderId")`)}
           and case
             -- Someone reacted to this person's own message.
             when m.sender_id = cm.user_id then
-              ${hearsReaction(sql`h."senderId"`)}
+              ${hearsReaction(sql`cr.user_id`)}
             else
               ${hearsMessage(input.mentionsOnly)}
               -- A newer one already rang (quiet hours skipped for a while).
-              and not exists (
-                select 1 from chat_messages newer
+              -- Asks nothing of m, so it is worked out once for the chat.
+              and m.seq >= coalesce((
+                select max(newer.seq) from chat_messages newer
                 join push_deliveries p
-                  on p.dedupe_key = 'chat:' || newer.id || ':' || cm.user_id
+                  on p.dedupe_key =
+                    'chat:' || newer.id || ':' || ${input.userId}::text
                   and p.status = 'sent'
-                where newer.room_id = m.room_id and newer.seq > m.seq
-              )
+                where newer.room_id = ${input.roomId}
+                  and newer.seq > (
+                    select min(oldest.seq) from chat_messages oldest
+                    where oldest.id =
+                      any(${input.pushes.map((push) => push.messageId)}::uuid[])
+                  )
+              ), 0)
           end
         order by cr.emoji is not null, m.seq desc
         limit 1

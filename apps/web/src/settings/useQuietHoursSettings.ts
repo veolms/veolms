@@ -603,7 +603,8 @@ export function useQuietHoursSettings({ enabled }: { enabled: boolean }) {
     saveStatus,
     saveError,
     isLoading: looksSignedIn && query.isPending,
-    isError: query.isError,
+    // A failed refresh keeps the saved times: only having none is an error.
+    isError: query.isError && !query.data,
     retry,
     refresh: retry,
     retrySave: flushSchedule,
