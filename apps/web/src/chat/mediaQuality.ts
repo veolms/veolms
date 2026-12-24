@@ -16,6 +16,8 @@
  * loaded only when needed). A browser that cannot encode, or a result that
  * is not clearly smaller, sends the original.
  */
+import { CHAT_UPLOAD_LEARNER_MAX_BYTES } from "@veolms/contracts";
+
 import type { OutgoingFile } from "../services/chat/chat.outbox";
 import { playsEverywhere, soundPlaysEverywhere } from "./videoFormat";
 
@@ -210,7 +212,8 @@ const OPENS_EVERYWHERE = /^video\/(mp4|webm)$/;
  * - An H.264 video in Standard becomes a 720p copy when that is clearly
  *   smaller; in HD it goes as it is.
  *
- * A MOV or MKV that would go as it is is put into an MP4 (rewrapAsMp4).
+ * A MOV or MKV that would go as it is is put into an MP4 (rewrapAsMp4),
+ * unless it is over REWRAP_MAX_BYTES.
  *
  * A browser that can't read or write the picture sends the original (its
  * receivers then see what their own device can do with it).
@@ -227,6 +230,14 @@ export async function prepareVideo(
 }
 
 /**
+ * The largest file put into an MP4 here. The copy is built whole in memory,
+ * and a staff file can be of any size: a phone or a small laptop closes the
+ * page for that, and the message, still waiting, would try again on every
+ * open. A larger file goes as it is, straight from the disk.
+ */
+const REWRAP_MAX_BYTES = CHAT_UPLOAD_LEARNER_MAX_BYTES;
+
+/**
  * The same H.264 picture and its sound in an MP4, copied without being
  * encoded again, so it is quick and loses nothing: some devices can't open a
  * MOV or an MKV at all. Null when something in it can't come along.
@@ -236,6 +247,7 @@ async function rewrapAsMp4(
   name: string,
   onProgress: (fraction: number) => void,
 ): Promise<Prepared | null> {
+  if (file.size > REWRAP_MAX_BYTES) return null;
   const mb = await import("mediabunny");
   const input = new mb.Input({
     formats: mb.ALL_FORMATS,
