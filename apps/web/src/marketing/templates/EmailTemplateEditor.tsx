@@ -78,6 +78,12 @@ function Editor({
   const patch = (changes: Partial<FormState>) =>
     autosync.update((current) => ({ ...current, ...changes }));
 
+  /** Saves what is still waiting; if it can't, it stays on this device. */
+  function leave(to = EMAIL_TEMPLATES_PATH) {
+    void autosync.flush().catch(() => undefined);
+    onNavigatePage?.(to);
+  }
+
   return (
     <main
       className="mx-auto grid w-full max-w-[1800px] gap-5"
@@ -87,7 +93,7 @@ function Editor({
         <PageHeading
           id="email-template-title"
           title={form.name || "Untitled template"}
-          onNavigateBack={() => onNavigatePage?.(EMAIL_TEMPLATES_PATH)}
+          onNavigateBack={() => leave()}
           copyClassName="min-w-0 break-words"
         />
         <div className="flex flex-wrap items-center justify-end gap-2">

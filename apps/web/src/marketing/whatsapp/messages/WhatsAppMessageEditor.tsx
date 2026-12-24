@@ -174,6 +174,12 @@ export function WhatsAppMessageEditor({
   const canTest =
     templateActive && !inMessage.length && Boolean(form.name.trim());
 
+  /** Saves what is still waiting; if it can't, it stays on this device. */
+  function leave(to = WHATSAPP_PATH) {
+    void autosync.flush().catch(() => undefined);
+    onNavigatePage?.(to);
+  }
+
   /** Saves everything, with the filled-in names, before it is used. */
   async function save() {
     await autosync.flush();
@@ -242,7 +248,7 @@ export function WhatsAppMessageEditor({
       step={step}
       unfinished={unfinished}
       onStep={goTo}
-      onLeave={() => onNavigatePage?.(WHATSAPP_PATH)}
+      onLeave={() => leave()}
       status={
         <WorkshopSaveStatus status={autosync.status} error={autosync.error} />
       }
