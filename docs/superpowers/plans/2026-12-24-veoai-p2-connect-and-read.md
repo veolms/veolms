@@ -16,7 +16,7 @@
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
 | VEO-6 | **Decided 24 Dec: exact match only** (whole email, phone or username). **P2 has no job that finds learners**, so nothing here depends on it. | decided; built in P5                                      |
 | VEO-7 | **Decided 24 Dec: yes.** Ask for the passkey or authenticator code at Allow and Make a key, and send a notice.                               | decided; tasks 4, 6, 7 go ahead, 12, 13 wait for drawings |
-| VEO-8 | Marketing stays out. `courses_read` and `whoami` list nothing of it.                                                                         | Tasks 8 to 10: "waits for VEO-8"                          |
+| VEO-8 | **Decided 24 Dec: not now.** Marketing stays out. `courses_read` and `whoami` list nothing of it.                                            | decided; tasks 8 to 10 go ahead                           |
 
 ## Global Constraints
 
