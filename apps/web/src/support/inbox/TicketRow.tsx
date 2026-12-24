@@ -80,7 +80,7 @@ export const TicketRow = memo(function TicketRow({
     <li
       data-open={open ? "" : undefined}
       // At rest nothing is drawn on the row's edge; the open one has the line.
-      className="item-look relative grid grid-cols-[44px_132px_minmax(0,1fr)_28px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 py-4 [--item-tone:transparent] first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] data-open:[--item-tone:var(--accent)] min-[781px]:@max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_28px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 max-[780px]:grid-cols-[44px_minmax(0,1fr)_28px] max-[780px]:px-4"
+      className="item-look relative grid grid-cols-[44px_132px_minmax(0,1fr)_28px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 py-4 not-data-open:bg-none! first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] data-open:[--item-tone:var(--accent)] min-[781px]:@max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_28px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 max-[780px]:grid-cols-[44px_minmax(0,1fr)_28px] max-[780px]:px-4"
     >
       {ticket.unread ? (
         <span

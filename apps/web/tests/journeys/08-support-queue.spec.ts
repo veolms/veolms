@@ -65,11 +65,12 @@ test("staff assign a report, change its status and work its notes", async ({
     .click();
   await expect(
     properties.getByRole("button", { name: "Assignee" }),
-  ).toContainText("(you)");
+  ).toContainText("Assigned to you");
+  // What was done is folded away in History.
+  await panel.getByRole("button", { name: /^History/u }).click();
   await expect(panel.getByText(/assigned this to themselves/u)).toBeVisible();
 
   // S opens Status; 2 picks "In progress".
-  await panel.getByRole("heading", { level: 2 }).click();
   await page.keyboard.press("s");
   await expect(page.getByRole("listbox", { name: "Status" })).toBeVisible();
   await snap(page, "status-picker");
@@ -79,14 +80,17 @@ test("staff assign a report, change its status and work its notes", async ({
   ).toContainText("In progress");
   await expect(panel.getByText(/changed status Open/u)).toBeVisible();
 
-  // The card in the list carries the assignee.
+  // The row in the list carries the assignee.
+  const row = page.getByRole("listitem").filter({
+    has: page.getByRole("button", { name: /The video lags/u }),
+  });
   await expect(
-    page.getByRole("button", { name: /The video lags/u }).first(),
-  ).toContainText("Assigned to");
+    row.getByRole("button", { name: /^Assignee: (?!Not assigned)/u }),
+  ).toBeVisible();
 
   // An internal note: added, edited, pinned, then deleted.
-  await panel.getByRole("tab", { name: "Internal note" }).click();
-  const editor = panel.getByRole("textbox", { name: "Internal note" });
+  await panel.getByRole("tab", { name: "Team note" }).click();
+  const editor = panel.getByRole("textbox", { name: "Team note" });
   await editor.click();
   await page.keyboard.type("Reproduced at 1.5x speed");
   await panel.getByRole("button", { name: "Add note" }).click();
@@ -115,10 +119,10 @@ test("staff assign a report, change its status and work its notes", async ({
   await expect(panel.getByText("on 1080p")).toHaveCount(0);
   await expect(panel.getByText(/deleted a note/u)).toBeVisible();
 
-  // "Assigned to me" lists it.
-  await page.getByRole("button", { name: /Assigned to me/u }).click();
-  await expect(
-    page.getByRole("button", { name: /The video lags/u }).first(),
-  ).toBeVisible();
+  // The "Assigned to me" filter lists it.
+  await page.getByRole("button", { name: /Assignees/u }).click();
+  await page.getByText("Assigned to me", { exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(row).toBeVisible();
   await snap(page, "list");
 });

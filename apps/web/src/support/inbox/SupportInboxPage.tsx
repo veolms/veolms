@@ -160,7 +160,7 @@ function SupportInbox({
 
   const [notice, setNotice] = useState<ListNoticeMessage | null>(null);
   const clearNotice = useCallback(() => setNotice(null), []);
-  const { mutateAsync: changeRow, isPending: changing } = useChangeSupportRow();
+  const { changeRow, changing, isListed } = useChangeSupportRow();
   const change = useCallback(
     async (
       ticket: SupportAdminTicketSummary,
@@ -175,12 +175,7 @@ function SupportInbox({
       setNotice(null);
       try {
         const { senderTold } = await send(body);
-        const stays = latestView.current.tickets.some(
-          (item) =>
-            item.id === ticket.id ||
-            item.repeats.some((repeat) => repeat.id === ticket.id),
-        );
-        if (stays) return;
+        if (isListed(latestView.current.query, ticket.id)) return;
         setNotice({
           text: `${said}. It left this list.`,
           onUndo: () => {
@@ -204,7 +199,7 @@ function SupportInbox({
         });
       }
     },
-    [changeRow],
+    [changeRow, isListed],
   );
 
   return (
@@ -212,9 +207,9 @@ function SupportInbox({
       className={supportInboxPageClasses}
       aria-labelledby="support-inbox-title"
     >
-      <div className="grid grid-cols-[minmax(max-content,1fr)_minmax(0,318px)_auto] items-start gap-x-3 @max-[480px]/support:grid-cols-[minmax(0,1fr)_auto] @max-[480px]/support:gap-y-3.5 max-[780px]:grid-cols-[minmax(0,1fr)_auto] max-[780px]:gap-y-3.5">
+      <div className="grid grid-cols-[minmax(max-content,1fr)_minmax(0,318px)_auto] items-start gap-x-3 @max-[480px]/support:grid-cols-[minmax(0,1fr)_auto] @max-[480px]/support:gap-y-3.5 max-[780px]:grid-cols-[minmax(0,1fr)_auto] max-[780px]:gap-y-3.5 max-[359px]:grid-cols-1!">
         <InboxHeading kind={kind} />
-        <div className="flex gap-2.5 @max-[480px]/support:col-span-full @max-[480px]/support:row-start-2 max-[780px]:col-span-full max-[780px]:row-start-2">
+        <div className="flex gap-2.5 @max-[480px]/support:col-span-full @max-[480px]/support:row-start-2 max-[780px]:col-span-full max-[780px]:row-start-2 max-[359px]:row-start-3!">
           <SearchField
             value={searchInput}
             onChange={setSearchInput}
@@ -242,7 +237,7 @@ function SupportInbox({
             type="button"
             aria-haspopup="dialog"
             onClick={() => setAutoAssignOpen(true)}
-            className={filterTriggerClasses}
+            className={`${filterTriggerClasses} max-[359px]:justify-self-start`}
           >
             <UsersThree size={17} weight="duotone" aria-hidden="true" />
             Auto-assign

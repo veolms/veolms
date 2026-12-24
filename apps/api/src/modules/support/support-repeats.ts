@@ -41,6 +41,7 @@ export const repeatKey = sql<string>`case
     t.user_id,
     split_part(coalesce(t.page_path, ''), '?', 1),
     coalesce(t.page_label, ''),
+    split_part(t.content, chr(10), 3),
     substring(t.content from ${PLAYER_REPORT}::text),
     t.status, t.category, t.priority, t.assignee_id
   )::text

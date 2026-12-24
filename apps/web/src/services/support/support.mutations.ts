@@ -1,18 +1,24 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import type {
   CreateSupportMessageRequest,
   CreateSupportTicketRequest,
   CreateSupportTicketResponse,
+  SupportAdminListResponse,
   SupportRoutesResponse,
   SupportTicketCategory,
   SupportTicketDetail,
   UpdateSupportTicketRequest,
   UpdateSupportTicketResponse,
 } from "@veolms/contracts";
+import { useCallback } from "react";
 
 import type { ApiError } from "../../lib/api-error";
 import { useAuthStore } from "../../store/auth.store";
-import { supportKeys } from "./support.keys";
+import { supportKeys, type SupportAdminFilters } from "./support.keys";
 import { supportService } from "./support.service";
 
 export function useCreateSupportTicket() {
@@ -87,7 +93,25 @@ export function useChangeSupportRow() {
       void queryClient.invalidateQueries({ queryKey });
     await queryClient.invalidateQueries({ queryKey: supportKeys.staffLists() });
   };
-  return useMutation<
+  /** Read from what was loaded: the page itself is drawn a moment later. */
+  const isListed = useCallback(
+    (filters: SupportAdminFilters, ticketId: string) =>
+      queryClient
+        .getQueriesData<InfiniteData<SupportAdminListResponse>>({
+          queryKey: supportKeys.staffList(filters),
+        })
+        .some(([, list]) =>
+          list?.pages.some((page) =>
+            page.tickets.some(
+              (ticket) =>
+                ticket.id === ticketId ||
+                ticket.repeats.some((repeat) => repeat.id === ticketId),
+            ),
+          ),
+        ),
+    [queryClient],
+  );
+  const change = useMutation<
     UpdateSupportTicketResponse,
     ApiError,
     { ticketId: string; body: UpdateSupportTicketRequest }
@@ -96,6 +120,11 @@ export function useChangeSupportRow() {
       supportService.updateTicket(ticketId, body),
     onSettled: refresh,
   });
+  return {
+    changeRow: change.mutateAsync,
+    changing: change.isPending,
+    isListed,
+  };
 }
 
 export type SupportMessageAction =

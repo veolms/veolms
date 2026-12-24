@@ -34,7 +34,7 @@ test("a half-written note waits with its own report", async ({
   await page.goto(`/support-inbox?ticket=${first.id}`);
   const panel = page.locator('[aria-label="Report details"]');
   const heading = (name: string) => panel.getByRole("heading", { name });
-  const note = panel.getByRole("textbox", { name: "Internal note" });
+  const note = panel.getByRole("textbox", { name: "Team note" });
   const open = (content: string) =>
     page
       .getByRole("button", { name: new RegExp(content, "u") })
@@ -42,7 +42,7 @@ test("a half-written note waits with its own report", async ({
       .click();
 
   await expect(heading(first.content)).toBeVisible();
-  await panel.getByRole("tab", { name: "Internal note" }).click();
+  await panel.getByRole("tab", { name: "Team note" }).click();
   await note.click();
   await page.keyboard.type(NOTE);
   await expect(note).toContainText(NOTE);

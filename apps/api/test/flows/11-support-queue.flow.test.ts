@@ -408,11 +408,13 @@ test("the player's repeated error is one row; what a person wrote never is", asy
   const newest = await send(playerReport(3));
   const otherLesson = await send(playerReport(4, "Streams"), "Streams");
   const otherError = await send(playerReport(5, "Event loop", "1001"));
+  // The same page, but another lesson by the report's own words.
+  const nextLesson = await send(playerReport(6, "Timers"));
   const written = await send("The video got stuck");
   const writtenAgain = await send("The video got stuck");
   const mine = [
     ...[oldest, middle, newest, otherLesson, otherError],
-    ...[written, writtenAgain],
+    ...[nextLesson, written, writtenAgain],
   ];
   const page = async (query: string) =>
     ok<{ tickets: Row[]; totalCount: number; nextCursor: string | null }>(
@@ -427,7 +429,7 @@ test("the player's repeated error is one row; what a person wrote never is", asy
 
   assert.deepEqual(
     (await rows()).map((row) => row.id),
-    [writtenAgain, written, otherError, otherLesson, newest],
+    [writtenAgain, written, nextLesson, otherError, otherLesson, newest],
   );
   const folded = (await rows()).find((row) => row.id === newest)!;
   assert.deepEqual(
