@@ -662,5 +662,57 @@ await test("a chat with a new number is listed only once something is sent", asy
   assert.equal((await start(phoneNo)).body.data!.chat.id, chat.id);
 });
 
+await test("who only answers WhatsApp reads approved templates and no more", async () => {
+  const approved = await approvedTemplate("chat_pick", "utility");
+  const draft = await admin.post<WhatsAppTemplateDetail>(
+    "/v1/marketing/whatsapp/templates",
+    {
+      name: "chat_unsent",
+      language: "en",
+      category: "utility",
+      parameterFormat: "named",
+      body: "Not submitted yet.",
+      samples: {},
+      buttons: [],
+    },
+  );
+  assert.equal(draft.status, 200, JSON.stringify(draft.body));
+  const { client } = await teamMemberWith("whatsapp.answer");
+  const root = "/v1/marketing/whatsapp";
+
+  const listedAs = async (query: string) => {
+    const response = await client.get<{ templates: { status: string }[] }>(
+      `${root}/templates${query}`,
+    );
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    return response.body.data!.templates.map((item) => item.status);
+  };
+  for (const query of ["", "?status=draft", "?status=deleted"]) {
+    const statuses = await listedAs(query);
+    assert.ok(statuses.length > 0, query);
+    assert.ok(
+      statuses.every((status) => status === "approved"),
+      query,
+    );
+  }
+  assert.equal((await client.get(`${root}/templates/${approved}`)).status, 200);
+  const hidden = `${root}/templates/${draft.body.data!.id}`;
+  assert.equal((await client.get(hidden)).status, 404);
+  assert.equal((await client.get(`${hidden}?deleted=true`)).status, 404);
+  const created = await client.post(`${root}/templates`, {
+    name: "chat_mine",
+    language: "en",
+    category: "utility",
+    body: "Mine.",
+  });
+  assert.equal(created.status, 403);
+  assert.equal(
+    (await client.request("DELETE", `${root}/templates/${approved}`)).status,
+    403,
+  );
+  assert.equal((await client.get(`${root}/campaigns`)).status, 403);
+  assert.equal((await client.get(BASE)).status, 200);
+});
+
 await flow.close();
 server.close();
