@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -547,23 +548,37 @@ export function ErrorBoundary() {
     () => false,
   );
 
+  // Without a connection no file loads: that is not an update.
+  const [offline] = useState(
+    () => isStaleBuild && typeof navigator !== "undefined" && !navigator.onLine,
+  );
+
   useEffect(() => {
-    if (isStaleBuild && !uploading) reloadOnceForNewBuild();
+    if (!isStaleBuild || uploading) return undefined;
+    // Does nothing while offline: then it waits for the connection.
+    const reload = () => void reloadOnceForNewBuild();
+    reload();
+    window.addEventListener("online", reload);
+    return () => window.removeEventListener("online", reload);
   }, [isStaleBuild, uploading]);
 
   const isNotFound = isRouteErrorResponse(error) && error.status === 404;
   const title = isNotFound
     ? "Page not found"
-    : isStaleBuild
-      ? "A new version is available"
-      : "Something went wrong";
+    : offline
+      ? "You're offline"
+      : isStaleBuild
+        ? "A new version is available"
+        : "Something went wrong";
   const message = isNotFound
     ? "The page you were looking for does not exist or has moved."
-    : isStaleBuild
-      ? uploading
-        ? "This tab was open during an update. Your video uploads are still running; this page reloads when they finish."
-        : "This tab was open during an update. Reload to continue."
-      : "This screen could not be shown. Reloading usually fixes it; your saved work is not affected.";
+    : offline
+      ? "This page needs a connection to open. Reload once you're back online."
+      : isStaleBuild
+        ? uploading
+          ? "This tab was open during an update. Your video uploads are still running; this page reloads when they finish."
+          : "This tab was open during an update. Reload to continue."
+        : "This screen could not be shown. Reloading usually fixes it; your saved work is not affected.";
 
   return (
     <main className="grid min-h-dvh place-items-center bg-(--canvas) px-6 text-(--text)">

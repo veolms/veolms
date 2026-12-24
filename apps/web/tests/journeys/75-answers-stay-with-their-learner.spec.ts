@@ -122,6 +122,27 @@ test("a quiz handed in without a connection keeps the newest answer", async ({
   ).toBeVisible();
 });
 
+test("a quiz stays open when the connection drops while the page gets other parts ready", async ({
+  page,
+  academy,
+}) => {
+  const course = await oneChoiceQuiz(academy, "dropsearly");
+  // The profile menu's files are fetched ahead of need.
+  const menuFiles = /\/ProfileMenu[.-]/u;
+  await page.route(menuFiles, (route) => route.abort("internetdisconnected"));
+  const dropped = page.waitForEvent("requestfailed", (request) =>
+    menuFiles.test(request.url()),
+  );
+  await openQuiz(page, course);
+  await dropped;
+  await pick(page, "const");
+
+  // Back online, the menu opens as ever.
+  await page.unroute(menuFiles);
+  await page.getByRole("button", { name: /Open profile menu/u }).click();
+  await expect(page.getByRole("menuitem", { name: "Logout" })).toBeVisible();
+});
+
 test("code typed on a shared computer is not shown to the next learner", async ({
   page,
   context,
