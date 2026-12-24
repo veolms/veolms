@@ -121,7 +121,10 @@ describe("tree model", () => {
     const [sectionNode] = await model.children(courseNode!);
     assert.deepEqual(changed, [courseNode]);
     assert.equal(model.describe(courseNode!).description, "33%");
-    assert.equal(model.describe(courseNode!).tooltip, "1 of 3 lessons done");
+    assert.equal(
+      model.describe(courseNode!).tooltip,
+      `${course.title}: 1 of 3 lessons done`,
+    );
     assert.equal(model.describe(sectionNode!).description, "1/3");
     assert.equal(model.describe(courseNode!).icon, undefined);
   });
@@ -471,7 +474,7 @@ describe("a section row's failed downloads", () => {
     const { sectionNode } = await dig(model);
     assert.equal(
       model.describe(sectionNode).tooltip,
-      "Could not download: Sum, Pipe",
+      "Basics. Could not download: Sum, Pipe",
     );
     failed = [];
     assert.equal(model.describe(sectionNode).tooltip, undefined);
@@ -494,6 +497,7 @@ describe("the outline when it must come from the site", () => {
         },
       },
       saved: {
+        readCourses: async () => undefined,
         readOutline: async () => outline,
         writeOutline: async () => {},
       },
@@ -593,7 +597,7 @@ describe("a course's percent", () => {
   it("comes from the list before the outline is read", async () => {
     assert.deepEqual(await percent({ done: 12, total: 25 }), [
       "48%",
-      "12 of 25 lessons done",
+      `${course.title}: 12 of 25 lessons done`,
     ]);
   });
 
@@ -730,6 +734,11 @@ describe("You are here", () => {
     const { model } = setup({ lessons: [locked], last: last("notes") });
     const { lessonNodes } = await dig(model);
     assert.equal(model.describe(lessonNodes[0]!).description, "Locked");
+    // The title stays: a screen reader reads the tooltip in place of the row.
+    assert.match(
+      model.describe(lessonNodes[0]!).tooltip!,
+      new RegExp(`^${model.describe(lessonNodes[0]!).label}\\. `),
+    );
   });
 
   /** The ids from the row up to the top, as reveal walks them with getParent. */

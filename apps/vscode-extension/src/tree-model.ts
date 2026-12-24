@@ -115,6 +115,7 @@ export interface NodeView {
   id: string;
   label: string;
   description?: string;
+  /** A screen reader reads it in place of the row: it names the row too. */
   tooltip?: string;
   /** A codicon id; `color` is a theme colour id. */
   icon?: { id: string; color?: string };
@@ -263,6 +264,8 @@ export function createTreeModel({
   const listeners = new Set<(node?: TreeNode) => void>();
   const listReads = new Map<string, Promise<EditorCourse[]>>();
   const outlineReads = new Map<string, Promise<EditorOutline>>();
+  // Goes up on every refresh: a reply asked for before one is out of date.
+  let age = 0;
   // The lesson marked "You are here".
   let here: { site: string; courseId: string; lessonId: string } | undefined;
 
@@ -289,9 +292,11 @@ export function createTreeModel({
     const key = `${site}|${courseId}`;
     const cached = reread ? undefined : outlines.get(key);
     if (cached) return cached;
+    const asked = age;
     const account = await who?.(site);
     let fresh: EditorOutline;
     let online = true;
+    let listed = false;
     try {
       fresh = await api.get(
         site,
@@ -301,6 +306,7 @@ export function createTreeModel({
       );
       // A reply for an account that has since signed out is not for the one signed in now.
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      if (asked !== age) return readOutline(site, courseId, reread, needOnline);
     } catch (error) {
       // The account may have changed while the request was out: A's copy is not for B.
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
@@ -313,6 +319,8 @@ export function createTreeModel({
       if (!copy) throw error;
       fresh = copy;
       online = false;
+      const list = await saved?.readCourses(account!, site);
+      listed = !!list?.find((c) => c.id === courseId)?.progress;
     }
     // A saved copy is not remembered, so the next refresh asks the server again.
     if (online) {
@@ -321,11 +329,11 @@ export function createTreeModel({
     }
     const labs = hasLabs(fresh);
     const before = progressByCourse.get(key);
-    // A saved outline's count never replaces the one the row's list gave.
-    const listed = !online && courseRows.get(key)?.course.progress;
-    const count = listed
-      ? before
-      : countOf(fresh.sections.flatMap((s) => s.lessons));
+    // A saved outline's count never replaces a known one or the saved list's.
+    const count =
+      !online && (before || listed)
+        ? before
+        : countOf(fresh.sections.flatMap((s) => s.lessons));
     if (
       (hasLabsByCourse.get(key) ?? false) !== labs ||
       before?.done !== count?.done ||
@@ -350,12 +358,14 @@ export function createTreeModel({
   async function readCourseList(site: string): Promise<EditorCourse[]> {
     let list = courses.get(site);
     if (list) return list;
+    const asked = age;
     const account = await who?.(site);
     try {
       list = (
         await api.get(site, "/editor/courses", editorCoursesSchema, account)
       ).courses;
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      if (asked !== age) return readCourseList(site);
       courses.set(site, list);
       // Newer than what any outline read earlier counted.
       for (const { id: courseId, progress } of list)
@@ -612,7 +622,7 @@ export function createTreeModel({
           description: count && percentOf(count),
           tooltip:
             count &&
-            `${count.done} of ${count.total} ${count.total === 1 ? "lesson" : "lessons"} done`,
+            `${node.course.title}: ${count.done} of ${count.total} ${count.total === 1 ? "lesson" : "lessons"} done`,
           collapsible: node.current ? "expanded" : "collapsed",
           // Only a course known to have labs gets the Set up button.
           contextValue: hasLabsByCourse.get(key) ? "course-labs" : "course",
@@ -632,7 +642,7 @@ export function createTreeModel({
         const failed = sectionFailed?.(node.site, node.section.id) ?? [];
         return {
           tooltip: failed.length
-            ? `Could not download: ${failed.join(", ")}`
+            ? `${node.section.title}. Could not download: ${failed.join(", ")}`
             : undefined,
           id: node.id,
           label: node.section.title,
@@ -660,7 +670,7 @@ export function createTreeModel({
         if (lesson.locked) {
           view.description = "Locked";
           const text = lockMessage(lesson.lockReason);
-          view.tooltip = text;
+          view.tooltip = `${lesson.title}. ${text}`;
           view.command = {
             command: id("lockedInfo"),
             title: "Locked",
@@ -672,7 +682,7 @@ export function createTreeModel({
           here.site === node.site
         ) {
           view.description = "You are here";
-          // Without a tooltip the row would show this address. A screen reader reads it in place of the row.
+          // Without a tooltip the row would show this address.
           view.tooltip = `You are here: ${lesson.title}`;
           view.resourceUri = `${HERE_SCHEME}:/${lesson.id}`;
         }
@@ -789,6 +799,7 @@ export function createTreeModel({
     },
     /** Read one course's outline again (the live stream calls this), or everything when no id is given. */
     refresh(courseId?: string): void {
+      age++;
       if (courseId) {
         for (const reads of [outlines, outlineReads])
           for (const key of reads.keys())
