@@ -17,11 +17,13 @@ import crypto from "node:crypto";
 import { test } from "node:test";
 
 import { VEO_AGENT_USER_ID, grantPlatformRole } from "@veolms/database";
+import { sql } from "kysely";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import { config } from "../../src/config.ts";
 import { setAiProviderForTests } from "../../src/modules/ai/index.ts";
 import { createChatRetention } from "../../src/modules/chat/index.ts";
+import { createChatRepository } from "../../src/modules/chat/shared/chat.repository.ts";
 import type {
   AiDecisionAnswer,
   AiDecisionQuestion,
@@ -1836,6 +1838,73 @@ await test("a deleted voice message keeps its words only as long as a deleted me
     assert.deepEqual(gone.message, [null]);
     assert.deepEqual(gone.uploads, [], "the upload goes with its words");
   });
+});
+
+/**
+ * Another change to the message, holding the locks it takes, in its order:
+ * `hold`, then (once saving the words is stopped behind it) `then`.
+ */
+async function savingWordsBehind(
+  input: Parameters<
+    ReturnType<typeof createChatRepository>["saveTranscript"]
+  >[1],
+  hold: (trx: typeof flow.database) => Promise<unknown>,
+  then: (trx: typeof flow.database) => Promise<unknown>,
+) {
+  let saving: Promise<boolean> | undefined;
+  const other = flow.database.transaction().execute(async (trx) => {
+    await hold(trx);
+    const { rows } = await sql<{ pid: number }>`
+      select pg_backend_pid() as pid`.execute(trx);
+    saving = createChatRepository().saveTranscript(flow.database, input);
+    saving.catch(() => {});
+    await until(async () => {
+      const blocked = await sql`
+        select 1 from pg_stat_activity
+        where ${rows[0]!.pid}::int = any (pg_blocking_pids(pid))
+      `.execute(flow.database);
+      return blocked.rows.length > 0;
+    }, "saving the words never waited for the other change");
+    await then(trx);
+  });
+  const [changed] = await Promise.allSettled([other]);
+  const [saved] = await Promise.allSettled([saving!]);
+  return { changed, saved };
+}
+
+await test("saving a voice message's words never deadlocks with a change to the same message", async () => {
+  const speaker = await person("valock", "Lata Lock");
+  const room = await openChat(speaker.client);
+  const seq = await sendFile(speaker.client, room, "audio");
+  await agentReplied(speaker.client, room, /can't see or hear files yet/);
+  const [uploadId] = (await storedWords(room, seq)).ids;
+  const input = { roomId: room, seq, uploadId: uploadId!, transcript: "words" };
+  const bumpRoom = (trx: typeof flow.database) =>
+    sql`update chat_rooms set last_event_seq = last_event_seq + 1
+        where id = ${room}::uuid`.execute(trx);
+  const touchMessage = (trx: typeof flow.database) =>
+    sql`update chat_messages set seq = seq
+        where room_id = ${room}::uuid and seq = ${seq}::bigint`.execute(trx);
+
+  // Edit, delete, pin, reactions, task: the chat, then the message.
+  const edit = await savingWordsBehind(input, bumpRoom, touchMessage);
+  assert.equal(edit.changed.status, "fulfilled", "the other change failed");
+  assert.deepEqual(edit.saved, { status: "fulfilled", value: true });
+
+  // The sender deleting the file: the upload, the chat, then the message.
+  const removal = await savingWordsBehind(
+    input,
+    (trx) =>
+      sql`update chat_uploads set removed_at = now(), transcript = null
+          where id = ${uploadId!}::uuid`.execute(trx),
+    async (trx) => {
+      await bumpRoom(trx);
+      await touchMessage(trx);
+    },
+  );
+  assert.equal(removal.changed.status, "fulfilled", "the deletion failed");
+  assert.deepEqual(removal.saved, { status: "fulfilled", value: false });
+  assert.deepEqual((await storedWords(room, seq)).uploads, [null]);
 });
 
 await flow.close();
