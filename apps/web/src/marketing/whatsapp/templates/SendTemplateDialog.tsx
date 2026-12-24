@@ -167,6 +167,7 @@ export function SendTemplateDialog({
               id="whatsapp-send-number"
               type="tel"
               inputMode="numeric"
+              autoFocus={form.number !== null}
               autoComplete="tel-national"
               value={formatNationalPhoneNumber(digits, country)}
               onChange={(event) =>
