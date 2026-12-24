@@ -8,6 +8,7 @@ import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { useState } from "react";
 
 import { getApiError } from "../../../lib/api-error";
+import { useDeviceDraft } from "../../../lib/autosync";
 import {
   useDeleteWhatsAppTemplate,
   useDuplicateWhatsAppTemplate,
@@ -112,17 +113,32 @@ function CopyDialog({
   language: addingLanguage,
 }: DialogProps & { language: boolean }) {
   const duplicate = useDuplicateWhatsAppTemplate();
-  const [name, setName] = useState(
-    `${template.name}_copy`.slice(0, WHATSAPP_TEMPLATE_LIMITS.name),
-  );
-  const [language, setLanguage] = useState("");
+  const kept = useDeviceDraft({
+    key: {
+      entity: "whatsapp-template",
+      entityId: template.id,
+      scope: addingLanguage ? "language" : "copy",
+    },
+    initialValue: {
+      name: `${template.name}_copy`.slice(0, WHATSAPP_TEMPLATE_LIMITS.name),
+      language: "",
+    },
+  });
+  const { name, language } = kept.value;
+  const setName = (next: string) =>
+    kept.setValue((current) => ({ ...current, name: next }));
+  const setLanguage = (next: string) =>
+    kept.setValue((current) => ({ ...current, language: next }));
   return (
     <ConfirmActionModal
       id="whatsapp-template-copy"
       isOpen
       isPending={duplicate.isPending}
       confirmDisabled={addingLanguage ? !language : !name}
-      onClose={onClose}
+      onClose={() => {
+        kept.forget();
+        onClose();
+      }}
       onConfirm={() =>
         duplicate.mutate(
           {
@@ -131,6 +147,7 @@ function CopyDialog({
           },
           {
             onSuccess: (created) => {
+              kept.forget();
               onClose();
               onCreated(created.id);
             },

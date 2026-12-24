@@ -348,6 +348,7 @@ export function WhatsAppMessageEditor({
         ) : step === "people" ? (
           <AudienceStep
             channel="whatsapp"
+            campaignId={message.id}
             audience={form.audience}
             onChange={changeAudience}
           />

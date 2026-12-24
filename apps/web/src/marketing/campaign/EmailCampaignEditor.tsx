@@ -260,6 +260,7 @@ export function EmailCampaignEditor({
       ) : step === "people" ? (
         <AudienceStep
           channel="email"
+          campaignId={email.id}
           audience={form.audience}
           onChange={(audience) => patch({ audience })}
         />

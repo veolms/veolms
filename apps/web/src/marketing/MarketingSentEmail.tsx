@@ -7,7 +7,7 @@ import { UserFocusIcon as UserFocus } from "@phosphor-icons/react/UserFocus";
 import { Button } from "../components/Button";
 import { PageHeading } from "../components/PageHeading";
 import { getApiError } from "../lib/api-error";
-import { forgetDeviceDraft } from "../lib/autosync";
+import { forgetDeviceDraft, useDeviceDraft } from "../lib/autosync";
 import { cn } from "../lib/utils";
 import type { NavigateTo } from "../routing/navigation";
 import {
@@ -57,9 +57,11 @@ export function MarketingSentEmail({
   const pause = usePauseMarketingEmail();
   const schedule = useScheduleMarketingEmail();
   const [resendOpen, setResendOpen] = useState(false);
-  const [subject, setSubject] = useState(
-    `In case you missed it: ${email.subject}`.slice(0, 150),
-  );
+  const resendSubject = useDeviceDraft({
+    key: { entity: "resend-subject", entityId: email.id, scope: "name" },
+    initialValue: `In case you missed it: ${email.subject}`.slice(0, 150),
+  });
+  const { value: subject, setValue: setSubject } = resendSubject;
   const [error, setError] = useState("");
   const newTime = sendTimeKey("email", email.id, "reschedule");
   const scheduled = email.status === "scheduled";
@@ -204,10 +206,14 @@ export function MarketingSentEmail({
         id="marketing-resend"
         isOpen={resendOpen}
         isPending={resend.isPending}
-        onClose={() => setResendOpen(false)}
+        onClose={() => {
+          resendSubject.startOver();
+          setResendOpen(false);
+        }}
         onConfirm={() =>
           void run(async () => {
             const copy = await resend.mutateAsync({ id: email.id, subject });
+            resendSubject.forget();
             setNotice?.("A copy is ready. Check it, then send.");
             // After the dialog's Back entry is gone.
             window.setTimeout(() => open(copy), 50);
