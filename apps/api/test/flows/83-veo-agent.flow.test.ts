@@ -610,6 +610,14 @@ await test("a learner can send a ticket for themselves, and cannot make tasks", 
     !asked.at(-1)!.questions.includes("task_category"),
     "learners are never asked about tasks",
   );
+  const [staff] = ok<{ members: Array<{ id: string }> }>(
+    await admin.get("/v1/support/admin/team"),
+  ).members;
+  ok(
+    await admin.put("/v1/support/admin/routes/payment", {
+      userIds: [staff!.id],
+    }),
+  );
   const made = ok<{ card: Card }>(
     await post(learner.client, `${card!.id}/confirm`),
   ).card;
@@ -620,7 +628,7 @@ await test("a learner can send a ticket for themselves, and cannot make tasks", 
     ticket: { id: string; category: string; assignee: unknown };
   }>(made.result!.path.replace("/support/", "/v1/support/tickets/"));
   assert.equal(ticket.status, 200, JSON.stringify(ticket.body));
-  // It is routed to the team on its own, and urgent sets the priority.
+  // It goes to the person set for payments, and urgent sets the priority.
   const row = await flow.database
     .selectFrom("support_tickets")
     .select(["user_id", "assignee_id", "priority", "category"])
@@ -629,12 +637,13 @@ await test("a learner can send a ticket for themselves, and cannot make tasks", 
   assert.equal(row.user_id, learner.userId);
   assert.equal(row.category, "payment");
   assert.equal(row.priority, "urgent");
-  assert.ok(row.assignee_id, "an owner was chosen");
+  assert.equal(row.assignee_id, staff!.id);
 
   const undone = ok<{ card: Card }>(
     await post(learner.client, `${card!.id}/undo`),
   ).card;
   assert.equal(undone.state, "undone");
+  ok(await admin.put("/v1/support/admin/routes/payment", { userIds: [] }));
 });
 
 await test("cards belong to their owner; a learner cannot make a task through the agent", async () => {

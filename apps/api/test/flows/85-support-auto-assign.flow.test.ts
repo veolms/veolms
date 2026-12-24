@@ -161,17 +161,13 @@ await test("a ticket from the Support page goes to the person set for its catego
   assert.equal(await assigneeOf(own.id), helper.userId);
 });
 
-await test("with no route it goes to someone on the support team", async () => {
+await test("with no route it stays unassigned", async () => {
   const cleared = await admin.put("/v1/support/admin/routes/video", {
     userIds: [],
   });
   assert.deepEqual(cleared.body.data, { routes: [] });
   const ticket = await report(learner.client);
-  const assignee = await assigneeOf(ticket.id);
-  const team = await admin.get<{ members: Array<{ id: string }> }>(
-    "/v1/support/admin/team",
-  );
-  assert.ok(team.body.data!.members.some((member) => member.id === assignee));
+  assert.equal(await assigneeOf(ticket.id), null);
 });
 
 await test("resolving writes to the sender once each time, and their reply reopens", async () => {
