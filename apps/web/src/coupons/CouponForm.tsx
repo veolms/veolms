@@ -928,7 +928,7 @@ export function CouponForm({
           {errorMessage ? (
             <p
               role="alert"
-              className="m-0 mb-3 flex items-center gap-2 text-sm text-rose-500"
+              className="m-0 mb-3 flex items-center gap-2 text-sm text-rose-700 [:root[data-theme=dark]_&]:text-rose-400"
             >
               <WarningCircle size={18} weight="bold" className="shrink-0" />
               {errorMessage}
