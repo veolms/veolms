@@ -7,6 +7,9 @@ export {
 export {
   addListConsents,
   insertOutgoingMessages,
+  markAnswered,
+  sendOutcome,
+  settleSend,
   messagedPhonesSince,
   setMarketingConsents,
   type MarketingConsent,

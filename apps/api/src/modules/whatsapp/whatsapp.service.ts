@@ -137,20 +137,12 @@ export function createWhatsAppService({
     try {
       await whatsappRepository.insertOutgoingMessages(database, [
         {
-          waMessageId: result.status === "sent" ? result.messageId : null,
+          ...whatsappRepository.sendOutcome(result),
           phoneNo: message.phoneNo,
           userId: message.userId,
           kind: "otp",
           purpose: message.purpose,
           templateName,
-          status: result.status === "failed" ? "failed" : "accepted",
-          ...(result.status === "failed"
-            ? {
-                errorCode: result.code,
-                errorMetaCode: result.metaCode,
-                errorMessage: result.message.slice(0, 500),
-              }
-            : {}),
         },
       ]);
     } catch (error) {
