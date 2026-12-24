@@ -891,7 +891,7 @@ export const Composer = forwardRef<
           mimeType: recording.mimeType,
           durationMs: recording.durationMs,
           waveform: recording.waveform,
-          previewUrl: null,
+          previewUrl: URL.createObjectURL(recording.blob),
           progress: 0,
           attachment: null,
         },

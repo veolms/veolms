@@ -1793,8 +1793,14 @@ export function InlineEditForm({
   onCancel,
   onSave,
 }: InlineEditFormProps) {
+  const formRef = useRef<HTMLDivElement>(null);
+  // The last reply's form opens below the edge, behind the reply box.
+  useEffect(() => {
+    formRef.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
     <div
+      ref={formRef}
       className="mt-2 max-w-2xl"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;

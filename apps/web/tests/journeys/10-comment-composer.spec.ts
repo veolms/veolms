@@ -64,7 +64,7 @@ test("Enter posts a comment, Shift+Enter adds a line, and the options change wha
   ).toBeVisible();
 });
 
-test("a learner can reply to a discussion on a phone", async ({
+test("a learner can reply to a discussion on a phone, and an unsaved change to it is kept", async ({
   page,
   academy,
 }) => {
@@ -94,4 +94,22 @@ test("a learner can reply to a discussion on a phone", async ({
   await page.keyboard.type("A reply from my phone");
   await page.getByRole("button", { name: "Post reply" }).click();
   await expect(page.getByText("A reply from my phone")).toBeVisible();
+
+  // An edit left without saving is still there on coming back.
+  await page
+    .getByRole("button", { name: /^More actions/u })
+    .last()
+    .click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const edit = page.getByRole("textbox", { name: "Edit reply" });
+  await edit.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(", changed");
+  await page.goto("/courses");
+  await page.goto("/discussions/all");
+  await page.getByText("A question from my phone").first().click();
+  await expect(edit).toContainText("A reply from my phone, changed");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(edit).toHaveCount(0);
+  await expect(page.getByText("A reply from my phone, changed")).toBeVisible();
 });

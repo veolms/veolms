@@ -95,6 +95,37 @@ test("a double tap on the microphone records one voice message that plays, and l
   ).toHaveCount(1);
 });
 
+test("a recording left running in the background stops at the limit and can still be sent", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await page.clock.install();
+  const roomId = await openGroupChat(page, academy);
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  const send = page.getByRole("button", { name: "Send voice message" });
+  await expect(send).toBeVisible();
+  await page.waitForTimeout(1_500);
+
+  // As in a hidden tab: no frames are drawn any more, and an hour goes by.
+  await page.evaluate(() => {
+    window.requestAnimationFrame = () => 0;
+  });
+  await page.waitForTimeout(200);
+  await page.clock.fastForward("01:05:00");
+  await expect(
+    page.getByText(/Recording stopped at the 15 minute/u),
+  ).toBeVisible();
+
+  await send.click();
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+});
+
 /**
  * A voice message whose file no browser can open, sent as the app sends
  * any file: a WebM start, which is all the server checks, and nothing after

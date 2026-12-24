@@ -14,6 +14,13 @@ import {
 } from "../learning/CommentCard";
 import { discussionCommentPath } from "../learning/discussionLinks";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
+import {
+  isKeptText,
+  readKept,
+  useKeptWriting,
+  writeKept,
+} from "../learning/keptWriting";
+import { accountScopedStorageKey } from "../store/accountScopedStorage";
 import { UndoDeleteButton } from "../learning/useUndoableDeletion";
 import { ProfileLink } from "../profiles/ProfileLink";
 import { ThreadReplyComposer } from "../learning/ThreadReplyComposer";
@@ -187,12 +194,17 @@ function PanelEditFooter({
   );
 }
 
+/** The lesson page keeps an edited reply under the same name. */
+const keptReplyEdit = (replyId: string) => `veolms-reply-edit-${replyId}`;
+const keptPostEdit = (postId: string) => `veolms-post-edit-${postId}`;
+
 /**
  * The post's text in the discussion editor, in place of the text itself.
  * Escape leaves the edit, not the panel; Ctrl/⌘+Enter saves.
  */
 function PanelEditForm({
   documentId,
+  keptName,
   initialContent,
   label,
   saving,
@@ -200,12 +212,14 @@ function PanelEditForm({
   onSave,
 }: Omit<PanelEditHandlers, "onSaveDoc"> & {
   documentId: string;
+  keptName: string;
   initialContent: string;
   label: string;
 }) {
-  const [draft, setDraft] = useState<DiscussionDraft>(() =>
-    createDiscussionDraft(initialContent),
-  );
+  // Kept for the tab until saved or cancelled: closing the panel, or another
+  // page, does not lose it.
+  const [kept, setKept] = useKeptWriting(keptName, isKeptText);
+  const draft = createDiscussionDraft(kept ?? initialContent);
   const save = () => {
     const content = draft.markdown.trim();
     if (!hasDiscussionDraftContent(draft) || saving) return;
@@ -235,7 +249,9 @@ function PanelEditForm({
         maxHeight="50dvh"
         className="min-h-24"
         mentionsEnabled
-        onChange={setDraft}
+        onChange={(next) =>
+          setKept(next.markdown === initialContent ? null : next.markdown)
+        }
       />
       <PanelEditFooter
         saving={saving}
@@ -451,6 +467,7 @@ function PanelReply({
           <PanelEditForm
             {...edit}
             documentId={`discussions-panel-edit-reply-${reply.id}`}
+            keptName={keptReplyEdit(reply.id)}
             initialContent={reply.content}
             label="Edit reply"
           />
@@ -722,7 +739,38 @@ export function DiscussionPanelContent({
   const activeEditingReplyId =
     editingReplyId ?? (editing && isReplyCard ? card.id : null);
   const isEditingPost = editing && !isReplyCard && editingReplyId === null;
+  const accountKey = (name: string) =>
+    accountScopedStorageKey(currentUser?.id ?? "guest", name);
+  // An edit left unsaved is open again, as on the lesson page.
+  const hasPost = Boolean(post);
+  const replyIds = replyList.map((reply) => reply.id).join();
+  useEffect(() => {
+    if (editing || editingReplyId !== null) return;
+    if (!isNote && !isReplyCard && hasPost) {
+      if (readKept(accountKey(keptPostEdit(card.id)), isKeptText) !== null) {
+        onEditingChange(true);
+        return;
+      }
+    }
+    const left = replyIds
+      .split(",")
+      .find(
+        (id) =>
+          id && readKept(accountKey(keptReplyEdit(id)), isKeptText) !== null,
+      );
+    if (left) setEditingReplyId(left);
+    // Only when another post, its replies or the end of an edit bring it up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card.id, currentUser?.id, hasPost, replyIds, editing, editingReplyId]);
   const stopEditing = () => {
+    writeKept(
+      accountKey(
+        activeEditingReplyId
+          ? keptReplyEdit(activeEditingReplyId)
+          : keptPostEdit(card.id),
+      ),
+      null,
+    );
     setEditingReplyId(null);
     if (editing) onEditingChange(false);
   };
@@ -1084,6 +1132,7 @@ export function DiscussionPanelContent({
                 key={card.id}
                 {...editHandlers}
                 documentId={`discussions-panel-edit-${card.id}`}
+                keptName={keptPostEdit(card.id)}
                 initialContent={postContent}
                 label={`Edit ${kindName === "Q&A" ? "question" : kindName.toLowerCase()}`}
               />

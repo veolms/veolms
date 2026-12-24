@@ -122,6 +122,7 @@ export function useVoiceRecorder({
   const samplesRef = useRef<number[]>([]);
   const startedAtRef = useRef(0);
   const frameRef = useRef<number | null>(null);
+  const limitTimerRef = useRef<number | undefined>(undefined);
   const contextRef = useRef<AudioContext | null>(null);
   const resolveRef = useRef<
     ((recording: VoiceRecording | null) => void) | null
@@ -131,6 +132,7 @@ export function useVoiceRecorder({
   const cleanup = useCallback(() => {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
+    window.clearTimeout(limitTimerRef.current);
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     void contextRef.current?.close().catch(() => {});
@@ -199,7 +201,12 @@ export function useVoiceRecorder({
       recorder.onstop = () => {
         // Its own microphone, whatever the refs hold by now.
         stream.getTracks().forEach((track) => track.stop());
-        const durationMs = Date.now() - startedAtRef.current;
+        // A phone that slept through the limit wakes long after it: the
+        // clock went on, the recording did not.
+        const durationMs = Math.min(
+          Date.now() - startedAtRef.current,
+          maxSeconds * 1000,
+        );
         const type = (recorder.mimeType || mimeType || "audio/webm").split(
           ";",
         )[0]!;
@@ -249,6 +256,16 @@ export function useVoiceRecorder({
       }
       const data = new Uint8Array(analyser?.fftSize ?? 512).fill(128);
       let lastSample = 0;
+      let limitMet = false;
+      const meetLimit = () => {
+        if (limitMet || recorder.state === "inactive") return;
+        limitMet = true;
+        if (onLimitRef.current) onLimitRef.current();
+        else {
+          atLimit = true;
+          recorder.stop();
+        }
+      };
       const tick = () => {
         analyser?.getByteTimeDomainData(data);
         let peak = 0;
@@ -264,17 +281,15 @@ export function useVoiceRecorder({
           setLevels((current) => [...current.slice(-47), level]);
         }
         if (now - startedAtRef.current >= maxSeconds * 1000) {
-          if (onLimitRef.current) onLimitRef.current();
-          else {
-            atLimit = true;
-            recorder.stop();
-          }
+          meetLimit();
           return;
         }
         frameRef.current = requestAnimationFrame(tick);
       };
       startedAtRef.current = Date.now();
       recorder.start(250);
+      // A tab in the background draws no frames: the limit has its own timer.
+      limitTimerRef.current = window.setTimeout(meetLimit, maxSeconds * 1000);
       setState("recording");
       frameRef.current = requestAnimationFrame(tick);
       return null;
