@@ -11,7 +11,13 @@ import {
   type WhatsAppVariableValue,
 } from "@veolms/contracts";
 
-import { isNameVariable } from "./variableNames.ts";
+import {
+  defaultValue,
+  isNameVariable,
+  isNumberedVariable,
+  plainName,
+  takesOnlyWords,
+} from "./variableNames.ts";
 
 export type ValueSource = WhatsAppVariableValue["source"];
 
@@ -150,28 +156,47 @@ export const linkTitle = (link: WhatsAppTrackedLink) =>
   `${cardPrefix(link.key)}“${link.text}” opens`;
 
 export function variableTitle(variable: WhatsAppVariable): string {
+  const { name, part, key } = variable;
+  if (!isNumberedVariable(name)) return `${cardPrefix(key)}${plainName(name)}`;
   const place =
-    variable.part === "header"
+    part === "header"
       ? "Header"
-      : variable.part === "url"
+      : part === "url"
         ? "Website button"
         : "Message";
-  return `${cardPrefix(variable.key)}${place} {{${variable.name}}}`;
+  return `${cardPrefix(key)}${place} {{${name}}}`;
 }
 
-/** The obvious choice for a variable whose name says what it is. */
-export function suggestedValue(
+/** The template's own example of a variable. */
+export function sampleOf(
+  draft: WhatsAppTemplateDraft,
   variable: WhatsAppVariable,
-): WhatsAppVariableValue | undefined {
-  if (variable.name === "first_name") {
-    return { source: "first_name", fallback: "there" };
+): string {
+  if (variable.part !== "url") return draft.samples[variable.key] ?? "";
+  const [, card, place] =
+    /^(?:card\.(\d+)\.)?button\.(\d+)$/u.exec(variable.key) ?? [];
+  const buttons =
+    card === undefined ? draft.buttons : draft.cards[Number(card)]?.buttons;
+  const button = buttons?.[Number(place)];
+  return button?.type === "url" ? (button.sample ?? "") : "";
+}
+
+/**
+ * The typed values with every named variable started off. What was already
+ * chosen stays, except a name where only words can go.
+ */
+export function withDefaults(
+  draft: WhatsAppTemplateDraft,
+  typed: MessageValues,
+): MessageValues {
+  const values = { ...typed.values };
+  for (const { key, name } of whatsAppVariables(draft)) {
+    const chosen = values[key];
+    if (chosen && (chosen.source === "text" || !takesOnlyWords(name))) continue;
+    const start = defaultValue(name);
+    if (start) values[key] = start;
   }
-  if (variable.name === "full_name") {
-    return { source: "full_name", fallback: "there" };
-  }
-  return variable.name === "academy_name"
-    ? { source: "academy_name" }
-    : undefined;
+  return { ...typed, values };
 }
 
 export const hasCopyCode = (draft: WhatsAppTemplateDraft) =>

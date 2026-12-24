@@ -1,9 +1,7 @@
 import {
-  whatsAppVariables,
   type MarketingAudience,
   type WhatsAppAudience,
   type WhatsAppCampaign,
-  type WhatsAppTemplateDetail,
 } from "@veolms/contracts";
 import { PaperPlaneTiltIcon as PaperPlane } from "@phosphor-icons/react/PaperPlaneTilt";
 import { useState } from "react";
@@ -49,8 +47,8 @@ import {
   messageProblems,
   messageValuesFrom,
   previewValues,
-  suggestedValue,
   testStartValues,
+  withDefaults,
   withOfferCode,
   type MessageValues,
 } from "./messageFields";
@@ -80,20 +78,6 @@ const bodyOf = (form: FormState) => ({
   // A course or person still to be picked is not saved.
   ...(audienceIsComplete(form.audience) ? { audience: form.audience } : {}),
 });
-
-/** The typed values with the obvious ones filled in. */
-function withSuggestions(
-  typed: MessageValues,
-  template: WhatsAppTemplateDetail | undefined,
-): MessageValues {
-  if (!template?.draft) return typed;
-  const values = { ...typed.values };
-  for (const variable of whatsAppVariables(template.draft)) {
-    const suggested = suggestedValue(variable);
-    if (!values[variable.key] && suggested) values[variable.key] = suggested;
-  }
-  return { ...typed, values };
-}
 
 /** A WhatsApp campaign that is still a draft, a step at a time. */
 export function WhatsAppMessageEditor({
@@ -140,8 +124,10 @@ export function WhatsAppMessageEditor({
     autosync.update((current) => ({ ...current, ...changes }));
 
   const template = useWhatsAppTemplate(form.templateId);
-  const typed = withSuggestions(form.typed, template.data);
   const draft = template.data ? previewDraftOf(template.data) : null;
+  const typed = template.data?.draft
+    ? withDefaults(template.data.draft, form.typed)
+    : form.typed;
   const shownDraft = draft ? withOfferCode(draft, typed) : null;
   const shownValues = shownDraft
     ? previewValues(shownDraft, typed, academy?.name ?? "")

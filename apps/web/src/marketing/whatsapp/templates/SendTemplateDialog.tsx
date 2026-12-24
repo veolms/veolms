@@ -2,7 +2,6 @@ import {
   whatsAppVariables,
   type WhatsAppTemplateDraft,
   type WhatsAppTemplateSummary,
-  type WhatsAppVariable,
 } from "@veolms/contracts";
 import { PaperPlaneRightIcon as Send } from "@phosphor-icons/react/PaperPlaneRight";
 import { useRef, useState } from "react";
@@ -35,22 +34,8 @@ import {
 import { FieldsSkeleton } from "../../MarketingSkeletons";
 import { FieldLabel } from "../../marketingUi";
 import { previewDraftOf } from "../editor/templateDraft";
-import { variableTitle } from "../messages/messageFields";
+import { sampleOf, variableTitle } from "../messages/messageFields";
 import { defaultTestNumber, rememberTestNumber } from "./testNumber";
-
-/** The template's own example of a variable. */
-export function sampleOf(
-  draft: WhatsAppTemplateDraft,
-  variable: WhatsAppVariable,
-): string {
-  if (variable.part !== "url") return draft.samples[variable.key] ?? "";
-  const [, card, place] =
-    /^(?:card\.(\d+)\.)?button\.(\d+)$/u.exec(variable.key) ?? [];
-  const buttons =
-    card === undefined ? draft.buttons : draft.cards[Number(card)]?.buttons;
-  const button = buttons?.[Number(place)];
-  return button?.type === "url" ? (button.sample ?? "") : "";
-}
 
 /** `+919000000000` as `+91 90000 00000`. */
 function shownNumber(phoneNo: string): string {
