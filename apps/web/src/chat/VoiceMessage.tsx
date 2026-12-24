@@ -97,6 +97,12 @@ function fitBars(waveform: readonly number[] | null): number[] {
 /** Only one voice message plays at a time, as in WhatsApp. */
 let playing: HTMLAudioElement | null = null;
 
+/** `audio` is about to play: the one that plays now stops. */
+export function takeVoicePlayback(audio: HTMLAudioElement) {
+  if (playing && playing !== audio) playing.pause();
+  playing = audio;
+}
+
 /** How to start each voice message on the page, by its outer element. */
 const starters = new WeakMap<Element, () => void>();
 
@@ -271,8 +277,7 @@ export function VoiceMessage({
       }
       return;
     }
-    if (playing && playing !== audio) playing.pause();
-    playing = audio;
+    takeVoicePlayback(audio);
     // The message row says which message this is (its id carries the number).
     const row = rootRef.current?.closest<HTMLElement>('[id^="chat-message-"]');
     const seq = Number(row?.id.slice("chat-message-".length));

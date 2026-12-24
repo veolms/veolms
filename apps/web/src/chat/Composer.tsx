@@ -53,6 +53,10 @@ import {
   chatDraftFiles,
   chatDrafts as drafts,
 } from "../store/chatDrafts.store";
+import {
+  chatDraftVoices,
+  useChatDraftVoice,
+} from "../store/chatDraftVoices.store";
 import { chatMediaEdits } from "../store/chatMediaEdits.store";
 import { isTouchOnlyDevice, useChatPrefs } from "../store/chatPrefs.store";
 import { ChatFileError, prepareFile } from "./chatMedia";
@@ -93,7 +97,12 @@ import { tidyDictation, useDictation } from "./useDictation";
 import { SpeakToTextBar } from "./SpeakToTextBar";
 import { fitSpeech, useSpeakToText } from "./useSpeakToText";
 import { quoteMediaOf, quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
-import { looksLikeAudioFile, useVoiceRecorder } from "./useVoiceRecorder";
+import {
+  looksLikeAudioFile,
+  useVoiceRecorder,
+  type VoiceRecording,
+} from "./useVoiceRecorder";
+import { WaitingVoice } from "./WaitingVoice";
 import { useAssistantName } from "../services/assistant";
 import {
   matchAssistantCommands,
@@ -265,7 +274,11 @@ export const Composer = forwardRef<
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
   const lastTypingRef = useRef(0);
-  const recorder = useVoiceRecorder();
+  // Left before it was sent: it waits in this chat, like unsent text.
+  const recorder = useVoiceRecorder({
+    onLeave: (recording) => chatDraftVoices.set(room.id, recording),
+  });
+  const waitingVoice = useChatDraftVoice(room.id);
   const isGroup = room.kind !== "direct";
   /**
    * Files are picked: the box is the send screen's caption. Not in
@@ -851,8 +864,7 @@ export const Composer = forwardRef<
     }
   }
 
-  async function sendVoice() {
-    const recording = await recorder.stop();
+  async function sendVoice(recording: VoiceRecording | null) {
     if (!recording) return;
     // A broken file is never sent as if it were fine: nobody could play it.
     if (!(await looksLikeAudioFile(recording.blob, recording.mimeType))) {
@@ -1544,13 +1556,23 @@ export const Composer = forwardRef<
           )}
           <button
             type="button"
-            onClick={() => void sendVoice()}
+            onClick={() => void recorder.stop().then(sendVoice)}
             aria-label="Send voice message"
             className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)"
           >
             <PaperPlaneRight size={20} weight="fill" />
           </button>
         </div>
+      ) : waitingVoice && !editing && files.length === 0 ? (
+        <WaitingVoice
+          voice={waitingVoice}
+          iconButton={iconButton}
+          onDelete={() => chatDraftVoices.delete(room.id)}
+          onSend={() => {
+            chatDraftVoices.delete(room.id);
+            void sendVoice(waitingVoice);
+          }}
+        />
       ) : staged ? (
         // Its place is kept, so the messages don't move under the screen.
         <div className="h-10" aria-hidden="true" />

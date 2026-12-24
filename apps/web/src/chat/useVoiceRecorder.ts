@@ -6,7 +6,8 @@ import { CHAT_VOICE_MAX_SECONDS } from "@veolms/contracts";
  * Records a voice message with MediaRecorder (Opus in WebM where the
  * browser can, MP4/AAC on Safari) and samples the level for a waveform of
  * up to 64 bars, as WhatsApp draws it. Recording stops by itself at the
- * length limit, and is held until it is sent or thrown away.
+ * length limit, and is held until it is sent or thrown away; leaving the
+ * page stops it too and hands it to `onLeave`.
  *
  * One recording at a time. A second tap on the microphone while the first
  * was still asking for it used to start a second recorder: both wrote into
@@ -98,12 +99,18 @@ function toWaveform(samples: number[]): number[] {
 export function useVoiceRecorder({
   maxSeconds = CHAT_VOICE_MAX_SECONDS,
   onLimit,
+  onLeave,
 }: {
   /** Longest recording; at it the recording stops and is held (or onLimit is called). */
   maxSeconds?: number;
   /** Called once at the limit instead of stopping, so the caller can stop() and keep it. */
   onLimit?: () => void;
+  /** Gets a recording not sent yet when the box goes away; without it, it
+   * is thrown away. */
+  onLeave?: (recording: VoiceRecording) => void;
 } = {}) {
+  const onLeaveRef = useRef(onLeave);
+  onLeaveRef.current = onLeave;
   const onLimitRef = useRef(onLimit);
   onLimitRef.current = onLimit;
   const [state, setState] = useState<"idle" | "recording" | "error">("idle");
@@ -144,9 +151,19 @@ export function useVoiceRecorder({
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
-      // Never left recording when the box goes away: stopped, not sent.
-      cancelledRef.current = true;
       const recorder = recorderRef.current;
+      const leave = onLeaveRef.current;
+      const held = heldRef.current;
+      heldRef.current = null;
+      if (held) leave?.(held);
+      // Never left recording when the box goes away: stopped, not sent.
+      // One already being sent goes where it was asked to.
+      if (!leave) cancelledRef.current = true;
+      else if (!resolveRef.current) {
+        resolveRef.current = (recording) => {
+          if (recording) leave(recording);
+        };
+      }
       if (recorder && recorder.state !== "inactive") recorder.stop();
       cleanup();
       busyRef.current = false;

@@ -126,6 +126,71 @@ test("a recording left running in the background stops at the limit and can stil
     .toBe(1);
 });
 
+test("a recording left behind waits in its chat, can be heard, sent or deleted", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await noteMicrophones(context);
+  const roomId = await openGroupChat(page, academy);
+  const record = async () => {
+    await page.getByRole("button", { name: "Record voice message" }).click();
+    await expect(
+      page.getByRole("button", { name: "Send voice message" }),
+    ).toBeVisible();
+    await page.waitForTimeout(2_000);
+  };
+  const waiting = page.getByRole("group", {
+    name: "Voice message not sent yet",
+  });
+  const inList = page.getByText(/^Draft:\s*Voice message, 0:0\d$/u);
+
+  await record();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect.poll(() => microphonesOn(page)).toBe(0);
+  await page.getByRole("link", { name: "Chats", exact: true }).click();
+  await expect(inList).toBeVisible();
+
+  // Still there after a reload, and nothing was sent.
+  await page.goto(`/chat/${roomId}`);
+  await expect(waiting).toBeVisible();
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(0);
+  await waiting.getByRole("button", { name: "Play recording" }).click();
+  await expect(
+    waiting.getByRole("button", { name: "Pause recording" }),
+  ).toBeVisible();
+
+  await waiting.getByRole("button", { name: "Send voice message" }).click();
+  await expect(waiting).toBeHidden();
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  const [voice] = await serverVoiceMessages(page, roomId);
+  expect(await decodedSeconds(page, voice!.attachments[0]!.id)).toBeGreaterThan(
+    1,
+  );
+
+  // Deleted: gone for good, and never sent.
+  await record();
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await page.getByRole("link", { name: "Chats", exact: true }).click();
+  await expect(inList).toBeVisible();
+  await page.goto(`/chat/${roomId}`);
+  await waiting.getByRole("button", { name: "Delete recording" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Type a message" }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("textbox", { name: "Type a message" }),
+  ).toBeVisible();
+  await expect(waiting).toBeHidden();
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
+});
+
 /**
  * A voice message whose file no browser can open, sent as the app sends
  * any file: a WebM start, which is all the server checks, and nothing after

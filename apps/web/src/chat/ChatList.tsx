@@ -6,6 +6,7 @@ import { ChecksIcon as Checks } from "@phosphor-icons/react/Checks";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import { KeyboardIcon as Keyboard } from "@phosphor-icons/react/Keyboard";
+import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
 import { NotePencilIcon as NotePencil } from "@phosphor-icons/react/NotePencil";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
@@ -56,6 +57,7 @@ import {
   useUpdateMyChatState,
 } from "../services/chat";
 import { useChatDraft } from "../store/chatDrafts.store";
+import { useChatDraftVoice } from "../store/chatDraftVoices.store";
 import { useTouchLongPress } from "../storage/useTouchLongPress";
 import { useAssistantInfo, useAssistantRoomId } from "../services/assistant";
 import { useVeoAgentInfo } from "../services/veo-agent";
@@ -69,6 +71,7 @@ import { ChatHeading } from "./ChatHeading";
 import { StatusTicks } from "./ChatTicks";
 import { teamBadge } from "../team/teamBadge";
 import {
+  formatDuration,
   formatPersonSubline,
   listTime,
   messageTime,
@@ -574,7 +577,8 @@ function ChatRow({
   const typing = useTypingNames(room.id);
   // An unsent message shows instead of the last one (WhatsApp, Telegram).
   const draft = useChatDraft(room.id);
-  const showDraft = Boolean(draft) && !selected;
+  const draftVoice = useChatDraftVoice(room.id);
+  const showDraft = Boolean(draft || draftVoice) && !selected;
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const openMenu = () => {
@@ -796,7 +800,18 @@ function ChatRow({
                       <span className="font-semibold text-red-500">
                         Draft:{" "}
                       </span>
-                      {plainPreview(draft!)}
+                      {draftVoice ? (
+                        <>
+                          <Microphone
+                            size={15}
+                            className="mr-[3px] inline align-[-2px]"
+                            aria-hidden="true"
+                          />
+                          Voice message, {formatDuration(draftVoice.durationMs)}
+                        </>
+                      ) : (
+                        plainPreview(draft!)
+                      )}
                     </>
                   ) : (
                     <>
