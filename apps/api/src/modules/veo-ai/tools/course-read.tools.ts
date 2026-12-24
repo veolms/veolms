@@ -264,33 +264,35 @@ export const coursesLessonContent = defineTool({
   },
   input: coursesLessonContentInputSchema,
   output: coursesLessonContentOutputSchema,
-  permission: "course.read",
-  run: async (services: ToolServices, actor, input) => {
-    const { courseId, lessonId } = input;
+  // Read as staff, not by the learner page's rules, which hide drafts and
+  // paid lessons; so it takes the right to preview them.
+  permission: "course.preview",
+  run: async (services: ToolServices, _actor, { courseId, lessonId }) => {
     const lesson = await requireLesson(services, courseId, lessonId);
-    const viewer = { id: actor.id, roles: [...actor.roles] };
-    const { courses } = services.reads;
-    const [about, notes] = await Promise.all([
-      courses.getLessonDescription(courseId, lessonId, viewer),
-      orNull(
-        ["NOTES_NOT_PUBLISHED"],
-        courses.getLessonNotes(courseId, lessonId, viewer),
-      ),
+    const { curriculum, notes, noteQuizzes } = services.reads;
+    const [contents, note] = await Promise.all([
+      curriculum.listLessonContents([lessonId]),
+      notes.findPublishedNote(lessonId),
     ]);
+    // A reading written in the editor: its text is its document's.
+    const reading =
+      lesson.content_type === "document" && !lesson.content_media_id
+        ? contents.find((item) => item.content_type === "document")?.body
+        : null;
     const quizzes = await Promise.all(
-      (notes ? quizIdsIn(notes.doc) : []).map((quizId) =>
+      (note ? quizIdsIn(note.doc) : []).map((quizId) =>
         // One deleted or made a graded quiz since is left out.
         orNull(
           ["NOTE_QUIZ_NOT_FOUND", "NOTE_QUIZ_GRADED"],
-          courses.getLessonNoteQuiz(courseId, lessonId, quizId, viewer),
+          noteQuizzes.load(quizId),
         ),
       ),
     );
     return {
       title: lesson.title,
       kind: lesson.content_type,
-      description: about.description,
-      notes: notes && notePlainText(notes.doc),
+      description: reading?.trim() ? reading : lesson.description,
+      notes: note && notePlainText(note.doc),
       noteQuizzes: quizzes.flatMap((quiz) =>
         quiz
           ? {

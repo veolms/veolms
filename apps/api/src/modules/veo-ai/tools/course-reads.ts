@@ -23,6 +23,7 @@ import {
 } from "../../learning/discussions/index.ts";
 import { createLinksService as createShortLinksService } from "../../links/links.service.ts";
 import { createMediaService } from "../../media/index.ts";
+import { loadNoteQuiz } from "../../quizzes/index.ts";
 import { createYoutubeImportService } from "../../media/youtube-import/youtube-import.service.ts";
 import { getYoutubeImportTools } from "../../media/youtube-import/youtube-import.tools.ts";
 
@@ -32,12 +33,7 @@ type Reads<Service, Method extends keyof Service> = Pick<Service, Method>;
 export interface CourseReads {
   courses: Reads<
     ReturnType<typeof createCourseService>,
-    | "getCourseEditorData"
-    | "listPublishedCourses"
-    | "getCourseOverviewData"
-    | "getLessonDescription"
-    | "getLessonNotes"
-    | "getLessonNoteQuiz"
+    "getCourseEditorData" | "listPublishedCourses" | "getCourseOverviewData"
   >;
   lifecycle: Reads<
     ReturnType<typeof createLifecycleService>,
@@ -46,12 +42,14 @@ export interface CourseReads {
   uses: Reads<ReturnType<typeof createThingUsesService>, "getThingUses">;
   notes: Reads<
     ReturnType<typeof createLessonNotesService>,
-    "getDraft" | "linkOptions" | "links"
+    "getDraft" | "linkOptions" | "links" | "findPublishedNote"
   >;
   curriculum: Reads<
     ReturnType<typeof createCurriculumService>,
-    "getLessonContentLink"
+    "getLessonContentLink" | "listLessonContents"
   >;
+  /** A quiz inside published notes; no answers. */
+  noteQuizzes: { load: (quizId: string) => ReturnType<typeof loadNoteQuiz> };
   home: Reads<
     ReturnType<typeof createHomePageService>,
     "getGuestPage" | "getFestive"
@@ -111,6 +109,7 @@ export function createCourseReads(
     courses,
     curriculum,
     media,
+    noteQuizzes: { load: (quizId) => loadNoteQuiz(database, quizId, quizId) },
     lifecycle: createLifecycleService({ database, services }),
     uses: createThingUsesService({ database }),
     notes: createLessonNotesService({

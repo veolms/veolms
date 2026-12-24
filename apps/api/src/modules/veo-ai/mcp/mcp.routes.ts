@@ -1,11 +1,11 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { normalizeIP } from "@fastify/rate-limit";
 import { config } from "../../../config.ts";
 import { httpError } from "../../../lib/errors.ts";
 import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { createAiConnectionService } from "../../auth/ai-connections/ai-connections.service.ts";
 import { createAuthContext } from "../../auth/shared/auth.context.ts";
-import { hashToken } from "../../auth/shared/auth.utils.ts";
 import { createVeoAiRunnerDeps } from "../tools/runner-deps.ts";
 import { mcpAddresses } from "./address.ts";
 import { createMcpServer } from "./server.ts";
@@ -36,30 +36,38 @@ const mcpRoutes: RoutePlugin = async (app, options) => {
     message: string,
   ) => reply.code(status).send(httpError(status, code, message).toJSON());
 
+  type Caller = Awaited<ReturnType<typeof connections.authenticate>>;
+  const callers = new WeakMap<FastifyRequest, Caller>();
+
   app.post(
     "/mcp",
     {
+      preHandler: async (request, reply) => {
+        reply.header("Cache-Control", "no-store");
+        const { origin, authorization } = request.headers;
+        // A web page that makes its visitor's browser call us.
+        if (origin && !ownOrigins.includes(origin))
+          return refuse(reply, 403, "FORBIDDEN", "Not from another website.");
+        const token = /^Bearer (\S+)$/iu.exec(authorization ?? "")?.[1];
+        if (token) callers.set(request, await connections.authenticate(token));
+      },
       config: {
         rawResponse: true,
         rateLimit: {
           max: 60,
           timeWindow: "1 minute",
+          // Counted once the token is known: per connection (many apps call
+          // from one address), and per address for everyone else, who could
+          // send a new made-up token each time.
+          hook: "preHandler",
           keyGenerator: (request: FastifyRequest) =>
-            request.headers.authorization
-              ? hashToken(request.headers.authorization)
-              : request.ip,
+            callers.get(request)?.connectionId ?? normalizeIP(request.ip),
         },
       },
       schema: { hide: true },
     },
     async (request, reply) => {
-      reply.header("Cache-Control", "no-store");
-      const { origin, authorization } = request.headers;
-      // A web page that makes its visitor's browser call us.
-      if (origin && !ownOrigins.includes(origin))
-        return refuse(reply, 403, "FORBIDDEN", "Not from another website.");
-      const token = /^Bearer (\S+)$/iu.exec(authorization ?? "")?.[1];
-      const caller = token ? await connections.authenticate(token) : null;
+      const caller = callers.get(request);
       if (!caller) {
         reply.header(
           "WWW-Authenticate",

@@ -41,9 +41,15 @@ export function createMcpServer({
     { capabilities: { tools: {} }, instructions: MCP_GUIDE },
   );
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: listTools(await deps.allowedJobs(actor)),
-  }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    try {
+      return { tools: listTools(await deps.allowedJobs(actor)) };
+    } catch (error) {
+      deps.logger.error({ err: error }, "MCP tool list failed");
+      // The SDK sends a thrown error's own message to the app.
+      throw new Error(errorText(error));
+    }
+  });
 
   server.setRequestHandler(
     CallToolRequestSchema,

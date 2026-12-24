@@ -44,7 +44,10 @@ const address = new URL(
 const opened: Client[] = [];
 
 /** A staff person whose AI app is connected with a key. */
-async function connected(label: string, role: "admin" | "instructor") {
+async function connected(
+  label: string,
+  role: "admin" | "instructor" | "course_manager" | "analytics_viewer",
+) {
   const { userId, learner } = await signedUpLearner(flow, label);
   await grantPlatformRole(flow.database, {
     userId,
@@ -89,7 +92,10 @@ const teacher = await connected("mcpteacher", "instructor");
 const boss = await connected("mcpboss", "admin");
 const own = await createCourse(flow, {
   title: "Own course",
-  lessons: [{ title: "Own lesson" }],
+  lessons: [
+    { title: "Own lesson" },
+    { title: "Hidden lesson", published: false },
+  ],
 });
 const foreign = await createCourse(flow, {
   title: "Somebody else's course",
@@ -111,15 +117,17 @@ const note = JSON.stringify({
 });
 await flow.database
   .insertInto("course_lesson_notes")
-  .values({
-    lesson_id: own.lessons[0]!.id,
-    doc: note,
-    plain_text: "A note about timers",
-    status: "published",
-    published_doc: note,
-    updated_by: teacher.userId,
-    published_at: new Date(),
-  })
+  .values(
+    own.lessons.map((lesson) => ({
+      lesson_id: lesson.id,
+      doc: note,
+      plain_text: "A note about timers",
+      status: "published" as const,
+      published_doc: note,
+      updated_by: teacher.userId,
+      published_at: new Date(),
+    })),
+  )
   .execute();
 clearAllCaches();
 
@@ -226,6 +234,29 @@ await test("the course door: its help, a course opened, a lesson's notes", async
   assert.equal(lesson.isError, false, lesson.text);
   assert.match(lesson.text, /A note about timers/u);
   assert.doesNotMatch(lesson.text, /https?:/u);
+});
+
+await test("a course manager reads a hidden lesson of a draft; who may not preview drafts is not offered it", async () => {
+  await flow.database
+    .updateTable("courses")
+    .set({ status: "draft" })
+    .where("id", "=", own.id)
+    .execute();
+  clearAllCaches();
+  const input = { courseId: own.id, lessonId: own.lessons[1]!.id };
+  const manager = await connected("mcpmanager", "course_manager");
+  const lesson = await manager.call("courses_read", {
+    action: "lesson_content",
+    input,
+  });
+  assert.equal(lesson.isError, false, lesson.text);
+  assert.match(lesson.text, /A note about timers/u);
+  const viewer = await connected("mcpviewer", "analytics_viewer");
+  const refused = await viewer.call("courses_read", {
+    action: "lesson_content",
+    input,
+  });
+  assert.match(refused.text, /^FORBIDDEN/u);
 });
 
 await test("academy-wide lists are an admin's: an instructor's call is refused", async () => {

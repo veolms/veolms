@@ -13,6 +13,8 @@ export const ACTOR = {
 export const COURSE = "22222222-2222-4222-8222-222222222222";
 export const LESSON = "33333333-3333-4333-8333-333333333333";
 export const OTHER = "44444444-4444-4444-8444-444444444444";
+/** A reading written in the editor: no file. */
+export const TEXT_LESSON = "55555555-5555-4555-8555-555555555555";
 export const WHEN = "2026-12-24T10:00:00.000Z";
 /** Spread into every service answer: none of it may come out. */
 export const PRIVATE = {
@@ -38,14 +40,22 @@ export async function read(
     reads,
     courseService: {
       findLessonById: async (_course: string, id: string) =>
-        id === LESSON
-          ? {
-              id,
-              title: "Timers",
-              content_type: "document",
-              content_media_id: OTHER,
-            }
-          : undefined,
+        ({
+          [LESSON]: {
+            id,
+            title: "Timers",
+            description: "About timers.",
+            content_type: "document",
+            content_media_id: OTHER,
+          },
+          [TEXT_LESSON]: {
+            id,
+            title: "Reading",
+            description: null,
+            content_type: "document",
+            content_media_id: null,
+          },
+        })[id],
     },
     assertCanManage: async (_actor: unknown, id: string, permission: string) =>
       check(permission, id),

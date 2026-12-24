@@ -8,6 +8,7 @@ import {
   OTHER,
   PRIVATE,
   read,
+  TEXT_LESSON,
   WHEN,
 } from "./course-read.testing.ts";
 
@@ -378,35 +379,35 @@ await test("uses gives the nine counts", async () => {
 });
 
 const lessonReads = {
-  getLessonDescription: async () => ({
-    lessonId: LESSON,
-    description: "About timers.",
-  }),
-  getLessonNotes: async () => ({ doc, publishedAt: WHEN }),
-  getLessonNoteQuiz: async () => ({
-    ...PRIVATE,
-    quizId: OTHER,
-    title: "Check",
-    questions: [
-      {
-        id: OTHER,
-        type: "single_choice",
-        prompt: "When?",
-        options: [
-          { id: OTHER, text: "Later" },
-          { id: LESSON, text: "Now" },
-        ],
-      },
-    ],
-  }),
+  curriculum: { listLessonContents: async () => [] },
+  notes: { findPublishedNote: async () => ({ doc, publishedAt: WHEN }) },
+  noteQuizzes: {
+    load: async () => ({
+      ...PRIVATE,
+      quizId: OTHER,
+      title: "Check",
+      questions: [
+        {
+          id: OTHER,
+          type: "single_choice",
+          prompt: "When?",
+          options: [
+            { id: OTHER, text: "Later" },
+            { id: LESSON, text: "Now" },
+          ],
+        },
+      ],
+    }),
+  },
 };
 
 await test("lesson_content gives the description, the published notes as text and their quiz", async () => {
-  const { output } = await read(
+  const { output, checks } = await read(
     "lesson_content",
     { courseId: COURSE, lessonId: LESSON },
-    { courses: lessonReads },
+    lessonReads,
   );
+  assert.deepEqual(checks, [["course.preview", COURSE]]);
   assert.deepEqual(output, {
     title: "Timers",
     kind: "document",
@@ -429,9 +430,9 @@ await test("a note's quiz that is gone or graded now is left out, the lesson sti
       "lesson_content",
       { courseId: COURSE, lessonId: LESSON },
       {
-        courses: {
-          ...lessonReads,
-          getLessonNoteQuiz: async () => {
+        ...lessonReads,
+        noteQuizzes: {
+          load: async () => {
             throw new AppError(409, code, "x");
           },
         },
@@ -441,26 +442,28 @@ await test("a note's quiz that is gone or graded now is left out, the lesson sti
   }
 });
 
-await test("a lesson with no published notes has none; any other fault is not hidden", async () => {
-  const failing = (code: string) => ({
-    courses: {
-      ...lessonReads,
-      getLessonNotes: async () => {
-        throw new AppError(404, code, "x");
-      },
-    },
-  });
-  const input = { courseId: COURSE, lessonId: LESSON };
+await test("a lesson with no published notes has none; a reading's own text is its description", async () => {
   const { output } = await read(
     "lesson_content",
-    input,
-    failing("NOTES_NOT_PUBLISHED"),
+    { courseId: COURSE, lessonId: TEXT_LESSON },
+    {
+      ...lessonReads,
+      curriculum: {
+        listLessonContents: async () => [
+          { content_type: "document", body: "The reading." },
+        ],
+      },
+      notes: { findPublishedNote: async () => null },
+    },
   );
-  assert.equal((output as { notes: unknown }).notes, null);
-  await assert.rejects(
-    read("lesson_content", input, failing("LESSON_NOT_FOUND")),
-    { code: "LESSON_NOT_FOUND" },
-  );
+  assert.deepEqual(output, {
+    title: "Reading",
+    kind: "document",
+    description: "The reading.",
+    notes: null,
+    noteQuizzes: [],
+    hasFile: false,
+  });
 });
 
 await test("notes_draft gives the draft's text, or null when there is none", async () => {

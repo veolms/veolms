@@ -377,4 +377,41 @@ await test("an AI app's token is signed out everywhere but on /mcp", async () =>
   }
 });
 
+await test("a database fault refuses the call but does not end the connection", async () => {
+  const person = await staff("mcpfault");
+  const { key } = await keyWithRequest(person.userId);
+  const faulty = new Proxy(flow.database, {
+    get(target, property) {
+      if (property === "selectFrom")
+        return (table: "users") => {
+          if (String(table).startsWith("ta_accounts"))
+            throw new Error("connection lost");
+          return target.selectFrom(table);
+        };
+      const value: unknown = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const during = createAiConnectionService({
+    database: flow.database,
+    sessionService: createSessionService({ database: faulty }),
+  });
+  await assert.rejects(during.authenticate(key), /connection lost/u);
+  assert.ok(await connections.authenticate(key), "it works again afterwards");
+});
+
+await test("made-up tokens from one address are held back; a real app is not", async () => {
+  const person = await staff("mcpflood");
+  const { key } = await keyWithRequest(person.userId);
+  const stranger = flow.visitor();
+  const statuses: number[] = [];
+  for (let index = 0; index < 61; index += 1)
+    statuses.push(
+      (await mcp(bearer(`veo_key_made-up-${index}`), stranger)).status,
+    );
+  assert.deepEqual(new Set(statuses.slice(0, 60)), new Set([401]));
+  assert.equal(statuses[60], 429);
+  assert.equal((await mcp(bearer(key), stranger)).status, 200);
+});
+
 await flow.close();
