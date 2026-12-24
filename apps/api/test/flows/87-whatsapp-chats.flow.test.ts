@@ -586,6 +586,33 @@ await test("after 24 hours only a template goes, and not an offer to who stopped
   );
 });
 
+await test("messages of one second keep the order they came in", async () => {
+  const phoneNo = indianNumber();
+  const at = seconds();
+  const said = (body: string) => ({ type: "text", text: { body } });
+  // Six at once, then six one after another, all stamped the same second.
+  await webhook("messages", {
+    metadata,
+    contacts: [{ wa_id: phoneNo.slice(1), profile: { name: "Quick" } }],
+    messages: Array.from({ length: 6 }, (_, index) => ({
+      from: phoneNo.slice(1),
+      id: `wamid.quick.${process.pid}.${index}`,
+      timestamp: String(at),
+      ...said(String(index)),
+    })),
+  });
+  for (let index = 6; index < 12; index += 1) {
+    await writes(phoneNo, said(String(index)), { at });
+  }
+  const chat = await chatOf(phoneNo);
+  assert.equal(chat.unreadCount, 12);
+  assert.equal(chat.lastMessage?.text, "11");
+  assert.deepEqual(
+    (await messagesOf(chat.id)).map((message) => message.text).reverse(),
+    Array.from({ length: 12 }, (_, index) => String(index)),
+  );
+});
+
 await test("the list is read in pages, newest first", async () => {
   const at = Date.now() - 60 * 60_000;
   await flow.database
