@@ -6,6 +6,30 @@ import { createAuthorizationService } from "../../authorization/authorization.se
 import { assertCanManageCourse } from "../../quizzes/shared/quiz.types.ts";
 import { doorsOf, jobAllowed } from "../mcp/doors.ts";
 import { checkConfirm, whoami } from "./account.tools.ts";
+import {
+  coursesSettings,
+  coursesAccessAndPrice,
+  coursesIncludeOptions,
+  coursesCategories,
+  coursesMediaStatus,
+  coursesUploadStatus,
+  coursesStaticPageStatus,
+  coursesBin,
+  coursesShortLinks,
+} from "./course-admin-read.tools.ts";
+import {
+  coursesOpen,
+  coursesCatalogue,
+  coursesPublicPage,
+  coursesHomePreview,
+  coursesCheckBeforePublish,
+  coursesPreview,
+  coursesUses,
+  coursesLessonContent,
+  coursesNotesDraft,
+  coursesNotesLinkOptions,
+  coursesContentLink,
+} from "./course-read.tools.ts";
 import { getCourseOutline, listMyCourses } from "./courses.tools.ts";
 import { getConfusionSummary, getLectureMaterial } from "./lecture.tools.ts";
 import {
@@ -38,6 +62,26 @@ export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
     getHouseStandard,
     checkQuizTool,
     saveQuizDraft,
+    coursesOpen,
+    coursesCatalogue,
+    coursesPublicPage,
+    coursesHomePreview,
+    coursesCheckBeforePublish,
+    coursesPreview,
+    coursesUses,
+    coursesLessonContent,
+    coursesNotesDraft,
+    coursesNotesLinkOptions,
+    coursesContentLink,
+    coursesSettings,
+    coursesAccessAndPrice,
+    coursesIncludeOptions,
+    coursesCategories,
+    coursesMediaStatus,
+    coursesUploadStatus,
+    coursesStaticPageStatus,
+    coursesBin,
+    coursesShortLinks,
   ];
 
 // shortcut: every save in this process waits for the one before it, on any

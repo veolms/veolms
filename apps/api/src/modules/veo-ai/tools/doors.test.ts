@@ -4,7 +4,14 @@ import { VEO_AI_DOOR_KIND } from "@veolms/contracts";
 import { findJob, jobsOf } from "./registry.ts";
 import { VEO_AI_TOOLS } from "./tools.ts";
 
-const ID_FIELDS = ["courseId", "lessonId", "quizId", "labId", "couponId"];
+const ID_FIELDS = [
+  "courseId",
+  "lessonId",
+  "quizId",
+  "labId",
+  "couponId",
+  "mediaId",
+];
 const inputKeys = (tool: (typeof VEO_AI_TOOLS)[number]) =>
   Object.keys((tool.input as unknown as { shape?: object }).shape ?? {});
 
@@ -34,7 +41,31 @@ await test("door and action name one job only", () => {
     "list_my_courses",
   );
   assert.equal(findJob(VEO_AI_TOOLS, "check_draft", "note"), undefined);
-  assert.deepEqual(jobsOf(VEO_AI_TOOLS, "courses_read"), []);
+  assert.deepEqual(
+    jobsOf(VEO_AI_TOOLS, "courses_read").map((tool) => tool.action),
+    [
+      "open",
+      "catalogue",
+      "public_page",
+      "home_preview",
+      "check_before_publish",
+      "preview",
+      "uses",
+      "lesson_content",
+      "notes_draft",
+      "notes_link_options",
+      "content_link",
+      "settings",
+      "access_and_price",
+      "include_options",
+      "categories",
+      "media_status",
+      "upload_status",
+      "static_page_status",
+      "bin",
+      "short_links",
+    ],
+  );
 });
 
 await test("ownership checklist: every job that takes an id says where its check lives", () => {
@@ -43,8 +74,12 @@ await test("ownership checklist: every job that takes an id says where its check
     const ids = inputKeys(tool).filter((key) => ID_FIELDS.includes(key));
     lines.push(`${tool.name}: ${JSON.stringify(tool.ownership)}`);
     if (ids.length === 0) continue;
+    // A media file is not tied to a course: its service checks the owner.
+    const mediaOnly = ids.join() === "mediaId";
     assert.ok(
-      tool.ownership.by === "registry" || tool.ownership.by === "job",
+      tool.ownership.by === "registry" ||
+        tool.ownership.by === "job" ||
+        (mediaOnly && tool.ownership.by === "service"),
       `${tool.name} takes ${ids.join(", ")} but its check is ${tool.ownership.by}`,
     );
     if (tool.ownership.by === "registry") {

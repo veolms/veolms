@@ -62,6 +62,7 @@ export * from "./assistant.ts";
 export * from "./veo-agent.ts";
 export * from "./ai-connections.ts";
 export * from "./veo-ai.ts";
+export * from "./veo-ai-courses.ts";
 export * from "./storage.ts";
 export * from "./fuzzy-text.ts";
 export * from "./theme.ts";

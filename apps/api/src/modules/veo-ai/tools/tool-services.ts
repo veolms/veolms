@@ -5,6 +5,7 @@ import type { CourseService } from "../../courses/course/course.service.ts";
 import type { PendingActionService } from "../confirm/pending-actions.service.ts";
 import type { ConfusionService } from "../confusion/confusion.service.ts";
 import type { LectureContextDeps } from "../context/lecture-context.ts";
+import type { CourseReads } from "./course-reads.ts";
 import type { ToolActor } from "./registry.ts";
 
 /** What lessons already have, as sets of lesson ids. */
@@ -37,6 +38,8 @@ export interface ToolServices extends LectureContextDeps {
     courseId: string,
     permission: Permission,
   ) => Promise<void>;
+  /** For the `courses_read` door: the editors' services, reads only. */
+  reads: CourseReads;
   /** The person's requests that wait for their Confirm. */
   pendingActions: Pick<PendingActionService, "get" | "listOpen">;
   /** The staff person's own name, and what an AI app may use for them. */

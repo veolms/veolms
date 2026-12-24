@@ -60,6 +60,13 @@ await asA.signIn(creatorA.learner.email);
 const asB = flow.visitor();
 await asB.signIn(creatorB.learner.email);
 
+// The lessons' videos are A's too.
+const mediaA = courseA.lessons[0]!.mediaId!;
+await flow.database
+  .updateTable("media_assets")
+  .set({ owner_id: creatorA.userId })
+  .where("id", "=", mediaA)
+  .execute();
 const quizLesson = courseA.lessons[0]!.id;
 const emptyLesson = courseA.lessons[1]!.id;
 const question = {
@@ -106,7 +113,31 @@ const onA: Record<string, Record<string, unknown>> = {
     questions: [{ ...question, prompt: "A fresh question?" }],
   },
 };
-const ID_FIELDS = ["courseId", "lessonId", "quizId", "labId", "couponId"];
+const lessonOfA = { courseId: courseA.id, lessonId: quizLesson };
+Object.assign(onA, {
+  courses_open: { courseId: courseA.id },
+  courses_public_page: { courseId: courseA.id },
+  courses_check_before_publish: { courseId: courseA.id },
+  courses_preview: { courseId: courseA.id },
+  courses_uses: { courseId: courseA.id, kind: "lesson", id: quizLesson },
+  courses_lesson_content: lessonOfA,
+  courses_notes_draft: lessonOfA,
+  courses_notes_link_options: lessonOfA,
+  courses_content_link: { ...lessonOfA, contentType: "video" },
+  courses_settings: { courseId: courseA.id },
+  courses_access_and_price: { courseId: courseA.id },
+  courses_media_status: { mediaId: mediaA },
+  courses_upload_status: { mediaId: mediaA },
+  courses_static_page_status: { courseId: courseA.id },
+});
+const ID_FIELDS = [
+  "courseId",
+  "lessonId",
+  "quizId",
+  "labId",
+  "couponId",
+  "mediaId",
+];
 const takesId = VEO_AI_TOOLS.filter((tool) =>
   Object.keys((tool.input as unknown as { shape?: object }).shape ?? {}).some(
     (key) => ID_FIELDS.includes(key),
@@ -151,7 +182,34 @@ await test("creator B is refused every job on creator A's things; nothing is mad
   assert.equal(quizzesAfter.length, quizzesBefore.length);
 });
 
-await test("creator A reaches their own course", async () => {
+await test("creator B cannot ask about A's lesson import either", async () => {
+  const response = await asB.post(
+    "/v1/veo-ai/tools/courses_media_status",
+    lessonOfA,
+  );
+  assert.equal(response.status, 403, JSON.stringify(response.body));
+});
+
+await test("creator A reaches their own course, and its lessons, prices and video", async () => {
+  for (const name of [
+    "courses_open",
+    "courses_public_page",
+    "courses_check_before_publish",
+    "courses_uses",
+    "courses_lesson_content",
+    "courses_notes_draft",
+    "courses_notes_link_options",
+    "courses_settings",
+    "courses_access_and_price",
+    "courses_media_status",
+    "courses_static_page_status",
+  ]) {
+    const answer = await asA.post(`/v1/veo-ai/tools/${name}`, onA[name]);
+    assert.equal(answer.status, 200, `${name}: ${JSON.stringify(answer.body)}`);
+  }
+});
+
+await test("creator A reaches their own course outline", async () => {
   const own = await asA.post(
     "/v1/veo-ai/tools/get_course_outline",
     onA.get_course_outline,

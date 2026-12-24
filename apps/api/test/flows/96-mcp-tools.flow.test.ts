@@ -87,7 +87,10 @@ async function connected(label: string, role: "admin" | "instructor") {
 
 const teacher = await connected("mcpteacher", "instructor");
 const boss = await connected("mcpboss", "admin");
-const own = await createCourse(flow, { title: "Own course", lessons: [{}] });
+const own = await createCourse(flow, {
+  title: "Own course",
+  lessons: [{ title: "Own lesson" }],
+});
 const foreign = await createCourse(flow, {
   title: "Somebody else's course",
   lessons: [{}],
@@ -96,6 +99,27 @@ await flow.database
   .updateTable("courses")
   .set({ creator_id: teacher.userId })
   .where("id", "=", own.id)
+  .execute();
+const note = JSON.stringify({
+  schemaVersion: 1,
+  blocks: [
+    {
+      type: "paragraph",
+      content: [{ type: "text", text: "A note about timers", marks: [] }],
+    },
+  ],
+});
+await flow.database
+  .insertInto("course_lesson_notes")
+  .values({
+    lesson_id: own.lessons[0]!.id,
+    doc: note,
+    plain_text: "A note about timers",
+    status: "published",
+    published_doc: note,
+    updated_by: teacher.userId,
+    published_at: new Date(),
+  })
   .execute();
 clearAllCaches();
 
@@ -107,6 +131,7 @@ const PLAIN = [
   "get_lecture_material",
   "get_confusion_summary",
   "get_house_standard",
+  "courses_read",
 ];
 
 await test("the app is offered the reading tools, and told how to start", async () => {
@@ -174,6 +199,49 @@ await test("another creator's course is refused, and the audit says so", async (
     via: "mcp",
     connection_id: teacher.connectionId,
   });
+});
+
+await test("the course door: its help, a course opened, a lesson's notes", async () => {
+  const help = await teacher.call("courses_read", { action: "help" });
+  const { actions } = help.json as { actions: { action: string }[] };
+  const names = actions.map((item) => item.action);
+  assert.ok(names.includes("open"));
+  assert.ok(!names.includes("bin"), "not an instructor's");
+  const about = await teacher.call("courses_read", {
+    action: "help",
+    input: { about: "open" },
+  });
+  assert.match(about.text, /courseId/u);
+
+  const opened = await teacher.call("courses_read", {
+    action: "open",
+    input: { courseId: own.id },
+  });
+  assert.equal(opened.isError, false, opened.text);
+  assert.match(opened.text, /Own lesson/u);
+  const lesson = await teacher.call("courses_read", {
+    action: "lesson_content",
+    input: { courseId: own.id, lessonId: own.lessons[0]!.id },
+  });
+  assert.equal(lesson.isError, false, lesson.text);
+  assert.match(lesson.text, /A note about timers/u);
+  assert.doesNotMatch(lesson.text, /https?:/u);
+});
+
+await test("academy-wide lists are an admin's: an instructor's call is refused", async () => {
+  const refused = await teacher.call("courses_read", {
+    action: "bin",
+    input: {},
+  });
+  assert.equal(refused.isError, true);
+  assert.match(refused.text, /^FORBIDDEN/u);
+  for (const action of ["categories", "bin", "short_links", "home_preview"]) {
+    const answer = await boss.call("courses_read", { action });
+    assert.equal(answer.isError, false, `${action}: ${answer.text}`);
+  }
+  const unknown = await teacher.call("courses_read", { action: "publish" });
+  assert.equal(unknown.isError, true);
+  assert.match(unknown.text, /There is no action/u);
 });
 
 await test("bad input is answered with what the input should be", async () => {
