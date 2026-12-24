@@ -7,6 +7,9 @@ import {
   defineTool,
   runTool,
   CHANGE_CALLS_PER_MINUTE,
+  CONNECTION_CALLS_PER_DAY,
+  CONNECTION_CALLS_PER_MINUTE,
+  CONNECTION_CHANGES_PER_MINUTE,
   TOOL_CALLS_PER_DAY,
   TOOL_CALLS_PER_MINUTE,
   type ToolCallRow,
@@ -24,6 +27,7 @@ function setup(
     recent?: number;
     day?: number;
     changes?: number;
+    connectionDay?: number;
   } = {},
 ) {
   const rows: Row[] = [];
@@ -72,12 +76,18 @@ function setup(
       const changes =
         (over.changes ?? 0) +
         counted.filter((item) => item.kind !== "read").length;
+      const mine = counted.filter(
+        (item) => item.connection_id === row.connection_id,
+      );
       rows.push({ ...row });
       return {
         id: String(rows.length - 1),
         minute,
         day: (over.day ?? 0) + minute,
         changes,
+        connectionMinute: mine.length,
+        connectionDay: (over.connectionDay ?? 0) + mine.length,
+        connectionChanges: mine.filter((item) => item.kind !== "read").length,
       };
     },
     finishCall: async (id, outcome, touched) => {
@@ -98,8 +108,8 @@ function setup(
       new Map(
         ids.map((id) => [id, `L-${staffId.slice(0, 1)}${id.slice(0, 5)}`]),
       ),
-    assertAllowed: async (_actor, permission) => {
-      checked.push(permission);
+    assertAllowed: async (_actor, permission, platformWide) => {
+      checked.push(platformWide ? `${permission} everywhere` : permission);
       if (over.allowed === false)
         throw new AppError(403, "FORBIDDEN", "You cannot do this.");
     },
@@ -579,4 +589,128 @@ await test("a blocked app sending bad input is recorded as limited", async () =>
   );
   assert.deepEqual(checked, []);
   assert.equal(rows[0]!.outcome, "limited");
+});
+
+await test("a platform job asks for its permission on every course; one with none asks nothing", async () => {
+  const { deps, checked } = setup();
+  const listed = deps.tools[1]!;
+  deps.tools = [{ ...listed, platformWide: true }];
+  await runTool(deps, actor, "list_my_courses", {}, "mcp");
+  assert.deepEqual(checked, ["course.read everywhere"]);
+  deps.tools = [{ ...listed, permission: null }];
+  await runTool(deps, actor, "list_my_courses", {}, "mcp");
+  assert.equal(checked.length, 1);
+});
+
+await test("a job that names a course but no permission fails closed", async () => {
+  const { deps, ran } = setup();
+  deps.tools = [{ ...deps.tools[0]!, permission: null }];
+  await assert.rejects(
+    runTool(deps, actor, "get_course_outline", { courseId: COURSE }, "mcp"),
+  );
+  assert.equal(ran(), 0);
+});
+
+await test("a connection does only what it was allowed: change and confirm need their scope", async () => {
+  const { deps, rows, pending, ran } = setup();
+  const change = {
+    ...deps.tools[0]!,
+    name: "save_quiz_draft" as const,
+    kind: "change" as const,
+  };
+  const as = (scopes?: string[]) => ({ ...actor, scopes });
+  const call = (scopes?: string[]) =>
+    runTool(deps, as(scopes), "save_quiz_draft", { courseId: COURSE }, "mcp");
+  const refused = (text: RegExp) => (error: AppError) =>
+    error.statusCode === 403 &&
+    error.code === "VEO_AI_SCOPE" &&
+    text.test(error.message);
+
+  deps.tools = [change];
+  await assert.rejects(call(["procodrr.read"]), refused(/change things/u));
+  assert.equal(ran(), 0);
+  assert.equal(rows[0]!.outcome, "refused");
+  await call(["procodrr.read", "procodrr.write"]);
+  await call();
+  assert.equal(ran(), 2);
+
+  deps.tools = [confirmJob()];
+  await assert.rejects(
+    call(["procodrr.read", "procodrr.write"]),
+    refused(/confirm/u),
+  );
+  assert.deepEqual(pending, []);
+  await call(["procodrr.read", "procodrr.confirm"]);
+  assert.equal(pending.length, 1);
+});
+
+await test("one connection has lower limits than the person, counted on its own", async () => {
+  assert.deepEqual(
+    [
+      CONNECTION_CALLS_PER_MINUTE,
+      CONNECTION_CALLS_PER_DAY,
+      CONNECTION_CHANGES_PER_MINUTE,
+    ],
+    [20, 1000, 7],
+  );
+  const { deps, rows } = setup();
+  const call = (connectionId: string | null) =>
+    runTool(
+      deps,
+      { ...actor, connectionId },
+      "get_course_outline",
+      { courseId: COURSE },
+      "mcp",
+    );
+  const limited = (error: AppError) =>
+    error.statusCode === 429 && error.code === "VEO_AI_TOOL_LIMIT";
+  for (let index = 0; index < 20; index += 1) await call("c-1");
+  await assert.rejects(call("c-1"), limited);
+  assert.equal(rows.at(-1)!.outcome, "limited");
+  await call("c-2");
+
+  const day = setup({ connectionDay: 1000 });
+  await assert.rejects(
+    runTool(
+      day.deps,
+      { ...actor, connectionId: "c-1" },
+      "get_course_outline",
+      { courseId: COURSE },
+      "mcp",
+    ),
+    (error: AppError) => limited(error) && /24 hours/u.test(error.message),
+  );
+  // From the app there is no connection, so only the person's limits count.
+  await runTool(
+    day.deps,
+    actor,
+    "get_course_outline",
+    { courseId: COURSE },
+    "app",
+  );
+});
+
+await test("the 8th change of one connection in a minute is refused, its reads still run", async () => {
+  const { deps } = setup();
+  const read = deps.tools[0]!;
+  deps.tools = [
+    read,
+    {
+      ...read,
+      name: "save_quiz_draft",
+      kind: "change",
+      door: "save_draft",
+      action: "quiz",
+    },
+  ];
+  const mine = { ...actor, connectionId: "c-1" };
+  const input = { courseId: COURSE };
+  for (let index = 0; index < 7; index += 1)
+    await runTool(deps, mine, "save_quiz_draft", input, "mcp");
+  await assert.rejects(
+    runTool(deps, mine, "save_quiz_draft", input, "mcp"),
+    (error: AppError) =>
+      error.statusCode === 429 && /changes/u.test(error.message),
+  );
+  await runTool(deps, mine, "get_course_outline", input, "mcp");
 });

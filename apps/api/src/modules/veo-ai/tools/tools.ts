@@ -54,10 +54,12 @@ export function createToolRunnerDeps(
   const assertAllowed = async (
     actor: { id: string },
     permission: Permission,
+    platformWide?: boolean,
   ) => {
     const decision = await createAuthorizationService(database).check({
       userId: actor.id,
       permission,
+      platformWide,
     });
     if (!decision.allowed)
       throw new AppError(403, "FORBIDDEN", "You cannot do this.");

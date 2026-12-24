@@ -81,10 +81,29 @@ await test("get_confusion_summary gives the saved summary only and never asks fo
     services,
     actor,
     { courseId: COURSE, lessonId: LESSON },
-    { via: "mcp" },
+    { via: "app" },
   );
   assert.deepEqual(output, summary);
   assert.deepEqual(asked, [[LESSON]]);
+});
+
+await test("get_confusion_summary gives an AI app nothing until the share switch exists", async () => {
+  const services = {
+    courseService,
+    confusion: {
+      summaryFor: async () => assert.fail("must not build a summary"),
+      storedFor: async () => assert.fail("must not be read"),
+    },
+  } as unknown as ToolServices;
+  assert.deepEqual(
+    await getConfusionSummary.run(
+      services,
+      actor,
+      { courseId: COURSE, lessonId: LESSON },
+      { via: "mcp" },
+    ),
+    { concepts: [], builtAt: null },
+  );
 });
 
 await test("get_confusion_summary refuses a lesson of another course", async () => {

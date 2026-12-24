@@ -14,6 +14,19 @@ export const PERSONAL_FIELDS: ReadonlySet<string> = new Set([
   "lastName",
   "fullName",
   "displayName",
+  "displayUsername",
+  "studentName",
+  "studentEmail",
+  "learnerName",
+  "learnerEmail",
+  "buyerName",
+  "buyerEmail",
+  "userName",
+  "userEmail",
+  "userId",
+  "phoneNo",
+  "phoneNumber",
+  "avatarSrcSet",
   "email",
   "phone",
   "mobile",
@@ -34,6 +47,8 @@ export const PERSONAL_FIELDS: ReadonlySet<string> = new Set([
 const LEARNER_ID_FIELDS: Readonly<Record<string, string>> = {
   learnerId: "learnerCode",
   learnerIds: "learnerCodes",
+  studentId: "learnerCode",
+  studentIds: "learnerCodes",
 };
 
 // No 0/O or 1/I: a person may read a code aloud or type it.

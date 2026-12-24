@@ -51,8 +51,10 @@ export const getConfusionSummary = defineTool({
   permission: "course.read",
   courseOf: (input) => input.courseId,
   // The saved summary only: a read never makes a paid AI call (design 3.3).
-  run: async (services: ToolServices, _actor, input) => {
+  run: async (services: ToolServices, _actor, input, call) => {
     await requireLesson(services, input.courseId, input.lessonId);
+    // No comment summary goes to an AI app until the share switch exists (P7).
+    if (call.via === "mcp") return { concepts: [], builtAt: null };
     return await services.confusion.storedFor(input.lessonId);
   },
 });

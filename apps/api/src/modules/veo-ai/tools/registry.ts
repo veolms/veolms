@@ -1,6 +1,7 @@
 import {
   pendingActionDraftSchema,
   VEO_AI_DATA_NOTE,
+  type AiConnectionScope,
   type PendingActionAnswer,
   type PendingActionDraft,
   type AiCallVia,
@@ -21,12 +22,18 @@ export const TOOL_CALLS_PER_MINUTE = 30;
 export const TOOL_CALLS_PER_DAY = 2000;
 /** Change and confirm calls one person may make in a minute. */
 export const CHANGE_CALLS_PER_MINUTE = 10;
+/** One connection gets less than its person, so one app cannot use it all up. */
+export const CONNECTION_CALLS_PER_MINUTE = 20;
+export const CONNECTION_CALLS_PER_DAY = 1000;
+export const CONNECTION_CHANGES_PER_MINUTE = 7;
 
 export interface ToolActor {
   id: string;
   roles: readonly string[];
   /** The AI app connection the call came through; none from the app. */
   connectionId?: string | null;
+  /** What the connection may do; absent for the app itself (everything). */
+  scopes?: readonly string[];
 }
 
 /**
@@ -67,8 +74,14 @@ export interface ToolDefinition<In, Out, Services> {
   untrusted: boolean;
   input: z.ZodType<In>;
   output: z.ZodType<Out>;
-  /** Checked with `assertCanManageCourse` on the course `courseOf` names. */
-  permission: Permission;
+  /**
+   * Checked with `assertCanManageCourse` on the course `courseOf` names, on
+   * the person alone when it names none. Null: any connected staff person
+   * (only a job that reaches no course).
+   */
+  permission: Permission | null;
+  /** Only a role that reaches every course counts (academy-wide lists). */
+  platformWide?: boolean;
   /** The course the call reaches; null when it reaches none. */
   courseOf: (input: In) => string | null;
   /** Ids besides the course that the call touched, for the audit row. */
@@ -133,6 +146,10 @@ export interface ToolCallCounts {
   day: number;
   /** Change and confirm calls in the last minute. */
   changes: number;
+  /** The same three for this call's connection alone; 0 without one. */
+  connectionMinute: number;
+  connectionDay: number;
+  connectionChanges: number;
 }
 
 export interface ToolRunnerDeps<Services, ReadServices = Services> {
@@ -165,7 +182,11 @@ export interface ToolRunnerDeps<Services, ReadServices = Services> {
     learnerIds: readonly string[],
   ) => Promise<Map<string, string>>;
   /** 403 when the actor lacks the permission (a job that reaches no course). */
-  assertAllowed: (actor: ToolActor, permission: Permission) => Promise<void>;
+  assertAllowed: (
+    actor: ToolActor,
+    permission: Permission,
+    platformWide?: boolean,
+  ) => Promise<void>;
   /** 404 when the course does not exist, 403 when the actor may not manage it. */
   assertCanManage: (
     actor: ToolActor,
@@ -181,8 +202,12 @@ const short = (text: string) =>
 const tooMany = (message: string) =>
   new AppError(429, "VEO_AI_TOOL_LIMIT", message);
 
-/** Which limit, if any, the call is over. */
-function limitError(counts: ToolCallCounts, kind: VeoAiToolKind) {
+/** Which limit, if any, the call is over: the person's, then the connection's. */
+function limitError(
+  counts: ToolCallCounts,
+  kind: VeoAiToolKind,
+  connected: boolean,
+) {
   if (counts.day >= TOOL_CALLS_PER_DAY)
     return tooMany(
       `Too many VeoAI tool calls: at most ${TOOL_CALLS_PER_DAY.toLocaleString("en")} in 24 hours. Try again in a few hours, as older calls drop out of the 24 hours.`,
@@ -195,7 +220,48 @@ function limitError(counts: ToolCallCounts, kind: VeoAiToolKind) {
     return tooMany(
       `Too many VeoAI changes: at most ${CHANGE_CALLS_PER_MINUTE} a minute. Wait a minute and try again.`,
     );
+  if (!connected) return null;
+  if (counts.connectionDay >= CONNECTION_CALLS_PER_DAY)
+    return tooMany(
+      `Too many calls from this app: at most ${CONNECTION_CALLS_PER_DAY.toLocaleString("en")} in 24 hours. Try again in a few hours, as older calls drop out of the 24 hours.`,
+    );
+  if (counts.connectionMinute >= CONNECTION_CALLS_PER_MINUTE)
+    return tooMany(
+      `Too many calls from this app: at most ${CONNECTION_CALLS_PER_MINUTE} a minute. Wait a minute and try again.`,
+    );
+  if (
+    kind !== "read" &&
+    counts.connectionChanges >= CONNECTION_CHANGES_PER_MINUTE
+  )
+    return tooMany(
+      `Too many changes from this app: at most ${CONNECTION_CHANGES_PER_MINUTE} a minute. Wait a minute and try again.`,
+    );
   return null;
+}
+
+/** What a job's kind needs the connection to be allowed; reading is always. */
+const SCOPE_OF_KIND: Record<
+  VeoAiToolKind,
+  { scope: AiConnectionScope; refusal: string } | null
+> = {
+  read: null,
+  change: {
+    scope: "procodrr.write",
+    refusal: "Your connection may not change things.",
+  },
+  confirm: {
+    scope: "procodrr.confirm",
+    refusal: "Your connection may not ask for confirms.",
+  },
+};
+
+/** Whether the connection allows this kind of job; the app itself always does. */
+export function mayUseKind(
+  actor: Pick<ToolActor, "scopes">,
+  kind: VeoAiToolKind,
+): boolean {
+  const needed = SCOPE_OF_KIND[kind];
+  return !needed || !actor.scopes || actor.scopes.includes(needed.scope);
 }
 
 /** A person's mistake (bad input, no right, too many calls) or ours. */
@@ -252,13 +318,19 @@ export async function runTool<Services, ReadServices>(
     });
 
   let output: unknown;
-  const limited = limitError(claim, tool.kind);
+  const limited = limitError(claim, tool.kind, Boolean(actor.connectionId));
   try {
     // Limits first: a blocked app sending bad input is still "limited".
     if (limited) {
       await finish("limited");
       throw limited;
     }
+    if (!mayUseKind(actor, tool.kind))
+      throw new AppError(
+        403,
+        "VEO_AI_SCOPE",
+        SCOPE_OF_KIND[tool.kind]!.refusal,
+      );
     if (!parsed.success)
       throw new AppError(
         400,
@@ -270,7 +342,11 @@ export async function runTool<Services, ReadServices>(
         })),
       );
 
-    if (courseId === null) await deps.assertAllowed(actor, tool.permission);
+    if (tool.permission === null) {
+      if (courseId !== null)
+        throw new Error(`${tool.name} reaches a course with no permission.`);
+    } else if (courseId === null)
+      await deps.assertAllowed(actor, tool.permission, tool.platformWide);
     else await deps.assertCanManage(actor, courseId, tool.permission);
 
     const call = { via };

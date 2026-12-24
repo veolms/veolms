@@ -125,3 +125,30 @@ await test("ids and dates are not phones: the message stays", () => {
     assert.equal(safeError(error), error, message);
   }
 });
+
+await test("the other names personal details go by are dropped; staff names have their own key", async () => {
+  assert.deepEqual(
+    await toLearnerCodes(
+      {
+        staffName: "Asha",
+        studentId: LEARNER,
+        studentIds: [OTHER],
+        studentName: "Riya",
+        studentEmail: "r@x.com",
+        learnerName: "Riya",
+        learnerEmail: "r@x.com",
+        buyerName: "Riya",
+        buyerEmail: "r@x.com",
+        userName: "riya",
+        userEmail: "r@x.com",
+        userId: LEARNER,
+        phoneNo: "1",
+        phoneNumber: "1",
+        avatarSrcSet: "x",
+        displayUsername: "riya",
+      },
+      codesFor,
+    ),
+    { staffName: "Asha", learnerCode: "L-AAAAAA", learnerCodes: ["L-BBBBBB"] },
+  );
+});

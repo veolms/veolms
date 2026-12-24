@@ -18,6 +18,8 @@ export async function claimCall(
   now: Date,
 ): Promise<ToolCallCounts> {
   const minuteAgo = new Date(now.getTime() - MINUTE_MS);
+  // Null matches nothing: a call from the app counts for no connection.
+  const ofConnection = sql`connection_id = ${row.connection_id}::uuid`;
   return await database.transaction().execute(async (trx) => {
     await sql`select pg_advisory_xact_lock(hashtext(${`veolms:veo-ai-tool-calls:${row.user_id}`}))`.execute(
       trx,
@@ -31,6 +33,15 @@ export async function claimCall(
         ),
         sql<string>`count(*) filter (where created_at > ${minuteAgo} and kind <> 'read')`.as(
           "changes",
+        ),
+        sql<string>`count(*) filter (where ${ofConnection})`.as(
+          "connection_day",
+        ),
+        sql<string>`count(*) filter (where ${ofConnection} and created_at > ${minuteAgo})`.as(
+          "connection_minute",
+        ),
+        sql<string>`count(*) filter (where ${ofConnection} and created_at > ${minuteAgo} and kind <> 'read')`.as(
+          "connection_changes",
         ),
       ])
       .where("user_id", "=", row.user_id)
@@ -47,6 +58,9 @@ export async function claimCall(
       minute: Number(counted.minute),
       day: Number(counted.day),
       changes: Number(counted.changes),
+      connectionMinute: Number(counted.connection_minute),
+      connectionDay: Number(counted.connection_day),
+      connectionChanges: Number(counted.connection_changes),
     };
   });
 }
@@ -62,5 +76,22 @@ export async function finishCall(
     .updateTable("veo_ai_tool_calls")
     .set({ outcome, touched_ids: touched, finished_at: new Date() })
     .where("id", "=", id)
+    .execute();
+}
+
+/** One connection's newest calls, for its person's Connected apps page. */
+export async function listConnectionCalls(
+  database: DatabaseExecutor,
+  userId: string,
+  connectionId: string,
+  limit: number,
+) {
+  return await database
+    .selectFrom("veo_ai_tool_calls")
+    .select(["door", "action", "kind", "outcome", "created_at"])
+    .where("user_id", "=", userId)
+    .where("connection_id", "=", connectionId)
+    .orderBy("created_at", "desc")
+    .limit(limit)
     .execute();
 }
