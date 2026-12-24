@@ -7,6 +7,7 @@ import { UserFocusIcon as UserFocus } from "@phosphor-icons/react/UserFocus";
 import { Button } from "../components/Button";
 import { PageHeading } from "../components/PageHeading";
 import { getApiError } from "../lib/api-error";
+import { forgetDeviceDraft, useDeviceDraft } from "../lib/autosync";
 import { cn } from "../lib/utils";
 import type { NavigateTo } from "../routing/navigation";
 import {
@@ -19,6 +20,7 @@ import {
 import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 import { fieldClass } from "../workshops/workshopHelpers";
 import { CampaignControls } from "./campaign/CampaignControls";
+import { sendTimeKey } from "./campaign/useSendTime";
 import {
   EMAIL_STATUS_TONES,
   EMAIL_STATUS_WORDS,
@@ -55,10 +57,13 @@ export function MarketingSentEmail({
   const pause = usePauseMarketingEmail();
   const schedule = useScheduleMarketingEmail();
   const [resendOpen, setResendOpen] = useState(false);
-  const [subject, setSubject] = useState(
-    `In case you missed it: ${email.subject}`.slice(0, 150),
-  );
+  const resendSubject = useDeviceDraft({
+    key: { entity: "resend-subject", entityId: email.id, scope: "name" },
+    initialValue: `In case you missed it: ${email.subject}`.slice(0, 150),
+  });
+  const { value: subject, setValue: setSubject } = resendSubject;
   const [error, setError] = useState("");
+  const newTime = sendTimeKey("email", email.id, "reschedule");
   const scheduled = email.status === "scheduled";
   const { count } = useAudienceTotal(
     "email",
@@ -106,13 +111,17 @@ export function MarketingSentEmail({
             status={email.status}
             scheduledAt={email.scheduledAt}
             count={count}
+            keepTime={newTime}
             isPending={
               cancel.isPending || pause.isPending || schedule.isPending
             }
             cancelMakesDraft
             onEdit={() => void run(() => cancel.mutateAsync(email.id))}
             onSend={(sendAt) =>
-              run(() => schedule.mutateAsync({ id: email.id, sendAt }))
+              run(async () => {
+                await schedule.mutateAsync({ id: email.id, sendAt });
+                forgetDeviceDraft(newTime);
+              })
             }
             onPause={() =>
               void run(() => pause.mutateAsync({ id: email.id, paused: true }))
@@ -197,10 +206,14 @@ export function MarketingSentEmail({
         id="marketing-resend"
         isOpen={resendOpen}
         isPending={resend.isPending}
-        onClose={() => setResendOpen(false)}
+        onClose={() => {
+          resendSubject.startOver();
+          setResendOpen(false);
+        }}
         onConfirm={() =>
           void run(async () => {
             const copy = await resend.mutateAsync({ id: email.id, subject });
+            resendSubject.forget();
             setNotice?.("A copy is ready. Check it, then send.");
             // After the dialog's Back entry is gone.
             window.setTimeout(() => open(copy), 50);

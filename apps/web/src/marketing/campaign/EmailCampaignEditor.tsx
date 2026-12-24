@@ -46,7 +46,7 @@ import { SendButton } from "./SendButton";
 import { SendDialog } from "./SendDialog";
 import { SendStep } from "./SendStep";
 import { TemplateStep } from "./TemplateStep";
-import { useSendTime } from "./useSendTime";
+import { sendTimeKey, useSendTime } from "./useSendTime";
 
 interface FormState extends CampaignDetails, MarketingEmailContent {
   audience: MarketingAudience;
@@ -120,7 +120,7 @@ export function EmailCampaignEditor({
   const chosen = useEmailTemplateContent(choice);
   const [dialog, setDialog] = useState<"send" | "save-template" | null>(null);
   const [error, setError] = useState("");
-  const time = useSendTime();
+  const time = useSendTime(false, null, sendTimeKey("email", email.id, "send"));
   const test = useSendTest(email.id, () => autosync.flush());
 
   const inMessage = messageProblems(form);
@@ -138,6 +138,12 @@ export function EmailCampaignEditor({
     ...(!audienceComplete || count === 0 ? ["people" as const] : []),
   ]);
 
+  /** Saves what is still waiting; if it can't, it stays on this device. */
+  function leave(to = MARKETING_PATH) {
+    void autosync.flush().catch(() => undefined);
+    onNavigatePage?.(to);
+  }
+
   async function send() {
     setError("");
     try {
@@ -146,6 +152,7 @@ export function EmailCampaignEditor({
         id: email.id,
         sendAt: time.sendAt,
       });
+      time.forget();
       setNotice?.(
         time.sendAt
           ? `Scheduled for ${formatWhen(saved.scheduledAt ?? time.sendAt)}.`
@@ -176,7 +183,7 @@ export function EmailCampaignEditor({
       step={step}
       unfinished={unfinished}
       onStep={goTo}
-      onLeave={() => onNavigatePage?.(MARKETING_PATH)}
+      onLeave={() => leave()}
       status={
         <WorkshopSaveStatus status={autosync.status} error={autosync.error} />
       }
@@ -247,7 +254,12 @@ export function EmailCampaignEditor({
       ) : step === "message" ? (
         <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(380px,0.8fr)]">
           <div className="grid min-w-0 gap-5">
-            <EmailFields id="campaign" value={form} onChange={patch} />
+            <EmailFields
+              id="campaign"
+              ownerId={email.id}
+              value={form}
+              onChange={patch}
+            />
           </div>
           <div
             id="campaign-preview"
@@ -259,6 +271,7 @@ export function EmailCampaignEditor({
       ) : step === "people" ? (
         <AudienceStep
           channel="email"
+          campaignId={email.id}
           audience={form.audience}
           onChange={(audience) => patch({ audience })}
         />

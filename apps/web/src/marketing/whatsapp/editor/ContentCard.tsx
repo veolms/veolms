@@ -90,6 +90,7 @@ function HeaderFields({ draft, onChange }: DraftCardProps) {
               <HeaderMediaField
                 key={header.type}
                 id="whatsapp-header-file"
+                slot="header"
                 header={header}
                 field={field}
                 onChange={(next) => onChange({ header: next })}

@@ -231,6 +231,30 @@ export function ErrorBanner({ children }: { children: ReactNode }) {
   );
 }
 
+/** Said when what was typed earlier is back in the form. */
+export function RestoredNotice({
+  children = "Your unsaved changes are back.",
+  onStartOver,
+}: {
+  children?: ReactNode;
+  onStartOver: () => void;
+}) {
+  return (
+    <NoticeBanner>
+      <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span role="status">{children}</span>
+        <button
+          type="button"
+          onClick={onStartOver}
+          className="min-h-6 cursor-pointer border-none bg-transparent p-0 text-[13px] font-semibold text-(--accent) hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)"
+        >
+          Start over
+        </button>
+      </span>
+    </NoticeBanner>
+  );
+}
+
 export function NoticeBanner({ children }: { children: ReactNode }) {
   return (
     <p className="m-0 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[13px] leading-5 text-(--text)">

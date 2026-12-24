@@ -3,7 +3,7 @@ import {
   type MarketingAudience,
 } from "@veolms/contracts";
 import { UsersThreeIcon as People } from "@phosphor-icons/react/UsersThree";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { CheckboxIndicator } from "../../components/Checkbox";
 import {
@@ -12,6 +12,7 @@ import {
 } from "../../components/FilterBar";
 import { FilterChips } from "../../components/FilterChips";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
+import { useDeviceDraft, type AutosyncKey } from "../../lib/autosync";
 import { cn } from "../../lib/utils";
 import {
   useMarketingAudienceOptions,
@@ -27,12 +28,22 @@ import { LEFT_OUT_WORDS } from "./peopleWords";
 
 type Show = "students" | "picked";
 
+interface Picks {
+  picked: string[];
+  /** What was chosen when the picking started. */
+  from: string[];
+}
+
+const same = (left: readonly string[], right: readonly string[]) =>
+  left.length === right.length && left.every((id) => right.includes(id));
+
 /** Tick students one by one: search them all, or those of one course. */
 export function StudentPickerDialog({
   channel,
   title,
   description,
   value,
+  keep,
   onClose,
   onSave,
 }: {
@@ -40,12 +51,22 @@ export function StudentPickerDialog({
   title: string;
   description: string;
   value: readonly string[];
+  /** Where the ticks are kept until Choose or Cancel. */
+  keep: AutosyncKey;
   onClose: () => void;
   onSave: (userIds: string[]) => void;
 }) {
-  const [picked, setPicked] = useState<ReadonlySet<string>>(
-    () => new Set(value),
-  );
+  const kept = useDeviceDraft<Picks>({
+    key: keep,
+    initialValue: { picked: [...value], from: [...value] },
+    isEqual: (left, right) => same(left.picked, right.picked),
+    // Not once the choice itself has changed.
+    accept: (stored) =>
+      Array.isArray(stored?.picked) &&
+      Array.isArray(stored.from) &&
+      same(stored.from, value),
+  });
+  const picked = useMemo(() => new Set(kept.value.picked), [kept.value.picked]);
   const [show, setShow] = useState<Show>("students");
   const [courseId, setCourseId] = useState("");
   const [search, setSearch] = useState("");
@@ -78,19 +99,26 @@ export function StudentPickerDialog({
   );
   const full = picked.size >= MARKETING_PICKED_MAX;
   const toggle = (userId: string) =>
-    setPicked((current) => {
-      const next = new Set(current);
-      if (!next.delete(userId)) next.add(userId);
-      return next;
-    });
+    kept.setValue((current) => ({
+      ...current,
+      picked: current.picked.includes(userId)
+        ? current.picked.filter((id) => id !== userId)
+        : [...current.picked, userId],
+    }));
 
   return (
     <ConfirmActionModal
       id="pick-students"
       size="wide"
       isOpen
-      onClose={onClose}
-      onConfirm={() => onSave([...picked])}
+      onClose={() => {
+        kept.forget();
+        onClose();
+      }}
+      onConfirm={() => {
+        kept.forget();
+        onSave([...picked]);
+      }}
       icon={People}
       title={title}
       description={description}

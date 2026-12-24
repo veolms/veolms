@@ -55,10 +55,12 @@ const without = (ids: readonly string[] | undefined, id: string) =>
 /** Who gets it: a ready audience, people added, people left out; and who that is. */
 export function AudienceStep({
   channel,
+  campaignId,
   audience,
   onChange,
 }: {
   channel: MarketingChannel;
+  campaignId: string;
   audience: MarketingAudience;
   onChange: (audience: MarketingAudience) => void;
 }) {
@@ -173,6 +175,11 @@ export function AudienceStep({
               : "They won’t get it, whatever else is chosen."
           }
           value={audience[picking] ?? []}
+          keep={{
+            entity: `student-picks-${channel}`,
+            entityId: campaignId,
+            scope: picking,
+          }}
           onClose={() => setPicking(null)}
           onSave={(ids) => {
             patch({ [picking]: ids });

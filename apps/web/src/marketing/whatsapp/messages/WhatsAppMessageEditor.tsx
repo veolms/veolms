@@ -29,7 +29,7 @@ import { SendButton } from "../../campaign/SendButton";
 import { SendDialog } from "../../campaign/SendDialog";
 import { SendStep } from "../../campaign/SendStep";
 import { TemplateStep } from "../../campaign/TemplateStep";
-import { useSendTime } from "../../campaign/useSendTime";
+import { sendTimeKey, useSendTime } from "../../campaign/useSendTime";
 import { audienceIsComplete, audienceSummary } from "../../marketingHelpers";
 import { FieldsSkeleton } from "../../MarketingSkeletons";
 import { EditorCard, NoticeBanner } from "../../marketingUi";
@@ -94,7 +94,11 @@ export function WhatsAppMessageEditor({
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
   const [testing, setTesting] = useState(false);
-  const time = useSendTime();
+  const time = useSendTime(
+    false,
+    null,
+    sendTimeKey("whatsapp", message.id, "send"),
+  );
   // Someone who left before filling it in goes on there.
   const [step, goTo] = useCampaignStep(() =>
     Object.keys(message.variables.values).length ? "send" : "message",
@@ -156,6 +160,12 @@ export function WhatsAppMessageEditor({
   ]);
   const sendingOff = status ? !status.sendingEnabled : false;
 
+  /** Saves what is still waiting; if it can't, it stays on this device. */
+  function leave(to = WHATSAPP_PATH) {
+    void autosync.flush().catch(() => undefined);
+    onNavigatePage?.(to);
+  }
+
   /** Saves everything, with the filled-in names, before it is used. */
   async function save() {
     await autosync.flush();
@@ -177,6 +187,7 @@ export function WhatsAppMessageEditor({
       } else {
         await action.mutateAsync({ id: message.id, action: "send" });
       }
+      time.forget();
       setNotice?.(
         time.sendAt
           ? `Scheduled for ${formatWhen(time.sendAt)}.`
@@ -228,7 +239,7 @@ export function WhatsAppMessageEditor({
       step={step}
       unfinished={unfinished}
       onStep={goTo}
-      onLeave={() => onNavigatePage?.(WHATSAPP_PATH)}
+      onLeave={() => leave()}
       status={
         <WorkshopSaveStatus status={autosync.status} error={autosync.error} />
       }
@@ -331,6 +342,7 @@ export function WhatsAppMessageEditor({
         ) : step === "people" ? (
           <AudienceStep
             channel="whatsapp"
+            campaignId={message.id}
             audience={form.audience}
             onChange={changeAudience}
           />
