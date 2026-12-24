@@ -23,7 +23,7 @@ import {
 } from "@veolms/contracts";
 import { getApiError } from "../lib/api-error";
 import { useCapabilities } from "../services/authorization";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
 import {
@@ -109,7 +109,10 @@ export function ChatList({
   onDropFiles,
   onShowShortcuts,
   onToast,
+  switcher,
 }: {
+  /** Under the title, for those with a second inbox. */
+  switcher?: ReactNode;
   rooms: ChatRoomSummary[] | undefined;
   loading: boolean;
   requestsCount: number;
@@ -284,6 +287,8 @@ export function ChatList({
           </DropdownMenu>
         </div>
       )}
+
+      {archivedView ? null : switcher}
 
       <SearchBox
         id="chat-search"
