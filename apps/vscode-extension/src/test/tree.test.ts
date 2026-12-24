@@ -5,6 +5,7 @@ import type { z } from "zod";
 
 import { ApiError, WrongAccountError } from "../api.ts";
 import { FLAVOUR } from "../flavour.ts";
+import { decorationFor } from "../lab-results.ts";
 import { createTreeModel, lockMessage, type TreeNode } from "../tree-model.ts";
 
 const SITE = "https://learn.example.com";
@@ -711,6 +712,11 @@ describe("You are here", () => {
       lessonNodes.map((n) => model.describe(n).description),
       ["You are here", undefined],
     );
+    const [mark, plain] = lessonNodes.map((n) => model.describe(n).resourceUri);
+    assert.deepEqual(decorationFor(mark!, { get: () => undefined }), {
+      color: "textLink.foreground",
+    });
+    assert.equal(plain, undefined);
   });
 
   it("a locked lesson keeps Locked", async () => {

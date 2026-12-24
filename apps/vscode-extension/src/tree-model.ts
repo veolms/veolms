@@ -77,6 +77,8 @@ export type TreeNode = { parent?: TreeNode } & (
 
 /** URI scheme of lab rows; the editor's file decorations match on it. */
 export const LAB_SCHEME = `${FLAVOUR.name}-lab`;
+/** The same for the lesson the learner is in. */
+export const HERE_SCHEME = `${FLAVOUR.name}-here`;
 
 type Count = NonNullable<EditorCourse["progress"]>;
 
@@ -670,6 +672,9 @@ export function createTreeModel({
           here.site === node.site
         ) {
           view.description = "You are here";
+          // Without a tooltip the row would show this address.
+          view.tooltip = lesson.title;
+          view.resourceUri = `${HERE_SCHEME}:/${lesson.id}`;
         }
         return view;
       }
