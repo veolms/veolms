@@ -94,7 +94,8 @@ function ItemRow({
       {item.quiz ? (
         <span className="inline-flex items-center gap-1.5 text-xs text-(--text-secondary)">
           <Lightbulb size={14} weight="bold" aria-hidden="true" />
-          {item.quiz.questionCount} questions
+          {item.quiz.questionCount} question
+          {item.quiz.questionCount === 1 ? "" : "s"}
           <Chip tone={item.quiz.status === "published" ? "live" : "draft"}>
             {item.quiz.status === "published" ? "Published" : "Draft"}
           </Chip>

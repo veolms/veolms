@@ -48,7 +48,7 @@ import { askFirst } from "../shell/askFirst";
  * win over a plain utility.
  */
 const ROW_CLASS =
-  "max-[760px]:grid-cols-[34px_minmax(0,1fr)]! max-[760px]:gap-y-2! max-[760px]:[&>.settings-row__control]:col-start-2! max-[760px]:[&>.settings-row__control]:justify-start! max-[760px]:[&>.settings-row__control]:min-w-0!";
+  "max-[760px]:grid-cols-[34px_minmax(0,1fr)]! max-[760px]:gap-y-2! max-[760px]:[&>:last-child]:col-start-2! max-[760px]:[&>:last-child]:justify-start! max-[760px]:[&>:last-child]:min-w-0!";
 const FIELD = `${inputClass} w-full sm:w-64`;
 
 const FEATURE_NAMES: Record<string, string> = {

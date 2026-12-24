@@ -68,6 +68,7 @@ import {
   browserDraftStorageKey,
   parseQuizBuilderBrowserDraft,
   quizQuestionProblem,
+  rememberStartedQuiz,
   toCreateQuizQuestionRequest,
   type QuizBuilderBrowserDraft,
   type QuizBuilderQuestionDraft,
@@ -796,6 +797,8 @@ export function useQuizAuthoring({
     void quizzesService
       .create({ title })
       .then((created) => {
+        if (draftAccountId)
+          rememberStartedQuiz(draftAccountId, created.id, lessonId);
         qc.setQueryData(quizKeys.detail(created.id), created);
         void qc.invalidateQueries({ queryKey: quizKeys.mine() });
         lastLoadedQuizIdRef.current = created.id;
@@ -859,6 +862,7 @@ export function useQuizAuthoring({
     assignments.isPending,
     courseId,
     deferNewQuiz,
+    draftAccountId,
     initialQuizId,
     isPageMode,
     lessonId,

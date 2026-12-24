@@ -163,7 +163,7 @@ export function QuizBuilderPage({ onNavigatePage }: Props) {
                       <BookOpen size={20} weight="duotone" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs sm:text-sm font-semibold text-(--text) truncate">
+                      <div className="text-xs sm:text-sm font-semibold text-(--text) break-words">
                         {course.title || "Untitled Course"}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5 text-[0.72rem] text-(--muted)">

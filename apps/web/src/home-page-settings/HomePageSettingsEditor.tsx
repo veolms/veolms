@@ -501,7 +501,7 @@ function HomePageSettingsForm({
                   : "The home page is using the default content.")}
           </span>
         </p>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 max-sm:ml-auto sm:shrink-0">
           <button
             type="button"
             className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-45"

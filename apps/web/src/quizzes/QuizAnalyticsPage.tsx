@@ -1087,7 +1087,7 @@ function InstructorAnalytics() {
   } = useInfiniteList(outcomes.visible, 20);
 
   return (
-    <div className="@container/quiz-hub grid gap-3.5 sm:gap-6">
+    <div className="@container/quiz-hub grid grid-cols-[minmax(0,1fr)] gap-3.5 sm:gap-6">
       <section className={`${surfaceClass} p-3 sm:p-7`}>
         <div className="flex flex-col gap-3.5 md:flex-row md:items-end md:justify-between">
           <div>
@@ -1895,7 +1895,9 @@ function QuizLibraryRow({
             </PanelRowButton>
           </p>
           <p className="mt-0.5 sm:mt-1 text-[0.72rem] sm:text-xs text-(--muted)">
-            {quiz.questionCount} questions · {published} published version
+            {quiz.questionCount} question
+            {quiz.questionCount === 1 ? "" : "s"} · {published} published
+            version
             {published === 1 ? "" : "s"} · Updated {formatDate(quiz.updatedAt)}
           </p>
         </div>
@@ -1968,7 +1970,7 @@ function FilterTabs<Value extends string>({
           className={`rounded-md text-xs font-semibold ${compact ? "flex min-w-0 flex-col items-center px-1.5 py-1.5" : "px-2.5 py-1 sm:px-3 sm:py-1.5"} ${value === key ? "bg-(--surface) text-(--text) shadow-sm" : "text-(--muted) hover:text-(--text)"}`}
         >
           <span
-            className={compact ? "max-w-full truncate leading-4" : undefined}
+            className={compact ? "max-w-full text-center leading-4" : undefined}
           >
             {text}
           </span>

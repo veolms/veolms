@@ -8,6 +8,36 @@ import {
   type QuizQuestionCategory,
   type QuizQuestionType,
 } from "@veolms/contracts";
+import { accountScopedStorageKey } from "../store/accountScopedStorage";
+
+const startedQuizKey = (accountId: string, quizId: string) =>
+  accountScopedStorageKey(accountId, `quiz-started-on:${quizId}`);
+
+/**
+ * Edit lesson > Quiz makes a lesson's quiz at the first touch, and attaches
+ * it only on Save as draft or Publish. Until then only this note says which
+ * lesson its kept work belongs to.
+ */
+export function rememberStartedQuiz(
+  accountId: string,
+  quizId: string,
+  lessonId: string,
+) {
+  try {
+    window.localStorage.setItem(startedQuizKey(accountId, quizId), lessonId);
+  } catch {
+    // Storage can be full or blocked: the quiz is then not reopened.
+  }
+}
+
+/** The lesson `quizId` was started for in this browser, else null. */
+export function startedQuizLesson(accountId: string, quizId: string) {
+  try {
+    return window.localStorage.getItem(startedQuizKey(accountId, quizId));
+  } catch {
+    return null;
+  }
+}
 
 export interface QuizBuilderOptionDraft {
   id?: string;
