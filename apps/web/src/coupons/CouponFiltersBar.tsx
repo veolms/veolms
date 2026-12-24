@@ -290,9 +290,7 @@ export function CouponFiltersBar({
             className="w-full min-w-0 border-0 bg-transparent p-0 text-base! text-(--text) outline-none placeholder:text-(--muted) min-[781px]:text-sm!"
           />
           {phone ? null : (
-            <span className="group-data-compact/coupons:hidden @max-[730px]/coupons:hidden">
-              <SearchShortcutHint />
-            </span>
+            <SearchShortcutHint className="group-data-compact/coupons:hidden @max-[730px]/coupons:hidden" />
           )}
           {searchQuery ? (
             <button
