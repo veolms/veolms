@@ -443,7 +443,7 @@ export class LiveRoomController {
     this.audioBlocked = !this.room.canPlaybackAudio;
     void this.refreshDevices();
     // Ask the room who has a hand up or is asking to join.
-    void this.send({ t: "sync", userId: this.self.userId });
+    this.askForRoomState();
     this.bump();
   }
 
@@ -842,6 +842,15 @@ export class LiveRoomController {
     this.bump();
   }
 
+  /** Asks for hands, requests to join and the chat; see the "sync" case. */
+  private askForRoomState(): void {
+    void this.send({
+      t: "sync",
+      userId: this.self.userId,
+      identity: this.room.localParticipant.identity,
+    });
+  }
+
   /** A host who is first by identity answers, so history comes once. */
   private sendChatHistory(to: string): void {
     const local = this.room.localParticipant;
@@ -1237,9 +1246,10 @@ export class LiveRoomController {
         return;
       }
       case "sync": {
-        // Answer only for ourselves, and only to the one who asked (a
-        // hidden viewer is not in the room's list, so their id is used).
-        const asker = sender?.identity ?? message.userId;
+        // Answer only for ourselves, and only to the one who asked. A
+        // hidden viewer is not in the room's list, so the message names
+        // where to answer: their place in the room is not their user id.
+        const asker = sender?.identity ?? message.identity ?? message.userId;
         if (!asker || asker === this.room.localParticipant.identity) return;
         const to = [asker];
         const mine = this.hands.get(this.self.userId);
@@ -1484,7 +1494,7 @@ export class LiveRoomController {
           performance.now() - this.reconnectingSince,
         );
         // Anything sent while the line was down is asked for again.
-        void this.send({ t: "sync", userId: this.self.userId });
+        this.askForRoomState();
         this.bump();
       })
       .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
