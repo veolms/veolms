@@ -118,8 +118,16 @@ import { popLikeIcon, type TapPoint } from "../learning/useCommentTapGestures";
 
 /** Your own reactions, remembered for this tab (the server keeps counts). */
 const myReactions = new Map<string, string>();
-/** Messages whose list is being asked what you reacted with. */
-const askingMyReaction = new Set<string>();
+/**
+ * Messages whose list is being asked what you reacted with. The answer is
+ * false when you reacted meanwhile: that choice stands.
+ */
+const askingMyReaction = new Map<string, Promise<boolean>>();
+/** Your reactions on their way: what the server holds, and the last one sent. */
+const reacting = new Map<
+  string,
+  { saved: string | null; last: Promise<void> }
+>();
 /** What a double tap on a message gives. */
 const LIKE = "👍";
 
@@ -588,6 +596,25 @@ export function Conversation({
     }));
   }
 
+  function askMyReaction(message: ChatMessage) {
+    const asked = askingMyReaction.get(message.id);
+    if (asked) return asked;
+    const asking: Promise<boolean> = chatService
+      .messageReactions(room.id, message.seq)
+      .then(({ reactions }) => {
+        if (askingMyReaction.get(message.id) !== asking) return false;
+        const mine = reactions.find((person) => person.id === viewerId);
+        if (mine) myReactions.set(message.id, mine.emoji);
+        return true;
+      })
+      .finally(() => {
+        if (askingMyReaction.get(message.id) === asking)
+          askingMyReaction.delete(message.id);
+      });
+    askingMyReaction.set(message.id, asking);
+    return asking;
+  }
+
   /**
    * A double tap: likes the message, or takes your like back. Another emoji
    * of yours on it stays as it is.
@@ -598,20 +625,14 @@ export function Conversation({
     if (
       viewerId &&
       !myReactions.has(message.id) &&
+      !reacting.has(message.id) &&
       Object.values(message.reactions).some((count) => count > 0)
     ) {
-      askingMyReaction.add(message.id);
       try {
-        const { reactions } = await chatService.messageReactions(
-          room.id,
-          message.seq,
-        );
-        // You reacted while it was asked: that choice stands.
-        if (!askingMyReaction.delete(message.id)) return;
-        const mine = reactions.find((person) => person.id === viewerId);
-        if (mine) myReactions.set(message.id, mine.emoji);
+        // A second double tap meanwhile waits for the same answer, and then
+        // takes the first one back.
+        if (!(await askMyReaction(message))) return;
       } catch (error) {
-        askingMyReaction.delete(message.id);
         fail(error);
         return;
       }
@@ -632,13 +653,34 @@ export function Conversation({
     };
     askingMyReaction.delete(message.id);
     remember(emoji);
-    // Not `mutate`'s own onError: the next reaction would switch it off.
-    react
-      .mutateAsync({ roomId: room.id, seq: message.seq, emoji, previous })
-      .catch((error: unknown) => {
-        if ((myReactions.get(message.id) ?? null) === emoji) remember(previous);
-        fail(error);
+    const sent = reacting.get(message.id) ?? {
+      saved: previous,
+      last: Promise.resolve(),
+    };
+    reacting.set(message.id, sent);
+    // Not `mutate`'s own callbacks: the next reaction would switch them off.
+    const request: Promise<void> = react
+      .mutateAsync({
+        roomId: room.id,
+        seq: message.seq,
+        emoji,
+        previous,
+        after: sent.last,
+        saved: () => sent.saved,
+      })
+      .then(
+        () => {
+          sent.saved = emoji;
+        },
+        (error: unknown) => {
+          if (sent.last === request) remember(sent.saved);
+          fail(error);
+        },
+      )
+      .finally(() => {
+        if (sent.last === request) reacting.delete(message.id);
       });
+    sent.last = request;
   }
 
   function onAction(action: MessageAction, message: ChatMessage) {

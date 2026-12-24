@@ -102,7 +102,15 @@ export function createLearnerHomeService({
         }),
         homeWorkshop ? homeWorkshop(viewer.id, now) : null,
       ]);
-    return { courses, endedCourses, summary, resume, workshop };
+    // Staff may change a period between the two reads: a course is in one list.
+    const open = new Set(courses.map((course) => course.courseId));
+    return {
+      courses,
+      endedCourses: endedCourses.filter((ended) => !open.has(ended.courseId)),
+      summary,
+      resume,
+      workshop,
+    };
   }
 
   return { getLearnerHome };

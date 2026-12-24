@@ -123,12 +123,19 @@ export function useReactToMessage() {
       .getQueryData<ChatThread>(chatKeys.messages(v.roomId))
       ?.messages.find((m) => m.seq === v.seq);
   return useMutation({
-    mutationFn: (v: {
+    mutationFn: async (v: {
       roomId: string;
       seq: number;
       emoji: string | null;
       previous: string | null;
-    }) => chatService.react(v.roomId, v.seq, v.emoji),
+      /** Your reaction before this one on the message: they go in order. */
+      after: Promise<void>;
+      /** What the server holds as yours, once `after` is over. */
+      saved: () => string | null;
+    }) => {
+      await v.after;
+      return chatService.react(v.roomId, v.seq, v.emoji);
+    },
     // Shows at once, like WhatsApp; the answer (and the event) correct it.
     onMutate: (v) => {
       swap(v, v.previous, v.emoji);
@@ -137,7 +144,7 @@ export function useReactToMessage() {
     // Refused (muted, offline): it did not happen, so it must not stay. A
     // message the server has sent again since is already right.
     onError: (_error, v, optimistic) => {
-      if (optimistic && shown(v) === optimistic) swap(v, v.emoji, v.previous);
+      if (optimistic && shown(v) === optimistic) swap(v, v.emoji, v.saved());
     },
     onSuccess: ({ message }) => {
       apply(message);
