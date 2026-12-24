@@ -31,6 +31,7 @@ import {
   EditorCard,
   ErrorBanner,
   NoticeBanner,
+  RestoredNotice,
   dividerClass,
 } from "../../marketingUi";
 import { StepBar } from "../../StepBar";
@@ -174,6 +175,7 @@ export function WhatsAppTemplateEditor({
 
   async function discard() {
     if (!form.isDraft) {
+      form.forgetEdits();
       toList();
       return;
     }
@@ -218,6 +220,10 @@ export function WhatsAppTemplateEditor({
             <div className="flex flex-wrap items-center gap-3">
               {form.isDraft && step === 2 ? (
                 <WorkshopSaveStatus status={form.status} error={form.error} />
+              ) : step === 2 && form.hasKeptEdits ? (
+                <p className="m-0 text-[13px] text-(--muted)">
+                  Kept on this device until you submit
+                </p>
               ) : null}
               {step === 2 ? (
                 <PreviewSheet draft={draft} activeCard={card} />
@@ -225,6 +231,14 @@ export function WhatsAppTemplateEditor({
             </div>
           </div>
         </header>
+
+        {step < 3 && form.restoredEdits ? (
+          <RestoredNotice onStartOver={form.forgetEdits}>
+            {form.changedSince
+              ? "Your unsaved changes are back. The template has changed since."
+              : "Your unsaved changes are back."}
+          </RestoredNotice>
+        ) : null}
 
         {step < 3 && editsLeft ? (
           <NoticeBanner>

@@ -5,7 +5,7 @@ import type {
 import { useRef, useState } from "react";
 
 import { getApiError } from "../../../lib/api-error";
-import { useAutosync } from "../../../lib/autosync";
+import { useAutosync, useDeviceDraft } from "../../../lib/autosync";
 import {
   useCreateWhatsAppTemplate,
   useSubmitWhatsAppTemplate,
@@ -79,18 +79,36 @@ export function useTemplateForm(
     onSynced: (id, submitted) => ({ id, draft: submitted.draft }),
   });
 
-  const [local, setLocal] = useState(serverDraft);
-  const draft = isDraft ? autosync.value.draft : local;
+  /** Changes to one Meta has: kept here until they are submitted. */
+  const [base] = useState(() => JSON.stringify(serverDraft));
+  const edits = useDeviceDraft({
+    key: {
+      entity: "whatsapp-template",
+      entityId: template?.id ?? "new",
+      scope: "edit",
+    },
+    initialValue: { draft: serverDraft, base },
+    enabled: !isDraft,
+    // The same words as the server's copy are no change.
+    isEqual: (left, right) =>
+      JSON.stringify(left.draft) === JSON.stringify(right.draft),
+  });
+  /** What was sent: kept on screen once the template stops being a draft. */
+  const [sent, setSent] = useState<WhatsAppTemplateDraft | null>(null);
+  const draft = isDraft ? autosync.value.draft : (sent ?? edits.value.draft);
 
   function setDraft(next: WhatsAppTemplateDraft) {
     if (isDraft) autosync.update((current) => ({ ...current, draft: next }));
-    else setLocal(next);
+    else {
+      setSent(null);
+      edits.setValue((current) => ({ ...current, draft: next }));
+    }
   }
 
   /** Saves what is left, then sends the template to Meta. */
   async function send() {
     // Kept on screen if Meta refuses and the template stops being a draft.
-    setLocal(draft);
+    setSent(draft);
     let id = template?.id ?? null;
     if (isDraft) {
       await autosync.flush();
@@ -101,7 +119,17 @@ export function useTemplateForm(
       savedId.current = id;
     }
     const known = id;
-    return noticeTaken(draft, () => submit.mutateAsync({ id: known, draft }));
+    const saved = await noticeTaken(draft, () =>
+      submit.mutateAsync({ id: known, draft }),
+    );
+    edits.forget();
+    return saved;
+  }
+
+  /** Goes back to the server's copy, for "Start over" and "Discard". */
+  function forgetEdits() {
+    setSent(null);
+    edits.startOver();
   }
 
   return {
@@ -112,6 +140,13 @@ export function useTemplateForm(
     error: autosync.error,
     flush: autosync.flush,
     send,
+    forgetEdits,
+    /** Unsubmitted changes are kept on this device. */
+    hasKeptEdits: edits.isKept,
+    /** Those changes were put back on opening. */
+    restoredEdits: edits.restored,
+    /** The server's copy moved on since they were made. */
+    changedSince: edits.value.base !== base,
     isSending: submit.isPending || create.isPending,
     /** Forgets what was typed, for "Discard". */
     discard: autosync.discard,
