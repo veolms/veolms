@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import type { CouponListItem } from "@veolms/contracts";
@@ -17,7 +18,7 @@ import { CouponsTable } from "./CouponsTable";
 import { CouponsAccessDenied } from "./CouponsAccessDenied";
 import { SidePanel } from "../components/SidePanel";
 import { withKeepScroll } from "../shell/applicationScroll";
-import { CouponForm } from "./CouponForm";
+import { CouponForm, type CouponDraft } from "./CouponForm";
 import { useCouponsFilter } from "./useCouponsFilter";
 import { surfaceClass } from "./couponHelpers";
 
@@ -79,6 +80,29 @@ export function CouponsPage({
     const coupon = coupons[index];
     if (coupon) showCoupon(coupon.id);
   };
+
+  // What is typed and not saved, for the same coupon only: the panel is drawn
+  // anew when the window becomes a phone's, a tablet's or a desktop's.
+  const draftRef = useRef<CouponDraft | null>(null);
+  useEffect(
+    () => () => {
+      draftRef.current = null;
+    },
+    [openCoupon],
+  );
+
+  // Next goes on past the coupons loaded so far.
+  const onLastLoaded = openIndex >= 0 && openIndex === coupons.length - 1;
+  useEffect(() => {
+    if (onLastLoaded && hasNextPage && !isFetching && !isFetchNextPageError)
+      void fetchNextPage();
+  }, [
+    onLastLoaded,
+    hasNextPage,
+    isFetching,
+    isFetchNextPageError,
+    fetchNextPage,
+  ]);
 
   const handleToggleStatus = async (coupon: CouponListItem) => {
     try {
@@ -204,6 +228,7 @@ export function CouponsPage({
               key={openCoupon}
               couponId={openCoupon}
               setNotice={setNotice}
+              draftRef={draftRef}
             />
           ) : null}
         </SidePanel>

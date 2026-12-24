@@ -279,7 +279,7 @@ const commaList = <Item extends z.ZodType<string, string>>(item: Item) =>
 export const listCouponsQuerySchema = z.object({
   courseId: z.uuid().optional(),
   /** Looks in the code and the description. */
-  search: z.string().trim().optional(),
+  search: z.string().trim().max(200).optional(),
   status: couponStatusSchema.optional(),
   /** Coupons with any of these statuses, or with none of them (exclude). */
   statuses: commaList(couponStatusSchema).optional(),

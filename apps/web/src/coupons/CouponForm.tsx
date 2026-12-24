@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useSearchParams } from "react-router";
 import type {
   CouponDiscountRule,
@@ -44,10 +44,31 @@ import {
   toLocalDateTimeValue,
 } from "./couponHelpers";
 
+/** Everything typed in the form and not saved yet. */
+export interface CouponDraft {
+  couponId: string;
+  code: string;
+  discountType: "percentage" | "fixed";
+  discountValue: number | "";
+  startsAt: string;
+  expiresAt: string;
+  hasUsageLimit: boolean;
+  usageLimit: number | "";
+  perUserLimit: number | "";
+  restrictedCourseIds: string[];
+  courseRates: CourseRateDraft[];
+  otherRules: CouponDiscountRule[];
+  /** The values it was filled in with, as the form compares them. */
+  savedValues: string | null | undefined;
+  showMore: boolean;
+}
+
 export interface CouponFormProps {
   /** The coupon to edit; "create" for a new one. */
   couponId: string;
   setNotice?: (message: string) => void;
+  /** Kept by the page, so that it outlives a form drawn anew. */
+  draftRef: RefObject<CouponDraft | null>;
 }
 
 const discountTypeOptions: readonly [string, string][] = [
@@ -125,7 +146,7 @@ const lineClass =
  * A coupon, new or existing, in the Coupons page's side panel. What every
  * coupon needs is in view; the rest waits under More options.
  */
-export function CouponForm({ couponId, setNotice }: CouponFormProps) {
+export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
   const { close } = useSidePanel();
   const isEditMode = couponId !== "create";
   const [searchParams] = useSearchParams();
@@ -163,27 +184,44 @@ export function CouponForm({ couponId, setNotice }: CouponFormProps) {
     [],
   );
 
-  const [code, setCode] = useState("");
-  const [discountType, setDiscountType] = useState<"percentage" | "fixed">(
-    "percentage",
+  const [draft] = useState(() =>
+    draftRef.current?.couponId === couponId ? draftRef.current : null,
   );
-  const [discountValue, setDiscountValue] = useState<number | "">(20);
-  const [startsAt, setStartsAt] = useState(defaultStart);
-  const [expiresAt, setExpiresAt] = useState(defaultEnd);
-  const [hasUsageLimit, setHasUsageLimit] = useState(false);
-  const [usageLimit, setUsageLimit] = useState<number | "">(2000);
+  const [code, setCode] = useState(draft?.code ?? "");
+  const [discountType, setDiscountType] = useState<"percentage" | "fixed">(
+    draft?.discountType ?? "percentage",
+  );
+  const [discountValue, setDiscountValue] = useState<number | "">(
+    draft?.discountValue ?? 20,
+  );
+  const [startsAt, setStartsAt] = useState(draft?.startsAt ?? defaultStart);
+  const [expiresAt, setExpiresAt] = useState(draft?.expiresAt ?? defaultEnd);
+  const [hasUsageLimit, setHasUsageLimit] = useState(
+    draft?.hasUsageLimit ?? false,
+  );
+  const [usageLimit, setUsageLimit] = useState<number | "">(
+    draft?.usageLimit ?? 2000,
+  );
   // Every coupon has a per-user limit of at least 1; there is no "unlimited".
   // The switch that used to sit here saved a limit of 1 when turned off.
-  const [perUserLimit, setPerUserLimit] = useState<number | "">(1);
-  const [restrictedCourseIds, setRestrictedCourseIds] = useState<string[]>([]);
-  const [courseRates, setCourseRates] = useState<CourseRateDraft[]>([]);
+  const [perUserLimit, setPerUserLimit] = useState<number | "">(
+    draft?.perUserLimit ?? 1,
+  );
+  const [restrictedCourseIds, setRestrictedCourseIds] = useState<string[]>(
+    draft?.restrictedCourseIds ?? [],
+  );
+  const [courseRates, setCourseRates] = useState<CourseRateDraft[]>(
+    draft?.courseRates ?? [],
+  );
   // Bundle rules have no editor here; they are kept as they are on save.
-  const [otherRules, setOtherRules] = useState<CouponDiscountRule[]>([]);
+  const [otherRules, setOtherRules] = useState<CouponDiscountRule[]>(
+    draft?.otherRules ?? [],
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [showMore, setShowMore] = useState(false);
+  const [showMore, setShowMore] = useState(draft?.showMore ?? false);
 
   // What the form held when it was filled in, to tell unsaved typing.
-  const values = JSON.stringify([
+  const typedValues = {
     code,
     discountType,
     discountValue,
@@ -194,13 +232,29 @@ export function CouponForm({ couponId, setNotice }: CouponFormProps) {
     perUserLimit,
     restrictedCourseIds,
     courseRates,
-  ]);
+  };
+  const values = JSON.stringify(typedValues);
   // Not filled in yet: undefined. Just filled in, to be read next: null.
-  const [savedValues, setSavedValues] = useState<string | null>();
+  const [savedValues, setSavedValues] = useState<string | null | undefined>(
+    draft?.savedValues,
+  );
   const finishedRef = useRef(false);
   const unsaved = savedValues != null && values !== savedValues;
   const unsavedRef = useRef(unsaved);
   unsavedRef.current = unsaved;
+  useEffect(() => {
+    draftRef.current = unsaved
+      ? { ...typedValues, couponId, savedValues, otherRules, showMore }
+      : null;
+  });
+  // False once another coupon or page is open instead.
+  const onScreenRef = useRef(false);
+  useEffect(() => {
+    onScreenRef.current = true;
+    return () => {
+      onScreenRef.current = false;
+    };
+  }, []);
 
   const handleDiscountTypeChange = (value: string) => {
     const nextType = value as "percentage" | "fixed";
@@ -276,7 +330,7 @@ export function CouponForm({ couponId, setNotice }: CouponFormProps) {
       return;
     }
 
-    if (!isEditMode) {
+    if (!isEditMode && !unsavedRef.current) {
       setCode(generateRandomCode());
       setDiscountType("percentage");
       setDiscountValue(20);
@@ -355,6 +409,9 @@ export function CouponForm({ couponId, setNotice }: CouponFormProps) {
     [courses, restrictedCourseIds],
   );
 
+  const titleOf = (courseId: string) =>
+    courses.find((course) => course.id === courseId)?.title ?? "Course";
+
   const handleSubmit = async (event?: React.FormEvent) => {
     event?.preventDefault();
     setErrorMessage(null);
@@ -371,6 +428,21 @@ export function CouponForm({ couponId, setNotice }: CouponFormProps) {
     }
     if (discountType === "percentage" && numericDiscountValue > 100) {
       setErrorMessage("Percentage discount cannot exceed 100%.");
+      return;
+    }
+
+    const limits = [hasUsageLimit ? usageLimit : "", perUserLimit];
+    const wholeNumbers = [
+      ...limits,
+      ...courseRates.map((r) => r.discountValue),
+    ];
+    if (
+      ![discountValue, ...wholeNumbers].every((n) =>
+        Number.isInteger(Number(n)),
+      )
+    ) {
+      if (Number.isInteger(discountValue)) setShowMore(true);
+      setErrorMessage("Use whole numbers, without a decimal point.");
       return;
     }
 
@@ -405,13 +477,23 @@ export function CouponForm({ couponId, setNotice }: CouponFormProps) {
         setErrorMessage("Percentage discount cannot exceed 100%.");
         return;
       }
+      if (
+        restrictedCourseIds.length > 0 &&
+        !restrictedCourseIds.includes(rate.courseId)
+      ) {
+        setShowMore(true);
+        setErrorMessage(
+          `${titleOf(rate.courseId)} has its own discount, but the coupon does not work on it. Add the course or remove its discount.`,
+        );
+        return;
+      }
     }
     const discountRules: CouponDiscountRule[] = [
       ...courseRates.map((rate) => ({
         targetType: "course" as const,
         targetId: rate.courseId,
         discountType: rate.discountType,
-        discountValue: Math.round(Number(rate.discountValue)),
+        discountValue: Number(rate.discountValue),
         maxDiscountAmount: null,
       })),
       ...otherRules,
@@ -464,9 +546,11 @@ export function CouponForm({ couponId, setNotice }: CouponFormProps) {
         setNotice?.(`${cleanCode} created.`);
       }
       finishedRef.current = true;
-      close();
+      if (onScreenRef.current) close();
     } catch (err) {
-      setErrorMessage(getApiError(err).message);
+      const { message } = getApiError(err);
+      if (onScreenRef.current) setErrorMessage(message);
+      else setNotice?.(`${cleanCode} was not saved. ${message}`);
     }
   };
 
@@ -723,6 +807,7 @@ export function CouponForm({ couponId, setNotice }: CouponFormProps) {
                 <>
                   <CouponCourseRatesField
                     courses={rateCourses}
+                    titleOf={titleOf}
                     rates={courseRates}
                     onChange={setCourseRates}
                     defaultLabel={formatCouponAmount(typed)}
