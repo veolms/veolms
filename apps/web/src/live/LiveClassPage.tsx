@@ -478,7 +478,8 @@ export function LiveClassPage() {
   if (!sessionId || !workshopSlug) return null;
 
   const title = peek.data?.title ?? workshop.data?.title ?? "Class";
-  const meeting = peek.data?.meeting === true;
+  // A refused check has no data; the workshop's page still says which it is.
+  const meeting = peek.data?.meeting ?? workshop.data?.kind === "meeting";
   const noun = meeting ? "meeting" : "class";
   let body: ReactNode;
   // A failed check never covers a running call, nor what is already shown
