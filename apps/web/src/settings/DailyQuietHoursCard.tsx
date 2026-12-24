@@ -39,6 +39,11 @@ import { RadioGroup } from "./SettingsControls";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { getApiError } from "../lib/api-error";
+import {
+  isQuietAt,
+  nowMinutes,
+  type QuietHoursSchedule,
+} from "../lib/quiet-hours";
 import { cn } from "../lib/utils";
 import { useAuthStore } from "../store/auth.store";
 import { ToastNotification } from "../ToastNotification";
@@ -63,13 +68,6 @@ const LONG_SCHEDULE_MINUTES = 16 * 60;
  */
 const QHT_SHIMMER =
   "motion-safe:animate-pulse rounded-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)]";
-
-/** The recurring schedule shown in the card (minutes-of-day). */
-export interface QuietHoursSchedule {
-  start: number;
-  end: number;
-  enabled: boolean;
-}
 
 export type QuietHoursOverride =
   | { type: "timed"; startedAt: number; endsAt: number }
@@ -102,31 +100,6 @@ export interface DailyQuietHoursCardProps {
   onRetrySave?: () => void;
   onRefreshState?: () => void;
   onValidationChange?: (invalid: boolean) => void;
-}
-
-/** Minutes since midnight in a wall-clock time zone. */
-function nowMinutes(date: Date, timeZone?: string): number {
-  if (timeZone) {
-    try {
-      const parts = new Intl.DateTimeFormat("en-GB", {
-        timeZone,
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-      }).formatToParts(date);
-      const read = (type: Intl.DateTimeFormatPartTypes) =>
-        Number(parts.find((part) => part.type === type)?.value ?? 0);
-      return (
-        read("hour") * 60 +
-        read("minute") +
-        (read("second") + date.getMilliseconds() / 1000) / 60
-      );
-    } catch {
-      // Invalid zone from an API edge case: fall back to device time.
-    }
-  }
-  return date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
 }
 
 /**
@@ -199,21 +172,6 @@ function formatDuration(minutes: number, short = false): string {
   if (h) parts.push(`${h} ${h === 1 ? "hour" : "hours"}`);
   if (m || !h) parts.push(`${m} ${m === 1 ? "minute" : "minutes"}`);
   return parts.join(" ");
-}
-
-/** Whether `date` falls inside the quiet window (crossing midnight ok). */
-function isQuietAt(
-  date: Date,
-  schedule: QuietHoursSchedule,
-  timeZone?: string,
-): boolean {
-  if (!schedule.enabled) return false;
-  const minutes = nowMinutes(date, timeZone);
-  const { start, end } = schedule;
-  if (start === end) return false;
-  return start < end
-    ? minutes >= start && minutes < end
-    : minutes >= start || minutes < end;
 }
 
 function formatCountdown(ms: number): string {
@@ -1514,8 +1472,8 @@ export default function DailyQuietHoursCard({
               : hasOverride
                 ? "Updates follow your normal delivery preferences during this temporary override. Your recurring schedule is unchanged."
                 : quietNow
-                  ? "Optional notifications are quiet right now. They return automatically at the end of this window."
-                  : "Optional notifications stay quiet during this window. Your saved schedule repeats automatically every day."}
+                  ? "Nothing buzzes right now. Emails, app alerts and chat messages wait until quiet hours end; only urgent security and account alerts come through."
+                  : "Emails, app alerts and chat messages wait until quiet hours end; only urgent security and account alerts come through. This repeats every day."}
           </p>
 
           {!editing ? (
@@ -2229,6 +2187,7 @@ function QuietHoursTimeline({
           aria-hidden="true"
         />
         <span
+          ref={tipRef}
           className="qht-now__tip"
           id={nowTipId}
           data-discontinuity={discontinuous ? "true" : undefined}
@@ -2391,7 +2350,7 @@ function ConfirmTodayDialog({
               </strong>{" "}
               occurrence will be skipped, including any time that continues
               after midnight. Your saved schedule stays unchanged and returns
-              for the next applicable day.
+              for the next quiet hours.
             </p>
           </div>
           <button
