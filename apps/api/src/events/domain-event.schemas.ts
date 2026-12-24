@@ -298,6 +298,14 @@ export const supportTicketCreatedEventSchema = z.strictObject({
   ticketTitle: z.string().max(200),
 });
 
+/** Someone wrote to our WhatsApp number in a chat that was read. */
+export const whatsAppMessageReceivedEventSchema = z.strictObject({
+  recipientUserIds: z.array(z.uuid()).min(1).max(200),
+  chatId: z.uuid(),
+  name: z.string().min(1).max(255),
+  preview: z.string().min(1).max(120),
+});
+
 export const quizAttemptPassedEventSchema = z.strictObject({
   recipientUserId: z.uuid(),
   courseId: z.uuid(),

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Icon } from "@phosphor-icons/react";
 import { AtIcon as At } from "@phosphor-icons/react/At";
+import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { ChatTeardropTextIcon as ChatTeardropText } from "@phosphor-icons/react/ChatTeardropText";
@@ -48,6 +49,7 @@ const ICONS: Record<NotificationItem["iconType"], Icon> = {
   book: BookOpen,
   wallet: Wallet,
   chat: ChatTeardropText,
+  whatsapp: WhatsappLogo,
   shield: ShieldCheck,
 };
 

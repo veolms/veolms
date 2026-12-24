@@ -42,3 +42,12 @@ export const CHAT_THEME = [
   "[:root[data-theme=light][data-palette=codex]_&]:[--chat-mention:#1d4ed8]",
   "[:root[data-theme=dark][data-palette=codex]_&]:[--chat-out:color-mix(in_srgb,var(--accent)_10%,var(--surface))]",
 ].join(" ");
+
+/**
+ * WhatsApp Web's date pill (measured 2 Dec 2026, dark): 12px semibold in
+ * sentence case, 4px by 12px, 6px corners, text at 60%, on a colour half
+ * way between the chat and an incoming bubble (white by day), with a
+ * hairline shadow. The same pill stands between days and floats at the top.
+ */
+export const DAY_PILL =
+  "rounded-md bg-[color-mix(in_srgb,var(--chat-in)_50%,var(--chat-bg))] px-3 py-1 text-[0.75rem] leading-4 font-semibold text-[color-mix(in_srgb,var(--text)_60%,transparent)] shadow-[0_0_1px_1px_rgb(0_0_0/0.06),0_1px_0_rgb(0_0_0/0.05)] [:root[data-theme=light]_&]:bg-(--chat-in)";

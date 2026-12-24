@@ -327,6 +327,11 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "Reply to learners, leave internal notes and change a report's status.",
         ["support.read"],
       ),
+      entry(
+        "whatsapp.answer",
+        "Answer WhatsApp",
+        "Read and answer the people who write to your WhatsApp number. Shows their mobile numbers.",
+      ),
     ],
   },
   {

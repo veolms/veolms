@@ -23,6 +23,7 @@ import {
   campaignMessage,
   campaignProblem,
   messageRecord,
+  templateWords,
 } from "./campaign-message.ts";
 import { createLinkToken } from "./campaign-links.ts";
 import * as repository from "./campaigns.repository.ts";
@@ -245,16 +246,17 @@ export function createWhatsAppCampaignSender(
     const reason = blocked(row, group);
     if (reason) return { outcome: skip(reason) };
 
+    const person = {
+      name: group.people.get(row.id)?.name ?? "",
+      academyName: group.academyName,
+    };
     let message;
     try {
       message = campaignMessage(
         { ...template, draft: template.draft! },
         variables,
         headerFile,
-        {
-          name: group.people.get(row.id)?.name ?? "",
-          academyName: group.academyName,
-        },
+        person,
         (place) => createLinkToken({ kind: "recipient", id: row.id, place }),
       );
     } catch (error) {
@@ -273,7 +275,13 @@ export function createWhatsAppCampaignSender(
     if (result.status === "logged") {
       return { outcome: putBack(row), stop: true };
     }
-    const log = messageRecord(template, row, "campaign", result);
+    const log = messageRecord(
+      template,
+      row,
+      "campaign",
+      result,
+      templateWords(template.draft!, variables, person),
+    );
     if (result.status === "sent") {
       return {
         outcome: {
