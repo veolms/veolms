@@ -2,6 +2,7 @@ import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
+import { ImageBrokenIcon as ImageBroken } from "@phosphor-icons/react/ImageBroken";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import {
   useCallback,
@@ -21,7 +22,7 @@ import { ChatAvatar } from "./ChatAvatar";
 import { ChatIconTheme } from "./ChatControls";
 import { dayLabel, formatBytes, messageTime } from "./chatFormat";
 import { CHAT_THEME } from "./chatTheme";
-import { ChatImage } from "./ChatImage";
+import { ChatImage, retryChatPhoto } from "./ChatImage";
 import { DocumentView } from "./FilePreview";
 import { fileTone, type ViewableMedia } from "./MessageAttachments";
 import type { BubbleContext } from "./MessageBubble";
@@ -370,6 +371,27 @@ export function MediaViewer({
                   holdingClassName="bg-white/10"
                   className="max-h-full max-w-full object-contain select-none"
                   draggable={false}
+                  failure={
+                    <span
+                      data-photo-state="failed"
+                      className="flex flex-col items-center gap-3 px-6 text-center text-white/90"
+                    >
+                      <ImageBroken size={32} aria-hidden="true" />
+                      <span className="text-[0.95rem]">
+                        Couldn’t load this photo.
+                      </span>
+                      <button
+                        type="button"
+                        className="h-10 cursor-pointer rounded-full border border-solid border-white/30 bg-transparent px-5 text-[0.88rem] font-semibold text-white hover:bg-white/10"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          retryChatPhoto(item.url);
+                        }}
+                      >
+                        Try again
+                      </button>
+                    </span>
+                  }
                 />
               </div>
             ) : item.kind === "video" ? (

@@ -1,5 +1,6 @@
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
+import { ImageBrokenIcon as ImageBroken } from "@phosphor-icons/react/ImageBroken";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import type { ChatAttachment, ChatMessage } from "@veolms/contracts";
 
@@ -9,7 +10,7 @@ import { chatService } from "../services/chat";
 import { fileTone } from "../lib/fileTone";
 import { cn } from "../lib/utils";
 import { formatBytes, formatDuration } from "./chatFormat";
-import { ChatImage } from "./ChatImage";
+import { ChatImage, retryChatPhoto, useChatPhotoFailed } from "./ChatImage";
 import { previewKind } from "./FilePreview";
 import { PdfFirstPage } from "./PdfFirstPage";
 import { VoiceMessage } from "./VoiceMessage";
@@ -161,6 +162,8 @@ function MediaTile({
       ? Math.min(1.6, Math.max(0.6, attachment.height / attachment.width))
       : 0.75;
   const url = chatService.fileUrl(attachment);
+  // A photo that could not be loaded: a tap tries again instead of opening.
+  const failed = useChatPhotoFailed(url) && more === 0;
   // A sent video can be saved from the chat without opening it (a file
   // still uploading has nothing to save yet).
   const downloadable =
@@ -175,11 +178,13 @@ function MediaTile({
     >
       <button
         type="button"
-        onClick={onOpen}
+        onClick={failed ? () => retryChatPhoto(url) : onOpen}
         aria-label={
           attachment.kind === "video"
             ? `Play video ${attachment.name}`
-            : `Open photo ${attachment.name}`
+            : failed
+              ? `Photo ${attachment.name} couldn’t load. Try again`
+              : `Open photo ${attachment.name}`
         }
         className={`relative block size-full cursor-pointer overflow-hidden border-0 bg-(--chat-input) p-0 ${single ? "" : "rounded-[4px]"}`}
       >
@@ -190,6 +195,15 @@ function MediaTile({
             loading="lazy"
             decoding="async"
             className="size-full object-cover"
+            failure={
+              <span
+                data-photo-state="failed"
+                className="flex size-full flex-col items-center justify-center gap-1 px-2 text-center text-[0.72rem] leading-snug text-(--muted)"
+              >
+                <ImageBroken size={24} aria-hidden="true" />
+                Couldn’t load. Tap to try again
+              </span>
+            }
           />
         ) : (
           <>
