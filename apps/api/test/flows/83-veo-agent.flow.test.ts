@@ -1762,4 +1762,44 @@ await test("a voice message deleted while it is being heard leaves no words and 
   });
 });
 
+/** The words as stored: on each of the chat's uploads, and in the message. */
+async function storedWords(roomId: string, seq: number) {
+  const uploads = await flow.database
+    .selectFrom("chat_uploads")
+    .select(["id", "transcript"])
+    .where("room_id", "=", roomId)
+    .execute();
+  const message = await flow.database
+    .selectFrom("chat_messages")
+    .select("attachments")
+    .where("room_id", "=", roomId)
+    .where("seq", "=", String(seq))
+    .executeTakeFirstOrThrow();
+  return {
+    ids: uploads.map((upload) => upload.id),
+    uploads: uploads.map((upload) => upload.transcript),
+    message: (message.attachments ?? []).map((file) => file.transcript ?? null),
+  };
+}
+
+await test("a voice file its sender deletes leaves no words on the upload or the message", async () => {
+  const speaker = await person("vafiles", "Farah Files");
+  const room = await openChat(speaker.client);
+  await listening(async () => {
+    soniox.says = "The video has a problem I will take back";
+    const seq = await sendFile(speaker.client, room, "audio");
+    await waitFor(speaker.client, room, seq);
+    const before = await storedWords(room, seq);
+    assert.deepEqual(before.uploads, [soniox.says]);
+    ok(
+      await speaker.client.post("/v1/storage/me/files/delete", {
+        files: before.ids.map((id) => ({ source: "chat", id })),
+      }),
+    );
+    const after = await storedWords(room, seq);
+    assert.deepEqual(after.message, [null]);
+    assert.deepEqual(after.uploads, [null]);
+  });
+});
+
 await flow.close();
