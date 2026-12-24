@@ -1,5 +1,6 @@
 import {
   canKeepChatMedia,
+  chatMediaGeneration,
   chatMediaKey,
   dropChatMedia,
   holdChatMedia,
@@ -143,15 +144,22 @@ function adopt(key: string, blob: Blob): MediaHandle {
 /**
  * A photo just uploaded from here is that upload's photo from now on: it is
  * shown from these bytes, nothing is downloaded. In memory only; see
- * `keepSentPhoto`.
+ * `sentPhotoKeeper`.
  */
 export function adoptSentPhoto(uploadId: string, blob: Blob): void {
   adopt(chatMediaKey("image", uploadId), blob).release();
 }
 
-/** Kept on this device once the server has its message. */
-export function keepSentPhoto(uploadId: string, blob: Blob): void {
-  void keepChatMedia("image", uploadId, blob, blob.type || "image/*");
+/**
+ * Asked as a send starts; called once the server has the message, to keep a
+ * photo on this device unless it was cleared of chat media meanwhile.
+ */
+export function sentPhotoKeeper(): (uploadId: string, blob: Blob) => void {
+  const since = chatMediaGeneration();
+  return (uploadId, blob) => {
+    const type = blob.type || "image/*";
+    void keepChatMedia("image", uploadId, blob, type, since);
+  };
 }
 
 /** A file that could not be shown: forgotten here and on the device. */
@@ -198,13 +206,15 @@ export async function openKept(
 }
 
 async function downloadPhoto(uploadId: string): Promise<Blob | null> {
+  const since = chatMediaGeneration();
   try {
     const response = await chatService.openFile(uploadRef(uploadId));
     const blob = await response.blob();
     if (blob.size === 0 || (blob.type && !blob.type.startsWith("image/"))) {
       return null;
     }
-    void keepChatMedia("image", uploadId, blob, blob.type || "image/*");
+    const type = blob.type || "image/*";
+    void keepChatMedia("image", uploadId, blob, type, since);
     return blob;
   } catch {
     return null;
