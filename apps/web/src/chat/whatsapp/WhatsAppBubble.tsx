@@ -7,7 +7,7 @@ import { StickerIcon as Sticker } from "@phosphor-icons/react/Sticker";
 import { UserIcon } from "@phosphor-icons/react/User";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import type { WhatsAppChatMessage } from "@veolms/contracts";
-import { memo } from "react";
+import { memo, useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { BubbleMeta } from "../BubbleMeta";
@@ -38,6 +38,37 @@ function Attachment({ message }: { message: WhatsAppChatMessage }) {
         {TYPE_LABELS[type]}
         {fileName ? ` · ${fileName}` : ""}
       </span>
+    </div>
+  );
+}
+
+/**
+ * Why it did not go, and Retry: pressed once, so one failed message can't be
+ * sent again and again.
+ */
+function FailedNote({
+  message,
+  onRetry,
+}: {
+  message: WhatsAppChatMessage;
+  onRetry?: ((message: WhatsAppChatMessage) => void) | undefined;
+}) {
+  const [retried, setRetried] = useState(false);
+  return (
+    <div className="mt-0.5 flex max-w-[84%] flex-wrap items-center justify-end gap-x-2 text-[0.78rem] text-red-500">
+      <span role="alert">{message.error || "Not sent."}</span>
+      {onRetry && !retried ? (
+        <button
+          type="button"
+          onClick={() => {
+            setRetried(true);
+            onRetry(message);
+          }}
+          className="min-h-11 cursor-pointer border-0 bg-transparent px-1 font-semibold text-(--accent-ink) underline"
+        >
+          Retry
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -110,18 +141,7 @@ export const WhatsAppBubble = memo(function WhatsAppBubble({
         <BubbleMeta overlay={false} time={time} ticks={ticks} />
       </div>
       {message.status === "failed" ? (
-        <div className="mt-0.5 flex max-w-[84%] flex-wrap items-center justify-end gap-x-2 text-[0.78rem] text-red-500">
-          <span role="alert">{message.error || "Not sent."}</span>
-          {onRetry ? (
-            <button
-              type="button"
-              onClick={() => onRetry(message)}
-              className="min-h-11 cursor-pointer border-0 bg-transparent px-1 font-semibold text-(--accent-ink) underline"
-            >
-              Retry
-            </button>
-          ) : null}
-        </div>
+        <FailedNote message={message} onRetry={onRetry} />
       ) : null}
     </div>
   );
