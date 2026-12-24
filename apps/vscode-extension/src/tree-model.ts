@@ -672,8 +672,8 @@ export function createTreeModel({
           here.site === node.site
         ) {
           view.description = "You are here";
-          // Without a tooltip the row would show this address.
-          view.tooltip = lesson.title;
+          // Without a tooltip the row would show this address. A screen reader reads it in place of the row.
+          view.tooltip = `You are here: ${lesson.title}`;
           view.resourceUri = `${HERE_SCHEME}:/${lesson.id}`;
         }
         return view;

@@ -717,6 +717,8 @@ describe("You are here", () => {
       color: "textLink.foreground",
     });
     assert.equal(plain, undefined);
+    // A screen reader reads the tooltip in place of the row.
+    assert.equal(model.describe(lessonNodes[0]!).tooltip, "You are here: Here");
   });
 
   it("a locked lesson keeps Locked", async () => {
