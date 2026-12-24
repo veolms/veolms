@@ -44,6 +44,7 @@ import {
   courseCardOffersEnrollment,
   resolveCourseCardLearnerAction,
 } from "./courseCardAction";
+import { CourseCardAccessLine } from "./CourseCardAccessLine";
 import { CourseCardThumbnail } from "./CourseCardThumbnail";
 import { PinToHomeMenuAction } from "./PinToHomeMenuAction";
 import {
@@ -528,6 +529,9 @@ export function CourseCard({
                 );
               })}
             </p>
+            {course.accessExpiresAt !== undefined ? (
+              <CourseCardAccessLine accessExpiresAt={course.accessExpiresAt} />
+            ) : null}
           </div>
 
           {!isDeleting && !isPublic && (
