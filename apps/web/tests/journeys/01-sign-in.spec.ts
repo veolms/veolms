@@ -184,7 +184,10 @@ test("whoever must set up two-step sign-in and can't do it now can sign out", as
     const response = await route.fetch();
     if (!response.ok()) return route.fulfill({ response });
     const body = await response.json();
-    Object.assign(body.data.user ?? body.data, {
+    // Signed out, the answer holds nobody.
+    const user = body.data?.user ?? body.data;
+    if (!user) return route.fulfill({ response });
+    Object.assign(user, {
       mfaVerified: false,
       totpEnabled: false,
       passkeyEnabled: false,
