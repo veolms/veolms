@@ -6,7 +6,7 @@ import { InfiniteListEnd } from "../../components/InfiniteListEnd";
 import { dayLabel, sameDay } from "../chatFormat";
 import { ChatThreadSkeleton } from "../ChatSkeletons";
 import { DAY_PILL } from "../chatTheme";
-import { useThreadScroll } from "./useThreadScroll";
+import { messageKey, useThreadScroll } from "./useThreadScroll";
 import { WhatsAppBubble } from "./WhatsAppBubble";
 
 export function WhatsAppThread({
@@ -41,7 +41,7 @@ export function WhatsAppThread({
         aria-relevant="additions"
         aria-label="Messages"
         tabIndex={0}
-        className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain py-3 [scrollbar-gutter:stable]"
+        className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain py-3 [overflow-anchor:none] [scrollbar-gutter:stable]"
       >
         <InfiniteListEnd
           hasNextPage={hasOlder}
@@ -62,7 +62,7 @@ export function WhatsAppThread({
             previous.direction !== message.direction ||
             previous.sentBy?.id !== message.sentBy?.id;
           return (
-            <Fragment key={message.clientId ?? message.id}>
+            <Fragment key={messageKey(message)}>
               {newDay ? (
                 <div className="mt-3 mb-0.5 flex justify-center">
                   <span className={DAY_PILL}>{dayLabel(message.at)}</span>
