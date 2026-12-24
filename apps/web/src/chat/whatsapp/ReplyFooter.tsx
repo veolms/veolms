@@ -1,7 +1,6 @@
 import type { WhatsAppChat } from "@veolms/contracts";
 import { useState } from "react";
 
-import { useCapabilities } from "../../services/authorization";
 import { SendChatTemplate } from "./SendChatTemplate";
 import { useReplyWindow } from "./useReplyWindow";
 import { timeLeft } from "./whatsappChatFormat";
@@ -25,8 +24,6 @@ export function ReplyFooter({
 }) {
   const left = useReplyWindow(chat.replyUntil);
   const [sendingTemplate, setSendingTemplate] = useState(false);
-  // Templates are Marketing's: without it they can't be listed.
-  const canPick = useCapabilities().can("marketing.manage");
   return (
     <div className="shrink-0 border-t border-solid border-(--chat-line) bg-(--chat-panel) pb-[max(0.5rem,var(--app-inset-bottom))] min-[641px]:[:root[data-content-layout=framed]_&]:pb-2">
       {left > 0 ? (
@@ -45,19 +42,13 @@ export function ReplyFooter({
               ? "They last wrote more than 24 hours ago."
               : "Start with a template. You can write freely once they reply."}
           </p>
-          {canPick ? (
-            <button
-              type="button"
-              onClick={() => setSendingTemplate(true)}
-              className="min-h-11 cursor-pointer rounded-full border-0 bg-(--accent) px-5 text-[0.9rem] font-semibold text-(--on-accent) hover:bg-(--accent-hover)"
-            >
-              Send template
-            </button>
-          ) : (
-            <p className="m-0 text-[0.8rem] text-(--muted)">
-              A teammate with Marketing access can send a template.
-            </p>
-          )}
+          <button
+            type="button"
+            onClick={() => setSendingTemplate(true)}
+            className="min-h-11 cursor-pointer rounded-full border-0 bg-(--accent) px-5 text-[0.9rem] font-semibold text-(--on-accent) hover:bg-(--accent-hover)"
+          >
+            Send template
+          </button>
         </div>
       )}
       {sendingTemplate ? (
