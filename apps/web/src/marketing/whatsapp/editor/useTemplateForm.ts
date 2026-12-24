@@ -11,6 +11,14 @@ import {
   useSubmitWhatsAppTemplate,
   useUpdateWhatsAppTemplate,
 } from "../../../services/whatsapp-marketing";
+import { useAuthStore } from "../../../store/auth.store";
+import {
+  moveSavedNewTemplate,
+  newTemplateEntityId,
+  stampNewTemplateDraft,
+  templateDraftKey,
+  type TemplateFormValue,
+} from "./newTemplateDraft";
 import { blankDraft } from "./templateDraft";
 
 const nameKey = (draft: WhatsAppTemplateDraft) =>
@@ -24,12 +32,6 @@ const NAME_REFUSALS: Record<string, string | undefined> = {
     "This name was used by a deleted template. Choose another name.",
 };
 
-interface FormValue {
-  /** Null until a new template is first saved. */
-  id: string | null;
-  draft: WhatsAppTemplateDraft;
-}
-
 /**
  * The template being written. A draft saves by itself; one Meta already has
  * changes only when it is submitted.
@@ -38,7 +40,12 @@ export function useTemplateForm(
   template: WhatsAppTemplateDetail | null,
   /** A new template is first saved once step 2 opens. */
   ready: boolean,
+  /** A new template was saved and has its id. */
+  onCreated?: (id: string) => void,
 ) {
+  const userId = useAuthStore((state) => state.user?.id ?? null);
+  // Before the autosync reads what is kept.
+  useState(() => moveSavedNewTemplate(userId));
   const isDraft = !template || template.status === "draft";
   const create = useCreateWhatsAppTemplate();
   const update = useUpdateWhatsAppTemplate();
@@ -48,6 +55,12 @@ export function useTemplateForm(
   const taken = useRef<{ key: string; message: string } | null>(null);
   // What the server had on opening: its later copies never replace typing.
   const [serverDraft] = useState(() => template?.draft ?? blankDraft());
+
+  function created(id: string) {
+    savedId.current = id;
+    stampNewTemplateDraft(userId, id);
+    onCreated?.(id);
+  }
 
   async function noticeTaken<T>(
     draft: WhatsAppTemplateDraft,
@@ -63,12 +76,8 @@ export function useTemplateForm(
     }
   }
 
-  const autosync = useAutosync<FormValue, string>({
-    key: {
-      entity: "whatsapp-template",
-      entityId: template?.id ?? "new",
-      scope: "editor",
-    },
+  const autosync = useAutosync<TemplateFormValue, string>({
+    key: templateDraftKey(template?.id ?? newTemplateEntityId(userId)),
     initialValue: { id: template?.id ?? null, draft: serverDraft },
     enabled: isDraft,
     debounceMs: 1_200,
@@ -81,7 +90,7 @@ export function useTemplateForm(
           ? update.mutateAsync({ id: known, draft })
           : create.mutateAsync(draft),
       );
-      savedId.current = saved.id;
+      if (!known) created(saved.id);
       return saved.id;
     },
     onSynced: (id, submitted) => ({ id, draft: submitted.draft }),
@@ -106,8 +115,13 @@ export function useTemplateForm(
   const draft = isDraft ? autosync.value.draft : (sent ?? edits.value.draft);
 
   function setDraft(next: WhatsAppTemplateDraft) {
-    if (isDraft) autosync.update((current) => ({ ...current, draft: next }));
-    else {
+    if (isDraft) {
+      // The id goes with the typing, so a reload finds its template.
+      autosync.update((current) => ({
+        id: current.id ?? savedId.current,
+        draft: next,
+      }));
+    } else {
       setSent(null);
       edits.setValue((current) => ({ ...current, draft: next }));
     }
@@ -124,7 +138,7 @@ export function useTemplateForm(
     }
     if (!id) {
       id = (await create.mutateAsync(draft)).id;
-      savedId.current = id;
+      created(id);
     }
     const known = id;
     const saved = await noticeTaken(draft, () =>

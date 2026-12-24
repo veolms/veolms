@@ -5,7 +5,8 @@ import {
 } from "@veolms/contracts";
 import { ArrowSquareOutIcon as External } from "@phosphor-icons/react/ArrowSquareOut";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 
 import { Button, buttonClassName } from "../../../components/Button";
 import { PageHeading } from "../../../components/PageHeading";
@@ -73,7 +74,27 @@ export function WhatsAppTemplateEditor({
   template: WhatsAppTemplateDetail | null;
 }) {
   const [step, setStep] = useState<EditorStep>(template ? 2 : 1);
-  const form = useTemplateForm(template, step > 1);
+  const [, setParams] = useSearchParams();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // A new template's address takes its draft's id, so a reload opens it.
+  const form = useTemplateForm(template, step > 1, (id) => {
+    // Not after leaving: that would bring the person back here.
+    if (!mounted.current) return;
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.set("draft", id);
+        return next;
+      },
+      { replace: true, preventScrollReset: true },
+    );
+  });
   const { draft, setDraft } = form;
   /** A type that is made in Meta only, while it is the one chosen. */
   const [elsewhere, setElsewhere] = useState<TemplateType | null>(null);
