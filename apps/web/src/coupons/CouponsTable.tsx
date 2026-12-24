@@ -155,11 +155,11 @@ export function CouponsTable({
                     coupon.code
                   )}
                 </p>
-                <p className="m-0 truncate text-sm/5.5 text-(--muted) group-data-compact/coupons:hidden @max-[750px]/coupons:text-[0.8125rem]">
+                <p className="m-0 truncate text-sm/5.5 text-(--muted) in-data-open:text-[color-mix(in_srgb,var(--muted)_55%,var(--text))] group-data-compact/coupons:hidden @max-[750px]/coupons:text-[0.8125rem]">
                   {discount} · {formatCouponDate(coupon.startsAt, true)} –{" "}
                   {formatCouponDate(coupon.expiresAt, true)}
                 </p>
-                <p className="m-0 truncate text-[0.8125rem]/5 text-(--muted) group-data-wide/coupons:hidden @max-[370px]/coupons:text-[0.71875rem]/5 @max-[310px]/coupons:text-[0.6875rem]/5">
+                <p className="m-0 truncate text-[0.8125rem]/5 text-(--muted) in-data-open:text-[color-mix(in_srgb,var(--muted)_55%,var(--text))] group-data-wide/coupons:hidden @max-[370px]/coupons:text-[0.71875rem]/5 @max-[310px]/coupons:text-[0.6875rem]/5">
                   {/* The ticket says it too, so where the row is short it goes. */}
                   <span className="@max-[335px]/coupons:hidden">
                     {discount} ·{" "}

@@ -231,7 +231,7 @@ function CouponFilterWindow({
         <button
           type="button"
           onClick={() => onChange(DEFAULT_COUPON_FILTERS)}
-          className="h-9 rounded-lg px-3 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
+          className="h-9 rounded-lg px-3 text-sm font-semibold text-[color-mix(in_srgb,var(--accent-ink,var(--accent))_55%,var(--text))] hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
         >
           Reset
         </button>

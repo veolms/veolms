@@ -4,6 +4,13 @@ import { formatMoney } from "@veolms/contracts/commerce/money";
 import { elevatedCardClasses } from "../components/ElevatedCard";
 export const surfaceClass = `${elevatedCardClasses} overflow-hidden text-(--text)`;
 
+/**
+ * The theme's grey, a little nearer to the text: for grey words on a lighter
+ * ground than the page's (a ticket, a field), where some themes' own is faint.
+ */
+export const clearGreyClass =
+  "text-[color-mix(in_srgb,var(--muted)_55%,var(--text))]";
+
 export { inputClass } from "../components/formStyles";
 
 /** The server filters and counts by the same rule (`hasCouponStatus`). */
