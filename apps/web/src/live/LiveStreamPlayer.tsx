@@ -208,7 +208,11 @@ export function LiveStreamPlayer({
   }, [stream.playlistUrl, stream.token, stream.expiresAt, live, run, attempt]);
 
   return (
-    <div className="relative size-full overflow-hidden rounded-xl bg-black">
+    // No reload for a missing file while this is open (chunk-reload.ts).
+    <div
+      className="relative size-full overflow-hidden rounded-xl bg-black"
+      data-live-class
+    >
       <video
         ref={videoRef}
         playsInline

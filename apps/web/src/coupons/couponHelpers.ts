@@ -1,9 +1,7 @@
-import type { Coupon, CouponStatus } from "@veolms/contracts";
+import type { Coupon, CouponSort, CouponStatus } from "@veolms/contracts";
 import { formatMoney } from "@veolms/contracts/commerce/money";
 
 import { elevatedCardClasses } from "../components/ElevatedCard";
-export type CouponTabFilter = "all" | CouponStatus;
-
 export const surfaceClass = `${elevatedCardClasses} overflow-hidden text-(--text)`;
 
 export { inputClass } from "../components/formStyles";
@@ -29,24 +27,28 @@ export function getCouponStatus(
   return "active";
 }
 
-export function couponStatusLabel(status: CouponStatus) {
-  if (status === "active") return "Active";
-  if (status === "scheduled") return "Scheduled";
-  if (status === "expired") return "Expired";
-  return "Inactive";
-}
+/** "Inactive" is what the server calls a draft: switched off. */
+export const couponStatusOptions = [
+  ["active", "Active"],
+  ["scheduled", "Scheduled"],
+  ["expired", "Expired"],
+  ["draft", "Inactive"],
+] as const satisfies readonly (readonly [CouponStatus, string])[];
 
-export function couponStatusClass(status: CouponStatus) {
-  if (status === "active") {
-    return "bg-emerald-500/12 text-emerald-500 border border-emerald-500/20";
-  }
-  if (status === "scheduled") {
-    return "bg-(--accent)/12 text-(--accent-ink,var(--accent)) border border-(--accent)/20";
-  }
-  if (status === "expired") {
-    return "bg-rose-500/12 text-rose-500 border border-rose-500/20";
-  }
-  return "bg-(--canvas) text-(--muted) border border-[color-mix(in_srgb,var(--text)_12%,transparent)]";
+export const couponTypeOptions = [
+  ["percentage", "Percentage"],
+  ["fixed", "Fixed amount"],
+] as const satisfies readonly (readonly [Coupon["discountType"], string])[];
+
+export const couponSortOptions = [
+  ["newest", "Newest"],
+  ["oldest", "Oldest"],
+  ["discount_high", "Highest discount"],
+  ["expiring_soon", "Expiring soon"],
+] as const satisfies readonly (readonly [CouponSort, string])[];
+
+export function couponStatusLabel(status: CouponStatus) {
+  return couponStatusOptions.find(([id]) => id === status)![1];
 }
 
 /**
@@ -57,25 +59,45 @@ export function formatRupees(amount: number) {
   return formatMoney(amount, { unit: "major" });
 }
 
-/** Discounts actually given are transacted money: minor units. */
-export function formatPaiseAsRupees(paise: number) {
-  return formatMoney(paise);
-}
-
-export function formatCouponDiscount(coupon: {
+/** "25%" or "₹750". */
+export function formatCouponAmount(coupon: {
   discountType: Coupon["discountType"];
   discountValue: number;
 }) {
-  if (coupon.discountType === "percentage") {
-    return `${coupon.discountValue}% off`;
-  }
-  return `${formatRupees(coupon.discountValue)} off`;
+  return coupon.discountType === "percentage"
+    ? `${coupon.discountValue}%`
+    : formatRupees(coupon.discountValue);
 }
 
+/** "25% off" or "₹750 off". */
+export function formatCouponDiscount(
+  coupon: Parameters<typeof formatCouponAmount>[0],
+) {
+  return `${formatCouponAmount(coupon)} off`;
+}
+
+/** The dot before a status word; a coupon still to start has a ring. */
+export const couponStatusDotClass: Record<CouponStatus, string> = {
+  active: "bg-emerald-500",
+  scheduled: "shadow-[inset_0_0_0_1.5px_var(--text-secondary)]",
+  expired: "bg-rose-400",
+  draft: "bg-zinc-500",
+};
+
+/** Whole days on the calendar from today to `value`: 0 is later today. */
+export function couponCalendarDaysLeft(value: string | Date) {
+  const midnight = (date: Date) =>
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.round(
+    (midnight(new Date(value)) - midnight(new Date())) / 86_400_000,
+  );
+}
+
+/** "20 Dec 2026, 05:30 am", or the day alone. */
 export function formatCouponDate(value: string | Date, includeTime = false) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat("en-IN", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -108,55 +130,6 @@ export function couponMoneyToForm(coupon: Coupon) {
     minOrderAmountRupees: coupon.minOrderAmount ?? 0,
     maxDiscountAmountRupees: coupon.maxDiscountAmount ?? "",
   };
-}
-
-const PACKED_COUPON_COPY_V1_PREFIX = "__v1__:";
-
-export function packCouponCopy(
-  title: string,
-  description: string,
-): string | undefined {
-  const nextTitle = title.trim();
-  const nextDescription = description.trim();
-  if (!nextTitle && !nextDescription) return undefined;
-  return `${PACKED_COUPON_COPY_V1_PREFIX}${JSON.stringify({ t: nextTitle, d: nextDescription })}`;
-}
-
-export function unpackCouponCopy(raw?: string | null): {
-  title: string;
-  description: string;
-} {
-  if (!raw?.trim()) return { title: "", description: "" };
-  const str = raw.trim();
-  if (str.startsWith(PACKED_COUPON_COPY_V1_PREFIX)) {
-    try {
-      const parsed = JSON.parse(str.slice(PACKED_COUPON_COPY_V1_PREFIX.length));
-      return {
-        title: typeof parsed?.t === "string" ? parsed.t : "",
-        description: typeof parsed?.d === "string" ? parsed.d : "",
-      };
-    } catch {
-      // Fall back to legacy parsing
-    }
-  }
-  const splitAt = str.indexOf(". ");
-  if (splitAt === -1) return { title: str, description: "" };
-  return {
-    title: str.slice(0, splitAt),
-    description: str.slice(splitAt + 2),
-  };
-}
-
-export function couponCampaignTitle(
-  coupon: Pick<Coupon, "code" | "description">,
-) {
-  const { title } = unpackCouponCopy(coupon.description);
-  if (title) return title;
-  const description = coupon.description?.trim();
-  if (!description) {
-    return `${coupon.code} offer`;
-  }
-  return description.split(".")[0] || description;
 }
 
 export function padTimePart(value: number) {

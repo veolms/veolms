@@ -2,8 +2,8 @@ import { useNavigate } from "react-router";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import type { CouponListItem } from "@veolms/contracts";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
-import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
 import { Button } from "../components/Button";
+import { LoadError } from "../components/LoadError";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { useCurrentUser } from "../services/auth";
 import { useAuthStore } from "../store/auth.store";
@@ -45,20 +45,18 @@ export function CouponsPage({
 
   const {
     coupons,
-    counts,
-    summaryMetrics,
-    activeTab,
-    setActiveTab,
+    summary,
+    matchingCount,
     searchQuery,
     setSearchQuery,
-    sortBy,
-    setSortBy,
-    discountTypeFilter,
-    setDiscountTypeFilter,
+    filters,
+    setFilters,
+    clearAll,
     isLoading,
     isError,
     error,
     refetch,
+    isFetching,
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
@@ -116,10 +114,10 @@ export function CouponsPage({
   return (
     <main
       data-coupon-surface=""
-      className="mx-auto grid w-full max-w-[1800px] gap-6"
+      className="@container/coupons mx-auto grid w-full max-w-[1800px] grid-cols-1 gap-3.5 min-[781px]:gap-4.5"
       aria-labelledby="coupons-page-title"
     >
-      <header className="flex flex-col gap-3.5 border-b border-(--border) pt-2 pb-4.5 sm:gap-5 sm:pt-0 sm:pb-7 lg:flex-row lg:items-end lg:justify-between">
+      <header className="flex flex-col gap-3.5 pt-2 sm:flex-row sm:items-start sm:justify-between sm:gap-5 sm:pt-0">
         <div>
           <h1
             id="coupons-page-title"
@@ -133,7 +131,7 @@ export function CouponsPage({
           </p>
         </div>
         {managesCoupons ? (
-          <div className="shrink-0 pt-2 pb-0.5 sm:py-0">
+          <div className="shrink-0">
             <Button onClick={handleOpenCreate}>
               <Plus size={16} weight="bold" />
               Create coupon
@@ -142,53 +140,31 @@ export function CouponsPage({
         ) : null}
       </header>
 
-      <CouponSummaryCards metrics={summaryMetrics} />
+      <CouponSummaryCards summary={summary} />
 
-      <section className={surfaceClass} aria-label="Coupon library">
-        <div className="flex items-start justify-between gap-3 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3 py-2.5 sm:p-7">
-          <div>
-            <h2 className="text-base font-bold tracking-tight text-(--text) sm:text-lg">
-              Coupon library
-            </h2>
-            <p className="mt-0.5 text-xs text-(--muted)">
-              {managesCoupons
-                ? "Search, filter, and open any coupon to edit it."
-                : "Search and filter the academy's coupons."}
-            </p>
-          </div>
-        </div>
+      <CouponFiltersBar
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        filters={filters}
+        onChange={setFilters}
+        matchingCount={matchingCount}
+        totalCount={summary?.totalCount}
+      />
 
-        <CouponFiltersBar
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          counts={counts}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          sortBy={sortBy}
-          onSortChange={setSortBy}
-          discountTypeFilter={discountTypeFilter}
-          onDiscountTypeFilterChange={setDiscountTypeFilter}
-        />
-
+      <section data-fixed-radius className={surfaceClass} aria-label="Coupons">
         {isError ? (
-          <div className="grid place-items-center p-6 sm:p-12 text-center">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-500">
-              <Tag size={22} weight="bold" />
-            </span>
-            <h3 className="mt-3 text-sm font-semibold">
-              Could not load coupons
-            </h3>
-            <p className="mt-1 max-w-sm text-xs leading-5 text-(--muted)">
-              {error?.message || "Try again in a moment."}
-            </p>
-            <div className="mt-4">
-              <Button onClick={() => refetch()}>Retry</Button>
-            </div>
-          </div>
+          <LoadError
+            subject="the coupons"
+            error={error}
+            onRetry={() => void refetch()}
+            retrying={isFetching}
+          />
         ) : (
           <CouponsTable
             coupons={coupons}
             isLoading={isLoading}
+            isFiltered={(summary?.totalCount ?? 0) > 0}
+            onClearFilters={clearAll}
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
             isFetchNextPageError={isFetchNextPageError}
@@ -227,7 +203,6 @@ export function CouponsPage({
             <CouponForm
               key={openCoupon}
               couponId={openCoupon}
-              onDone={() => showCoupon(null)}
               setNotice={setNotice}
             />
           ) : null}

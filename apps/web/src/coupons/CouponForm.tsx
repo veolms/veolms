@@ -22,31 +22,31 @@ import {
   useUpdateCoupon,
 } from "../services/coupons";
 import { getApiError } from "../lib/api-error";
-import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
-import { QuizRichTextField } from "../quizzes/QuizRichTextField";
-import { CouponTicketPreview } from "./CouponTicketPreview";
+import {
+  SidePanelHeader,
+  UnsavedPanelGuard,
+  useSidePanel,
+} from "../components/SidePanel";
+import { CouponTicket, CouponUsage } from "./CouponTicket";
 import {
   CouponCourseRatesField,
   type CourseRateDraft,
 } from "./CouponCourseRatesField";
 import {
   couponMoneyToForm,
-  formatCouponDate,
+  formatCouponAmount,
+  getCouponStatus,
   inputClass,
   isoToLocalDateTimeValue,
-  packCouponCopy,
   parseLocalDateTime,
   sanitizeNumberInput,
   toCouponMoneyPayload,
   toLocalDateTimeValue,
-  unpackCouponCopy,
 } from "./couponHelpers";
 
 export interface CouponFormProps {
   /** The coupon to edit; "create" for a new one. */
   couponId: string;
-  /** Saved, or given up: the panel closes. */
-  onDone: () => void;
   setNotice?: (message: string) => void;
 }
 
@@ -94,13 +94,39 @@ function FieldLabel({
   );
 }
 
-const fieldClass = `${inputClass} h-11 rounded-xl`;
+/** A limit's name and what it counts, to the left of its field. */
+function LimitName({
+  htmlFor,
+  name,
+  hint,
+}: {
+  htmlFor: string;
+  name: string;
+  hint: string;
+}) {
+  return (
+    <label htmlFor={htmlFor} className="min-w-0 flex-1">
+      <span className="block text-[13px] font-medium text-(--text)">
+        {name}
+      </span>
+      <span className="block text-xs leading-4.25 text-(--muted)">{hint}</span>
+    </label>
+  );
+}
+
+const fieldClass = `${inputClass} h-11! rounded-xl text-sm!`;
+// In a light theme the date fields take the other fields' colours (inputClass).
+const dateFieldClass =
+  "h-11 rounded-xl! text-sm! [[data-theme=light]_&]:[--le-field:color-mix(in_srgb,var(--canvas)_75%,var(--surface))] [[data-theme=light]_&]:[--le-field-line:color-mix(in_srgb,var(--text)_12%,transparent)]";
+const lineClass =
+  "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
 
 /**
  * A coupon, new or existing, in the Coupons page's side panel. What every
  * coupon needs is in view; the rest waits under More options.
  */
-export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
+export function CouponForm({ couponId, setNotice }: CouponFormProps) {
+  const { close } = useSidePanel();
   const isEditMode = couponId !== "create";
   const [searchParams] = useSearchParams();
   const presetCourseId = searchParams.get("courseId");
@@ -138,8 +164,6 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
   );
 
   const [code, setCode] = useState("");
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
   const [discountType, setDiscountType] = useState<"percentage" | "fixed">(
     "percentage",
   );
@@ -161,8 +185,6 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
   // What the form held when it was filled in, to tell unsaved typing.
   const values = JSON.stringify([
     code,
-    title,
-    description,
     discountType,
     discountValue,
     startsAt,
@@ -176,6 +198,9 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
   // Not filled in yet: undefined. Just filled in, to be read next: null.
   const [savedValues, setSavedValues] = useState<string | null>();
   const finishedRef = useRef(false);
+  const unsaved = savedValues != null && values !== savedValues;
+  const unsavedRef = useRef(unsaved);
+  unsavedRef.current = unsaved;
 
   const handleDiscountTypeChange = (value: string) => {
     const nextType = value as "percentage" | "fixed";
@@ -218,11 +243,11 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
 
   useEffect(() => {
     if (isEditMode && existingCoupon) {
+      // Read again meanwhile (its switch in the list, a new use): what is
+      // being typed stays.
+      if (unsavedRef.current) return;
       const money = couponMoneyToForm(existingCoupon);
-      const copy = unpackCouponCopy(existingCoupon.description);
       setCode(existingCoupon.code);
-      setTitle(copy.title);
-      setDescription(copy.description);
       setDiscountType(existingCoupon.discountType);
       setDiscountValue(money.discountValue);
       setStartsAt(
@@ -253,8 +278,6 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
 
     if (!isEditMode) {
       setCode(generateRandomCode());
-      setTitle("");
-      setDescription("");
       setDiscountType("percentage");
       setDiscountValue(20);
       setStartsAt(defaultStart);
@@ -274,14 +297,29 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
     if (savedValues === null) setSavedValues(values);
   }, [savedValues, values]);
 
-  const restrictedCoursesLabel = useMemo(() => {
-    if (restrictedCourseIds.length === 0) return "on all courses";
-    if (restrictedCourseIds.length === 1) {
-      const course = courses.find((item) => item.id === restrictedCourseIds[0]);
-      return course ? `on ${course.title}` : "on 1 selected course";
-    }
-    return `on ${restrictedCourseIds.length} selected courses`;
-  }, [courses, restrictedCourseIds]);
+  const bundleCount = existingCoupon?.restrictedBundleIds?.length ?? 0;
+  const bundlesLabel =
+    bundleCount > 0
+      ? `${bundleCount} ${bundleCount === 1 ? "bundle" : "bundles"}`
+      : null;
+  const coursesLabel =
+    restrictedCourseIds.length === 1
+      ? (courses.find((item) => item.id === restrictedCourseIds[0])?.title ??
+        "1 course")
+      : restrictedCourseIds.length > 1
+        ? `${restrictedCourseIds.length} courses`
+        : bundlesLabel
+          ? null
+          : "All courses";
+  const worksOn = [
+    coursesLabel,
+    bundlesLabel,
+    courseRates.length > 0
+      ? `${courseRates.length} at ${courseRates.length === 1 ? "its" : "their"} own discount`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   const availableCourseOptions = useMemo(
     () =>
@@ -322,7 +360,6 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
     setErrorMessage(null);
 
     const cleanCode = code.trim().toUpperCase();
-    const cleanTitle = title.trim();
     if (!cleanCode) {
       setErrorMessage("Coupon code is required.");
       return;
@@ -347,6 +384,12 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
     const endDateObj = parseLocalDateTime(expiresAt);
     if (!startDateObj || !endDateObj || startDateObj >= endDateObj) {
       setErrorMessage("Expiry date must be after start date.");
+      return;
+    }
+
+    if (hasUsageLimit && !usageLimit) {
+      setShowMore(true);
+      setErrorMessage("Type a usage limit, or switch it off.");
       return;
     }
 
@@ -378,7 +421,6 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
       discountType,
       discountValue: numericDiscountValue,
     });
-    const packedDescription = packCouponCopy(cleanTitle, description);
 
     try {
       if (isEditMode) {
@@ -386,11 +428,9 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
           setErrorMessage("Could not load coupon details to update.");
           return;
         }
-        // No minOrderAmount: this form does not edit it, so the stored
-        // value must be left as it is.
+        // No minOrderAmount, description or isActive: this form does not
+        // edit them, so the stored ones must be left as they are.
         const payload: UpdateCouponRequest = {
-          // Left out, the saved words would stay.
-          description: packedDescription ?? "",
           discountType,
           discountValue: money.discountValue,
           startsAt: startDateObj.toISOString(),
@@ -398,7 +438,6 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
           globalUsageLimit:
             hasUsageLimit && usageLimit ? Number(usageLimit) : null,
           perUserLimit: perUserLimit ? Number(perUserLimit) : 1,
-          isActive: existingCoupon.isActive,
           restrictedCourseIds:
             restrictedCourseIds.length > 0 ? restrictedCourseIds : null,
           discountRules,
@@ -408,7 +447,6 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
       } else {
         const payload: CreateCouponRequest = {
           code: cleanCode,
-          description: packedDescription,
           discountType,
           discountValue: money.discountValue,
           minOrderAmount: money.minOrderAmount,
@@ -426,7 +464,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
         setNotice?.(`${cleanCode} created.`);
       }
       finishedRef.current = true;
-      onDone();
+      close();
     } catch (err) {
       setErrorMessage(getApiError(err).message);
     }
@@ -459,29 +497,54 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
 
   // What is set under More options shows while they are folded.
   const moreSummary = [
-    `Starts ${formatCouponDate(startsAt, true)}`,
-    hasUsageLimit && usageLimit ? `${usageLimit} uses in all` : null,
-    `${perUserLimit || 1} per person`,
     courseRates.length > 0
-      ? `${courseRates.length} ${courseRates.length === 1 ? "course has its" : "courses have their"} own discount`
+      ? `${courseRates.length} own ${courseRates.length === 1 ? "discount" : "discounts"}`
       : null,
+    hasUsageLimit && usageLimit
+      ? `${usageLimit.toLocaleString("en-IN")} uses in all`
+      : null,
+    `${perUserLimit || 1} per person`,
   ]
     .filter(Boolean)
     .join(", ");
 
+  // The ticket shows what is typed, so also the status it would have.
+  const typed = {
+    discountType,
+    discountValue: Number(discountValue) || 0,
+  };
+  const status = getCouponStatus({
+    isActive: existingCoupon?.isActive ?? true,
+    startsAt: parseLocalDateTime(startsAt) ?? new Date(),
+    expiresAt: parseLocalDateTime(expiresAt) ?? new Date(8.64e15),
+  });
+
   return (
     <>
-      <UnsavedPanelGuard
-        unsaved={savedValues != null && values !== savedValues}
-        allows={() => finishedRef.current}
-      />
+      <UnsavedPanelGuard unsaved={unsaved} allows={() => finishedRef.current} />
       {header}
       <form
         onSubmit={handleSubmit}
         noValidate
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
+        <div className="flex min-h-0 flex-1 flex-col gap-4.25 overflow-y-auto px-5 py-4.5">
+          <div>
+            <CouponTicket
+              {...typed}
+              status={status}
+              code={code}
+              worksOn={worksOn}
+              expiresAt={expiresAt}
+              setNotice={setNotice}
+            />
+            {existingCoupon?.redemptionCount === undefined ? null : (
+              <CouponUsage
+                used={existingCoupon.redemptionCount}
+                limit={hasUsageLimit && usageLimit ? usageLimit : undefined}
+              />
+            )}
+          </div>
           <div className="min-w-0">
             <FieldLabel htmlFor="coupon-code" required>
               Coupon Code
@@ -502,7 +565,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
                 placeholder="DIWALI50"
                 maxLength={30}
                 required
-                className="w-full min-w-0 border-0 bg-transparent font-semibold uppercase outline-none disabled:opacity-60"
+                className="w-full min-w-0 border-0 bg-transparent text-sm! font-semibold! uppercase outline-none disabled:opacity-60"
               />
               {isEditMode ? null : (
                 <button
@@ -529,7 +592,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
                   onValueChange={handleDiscountTypeChange}
                   options={discountTypeOptions}
                   ariaLabel="Discount type"
-                  triggerClassName="h-11! p-0! bg-transparent! shadow-none! border-0! text-sm font-medium hover:bg-transparent! flex w-full items-center justify-between"
+                  triggerClassName="h-11! p-0! bg-transparent! shadow-none! border-0! text-sm! font-medium! hover:bg-transparent! flex w-full items-center justify-between"
                 />
               </div>
             </div>
@@ -547,7 +610,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
                   onChange={handleDiscountValueChange}
                   placeholder={discountType === "percentage" ? "20" : "500"}
                   required
-                  className="w-full border-0 bg-transparent outline-none"
+                  className="w-full min-w-0 border-0 bg-transparent text-sm! outline-none"
                 />
                 <span className="text-sm font-semibold text-(--muted)">
                   {discountType === "percentage" ? "%" : "₹"}
@@ -573,7 +636,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
               ariaLabel="Expires"
               placeholder="dd/mm/yyyy --:--"
               className="w-full"
-              triggerClassName="text-sm!"
+              triggerClassName={dateFieldClass}
             />
           </div>
 
@@ -592,7 +655,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
                   disabled={availableCourseOptions.length === 0}
                   ariaLabel="Search courses"
                   className="w-full"
-                  triggerClassName="h-11! p-0! bg-transparent! shadow-none! border-0! text-sm font-medium hover:bg-transparent! flex w-full items-center justify-between"
+                  triggerClassName="h-11! p-0! bg-transparent! shadow-none! border-0! text-sm! font-medium! hover:bg-transparent! flex w-full items-center justify-between"
                 />
               </div>
               {restrictedCourseIds.length > 0 ? (
@@ -620,13 +683,15 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
                 </div>
               ) : (
                 <p className="mt-1.5 text-[12px] text-(--muted)">
-                  Works on every course until you pick some.
+                  {bundlesLabel
+                    ? `Works on ${bundlesLabel} only, until you pick courses.`
+                    : "Works on every course until you pick some."}
                 </p>
               )}
             </div>
           ) : null}
 
-          <div className="border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] pt-4">
+          <div className={`${lineClass} pt-2`}>
             <button
               type="button"
               aria-expanded={showMore}
@@ -654,123 +719,77 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
 
           {showMore ? (
             <>
-              <div className="min-w-0">
-                <FieldLabel htmlFor="coupon-title">Title</FieldLabel>
-                <input
-                  id="coupon-title"
-                  type="text"
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  placeholder={code ? `${code} offer` : "Diwali Special Offer"}
-                  className={`${fieldClass} w-full`}
-                />
-              </div>
-              <div className="w-full min-w-0">
-                <FieldLabel htmlFor="coupon-description">
-                  Description
-                </FieldLabel>
-                <QuizRichTextField
-                  label="Coupon description"
-                  value={description}
-                  onChange={(val) => setDescription(val.slice(0, 500))}
-                  documentId={`coupon-${couponId ?? "new"}-description`}
-                  placeholder="Flat 50% off on all courses this Diwali!"
-                  minHeight="min-h-24"
-                />
-                <p className="mt-1 text-right text-[12px] text-(--muted)">
-                  {description.length}/500
-                </p>
-              </div>
+              {rateCourses.length > 0 || courseRates.length > 0 ? (
+                <>
+                  <CouponCourseRatesField
+                    courses={rateCourses}
+                    rates={courseRates}
+                    onChange={setCourseRates}
+                    defaultLabel={formatCouponAmount(typed)}
+                  />
+                  <div className={lineClass} />
+                </>
+              ) : null}
 
               <div>
                 <FieldLabel htmlFor="coupon-starts-at" required>
-                  Starts
+                  Starts at
                 </FieldLabel>
                 <ThemedDateTimePicker
                   id="coupon-starts-at"
                   value={startsAt}
                   onChange={setStartsAt}
-                  ariaLabel="Starts"
+                  ariaLabel="Starts at"
                   placeholder="dd/mm/yyyy --:--"
                   className="w-full"
-                  triggerClassName="text-sm!"
+                  triggerClassName={dateFieldClass}
                 />
               </div>
 
-              <div className="grid gap-3">
-                <div className="flex flex-wrap items-center gap-3">
-                  <ToggleSwitch
-                    checked={hasUsageLimit}
-                    onChange={setHasUsageLimit}
-                    label="Set usage limit"
-                  />
-                  <span className="text-sm text-(--text)">
-                    Set usage limit (optional)
-                  </span>
-                  <input
-                    type="number"
-                    min={1}
-                    value={usageLimit}
-                    disabled={!hasUsageLimit}
-                    onChange={handleUsageLimitChange}
-                    placeholder="2000"
-                    className={`${fieldClass} w-24 disabled:opacity-40`}
-                  />
-                  <span className="text-[12px] text-(--muted)">
-                    Maximum number of times this coupon can be redeemed
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <label
-                    htmlFor="coupon-per-user-limit"
-                    className="text-sm text-(--text)"
-                  >
-                    Limit per user
-                  </label>
-                  <input
-                    id="coupon-per-user-limit"
-                    type="number"
-                    min={1}
-                    value={perUserLimit}
-                    onChange={handlePerUserLimitChange}
-                    placeholder="1"
-                    className={`${fieldClass} w-24`}
-                  />
-                  <span className="text-[12px] text-(--muted)">
-                    Maximum uses per individual user
-                  </span>
-                </div>
-              </div>
-
-              {rateCourses.length > 0 || courseRates.length > 0 ? (
-                <CouponCourseRatesField
-                  courses={rateCourses}
-                  rates={courseRates}
-                  onChange={setCourseRates}
-                  defaultLabel={
-                    discountType === "percentage"
-                      ? `${Number(discountValue) || 0}%`
-                      : `₹${Number(discountValue) || 0} off`
-                  }
+              <div className="flex items-center gap-3">
+                <LimitName
+                  htmlFor="coupon-usage-limit"
+                  name="Set usage limit"
+                  hint="Uses in all, by everyone"
                 />
-              ) : null}
-
-              <div>
-                <FieldLabel>What learners see</FieldLabel>
-                <CouponTicketPreview
-                  code={code}
-                  title={title}
-                  discountType={discountType}
-                  discountValue={Number(discountValue) || 0}
-                  expiresAt={expiresAt}
-                  restrictedCoursesLabel={restrictedCoursesLabel}
+                <ToggleSwitch
+                  size="small"
+                  checked={hasUsageLimit}
+                  onChange={setHasUsageLimit}
+                  label="Set usage limit"
+                />
+                <input
+                  id="coupon-usage-limit"
+                  type="number"
+                  min={1}
+                  value={usageLimit}
+                  disabled={!hasUsageLimit}
+                  onChange={handleUsageLimitChange}
+                  placeholder="2000"
+                  className={`${fieldClass} w-21 shrink-0 disabled:opacity-40`}
+                />
+              </div>
+              <div className="flex items-center gap-3">
+                <LimitName
+                  htmlFor="coupon-per-user-limit"
+                  name="Limit per user"
+                  hint="Uses by one person"
+                />
+                <input
+                  id="coupon-per-user-limit"
+                  type="number"
+                  min={1}
+                  value={perUserLimit}
+                  onChange={handlePerUserLimitChange}
+                  placeholder="1"
+                  className={`${fieldClass} w-21 shrink-0`}
                 />
               </div>
             </>
           ) : null}
         </div>
 
-        <div className="shrink-0 border-t border-(--border) p-4">
+        <div className={`${lineClass} shrink-0 px-5 py-4`}>
           {errorMessage ? (
             <p
               role="alert"
@@ -783,7 +802,7 @@ export function CouponForm({ couponId, onDone, setNotice }: CouponFormProps) {
           <div className="flex items-center justify-end gap-2.5">
             <button
               type="button"
-              onClick={onDone}
+              onClick={close}
               className="h-10 cursor-pointer rounded-xl px-4 text-sm font-semibold text-(--muted) hover:text-(--text)"
             >
               Cancel

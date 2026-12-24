@@ -84,7 +84,7 @@ export function LoadError({
           aria-busy={retrying}
         >
           {retrying ? (
-            <LoadingSpinnerIcon size={17} />
+            <LoadingSpinnerIcon size={17} className="text-current!" />
           ) : (
             <ArrowClockwise size={17} weight="bold" aria-hidden="true" />
           )}

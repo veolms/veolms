@@ -68,6 +68,7 @@ import {
   PlatformPage,
   TeamPage,
   InvitePage,
+  MarketingPage,
   WorkshopsAccessDenied,
   WorkshopsHome,
   WorkshopDetailPage,
@@ -697,6 +698,17 @@ export function useAcademyPageContent({
                 ? (workshopId ?? "create")
                 : null
             }
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
+        </Suspense>
+      );
+    }
+    if (surfacePage === "marketing" || isSectionPage("Marketing")) {
+      if (!isAuthReady) return <AcademyRouteSkeleton page="marketing" />;
+      return (
+        <Suspense fallback={<AcademyRouteSkeleton page="marketing" />}>
+          <MarketingPage
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
           />

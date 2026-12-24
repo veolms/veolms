@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import { THEME_TOKEN_KEYS } from "@veolms/contracts/theme-tokens";
 import type { Page } from "@playwright/test";
 
+import { PORTS } from "./support/ports";
 import { expect, test } from "./support/test";
 
 const SETTINGS_JSON_URL = /\/settings\/settings\.json$/u;
@@ -295,4 +296,87 @@ test("a learner drags a settings file onto the editor and it loads", async ({
   await expect(
     page.getByText("Drop settings.json here", { exact: true }),
   ).toHaveCount(0);
+});
+
+test("leaving settings.json with unsaved changes asks first, and a save still running is applied", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("early_leaver");
+  await page.goto("/settings/settings.json");
+  const editor = await expectSettingsJsonEditor(page);
+
+  await editor.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(JSON.stringify(journeySettings(), null, 2));
+  await expect(
+    page.getByText("Unsaved changes", { exact: true }),
+  ).toBeVisible();
+
+  // "Stay" keeps the page and the text that was typed.
+  const back = page.getByRole("button", { name: "Appearance", exact: true });
+  const question = page.getByRole("alertdialog", {
+    name: "Leave without saving?",
+  });
+  await back.click();
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Stay" }).click();
+  await expect(question).toHaveCount(0);
+  await expectSettingsJsonEditor(page);
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+
+  // Leaving while the save is still running: the theme is applied when the
+  // answer arrives, although the editor is gone.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => /\/settings$/u.test(url.pathname),
+    async (route) => {
+      if (route.request().method() === "POST") await held;
+      await route.fallback();
+    },
+  );
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await back.click();
+  await question.getByRole("button", { name: "Leave without saving" }).click();
+  await expect(page).toHaveURL(/\/settings\/appearance$/u);
+  release();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        getComputedStyle(document.documentElement)
+          .getPropertyValue("--accent")
+          .trim(),
+      ),
+    )
+    .toBe(ACCENT);
+});
+
+test("'Load latest' that cannot reach the server says so and keeps the typed text", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("offline_typer");
+  await page.goto("/settings/settings.json");
+  const editor = await expectSettingsJsonEditor(page);
+
+  await editor.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(JSON.stringify(journeySettings(), null, 2));
+  await page.route(
+    (url) =>
+      url.port === String(PORTS.api) && /\/settings$/u.test(url.pathname),
+    (route) => route.abort(),
+  );
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  const load = page.getByRole("button", { name: "Load latest" });
+  await load.click();
+  await expect(load).toHaveCount(0);
+  await expect(load).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.getByText("Unsaved changes", { exact: true }),
+  ).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 });

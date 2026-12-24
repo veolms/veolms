@@ -1,5 +1,10 @@
 import { sql } from "kysely";
-import type { CouponSort, CouponStatus } from "@veolms/contracts";
+import { COUPON_ENDING_SOON_DAYS } from "@veolms/contracts";
+import type {
+  CouponSort,
+  CouponStatus,
+  OrderFilterMode,
+} from "@veolms/contracts";
 import type {
   CouponDiscountRuleTarget,
   CouponDiscountType,
@@ -228,7 +233,11 @@ export interface CouponFilters extends CouponScope {
   /** Only these coupons: the ones a search found. */
   ids?: string[];
   status?: CouponStatus;
+  statuses?: readonly CouponStatus[];
+  statusMode?: OrderFilterMode;
   discountType?: CouponDiscountType;
+  discountTypes?: readonly CouponDiscountType[];
+  discountTypeMode?: OrderFilterMode;
 }
 
 /** The last coupon of a page: its place in the sort. */
@@ -240,8 +249,17 @@ export interface CouponCursor {
   expiresAt?: Date;
 }
 
+/**
+ * Coupons made for checkout reminders belong to one person's email and are
+ * kept out of the academy's own lists and totals.
+ */
+const NOT_A_REMINDER_COUPON = sql<boolean>`not exists (
+  select 1 from marketing_email_recipients mr where mr.coupon_id = coupons.id
+)`;
+
+/** Where every list, search, filter and total of coupons starts. */
 function scopedCoupons(database: Executor, scope: CouponScope) {
-  let query = database.selectFrom("coupons");
+  let query = database.selectFrom("coupons").where(NOT_A_REMINDER_COUPON);
   if (scope.createdBy) {
     query = query.where("created_by", "=", scope.createdBy);
   }
@@ -281,12 +299,39 @@ function hasCouponStatus(status: CouponStatus, now: Date) {
 
 function matchingCoupons(
   database: Executor,
-  { ids, status, discountType, ...scope }: CouponFilters,
+  {
+    ids,
+    status,
+    statuses,
+    statusMode,
+    discountType,
+    discountTypes,
+    discountTypeMode,
+    ...scope
+  }: CouponFilters,
   now: Date,
 ) {
   let query = scopedCoupons(database, scope);
   if (status) query = query.where(hasCouponStatus(status, now));
+  if (statuses) {
+    const any = sql.join(
+      statuses.map((each) => hasCouponStatus(each, now)),
+      sql` or `,
+    );
+    query = query.where(
+      statusMode === "exclude"
+        ? sql<boolean>`not (${any})`
+        : sql<boolean>`(${any})`,
+    );
+  }
   if (discountType) query = query.where("discount_type", "=", discountType);
+  if (discountTypes) {
+    query = query.where(
+      "discount_type",
+      discountTypeMode === "exclude" ? "not in" : "in",
+      [...discountTypes],
+    );
+  }
   if (ids) query = query.where(sql<boolean>`id = any(${ids}::uuid[])`);
   return query;
 }
@@ -318,12 +363,14 @@ export async function listCoupons(
     filters,
     now,
     sortBy,
+    reverse = false,
     cursor,
     limit,
   }: {
     filters: CouponFilters;
     now: Date;
     sortBy: CouponSort;
+    reverse?: boolean;
     cursor?: CouponCursor;
     limit: number;
   },
@@ -344,53 +391,53 @@ export async function listCoupons(
   ]);
 
   // Coupons that share a discount or an expiry follow newest first, and the
-  // id settles the rest, so every coupon has one place in each sort.
+  // id settles the rest, so every coupon has one place in each sort. Turned
+  // round, all of it is.
+  const flip = (direction: "asc" | "desc") =>
+    reverse ? (direction === "asc" ? "desc" : "asc") : direction;
+  const following = (direction: "asc" | "desc") =>
+    direction === "asc" ? sql`>` : sql`<`;
+  const madeDirection = flip(sortBy === "oldest" ? "asc" : "desc");
+  const first =
+    sortBy === "discount_high"
+      ? { column: "discount_value" as const, direction: flip("desc") }
+      : sortBy === "expiring_soon"
+        ? { column: "expires_at" as const, direction: flip("asc") }
+        : null;
+
   if (cursor) {
-    const place = sql`(${exactCursorTimestamp(
+    const madeAfter = sql<boolean>`(created_at, id) ${following(madeDirection)} (${exactCursorTimestamp(
       ["coupons"],
       "created_at",
       cursor.id,
       cursor.createdAt,
     )}, ${cursor.id}::uuid)`;
-    if (sortBy === "discount_high") {
-      const value = cursor.discountValue;
+    if (first) {
+      const column = sql.ref(first.column);
+      const value =
+        first.column === "expires_at"
+          ? exactCursorTimestamp(
+              ["coupons"],
+              "expires_at",
+              cursor.id,
+              cursor.expiresAt!,
+            )
+          : sql`${cursor.discountValue}`;
       query = query.where(
         sql<boolean>`(
-          discount_value < ${value}
-          or (discount_value = ${value} and (created_at, id) < ${place})
-        )`,
-      );
-    } else if (sortBy === "expiring_soon") {
-      const expiresAt = exactCursorTimestamp(
-        ["coupons"],
-        "expires_at",
-        cursor.id,
-        cursor.expiresAt!,
-      );
-      query = query.where(
-        sql<boolean>`(
-          expires_at > ${expiresAt}
-          or (expires_at = ${expiresAt} and (created_at, id) < ${place})
+          ${column} ${following(first.direction)} ${value}
+          or (${column} = ${value} and ${madeAfter})
         )`,
       );
     } else {
-      query = query.where(
-        sortBy === "oldest"
-          ? sql<boolean>`(created_at, id) > ${place}`
-          : sql<boolean>`(created_at, id) < ${place}`,
-      );
+      query = query.where(madeAfter);
     }
   }
 
-  if (sortBy === "discount_high") {
-    query = query.orderBy("discount_value", "desc");
-  } else if (sortBy === "expiring_soon") {
-    query = query.orderBy("expires_at", "asc");
-  }
-  const direction = sortBy === "oldest" ? "asc" : "desc";
+  if (first) query = query.orderBy(first.column, first.direction);
   return await query
-    .orderBy("created_at", direction)
-    .orderBy("id", direction)
+    .orderBy("created_at", madeDirection)
+    .orderBy("id", madeDirection)
     .limit(limit + 1)
     .execute();
 }
@@ -439,6 +486,9 @@ export async function getCouponOverallSummary(
 ) {
   const countOf = (status: CouponStatus) =>
     sql<number>`(count(*) filter (where ${hasCouponStatus(status, now)}))::int`;
+  const soon = new Date(
+    now.getTime() + COUPON_ENDING_SOON_DAYS * 24 * 60 * 60 * 1000,
+  );
   const [counts, redemptions] = await Promise.all([
     scopedCoupons(database, scope)
       .select([
@@ -447,6 +497,10 @@ export async function getCouponOverallSummary(
         countOf("scheduled").as("scheduled_count"),
         countOf("expired").as("expired_count"),
         countOf("active").as("active_count"),
+        sql<number>`(count(*) filter (
+          where ${hasCouponStatus("active", now)}
+            and expires_at <= ${soon}::timestamptz
+        ))::int`.as("ending_soon_count"),
       ])
       .executeTakeFirst(),
     database
@@ -467,6 +521,7 @@ export async function getCouponOverallSummary(
     scheduledCount: Number(counts?.scheduled_count ?? 0),
     expiredCount: Number(counts?.expired_count ?? 0),
     inactiveCount: Number(counts?.inactive_count ?? 0),
+    endingSoonCount: Number(counts?.ending_soon_count ?? 0),
     totalRedemptions: Number(redemptions?.total_redemptions ?? 0),
     totalDiscountGiven: Number(redemptions?.total_discount_given ?? 0),
   };

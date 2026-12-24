@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import type { MouseEvent } from "react";
-import { useLocation, useParams } from "react-router";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CaretDown } from "@phosphor-icons/react/CaretDown";
 import { PencilSimple } from "@phosphor-icons/react/PencilSimple";
@@ -53,6 +53,7 @@ import {
 } from "./courseEnrollmentOffer";
 import { readCustomAmount } from "./customAmountEntry";
 import { readPastedCouponCode } from "./pastedCouponCode";
+import { readCheckoutLinkParams } from "./overview/checkoutLinkParams";
 import { formatPlainDescription } from "./overview/formatPlainDescription";
 import { useCourseWishlisted, useToggleWishlistCourse } from "../wishlist";
 import type { CourseSection } from "../learning/courseContent";
@@ -1101,6 +1102,52 @@ function CoursePurchaseSection({
   });
   // Not in the course editor's preview: nothing is bought from there.
   const listensForPastedCoupon = showApplyCoupon && !isPreview;
+
+  // A checkout reminder's link (`?checkout=1&coupon=...`) opens the page
+  // ready to buy: its coupon is tried, the pay button is brought into view
+  // and focused. Nothing is paid: the buyer presses the button. Signed out,
+  // the link stays in the address so it runs again after signing in.
+  const navigate = useNavigate();
+  const buyPanelRef = useRef<HTMLElement | null>(null);
+  const openCheckoutFromLink = useEffectEvent(() => {
+    const { checkout, coupon } = readCheckoutLinkParams(location.search);
+    if (!checkout || isPreview || pricePending) return;
+    const canBuy = showApplyCoupon && !isEnrolled;
+    if (!user) {
+      if (canBuy && coupon && !appliedCoupon) {
+        setCouponInputOpen(true);
+        setCouponCodeInput(coupon);
+      }
+      return;
+    }
+    if (canBuy) {
+      if (coupon && coupon !== appliedCoupon?.code) {
+        void applyCouponCode(coupon);
+      }
+      const panel = buyPanelRef.current;
+      if (panel) {
+        panel.scrollIntoView({ block: "center", behavior: "smooth" });
+        panel
+          .querySelector<HTMLElement>("[data-pay-action]:not(:disabled)")
+          ?.focus({ preventScroll: true });
+      }
+    }
+    const params = new URLSearchParams(location.search);
+    params.delete("checkout");
+    params.delete("coupon");
+    const search = params.toString();
+    void navigate(
+      {
+        pathname: location.pathname,
+        search: search ? `?${search}` : "",
+        hash: location.hash,
+      },
+      { replace: true },
+    );
+  });
+  useEffect(() => {
+    openCheckoutFromLink();
+  }, [location.search, user?.id, isEnrolled, pricePending]);
   useEffect(() => {
     if (!listensForPastedCoupon) return undefined;
     const onPaste = (event: ClipboardEvent) => tryPastedCoupon(event);
@@ -1332,6 +1379,7 @@ function CoursePurchaseSection({
 
   return (
     <CoursePriceBar
+      panelRef={buyPanelRef}
       regional={pendingPrice ? undefined : regionalPrices}
       pendingPrice={
         pendingPrice

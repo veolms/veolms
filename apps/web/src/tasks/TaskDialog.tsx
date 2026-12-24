@@ -21,6 +21,9 @@ export function TaskDialog({
   return createPortal(
     <ModalOverlay
       tone="page"
+      // Above the chat on a phone (z-200), where a task is made from a
+      // message; under the menus and pickers inside the dialog (z-220).
+      className="z-210"
       bottomBelow="sm"
       flushBelow="sm"
       onClose={onClose}

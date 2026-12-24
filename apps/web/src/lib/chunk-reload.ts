@@ -59,9 +59,9 @@ export function reloadOnceForNewBuild(): boolean {
 /** Vite reports a failed preload of a lazy chunk with this event. */
 export function installChunkReloadHandler(): () => void {
   const onPreloadError = (event: Event) => {
-    // Most of these are files fetched ahead of need: never cut off a lesson
-    // or a live class for one. A screen really opened still fails into the
-    // error screen.
+    // Most of these are files fetched ahead of need: never cut off a lesson,
+    // a live class or its recording for one. A screen really opened still
+    // fails into the error screen.
     if (lessonVideoPlaying()) return;
     if (document.querySelector("[data-live-class]")) return;
     if (reloadOnceForNewBuild()) event.preventDefault();

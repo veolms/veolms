@@ -42,6 +42,7 @@ function setup(
   const posted: { kind: string; html: string }[] = [];
   const openedLabs: unknown[] = [];
   const openedSites: string[] = [];
+  const openedNative: unknown[] = [];
   let onMessage: (message: unknown) => void = () => {};
   let onDispose: () => void = () => {};
   const view: PanelView = {
@@ -69,6 +70,7 @@ function setup(
     runLab: async () => {},
     labResults: results,
     openLab: async (a) => void openedLabs.push(a),
+    openNative: async (a) => void openedNative.push(a),
     openSite: (url) => void openedSites.push(url),
     showInfo: () => {},
   });
@@ -86,6 +88,7 @@ function setup(
     posted,
     openedLabs,
     openedSites,
+    openedNative,
     results,
     args,
     message: (m: unknown) => onMessage(m),
@@ -154,22 +157,26 @@ describe("the panel's frame", () => {
     assert.ok(t.last().html.includes("<h1"));
   });
 
-  it("opens the notes, the quiz or an online lab from its tab, and a local lab through the lab command", async () => {
+  it("opens the notes and the quiz from their tabs inside VS Code, an online lab in the panel, and a local lab through the lab command", async () => {
     const t = setup();
-    await t.panel.open(t.args("notes"));
+    await t.panel.open(t.args("lab-run", t.target.labs[0]!.assignmentId));
+    const shownBefore0 = t.shown.length;
+    t.message({ kind: "openPart", index: 0 });
     t.message({ kind: "openPart", index: 1 });
     await settle();
-    assert.equal(
-      iframeSrc(t.last().html),
-      embedAddress(SITE, "code-2", "/learn/node-js/lecture-3?view=quiz"),
-    );
+    assert.deepEqual(t.openedNative, [
+      { site: SITE, courseId: COURSE.id, lessonId: t.target.id, kind: "notes" },
+      { site: SITE, courseId: COURSE.id, lessonId: t.target.id, kind: "quiz" },
+    ]);
+    // No website page for notes or the quiz is loaded into the panel.
+    assert.equal(t.shown.length, shownBefore0);
     t.message({ kind: "openPart", index: 3 });
     await settle();
     assert.equal(
       iframeSrc(t.last().html),
       embedAddress(
         SITE,
-        "code-3",
+        "code-2",
         `/practice/node-js/${t.target.labs[1]!.assignmentId}`,
       ),
     );

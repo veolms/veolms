@@ -2461,7 +2461,11 @@ export function LessonVideoPlayer({
           ? `${MINI_PLAYER_VIDEO_CORNERS_CLASS} !shadow-none`
           : fullscreenCoursePanelActive
             ? cn(
-                "border-0 !h-auto !max-h-full !w-(--learning-fullscreen-video-width) !max-w-none !translate-x-(--learning-fullscreen-video-offset-x) !shrink-0 !rounded-none !shadow-none [[data-fullscreen-lessons-beside=wide]_&]:!h-full [[data-fullscreen-lessons-beside=wide]_&]:!aspect-auto",
+                "border-0 !aspect-video !h-auto !max-h-full !w-(--learning-fullscreen-video-width) !max-w-none !translate-x-(--learning-fullscreen-video-offset-x) !shrink-0 !rounded-none !shadow-none [[data-fullscreen-lessons-beside=wide]_&]:!h-full [[data-fullscreen-lessons-beside=wide]_&]:!aspect-auto",
+                // `!aspect-video`: a real full screen sets `aspect-ratio: auto`
+                // on the player (player.css), which with `!h-auto` left it
+                // no height at all: the video and its controls vanished once
+                // the lessons opened. The wide layout below sets its own.
                 // Full screen with the lessons beside it, the video's pane
                 // is taller than the picture: with ambient mode on, the
                 // bands above and below it show the glow behind (the

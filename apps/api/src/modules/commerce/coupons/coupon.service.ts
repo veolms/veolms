@@ -318,7 +318,11 @@ export function createCouponService({
       ...scope,
       ids: query?.search ? await findCouponIds(query.search, scope) : undefined,
       status: query?.status,
+      statuses: query?.statuses,
+      statusMode: query?.statusMode,
       discountType: query?.discountType,
+      discountTypes: query?.discountTypes,
+      discountTypeMode: query?.discountTypeMode,
     };
     // One moment for the list and the counts, so they agree on each status.
     const now = new Date();
@@ -326,7 +330,14 @@ export function createCouponService({
     // The counts describe the whole list and the whole library, so only the
     // first page carries them; later pages would recompute the same numbers.
     const [rows, matchingCount, summary] = await Promise.all([
-      couponRepo.listCoupons(database, { filters, now, sortBy, cursor, limit }),
+      couponRepo.listCoupons(database, {
+        filters,
+        now,
+        sortBy,
+        reverse: query?.reverse,
+        cursor,
+        limit,
+      }),
       cursor
         ? undefined
         : couponRepo.countMatchingCoupons(database, filters, now),
@@ -385,10 +396,11 @@ export function createCouponService({
     ) {
       throw couponNotFound(id);
     }
-    return mapToCoupon(
-      coupon,
-      await couponRepo.listCouponDiscountRules(database, coupon.id),
-    );
+    const [rules, redemptionCount] = await Promise.all([
+      couponRepo.listCouponDiscountRules(database, coupon.id),
+      couponRepo.countCouponRedemptionsGlobal(database, coupon.id),
+    ]);
+    return { ...mapToCoupon(coupon, rules), redemptionCount };
   }
 
   async function createCoupon(

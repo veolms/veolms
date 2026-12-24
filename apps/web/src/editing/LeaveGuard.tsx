@@ -228,6 +228,7 @@ export function LeaveGuard({
       pendingLabel="Leave"
       tone="danger"
       emphasis="cancel"
+      layerClassName="z-250"
     />
   );
 }

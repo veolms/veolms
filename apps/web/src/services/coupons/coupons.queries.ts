@@ -6,7 +6,7 @@ import {
 import type {
   Coupon,
   CouponListResponse,
-  ListCouponsQuery,
+  ListCouponsQueryInput,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import { couponKeys } from "./coupons.keys";
@@ -15,10 +15,7 @@ import { couponsService } from "./coupons.service";
 export function useCouponsList(options?: {
   courseId?: string | null;
   /** What to search, filter and sort by, over every coupon. */
-  filters?: Pick<
-    ListCouponsQuery,
-    "search" | "status" | "discountType" | "sortBy"
-  >;
+  filters?: Omit<ListCouponsQueryInput, "courseId" | "cursor" | "limit">;
   limit?: number;
   enabled?: boolean;
   refetchInterval?: number | false;

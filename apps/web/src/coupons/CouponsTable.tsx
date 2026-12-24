@@ -1,34 +1,84 @@
-import { useState } from "react";
-import type { CouponListItem } from "@veolms/contracts";
-import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
-import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import type { ReactNode } from "react";
+import type { CouponListItem, CouponStatus } from "@veolms/contracts";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
-import { ToggleLeftIcon as ToggleLeft } from "@phosphor-icons/react/ToggleLeft";
-import { ToggleRightIcon as ToggleRight } from "@phosphor-icons/react/ToggleRight";
+
 import { Button } from "../components/Button";
-import { PanelRowButton } from "../components/PanelRowButton";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
+import { PanelRowButton } from "../components/PanelRowButton";
+import { ToggleSwitch } from "../components/ToggleSwitch";
+import { CouponCopyButton } from "./CouponCopyButton";
 import { CouponsTableLoadingRows } from "./CouponsTableLoadingRows";
+import { CouponTicketStub } from "./CouponTicket";
 import {
-  couponCampaignTitle,
-  couponStatusClass,
+  couponStatusDotClass,
   couponStatusLabel,
-  formatCouponDate,
   formatCouponDiscount,
+  formatCouponDate,
   getCouponStatus,
 } from "./couponHelpers";
+
+/** The one date that matters now, for a phone. */
+function nextDate(coupon: CouponListItem, status: CouponStatus) {
+  if (status === "scheduled")
+    return `starts ${formatCouponDate(coupon.startsAt)}`;
+  const over = new Date(coupon.expiresAt).getTime() < Date.now();
+  return `${over ? "ended" : "ends"} ${formatCouponDate(coupon.expiresAt)}`;
+}
+
+function CouponStatusWord({ status }: { status: CouponStatus }) {
+  const muted = status === "expired" || status === "draft";
+  return (
+    <span
+      className={`flex items-center gap-2 text-[0.8125rem] leading-4.5 font-semibold ${muted ? "text-(--muted)" : "text-(--text)"}`}
+    >
+      <span
+        aria-hidden="true"
+        className={`size-2 shrink-0 rounded-full ${couponStatusDotClass[status]}`}
+      />
+      {couponStatusLabel(status)}
+    </span>
+  );
+}
+
+function EmptyList({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="grid place-items-center px-6 py-12 text-center">
+      <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
+        <Tag size={22} weight="bold" />
+      </span>
+      <h2 className="mt-3 text-sm font-semibold">{title}</h2>
+      <p className="mt-1 max-w-sm text-xs leading-5 text-(--muted)">
+        {children}
+      </p>
+      {action ? <div className="mt-4">{action}</div> : null}
+    </div>
+  );
+}
 
 export interface CouponsTableProps {
   coupons: CouponListItem[];
   /** The one open in the side panel. */
   openCouponId?: string | null;
   isLoading: boolean;
-  hasNextPage?: boolean;
-  isFetchingNextPage?: boolean;
+  /** Coupons there are, but none that match. */
+  isFiltered: boolean;
+  onClearFilters: () => void;
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
   isFetchNextPageError?: boolean;
   fetchNextPage: () => unknown;
-  /** Left out for someone who may read coupons but not change them. */
-  /** Presses on a coupon open it with this. */
+  /**
+   * These three are left out for someone who may read coupons but not
+   * change them. A press on a coupon opens it with this one.
+   */
   onEditCoupon?: (coupon: CouponListItem) => void;
   onToggleStatus?: (coupon: CouponListItem) => void;
   onCreateNew?: () => void;
@@ -39,8 +89,10 @@ export function CouponsTable({
   coupons,
   openCouponId = null,
   isLoading,
-  hasNextPage = false,
-  isFetchingNextPage = false,
+  isFiltered,
+  onClearFilters,
+  hasNextPage,
+  isFetchingNextPage,
   isFetchNextPageError,
   fetchNextPage,
   onEditCoupon,
@@ -48,67 +100,64 @@ export function CouponsTable({
   onCreateNew,
   setNotice,
 }: CouponsTableProps) {
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  const handleCopyCode = async (coupon: CouponListItem) => {
-    await navigator.clipboard.writeText(coupon.code);
-    setCopiedId(coupon.id);
-    setNotice?.(`Copied ${coupon.code}.`);
-    window.setTimeout(() => setCopiedId(null), 2000);
-  };
-
-  if (isLoading) {
-    return <CouponsTableLoadingRows />;
-  }
+  if (isLoading) return <CouponsTableLoadingRows />;
 
   if (coupons.length === 0) {
-    return (
-      <div className="grid place-items-center p-6 sm:p-12 text-center">
-        <span className="flex size-10 sm:size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
-          <Tag size={22} weight="bold" />
-        </span>
-        <h3 className="mt-2.5 sm:mt-3 text-sm font-semibold">
-          No coupons found
-        </h3>
-        <p className="mt-1 max-w-sm text-xs leading-5 text-(--muted)">
-          Create a coupon to start offering discounts, or adjust the filters to
-          see more of your library.
-        </p>
-        <div className="mt-3.5 sm:mt-4">
-          {onCreateNew ? (
+    return isFiltered ? (
+      <EmptyList
+        title="No coupons found"
+        action={<Button onClick={onClearFilters}>Clear filters</Button>}
+      >
+        Nothing matches your search or filters.
+      </EmptyList>
+    ) : (
+      <EmptyList
+        title="No coupons yet"
+        action={
+          onCreateNew ? (
             <Button onClick={onCreateNew}>Create coupon</Button>
-          ) : null}
-        </div>
-      </div>
+          ) : null
+        }
+      >
+        {onCreateNew
+          ? "Create your first coupon to give learners a discount."
+          : "Coupons show here once someone creates one."}
+      </EmptyList>
     );
   }
 
   return (
-    <div className="divide-y divide-(--border) overflow-hidden rounded-b-[inherit]">
-      {coupons.map((coupon) => {
-        const status = getCouponStatus(coupon);
-        const redemptionCount = coupon.redemptionCount ?? 0;
-        const usageLimit = coupon.globalUsageLimit;
-        const hasUsageLimit = usageLimit != null && usageLimit > 0;
-        const usagePercent = hasUsageLimit
-          ? Math.min(100, Math.round((redemptionCount / usageLimit) * 100))
-          : 0;
-
-        return (
-          <div
-            key={coupon.id}
-            data-open={coupon.id === openCouponId ? "" : undefined}
-            className="item-look relative flex flex-col gap-3 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4"
-          >
-            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-              <div className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
-                <Tag size={18} weight="bold" />
-              </div>
-              <div className="min-w-0">
-                <p className="truncate font-semibold text-sm sm:text-base">
+    <>
+      <div
+        aria-hidden="true"
+        className="hidden h-10 items-center gap-3.5 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_3%,transparent)] px-5 text-[0.6875rem] font-bold tracking-[0.05em] text-(--muted) uppercase @min-[40rem]/coupons:flex"
+      >
+        <span className="flex-1">Coupon</span>
+        <span className="w-26">Status</span>
+        <span className="w-23.5 text-right">Action</span>
+      </div>
+      <ul className="m-0 list-none divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)] p-0">
+        {coupons.map((coupon) => {
+          const status = getCouponStatus(coupon);
+          const open = coupon.id === openCouponId;
+          const discount = formatCouponDiscount(coupon);
+          return (
+            <li
+              key={coupon.id}
+              data-open={open ? "" : undefined}
+              // `item-look` marks a list row for SidePanel and the menus.
+              className="item-look transition-colors hover:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] relative flex items-center gap-2.5 px-3 py-2.75 @min-[40rem]/coupons:gap-3.5 @min-[40rem]/coupons:px-5"
+            >
+              <CouponTicketStub
+                discountType={coupon.discountType}
+                discountValue={coupon.discountValue}
+                status={status}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="m-0 truncate text-sm leading-5.25 font-semibold text-(--text)">
                   {onEditCoupon ? (
                     <PanelRowButton
-                      open={coupon.id === openCouponId}
+                      open={open}
                       onOpen={() => onEditCoupon(coupon)}
                     >
                       {coupon.code}
@@ -117,83 +166,35 @@ export function CouponsTable({
                     coupon.code
                   )}
                 </p>
-                <p className="mt-0.5 sm:mt-1 truncate text-[0.72rem] sm:text-xs text-(--muted)">
-                  {couponCampaignTitle(coupon)} · {formatCouponDiscount(coupon)}{" "}
-                  · {formatCouponDate(coupon.startsAt, true)} –{" "}
+                <p className="m-0 mt-0.5 truncate text-xs leading-4 text-(--muted) @max-[40rem]/coupons:hidden">
+                  {discount} · {formatCouponDate(coupon.startsAt, true)} –{" "}
                   {formatCouponDate(coupon.expiresAt, true)}
                 </p>
-                {hasUsageLimit ? (
-                  <div className="mt-2 flex items-center gap-2.5">
-                    <div
-                      role="progressbar"
-                      aria-valuenow={redemptionCount}
-                      aria-valuemin={0}
-                      aria-valuemax={usageLimit}
-                      aria-label={`Coupon limit usage: ${redemptionCount} of ${usageLimit} uses (${usagePercent}%)`}
-                      className="relative h-1.5 w-28 sm:w-36 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--text)_10%,transparent)]"
-                    >
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          usagePercent >= 100 ? "bg-rose-500" : "bg-(--accent)"
-                        }`}
-                        style={{ width: `${usagePercent}%` }}
-                      />
-                    </div>
-                    <span className="text-[0.7rem] sm:text-[0.75rem] font-medium text-(--muted)">
-                      {redemptionCount.toLocaleString("en-IN")} /{" "}
-                      {usageLimit.toLocaleString("en-IN")} used ({usagePercent}
-                      %)
-                    </span>
-                  </div>
+                <p className="m-0 mt-0.5 truncate text-xs leading-4 text-(--muted) @min-[40rem]/coupons:hidden">
+                  {discount} · {nextDate(coupon, status)}
+                </p>
+                <div className="mt-1 @min-[40rem]/coupons:hidden">
+                  <CouponStatusWord status={status} />
+                </div>
+              </div>
+              <div className="w-26 shrink-0 @max-[40rem]/coupons:hidden">
+                <CouponStatusWord status={status} />
+              </div>
+              <div className="relative flex shrink-0 items-center justify-end gap-1 @min-[40rem]/coupons:w-23.5 @min-[40rem]/coupons:gap-3.5">
+                <CouponCopyButton code={coupon.code} setNotice={setNotice} />
+                {onToggleStatus ? (
+                  <ToggleSwitch
+                    size="small"
+                    checked={coupon.isActive}
+                    onChange={() => onToggleStatus(coupon)}
+                    label={`${coupon.code} active`}
+                  />
                 ) : null}
               </div>
-            </div>
-
-            <div className="relative flex items-center justify-between gap-2 sm:justify-end sm:gap-3 sm:shrink-0">
-              <span
-                className={`rounded-full px-2.5 py-0.5 sm:py-1 text-[0.65rem] sm:text-[0.68rem] font-bold uppercase tracking-[0.08em] ${couponStatusClass(status)}`}
-              >
-                {couponStatusLabel(status)}
-              </span>
-              <button
-                type="button"
-                onClick={() => handleCopyCode(coupon)}
-                title="Copy code"
-                className="inline-flex size-8 sm:size-9 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,var(--canvas))] text-(--text) shadow-[var(--card-compact-shadow)] hover:bg-(--hover) cursor-pointer"
-              >
-                {copiedId === coupon.id ? (
-                  <Check size={15} weight="bold" className="text-emerald-500" />
-                ) : (
-                  <Copy size={15} weight="bold" />
-                )}
-              </button>
-              {onToggleStatus ? (
-                <button
-                  type="button"
-                  onClick={() => onToggleStatus(coupon)}
-                  title={coupon.isActive ? "Deactivate" : "Activate"}
-                  className="inline-flex size-8 sm:size-9 items-center justify-center rounded-[8px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,var(--canvas))] text-(--text) shadow-[var(--card-compact-shadow)] hover:bg-(--hover) cursor-pointer"
-                >
-                  {coupon.isActive ? (
-                    <ToggleRight
-                      size={16}
-                      weight="bold"
-                      className="text-emerald-500"
-                    />
-                  ) : (
-                    <ToggleLeft
-                      size={16}
-                      weight="bold"
-                      className="text-(--muted)"
-                    />
-                  )}
-                </button>
-              ) : null}
-            </div>
-          </div>
-        );
-      })}
-
+            </li>
+          );
+        })}
+      </ul>
       <InfiniteListEnd
         hasNextPage={hasNextPage}
         isFetchingNextPage={isFetchingNextPage}
@@ -201,6 +202,6 @@ export function CouponsTable({
         fetchNextPage={fetchNextPage}
         label="coupons"
       />
-    </div>
+    </>
   );
 }

@@ -1,45 +1,104 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CouponDiscountType, CouponSort } from "@veolms/contracts";
+import type { CouponSort } from "@veolms/contracts";
+import type { MultiSelectValue } from "../components/MultiSelectFilter";
 import { useCouponsList } from "../services/coupons";
 import { useDebounce } from "../hooks/useDebounce";
-import { getCouponStatus, type CouponTabFilter } from "./couponHelpers";
+import {
+  couponSortOptions,
+  couponStatusOptions,
+  couponTypeOptions,
+  getCouponStatus,
+} from "./couponHelpers";
 
 /** How often the loaded coupons are held against the clock. */
 const STATUS_CLOCK_INTERVAL_MS = 60_000;
 
-export function useCouponsFilter(options?: {
-  courseId?: string | null;
-  enabled?: boolean;
-}) {
-  const enabled = options?.enabled ?? true;
-  const [activeTab, setActiveTab] = useState<CouponTabFilter>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<CouponSort>("newest");
-  const [discountTypeFilter, setDiscountTypeFilter] = useState<
-    "all" | CouponDiscountType
-  >("all");
+export interface CouponFilters {
+  status: MultiSelectValue;
+  type: MultiSelectValue;
+  sortBy: CouponSort;
+  reverse: boolean;
+}
+
+export const NO_SELECTION: MultiSelectValue = { selected: [], mode: "include" };
+export const DEFAULT_COUPON_FILTERS: CouponFilters = {
+  status: NO_SELECTION,
+  type: NO_SELECTION,
+  sortBy: "newest",
+  reverse: false,
+};
+
+/** How many of the three (status, type, sort) are not as they start. */
+export const couponFiltersInUse = (filters: CouponFilters) =>
+  Number(filters.status.selected.length > 0) +
+  Number(filters.type.selected.length > 0) +
+  Number(filters.sortBy !== "newest" || filters.reverse);
+
+// Kept for the tab, so a reload shows the same coupons again.
+const STORAGE_KEY = "veolms-coupon-filters";
+
+/** What was kept, without anything this page does not know. */
+function readKept(): { search: string; filters: CouponFilters } {
+  const none = { search: "", filters: DEFAULT_COUPON_FILTERS };
+  if (typeof window === "undefined") return none;
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "null");
+    if (!kept) return none;
+    const selection = (
+      value: Partial<MultiSelectValue> | undefined,
+      options: readonly (readonly [string, string])[],
+    ): MultiSelectValue => ({
+      selected: options
+        .map(([id]) => id)
+        .filter((id) => value?.selected?.includes(id)),
+      mode: value?.mode === "exclude" ? "exclude" : "include",
+    });
+    return {
+      search: typeof kept.search === "string" ? kept.search : "",
+      filters: {
+        status: selection(kept.filters?.status, couponStatusOptions),
+        type: selection(kept.filters?.type, couponTypeOptions),
+        sortBy:
+          couponSortOptions.find(([id]) => id === kept.filters?.sortBy)?.[0] ??
+          "newest",
+        reverse: kept.filters?.reverse === true,
+      },
+    };
+  } catch {
+    return none;
+  }
+}
+
+/** Nothing ticked is no filter, whichever way the switch stands. */
+const listOf = ({ selected }: MultiSelectValue) =>
+  selected.length > 0 ? selected.join() : undefined;
+const modeOf = ({ selected, mode }: MultiSelectValue) =>
+  selected.length > 0 && mode === "exclude" ? mode : undefined;
+
+export function useCouponsFilter({ enabled }: { enabled: boolean }) {
+  const [kept] = useState(readKept);
+  const [searchQuery, setSearchQuery] = useState(kept.search);
+  const [filters, setFilters] = useState(kept.filters);
   const search = useDebounce(searchQuery.trim());
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ search, filters }));
+    } catch {
+      // Storage unavailable: they last until the page is left.
+    }
+  }, [search, filters]);
 
   // The server searches, filters and sorts, so all of it covers every
   // coupon, not only the pages loaded so far.
-  const {
-    data,
-    isLoading,
-    isError,
-    error,
-    refetch,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isFetchNextPageError,
-  } = useCouponsList({
-    courseId: options?.courseId,
+  const { data, isError, refetch, ...list } = useCouponsList({
     filters: {
       search: search || undefined,
-      status: activeTab === "all" ? undefined : activeTab,
-      discountType:
-        discountTypeFilter === "all" ? undefined : discountTypeFilter,
-      sortBy,
+      statuses: listOf(filters.status),
+      statusMode: modeOf(filters.status),
+      discountTypes: listOf(filters.type),
+      discountTypeMode: modeOf(filters.type),
+      sortBy: filters.sortBy,
+      reverse: filters.reverse ? "true" : undefined,
     },
     limit: 10,
     enabled,
@@ -67,53 +126,21 @@ export function useCouponsFilter(options?: {
     return () => clearInterval(timer);
   }, [coupons, refetch]);
 
-  // The library-wide summary arrives with the first page only.
-  const serverSummary = data?.pages[0]?.summary;
-
-  const counts = useMemo(
-    () => ({
-      all: serverSummary?.totalCount ?? 0,
-      active: serverSummary?.activeCount ?? 0,
-      scheduled: serverSummary?.scheduledCount ?? 0,
-      expired: serverSummary?.expiredCount ?? 0,
-      draft: serverSummary?.inactiveCount ?? 0,
-    }),
-    [serverSummary],
-  );
-
-  const summaryMetrics = useMemo(
-    () => ({
-      totalCoupons: serverSummary?.totalCount ?? 0,
-      totalRedemptions: serverSummary?.totalRedemptions ?? 0,
-      totalDiscountGiven: serverSummary?.totalDiscountGiven,
-      activeCoupons: serverSummary?.activeCount ?? 0,
-      expiredCoupons: serverSummary?.expiredCount ?? 0,
-      draftCoupons: serverSummary?.inactiveCount ?? 0,
-      scheduledCoupons: serverSummary?.scheduledCount ?? 0,
-    }),
-    [serverSummary],
-  );
-
   return {
+    ...list,
     coupons,
+    /** The library-wide figures arrive with the first page only. */
+    summary: data?.pages[0]?.summary,
     matchingCount: data?.pages[0]?.matchingCount,
-    counts,
-    summaryMetrics,
-    activeTab,
-    setActiveTab,
     searchQuery,
     setSearchQuery,
-    sortBy,
-    setSortBy,
-    discountTypeFilter,
-    setDiscountTypeFilter,
-    isLoading,
+    filters,
+    setFilters,
+    clearAll: () => {
+      setSearchQuery("");
+      setFilters(DEFAULT_COUPON_FILTERS);
+    },
     isError: isError && !data,
-    error,
     refetch,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-    isFetchNextPageError,
   };
 }
