@@ -172,9 +172,7 @@ const outlineClasses =
   "not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]!";
 /** Of equal width, whatever the words in it: nothing moves on a choice. */
 const buttonClasses =
-  "w-full px-3! [&>span]:flex-1 [&>span]:text-left @max-[860px]/support:gap-1.75! @max-[860px]/support:px-2.5! @max-[860px]/support:[&>svg:last-child]:hidden";
-/** A long choice takes its own width; only it is cut when nothing else fits. */
-const longClasses = "w-auto! min-w-0! max-w-none! flex-initial!";
+  "w-full px-3! [&>span]:flex-1 [&>span]:text-left @max-[860px]/support:gap-1.75! @max-[860px]/support:px-2.5! @max-[720px]/support:px-2! @max-[860px]/support:[&>svg:last-child]:hidden";
 const inUseClasses = "border-[color-mix(in_srgb,var(--text)_50%,transparent)]!";
 /** On a phone each filter is a line of the window: its name, its choice, ›. */
 const lineClasses =
@@ -189,10 +187,10 @@ function FilterControls({
 }: FiltersProps & { asLines?: boolean }) {
   const choices = useChoiceFilters(kind, members);
   const usual = defaultFilters(kind);
-  const look = (inUse: boolean, long = false) =>
+  const look = (inUse: boolean) =>
     asLines
       ? lineClasses
-      : `${buttonClasses} ${surfaceClasses} ${inUse ? inUseClasses : outlineClasses} ${long ? longClasses : ""}`;
+      : `${buttonClasses} ${surfaceClasses} ${inUse ? inUseClasses : outlineClasses}`;
   const leading = (FilterIcon: Icon, name: string) => (
     <>
       <FilterIcon
@@ -211,7 +209,7 @@ function FilterControls({
         const groups: MultiSelectGroup[] = [
           { id: choice.field, options: choice.options },
         ];
-        return (
+        const filter = (
           <MultiSelectFilter
             key={choice.field}
             name={choice.name}
@@ -231,11 +229,16 @@ function FilterControls({
                 ? `Find ${choice.plural.toLowerCase()}`
                 : undefined
             }
-            triggerClassName={look(
-              !sameChoice(value, usual[choice.field]),
-              label.length > 12,
-            )}
+            triggerClassName={look(!sameChoice(value, usual[choice.field]))}
           />
+        );
+        // A long choice ends in dots: pointing at it shows the whole.
+        return asLines ? (
+          filter
+        ) : (
+          <div key={choice.field} title={label}>
+            {filter}
+          </div>
         );
       })}
       <SortFilter
@@ -419,7 +422,7 @@ export function SupportFiltersBar({
           </button>
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-1 justify-end gap-2.5 *:max-w-50 *:min-w-max *:flex-1 *:basis-30">
+      <div className="grid min-w-0 flex-1 auto-cols-[minmax(0,12.5rem)] grid-flow-col justify-end gap-2.5">
         <FilterControls {...props} />
       </div>
     </div>
