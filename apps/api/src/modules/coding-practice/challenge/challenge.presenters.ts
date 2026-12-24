@@ -574,6 +574,7 @@ export function presentAssignment(
     days,
     dayKind: entry?.kind ?? null,
     ...partPlace(board, item),
+    projectName: def.projects.find((p) => p.key === project)!.name,
     parts: partViews(board)
       .filter(
         (view) =>
@@ -581,6 +582,7 @@ export function presentAssignment(
       )
       .map((view) => ({
         name: view.name,
+        job: view.job,
         state: view.state,
         current: view.key === item.part_key,
       })),

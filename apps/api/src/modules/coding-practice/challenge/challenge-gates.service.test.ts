@@ -585,6 +585,19 @@ void test("the first open starts the challenge on the learner's own date", async
   );
 });
 
+void test("a read the learner did not ask for starts nothing, but keeps every door", async () => {
+  const { gates, open, pass, writes } = setup();
+  const read = (id: string) =>
+    gates.openLab(learner, id, { isManager: false, starts: false });
+  await read(P1!);
+  assert.equal(await waitsFor(read(TWINS!)), P1);
+  pass([P1!]);
+  await read(P1!);
+  assert.deepEqual(writes(), []);
+  await open(P1!);
+  assert.equal(writes().length, 1);
+});
+
 void test("two simultaneous first opens keep one enrolment", async () => {
   const { state, open } = setup();
   await Promise.all([open(P1!), open(P1!)]);

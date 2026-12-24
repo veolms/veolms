@@ -268,7 +268,7 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
 
   /**
    * The doors before the mock clock. Starts the first phase when the lab may
-   * open; a lab refused for its order starts nothing.
+   * open, unless `starts` is false; a lab refused for its order starts nothing.
    */
   async function reach(
     userId: string,
@@ -276,12 +276,14 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
     definition: ChallengeDefinition,
     progress: LearnerProgress,
     item: Item,
+    starts = true,
   ) {
     const first = definition.phases[0]!.key;
     const passed = progress.passed.has(item.assignment_id);
     if (passed) {
       // What was passed stays open; it only starts a challenge nobody started.
       if (
+        starts &&
         progress.enrolments.length === 0 &&
         (await prerequisite(userId, definition, progress))?.met !== false
       )
@@ -314,7 +316,7 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
         waitingFor: { assignmentId: waitingFor, title },
       } satisfies ChallengeItemLockedDetails);
     }
-    if (!started) await enrol(userId, challenge.id, definition);
+    if (starts && !started) await enrol(userId, challenge.id, definition);
     return { passed };
   }
 
@@ -396,7 +398,8 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
 
   /**
    * Call after lesson access, before anything about the lab is given or kept.
-   * Throws the door that is shut.
+   * Throws the door that is shut. `starts: false` is for reads the learner did
+   * not ask for: they start no challenge.
    *
    * shortcut: reads the whole challenge and the learner's state on it each
    * time, draft saves too; narrow it if challenge autosaves show up as load.
@@ -404,7 +407,7 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
   async function openLab(
     actor: CodingActor,
     assignmentId: string,
-    { isManager }: { isManager: boolean },
+    { isManager, starts = true }: { isManager: boolean; starts?: boolean },
   ): Promise<LabGate> {
     if (isManager) return NOTHING_HELD;
     const row = await repo.findChallengeOfAssignment(database, assignmentId);
@@ -416,7 +419,14 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
     );
     // Gone when an import landed between the two reads.
     if (!item) throw CodingErrors.assignmentNotFound();
-    const { passed } = await reach(actor.id, row, definition, progress, item);
+    const { passed } = await reach(
+      actor.id,
+      row,
+      definition,
+      progress,
+      item,
+      starts,
+    );
     if (!passed) {
       await requireClock(actor.id, row, definition, progress, item);
       // A Part 2 never asks: its Part 1 already did.

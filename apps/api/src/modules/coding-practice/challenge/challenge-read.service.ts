@@ -201,7 +201,8 @@ export function createChallengeRead({
     courseId: string,
   ): Promise<CourseChallengeResponse> {
     const challenge = await repo.findChallengeByCourse(database, courseId);
-    if (!challenge || !(await mayRead(actor, challenge)))
+    // The link leads to the overview, which a draft does not have.
+    if (challenge?.status !== "published" || !(await mayRead(actor, challenge)))
       return { challenge: null };
     const { today } = await learningDays.read(actor.id);
     return { challenge: await courseLink(actor.id, challenge, today) };

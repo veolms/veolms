@@ -420,7 +420,11 @@ export function createLearnerService(options: LearnerServiceOptions) {
     if (!live) return await previewPractice(actor, assignmentId);
     const assignment = live;
     const { isManager } = await requireLessonAccess(actor, assignment);
-    const gate = await gates.openLab(actor, assignment.id, { isManager });
+    // Lesson pages load their labs ahead of time: a read starts no challenge.
+    const gate = await gates.openLab(actor, assignment.id, {
+      isManager,
+      starts: false,
+    });
     const [{ row: version, content }, exercise, state, code] =
       await Promise.all([
         loadVersion(assignment.exercise_version_id),

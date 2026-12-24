@@ -504,9 +504,11 @@ export const assignmentChallengeResponseSchema = z.strictObject({
       partName: z.string().nullable(),
       stage: z.number().int().nullable(),
       stagesInPart: z.number().int().nullable(),
+      projectName: z.string(),
       parts: z.array(
         z.strictObject({
           name: z.string(),
+          job: z.string(),
           state: z.enum(["working", "in_progress", "locked"]),
           current: z.boolean(),
         }),

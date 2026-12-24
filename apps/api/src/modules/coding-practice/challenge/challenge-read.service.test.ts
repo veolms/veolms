@@ -578,9 +578,10 @@ void test("a draft: 404 or null for learners, readable by staff", async () => {
   await assert.rejects(read.overview("sample-run"), missing);
   await assert.rejects(read.me(USER, "sample-run"), missing);
   await assert.rejects(read.patterns(USER, "sample-run"), missing);
-  assert.deepEqual(await read.courseChallenge(USER, COURSE_ID), {
-    challenge: null,
-  });
+  for (const actor of [USER, STAFF])
+    assert.deepEqual(await read.courseChallenge(actor, COURSE_ID), {
+      challenge: null,
+    });
   assert.deepEqual(await read.assignmentChallenge(USER, id(1)), {
     challenge: null,
   });
@@ -607,6 +608,8 @@ void test("the public overview, and the header over a passed hidden problem", as
   assert.equal(header.pickWasRight, true);
   assert.equal(header.dayKind, "review");
   const partOne = (await read.assignmentChallenge(USER, id(1))).challenge!;
+  assert.equal(partOne.projectName, "Tiny shop");
+  assert.equal(partOne.parts[0]!.job, "Counts sales.");
   assert.deepEqual(partOne.partTwo, {
     assignmentId: id(2),
     open: true,
