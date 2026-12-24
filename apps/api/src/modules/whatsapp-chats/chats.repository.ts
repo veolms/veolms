@@ -180,6 +180,38 @@ export async function findLastMessages(
     .execute();
 }
 
+/** True when the chat was not already so. */
+export async function setUnread(
+  database: DatabaseExecutor,
+  id: string,
+  unread: boolean,
+): Promise<boolean> {
+  const result = await database
+    .updateTable("whatsapp_contacts")
+    .set({ unread_count: unread ? 1 : 0, updated_at: new Date() })
+    .where("id", "=", id)
+    .where("unread_count", unread ? "=" : ">", 0)
+    .executeTakeFirst();
+  return result.numUpdatedRows > 0n;
+}
+
+/** Meta's id of their newest message, to show it read. */
+export async function findNewestIncomingWaId(
+  database: DatabaseExecutor,
+  phoneNo: string,
+): Promise<string | null> {
+  const row = await database
+    .selectFrom("whatsapp_messages")
+    .select("wa_message_id")
+    .where("phone_no", "=", phoneNo)
+    .where("kind", "<>", "otp")
+    .where("direction", "=", "incoming")
+    .orderBy("created_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  return row?.wa_message_id ?? null;
+}
+
 export function findMessageByClientId(
   database: DatabaseExecutor,
   clientId: string,

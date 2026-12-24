@@ -1,9 +1,14 @@
-import type { WhatsAppChatListQuery } from "@veolms/contracts";
+import type {
+  ReadWhatsAppChatRequest,
+  SendWhatsAppChatMessageRequest,
+  SendWhatsAppChatTemplateRequest,
+  WhatsAppChatListQuery,
+} from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
 
 import type { ChatsService } from "./chats.service.ts";
 
-type WithId = FastifyRequest<{ Params: { id: string } }>;
+type WithId<T = unknown> = FastifyRequest<{ Params: { id: string }; Body: T }>;
 
 export function createChatsController(service: ChatsService) {
   return {
@@ -18,5 +23,15 @@ export function createChatsController(service: ChatsService) {
         Querystring: { cursor?: string | undefined };
       }>,
     ) => await service.messages(request.params.id, request.query.cursor),
+    send: async (request: WithId<SendWhatsAppChatMessageRequest>) =>
+      await service.send(request.params.id, request.user!.id, request.body),
+    sendTemplate: async (request: WithId<SendWhatsAppChatTemplateRequest>) =>
+      await service.sendTemplate(
+        request.params.id,
+        request.user!.id,
+        request.body,
+      ),
+    read: async (request: WithId<Required<ReadWhatsAppChatRequest>>) =>
+      await service.read(request.params.id, request.body.unread),
   };
 }

@@ -6,20 +6,65 @@ import {
   type WhatsAppChatListResponse,
   type WhatsAppChatMessagesResponse,
   type WhatsAppChatSummary,
+  type SendWhatsAppChatMessageRequest,
+  type SendWhatsAppChatTemplateRequest,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
+import type { AppServices, WhatsAppSendResult } from "@veolms/services";
+import type { FastifyBaseLogger } from "fastify";
 import type { Kysely } from "kysely";
 
 import { AppError } from "../../lib/errors.ts";
 import { decodeCursor, encodeCursor } from "../../lib/time-cursor.ts";
-import { presentChat, presentMessage } from "./chats.presenter.ts";
+import {
+  insertOutgoingMessages,
+  markAnswered,
+  sendOutcome,
+  settleSend,
+  type OutgoingMessageRecord,
+} from "../whatsapp/index.ts";
+import {
+  templateRecord,
+  type CampaignsService,
+} from "../whatsapp-marketing/index.ts";
+import {
+  presentChat,
+  presentMessage,
+  replyUntil,
+  UNCONFIRMED,
+} from "./chats.presenter.ts";
 import * as repository from "./chats.repository.ts";
+import { signalWhatsAppStaff } from "./chats.signal.ts";
+
+/** One send of the team's, not yet made. */
+interface Draft {
+  record: Pick<OutgoingMessageRecord, "kind" | "body" | "templateName">;
+  /** `reference` comes back with Meta's statuses. */
+  deliver: (reference: string) => Promise<WhatsAppSendResult>;
+}
+
+/** Meta not answering at all leaves it open whether the message went. */
+function outcomeOf(result: WhatsAppSendResult) {
+  const outcome = sendOutcome(result);
+  return result.status === "failed" &&
+    result.code === "UNAVAILABLE" &&
+    result.metaCode === undefined
+    ? { ...outcome, errorMessage: UNCONFIRMED }
+    : outcome;
+}
 
 export function createChatsService({
   database,
+  services,
+  campaigns,
+  logger,
 }: {
   database: Kysely<Database>;
+  services: Pick<AppServices, "whatsapp">;
+  campaigns: Pick<CampaignsService, "prepareTemplate">;
+  logger: FastifyBaseLogger;
 }) {
+  const changed = () => signalWhatsAppStaff(database, logger);
   async function required(id: string) {
     const row = await repository.findChat(database, id);
     if (!row) {
@@ -94,7 +139,133 @@ export function createChatsService({
     };
   }
 
-  return { list, get, summary, messages };
+  /**
+   * Read by the team, or put back among the unread. Reading also shows them
+   * our blue ticks, without making the reader wait for Meta.
+   */
+  async function setRead(chat: repository.ChatRow, unread: boolean) {
+    if (!(await repository.setUnread(database, chat.id, unread))) return;
+    await changed();
+    if (unread) return;
+    void (async () => {
+      const id = await repository.findNewestIncomingWaId(
+        database,
+        chat.phone_no,
+      );
+      if (id && !(await services.whatsapp.markRead(id))) {
+        logger.warn("Could not mark a WhatsApp chat as read");
+      }
+    })().catch((error: unknown) => {
+      logger.warn({ err: error }, "Could not mark a WhatsApp chat as read");
+    });
+  }
+
+  async function read(id: string, unread: boolean) {
+    await setRead(await required(id), unread);
+    return await get(id);
+  }
+
+  /** The message already stored under this id, if it is this chat's. */
+  async function existing(chat: repository.ChatRow, clientId: string) {
+    const row = await repository.findMessageByClientId(database, clientId);
+    if (!row) return null;
+    if (row.phone_no !== chat.phone_no) {
+      throw new AppError(
+        409,
+        "WHATSAPP_CLIENT_ID_USED",
+        "That message id belongs to another chat.",
+      );
+    }
+    return { message: presentMessage(row) };
+  }
+
+  /**
+   * Sends once per `clientId`: the row is stored `pending` first, so a
+   * repeat, on this server or another, finds it instead of sending again.
+   */
+  async function once(
+    chat: repository.ChatRow,
+    userId: string,
+    clientId: string,
+    draft: () => Promise<Draft>,
+  ) {
+    const sent = await existing(chat, clientId);
+    if (sent) return sent;
+    const { record, deliver } = await draft();
+    const [rowId] = await insertOutgoingMessages(database, [
+      {
+        ...record,
+        phoneNo: chat.phone_no,
+        purpose: "chat",
+        waMessageId: null,
+        status: "pending",
+        sentBy: userId,
+        clientId,
+      },
+    ]);
+    if (rowId) {
+      const result = await deliver(rowId);
+      await settleSend(database, rowId, outcomeOf(result));
+      if (result.status !== "failed") {
+        await markAnswered(database, [
+          { phoneNo: chat.phone_no, at: new Date() },
+        ]);
+        await setRead(chat, false);
+      }
+      await changed();
+    }
+    return (await existing(chat, clientId))!;
+  }
+
+  async function send(
+    id: string,
+    userId: string,
+    { clientId, text }: SendWhatsAppChatMessageRequest,
+  ) {
+    const chat = await required(id);
+    return await once(chat, userId, clientId, async () => {
+      if (replyUntil(chat.last_incoming_at!) <= new Date()) {
+        throw new AppError(
+          409,
+          "WHATSAPP_WINDOW_CLOSED",
+          "They last wrote more than 24 hours ago. Send a template instead.",
+        );
+      }
+      return {
+        record: { kind: "service", body: text },
+        deliver: (reference) =>
+          services.whatsapp.sendText(chat.phone_no, text, { reference }),
+      };
+    });
+  }
+
+  async function sendTemplate(
+    id: string,
+    userId: string,
+    { clientId, templateId, values }: SendWhatsAppChatTemplateRequest,
+  ) {
+    const chat = await required(id);
+    return await once(chat, userId, clientId, async () => {
+      const { template, message, words } = await campaigns.prepareTemplate(
+        templateId,
+        { phoneNo: chat.phone_no, values },
+      );
+      return {
+        record: templateRecord(
+          template,
+          { phone_no: chat.phone_no, user_id: null },
+          "chat",
+          words,
+        ),
+        deliver: (reference) =>
+          services.whatsapp.sendTemplate(chat.phone_no, message, {
+            reference,
+          }),
+      };
+    });
+  }
+
+  return { list, get, summary, messages, read, send, sendTemplate };
 }
 
 export type ChatsService = ReturnType<typeof createChatsService>;

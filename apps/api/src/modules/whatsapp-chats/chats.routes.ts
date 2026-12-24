@@ -1,4 +1,8 @@
 import {
+  readWhatsAppChatRequestSchema,
+  sendWhatsAppChatMessageRequestSchema,
+  sendWhatsAppChatTemplateRequestSchema,
+  whatsAppChatMessageResponseSchema,
   whatsAppChatListQuerySchema,
   whatsAppChatListResponseSchema,
   whatsAppChatMessagesQuerySchema,
@@ -9,9 +13,14 @@ import {
 } from "@veolms/contracts";
 
 import { errorResponse } from "../../lib/errors.ts";
+import { perAccount } from "../../lib/rate-limits.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
+import {
+  createCampaignsService,
+  createWhatsAppMarketingContext,
+} from "../whatsapp-marketing/index.ts";
 import { createChatsController } from "./chats.controller.ts";
 import { createChatsService } from "./chats.service.ts";
 import { WHATSAPP_PERMISSION } from "./chats.signal.ts";
@@ -23,13 +32,33 @@ const refused = {
   403: errorResponse("Forbidden"),
 };
 const oneChat = { ...refused, 404: errorResponse("Not found.") };
+const sending = {
+  ...oneChat,
+  409: errorResponse("Not possible now; the message says why."),
+  429: errorResponse("Too many messages; try again shortly."),
+};
 
 /** The people who write to our WhatsApp number, for the team's Chat. */
 const chatsRoutes: RoutePlugin = async (app, options) => {
   const { requires } = createPermissionPreHandlers(options.database);
   const preHandler = requires(WHATSAPP_PERMISSION, "platform");
   const controller = createChatsController(
-    createChatsService({ database: options.database }),
+    createChatsService({
+      database: options.database,
+      services: options.services,
+      campaigns: createCampaignsService(
+        createWhatsAppMarketingContext({
+          database: options.database,
+          services: options.services,
+          logger: app.log,
+        }),
+      ),
+      logger: app.log,
+    }),
+  );
+  const message = jsonResponse(
+    "The message, as it now stands.",
+    whatsAppChatMessageResponseSchema,
   );
 
   app.get(
@@ -99,6 +128,56 @@ const chatsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.messages,
+  );
+  app.post(
+    `${BASE}/:id/messages`,
+    {
+      preHandler,
+      config: { rateLimit: perAccount(60, "1 minute") },
+      schema: {
+        operationId: "sendWhatsAppChatMessage",
+        tags,
+        summary: "Reply, within 24 hours of their last message",
+        params: whatsAppChatParamsSchema,
+        body: sendWhatsAppChatMessageRequestSchema,
+        response: { 200: message, ...sending },
+      },
+    },
+    controller.send,
+  );
+  app.post(
+    `${BASE}/:id/templates`,
+    {
+      preHandler,
+      config: { rateLimit: perAccount(10, "1 minute") },
+      schema: {
+        operationId: "sendWhatsAppChatTemplate",
+        tags,
+        summary: "Send an approved template, at any time",
+        params: whatsAppChatParamsSchema,
+        body: sendWhatsAppChatTemplateRequestSchema,
+        response: { 200: message, ...sending },
+      },
+    },
+    controller.sendTemplate,
+  );
+  app.post(
+    `${BASE}/:id/read`,
+    {
+      preHandler,
+      schema: {
+        operationId: "readWhatsAppChat",
+        tags,
+        summary: "Read by the team, or back to unread",
+        params: whatsAppChatParamsSchema,
+        body: readWhatsAppChatRequestSchema,
+        response: {
+          200: jsonResponse("The chat.", whatsAppChatResponseSchema),
+          ...oneChat,
+        },
+      },
+    },
+    controller.read,
   );
 };
 
