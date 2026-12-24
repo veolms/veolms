@@ -510,7 +510,7 @@ export function ChatSettingsPanel({
             remove={removeAssistantAvatar}
             hasPhoto={Boolean(assistant.data.assistant?.avatarUrl)}
             onToast={onToast}
-            triggerAriaLabel="Update Claude assistant profile image"
+            triggerAriaLabel={`Update ${assistant.data.assistant?.name ?? "Claude"} assistant profile image`}
             triggerClassName="mb-2 flex w-full cursor-pointer items-center gap-4 rounded-xl border-0 bg-transparent px-4 py-3 text-left text-inherit hover:bg-(--chat-hover) disabled:cursor-default disabled:opacity-60"
             align="end"
           >

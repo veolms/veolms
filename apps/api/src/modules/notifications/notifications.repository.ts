@@ -436,6 +436,9 @@ export async function claimEmailDeliveries(
       : holdScheduleUserIds.length > 0
         ? sql<boolean>`n.recipient_user_id = any(${holdScheduleUserIds}::uuid[])`
         : sql<boolean>`false`;
+  // A row saved with the database's now() has microseconds and `now` whole
+  // milliseconds: due means saved before the next millisecond.
+  const dueBefore = new Date(input.now.getTime() + 1);
   return await database.transaction().execute(async (transaction) => {
     // One lane at a time: transactional mail first, bulk mail behind it and
     // capped, so a course-wide notice can never hold up a receipt.
@@ -502,7 +505,7 @@ export async function claimEmailDeliveries(
           expression.or([
             expression.and([
               expression("status", "=", "pending"),
-              expression("next_attempt_at", "<=", input.now),
+              expression("next_attempt_at", "<", dueBefore),
             ]),
             expression.and([
               expression("status", "=", "processing"),
