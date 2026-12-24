@@ -270,7 +270,7 @@ function CheckedList({
           type="button"
           onClick={() => setShowAll((open) => !open)}
           aria-expanded={showAll}
-          className="relative tap-area w-fit cursor-pointer text-[13px] font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+          className="relative tap-area w-fit cursor-pointer text-[13px]! font-semibold! text-(--accent-ink,var(--accent)) hover:underline"
         >
           {showAll ? "Show fewer rows" : `Show all ${rows.length} rows`}
         </button>
