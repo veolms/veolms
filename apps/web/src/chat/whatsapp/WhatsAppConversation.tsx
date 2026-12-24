@@ -25,6 +25,7 @@ import {
 import { ChatHeader, chatIconButton } from "../ChatControls";
 import { ChatThreadSkeleton } from "../ChatSkeletons";
 import { ReplyFooter } from "./ReplyFooter";
+import { useReplyWindow } from "./useReplyWindow";
 import { WhatsAppThread } from "./WhatsAppThread";
 
 /** Words still on their way, shaped like the server's messages. */
@@ -102,6 +103,7 @@ export function WhatsAppConversation({
     [retry, send],
   );
 
+  const windowOpen = useReplyWindow(chat.replyUntil) > 0;
   const number = shownNumber(chat.phoneNo);
   const student = canViewStudents ? chat.student : null;
   const viewStudent = student?.username
@@ -178,7 +180,7 @@ export function WhatsAppConversation({
             hasOlder={thread.hasNextPage}
             loadingOlder={thread.isFetchingNextPage}
             onLoadOlder={() => void thread.fetchNextPage()}
-            onRetry={chat.replyUntil ? onRetry : undefined}
+            onRetry={windowOpen ? onRetry : undefined}
             onAtBottom={setAtBottom}
           />
         )}
