@@ -335,9 +335,8 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   const follow = createFollow({
     visible: () => treeView.visible,
     find: model.lastRow,
-    // Never takes the keyboard from the code.
-    reveal: (row) =>
-      treeView.reveal(row, { select: true, focus: false, expand: true }),
+    reveal: (row, focus) =>
+      treeView.reveal(row, { select: true, focus, expand: true }),
     log: (line) => output.appendLine(line),
   });
   context.subscriptions.push(
@@ -1247,11 +1246,12 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     }),
     vscode.commands.registerCommand(id("runFile"), labs.runFile),
     vscode.commands.registerCommand(id("reload"), () => panel.reload()),
-    vscode.commands.registerCommand(id("showView"), () =>
-      vscode.commands.executeCommand(
+    vscode.commands.registerCommand(id("showView"), async () => {
+      await vscode.commands.executeCommand(
         `workbench.view.extension.${FLAVOUR.name}`,
-      ),
-    ),
+      );
+      follow.show(true);
+    }),
   );
   follow.show();
   // After the commands are registered: a resumed request can run one of them.

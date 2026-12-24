@@ -5,12 +5,13 @@
 export function createFollow<T>(deps: {
   visible(): boolean;
   find(): Promise<T | undefined>;
-  reveal(row: T): PromiseLike<void>;
+  reveal(row: T, withKeyboard: boolean): PromiseLike<void>;
   log(line: string): void;
 }) {
   let waiting = false;
+  let keyboard = false;
   let latest = 0;
-  async function show(): Promise<void> {
+  async function run(): Promise<void> {
     const mine = ++latest;
     waiting = !deps.visible();
     if (waiting) return;
@@ -19,15 +20,19 @@ export function createFollow<T>(deps: {
       // A later item was opened meanwhile: its own call reveals it.
       if (mine !== latest || row === undefined) return;
       waiting = !deps.visible();
-      if (!waiting) await deps.reveal(row);
+      if (!waiting) await deps.reveal(row, keyboard);
     } catch (error) {
       deps.log(`courses: could not show where you are — ${String(error)}`);
     }
   }
   return {
-    show: () => void show(),
+    /** `withKeyboard`: the learner asked for the list, so the keyboard goes to the row too. */
+    show(withKeyboard = false): void {
+      keyboard = withKeyboard;
+      void run();
+    },
     visibilityChanged(): void {
-      if (waiting && deps.visible()) void show();
+      if (waiting && deps.visible()) void run();
     },
   };
 }

@@ -7,6 +7,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 
 function setup() {
   const revealed: string[] = [];
+  const keyboard: boolean[] = [];
   const logged: string[] = [];
   const state = {
     visible: true,
@@ -16,13 +17,14 @@ function setup() {
   const follow = createFollow<string>({
     visible: () => state.visible,
     find: async () => state.last,
-    reveal: async (node) => {
+    reveal: async (node, withKeyboard) => {
       if (state.fail) throw new Error("gone");
       revealed.push(node);
+      keyboard.push(withKeyboard);
     },
     log: (line) => void logged.push(line),
   });
-  return { follow, state, revealed, logged };
+  return { follow, state, revealed, keyboard, logged };
 }
 
 describe("following the learner in the course list", () => {
@@ -48,6 +50,23 @@ describe("following the learner in the course list", () => {
     t.follow.visibilityChanged();
     await settle();
     assert.deepEqual(t.revealed, ["two"]);
+  });
+
+  it("moves the keyboard only when the learner asked for the list", async () => {
+    const t = setup();
+    t.follow.show();
+    await settle();
+    t.follow.show(true);
+    await settle();
+    // The command can end before the view says it is on screen.
+    t.state.visible = false;
+    t.follow.show(true);
+    t.state.visible = true;
+    t.follow.visibilityChanged();
+    await settle();
+    t.follow.show();
+    await settle();
+    assert.deepEqual(t.keyboard, [false, true, true, false]);
   });
 
   it("does nothing when the view is shown and nothing was waiting", async () => {
