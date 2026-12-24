@@ -1,5 +1,5 @@
 import React, {
-  lazy,
+  type ComponentProps,
   Suspense,
   useCallback,
   useDeferredValue,
@@ -62,6 +62,7 @@ import {
   isStoredNoteDocDraft,
 } from "./note-doc/noteDocDraft";
 import { scheduleWarmUp } from "../lib/scheduleWarmUp";
+import { lazyPart, PartNotLoadedDialog } from "../lib/lazy-part";
 export {
   threadEntriesShareIdentity,
   mergeDirectThreadCommentIdentity,
@@ -105,10 +106,19 @@ import {
 
 export type { InteractionCapabilities };
 const loadDiscussionThreadPanel = () => import("./DiscussionThreadPanel");
-const DiscussionThreadPanel = lazy(() =>
-  loadDiscussionThreadPanel().then((module) => ({
-    default: module.DiscussionThreadPanel,
-  })),
+const DiscussionThreadPanel = lazyPart<
+  ComponentProps<typeof import("./DiscussionThreadPanel").DiscussionThreadPanel>
+>(
+  () =>
+    loadDiscussionThreadPanel().then((module) => module.DiscussionThreadPanel),
+  ({ onOpenChange, onCloseComplete }) => (
+    <PartNotLoadedDialog
+      onClose={() => {
+        onOpenChange(false);
+        onCloseComplete?.();
+      }}
+    />
+  ),
 );
 import {
   createDiscussionDraft,
