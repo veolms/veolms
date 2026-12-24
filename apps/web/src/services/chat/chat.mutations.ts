@@ -93,31 +93,24 @@ export function usePinMessage() {
   });
 }
 
+/** A message shown with your reaction before the answer: the server's version. */
+const beforeReaction = new WeakMap<ChatMessage, ChatMessage>();
+
 export function useReactToMessage() {
   const client = useQueryClient();
   const apply = useMessageResult();
-  /** Takes your `from` off the message in the open chat and puts `to` on it. */
-  const swap = (
+  const change = (
     v: { roomId: string; seq: number },
-    from: string | null,
-    to: string | null,
+    to: (message: ChatMessage) => ChatMessage,
   ) =>
-    client.setQueryData<ChatThread>(chatKeys.messages(v.roomId), (thread) => {
-      if (!thread) return thread;
-      return {
-        ...thread,
-        messages: thread.messages.map((m) => {
-          if (m.seq !== v.seq) return m;
-          const reactions = { ...m.reactions };
-          if (from) {
-            reactions[from] = (reactions[from] ?? 1) - 1;
-            if (reactions[from]! <= 0) delete reactions[from];
-          }
-          if (to) reactions[to] = (reactions[to] ?? 0) + 1;
-          return { ...m, reactions };
-        }),
-      };
-    });
+    client.setQueryData<ChatThread>(
+      chatKeys.messages(v.roomId),
+      (thread) =>
+        thread && {
+          ...thread,
+          messages: thread.messages.map((m) => (m.seq === v.seq ? to(m) : m)),
+        },
+    );
   const shown = (v: { roomId: string; seq: number }) =>
     client
       .getQueryData<ChatThread>(chatKeys.messages(v.roomId))
@@ -130,21 +123,33 @@ export function useReactToMessage() {
       previous: string | null;
       /** Your reaction before this one on the message: they go in order. */
       after: Promise<void>;
-      /** What the server holds as yours, once `after` is over. */
-      saved: () => string | null;
     }) => {
       await v.after;
       return chatService.react(v.roomId, v.seq, v.emoji);
     },
     // Shows at once, like WhatsApp; the answer (and the event) correct it.
     onMutate: (v) => {
-      swap(v, v.previous, v.emoji);
-      return shown(v);
+      const before = shown(v);
+      change(v, (m) => {
+        const reactions = { ...m.reactions };
+        if (v.previous) {
+          reactions[v.previous] = (reactions[v.previous] ?? 1) - 1;
+          if (reactions[v.previous]! <= 0) delete reactions[v.previous];
+        }
+        if (v.emoji) reactions[v.emoji] = (reactions[v.emoji] ?? 0) + 1;
+        return { ...m, reactions };
+      });
+      const optimistic = shown(v);
+      if (before && optimistic && optimistic !== before) {
+        beforeReaction.set(optimistic, beforeReaction.get(before) ?? before);
+      }
+      return optimistic;
     },
     // Refused (muted, offline): it did not happen, so it must not stay. A
     // message the server has sent again since is already right.
     onError: (_error, v, optimistic) => {
-      if (optimistic && shown(v) === optimistic) swap(v, v.emoji, v.saved());
+      const server = optimistic && beforeReaction.get(optimistic);
+      if (server) change(v, (m) => (m === optimistic ? server : m));
     },
     onSuccess: ({ message }) => {
       apply(message);

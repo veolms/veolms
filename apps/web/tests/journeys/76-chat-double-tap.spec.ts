@@ -190,3 +190,42 @@ test("a reaction refused late does not undo the later one that was saved", async
   await expect.poll(saved).toEqual([]);
   await expect(shown).toHaveCount(0);
 });
+
+test("a saved like stays one like when the two taps after it are refused", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { text, shown, saved } = await openGroup(page, academy, request);
+
+  const gate = () => {
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    return { open, opened };
+  };
+  const first = gate();
+  const rest = gate();
+  let requests = 0;
+  await page.route("**/messages/*/reaction", async (route) => {
+    requests += 1;
+    if (requests === 1) {
+      await first.opened;
+      return route.continue();
+    }
+    await rest.opened;
+    await route.abort();
+  });
+  await text.dblclick();
+  await expect(shown).toHaveCount(1);
+  await text.dblclick();
+  await expect(shown).toHaveCount(0);
+  // The first like is saved, and its answer comes back over the undo.
+  first.open();
+  await expect(shown).toHaveCount(1);
+  await expect.poll(() => requests).toBe(2);
+  await text.dblclick();
+  rest.open();
+  await expect.poll(() => requests).toBe(3);
+  await expect(shown).toHaveAccessibleName(/^1 reaction:/u);
+  await expect.poll(saved).toEqual(["👍"]);
+});

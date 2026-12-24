@@ -666,7 +666,6 @@ export function Conversation({
         emoji,
         previous,
         after: sent.last,
-        saved: () => sent.saved,
       })
       .then(
         () => {
