@@ -3,6 +3,9 @@ import type {
   DatabaseExecutor,
   WhatsAppMessageStatus,
 } from "@veolms/database";
+
+import { receiveInbox } from "../whatsapp-chats/chats.inbox.ts";
+import { signalWhatsAppStaff } from "../whatsapp-chats/chats.signal.ts";
 import {
   type AppServices,
   authenticationTemplate,
@@ -11,7 +14,7 @@ import {
   type WhatsAppSendResult,
 } from "@veolms/services";
 import type { FastifyBaseLogger } from "fastify";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 
 import { config } from "../../config.ts";
 import * as whatsappRepository from "./whatsapp.repository.ts";
@@ -19,6 +22,7 @@ import type { MarketingConsent } from "./whatsapp.repository.ts";
 import {
   isOptInText,
   isOptOutText,
+  saidWords,
   readPreferences,
   readTemplateEvents,
   readWebhookPayload,
@@ -187,11 +191,14 @@ export function createWhatsAppService({
     return await whatsappRepository.insertWebhookEvents(database, payloads);
   }
 
-  /** Applies stored events, oldest first, with one write per kind of news. */
+  /**
+   * Applies stored events, oldest first, with one write per kind of news.
+   * True when the team's WhatsApp chats changed.
+   */
   async function applyEvents(
-    executor: DatabaseExecutor,
+    executor: Transaction<Database>,
     payloads: readonly Record<string, unknown>[],
-  ) {
+  ): Promise<boolean> {
     const ours = <T extends { phoneNumberId: string | null }>(items: T[]) =>
       items.filter(
         (item) => !phoneNumberId || item.phoneNumberId === phoneNumberId,
@@ -202,7 +209,9 @@ export function createWhatsAppService({
     // message and the message log together, so once the first is there the
     // second is too.
     await listener?.messageStatuses(executor, statuses);
-    await whatsappRepository.applyStatuses(
+    const found = await whatsappRepository.attachReferences(executor, statuses);
+    await whatsappRepository.markAnswered(executor, found);
+    const moved = await whatsappRepository.applyStatuses(
       executor,
       statuses.map((status) => ({
         waMessageId: status.waMessageId,
@@ -222,20 +231,17 @@ export function createWhatsAppService({
     );
     const added = await whatsappRepository.insertIncomingMessages(
       executor,
-      incoming,
+      incoming.flatMap(({ type, ...message }) =>
+        type === "reaction" ? [] : [{ ...message, type }],
+      ),
     );
     const fresh = incoming.filter(
-      // A message delivered twice in one go counts once.
-      (message) => added.delete(message.waMessageId),
+      // A message delivered twice in one go counts once. A reaction is not
+      // stored, but is still word from them.
+      (message) =>
+        message.type === "reaction" || added.delete(message.waMessageId),
     );
-    await whatsappRepository.touchContacts(
-      executor,
-      fresh.map(({ phoneNo, profileName, at }) => ({
-        phoneNo,
-        profileName,
-        incomingAt: at,
-      })),
-    );
+    await receiveInbox(executor, fresh);
     await listener?.replied(executor, fresh);
 
     await applyChoices(executor, statuses, fresh, [
@@ -246,6 +252,9 @@ export function createWhatsAppService({
         await listener?.templateEvent(executor, event);
       }
     }
+    return (
+      moved || found.length > 0 || fresh.some((m) => m.type !== "reaction")
+    );
   }
 
   /** Who wants no more offers, and who wants them again. */
@@ -270,12 +279,12 @@ export function createWhatsAppService({
       ...messages.filter(
         (message) =>
           message.buttonPayload === WHATSAPP_OPT_OUT_PAYLOAD ||
-          isOptOutText(message.body),
+          isOptOutText(saidWords(message)),
       ),
       ...preferences.filter((preference) => preference.value === "stop"),
     ].map(({ phoneNo, at }) => ({ phoneNo, at, agreed: false }));
     const starts = messages
-      .filter((message) => isOptInText(message.body))
+      .filter((message) => isOptInText(saidWords(message)))
       .map(({ phoneNo, at }) => ({ phoneNo, at, agreed: true }));
 
     const decided = new Map<string, MarketingConsent>();
@@ -311,22 +320,27 @@ export function createWhatsAppService({
   async function processWebhookEvents(ids: readonly string[]): Promise<number> {
     if (!ids.length) return 0;
     try {
-      return await database.transaction().execute(async (transaction) => {
-        const events = await whatsappRepository.lockWebhookEvents(
-          transaction,
-          ids,
-        );
-        if (!events.length) return 0;
-        await applyEvents(
-          transaction,
-          events.map((event) => event.payload),
-        );
-        await whatsappRepository.markWebhookEventsProcessed(
-          transaction,
-          events.map((event) => event.id),
-        );
-        return events.length;
-      });
+      let chatsChanged = false;
+      const processed = await database
+        .transaction()
+        .execute(async (transaction) => {
+          const events = await whatsappRepository.lockWebhookEvents(
+            transaction,
+            ids,
+          );
+          if (!events.length) return 0;
+          chatsChanged = await applyEvents(
+            transaction,
+            events.map((event) => event.payload),
+          );
+          await whatsappRepository.markWebhookEventsProcessed(
+            transaction,
+            events.map((event) => event.id),
+          );
+          return events.length;
+        });
+      if (chatsChanged) await signalWhatsAppStaff(database, log);
+      return processed;
     } catch (error) {
       log?.warn(
         { err: error, events: ids.length, eventId: ids[0] },
