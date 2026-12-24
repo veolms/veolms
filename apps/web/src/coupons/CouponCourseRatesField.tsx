@@ -7,6 +7,8 @@ export interface CourseRateDraft {
   courseId: string;
   discountType: "percentage" | "fixed";
   discountValue: number | "";
+  /** The most it takes off. Not edited here, only kept. */
+  maxDiscountAmount: number | null;
 }
 
 const fieldClass = `${inputClass} h-11! rounded-xl text-sm!`;
@@ -92,12 +94,9 @@ export function CouponCourseRatesField({
                         value as CourseRateDraft["discountType"];
                       update(rate.courseId, {
                         discountType,
-                        discountValue:
-                          discountType === "percentage" &&
-                          typeof rate.discountValue === "number" &&
-                          rate.discountValue > 100
-                            ? 100
-                            : rate.discountValue,
+                        discountValue: sanitizeNumberInput(rate.discountValue, {
+                          max: discountType === "percentage" ? 100 : 100000,
+                        }),
                       });
                     }}
                     options={rateTypeOptions}
@@ -129,7 +128,12 @@ export function CouponCourseRatesField({
             if (!courseId) return;
             onChange([
               ...rates,
-              { courseId, discountType: "percentage", discountValue: "" },
+              {
+                courseId,
+                discountType: "percentage",
+                discountValue: "",
+                maxDiscountAmount: null,
+              },
             ]);
           }}
           options={options}

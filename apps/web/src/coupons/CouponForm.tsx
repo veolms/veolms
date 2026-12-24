@@ -288,13 +288,11 @@ export function CouponForm({
   const handleDiscountTypeChange = (value: string) => {
     const nextType = value as "percentage" | "fixed";
     setDiscountType(nextType);
-    if (
-      nextType === "percentage" &&
-      typeof discountValue === "number" &&
-      discountValue > 100
-    ) {
-      setDiscountValue(100);
-    }
+    setDiscountValue(
+      sanitizeNumberInput(discountValue, {
+        max: nextType === "percentage" ? 100 : 100000,
+      }),
+    );
   };
 
   const handleDiscountValueChange = (
@@ -352,6 +350,7 @@ export function CouponForm({
             courseId: rule.targetId,
             discountType: rule.discountType,
             discountValue: rule.discountValue,
+            maxDiscountAmount: rule.maxDiscountAmount,
           })),
       );
       setErrorMessage(null);
@@ -525,7 +524,7 @@ export function CouponForm({
         targetId: rate.courseId,
         discountType: rate.discountType,
         discountValue: Number(rate.discountValue),
-        maxDiscountAmount: null,
+        maxDiscountAmount: rate.maxDiscountAmount,
       })),
       ...otherRules,
     ];
@@ -540,19 +539,35 @@ export function CouponForm({
     setSaving(true);
     try {
       if (existingCoupon) {
-        // No minOrderAmount, description or isActive: this form does not
-        // edit them, so the stored ones must be left as they are.
+        // Only what was changed here: somebody else may have saved the rest
+        // meanwhile. minOrderAmount, description and isActive have no field.
+        const before = JSON.parse(savedValues ?? "{}") as Partial<
+          typeof typedValues
+        >;
+        const changed = (...keys: (keyof typeof typedValues)[]) =>
+          keys.some(
+            (key) =>
+              JSON.stringify(typedValues[key]) !== JSON.stringify(before[key]),
+          );
         const payload: UpdateCouponRequest = {
-          discountType,
-          discountValue: money.discountValue,
-          startsAt: startDateObj.toISOString(),
-          expiresAt: endDateObj.toISOString(),
-          globalUsageLimit:
-            hasUsageLimit && usageLimit ? Number(usageLimit) : null,
-          perUserLimit: perUserLimit ? Number(perUserLimit) : 1,
-          restrictedCourseIds:
-            restrictedCourseIds.length > 0 ? restrictedCourseIds : null,
-          discountRules,
+          ...(changed("discountType", "discountValue") && {
+            discountType,
+            discountValue: money.discountValue,
+          }),
+          ...(changed("startsAt") && { startsAt: startDateObj.toISOString() }),
+          ...(changed("expiresAt") && { expiresAt: endDateObj.toISOString() }),
+          ...(changed("hasUsageLimit", "usageLimit") && {
+            globalUsageLimit:
+              hasUsageLimit && usageLimit ? Number(usageLimit) : null,
+          }),
+          ...(changed("perUserLimit") && {
+            perUserLimit: perUserLimit ? Number(perUserLimit) : 1,
+          }),
+          ...(changed("restrictedCourseIds") && {
+            restrictedCourseIds:
+              restrictedCourseIds.length > 0 ? restrictedCourseIds : null,
+          }),
+          ...(changed("courseRates") && { discountRules }),
         };
         await updateMutation.mutateAsync({ id: existingCoupon.id, payload });
         setNotice?.(`${existingCoupon.code} updated.`);
