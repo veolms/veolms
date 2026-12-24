@@ -77,6 +77,8 @@ Words used below:
 
 ### 1. How should the AI find a learner?
 
+**Decided by Adarsh, 24 Dec 2026 (card VEO-6): exact match only.**
+
 **Recommended:** only by a whole email, phone number or username, matched exactly.
 
 **Why:** with part-matching, the AI, or someone with a stolen key, can work out emails and phone numbers letter by letter from which learner codes come back.
@@ -85,6 +87,8 @@ Words used below:
 - **Keep part and name search:** easier to use, but your "no learner details to AI" rule is not true.
 
 ### 2. How careful should connecting a new AI app be?
+
+**Decided by Adarsh, 24 Dec 2026 (card VEO-7): yes, ask for the code and send a notice.**
 
 **Recommended:** ask for your MFA code at "Allow" and "Make a key", and send you a notice each time.
 
