@@ -89,7 +89,10 @@ export function useDeviceDraft<T>({
   initialValue: T;
   enabled?: boolean;
   isEqual?: (left: T, right: T) => boolean;
-  /** Whether a stored value can be used, beyond its shape. */
+  /**
+   * Whether a stored value can be used. Left out: it must have the fields
+   * the initial value has. Give it where a field's shape can change.
+   */
   accept?: (stored: T) => boolean;
 }) {
   const userId = useAuthStore((state) => state.user?.id ?? null);
@@ -138,8 +141,7 @@ export function useDeviceDraft<T>({
       const usable =
         draft !== null &&
         Date.now() - draft.updatedAt <= DEVICE_DRAFT_MAX_AGE_MS &&
-        sameShape(draft.value, initialValue) &&
-        (accept?.(draft.value) ?? true) &&
+        (accept ? accept(draft.value) : sameShape(draft.value, initialValue)) &&
         !isEqual(draft.value, initialValue);
       if (draft && !usable) removeAutosyncDraft(opened);
       held.current = {

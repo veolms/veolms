@@ -19,7 +19,7 @@ import {
   templateDraftKey,
   type TemplateFormValue,
 } from "./newTemplateDraft";
-import { blankDraft } from "./templateDraft";
+import { blankDraft, isDraftShaped } from "./templateDraft";
 
 const nameKey = (draft: WhatsAppTemplateDraft) =>
   `${draft.name} ${draft.language}`;
@@ -109,6 +109,8 @@ export function useTemplateForm(
     // The same words as the server's copy are no change.
     isEqual: (left, right) =>
       JSON.stringify(left.draft) === JSON.stringify(right.draft),
+    accept: (kept) =>
+      typeof kept?.base === "string" && isDraftShaped(kept.draft),
   });
   /** What was sent: kept on screen once the template stops being a draft. */
   const [sent, setSent] = useState<WhatsAppTemplateDraft | null>(null);
