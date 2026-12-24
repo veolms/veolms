@@ -23,7 +23,7 @@ import {
 } from "@veolms/contracts";
 import { getApiError } from "../lib/api-error";
 import { useCapabilities } from "../services/authorization";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import {
@@ -39,7 +39,6 @@ import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { useDebounce } from "../hooks/useDebounce";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
-import { productName } from "../routing/routeDescriptors";
 import {
   isRoomMuted,
   markRoomRead,
@@ -65,6 +64,7 @@ import { ChatAvatar } from "./ChatAvatar";
 import { ClearChatDialog, MuteChatDialog } from "./ChatDialogs";
 import { roomAvatarUrl } from "./chatIcon";
 import { chatIconButton, ListPanelHeader, SearchBox } from "./ChatControls";
+import { ChatHeading } from "./ChatHeading";
 import { StatusTicks } from "./ChatTicks";
 import { teamBadge } from "../team/teamBadge";
 import {
@@ -109,10 +109,10 @@ export function ChatList({
   onDropFiles,
   onShowShortcuts,
   onToast,
-  switcher,
+  withWhatsApp,
 }: {
-  /** Under the title, for those with a second inbox. */
-  switcher?: ReactNode;
+  /** They answer WhatsApp: the title has the switch to it. */
+  withWhatsApp: boolean;
   rooms: ChatRoomSummary[] | undefined;
   loading: boolean;
   requestsCount: number;
@@ -229,13 +229,15 @@ export function ChatList({
         <ListPanelHeader title="Archived" onBack={() => onPanel("chats")} />
       ) : (
         <div className="@container/chat-head flex h-16 shrink-0 items-center gap-0.5 pr-2 pl-5">
-          <h1 className="m-0 min-w-0 flex-1 truncate text-[1.2rem] @[18rem]/chat-head:text-[1.4rem] font-bold tracking-[-0.01em] text-(--text)">
-            {productName} Chats
-          </h1>
+          <ChatHeading side="chats" withWhatsApp={withWhatsApp} />
           {isStaff ? (
             <button
               type="button"
-              className={chatIconButton}
+              className={cn(
+                chatIconButton,
+                // The switch needs the room; the menu has it too.
+                withWhatsApp && "hidden @[25rem]/chat-head:inline-flex",
+              )}
               onClick={() => onPanel("groups")}
               aria-label="Course groups"
               title="Course groups"
@@ -287,8 +289,6 @@ export function ChatList({
           </DropdownMenu>
         </div>
       )}
-
-      {archivedView ? null : switcher}
 
       <SearchBox
         id="chat-search"
