@@ -173,12 +173,6 @@ const ERRORS: Case[] = [
     /later phase/,
   ],
   [
-    "a shown pattern of an earlier phase",
-    (d) => (item(d, 9).patternKey = "tally"),
-    "/items/9/patternKey",
-    /earlier phase/,
-  ],
-  [
     "a shown pattern on a mock day",
     (d) => (item(d, 6).hidePattern = false),
     "/items/6/hidePattern",
@@ -490,4 +484,9 @@ test("defaultPickOptions: a pattern check draws on its whole phase", () => {
     "twins",
     "frame",
   ]);
+});
+
+test("a later phase may openly practise an earlier phase's pattern", () => {
+  const { errors } = check((d) => (item(d, 9).patternKey = "tally"));
+  assert.deepEqual(errors, []);
 });

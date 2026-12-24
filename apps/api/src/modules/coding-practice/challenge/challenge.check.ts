@@ -270,19 +270,11 @@ export function checkChallengeDefinition(
     const pattern = patterns.get(patternKey);
     if (!pattern) {
       noPattern(`${path}/patternKey`, patternKey);
-    } else {
-      const from = phaseIndex(pattern.phaseKey);
-      if (phase >= 0 && from > phase) {
-        error(
-          `${path}/patternKey`,
-          `The pattern "${pattern.name}" belongs to a later phase. Use a pattern from this phase or an earlier one.`,
-        );
-      } else if (!hidden && from >= 0 && from < phase) {
-        error(
-          `${path}/patternKey`,
-          `The pattern "${pattern.name}" belongs to an earlier phase. Use a pattern from this phase, or hide it.`,
-        );
-      }
+    } else if (phase >= 0 && phaseIndex(pattern.phaseKey) > phase) {
+      error(
+        `${path}/patternKey`,
+        `The pattern "${pattern.name}" belongs to a later phase. Use a pattern from this phase or an earlier one.`,
+      );
     }
 
     if (pickOptions) {
