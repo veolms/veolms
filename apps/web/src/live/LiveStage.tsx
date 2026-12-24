@@ -325,7 +325,14 @@ export function LiveStage({
             track={shareTrack}
             label={`${presenter.name || "Someone"} is presenting`}
             ratio={shareRatio}
-            onShape={(ratio) => setShareShape({ sid: shareSid, ratio })}
+            onShape={(ratio) =>
+              // The same shape again is no change, so nothing renders for it.
+              setShareShape((old) =>
+                old?.sid === shareSid && old.ratio === ratio
+                  ? old
+                  : { sid: shareSid, ratio },
+              )
+            }
           />
         )
       ) : speaker ? (
