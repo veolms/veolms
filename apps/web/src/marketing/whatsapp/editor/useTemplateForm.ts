@@ -7,11 +7,16 @@ import { useRef, useState } from "react";
 import { getApiError } from "../../../lib/api-error";
 import { useAutosync, useDeviceDraft } from "../../../lib/autosync";
 import {
+  forgetKeptFiles,
+  moveKeptFiles,
+} from "../../../lib/autosync/keptFiles";
+import {
   useCreateWhatsAppTemplate,
   useSubmitWhatsAppTemplate,
   useUpdateWhatsAppTemplate,
 } from "../../../services/whatsapp-marketing";
 import { useAuthStore } from "../../../store/auth.store";
+import { templateSlots } from "./mediaSlots";
 import {
   moveSavedNewTemplate,
   newTemplateEntityId,
@@ -48,8 +53,13 @@ export function useTemplateForm(
   // What the server had on opening: its later copies never replace typing.
   const [serverDraft] = useState(() => template?.draft ?? blankDraft());
 
+  /** Files still uploading that belong to this template. */
+  const forgetFiles = () =>
+    void forgetKeptFiles(templateSlots(savedId.current));
+
   function created(id: string) {
     savedId.current = id;
+    void moveKeptFiles(templateSlots(null), templateSlots(id));
     stampNewTemplateDraft(userId, id);
     onCreated?.(id);
   }
@@ -139,13 +149,20 @@ export function useTemplateForm(
       submit.mutateAsync({ id: known, draft }),
     );
     edits.forget();
+    forgetFiles();
     return saved;
   }
 
   /** Goes back to the server's copy, for "Start over" and "Discard". */
   function forgetEdits() {
+    forgetFiles();
     setSent(null);
     edits.startOver();
+  }
+
+  function discard() {
+    forgetFiles();
+    autosync.discard();
   }
 
   return {
@@ -165,11 +182,13 @@ export function useTemplateForm(
     changedSince: edits.value.base !== base,
     isSending: submit.isPending || create.isPending,
     /** Forgets what was typed, for "Discard". */
-    discard: autosync.discard,
+    discard,
     isSaved: savedId.current !== null,
     /** Whether another template has this name in this language. */
     isNameTaken: () => taken.current === nameKey(draft),
     /** The draft's id once it has one, also right after a save. */
     savedId: () => savedId.current,
+    /** Where this template's files still uploading are kept. */
+    fileSlots: templateSlots(savedId.current),
   };
 }
