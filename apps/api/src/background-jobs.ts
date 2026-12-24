@@ -72,6 +72,7 @@ import { getDatabasePoolMetrics } from "@veolms/database";
 import * as webhookRepo from "./modules/commerce/webhooks/webhook.repository.ts";
 import * as outboxRepo from "./events/outbox.repository.ts";
 import * as notificationRepo from "./modules/notifications/notifications.repository.ts";
+import { isChatUnread } from "./modules/whatsapp-chats/chats.repository.ts";
 
 export interface BackgroundJobsOptions {
   database: Kysely<Database>;
@@ -903,6 +904,7 @@ function startInlineNotificationLoop(
       listAllLearnerUserIds: () => listAllLearnerUserIds(database),
       listPermissionHolderUserIds: (permissionKey) =>
         listPlatformPermissionHolderIds(database, permissionKey),
+      isWhatsAppChatUnread: (chatId) => isChatUnread(database, chatId),
     },
     recipients: {
       findRecipient: async (userId) => {

@@ -5,8 +5,12 @@ export {
   type WhatsAppService,
 } from "./whatsapp.service.ts";
 export {
+  addContact,
   addListConsents,
   insertOutgoingMessages,
+  markAnswered,
+  sendOutcome,
+  settleSend,
   messagedPhonesSince,
   setMarketingConsents,
   type MarketingConsent,

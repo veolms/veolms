@@ -314,6 +314,11 @@ export const PUSH_ROUTES: Readonly<Record<string, PushRoute>> = {
     ttlSeconds: 7 * DAY,
     collapse: false,
   },
+  "whatsapp.message_received": {
+    androidChannelId: "support_replies",
+    ttlSeconds: DAY,
+    collapse: false,
+  },
   "auth.mfa_enabled": {
     androidChannelId: "account_security",
     ttlSeconds: 7 * DAY,
