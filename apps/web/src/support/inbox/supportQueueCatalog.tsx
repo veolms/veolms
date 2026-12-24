@@ -36,7 +36,7 @@ export const QUEUE_STATUSES: Record<SupportTicketStatus, QueueStatusInfo> = {
   open: {
     icon: Circle,
     weight: "bold",
-    tone: "text-(--accent-ink,var(--accent))",
+    tone: "text-(--text)",
     description: "New, nobody has looked at it yet",
   },
   in_progress: {
@@ -60,7 +60,7 @@ export const QUEUE_STATUSES: Record<SupportTicketStatus, QueueStatusInfo> = {
   new: {
     icon: Circle,
     weight: "bold",
-    tone: "text-(--accent-ink,var(--accent))",
+    tone: "text-(--text)",
     description: "Nobody has read it yet",
   },
   reviewed: {

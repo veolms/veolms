@@ -38,9 +38,9 @@ export interface RowChange {
 }
 
 const valueClasses =
-  "relative inline-flex min-h-7.5 max-w-full min-w-0 items-center gap-2 text-sm/5.5";
+  "relative inline-flex min-h-7.5 -my-1 max-w-full min-w-0 items-center gap-2 text-sm/5.5!";
 /** The same place, with a soft box around it while it is pointed at. */
-const valueButtonClasses = `${valueClasses} -mx-2 rounded-lg px-2 transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 data-popup-open:bg-(--hover) max-[780px]:min-h-10`;
+const valueButtonClasses = `${valueClasses} -mx-2 rounded-lg px-2 transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 data-popup-open:bg-(--hover) max-[780px]:-my-2.25 max-[780px]:min-h-10`;
 
 /**
  * One report or feedback in the team's list: who and when, the whole
@@ -80,7 +80,7 @@ export const TicketRow = memo(function TicketRow({
     <li
       data-open={open ? "" : undefined}
       // At rest nothing is drawn on the row's edge; the open one has the line.
-      className="item-look relative grid grid-cols-[44px_132px_minmax(0,1fr)_28px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 py-4 [--item-tone:transparent] first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] data-open:[--item-tone:var(--accent)] @max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_28px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 max-[780px]:grid-cols-[44px_minmax(0,1fr)_28px] max-[780px]:px-4"
+      className="item-look relative grid grid-cols-[44px_132px_minmax(0,1fr)_28px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 py-4 [--item-tone:transparent] first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] data-open:[--item-tone:var(--accent)] min-[781px]:@max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_28px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 max-[780px]:grid-cols-[44px_minmax(0,1fr)_28px] max-[780px]:px-4"
     >
       {ticket.unread ? (
         <span
@@ -115,7 +115,7 @@ export const TicketRow = memo(function TicketRow({
         >
           {message}
         </p>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-5 max-[780px]:mt-1.5">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-5 gap-y-1 max-[780px]:mt-2 max-[780px]:gap-y-3">
           <RowField
             {...field}
             name="Status"

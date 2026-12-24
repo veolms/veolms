@@ -38,7 +38,7 @@ export function noteLink(ticketId: string, messageId: string): string {
 }
 
 /**
- * An internal note: amber, with a lock, for the team only. On hover (or
+ * A team note: amber, with a lock, for the team only. On hover (or
  * focus) its actions appear: edit, pin, copy link, and a menu with hand off
  * and delete. Edited in place; deleted after a confirmation inside it.
  */
@@ -110,7 +110,7 @@ export function SupportNoteCard({
           </span>
           <span className="inline-flex items-center gap-1 font-semibold text-amber-600 [:root[data-theme=dark]_&]:text-amber-300">
             <LockSimple size={12} weight="fill" aria-hidden="true" />
-            Internal note
+            Team note
           </span>
           {note.pinned ? (
             <span className="inline-flex items-center gap-1 text-(--muted)">
@@ -139,7 +139,7 @@ export function SupportNoteCard({
             <SupportMessageBody
               content={note.content}
               attachments={note.attachments}
-              label={`Internal note from ${note.author.name}`}
+              label={`Team note from ${note.author.name}`}
             />
           </div>
         )}

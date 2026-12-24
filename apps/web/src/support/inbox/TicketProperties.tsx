@@ -1,3 +1,4 @@
+import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import type { SupportTicketDetail } from "@veolms/contracts/support";
 import { useEffect, type ReactNode } from "react";
@@ -32,8 +33,8 @@ const FIELD_KEYS: Record<string, Field> = {
 };
 
 /**
- * The ticket's Properties, one row per field, each a picker: Status (S),
- * Assignee (A), Priority (P) and Category (C). Read-only without
+ * The ticket's Properties, each a picker: Status (S), Assignee (A),
+ * Priority (P) and Category (C). They stay in sight while the rest scrolls. Read-only without
  * support.manage.
  */
 export function TicketProperties({
@@ -80,8 +81,10 @@ export function TicketProperties({
   const options = useTicketFieldOptions(ticket.kind, team.data?.members);
   // Someone assigned who has since left the team still shows as assigned.
   const assignee = staff?.assignee ?? null;
+  const priority = staff?.priority ?? null;
   const category = SUPPORT_CATEGORIES[ticket.category];
   const pickerProps = (field: Field) => ({
+    triggerClassName: chipClasses,
     open: openField === field,
     onOpenChange: (next: boolean) => setOpenField(next ? field : null),
     disabled: !canManage || update.isPending,
@@ -90,110 +93,93 @@ export function TicketProperties({
   return (
     <section
       aria-label="Properties"
-      className="rounded-2xl bg-(--surface-strong) px-2 py-1.5"
+      className="sticky -top-4.5 z-2 -mx-5 -my-2 bg-(--panel-ground,var(--surface)) px-5 py-2 max-sm:-mx-4 max-sm:px-4"
     >
-      <dl className="m-0 grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-y-0.5">
-        <Row label={isProblem ? "Status" : "Triage"}>
-          <PropertyPicker
-            label="Status"
-            value={ticket.status}
-            options={options.status}
-            onSelect={(status) => update.mutate({ status })}
-            searchPlaceholder="Change status…"
-            shortcutKey="S"
-            trigger={
-              <>
-                <StatusIcon status={ticket.status} />
-                <span className="truncate">
-                  {SUPPORT_STATUSES[ticket.status].staffLabel}
-                </span>
-              </>
-            }
-            footer="Changes are logged in Activity and visible to the team only."
-            {...pickerProps("status")}
-          />
-        </Row>
-        <Row label="Assignee">
-          <PropertyPicker
-            label="Assignee"
-            value={assignee?.id ?? UNASSIGNED}
-            options={options.assignee}
-            onSelect={(id) =>
-              update.mutate({ assigneeId: id === UNASSIGNED ? null : id })
-            }
-            searchPlaceholder="Assign to…"
-            shortcutKey="A"
-            trigger={
-              <>
-                <AssigneeAvatar person={assignee} size={20} />
-                <span className="truncate">
-                  {assignee ? assignee.name : "Assign…"}
-                  {assignee && assignee.id === viewerId ? (
-                    <span className="ml-1 font-normal text-(--muted)">
-                      (you)
-                    </span>
-                  ) : null}
-                </span>
-              </>
-            }
-            footer={
-              <>
-                <EnvelopeSimple size={13} aria-hidden="true" />
-                <span className="flex-1">
-                  The assignee is notified by email and in the app.
-                </span>
-                <Link
-                  to="/team"
-                  className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
-                >
-                  Manage team
-                </Link>
-              </>
-            }
-            {...pickerProps("assignee")}
-          />
-        </Row>
-        <Row label="Priority">
-          <PropertyPicker
-            label="Priority"
-            value={staff?.priority ?? NO_PRIORITY}
-            options={options.priority}
-            onSelect={(priority) =>
-              update.mutate({
-                priority: priority === NO_PRIORITY ? null : priority,
-              })
-            }
-            searchPlaceholder="Set priority…"
-            shortcutKey="P"
-            trigger={
-              <>
-                <PriorityIcon priority={staff?.priority ?? null} />
-                <span className="truncate">
-                  {QUEUE_PRIORITIES[staff?.priority ?? NO_PRIORITY].label}
-                </span>
-              </>
-            }
-            {...pickerProps("priority")}
-          />
-        </Row>
-        <Row label={isProblem ? "Category" : "Type"}>
-          <PropertyPicker
-            label="Category"
-            value={ticket.category}
-            options={options.category}
-            onSelect={(next) => update.mutate({ category: next })}
-            searchPlaceholder="Change category…"
-            shortcutKey="C"
-            trigger={
-              <>
-                <CategoryIcon category={ticket.category} size={15} />
-                <span className="truncate">{category.label}</span>
-              </>
-            }
-            {...pickerProps("category")}
-          />
-        </Row>
-      </dl>
+      <div className="grid grid-cols-2 gap-2">
+        <PropertyPicker
+          label={`Status: ${SUPPORT_STATUSES[ticket.status].staffLabel}`}
+          value={ticket.status}
+          options={options.status}
+          onSelect={(status) => update.mutate({ status })}
+          searchPlaceholder="Change status…"
+          shortcutKey="S"
+          trigger={
+            <Chip icon={<StatusIcon status={ticket.status} size={16} />}>
+              {SUPPORT_STATUSES[ticket.status].staffLabel}
+            </Chip>
+          }
+          footer="Changes are kept in History, for the team only."
+          {...pickerProps("status")}
+        />
+        <PropertyPicker
+          label={`Assignee: ${assignee?.name ?? "nobody"}`}
+          value={assignee?.id ?? UNASSIGNED}
+          options={options.assignee}
+          onSelect={(id) =>
+            update.mutate({ assigneeId: id === UNASSIGNED ? null : id })
+          }
+          searchPlaceholder="Assign to…"
+          shortcutKey="A"
+          trigger={
+            <Chip icon={<AssigneeAvatar person={assignee} size={20} />}>
+              {!assignee
+                ? "Not assigned"
+                : assignee.id === viewerId
+                  ? "Assigned to you"
+                  : assignee.name}
+            </Chip>
+          }
+          footer={
+            <>
+              <EnvelopeSimple size={13} aria-hidden="true" />
+              <span className="flex-1">
+                The assignee is notified by email and in the app.
+              </span>
+              <Link
+                to="/team"
+                className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+              >
+                Manage team
+              </Link>
+            </>
+          }
+          {...pickerProps("assignee")}
+        />
+        <PropertyPicker
+          label={`Priority: ${QUEUE_PRIORITIES[priority ?? NO_PRIORITY].label}`}
+          value={staff?.priority ?? NO_PRIORITY}
+          options={options.priority}
+          onSelect={(priority) =>
+            update.mutate({
+              priority: priority === NO_PRIORITY ? null : priority,
+            })
+          }
+          searchPlaceholder="Set priority…"
+          shortcutKey="P"
+          trigger={
+            <Chip icon={<PriorityIcon priority={priority} size={16} />}>
+              {priority
+                ? `${QUEUE_PRIORITIES[priority].label} priority`
+                : QUEUE_PRIORITIES[NO_PRIORITY].label}
+            </Chip>
+          }
+          {...pickerProps("priority")}
+        />
+        <PropertyPicker
+          label={`${isProblem ? "Category" : "Type"}: ${category.label}`}
+          value={ticket.category}
+          options={options.category}
+          onSelect={(next) => update.mutate({ category: next })}
+          searchPlaceholder="Change category…"
+          shortcutKey="C"
+          trigger={
+            <Chip icon={<CategoryIcon category={ticket.category} />}>
+              {category.short}
+            </Chip>
+          }
+          {...pickerProps("category")}
+        />
+      </div>
       {update.error ? (
         <p role="alert" className="m-0 px-2 pb-1.5 text-xs text-rose-500">
           {update.error.message}
@@ -203,11 +189,20 @@ export function TicketProperties({
   );
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+const chipClasses =
+  "flex h-10 w-full min-w-0 items-center gap-2 rounded-xl bg-(--surface-strong) px-2.5 text-left text-[0.8125rem]! font-semibold! text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 disabled:hover:bg-(--surface-strong) data-popup-open:bg-(--hover) max-[780px]:h-11";
+
+/** What a value's button shows: its sign, its words and the caret. */
+function Chip({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
-    <div className="contents">
-      <dt className="px-2 text-[0.8rem] text-(--muted)">{label}</dt>
-      <dd className="m-0 min-w-0">{children}</dd>
-    </div>
+    <>
+      {icon}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <CaretDown
+        size={13}
+        aria-hidden="true"
+        className="shrink-0 text-(--muted)"
+      />
+    </>
   );
 }

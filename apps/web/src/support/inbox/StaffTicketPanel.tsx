@@ -11,9 +11,10 @@ import {
 } from "../../components/SidePanel";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import { useSupportTicket } from "../../services/support";
-import { SupportTicketView, useRefreshAfterRead } from "../SupportTicketView";
-import { TicketActivity } from "./TicketActivity";
-import { TicketProperties, type TicketField } from "./TicketProperties";
+import { useRefreshAfterRead } from "../SupportTicketView";
+import { StaffReplyBox } from "./StaffReplyBox";
+import { StaffTicketView } from "./StaffTicketView";
+import type { TicketField } from "./TicketProperties";
 
 export interface StaffTicketPanelProps {
   /** The report or feedback shown; none while nothing is open. */
@@ -52,7 +53,9 @@ export function StaffTicketPanel({
         <PanelContent
           ticketId={ticketId}
           ticketNumber={ticketNumber}
+          repeats={repeats}
           canManage={canManage}
+          onOpenRepeat={onReopen}
         />
       )}
     </SidePanel>
@@ -63,9 +66,12 @@ export function StaffTicketPanel({
 function PanelContent({
   ticketId,
   ticketNumber,
+  repeats,
   canManage,
-}: Pick<StaffTicketPanelProps, "ticketNumber" | "canManage"> & {
+  onOpenRepeat,
+}: Pick<StaffTicketPanelProps, "ticketNumber" | "repeats" | "canManage"> & {
   ticketId: string;
+  onOpenRepeat: (ticketId: string) => void;
 }) {
   const ticket = useSupportTicket(ticketId, { asStaff: true });
   useRefreshAfterRead(ticket.data);
@@ -94,7 +100,7 @@ function PanelContent({
         title={
           number ? (
             <>
-              {ticket.data?.kind === "feedback" ? "Feedback" : "Reports"}
+              {ticket.data?.kind === "feedback" ? "Feedback" : "Support"}
               <span aria-hidden="true"> / </span>
               <span className="font-mono font-semibold text-(--text-secondary)">
                 #{number}
@@ -121,13 +127,13 @@ function PanelContent({
 
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 pb-6 max-sm:px-4"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4.5 pb-5 max-sm:px-4"
       >
         {ticket.isPending ? (
           <div className="flex flex-col gap-4" aria-hidden="true">
-            <span className="block h-4 w-1/3 rounded bg-(--surface-strong)" />
-            <span className="block h-6 w-3/4 rounded bg-(--surface-strong)" />
             <span className="block h-40 rounded-2xl bg-(--surface-strong)" />
+            <span className="block h-11 w-3/5 rounded-xl bg-(--surface-strong)" />
+            <span className="block h-22 rounded-xl bg-(--surface-strong)" />
           </div>
         ) : !ticket.data ? (
           <LoadError
@@ -136,28 +142,24 @@ function PanelContent({
             onRetry={() => void ticket.refetch()}
           />
         ) : (
-          <SupportTicketView
+          <StaffTicketView
+            key={ticket.data.id}
             ticket={ticket.data}
-            headingLevel={2}
-            canReply={canManage}
-            staffControls={
-              <TicketProperties
-                ticket={ticket.data}
-                canManage={canManage}
-                openField={openField}
-                onOpenFieldChange={setOpenField}
-              />
-            }
-            activity={
-              <TicketActivity
-                ticket={ticket.data}
-                canManage={canManage}
-                onHandOff={() => setOpenField("assignee")}
-              />
-            }
+            repeats={repeats}
+            canManage={canManage}
+            openField={openField}
+            onOpenFieldChange={setOpenField}
+            onOpenRepeat={onOpenRepeat}
           />
         )}
       </div>
+      {ticket.data ? (
+        <StaffReplyBox
+          key={ticket.data.id}
+          ticket={ticket.data}
+          canReply={canManage}
+        />
+      ) : null}
     </div>
   );
 }
