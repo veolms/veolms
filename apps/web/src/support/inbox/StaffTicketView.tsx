@@ -51,7 +51,10 @@ export function StaffTicketView({
           <CategoryIcon category={ticket.category} />
           <span
             className="min-w-0 truncate font-semibold"
-            style={{ color: category.color }}
+            // A little of the text's colour: the pink ones are faint on this card.
+            style={{
+              color: `color-mix(in srgb, ${category.color} 85%, var(--text))`,
+            }}
           >
             {category.label}
           </span>

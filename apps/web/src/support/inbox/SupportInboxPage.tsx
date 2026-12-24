@@ -413,7 +413,7 @@ function EmptyList({
     ? (resolved.data?.pages[0]?.totalCount ?? 0)
     : 0;
   const buttonClasses =
-    "mt-2 h-10 rounded-lg bg-(--surface-strong) px-4 text-sm font-semibold text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)";
+    "mt-2 h-10 rounded-lg bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 text-sm font-semibold text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)";
   return (
     <div
       className={`${listClasses} flex flex-col items-center gap-1.5 px-5 py-12 text-center`}
@@ -463,14 +463,14 @@ function ListSkeleton() {
           key={row}
           className="grid grid-cols-[44px_132px_minmax(0,1fr)] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 py-4 first:border-t-0 group-data-narrow/support:grid-cols-[44px_minmax(0,1fr)] group-data-narrow/support:px-4"
         >
-          <span className="size-11 rounded-full bg-(--surface-strong)" />
+          <span className="size-11 rounded-full bg-[color-mix(in_srgb,var(--text)_8%,transparent)]" />
           <span className="flex flex-col gap-2.5 pt-1.5">
-            <span className="h-3.5 w-24 rounded bg-(--surface-strong)" />
-            <span className="h-3 w-16 rounded bg-(--surface-strong)" />
+            <span className="h-3.5 w-24 rounded bg-[color-mix(in_srgb,var(--text)_8%,transparent)]" />
+            <span className="h-3 w-16 rounded bg-[color-mix(in_srgb,var(--text)_8%,transparent)]" />
           </span>
           <span className="flex flex-col gap-2.5 pt-1.5 group-data-narrow/support:col-span-full group-data-narrow/support:mt-2">
-            <span className="h-3.5 w-4/5 rounded bg-(--surface-strong)" />
-            <span className="h-3 w-2/5 rounded bg-(--surface-strong)" />
+            <span className="h-3.5 w-4/5 rounded bg-[color-mix(in_srgb,var(--text)_8%,transparent)]" />
+            <span className="h-3 w-2/5 rounded bg-[color-mix(in_srgb,var(--text)_8%,transparent)]" />
           </span>
         </div>
       ))}

@@ -3,6 +3,10 @@ import type { KeyboardEvent } from "react";
 import { SupportComposer } from "../SupportComposer";
 import { useSupportDraft } from "../useSupportDraft";
 
+/** The writing cursor in the text's colour: the editor's own is violet in every theme. */
+export const editorCursorClasses =
+  "[--atomic-editor-accent-bright:var(--text)]";
+
 /**
  * Edits a sent message in the composer it was written in, prefilled. Text
  * only: its files stay as they are. Esc cancels; Ctrl/⌘+Enter saves.
@@ -54,7 +58,7 @@ export function SupportMessageEditor({
         minHeightClassName="min-h-16"
         autoFocus
         allowAttach={false}
-        className={note ? "ring-amber-400/40" : ""}
+        className={`${editorCursorClasses} ${note ? "ring-amber-400/40" : ""}`}
         actions={
           <>
             <button

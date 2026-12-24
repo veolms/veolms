@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 import { SupportComposer } from "../SupportComposer";
 import { useSupportReply, type ReplyMode } from "../useSupportReply";
+import { editorCursorClasses } from "./SupportMessageEditing";
 
 const footClasses =
   "shrink-0 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5 pt-2 pb-4 max-sm:px-4 max-[780px]:pb-[calc(0.75rem+var(--app-inset-bottom))]";
@@ -117,9 +118,9 @@ export function StaffReplyBox({
         autoFocus={writing}
         foldTools
         minHeightClassName="min-h-14"
-        className={
+        className={`${editorCursorClasses} ${
           note ? "bg-amber-400/8! ring-amber-400/45" : "bg-(--canvas)!"
-        }
+        }`}
         actions={
           <>
             {!note && closingStatus ? (
@@ -127,7 +128,7 @@ export function StaffReplyBox({
                 type="button"
                 disabled={!canSend}
                 onClick={() => send(true)}
-                className="inline-flex h-9.5 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[0.84rem]! font-semibold! text-emerald-700 transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-50 max-[780px]:h-11 [:root[data-theme=dark]_&]:text-emerald-400"
+                className="inline-flex h-9.5 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[0.84rem]! font-semibold! text-emerald-700 transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-65 max-[780px]:h-11 [:root[data-theme=dark]_&]:text-emerald-400"
               >
                 <CheckCircle size={17} weight="fill" aria-hidden="true" />
                 {closingStatus === "resolved"
@@ -139,7 +140,7 @@ export function StaffReplyBox({
               type="button"
               disabled={!canSend}
               onClick={() => send(false)}
-              className="inline-flex h-9.5 shrink-0 items-center rounded-lg bg-(--accent) px-4 text-sm! font-semibold! text-(--on-accent) transition-[background-color,opacity] hover:bg-(--accent-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-45 max-[780px]:h-11"
+              className="inline-flex h-9.5 shrink-0 items-center rounded-lg bg-(--accent) px-4 text-sm! font-semibold! text-(--on-accent) transition-[background-color,opacity] hover:bg-(--accent-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 max-[780px]:h-11"
             >
               {post.isPending ? "Sending…" : note ? "Add note" : "Send"}
             </button>
