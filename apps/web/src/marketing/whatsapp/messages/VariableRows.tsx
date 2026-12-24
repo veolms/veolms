@@ -251,6 +251,7 @@ export function VariableRows({
                   values: withCourseName(
                     draft,
                     typed.values,
+                    course.key,
                     course.title,
                     course.previous,
                   ),
