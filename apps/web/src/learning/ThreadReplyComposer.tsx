@@ -16,6 +16,7 @@ import {
 import {
   createEmptyDiscussionDraft,
   hasDiscussionDraftContent,
+  isStoredDiscussionDraft,
   type DiscussionDraft,
 } from "./discussion-editor/types";
 
@@ -32,6 +33,38 @@ const EMPTY_FORMATTING_STATE: DiscussionFormattingState = {
   canRedo: false,
   linkUrl: "",
 };
+
+// A reply being written is kept for the tab, per post, as the comment box's
+// is: a reload (a release, or the reader's own) must not lose it.
+const replyDraftKey = (entryId: string | number) =>
+  `veolms-reply-draft-v1:${entryId}`;
+
+function readReplyDraft(entryId: string | number): DiscussionDraft {
+  try {
+    const kept: unknown = JSON.parse(
+      window.sessionStorage.getItem(replyDraftKey(entryId)) ?? "null",
+    );
+    if (isStoredDiscussionDraft(kept)) return kept;
+  } catch {
+    // No storage, or no window: the reply is kept in memory only.
+  }
+  return createEmptyDiscussionDraft();
+}
+
+function keepReplyDraft(entryId: string | number, draft: DiscussionDraft) {
+  try {
+    if (hasDiscussionDraftContent(draft)) {
+      window.sessionStorage.setItem(
+        replyDraftKey(entryId),
+        JSON.stringify(draft),
+      );
+    } else {
+      window.sessionStorage.removeItem(replyDraftKey(entryId));
+    }
+  } catch {
+    // As above.
+  }
+}
 
 /** The box the lesson's thread panel draws the composer in. */
 export const THREAD_REPLY_COMPOSER_CLASSES =
@@ -74,8 +107,8 @@ export function ThreadReplyComposer({
   className?: string;
 }) {
   const [composerKey, setComposerKey] = useState(0);
-  const [draft, setDraft] = useState<DiscussionDraft>(
-    createEmptyDiscussionDraft,
+  const [draft, setDraft] = useState<DiscussionDraft>(() =>
+    readReplyDraft(entry.id),
   );
   const draftRef = useRef(draft);
   // The editor reads its text only when it mounts, so a reply put back after
@@ -137,13 +170,21 @@ export function ThreadReplyComposer({
   );
 
   useEffect(() => {
-    setDraft(createEmptyDiscussionDraft());
+    const kept = readReplyDraft(entry.id);
+    setDraft(kept);
+    // The editor reads its text as it mounts (see draftRestoreToken).
+    if (hasDiscussionDraftContent(kept)) {
+      setDraftRestoreToken((current) => current + 1);
+    }
     setReplyAttachments((current) => {
       current.forEach(revokeLocalAttachmentPreview);
       return [];
     });
     setComposerKey(0);
     setSubmitError("");
+    // `entry.id` changes with `entryKey`, or once when the server names a
+    // post just written, which has no reply in progress yet.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entryKey]);
 
   useEffect(() => {
@@ -162,6 +203,7 @@ export function ThreadReplyComposer({
     const submittedDraft = draft;
     const submittedAttachments = replyAttachments;
     const submittedEntryKey = entryKey;
+    const submittedEntryId = entry.id;
     // A reply that failed to post used to leave only a toast: the composer
     // had already been emptied, so the text was gone. Put it back, but only
     // into this thread's composer and only while it is still empty, so it
@@ -188,6 +230,7 @@ export function ThreadReplyComposer({
       );
       draftRef.current = submittedDraft;
       replyAttachmentsRef.current = restoredAttachments;
+      keepReplyDraft(submittedEntryId, submittedDraft);
       setDraft(submittedDraft);
       setReplyAttachments(restoredAttachments);
       setDraftRestoreToken((current) => current + 1);
@@ -199,6 +242,7 @@ export function ThreadReplyComposer({
         restoreSubmittedReply,
       );
       if (success) {
+        keepReplyDraft(submittedEntryId, createEmptyDiscussionDraft());
         setDraft(createEmptyDiscussionDraft());
         setReplyAttachments([]);
         setComposerKey((k) => k + 1);
@@ -259,7 +303,10 @@ export function ThreadReplyComposer({
           courseId={courseId}
           mentionsEnabled={true}
           fallback={editorPlaceholder}
-          onChange={setDraft}
+          onChange={(next) => {
+            setDraft(next);
+            keepReplyDraft(entry.id, next);
+          }}
           onControllerChange={handleControllerChange}
           onFormattingStateChange={setFormattingState}
           onAttachmentError={(message) => setSubmitError(message ?? "")}

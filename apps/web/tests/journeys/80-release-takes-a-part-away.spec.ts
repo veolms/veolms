@@ -2,7 +2,8 @@
  * After a release, an old tab asks for a part it has not loaded yet (the emoji
  * picker) and its file is gone. The whole page used to become "A new version
  * is available" and reload, with the reply being written. The part says so in
- * its own box now, and the page stays.
+ * its own box now, the page stays, and the reply is still there after the
+ * reload it asks for.
  *
  * The file is refused by the browser's own request, as a deleted one is.
  */
@@ -53,4 +54,10 @@ test("a reply being written survives an emoji picker that is gone", async ({
     await page.evaluate(() => (window as Marked).sameDocument === true),
   ).toBe(true);
   await expect(reply).toContainText("Half a reply");
+
+  // The reload the notice asks for keeps the reply too.
+  await page.reload();
+  await expect(
+    page.getByRole("textbox", { name: /^Reply to /u }),
+  ).toContainText("Half a reply");
 });
