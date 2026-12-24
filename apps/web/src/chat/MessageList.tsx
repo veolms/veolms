@@ -680,8 +680,13 @@ export function MessageList({
   rows.forEach((message, index) => {
     const previous = rows[index - 1];
     if (!previous || !sameDay(previous.createdAt, message.createdAt)) {
+      // By its date, not its first message: sending that one, or loading
+      // earlier ones of the day, must not draw the whole day anew. (A wrong
+      // device clock can open one date twice.)
+      const date = new Date(message.createdAt).toDateString();
+      const again = days.filter((day) => day.key.startsWith(date)).length;
       days.push({
-        key: rowKey(message),
+        key: again ? `${date} ${again}` : date,
         label: dayLabel(message.createdAt),
         start: index,
       });
