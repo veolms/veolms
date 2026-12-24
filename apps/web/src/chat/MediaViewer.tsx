@@ -365,6 +365,9 @@ export function MediaViewer({
                 <ChatImage
                   src={item.url}
                   alt={item.name}
+                  width={item.width}
+                  height={item.height}
+                  holdingClassName="bg-white/10"
                   className="max-h-full max-w-full object-contain select-none"
                   draggable={false}
                 />
