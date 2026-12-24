@@ -1,3 +1,4 @@
+import type { Permission } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import { sql, type Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
@@ -34,6 +35,10 @@ export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
     saveQuizDraft,
   ];
 
+// shortcut: every save in this process waits for the one before it, on any
+// lecture; queue per lecture if teachers ever save often enough to notice.
+let lastSave: Promise<unknown> = Promise.resolve();
+
 /** The runner's wiring: the audit table, the editors' course rule. */
 export function createToolRunnerDeps(
   database: Kysely<Database>,
@@ -46,6 +51,17 @@ export function createToolRunnerDeps(
     | "oneSaveAtATime"
   >,
 ): ToolRunnerDeps<ToolServices, ReadToolServices> {
+  const assertAllowed = async (
+    actor: { id: string },
+    permission: Permission,
+  ) => {
+    const decision = await createAuthorizationService(database).check({
+      userId: actor.id,
+      permission,
+    });
+    if (!decision.allowed)
+      throw new AppError(403, "FORBIDDEN", "You cannot do this.");
+  };
   const services: ToolServices = {
     ...built,
     lessonFlags: (lessonIds) => listLessonFlags(database, lessonIds),
@@ -65,21 +81,26 @@ export function createToolRunnerDeps(
       await assertCanManageCourse(database, actor, course, permission);
       // A course's creator passes the course check whatever their role, so
       // the permission is also checked platform-wide, as the editors' routes do.
-      const decision = await createAuthorizationService(database).check({
-        userId: actor.id,
-        permission,
-      });
-      if (!decision.allowed)
-        throw new AppError(403, "FORBIDDEN", "You cannot do this.");
+      await assertAllowed(actor, permission);
     },
-    oneSaveAtATime: (lessonId, work) =>
-      database.transaction().execute(async (trx) => {
-        // Held until the transaction ends; the work itself runs as usual.
-        await sql`select pg_advisory_xact_lock(hashtext(${`veo-ai-quiz-save:${lessonId}`}))`.execute(
-          trx,
-        );
-        return await work();
-      }),
+    // The lock's transaction holds one pool connection while the work takes
+    // others (the quiz services open their own transactions and read through
+    // the pool, so they cannot run inside it). Saves queue here first, so
+    // that enough of them at once cannot empty the pool and stall each other;
+    // the advisory lock is for other processes.
+    oneSaveAtATime: (lessonId, work) => {
+      const run = lastSave.then(() =>
+        database.transaction().execute(async (trx) => {
+          await sql`select pg_advisory_xact_lock(hashtext(${`veo-ai-quiz-save:${lessonId}`}))`.execute(
+            trx,
+          );
+          return await work();
+        }),
+      );
+      // A failed save must not stop the next one.
+      lastSave = run.catch(() => undefined);
+      return run;
+    },
   };
   // A new object of read methods only: the service objects behind them also write.
   const { courseService } = built;
@@ -98,6 +119,7 @@ export function createToolRunnerDeps(
     lessonQuizId: services.lessonQuizId,
   };
   return {
+    assertAllowed,
     tools: VEO_AI_TOOLS,
     services,
     readServices,

@@ -45,8 +45,23 @@ function setup(
       return { title: "Node" };
     },
   });
+  const listed = defineTool({
+    name: "list_my_courses",
+    kind: "read",
+    untrusted: false,
+    door: "list_my_courses",
+    ownership: { by: "job", where: "lists the person's own courses" },
+    input: z.strictObject({}),
+    output: z.object({ courses: z.array(z.string()) }),
+    permission: "course.read",
+    courseOf: () => null,
+    run: async () => {
+      ran += 1;
+      return { courses: [] };
+    },
+  });
   const deps: ToolRunnerDeps<unknown> = {
-    tools: [outline],
+    tools: [outline, listed],
     services: {},
     readServices: {},
     now: () => new Date("2026-12-22T10:00:00Z"),
@@ -83,6 +98,11 @@ function setup(
       new Map(
         ids.map((id) => [id, `L-${staffId.slice(0, 1)}${id.slice(0, 5)}`]),
       ),
+    assertAllowed: async (_actor, permission) => {
+      checked.push(permission);
+      if (over.allowed === false)
+        throw new AppError(403, "FORBIDDEN", "You cannot do this.");
+    },
     assertCanManage: async (_actor, courseId, permission) => {
       checked.push(`${courseId}:${permission}`);
       if (over.allowed === false)
@@ -132,6 +152,23 @@ await test("bad input is refused before any permission check", async () => {
   assert.equal(rows[0]!.course_id, null);
 });
 
+await test("a 1 MB unknown key is refused fast, and the error stays small", async () => {
+  const { deps } = setup();
+  const started = Date.now();
+  await assert.rejects(
+    runTool(
+      deps,
+      actor,
+      "get_course_outline",
+      { courseId: COURSE, ["a".repeat(1_000_000)]: 1 },
+      "app",
+    ),
+    (error: AppError) =>
+      error.statusCode === 400 && JSON.stringify(error.issues).length < 2_000,
+  );
+  assert.ok(Date.now() - started < 1_000);
+});
+
 await test("a refused permission writes a refused row and runs nothing", async () => {
   const { deps, rows, ran } = setup({ allowed: false });
   await assert.rejects(
@@ -143,6 +180,17 @@ await test("a refused permission writes a refused row and runs nothing", async (
   assert.equal(rows[0]!.outcome, "refused");
   assert.equal(rows[0]!.course_id, COURSE);
   assert.equal(rows[0]!.via, "mcp");
+});
+
+await test("a job that reaches no course still needs its permission", async () => {
+  const { deps, rows, checked, ran } = setup({ allowed: false });
+  await assert.rejects(
+    runTool(deps, actor, "list_my_courses", {}, "mcp"),
+    (error: AppError) => error.statusCode === 403,
+  );
+  assert.deepEqual(checked, ["course.read"]);
+  assert.equal(ran(), 0);
+  assert.equal(rows[0]!.outcome, "refused");
 });
 
 await test("the 31st call in a minute is refused with VEO_AI_TOOL_LIMIT (429)", async () => {

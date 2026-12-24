@@ -164,6 +164,8 @@ export interface ToolRunnerDeps<Services, ReadServices = Services> {
     staffId: string,
     learnerIds: readonly string[],
   ) => Promise<Map<string, string>>;
+  /** 403 when the actor lacks the permission (a job that reaches no course). */
+  assertAllowed: (actor: ToolActor, permission: Permission) => Promise<void>;
   /** 404 when the course does not exist, 403 when the actor may not manage it. */
   assertCanManage: (
     actor: ToolActor,
@@ -171,6 +173,10 @@ export interface ToolRunnerDeps<Services, ReadServices = Services> {
     permission: Permission,
   ) => Promise<void>;
 }
+
+// An issue quotes the caller's own keys, which may be a megabyte long.
+const short = (text: string) =>
+  text.length > 300 ? `${text.slice(0, 300)}...` : text;
 
 const tooMany = (message: string) =>
   new AppError(429, "VEO_AI_TOOL_LIMIT", message);
@@ -258,14 +264,14 @@ export async function runTool<Services, ReadServices>(
         400,
         "VALIDATION_ERROR",
         `The input for ${tool.name} is not valid.`,
-        parsed.error.issues.map((issue) => ({
-          path: issue.path.join("."),
-          message: issue.message,
+        parsed.error.issues.slice(0, 50).map((issue) => ({
+          path: short(issue.path.join(".")),
+          message: short(issue.message),
         })),
       );
 
-    if (courseId !== null)
-      await deps.assertCanManage(actor, courseId, tool.permission);
+    if (courseId === null) await deps.assertAllowed(actor, tool.permission);
+    else await deps.assertCanManage(actor, courseId, tool.permission);
 
     const call = { via };
     output = tool.output.parse(

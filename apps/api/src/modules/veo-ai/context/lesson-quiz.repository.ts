@@ -41,6 +41,7 @@ export async function listLiveQuizQuestions(
     ])
     .where("assignment.course_id", "=", courseId)
     .where("assignment.lesson_id", "=", lessonId)
+    .where("assignment.deleted_at", "is", null)
     .where("quiz.status", "=", "published")
     .where("quiz.deleted_at", "is", null)
     .where("question.deleted_at", "is", null)

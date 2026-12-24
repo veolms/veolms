@@ -86,7 +86,7 @@ const quizLesson = courseA.lessons[1]!.id;
 const emptyLesson = courseA.lessons[2]!.id;
 
 /** A published quiz on a lecture, as the quiz editor makes one. */
-async function publishedQuiz(lessonId: string) {
+async function publishedQuiz(lessonId: string, courseId = courseA.id) {
   const created = await admin.post<{ id: string }>("/v1/quizzes/complete", {
     title: "Timers",
     questions: [question(LIVE_PROMPT)],
@@ -101,12 +101,71 @@ async function publishedQuiz(lessonId: string) {
     (version) => version.publishedAt,
   )!.id;
   const attached = await admin.post(
-    `/v1/courses/${courseA.id}/lessons/${lessonId}/quiz-assignment`,
+    `/v1/courses/${courseId}/lessons/${lessonId}/quiz-assignment`,
     { quizVersionId: versionId },
   );
   assert.equal(attached.status, 201, JSON.stringify(attached.body));
-  return { quizId, versionId };
+  const assignmentId = (attached.body.data as { id: string }).id;
+  return { quizId, versionId, assignmentId };
 }
+
+/** A new instructor with a course of their own, and nothing counted yet. */
+async function ownCourse(label: string, lessons = 1) {
+  const person = await signedUpLearner(flow, label);
+  await grantPlatformRole(flow.database, {
+    userId: person.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const course = await createCourse(flow, {
+    title: `${label} course`,
+    lessons: Array.from({ length: lessons }, () => ({})),
+  });
+  await flow.database
+    .updateTable("courses")
+    .set({ creator_id: person.userId })
+    .where("id", "=", course.id)
+    .execute();
+  clearAllCaches();
+  const client = flow.visitor();
+  await client.signIn(person.learner.email);
+  return { ...person, client, course };
+}
+
+const save = (
+  client: FlowClient,
+  courseId: string,
+  lessonId: string,
+  questions: unknown[],
+) =>
+  call<{ saved: boolean; quizId: string | null }>(client, "save_quiz_draft", {
+    courseId,
+    lessonId,
+    questions,
+  });
+
+/** Every question, of every version, of the quiz on a lecture. */
+const draftPromptsOf = async (lessonId: string) =>
+  (
+    await flow.database
+      .selectFrom("quiz_assignments as assignment")
+      .innerJoin(
+        "quiz_versions as version",
+        "version.quiz_id",
+        "assignment.quiz_id",
+      )
+      .innerJoin(
+        "quiz_questions as question",
+        "question.quiz_version_id",
+        "version.id",
+      )
+      .select("question.prompt")
+      .where("assignment.lesson_id", "=", lessonId)
+      .where("assignment.deleted_at", "is", null)
+      .where("version.published_at", "is", null)
+      .where("question.deleted_at", "is", null)
+      .orderBy("question.position")
+      .execute()
+  ).map((row) => row.prompt);
 
 await test("an admin lists courses and reads an outline", async () => {
   const listed = await call<{ courses: { id: string }[] }>(
@@ -573,6 +632,151 @@ await test("subtitles made for an earlier video do not count", async () => {
     .data!.sections.flatMap((section) => section.lessons)
     .find((item) => item.id === lesson.id)!;
   assert.equal(row.hasSubtitles, false);
+});
+
+await test("the same save sent twice at the same moment adds the questions once", async () => {
+  const { client, course } = await ownCourse("tooltwice");
+  const lessonId = course.lessons[0]!.id;
+  const answers = await Promise.all(
+    [1, 2].map(() =>
+      save(client, course.id, lessonId, [question("Why is a timer late?")]),
+    ),
+  );
+  for (const answer of answers)
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  assert.deepEqual(answers.map((answer) => answer.body.data!.saved).sort(), [
+    false,
+    true,
+  ]);
+  // Every version: a second copy would be a new draft version.
+  const all = await flow.database
+    .selectFrom("quiz_questions as question")
+    .innerJoin(
+      "quiz_versions as version",
+      "version.id",
+      "question.quiz_version_id",
+    )
+    .innerJoin(
+      "quiz_assignments as assignment",
+      "assignment.quiz_id",
+      "version.quiz_id",
+    )
+    .select("question.id")
+    .where("assignment.lesson_id", "=", lessonId)
+    .execute();
+  assert.equal(all.length, 1, "one question, once");
+});
+
+await test("ten saves at the same moment all finish: they do not starve the database pool", async () => {
+  const { client, course } = await ownCourse("toolmany", 10);
+  const answers = await Promise.all(
+    course.lessons.map((lesson, index) =>
+      save(client, course.id, lesson.id, [question(`Question ${index}?`)]),
+    ),
+  );
+  for (const answer of answers) {
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    assert.equal(answer.body.data!.saved, true);
+  }
+});
+
+await test("a quiz taken off a lecture no longer counts as already asked", async () => {
+  const { client, course } = await ownCourse("toolremoved");
+  const lessonId = course.lessons[0]!.id;
+  const live = await publishedQuiz(lessonId, course.id);
+  const removed = await admin.delete(
+    `/v1/quiz-assignments/${live.assignmentId}`,
+  );
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  const saved = await save(client, course.id, lessonId, [
+    question(LIVE_PROMPT),
+  ]);
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(saved.body.data!.saved, true, JSON.stringify(saved.body));
+  assert.notEqual(saved.body.data!.quizId, live.quizId);
+});
+
+await test("option ids in a draft are ignored: two questions using one id are both saved", async () => {
+  const { client, course } = await ownCourse("toolids");
+  const lessonId = course.lessons[0]!.id;
+  const id = crypto.randomUUID();
+  const withId = (prompt: string) => {
+    const made = question(prompt);
+    return {
+      ...made,
+      options: made.options.map((option, index) =>
+        index === 0 ? { ...option, id } : option,
+      ),
+    };
+  };
+  // A new quiz first, then more questions into it.
+  for (const prompts of [
+    ["First one?", "Second one?"],
+    ["Third one?", "Fourth one?"],
+  ]) {
+    const saved = await save(client, course.id, lessonId, prompts.map(withId));
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal(saved.body.data!.saved, true);
+  }
+  assert.deepEqual(await draftPromptsOf(lessonId), [
+    "First one?",
+    "Second one?",
+    "Third one?",
+    "Fourth one?",
+  ]);
+});
+
+await test("adding questions to a quiz needs the question permission, as the editor does", async () => {
+  // A role that makes quizzes but may not manage their questions.
+  const person = await signedUpLearner(flow, "toolmaker");
+  const roleId = crypto.randomUUID();
+  await flow.database
+    .insertInto("roles")
+    .values({ id: roleId, name: `toolmaker_${Date.now()}` })
+    .execute();
+  const permissions = await flow.database
+    .selectFrom("permissions")
+    .select("id")
+    .where("permission_key", "in", ["course.read", "quiz.create"])
+    .execute();
+  assert.equal(permissions.length, 2);
+  await flow.database
+    .insertInto("role_permissions")
+    .values(
+      permissions.map((permission) => ({
+        role_id: roleId,
+        permission_id: permission.id,
+        effect: "allow" as const,
+      })),
+    )
+    .execute();
+  await flow.database
+    .insertInto("user_roles")
+    .values({ user_id: person.userId, role_id: roleId })
+    .execute();
+  const course = await createCourse(flow, { title: "Maker course" });
+  await flow.database
+    .updateTable("courses")
+    .set({ creator_id: person.userId })
+    .where("id", "=", course.id)
+    .execute();
+  clearAllCaches();
+  const maker = flow.visitor();
+  await maker.signIn(person.learner.email);
+  const lessonId = course.lessons[0]!.id;
+  // Their own quiz, attached to their lecture by an admin.
+  const quiz = await publishedQuiz(lessonId, course.id);
+  await flow.database
+    .updateTable("quizzes")
+    .set({ creator_id: person.userId })
+    .where("id", "=", quiz.quizId)
+    .execute();
+
+  const saved = await save(maker, course.id, lessonId, [
+    question("May I add this?"),
+  ]);
+  assert.equal(saved.status, 403, JSON.stringify(saved.body));
+  assert.deepEqual(await draftPromptsOf(lessonId), []);
 });
 
 await flow.close();
