@@ -236,11 +236,31 @@ export interface IncomingMessageRecord {
  * Stores messages people sent us; a repeat delivery is ignored. Returns the
  * ids of the new ones.
  */
+/**
+ * Meta's times are whole seconds: several messages of one second are set a
+ * millisecond apart, so they keep the order they came in.
+ */
+const inOrder = (phoneNo: string, at: Date, before: number) => sql<Date>`(
+  select coalesce(max(m.created_at) + interval '1 millisecond', ${at}::timestamptz)
+    + ${before} * interval '1 millisecond'
+  from whatsapp_messages m
+  where m.phone_no = ${phoneNo} and m.kind <> 'otp' and m.direction = 'incoming'
+    and m.created_at >= ${at}::timestamptz
+    and m.created_at < ${at}::timestamptz + interval '1 second'
+)`;
+
 export async function insertIncomingMessages(
   database: Executor,
   records: readonly IncomingMessageRecord[],
 ): Promise<Set<string>> {
   if (!records.length) return new Set();
+  const together = new Map<string, number>();
+  const place = ({ phoneNo, at }: IncomingMessageRecord) => {
+    const key = `${phoneNo} ${at.getTime()}`;
+    const before = together.get(key) ?? 0;
+    together.set(key, before + 1);
+    return before;
+  };
   const rows = await database
     .insertInto("whatsapp_messages")
     .values(
@@ -256,7 +276,7 @@ export async function insertIncomingMessages(
         status: "received" as const,
         status_at: record.at,
         // Their time, so a chat reads in the order it was written.
-        created_at: record.at,
+        created_at: inOrder(record.phoneNo, record.at, place(record)),
       })),
     )
     .onConflict((conflict) => conflict.column("wa_message_id").doNothing())
