@@ -62,6 +62,13 @@ import {
 import { WorkshopRecordingField } from "./WorkshopRecordingField";
 import { WorkshopRegistrantsSection } from "./WorkshopRegistrantsSection";
 import { WorkshopSaveStatus } from "./WorkshopSaveStatus";
+import { WorkshopWaitingFoot } from "./WorkshopWaitingFoot";
+import {
+  describeWaitingChange,
+  learnersStillSee,
+  sameSessions,
+  type WaitingParts,
+} from "./workshopWaitingChange";
 import {
   WorkshopManageActions,
   WorkshopPublish,
@@ -165,7 +172,7 @@ function slugFromTitle(title: string): string {
     .replace(/-+$/g, "");
 }
 
-interface FormState {
+interface FormState extends WaitingParts {
   title: string;
   slug: string;
   slugTouched: boolean;
@@ -175,12 +182,7 @@ interface FormState {
   hostUserId: string;
   access: "everyone" | "course";
   courseId: string;
-  isPaid: boolean;
-  priceRupees: string;
-  hasCapacity: boolean;
-  capacity: string;
   resources: ResourceDraft[];
-  sessions: SessionDraft[];
 }
 
 function emptyForm(timeZone: string): FormState {
@@ -353,7 +355,8 @@ function moreOptionsProblem(form: FormState): boolean {
 
 /**
  * A workshop, new or existing, in the Live page's side panel. It saves as it
- * is typed. What every workshop needs is in view; the rest waits under More
+ * is typed; once published, a new time, session or price waits for Save.
+ * What every workshop needs is in view; the rest waits under More
  * options.
  */
 export function WorkshopForm({
@@ -451,6 +454,10 @@ export function WorkshopForm({
   );
   const [showMore, setShowMore] = useState<boolean | null>(null);
   const slugLocked = Boolean(workshop && workshop.status !== "draft");
+  const isPublished = workshop?.status === "published";
+  // Learners see a published workshop: its times and price wait for Save.
+  const [waitingParts, setWaitingParts] = useState<Partial<WaitingParts>>({});
+  const [isSavingWaiting, setSavingWaiting] = useState(false);
 
   // Every change is kept in this browser at once and sent to the server
   // after a short pause (at the latest within a minute of typing), like
@@ -481,6 +488,8 @@ export function WorkshopForm({
         const update: UpdateWorkshopRequest = {
           ...payload,
           ...(slugLocked ? { slug: undefined } : {}),
+          // Learners hear of moved sessions: only Save sends those.
+          ...(isPublished ? { sessions: undefined } : {}),
         };
         return updateMutation.mutateAsync({ workshopId: id, payload: update });
       }
@@ -501,8 +510,19 @@ export function WorkshopForm({
     },
     onSynced: (saved) => formFromWorkshop(saved),
   });
-  const form = autosync.value;
+  const saved = autosync.value;
+  const form: FormState = isPublished ? { ...saved, ...waitingParts } : saved;
   formRef.current = form;
+  const waiting =
+    isPublished && workshop
+      ? describeWaitingChange({
+          saved,
+          now: form,
+          priceApplies: form.access === "everyone",
+          currency: workshop.currency,
+          invited: workshop.invitedCount,
+        })
+      : null;
   // A save can end after the panel has closed: it must not open it again.
   const openRef = useRef(true);
   /** The panel was asked to close while that save still ran. */
@@ -543,6 +563,9 @@ export function WorkshopForm({
   const payload = buildPayload(form);
   /** What is missing before it can be saved. */
   const problem = typeof payload === "string" ? payload : null;
+  const savedPayload = waiting ? buildPayload(saved) : payload;
+  /** What the waiting change itself still lacks. */
+  const waitingProblem = typeof savedPayload === "string" ? null : problem;
 
   // Asked as the panel is about to close or step on. What can be saved is
   // sent at once and needs no question; the rest does.
@@ -551,6 +574,11 @@ export function WorkshopForm({
     if (uploads.size > 0) return false;
     // The kept copy stays in this browser and is asked about next time.
     if (autosync.isCopyHeld) return true;
+    if (waiting) {
+      // The rest needs no question; what waits does.
+      void autosync.flush().catch(() => undefined);
+      return false;
+    }
     if (problem || !navigator.onLine) return false;
     leavingRef.current = true;
     void autosync.flush().catch(() => {
@@ -563,7 +591,29 @@ export function WorkshopForm({
 
   const patch = (changes: Partial<FormState>) => {
     leavingRef.current = false;
-    autosync.update((current) => ({ ...current, ...changes }));
+    if (!isPublished) {
+      autosync.update((current) => ({ ...current, ...changes }));
+      return;
+    }
+    const { sessions, isPaid, priceRupees, hasCapacity, capacity, ...rest } =
+      changes;
+    const seats = { hasCapacity, capacity };
+    const seatsWait = form.isPaid && !saved.isPaid;
+    const given = <T extends object>(parts: T) =>
+      Object.fromEntries(
+        Object.entries(parts).filter(([, value]) => value !== undefined),
+      ) as Partial<T>;
+    const waits = given({
+      sessions,
+      isPaid,
+      priceRupees,
+      ...(seatsWait ? seats : {}),
+    });
+    const goes = given({ ...rest, ...(seatsWait ? {} : seats) });
+    if (Object.keys(waits).length > 0)
+      setWaitingParts((current) => ({ ...current, ...waits }));
+    if (Object.keys(goes).length > 0)
+      autosync.update((current) => ({ ...current, ...goes }) as FormState);
   };
 
   const courses = useMemo(
@@ -597,6 +647,7 @@ export function WorkshopForm({
   // A held copy locks the form until one of the two is chosen.
   const isBusy =
     autosync.isCopyHeld ||
+    isSavingWaiting ||
     publishMutation.isPending ||
     unpublishMutation.isPending ||
     cancelMutation.isPending ||
@@ -617,6 +668,50 @@ export function WorkshopForm({
     } catch (caught) {
       setErrorMessage(getApiError(caught).message);
     }
+  };
+
+  const saveWaiting = async () => {
+    if (!workshop || !waiting || typeof payload === "string") return;
+    if (!navigator.onLine) {
+      setErrorMessage("You are offline. Save again once you are back online.");
+      return;
+    }
+    const sessionsWait = !sameSessions(saved.sessions, form.sessions);
+    const { tells } = waiting;
+    setSavingWaiting(true);
+    await run(
+      async () => {
+        // What saves by itself first: a save on its way holds the old times.
+        await autosync.flush();
+        const updated = formFromWorkshop(
+          await updateMutation.mutateAsync({
+            workshopId: workshop.id,
+            payload: {
+              ...(sessionsWait ? { sessions: payload.sessions } : {}),
+              ...(form.access === "everyone"
+                ? {
+                    priceMinor: payload.priceMinor,
+                    currency: payload.currency,
+                    capacity: payload.capacity,
+                  }
+                : {}),
+            },
+          }),
+        );
+        autosync.mergeFromServer({
+          sessions: updated.sessions,
+          isPaid: updated.isPaid,
+          priceRupees: updated.priceRupees,
+          hasCapacity: updated.hasCapacity,
+          capacity: updated.capacity,
+        });
+        setWaitingParts({});
+      },
+      tells > 0
+        ? `Saved. ${tells === 1 ? "1 learner is" : `${tells} learners are`} being told.`
+        : "Saved. Learners see it now.",
+    );
+    setSavingWaiting(false);
   };
 
   const header = (
@@ -667,13 +762,25 @@ export function WorkshopForm({
   return (
     <>
       <UnsavedPanelGuard
-        unsaved={(autosync.isDirty && !autosync.isCopyHeld) || uploads.size > 0}
+        unsaved={
+          (autosync.isDirty && !autosync.isCopyHeld) ||
+          uploads.size > 0 ||
+          waiting !== null
+        }
         allows={mayLeave}
-        title={uploads.size > 0 ? "Stop the upload?" : "Not saved yet"}
+        title={
+          uploads.size > 0
+            ? "Stop the upload?"
+            : waiting
+              ? "Leave without saving?"
+              : "Not saved yet"
+        }
         description={
           uploads.size > 0
             ? "The recording is still uploading. If you leave, it stops and you have to start again."
-            : `${problem ?? "This workshop can't be saved right now."} If you leave, what you typed is kept on this device only, until you open it again.`
+            : waiting
+              ? `${waiting.title}. If you leave, learners keep what they see now.`
+              : `${problem ?? "This workshop can't be saved right now."} If you leave, what you typed is kept on this device only, until you open it again.`
         }
       />
       {header}
@@ -736,6 +843,11 @@ export function WorkshopForm({
                   onChange={(sessions) => patch({ sessions })}
                   disabled={readOnly}
                   defaultTimeZone={defaultZone}
+                  stillSeen={
+                    isPublished
+                      ? (session) => learnersStillSee(saved.sessions, session)
+                      : undefined
+                  }
                 />
               </div>
 
@@ -1012,6 +1124,12 @@ export function WorkshopForm({
                 void run(async () => {
                   if (!workshop) return;
                   await unpublishMutation.mutateAsync(workshop.id);
+                  // A draft again: nobody sees it, so what waited is saved.
+                  autosync.update((current) => ({
+                    ...current,
+                    ...waitingParts,
+                  }));
+                  setWaitingParts({});
                 }, "Workshop unpublished. It is a draft again.")
               }
               onCancel={(reason, refundPaid) =>
@@ -1051,34 +1169,55 @@ export function WorkshopForm({
                 {errorMessage}
               </p>
             ) : null}
-            <WorkshopPublish
-              workshop={workshop ?? null}
-              publishCheck={publishCheck.data}
-              isBusy={isBusy}
-              saveStatus={
+            {waiting ? (
+              <>
                 <WorkshopSaveStatus
                   status={autosync.status}
                   error={autosync.error}
                 />
-              }
-              onPublish={(announce) =>
-                void run(
-                  async () => {
-                    if (!workshop) return;
-                    await autosync.flush();
-                    await publishMutation.mutateAsync({
-                      workshopId: workshop.id,
-                      announce,
-                    });
-                  },
-                  !announce
-                    ? "Workshop published. Learners can see it now."
-                    : workshop?.courseId
-                      ? "Workshop published. The course's learners are being emailed."
-                      : "Workshop published. Every learner is being emailed.",
-                )
-              }
-            />
+                <WorkshopWaitingFoot
+                  change={waiting}
+                  problem={waitingProblem}
+                  canSave={problem === null}
+                  isBusy={isBusy}
+                  isSaving={isSavingWaiting}
+                  onSave={() => void saveWaiting()}
+                  onPutBack={() => {
+                    setErrorMessage(null);
+                    setWaitingParts({});
+                  }}
+                />
+              </>
+            ) : (
+              <WorkshopPublish
+                workshop={workshop ?? null}
+                publishCheck={publishCheck.data}
+                isBusy={isBusy}
+                saveStatus={
+                  <WorkshopSaveStatus
+                    status={autosync.status}
+                    error={autosync.error}
+                  />
+                }
+                onPublish={(announce) =>
+                  void run(
+                    async () => {
+                      if (!workshop) return;
+                      await autosync.flush();
+                      await publishMutation.mutateAsync({
+                        workshopId: workshop.id,
+                        announce,
+                      });
+                    },
+                    !announce
+                      ? "Workshop published. Learners can see it now."
+                      : workshop?.courseId
+                        ? "Workshop published. The course's learners are being emailed."
+                        : "Workshop published. Every learner is being emailed.",
+                  )
+                }
+              />
+            )}
           </div>
         ) : null}
       </form>

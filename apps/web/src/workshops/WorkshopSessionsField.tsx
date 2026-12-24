@@ -162,11 +162,14 @@ export function WorkshopSessionsField({
   onChange,
   disabled = false,
   defaultTimeZone,
+  stillSeen,
 }: {
   sessions: SessionDraft[];
   onChange: (sessions: SessionDraft[]) => void;
   disabled?: boolean;
   defaultTimeZone: string;
+  /** What learners still see for a session whose new time waits for Save. */
+  stillSeen?: (session: SessionDraft) => string | null;
 }) {
   const zones = timeZoneOptions();
 
@@ -190,6 +193,7 @@ export function WorkshopSessionsField({
 
       {sessions.map((session, index) => {
         const instants = sessionDraftInstants(session);
+        const seen = stillSeen?.(session);
         return (
           <div
             key={session.key}
@@ -260,6 +264,11 @@ export function WorkshopSessionsField({
                   placeholder="Date and time"
                   className="w-full"
                 />
+                {seen ? (
+                  <p className="m-0 mt-1.5 text-[13px] text-amber-500">
+                    Learners still see {seen}
+                  </p>
+                ) : null}
               </div>
               <div className="min-w-0">
                 <SmallLabel>Duration</SmallLabel>

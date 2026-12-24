@@ -19,6 +19,9 @@ const admin = await signedInAdmin(flow);
 const { renderNotificationTemplate } =
   await import("../../src/modules/notifications/notifications.templates.ts");
 
+const { listWorkshopAudienceUserIds } =
+  await import("../../src/modules/workshops/workshop-audience.ts");
+
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
@@ -111,6 +114,14 @@ await test("moving a session of a published workshop tells registrants once; a s
   };
   assert.equal(payload.change, "rescheduled");
   assert.equal(payload.startsAt, movedStart.toISOString());
+
+  // The number on the Save button is the number who are told.
+  const told = await listWorkshopAudienceUserIds(
+    flow.database,
+    workshop.id,
+    async () => [],
+  );
+  assert.equal(moved.body.data?.invitedCount, told.length);
 
   const rendered = renderNotificationTemplate(
     "workshop.updated",
