@@ -186,6 +186,7 @@ function asMessage(
       height: file.height ?? null,
       durationMs: file.durationMs ?? null,
       waveform: file.waveform ?? null,
+      transcript: null,
       url: file.previewUrl ?? "blob:pending",
     })),
     pinned: false,
