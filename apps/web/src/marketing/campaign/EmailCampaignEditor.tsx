@@ -46,7 +46,7 @@ import { SendButton } from "./SendButton";
 import { SendDialog } from "./SendDialog";
 import { SendStep } from "./SendStep";
 import { TemplateStep } from "./TemplateStep";
-import { useSendTime } from "./useSendTime";
+import { sendTimeKey, useSendTime } from "./useSendTime";
 
 interface FormState extends CampaignDetails, MarketingEmailContent {
   audience: MarketingAudience;
@@ -120,7 +120,7 @@ export function EmailCampaignEditor({
   const chosen = useEmailTemplateContent(choice);
   const [dialog, setDialog] = useState<"send" | "save-template" | null>(null);
   const [error, setError] = useState("");
-  const time = useSendTime();
+  const time = useSendTime(false, null, sendTimeKey("email", email.id, "send"));
   const test = useSendTest(email.id, () => autosync.flush());
 
   const inMessage = messageProblems(form);
@@ -146,6 +146,7 @@ export function EmailCampaignEditor({
         id: email.id,
         sendAt: time.sendAt,
       });
+      time.forget();
       setNotice?.(
         time.sendAt
           ? `Scheduled for ${formatWhen(saved.scheduledAt ?? time.sendAt)}.`

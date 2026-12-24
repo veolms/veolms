@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Button } from "../../../components/Button";
 import { PageHeading } from "../../../components/PageHeading";
 import { getApiError } from "../../../lib/api-error";
+import { forgetDeviceDraft } from "../../../lib/autosync";
 import { cn } from "../../../lib/utils";
 import { formatCurrency } from "../../../orders/orderHelpers";
 import {
@@ -19,6 +20,7 @@ import {
   type WhatsAppCampaignAction,
 } from "../../../services/whatsapp-marketing";
 import { CampaignControls } from "../../campaign/CampaignControls";
+import { sendTimeKey } from "../../campaign/useSendTime";
 import {
   ResultsCard,
   orderCount,
@@ -75,6 +77,8 @@ export function WhatsAppReport({
     detail: percentOf(value, counts.sent),
   });
 
+  const newTime = sendTimeKey("whatsapp", message.id, "reschedule");
+
   async function run(work: () => Promise<unknown>) {
     setError("");
     try {
@@ -116,18 +120,20 @@ export function WhatsAppReport({
             status={message.status}
             scheduledAt={message.scheduledAt}
             count={count}
+            keepTime={newTime}
             note={whatsAppSendNote(count, status)}
             isPending={action.isPending || schedule.isPending}
             sendingOff={status ? !status.sendingEnabled : false}
             onEdit={() => void act("unschedule")}
             onSend={(sendAt) =>
               sendAt
-                ? run(() =>
-                    schedule.mutateAsync({
+                ? run(async () => {
+                    await schedule.mutateAsync({
                       id: message.id,
                       scheduledAt: sendAt,
-                    }),
-                  )
+                    });
+                    forgetDeviceDraft(newTime);
+                  })
                 : act("send")
             }
             onPause={() => void act("pause")}
