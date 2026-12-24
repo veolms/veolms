@@ -1,6 +1,7 @@
 import { PaperPlaneRightIcon as Send } from "@phosphor-icons/react/PaperPlaneRight";
 import type { ReactNode } from "react";
 
+import type { AutosyncKey } from "../../lib/autosync";
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
 import { ThemedDateTimePicker } from "../../ThemedDateTimePicker";
 import { fieldClass } from "../../workshops/workshopHelpers";
@@ -12,6 +13,7 @@ import { useSendTime } from "./useSendTime";
 export function SendDialog({
   later,
   scheduledAt,
+  keep,
   count,
   note,
   isPending,
@@ -22,6 +24,8 @@ export function SendDialog({
   later: boolean;
   /** The time it has now, when that is being changed. */
   scheduledAt?: string | null;
+  /** Where a new time is kept until it is saved. */
+  keep?: AutosyncKey;
   count: number;
   note?: ReactNode;
   isPending: boolean;
@@ -30,7 +34,7 @@ export function SendDialog({
   /** The time chosen, or null for now. */
   onConfirm: (sendAt: string | null) => void;
 }) {
-  const time = useSendTime(later, scheduledAt);
+  const time = useSendTime(later, scheduledAt, keep);
   return (
     <ConfirmActionModal
       id="campaign-send"

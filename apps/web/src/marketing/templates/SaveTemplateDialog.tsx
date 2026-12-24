@@ -1,6 +1,8 @@
 import { FloppyDiskIcon as Save } from "@phosphor-icons/react/FloppyDisk";
 import { useState } from "react";
 
+import { useDeviceDraft } from "../../lib/autosync";
+
 import { getApiError } from "../../lib/api-error";
 import { useCreateEmailTemplate } from "../../services/marketing";
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
@@ -25,7 +27,11 @@ export function SaveTemplateDialog({
   onSaved: (name: string) => void;
 }) {
   const create = useCreateEmailTemplate();
-  const [name, setName] = useState(suggestedName.slice(0, TEMPLATE_NAME_MAX));
+  const kept = useDeviceDraft({
+    key: { entity: "save-template", entityId: emailId, scope: "name" },
+    initialValue: suggestedName.slice(0, TEMPLATE_NAME_MAX),
+  });
+  const { value: name, setValue: setName } = kept;
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -38,6 +44,7 @@ export function SaveTemplateDialog({
         name: name.trim(),
         from: { type: "email", id: emailId },
       });
+      kept.forget();
       onSaved(template.name);
     } catch (failure) {
       setError(getApiError(failure).message);
@@ -51,7 +58,10 @@ export function SaveTemplateDialog({
       isOpen
       isPending={saving}
       confirmDisabled={!name.trim()}
-      onClose={onClose}
+      onClose={() => {
+        kept.forget();
+        onClose();
+      }}
       onConfirm={() => void save()}
       icon={Save}
       title="Save as template"

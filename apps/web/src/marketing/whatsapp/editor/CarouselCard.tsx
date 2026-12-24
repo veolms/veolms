@@ -14,6 +14,7 @@ import { useContext, useState } from "react";
 
 import { Button } from "../../../components/Button";
 import { moveCourseBy } from "../../../courses/reorder/courseOrder";
+import { reorderKeptFiles } from "../../../lib/autosync/keptFiles";
 import { useCourseDragOrder } from "../../../courses/reorder/useCourseDragOrder";
 import { cn } from "../../../lib/utils";
 import { ThemedSelect } from "../../../ThemedSelect";
@@ -27,6 +28,7 @@ import { BodyField } from "./BodyField";
 import { ButtonList, handleClass } from "./ButtonList";
 import type { DraftCardProps } from "./ContentCard";
 import { HeaderMediaField } from "./HeaderMediaField";
+import { TemplateSlotsContext } from "./mediaSlots";
 import { Field, ProblemsContext } from "./problems";
 import {
   emptyCard,
@@ -124,6 +126,7 @@ function CardFields({
               <HeaderMediaField
                 key={header.type}
                 id={`${id}-file`}
+                slot={`card:${index}`}
                 header={header}
                 field={field}
                 onChange={(next) => patch({ header: next })}
@@ -191,12 +194,22 @@ export function CarouselCard({
   const cards = draft.cards;
   const [handleId, setHandleId] = useState<string | null>(null);
   const { problems, showAll } = useContext(ProblemsContext);
+  const slots = useContext(TemplateSlotsContext);
+  /** Counts reorders: the open card's fields then start afresh. */
+  const [arrangements, setArrangements] = useState(0);
   const ids = cards.map((_, place) => `card:${place}`);
   const placeOf = (id: string) => ids.indexOf(id);
   const drag = useCourseDragOrder(ids, (order) => arrange(order.map(placeOf)));
 
   /** Puts the cards in `order` (old places), with their examples. */
   function arrange(order: number[]) {
+    // A file still uploading goes with its card.
+    void reorderKeptFiles(
+      (place) => `${slots}card:${place}`,
+      cards.length,
+      order,
+    );
+    setArrangements((count) => count + 1);
     onChange({
       cards: order.map((place) => cards[place]!),
       samples: samplesForCards(draft.samples, order),
@@ -324,6 +337,7 @@ export function CarouselCard({
                 </div>
                 {open ? (
                   <CardFields
+                    key={arrangements}
                     draft={draft}
                     index={place}
                     onChange={onChange}

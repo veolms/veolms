@@ -2,10 +2,11 @@ import {
   DEFAULT_MARKETING_PERIOD,
   type MarketingAudience,
 } from "@veolms/contracts";
-import { useState } from "react";
+import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 
 import { getApiError } from "../../lib/api-error";
+import { useDeviceDraft } from "../../lib/autosync";
 import type { NavigateTo } from "../../routing/navigation";
 import { useCreateMarketingEmail } from "../../services/marketing";
 import {
@@ -18,7 +19,9 @@ import {
   type MarketingChannel,
 } from "../marketingHelpers";
 import { MarketingPreview } from "../MarketingPreview";
+import { RestoredNotice } from "../marketingUi";
 import {
+  BLANK_TEMPLATE,
   EmailTemplateChoices,
   useEmailTemplateContent,
   type EmailTemplateChoice,
@@ -32,6 +35,25 @@ import { TemplateStep } from "./TemplateStep";
 
 const NOTHING_MISSING: ReadonlySet<never> = new Set();
 
+interface FormState extends CampaignDetails {
+  channel: MarketingChannel;
+  email: EmailTemplateChoice;
+  whatsApp: string | null;
+}
+
+/** Whether what was kept on the device can fill this form. */
+function isForm(kept: FormState): boolean {
+  return (
+    typeof kept?.name === "string" &&
+    typeof kept.description === "string" &&
+    (kept.channel === "email" || kept.channel === "whatsapp") &&
+    (kept.email?.type === "ready"
+      ? typeof kept.email.key === "string"
+      : kept.email?.type === "template" && typeof kept.email.id === "string") &&
+    (kept.whatsApp === null || typeof kept.whatsApp === "string")
+  );
+}
+
 /**
  * Create campaign: its name, how it goes out and its template. Choosing the
  * template makes the draft, and its own page goes on from there.
@@ -41,7 +63,7 @@ export function NewCampaign({
 }: {
   onNavigatePage?: NavigateTo;
 }) {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const asked: MarketingChannel =
     params.get("channel") === "whatsapp" ? "whatsapp" : "email";
   // "New campaign" on a template: that one, without asking again.
@@ -50,21 +72,55 @@ export function NewCampaign({
     ? Number(params.get("leads")) || DEFAULT_MARKETING_PERIOD
     : null;
 
-  const [details, setDetails] = useState<CampaignDetails>({
-    name: "",
-    description: "",
+  // What the address says wins over what was kept from before.
+  const fromAddress: Partial<FormState> = {
+    ...(params.has("channel") ? { channel: asked } : {}),
+    ...(given && asked === "email"
+      ? { email: { type: "template", id: given } }
+      : {}),
+    ...(given && asked === "whatsapp" ? { whatsApp: given } : {}),
+  };
+  // Kept on the device until the campaign is made. A follow-up of leads is
+  // its own.
+  const kept = useDeviceDraft<FormState>({
+    key: {
+      entity: "new-campaign",
+      entityId: leads === null ? "campaign" : `leads-${leads}`,
+      scope: "form",
+    },
+    initialValue: {
+      name: "",
+      description: "",
+      channel: asked,
+      email: BLANK_TEMPLATE,
+      whatsApp: null,
+      ...fromAddress,
+    },
+    accept: isForm,
   });
-  const [channel, setChannel] = useState(asked);
-  const [email, setEmail] = useState<EmailTemplateChoice>(
-    given && asked === "email"
-      ? { type: "template", id: given }
-      : { type: "ready", key: "blank" },
-  );
-  const [whatsApp, setWhatsApp] = useState(asked === "whatsapp" ? given : null);
+  const form: FormState = { ...kept.value, ...fromAddress };
+  const { channel, email, whatsApp } = form;
+  const patch = (changes: Partial<FormState>) =>
+    kept.setValue((current) => ({ ...current, ...fromAddress, ...changes }));
+
   const [opened, goTo] = useCampaignStep(() => "details");
-  // A reload forgets the name: ask for it again.
+  // A step past the name needs a name.
   const step =
-    opened === "template" && details.name.trim() ? "template" : "details";
+    opened === "template" && form.name.trim() ? "template" : "details";
+
+  function changeChannel(next: MarketingChannel) {
+    patch({ channel: next });
+    // The address follows, so a reload keeps the choice.
+    setParams(
+      (current) => {
+        const changed = new URLSearchParams(current);
+        changed.set("channel", next);
+        changed.delete("templateId");
+        return changed;
+      },
+      { replace: true, preventScrollReset: true },
+    );
+  }
 
   const createEmail = useCreateMarketingEmail();
   const createWhatsApp = useCreateWhatsAppCampaign();
@@ -77,6 +133,32 @@ export function NewCampaign({
 
   const hasTemplate = given !== null && channel === asked;
 
+  // A kept template that has since gone, or can't be sent, is let go.
+  const emailGone =
+    kept.restored &&
+    !hasTemplate &&
+    email.type === "template" &&
+    content.error?.status === 404;
+  const whatsAppGone =
+    kept.restored &&
+    !hasTemplate &&
+    whatsApp !== null &&
+    (template.error?.status === 404 ||
+      (template.data !== undefined && template.data.status !== "approved"));
+  useEffect(() => {
+    if (emailGone) patch({ email: BLANK_TEMPLATE });
+    if (whatsAppGone) patch({ whatsApp: null });
+  });
+
+  // Making it can outlast this screen: the copy is forgotten all the same.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
   function create() {
     const audience = {
       segment:
@@ -84,27 +166,35 @@ export function NewCampaign({
       excludeCourseIds: [],
     } satisfies MarketingAudience;
     const body = {
-      name: details.name.trim(),
-      description: details.description.trim(),
+      name: form.name.trim(),
+      description: form.description.trim(),
       audience,
     };
-    const open = ({ id }: { id: string }) =>
-      onNavigatePage?.(`${campaignPathOf(channel, id)}?step=message`, {
-        replace: true,
-      });
-    if (channel === "email") {
-      createEmail.mutate(
-        email.type === "ready"
-          ? { ...body, template: email.key }
-          : { ...body, template: "blank", templateId: email.id },
-        { onSuccess: open },
-      );
-    } else if (whatsApp) {
-      createWhatsApp.mutate(
-        { ...body, templateId: whatsApp, variables: { values: {} } },
-        { onSuccess: open },
-      );
-    }
+    const made =
+      channel === "email"
+        ? createEmail.mutateAsync(
+            email.type === "ready"
+              ? { ...body, template: email.key }
+              : { ...body, template: "blank", templateId: email.id },
+          )
+        : whatsApp
+          ? createWhatsApp.mutateAsync({
+              ...body,
+              templateId: whatsApp,
+              variables: { values: {} },
+            })
+          : null;
+    made?.then(
+      ({ id }) => {
+        kept.forget();
+        if (!mounted.current) return;
+        onNavigatePage?.(`${campaignPathOf(channel, id)}?step=message`, {
+          replace: true,
+        });
+      },
+      // Said on screen by the mutation.
+      () => undefined,
+    );
   }
 
   return (
@@ -118,7 +208,7 @@ export function NewCampaign({
       error={failure ? getApiError(failure).message : undefined}
       nextDisabled={
         step === "details"
-          ? !details.name.trim()
+          ? !form.name.trim()
           : channel === "whatsapp" && !template.data
       }
       nextPending={createEmail.isPending || createWhatsApp.isPending}
@@ -126,18 +216,31 @@ export function NewCampaign({
         step === "details" && !hasTemplate ? goTo("template") : create()
       }
     >
+      {kept.restored ? (
+        <div className="mb-5">
+          <RestoredNotice
+            onStartOver={() => {
+              kept.startOver();
+              goTo("details");
+            }}
+          />
+        </div>
+      ) : null}
       {step === "details" ? (
         <DetailsStep
-          value={details}
-          onChange={(changes) =>
-            setDetails((current) => ({ ...current, ...changes }))
-          }
+          value={form}
+          onChange={patch}
           channel={channel}
-          onChannel={setChannel}
+          onChannel={changeChannel}
         />
       ) : channel === "email" ? (
         <TemplateStep
-          choices={<EmailTemplateChoices value={email} onChange={setEmail} />}
+          choices={
+            <EmailTemplateChoices
+              value={email}
+              onChange={(next) => patch({ email: next })}
+            />
+          }
           preview={content.data ? <MarketingPreview {...content.data} /> : null}
         />
       ) : (
@@ -145,7 +248,7 @@ export function NewCampaign({
           choices={
             <TemplateChoices
               value={whatsApp}
-              onChange={setWhatsApp}
+              onChange={(next) => patch({ whatsApp: next })}
               onNavigatePage={onNavigatePage}
             />
           }

@@ -30,7 +30,10 @@ export function createLearnerHomeService({
   learningProgressService,
   homeWorkshop,
 }: {
-  enrollmentService: Pick<EnrollmentService, "listEnrolledCourses">;
+  enrollmentService: Pick<
+    EnrollmentService,
+    "listEnrolledCourses" | "listEndedCourses"
+  >;
   learningProgressService: Pick<
     LearningProgressService,
     "getResumeContext" | "getSummary"
@@ -72,10 +75,12 @@ export function createLearnerHomeService({
   async function listCoursesWithResume(
     viewer: LearnerHomeViewer,
     pinnedCourseId: string | undefined,
+    now: Date,
   ) {
     const courses = await enrollmentService.listEnrolledCourses(
       viewer.id,
       viewer.roles,
+      now,
     );
     const heroCourse = planLearnerHome(courses, pinnedCourseId)?.heroCourse;
     const resume = heroCourse ? await findResume(viewer, heroCourse) : null;
@@ -86,15 +91,26 @@ export function createLearnerHomeService({
     viewer: LearnerHomeViewer,
     pinnedCourseId?: string,
   ): Promise<LearnerHomeResponse> {
-    const [{ courses, resume }, summary, workshop] = await Promise.all([
-      listCoursesWithResume(viewer, pinnedCourseId),
-      learningProgressService.getSummary({
-        id: viewer.id,
-        roles: viewer.roles,
-      }),
-      homeWorkshop ? homeWorkshop(viewer.id, new Date()) : null,
-    ]);
-    return { courses, summary, resume, workshop };
+    const now = new Date();
+    const [{ courses, resume }, endedCourses, summary, workshop] =
+      await Promise.all([
+        listCoursesWithResume(viewer, pinnedCourseId, now),
+        enrollmentService.listEndedCourses(viewer.id, now),
+        learningProgressService.getSummary({
+          id: viewer.id,
+          roles: viewer.roles,
+        }),
+        homeWorkshop ? homeWorkshop(viewer.id, now) : null,
+      ]);
+    // Staff may change a period between the two reads: a course is in one list.
+    const open = new Set(courses.map((course) => course.courseId));
+    return {
+      courses,
+      endedCourses: endedCourses.filter((ended) => !open.has(ended.courseId)),
+      summary,
+      resume,
+      workshop,
+    };
   }
 
   return { getLearnerHome };

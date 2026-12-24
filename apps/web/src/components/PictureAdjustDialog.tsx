@@ -23,6 +23,10 @@ export interface PictureAdjustDialogProps {
   imageUrl: string;
   /** The frame's shape, width over height: 3 for the banner, 16 / 9 for a thumbnail. */
   aspect: number;
+  /** The furthest the person may zoom in; less for a picture with few pixels to spare. */
+  maxZoom?: number;
+  /** What see-through parts will be filled with; shown behind the picture. */
+  background?: string;
   title: string;
   description: string;
   isSaving: boolean;
@@ -42,6 +46,8 @@ export interface PictureAdjustDialogProps {
 export function PictureAdjustDialog({
   imageUrl,
   aspect,
+  maxZoom = MAX_ZOOM,
+  background,
   title,
   description,
   isSaving,
@@ -83,7 +89,7 @@ export function PictureAdjustDialog({
   const stepZoom = (delta: number) =>
     setZoom((current) =>
       Math.min(
-        MAX_ZOOM,
+        maxZoom,
         Math.max(MIN_ZOOM, Number((current + delta).toFixed(2))),
       ),
     );
@@ -167,8 +173,9 @@ export function PictureAdjustDialog({
             aspect={aspect}
             showGrid={false}
             minZoom={MIN_ZOOM}
-            maxZoom={MAX_ZOOM}
+            maxZoom={maxZoom}
             objectFit="cover"
+            style={{ mediaStyle: { backgroundColor: background } }}
             onCropChange={setCrop}
             onCropAreaChange={handleCropArea}
             onCropComplete={handleCropArea}
@@ -197,10 +204,10 @@ export function PictureAdjustDialog({
               id={`${titleId}-zoom`}
               type="range"
               min={MIN_ZOOM}
-              max={MAX_ZOOM}
+              max={maxZoom}
               step={0.05}
               value={zoom}
-              disabled={isSaving}
+              disabled={isSaving || maxZoom <= MIN_ZOOM}
               onChange={(event) => setZoom(Number(event.target.value))}
               className="min-w-0 flex-1 accent-(--accent)"
             />
@@ -208,7 +215,7 @@ export function PictureAdjustDialog({
               type="button"
               aria-label="Zoom in"
               className={zoomButtonClasses}
-              disabled={isSaving || zoom >= MAX_ZOOM}
+              disabled={isSaving || zoom >= maxZoom}
               onClick={() => stepZoom(0.1)}
             >
               <Plus size={16} weight="bold" />

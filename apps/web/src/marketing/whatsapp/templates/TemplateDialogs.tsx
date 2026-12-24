@@ -8,6 +8,7 @@ import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { useState } from "react";
 
 import { getApiError } from "../../../lib/api-error";
+import { useDeviceDraft } from "../../../lib/autosync";
 import {
   useDeleteWhatsAppTemplate,
   useDuplicateWhatsAppTemplate,
@@ -21,9 +22,11 @@ import {
 import { LANGUAGE_OPTIONS, languageName } from "../whatsappHelpers";
 import { FieldLabel } from "../../marketingUi";
 import { toTemplateName } from "../editor/templateDraft";
+import { SendFromTemplate } from "./SendTemplateDialog";
 
 export type TemplateDialog =
   | { kind: "delete"; template: WhatsAppTemplateSummary }
+  | { kind: "send"; template: WhatsAppTemplateSummary }
   | { kind: "duplicate"; template: WhatsAppTemplateSummary }
   | { kind: "language"; template: WhatsAppTemplateSummary };
 
@@ -112,17 +115,32 @@ function CopyDialog({
   language: addingLanguage,
 }: DialogProps & { language: boolean }) {
   const duplicate = useDuplicateWhatsAppTemplate();
-  const [name, setName] = useState(
-    `${template.name}_copy`.slice(0, WHATSAPP_TEMPLATE_LIMITS.name),
-  );
-  const [language, setLanguage] = useState("");
+  const kept = useDeviceDraft({
+    key: {
+      entity: "whatsapp-template",
+      entityId: template.id,
+      scope: addingLanguage ? "language" : "copy",
+    },
+    initialValue: {
+      name: `${template.name}_copy`.slice(0, WHATSAPP_TEMPLATE_LIMITS.name),
+      language: "",
+    },
+  });
+  const { name, language } = kept.value;
+  const setName = (next: string) =>
+    kept.setValue((current) => ({ ...current, name: next }));
+  const setLanguage = (next: string) =>
+    kept.setValue((current) => ({ ...current, language: next }));
   return (
     <ConfirmActionModal
       id="whatsapp-template-copy"
       isOpen
       isPending={duplicate.isPending}
       confirmDisabled={addingLanguage ? !language : !name}
-      onClose={onClose}
+      onClose={() => {
+        kept.forget();
+        onClose();
+      }}
       onConfirm={() =>
         duplicate.mutate(
           {
@@ -131,6 +149,7 @@ function CopyDialog({
           },
           {
             onSuccess: (created) => {
+              kept.forget();
               onClose();
               onCreated(created.id);
             },
@@ -195,11 +214,22 @@ function CopyDialog({
 
 export function TemplateDialogs({
   dialog,
+  onSent,
   ...props
-}: Omit<DialogProps, "template"> & { dialog: TemplateDialog | null }) {
+}: Omit<DialogProps, "template"> & {
+  dialog: TemplateDialog | null;
+  onSent?: (message: string) => void;
+}) {
   if (!dialog) return null;
   const key = `${dialog.kind}:${dialog.template.id}`;
-  return dialog.kind === "delete" ? (
+  return dialog.kind === "send" ? (
+    <SendFromTemplate
+      key={key}
+      template={dialog.template}
+      onSent={(message) => onSent?.(message)}
+      onClose={props.onClose}
+    />
+  ) : dialog.kind === "delete" ? (
     <DeleteDialog key={key} template={dialog.template} {...props} />
   ) : (
     <CopyDialog

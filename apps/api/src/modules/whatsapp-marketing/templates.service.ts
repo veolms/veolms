@@ -19,6 +19,7 @@ import {
   fromMetaTemplate,
   type MetaTemplate,
   toMetaTemplate,
+  WhatsAppManagementError,
 } from "@veolms/services";
 
 import { AppError } from "../../lib/errors.ts";
@@ -140,6 +141,25 @@ const nameTaken = () =>
     "WHATSAPP_TEMPLATE_NAME_TAKEN",
     "A template with this name and language already exists.",
   );
+
+/** Meta holds a deleted template's name for weeks, and says so in its own words. */
+async function unlessHeld<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (
+      error instanceof WhatsAppManagementError &&
+      /being deleted/iu.test(error.message)
+    ) {
+      throw new AppError(
+        409,
+        "WHATSAPP_TEMPLATE_NAME_HELD",
+        "This name was used by a deleted template. Choose another name.",
+      );
+    }
+    throw error;
+  }
+}
 
 async function unlessTaken<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -389,7 +409,7 @@ export function createTemplatesService(
           let status: TemplateRow["status"] = "pending";
           let category = draft.category;
           if (!metaId) {
-            const created = await meta.createTemplate(body);
+            const created = await unlessHeld(() => meta.createTemplate(body));
             metaId = created.id;
             status = fromMetaStatus(created.status) ?? "pending";
             const answered = created.category?.toLowerCase();

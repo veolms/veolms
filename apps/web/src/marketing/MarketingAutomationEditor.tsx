@@ -125,6 +125,12 @@ export function MarketingAutomationEditor({
     }
   }
 
+  /** Saves what is still waiting; if it can't, it stays on this device. */
+  function leave(to = MARKETING_AUTOMATIONS_PATH) {
+    void autosync.flush().catch(() => undefined);
+    onNavigatePage?.(to);
+  }
+
   return (
     <main
       className="mx-auto grid w-full max-w-[1800px] gap-5"
@@ -135,7 +141,7 @@ export function MarketingAutomationEditor({
           id="marketing-automation-title"
           title={meta.title}
           description={meta.description}
-          onNavigateBack={() => onNavigatePage?.(MARKETING_AUTOMATIONS_PATH)}
+          onNavigateBack={() => leave()}
           copyClassName="min-w-0 break-words"
         />
         <div className="flex flex-wrap items-center gap-2">
@@ -186,9 +192,7 @@ export function MarketingAutomationEditor({
 
           {secondEmail ? (
             <EditorCard title="When it sends">
-              <CheckoutStepTwoNote
-                onEditStepOne={() => onNavigatePage?.(stepPath(1))}
-              />
+              <CheckoutStepTwoNote onEditStepOne={() => leave(stepPath(1))} />
             </EditorCard>
           ) : settings ? (
             <EditorCard
@@ -267,7 +271,7 @@ export function MarketingAutomationEditor({
                 <CheckoutStepOneOptions
                   settings={settings}
                   onChange={(next) => patch({ settings: next })}
-                  onEditStepTwo={() => onNavigatePage?.(stepPath(2))}
+                  onEditStepTwo={() => leave(stepPath(2))}
                 />
               ) : null}
               <p className="m-0 text-[12px] text-(--muted)">
@@ -277,6 +281,7 @@ export function MarketingAutomationEditor({
           ) : null}
 
           <EmailFields
+            ownerId={email.id}
             id="marketing"
             value={form}
             onChange={patch}

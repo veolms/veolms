@@ -19,6 +19,8 @@ import type {
   WhatsAppTemplateDetail,
   WhatsAppTemplateDraft,
   WhatsAppTemplateListQuery,
+  SendWhatsAppTemplateRequest,
+  SendWhatsAppTestRequest,
   WhatsAppTemplateListResponse,
   WhatsAppTemplateSyncResponse,
 } from "@veolms/contracts";
@@ -98,6 +100,15 @@ export const whatsAppMarketingService = {
       draft,
     );
   },
+  sendTemplate(
+    id: string,
+    body: SendWhatsAppTemplateRequest,
+  ): Promise<WhatsAppCampaignTestResponse> {
+    return api.post<WhatsAppCampaignTestResponse>(
+      `${templatePath(id)}/send`,
+      body,
+    );
+  },
   duplicateTemplate(
     id: string,
     body: DuplicateWhatsAppTemplateRequest,
@@ -170,10 +181,13 @@ export const whatsAppMarketingService = {
   duplicateCampaign(id: string): Promise<WhatsAppCampaign> {
     return api.post<WhatsAppCampaign>(`${campaignPath(id)}/duplicate`, {});
   },
-  testCampaign(id: string): Promise<WhatsAppCampaignTestResponse> {
+  testCampaign(
+    id: string,
+    body: SendWhatsAppTestRequest,
+  ): Promise<WhatsAppCampaignTestResponse> {
     return api.post<WhatsAppCampaignTestResponse>(
       `${campaignPath(id)}/test`,
-      {},
+      body,
     );
   },
   scheduleCampaign(

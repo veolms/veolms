@@ -12,6 +12,7 @@ interface EnrolledCourseRow {
   enrolled_at: Date;
   progress_percent?: number | string | null;
   last_accessed_at?: Date | null;
+  access_expires_at: Date | null;
 }
 
 export function toEnrolledCourseContract(
@@ -37,5 +38,6 @@ export function toEnrolledCourseContract(
     enrolledAt: row.enrolled_at,
     progress,
     lastAccessedAt: row.last_accessed_at ?? null,
+    accessExpiresAt: row.access_expires_at?.toISOString() ?? null,
   };
 }

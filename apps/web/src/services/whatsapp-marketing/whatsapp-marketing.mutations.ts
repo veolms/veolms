@@ -2,6 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   CreateWhatsAppCampaignRequest,
   DuplicateWhatsAppTemplateRequest,
+  SendWhatsAppTemplateRequest,
+  SendWhatsAppTestRequest,
   UpdateWhatsAppCampaignRequest,
   WhatsAppCampaign,
   WhatsAppCampaignTestResponse,
@@ -147,8 +149,22 @@ export function useDuplicateWhatsAppCampaign() {
 }
 
 export function useTestWhatsAppCampaign() {
-  return useMutation<WhatsAppCampaignTestResponse, ApiError, string>({
-    mutationFn: (id) => service.testCampaign(id),
+  return useMutation<
+    WhatsAppCampaignTestResponse,
+    ApiError,
+    { id: string; body: SendWhatsAppTestRequest }
+  >({
+    mutationFn: ({ id, body }) => service.testCampaign(id, body),
+  });
+}
+
+export function useSendWhatsAppTemplate() {
+  return useMutation<
+    WhatsAppCampaignTestResponse,
+    ApiError,
+    { id: string; body: SendWhatsAppTemplateRequest }
+  >({
+    mutationFn: ({ id, body }) => service.sendTemplate(id, body),
   });
 }
 

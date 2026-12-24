@@ -7,6 +7,7 @@ import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "../../components/Button";
+import type { AutosyncKey } from "../../lib/autosync";
 import { ConfirmActionModal } from "../../shell/ConfirmActionModal";
 import { SendDialog } from "./SendDialog";
 
@@ -14,6 +15,7 @@ import { SendDialog } from "./SendDialog";
 export function CampaignControls({
   status,
   scheduledAt,
+  keepTime,
   count,
   note,
   isPending,
@@ -28,6 +30,8 @@ export function CampaignControls({
 }: {
   status: string;
   scheduledAt: string | null;
+  /** Where a new time is kept until it is saved. */
+  keepTime: AutosyncKey;
   /** Who gets it, for a scheduled one. Undefined while counting. */
   count: number | undefined;
   note?: ReactNode;
@@ -99,6 +103,7 @@ export function CampaignControls({
         <SendDialog
           later={dialog === "later"}
           scheduledAt={scheduledAt}
+          keep={dialog === "later" ? keepTime : undefined}
           count={count}
           note={note}
           isPending={isPending}

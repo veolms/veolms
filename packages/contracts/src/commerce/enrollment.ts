@@ -20,11 +20,28 @@ export const enrolledCourseSchema = z.strictObject({
    * watched, while `progress` may still round to 0.
    */
   lastAccessedAt: z.string().or(z.date()).nullable().optional(),
+  /**
+   * When the learner's access ends; null for access that does not. Absent
+   * from an answer built before the field existed.
+   */
+  accessExpiresAt: z.string().nullable().optional(),
 });
 export type EnrolledCourse = z.infer<typeof enrolledCourseSchema>;
 
+/** A course the learner held until its access period ran out. */
+export const endedCourseSchema = z.strictObject({
+  courseId: z.uuid(),
+  accessExpiresAt: z.string(),
+});
+export type EndedCourse = z.infer<typeof endedCourseSchema>;
+
 export const enrolledCoursesResponseSchema = z.strictObject({
   courses: z.array(enrolledCourseSchema),
+  /**
+   * Not among `courses`: they no longer open. A refunded or revoked course
+   * is in neither. Absent from an answer built before the field existed.
+   */
+  endedCourses: z.array(endedCourseSchema).optional(),
 });
 export type EnrolledCoursesResponse = z.infer<
   typeof enrolledCoursesResponseSchema
