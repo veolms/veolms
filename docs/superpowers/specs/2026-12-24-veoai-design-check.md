@@ -99,6 +99,8 @@ Words used below:
 
 ### 3. Should marketing (email and WhatsApp campaigns) be usable from chat?
 
+**Decided by Adarsh, 24 Dec 2026 (card VEO-8): not now.**
+
 **Recommended:** not in this build.
 
 **Why:** it is new in the app, the design never mentions it, it messages many people, WhatsApp can cost money, and its lists hold names, emails and numbers.
