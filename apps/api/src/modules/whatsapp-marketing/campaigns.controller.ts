@@ -4,6 +4,7 @@ import type {
   MarketingOverviewQuery,
   ScheduleWhatsAppCampaignRequest,
   SendWhatsAppTemplateRequest,
+  SendWhatsAppTestRequest,
   UpdateWhatsAppCampaignRequest,
   WhatsAppAudienceCountRequest,
   WhatsAppAudiencePreviewRequest,
@@ -43,8 +44,8 @@ export function createCampaignsController(service: CampaignsService) {
     remove: async (request: WithId) => await service.remove(request.params.id),
     duplicate: async (request: WithId) =>
       await service.duplicate(request.params.id, request.user!.id),
-    test: async (request: WithId) =>
-      await service.test(request.params.id, request.user!.id),
+    test: async (request: WithId<SendWhatsAppTestRequest>) =>
+      await service.test(request.params.id, request.user!.id, request.body),
     sendTemplate: async (request: WithId<SendWhatsAppTemplateRequest>) =>
       await service.sendTemplate(request.params.id, request.body),
     schedule: async (request: WithId<ScheduleWhatsAppCampaignRequest>) =>

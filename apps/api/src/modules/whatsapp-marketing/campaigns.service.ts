@@ -11,6 +11,7 @@ import {
   type MarketingLeadsResponse,
   type MarketingOverview,
   type SendWhatsAppTemplateRequest,
+  type SendWhatsAppTestRequest,
   type UpdateWhatsAppCampaignRequest,
   type WhatsAppAudience,
   type WhatsAppAudienceCountResponse,
@@ -41,7 +42,7 @@ import {
   campaignMessage,
   campaignProblem,
   messageRecord,
-  sampleVariables,
+  testVariables,
   type CampaignTemplate,
   type HeaderFile,
 } from "./campaign-message.ts";
@@ -325,9 +326,86 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     return { ...loaded, variables };
   }
 
-  /** Sends it to the signed-in staff member's own verified number. */
-  async function test(id: string, userId: string) {
-    const { template, headerFile, variables } = await ready(await required(id));
+  /**
+   * A template ready to try: the words typed, what the campaign has and the
+   * template's examples. A button with nowhere chosen opens the home page.
+   */
+  async function trial(
+    templateId: string,
+    typed: Record<string, string>,
+    saved: WhatsAppCampaignVariables = { values: {} },
+    noLocation = "Choose the location.",
+  ) {
+    assertCanSend();
+    const { template, headerFile } = await loadCampaignTemplate(
+      context,
+      templateId,
+      saved,
+    );
+    if (template.draft?.header.type === "location" && !saved.location) {
+      throw new AppError(409, "WHATSAPP_CAMPAIGN_NOT_READY", noLocation);
+    }
+    const variables = template.draft
+      ? testVariables(template.draft, typed, saved)
+      : saved;
+    const problem = campaignProblem(
+      template,
+      variables,
+      headerFile,
+      new Date(),
+      false,
+    );
+    if (problem) {
+      throw new AppError(409, "WHATSAPP_CAMPAIGN_NOT_READY", problem);
+    }
+    return { template, headerFile, variables };
+  }
+
+  /** A number somebody typed for a test: refused where it must not go. */
+  async function assertCanReceive(template: CampaignTemplate, phoneNo: string) {
+    if (!/^\+[1-9]\d{7,14}$/u.test(phoneNo)) {
+      throw new AppError(
+        409,
+        "WHATSAPP_INVALID_NUMBER",
+        "Enter a valid mobile number with its country code.",
+      );
+    }
+    if (template.category !== "marketing") return;
+    assertNotUsNumber(phoneNo);
+    if (await hasStoppedOffers(database, phoneNo)) {
+      throw new AppError(
+        409,
+        "WHATSAPP_STOPPED",
+        "This number has stopped our offers.",
+      );
+    }
+  }
+
+  /** To a given number, or to the signed-in staff member's own verified one. */
+  async function test(
+    id: string,
+    userId: string,
+    input: SendWhatsAppTestRequest = {},
+  ) {
+    const { phoneNo, values } = input ?? {};
+    const row = await required(id);
+    const loaded =
+      phoneNo || values
+        ? await trial(
+            row.template_id,
+            values ?? {},
+            readVariables(row.variables),
+          )
+        : await ready(row);
+    const { template, headerFile, variables } = loaded;
+    if (phoneNo) {
+      await assertCanReceive(template, phoneNo);
+      return await deliverTest(
+        { id, template, headerFile, variables },
+        { phone_no: phoneNo, user_id: null },
+        "",
+      );
+    }
     const person = await repository.findPerson(database, userId);
     if (!person?.phone_no || !person.phone_verified_at) {
       throw new AppError(
@@ -407,49 +485,13 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     templateId: string,
     { phoneNo, values }: SendWhatsAppTemplateRequest,
   ) {
-    assertCanSend();
-    const { template, headerFile } = await loadCampaignTemplate(
-      context,
+    const { template, headerFile, variables } = await trial(
       templateId,
-      { values: {} },
+      values ?? {},
+      undefined,
+      "A template with a location can only be sent in a campaign.",
     );
-    if (template.draft?.header.type === "location") {
-      throw new AppError(
-        409,
-        "WHATSAPP_CAMPAIGN_NOT_READY",
-        "A template with a location can only be sent in a campaign.",
-      );
-    }
-    const variables = template.draft
-      ? sampleVariables(template.draft, values ?? {})
-      : { values: {} };
-    const problem = campaignProblem(
-      template,
-      variables,
-      headerFile,
-      new Date(),
-      false,
-    );
-    if (problem) {
-      throw new AppError(409, "WHATSAPP_CAMPAIGN_NOT_READY", problem);
-    }
-    if (!/^\+[1-9]\d{7,14}$/u.test(phoneNo)) {
-      throw new AppError(
-        409,
-        "WHATSAPP_INVALID_NUMBER",
-        "Enter a valid mobile number with its country code.",
-      );
-    }
-    if (template.category === "marketing") {
-      assertNotUsNumber(phoneNo);
-      if (await hasStoppedOffers(database, phoneNo)) {
-        throw new AppError(
-          409,
-          "WHATSAPP_STOPPED",
-          "This number has stopped our offers.",
-        );
-      }
-    }
+    await assertCanReceive(template, phoneNo);
     return await deliverTest(
       { id: templateId, template, headerFile, variables },
       { phone_no: phoneNo, user_id: null },

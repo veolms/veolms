@@ -1454,5 +1454,74 @@ await test("a template is not sent by itself where it must not go", async () => 
   assert.equal((await sendTemplate(serviceNews, stopped)).status, 200);
 });
 
+await test("an unfinished campaign can be tried on any number, and not sent", async () => {
+  await forgetConsent();
+  const course = await createCourse(flow, { pricing: "paid", price: 999 });
+  const templateId = await approvedTemplate("try_it", {
+    body: "Hi {{first_name}}, {{course_name}} has {{lesson_count}} lessons.",
+    samples: {
+      "body.first_name": "Asha",
+      "body.course_name": "Git",
+      "body.lesson_count": "40",
+    },
+    buttons: [
+      { type: "url", text: "Buy now", url: "", tracked: true },
+      { type: "url", text: "See all", url: "", tracked: true },
+    ],
+  });
+  await learner();
+  const made = await admin.post<WhatsAppCampaign>(`${BASE}/campaigns`, {
+    name: "Half done",
+    templateId,
+    variables: {
+      values: { "body.course_name": { source: "text", value: "React" } },
+      links: {
+        "button.0": { to: "course", courseId: course.id, checkout: false },
+      },
+    },
+  });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const { id } = made.body.data!;
+  const to = indianNumber();
+
+  // What was typed for the test, then the campaign's, then the samples.
+  graph.sends.length = 0;
+  const tried = await action(id, "test", {
+    phoneNo: to,
+    values: { "body.first_name": "Ravi" },
+  });
+  assert.equal(tried.status, 200, JSON.stringify(tried.body));
+  assert.deepEqual(
+    graph.sends.map((send) => send.to),
+    [to],
+  );
+  assert.deepEqual(lastWords(), ["Ravi", "React", "40"]);
+  assert.match(await tap(tokenOf(0)), new RegExp(course.slug, "u"));
+  assert.doesNotMatch(await tap(tokenOf(1)), /courses/u);
+  assert.equal((await action(id, "test", { phoneNo: to })).status, 200);
+  assert.deepEqual(lastWords(), ["Asha", "React", "40"]);
+
+  graph.sends.length = 0;
+  const us = await action(id, "test", { phoneNo: "+12125550123" });
+  assert.equal(us.body.error?.code, "WHATSAPP_US_NUMBER");
+  for (const [name, body] of [
+    ["test", {}],
+    ["send", {}],
+    [
+      "schedule",
+      { scheduledAt: new Date(Date.now() + 3_600_000).toISOString() },
+    ],
+  ] as const) {
+    const refused = await action(id, name, body);
+    assert.equal(refused.status, 409, name);
+    assert.equal(refused.body.error?.code, "WHATSAPP_CAMPAIGN_NOT_READY");
+  }
+  assert.equal(graph.sends.length, 0);
+  // Trying it saved nothing.
+  assert.deepEqual(Object.keys((await read(id)).variables.values), [
+    "body.course_name",
+  ]);
+});
+
 await flow.close();
 server.close();

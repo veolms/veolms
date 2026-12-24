@@ -122,12 +122,14 @@ export function campaignProblem(
 }
 
 /**
- * What one send of a template by itself says: the words given, else the
- * template's own examples. An offer that ends is given a day.
+ * What a test says: the words typed for it, else the campaign's (`saved`),
+ * else the template's own examples. An offer that ends, and has no time
+ * left, is given a day.
  */
-export function sampleVariables(
+export function testVariables(
   draft: WhatsAppTemplateDraft,
   typed: Record<string, string>,
+  saved: WhatsAppCampaignVariables = { values: {} },
   now = new Date(),
 ): WhatsAppCampaignVariables {
   const buttons = (key: string) => {
@@ -139,8 +141,11 @@ export function sampleVariables(
   };
   const values: WhatsAppCampaignVariables["values"] = {};
   const set = (key: string, sample: string | undefined) => {
-    const words = typed[key] ?? sample?.trim();
-    if (words) values[key] = { source: "text", value: words };
+    const words = typed[key] ?? (saved.values[key] ? "" : sample?.trim());
+    const value = words
+      ? ({ source: "text", value: words } as const)
+      : saved.values[key];
+    if (value) values[key] = value;
   };
   for (const variable of whatsAppVariables(draft)) {
     const button = variable.part === "url" ? buttons(variable.key) : undefined;
@@ -151,11 +156,14 @@ export function sampleVariables(
   }
   const code = draft.buttons.find((button) => button.type === "copy_code");
   if (code) set(WHATSAPP_COPY_CODE_KEY, code.sample);
+  const ends = saved.offerExpiresAt;
   return {
+    ...saved,
     values,
-    offerExpiresAt: draft.offer?.hasExpiration
-      ? new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString()
-      : undefined,
+    offerExpiresAt:
+      draft.offer?.hasExpiration && !(ends && new Date(ends) > now)
+        ? new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString()
+        : ends,
   };
 }
 
