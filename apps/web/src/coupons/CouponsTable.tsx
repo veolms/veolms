@@ -4,7 +4,10 @@ import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
 
 import { Button } from "../components/Button";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
-import { PanelRowButton } from "../components/PanelRowButton";
+import {
+  openRowLineClasses,
+  PanelRowButton,
+} from "../components/PanelRowButton";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { CouponCopyButton } from "./CouponCopyButton";
 import { CouponsTableLoadingRows } from "./CouponsTableLoadingRows";
@@ -146,7 +149,7 @@ export function CouponsTable({
               key={coupon.id}
               data-open={open ? "" : undefined}
               // `item-look` marks a list row for SidePanel and the menus.
-              className="item-look transition-colors hover:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] relative flex items-center gap-2.5 px-3 py-2.75 @min-[40rem]/coupons:gap-3.5 @min-[40rem]/coupons:px-5"
+              className={`item-look transition-colors hover:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] relative flex items-center gap-2.5 px-3 py-2.75 @min-[40rem]/coupons:gap-3.5 @min-[40rem]/coupons:px-5 ${openRowLineClasses}`}
             >
               <CouponTicketStub
                 discountType={coupon.discountType}

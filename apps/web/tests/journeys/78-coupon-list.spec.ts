@@ -66,31 +66,39 @@ test("with a filter menu open, a row only closes it, but the row's switch works"
   });
 });
 
-test("after a press beside a menu that became a drag, Enter opens the row", async ({
-  page,
-  academy,
-}) => {
-  await academy.signInAsAdmin();
-  const { code } = await createCoupon(page);
-  await page.goto("/coupons");
-  await expect(row(page, code)).toBeVisible({ timeout: 60_000 });
-  const menu = page.getByRole("button", { name: "Done" });
-  await page
-    .getByRole("button", { name: /status/iu })
-    .first()
-    .click();
-  await expect(menu).toBeVisible();
-  const box = (await row(page, code).boundingBox())!;
-  await page.mouse.move(box.x + 5, box.y + 5);
-  await page.mouse.down();
-  await page.mouse.move(2, 2, { steps: 5 });
-  // Let go outside the window: the press ends in no click.
-  await page.mouse.move(-20, -20);
-  await page.mouse.up();
-  await expect(menu).toBeHidden();
-  await row(page, code).focus();
-  await page.keyboard.press("Enter");
-  await expect(codeField(page)).toHaveValue(code);
+test.describe("on a tablet", () => {
+  test.use({ viewport: { width: 900, height: 900 }, hasTouch: true });
+
+  test("after a finger beside a menu scrolled the page, Enter opens the row", async ({
+    page,
+    academy,
+  }) => {
+    await academy.signInAsAdmin();
+    const { code } = await createCoupon(page);
+    await page.goto("/coupons");
+    await expect(row(page, code)).toBeVisible({ timeout: 60_000 });
+    const menu = page.getByRole("button", { name: "Done" });
+    await page
+      .getByRole("button", { name: /status/iu })
+      .first()
+      .click();
+    await expect(menu).toBeVisible();
+    const box = (await row(page, code).boundingBox())!;
+    const touch = await page.context().newCDPSession(page);
+    const send = (type: "touchStart" | "touchMove" | "touchEnd", up?: number) =>
+      touch.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints:
+          up === undefined ? [] : [{ x: box.x + 5, y: box.y + 5 - up }],
+      });
+    await send("touchStart", 0);
+    for (const up of [15, 40, 70, 100]) await send("touchMove", up);
+    await send("touchEnd");
+    await expect(menu).toBeHidden();
+    await row(page, code).focus();
+    await page.keyboard.press("Enter");
+    await expect(codeField(page)).toHaveValue(code);
+  });
 });
 
 test.describe("on a phone", () => {
