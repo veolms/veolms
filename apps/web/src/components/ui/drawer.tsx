@@ -207,10 +207,12 @@ function Drawer({
     NonNullable<DrawerPrimitive.Root.Props["onOpenChange"]>
   >(
     (nextOpen, eventDetails) => {
-      // A pop-up over the sheet has the focus: its Escape, not the sheet's.
+      // A pop-up or menu over the sheet has the focus: its Escape, not the sheet's.
+      const { target } = eventDetails.event;
       if (
         eventDetails.reason === "escape-key" &&
-        isInTopModalLayer(eventDetails.event.target)
+        (isInTopModalLayer(target) ||
+          (target instanceof Element && target.closest("[role=menu]")))
       ) {
         eventDetails.cancel();
         eventDetails.allowPropagation();

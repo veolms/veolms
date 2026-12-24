@@ -24,6 +24,7 @@ import { ThemedSelect } from "../ThemedSelect";
 import { QuizRichTextField } from "../quizzes/QuizRichTextField";
 import { getApiError } from "../lib/api-error";
 import {
+  autosyncManager,
   readAutosyncDraftSync,
   removeAutosyncDraft,
   saveAutosyncDraft,
@@ -487,7 +488,12 @@ export function WorkshopForm({
       createdIdRef.current = created.id;
       createdFromRef.current = { draft, created };
       removeAutosyncDraft(NEW_WORKSHOP_DRAFT);
-      if (openRef.current) {
+      // Someone on their way out is not brought back to it.
+      if (
+        openRef.current &&
+        !leavingRef.current &&
+        !autosyncManager.isLeaving()
+      ) {
         finishedRef.current = true;
         onCreated(created.id);
       }
@@ -499,6 +505,8 @@ export function WorkshopForm({
   formRef.current = form;
   // A save can end after the panel has closed: it must not open it again.
   const openRef = useRef(true);
+  /** The panel was asked to close while that save still ran. */
+  const leavingRef = useRef(false);
   useEffect(() => {
     openRef.current = true;
     return () => {
@@ -544,6 +552,7 @@ export function WorkshopForm({
     // The kept copy stays in this browser and is asked about next time.
     if (autosync.isCopyHeld) return true;
     if (problem || !navigator.onLine) return false;
+    leavingRef.current = true;
     void autosync.flush().catch(() => {
       setNotice?.(
         "The last change to the workshop was not saved. Open it again to try once more.",
@@ -553,6 +562,7 @@ export function WorkshopForm({
   };
 
   const patch = (changes: Partial<FormState>) => {
+    leavingRef.current = false;
     autosync.update((current) => ({ ...current, ...changes }));
   };
 

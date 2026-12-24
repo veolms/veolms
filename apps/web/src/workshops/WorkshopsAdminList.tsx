@@ -85,6 +85,7 @@ export function CoverThumb({
 export function WorkshopsAdminList({
   items,
   tab,
+  search,
   isLoading,
   canManage,
   openId,
@@ -94,6 +95,7 @@ export function WorkshopsAdminList({
 }: {
   items: WorkshopAdminListItem[];
   tab: WorkshopAdminTab;
+  search: string;
   isLoading: boolean;
   canManage: boolean;
   /** The one open in the side panel. */
@@ -105,7 +107,12 @@ export function WorkshopsAdminList({
   if (isLoading) return <WorkshopsListLoadingRows />;
 
   if (items.length === 0) {
-    const copy = EMPTY_COPY[tab];
+    const copy = search.trim()
+      ? {
+          title: `Nothing matches "${search.trim()}"`,
+          body: "Try another word, or clear the search.",
+        }
+      : EMPTY_COPY[tab];
     return (
       <div className="grid place-items-center p-6 text-center sm:p-12">
         <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent)) sm:size-11">

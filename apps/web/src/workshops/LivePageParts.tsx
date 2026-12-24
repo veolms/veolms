@@ -226,7 +226,7 @@ export function LiveSearch({
         aria-label={label}
         aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
         data-search-shortcut-target=""
-        className={`${inputClass} w-full pl-9! pr-16!`}
+        className={`${inputClass} native-search-clear-hidden w-full pl-9! pr-16!`}
       />
       {value ? (
         <button

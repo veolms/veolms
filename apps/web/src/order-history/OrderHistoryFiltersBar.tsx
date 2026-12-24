@@ -102,7 +102,7 @@ export function OrderHistoryFiltersBar({
             aria-label="Search your orders, courses, or invoices"
             aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
             data-search-shortcut-target
-            className="w-full border-0 bg-transparent p-0 text-xs md:text-sm text-(--text-secondary) placeholder-(--muted) outline-none"
+            className="native-search-clear-hidden w-full border-0 bg-transparent p-0 text-xs md:text-sm text-(--text-secondary) placeholder-(--muted) outline-none"
           />
           <SearchShortcutHint />
           {searchQuery && (

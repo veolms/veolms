@@ -267,7 +267,7 @@ export function StudentsPage({
           className="p-3 sm:p-5 transition-all duration-200"
         >
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
+            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide">
               Total Learners
             </p>
             <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
@@ -286,7 +286,7 @@ export function StudentsPage({
           className="p-3 sm:p-5 transition-all duration-200"
         >
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
+            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide">
               Active Learners
             </p>
             <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-500">
@@ -305,7 +305,7 @@ export function StudentsPage({
           className="p-3 sm:p-5 transition-all duration-200"
         >
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
+            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide">
               Total Enrollments
             </p>
             <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
@@ -324,7 +324,7 @@ export function StudentsPage({
           className="p-3 sm:p-5 transition-all duration-200"
         >
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
+            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide">
               Avg Completion
             </p>
             <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/12 text-amber-500">

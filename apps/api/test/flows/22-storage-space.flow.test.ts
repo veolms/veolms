@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { STORAGE_DEFAULT_LIMIT_BYTES } from "@veolms/contracts";
+import { SYSTEM_NOTICES_USER_ID } from "@veolms/database";
 
 import {
   signedInAdmin,
@@ -141,6 +142,16 @@ await test("a learner has 2 GB to start with; staff have no limit", async () => 
   const staff = await mine(admin);
   assert.equal(staff.state, "unlimited");
   assert.equal(staff.limitBytes, null);
+});
+
+await test("the academy's own Notices sender is not one of the learners", async () => {
+  const listed = ok<{
+    learners: Learner[];
+    summary: { learners: number };
+  }>(await admin.get("/v1/storage/learners?limit=100"));
+  assert.ok(listed.learners.some((l) => l.userId === ana.userId));
+  assert.ok(!listed.learners.some((l) => l.userId === SYSTEM_NOTICES_USER_ID));
+  assert.equal(listed.summary.learners, listed.learners.length);
 });
 
 await test("a file that does not fit is refused; one that fits goes through and counts", async () => {

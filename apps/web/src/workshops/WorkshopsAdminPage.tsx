@@ -238,6 +238,7 @@ export function WorkshopsAdminPage({
           <WorkshopsAdminList
             items={items}
             tab={tab}
+            search={search}
             isLoading={list.isLoading}
             canManage={canManage}
             openId={openWorkshop ?? meeting}
