@@ -386,7 +386,7 @@ await test("a learner who is not in a course is refused its outline; a bad id, a
   );
 });
 
-await test("the extension's token reaches the tree and no other learner route", async () => {
+await test("the extension's token reaches the tree but not the browser-only learner routes", async () => {
   const { course, client } = await partOfACourse();
   const { editor, token } = await editorToken(client);
 
@@ -400,7 +400,6 @@ await test("the extension's token reaches the tree and no other learner route", 
   for (const path of [
     `/v1/learning-progress/${course.slug}`,
     "/v1/notifications",
-    "/v1/me/quizzes",
   ]) {
     const refused = await editor.request("GET", path, undefined, bearer(token));
     assert.equal(refused.status, 401, `${path} needs a browser`);

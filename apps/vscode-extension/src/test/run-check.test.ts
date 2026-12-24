@@ -12,7 +12,7 @@ import { ApiError, WrongAccountError } from "../api.ts";
 import { mayMove, type Attempt } from "../attempts.ts";
 import type { LabState } from "../lab-state.ts";
 import { NOT_DOWNLOADED, type LabSuite } from "../lab-suite.ts";
-import { showLab } from "../lab-run.ts";
+import { checkNode, nodeStopped, showLab } from "../lab-run.ts";
 import { createOutbox } from "../outbox.ts";
 import { createLazyTerminal } from "../lazy-terminal.ts";
 import { createRunCheck, uuidv7, type RunState } from "../run-check.ts";
@@ -113,10 +113,13 @@ function setup(
   const reports: Array<[number, number]> = [];
   let cleared = 0;
   const refreshed: string[] = [];
+  const revealed: string[] = [];
+  const stateWrites: unknown[][] = [];
   const bar = {
     text: "",
     show: () => calls.push("show"),
     hide: () => calls.push("hide"),
+    dropPage: () => calls.push("dropPage"),
   };
   let runIndex = 0;
   const deps = {
@@ -217,6 +220,7 @@ function setup(
     suites: {
       read: async () => (opts.suite === false ? undefined : suiteOf(kind)),
       write: async () => {},
+      writeState: async (...a: unknown[]) => void stateWrites.push(a),
     },
     terminal: {
       show: () => calls.push("terminal.show"),
@@ -229,6 +233,10 @@ function setup(
       },
     } as never,
     harness: "/h/check-harness.js",
+    reveal: async (file: string) => {
+      calls.push("reveal");
+      revealed.push(file);
+    },
     nodePath: opts.nodePath ?? (async () => "node"),
     saveFiles: async () => void calls.push("save"),
     readFiles: async () => [{ path: "main.js", content: "x" }],
@@ -278,6 +286,8 @@ function setup(
     timers,
     timerMs,
     refreshed,
+    revealed,
+    stateWrites,
     reports,
     cleared: () => cleared,
   };
@@ -300,6 +310,22 @@ describe("run & check", () => {
     await first;
     assert.equal(t.runs[0]!.signal!.aborted, true);
     assert.equal(t.attemptsAdded.length, 1);
+  });
+
+  it("the learner's own server is stopped right before the program starts, for node labs only", async () => {
+    const n = setup({ kind: "node" });
+    (n.deps as { beforeProgram?: () => void }).beforeProgram = () =>
+      void n.calls.push("before");
+    await createRunCheck(n.deps).run(lab("node"), "/f");
+    assert.deepEqual(
+      n.calls.filter((c) => c === "before" || c === "program"),
+      ["before", "program"],
+    );
+    const f = setup();
+    (f.deps as { beforeProgram?: () => void }).beforeProgram = () =>
+      void f.calls.push("before");
+    await createRunCheck(f.deps).run(lab("function"), "/f");
+    assert.equal(f.calls.includes("before"), false);
   });
 
   it("node labs run the program for 1500 ms with PORT before the checks; function labs skip it", async () => {
@@ -394,6 +420,22 @@ describe("run & check", () => {
     assert.deepEqual(
       t.queued.map((q) => open(q.envelope).nodeVersion),
       ["", "v22.1.0", "v22.1.0"],
+    );
+  });
+
+  it("each Node.js used is asked for its own version", async () => {
+    const t = setup({ results: [[result("a", true)], [result("a", true)]] });
+    let node = "node";
+    (t.deps as any).nodePath = async () => node;
+    (t.deps as any).nodeVersion = async (n: string) =>
+      n === "node" ? "v20.0.0" : "v24.0.0";
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    node = "/vs/code";
+    await rc.run(lab("function"), "/f");
+    assert.deepEqual(
+      t.queued.map((q) => open(q.envelope).nodeVersion),
+      ["v20.0.0", "v24.0.0"],
     );
   });
 
@@ -497,7 +539,7 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     t.interrupts.forEach((l) => l());
     await run;
     assert.equal(seen.at(-1)![1], "idle");
-    assert.equal(t.calls.at(-1), "hide");
+    assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
     assert.equal(t.attemptsAdded.length, 0);
   });
 
@@ -506,8 +548,8 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     const rc = createRunCheck(t.deps);
     const seen = phases(rc);
     await rc.run(lab("function"), "/f");
-    assert.deepEqual(seen, []);
-    assert.equal(t.calls.at(-1), "hide");
+    assert.deepEqual(seen, [[keyOf(ID), "stopped"]]);
+    assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
   });
 
   it("no Node: the status bar is hidden and no run is shown", async () => {
@@ -519,9 +561,9 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     const rc = createRunCheck(t.deps);
     const seen = phases(rc);
     await rc.run(lab("function"), "/f");
-    assert.deepEqual(seen, []);
+    assert.deepEqual(seen, [[keyOf(ID), "stopped"]]);
     assert.ok(t.written.includes("Node.js is missing."));
-    assert.equal(t.calls.at(-1), "hide");
+    assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
   });
 
   it("an error thrown after the run began leaves the lab idle and still throws", async () => {
@@ -532,7 +574,7 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
       message: "disk full",
     });
     assert.equal(seen.at(-1)![1], "idle");
-    assert.equal(t.calls.at(-1), "hide");
+    assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
   });
 
   it("a checker that could not run keeps its own words on the bar", async () => {
@@ -545,9 +587,9 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     const rc = createRunCheck(t.deps);
     const seen = phases(rc);
     await rc.run(lab("function"), "/f");
-    assert.equal(t.bar.text, "✗ Could not run the checks");
+    assert.equal(t.bar.text, "$(error) Could not run the checks");
     assert.ok(!t.calls.includes("hide"));
-    assert.equal(seen.at(-1)![1], "idle");
+    assert.equal(seen.at(-1)![1], "stopped");
   });
 
   it("the status bar shows only the lab whose result it holds", async () => {
@@ -558,6 +600,132 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     rc.showStatusFor(keyOf(OTHER));
     rc.showStatusFor(keyOf(ID));
     assert.deepEqual(t.calls, ["hide", "show"]);
+  });
+});
+
+const NO_NODE =
+  "This file is TypeScript. Running it needs Node.js 22.18 or newer (or 23.6 or newer). Install it, then close and reopen VS Code.";
+/** What labs-commands.ts throws when neither the learner's Node.js nor VS Code's can run the file. */
+const noNode = async (): Promise<string> => {
+  const check = await checkNode(
+    {
+      exec: () => Promise.reject(new Error("ENOENT")),
+      inside: { node: "/vs/code", version: "v20.16.0" },
+    },
+    "main.ts",
+  );
+  assert.ok(!check.ok);
+  throw nodeStopped(check);
+};
+const BROKEN = async () => ({ results: [], durationMs: 1, error: "boom" });
+
+describe("a run stays in the Lab tab", () => {
+  it("a run never shows the terminal by itself", async () => {
+    for (const kind of ["function", "node"] as const) {
+      const t = setup({ kind });
+      await createRunCheck(t.deps).run(lab(kind), "/f");
+      assert.equal(t.attemptsAdded.length, 1);
+      assert.ok(!t.calls.includes("terminal.show"), kind);
+    }
+  });
+
+  it("no Node.js: the lab is stopped with the way to get it", async () => {
+    const t = setup({ nodePath: noNode });
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    assert.deepEqual(seen.at(-1), {
+      phase: "stopped",
+      message: NO_NODE,
+      link: { label: "Download Node.js", url: "https://nodejs.org" },
+    });
+    assert.ok(t.written.includes(NO_NODE));
+  });
+
+  it("the checks cannot be read: stopped with the reason", async () => {
+    const t = setup({ suite: false });
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    assert.deepEqual(seen, [{ phase: "stopped", message: NOT_DOWNLOADED }]);
+  });
+
+  it("the program does not start: stopped with the checker's error", async () => {
+    const t = setup({ kind: "node" });
+    (t.deps as any).runChecks = BROKEN;
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("node"), "/f");
+    assert.deepEqual(seen.at(-1), { phase: "stopped", message: "boom" });
+    assert.ok(t.written.includes("boom"));
+  });
+
+  it("another account signed in meanwhile: no stopped state reaches it", async () => {
+    for (const [why, opts, extra] of [
+      ["checks", { suite: false }, {}],
+      ["node", { nodePath: noNode }, {}],
+      ["checker", {}, { runChecks: BROKEN }],
+    ] as const) {
+      const t = setup(opts);
+      let who = "acct-A";
+      Object.assign(t.deps as object, extra, {
+        saveFiles: async () => void (who = "acct-B"),
+      });
+      (t.deps as any).api.account = async () => who;
+      const rc = createRunCheck(t.deps);
+      const seen = states(rc);
+      await rc.run(lab("function"), "/f");
+      assert.ok(!seen.some((s) => s.phase === "stopped"), why);
+    }
+  });
+
+  it("why a run stopped leaves the screen when another account signs in", async () => {
+    const t = setup({ suite: false });
+    let who = "acct-A";
+    (t.deps as any).api.account = async () => who;
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    await rc.run(lab("function"), "/f");
+    who = "acct-B";
+    await rc.accountChanged(SITE);
+    assert.deepEqual(seen.at(-1), { phase: "idle" });
+  });
+
+  it("a stop hides the last lab's result from the status bar", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    (t.deps as any).nodePath = noNode;
+    const seen = phases(rc);
+    await rc.run(lab("function", OTHER), "/g");
+    assert.equal(seen.at(-1)![1], "stopped");
+    assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
+    t.calls.length = 0;
+    rc.showStatusFor(keyOf(ID));
+    assert.deepEqual(t.calls, ["hide"]);
+  });
+
+  it("a run brings its lab into view when it starts", async () => {
+    for (const [opts, first] of [
+      [{}, "running"],
+      [{ nodePath: noNode }, "stopped"],
+    ] as const) {
+      const t = setup(opts);
+      const rc = createRunCheck(t.deps);
+      rc.onState((e) => t.calls.push(e.state.phase));
+      await rc.run(lab("function"), "/f");
+      assert.deepEqual(t.revealed, [join("/f", "main.js")]);
+      assert.ok(t.calls.indexOf("reveal") < t.calls.indexOf(first), first);
+    }
+  });
+
+  it("a lab that cannot be brought into view is still checked", async () => {
+    const t = setup();
+    (t.deps as any).reveal = async () => {
+      throw new Error("no editor");
+    };
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    assert.equal(t.attemptsAdded.length, 1);
   });
 });
 
@@ -593,6 +761,25 @@ describe("opening and the terminal", () => {
     lazy.show();
     assert.equal(made, 2);
   });
+
+  it("a run right after we closed the terminal ourselves uses a new terminal", () => {
+    // A quiz closes its own terminal when it ends; VS Code says so only later.
+    let made = 0;
+    const disposed: number[] = [];
+    const lazy = createLazyTerminal(() => {
+      const n = ++made;
+      return {
+        show() {},
+        dispose: () => void disposed.push(n),
+        onClose() {},
+      } as never;
+    });
+    lazy.show();
+    lazy.dispose();
+    assert.deepEqual(disposed, [1]);
+    lazy.show();
+    assert.equal(made, 2);
+  });
 });
 
 const answerOf = (
@@ -603,6 +790,7 @@ const answerOf = (
     results?: CheckResult[];
     node?: string | null;
     rerun?: boolean;
+    state?: object;
   } = {},
 ) => {
   const results = o.results ?? [];
@@ -621,7 +809,7 @@ const answerOf = (
       serverNodeVersion: o.node === undefined ? "v22.1.0" : o.node,
       results,
     },
-    state: {},
+    state: o.state ?? {},
   } as never;
 };
 const settle = async () => {
@@ -632,6 +820,66 @@ const states = (rc: ReturnType<typeof createRunCheck>) => {
   rc.onState((e) => seen.push(e.state));
   return seen;
 };
+
+describe("what the server says about hints and the answer", () => {
+  const known = {
+    attempts: 4,
+    failedAttempts: 3,
+    passed: false,
+    firstPassedAt: null,
+    solutionViewed: false,
+    solutionAvailable: true,
+    bestSolveSeconds: null,
+  };
+  const run = async (opts: Parameters<typeof setup>[0], author?: string) => {
+    const t = setup(opts);
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    const id = t.attemptsAdded[0]!.attemptId!;
+    t.refreshed.length = 0;
+    await rc.answer(
+      keyOf(ID),
+      id,
+      answerOf(id, { agreed: true, state: known }),
+      author,
+    );
+    return t;
+  };
+  it("keeps the counts under the attempt's author, not the signed-in account", async () => {
+    const t = await run({}, "acct-B");
+    assert.deepEqual(t.stateWrites, [
+      [
+        "acct-B",
+        keyOf(ID),
+        { failedAttempts: 3, passed: false, solutionAvailable: true },
+      ],
+    ]);
+    // B is not who is signed in: nothing of B's is drawn for A.
+    assert.deepEqual(t.refreshed, []);
+  });
+  it("keeps them for the author and redraws for the signed-in account", async () => {
+    const t = await run({}, "acct-A");
+    assert.equal(t.stateWrites[0]![0], "acct-A");
+    assert.ok(t.refreshed.includes(keyOf(ID)));
+  });
+  it("with no author named, whose counts they are is unknown: none are kept", async () => {
+    const t = await run({});
+    assert.deepEqual(t.stateWrites, []);
+  });
+  it("an answer for an attempt with no record redraws only for its own account", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    const reply = answerOf("gone", { agreed: true, state: known });
+    await rc.answer(keyOf(ID), "gone", reply, "acct-B");
+    assert.deepEqual(t.refreshed, []);
+    await rc.answer(keyOf(ID), "gone", reply, "acct-A");
+    assert.deepEqual(t.refreshed, [keyOf(ID)]);
+  });
+  it("nobody signed in: nothing is stored", async () => {
+    const t = await run({ author: null });
+    assert.deepEqual(t.stateWrites, []);
+  });
+});
 
 describe("the server's verdict", () => {
   it("a local pass shows passed on your computer and checking, not a green mark", async () => {
@@ -659,7 +907,7 @@ describe("the server's verdict", () => {
   it("offline, a fail keeps its failing count and the waiting text", async () => {
     const t = setup({ stillQueued: true, results: [[result("a", false)]] });
     await createRunCheck(t.deps).run(lab("function"), "/f");
-    assert.equal(t.bar.text, "✗ 1 check failing");
+    assert.equal(t.bar.text, "$(error) 1 check failing");
     assert.ok(
       t.written.includes(
         "Waiting to send. It is sent when you are back online.",
@@ -685,7 +933,7 @@ describe("the server's verdict", () => {
     );
     assert.ok(t.written.includes("Confirmed by ProCodrr"));
     assert.deepEqual(t.reports.at(-1), [1, 1]);
-    assert.equal(t.bar.text, "✓ 1 of 1");
+    assert.equal(t.bar.text, "$(pass-filled) Passed");
     const last = seen.at(-1)!;
     assert.ok(last.phase === "finished" && last.status === "confirmed");
     assert.equal(t.attemptsAdded[0]!.status, "confirmed");
@@ -717,7 +965,7 @@ describe("the server's verdict", () => {
     assert.match(text, /server says no/);
     assert.ok(t.cleared() > before);
     assert.deepEqual(t.reports.at(-1), [1, 2]);
-    assert.equal(t.bar.text, "✗ 1 check failing");
+    assert.equal(t.bar.text, "$(error) 1 check failing");
     const last = seen.at(-1)!;
     assert.ok(last.phase === "finished" && last.status === "different");
   });
@@ -743,7 +991,7 @@ describe("the server's verdict", () => {
       );
       assert.equal(
         t.written.includes(
-          `Your Node version (v22.1.0) gave a different result from ProCodrr's (${server}).`,
+          `Node.js v22.1.0 on your computer gave a different result from ProCodrr's (${server}).`,
         ),
         expected,
       );
@@ -836,7 +1084,7 @@ describe("the server's verdict", () => {
       answerOf(id, { agreed: true, results: [result("a", false)] }),
     );
     assert.ok(!t.written.some((l) => l.includes("Confirmed by")));
-    assert.equal(t.bar.text, "✗ 1 check failing");
+    assert.equal(t.bar.text, "$(error) 1 check failing");
     assert.deepEqual(t.reports.at(-1), [0, 1]);
   });
 
@@ -1145,7 +1393,7 @@ describe("the strip follows the stored status", () => {
     await rc.resync(keyOf(ID));
     const last = seen.at(-1)!;
     assert.ok(last.phase === "finished" && last.status === "confirmed");
-    assert.equal(t.bar.text, "✓ 1 of 1");
+    assert.equal(t.bar.text, "$(pass-filled) Passed");
   });
 });
 

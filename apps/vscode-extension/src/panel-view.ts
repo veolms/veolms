@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 
 import { FLAVOUR, id } from "./flavour.ts";
+import { logoFile } from "./logo.ts";
 import type { PanelIcon, PanelView } from "./panel.ts";
 
 /** The one panel: a webview beside the active editor, kept alive while hidden. */
@@ -21,13 +22,14 @@ export function createWebviewView(extensionUri: vscode.Uri): PanelView {
   return {
     show(html, title, icon?: PanelIcon) {
       panel.title = title;
-      // The part's tile in the tab (the webview itself loads nothing local).
-      panel.iconPath = icon
-        ? {
-            light: tile(icon, "light"),
-            dark: tile(icon, "dark"),
-          }
-        : undefined;
+      // Notes and quiz wear their tile in the tab, labs and web pages the logo.
+      panel.iconPath =
+        icon === "practice" || icon === "web"
+          ? vscode.Uri.file(logoFile(extensionUri.fsPath, FLAVOUR.name))
+          : icon && {
+              light: tile(icon, "light"),
+              dark: tile(icon, "dark"),
+            };
       panel.webview.html = html;
       // No column given: a panel the learner moved stays where they put it.
       panel.reveal();

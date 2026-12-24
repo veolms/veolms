@@ -153,6 +153,9 @@ export const permissions = [
   // Anyone on the team always sees the tasks they own, made or were given.
   "tasks.read",
   "tasks.manage",
+
+  // Email marketing: broadcasts, automations and their reports.
+  "marketing.manage",
 ] as const;
 
 /** Every key that opens a section of the Analytics page. */

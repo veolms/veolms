@@ -1,4 +1,4 @@
-export { runChecks } from "./run-checks.ts";
+export { runAsNode, runChecks } from "./run-checks.ts";
 export type {
   CheckInput,
   CheckOptions,

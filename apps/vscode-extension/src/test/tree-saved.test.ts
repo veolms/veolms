@@ -1,0 +1,309 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { z } from "zod";
+
+import { ApiError } from "../api.ts";
+import { labLocations } from "../lab-layout.ts";
+import { createContinue } from "../last-opened.ts";
+import type { SavedOutlines } from "../saved-outline.ts";
+import { createTreeModel } from "../tree-model.ts";
+
+const SITE = "https://learn.example.com";
+const id = () => crypto.randomUUID();
+const course = { id: id(), title: "Node", slug: "node" };
+const lesson = (over: Record<string, unknown> = {}) => ({
+  id: id(),
+  title: "Intro",
+  slug: "1",
+  locked: false,
+  lockReason: null,
+  done: false,
+  hasNotes: false,
+  quizAssignmentId: null,
+  labs: [{ assignmentId: id(), title: "Lab", kind: "function", done: false }],
+  ...over,
+});
+const outlineOf = (lessons: unknown[]) => ({
+  course,
+  sections: [{ id: id(), title: "Basics", lessons }],
+});
+
+function memory(): SavedOutlines & { kept: Map<string, unknown> } {
+  const kept = new Map<string, unknown>();
+  return {
+    kept,
+    readCourses: async (a, s) => kept.get(`c|${a}|${s}`) as never,
+    writeCourses: async (a, s, v) => void kept.set(`c|${a}|${s}`, v),
+    readOutline: async (a, s, c) => kept.get(`o|${a}|${s}|${c}`) as never,
+    writeOutline: async (a, s, c, v) => void kept.set(`o|${a}|${s}|${c}`, v),
+  };
+}
+
+function setup(opts: {
+  saved: SavedOutlines;
+  outline?: () => unknown;
+  error?: () => unknown;
+  who?: () => string | undefined;
+}) {
+  const model = createTreeModel({
+    sites: { active: () => SITE },
+    tokens: { get: async () => ({ token: "t", tokenId: "i", userName: "A" }) },
+    saved: opts.saved,
+    who: async () => (opts.who ? opts.who() : "a"),
+    api: {
+      get: async (_s: string, path: string, schema: z.ZodType) => {
+        const err = opts.error?.();
+        if (err) throw err;
+        return schema.parse(
+          path.endsWith("/outline") ? opts.outline!() : { courses: [course] },
+        );
+      },
+    },
+  } as never);
+  return model;
+}
+
+const labels = async (model: ReturnType<typeof setup>) => {
+  const [c] = await model.children(undefined);
+  return {
+    first: model.describe(c!),
+    c: c!,
+    kids: c ? await model.children(c) : [],
+  };
+};
+
+describe("tree with a saved copy", () => {
+  it("an online read of courses and outline is written for that account", async () => {
+    const saved = memory();
+    const model = setup({ saved, outline: () => outlineOf([lesson()]) });
+    const { c } = await labels(model);
+    assert.deepEqual(saved.kept.get(`c|a|${SITE}`), [course]);
+    await model.children(c);
+    assert.ok(saved.kept.get(`o|a|${SITE}|${course.id}`));
+  });
+
+  it("a network error shows the saved courses and sections, and asks again next time", async () => {
+    const saved = memory();
+    await setup({ saved, outline: () => outlineOf([lesson()]) }).children(
+      (
+        await setup({ saved, outline: () => outlineOf([lesson()]) }).children(
+          undefined,
+        )
+      )[0],
+    );
+    let down = true;
+    const model = setup({
+      saved,
+      error: () => (down ? new ApiError(0, "offline") : undefined),
+      outline: () => outlineOf([lesson()]),
+    });
+    const [c] = await model.children(undefined);
+    assert.equal(model.describe(c!).label, "Node");
+    const [s] = await model.children(c!);
+    assert.equal(model.describe(s!).label, "Basics");
+    down = false;
+    model.refresh();
+    const [c2] = await model.children(undefined);
+    assert.equal(model.describe(c2!).label, "Node");
+  });
+
+  it("a server error (500) also falls back", async () => {
+    const saved = memory();
+    saved.kept.set(`c|a|${SITE}`, [course]);
+    const model = setup({ saved, error: () => new ApiError(503, "down") });
+    const [c] = await model.children(undefined);
+    assert.equal(model.describe(c!).label, "Node");
+  });
+
+  for (const [status, text] of [
+    [403, /do not have access/i],
+    [401, /sign in/i],
+  ] as const)
+    it(`a ${status} shows its message, never the saved copy`, async () => {
+      const saved = memory();
+      saved.kept.set(`c|a|${SITE}`, [course]);
+      const model = setup({ saved, error: () => new ApiError(status, "no") });
+      const kids = await model.children(undefined);
+      assert.equal(kids.length, 1);
+      assert.equal(kids[0]!.kind, "message");
+      assert.match(model.describe(kids[0]!).label, text);
+    });
+
+  it("a 404 on the outline shows a message, never the saved outline", async () => {
+    const saved = memory();
+    saved.kept.set(`o|a|${SITE}|${course.id}`, outlineOf([lesson()]));
+    let fail = false;
+    const model = setup({
+      saved,
+      error: () => (fail ? new ApiError(404, "gone") : undefined),
+      outline: () => outlineOf([lesson()]),
+    });
+    const [c] = await model.children(undefined);
+    fail = true;
+    const kids = await model.children(c!);
+    assert.equal(kids[0]!.kind, "message");
+  });
+
+  it("the saved outline had the lesson open; the online read says locked: the copy is rewritten and its labs leave the list", async () => {
+    const saved = memory();
+    const open = lesson({ id: "11111111-1111-4111-8111-111111111111" });
+    saved.kept.set(`o|a|${SITE}|${course.id}`, outlineOf([open]));
+    const model = setup({
+      saved,
+      outline: () =>
+        outlineOf([{ ...open, locked: true, lockReason: "not_in_access" }]),
+    });
+    const [c] = await model.children(undefined);
+    await model.children(c!);
+    const copy = saved.kept.get(`o|a|${SITE}|${course.id}`) as ReturnType<
+      typeof outlineOf
+    >;
+    assert.equal(
+      (copy.sections[0]!.lessons[0] as { locked: boolean }).locked,
+      true,
+    );
+    assert.equal(labLocations(copy as never).size, 0);
+  });
+
+  it("a reply that arrives after the account changed is not saved, shown or cached", async () => {
+    const saved = memory();
+    let account = "a";
+    const model = setup({
+      saved,
+      who: () => account,
+      outline: () => {
+        account = "b"; // B signs in while A's reply is on the way
+        return outlineOf([lesson()]);
+      },
+    });
+    // courses reply: switch happens in the outline call below, so first load courses as A.
+    const [c] = await model.children(undefined);
+    const kids = await model.children(c!);
+    assert.equal(kids[0]!.kind, "message");
+    assert.equal(saved.kept.has(`o|a|${SITE}|${course.id}`), false);
+    assert.equal(saved.kept.has(`o|b|${SITE}|${course.id}`), false);
+    // B asks for itself later: nothing of A's was cached.
+    const again = await model.children(c!);
+    assert.equal(again[0]!.kind, "section");
+    assert.ok(saved.kept.has(`o|b|${SITE}|${course.id}`));
+  });
+
+  it("a course list reply that arrives after the account changed is dropped", async () => {
+    const saved = memory();
+    let account = "a";
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      tokens: {
+        get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+      },
+      saved,
+      who: async () => account,
+      api: {
+        get: async (_s: string, _p: string, schema: z.ZodType) => {
+          account = "b";
+          return schema.parse({ courses: [course] });
+        },
+      },
+    } as never);
+    const kids = await model.children(undefined);
+    assert.equal(kids[0]!.kind, "message");
+    assert.equal(saved.kept.size, 0);
+  });
+
+  it("a network failure after the account changed shows no saved copy of the old account", async () => {
+    const saved = memory();
+    saved.kept.set(`c|a|${SITE}`, [course]);
+    saved.kept.set(`o|a|${SITE}|${course.id}`, outlineOf([lesson()]));
+    let account = "a";
+    let fail = false;
+    const model = setup({
+      saved,
+      who: () => account,
+      outline: () => outlineOf([lesson()]),
+      error: () => {
+        if (!fail) return undefined;
+        account = "b"; // B signs in while the request is in flight, then it fails
+        return new ApiError(0, "offline");
+      },
+    });
+    fail = true;
+    const shown = await model.children(undefined);
+    assert.equal(shown[0]!.kind, "message");
+    // outline path: load the course row while up, then fail
+    account = "a";
+    fail = false;
+    model.refresh();
+    const [row] = await model.children(undefined);
+    model.refresh(course.id);
+    account = "a";
+    fail = true;
+    const kids = await model.children(row!);
+    assert.equal(kids[0]!.kind, "message");
+  });
+});
+
+describe("offline, the list and its first row", () => {
+  it("one draw asks the server for the course list once", async () => {
+    const saved = memory();
+    saved.kept.set(`c|a|${SITE}`, [course]);
+    saved.kept.set(`o|a|${SITE}|${course.id}`, outlineOf([lesson()]));
+    let asked = 0;
+    const continuing = createContinue({
+      who: async () => "a",
+      last: () => undefined,
+      onlyCourse: (site) => model.onlyCourse(site),
+      cachedOutline: (site, id) => model.cachedOutline(site, id),
+      outline: (site, id, fresh) => model.outline(site, id, fresh),
+      quizPassed: async () => undefined,
+    });
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      tokens: {
+        get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+      },
+      saved,
+      who: async () => "a",
+      continueRow: (site: string, only?: string) => continuing.row(site, only),
+      api: {
+        get: async (_s: string, path: string) => {
+          if (path === "/editor/courses") asked++;
+          throw new ApiError(0, "offline");
+        },
+      },
+    } as never);
+    const [first] = await model.children(undefined);
+    assert.equal(model.describe(first!).label, "Start: Lab");
+    assert.equal(asked, 1);
+    await model.children(undefined);
+    assert.equal(asked, 2);
+  });
+});
+
+describe("an outline the site answered with", () => {
+  it("is told to the listener; a saved copy is not", async () => {
+    const saved = memory();
+    const told: unknown[] = [];
+    let down = false;
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      tokens: {
+        get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+      },
+      saved,
+      who: async () => "a",
+      loaded: (outline: unknown) => void told.push(outline),
+      api: {
+        get: async (_s: string, _p: string, schema: z.ZodType) => {
+          if (down) throw new ApiError(0, "offline");
+          return schema.parse(outlineOf([lesson()]));
+        },
+      },
+    } as never);
+    await model.outline(SITE, course.id);
+    assert.equal(told.length, 1);
+    down = true;
+    await model.outline(SITE, course.id, true);
+    assert.equal(told.length, 1);
+  });
+});

@@ -1,5 +1,6 @@
 import type {
   AcademyEnrollmentListItem,
+  EndedCourse,
   EnrolledCourse,
 } from "@veolms/contracts";
 import type { Executor } from "../shared/repository.types.ts";
@@ -33,7 +34,13 @@ export interface EnrollmentService {
   listEnrolledCourses(
     userId: string,
     userRoles?: readonly string[],
+    now?: Date,
   ): Promise<EnrolledCourse[]>;
+  /**
+   * Courses whose access period ran out, with the day it did. Give both lists
+   * the same `now`, or a course ending in between is in both.
+   */
+  listEndedCourses(userId: string, now: Date): Promise<EndedCourse[]>;
   /**
    * The learner's active enrolments with their progress, as
    * `listEnrolledCourses` reports it, without the card details (no
@@ -151,10 +158,12 @@ export function createEnrollmentService({
   async function listEnrolledCourses(
     userId: string,
     userRoles?: readonly string[],
+    now?: Date,
   ): Promise<EnrolledCourse[]> {
     const rows = await enrollmentRepo.listEnrolledCoursesForUser(
       database,
       userId,
+      now,
     );
 
     const resolvedThumbnails = await Promise.all(
@@ -180,7 +189,29 @@ export function createEnrollmentService({
         enrolled_at: row.enrolled_at,
         progress_percent: row.progress_percent,
         last_accessed_at: row.last_accessed_at,
+        access_expires_at: row.access_expires_at,
       }),
+    );
+  }
+
+  async function listEndedCourses(
+    userId: string,
+    now: Date,
+  ): Promise<EndedCourse[]> {
+    const rows = await enrollmentRepo.listEndedCoursesForUser(
+      database,
+      userId,
+      now,
+    );
+    return rows.flatMap((row) =>
+      row.access_expires_at
+        ? [
+            {
+              courseId: row.course_id,
+              accessExpiresAt: row.access_expires_at.toISOString(),
+            },
+          ]
+        : [],
     );
   }
 
@@ -321,6 +352,7 @@ export function createEnrollmentService({
   return {
     listAcademyEnrollments,
     listEnrolledCourses,
+    listEndedCourses,
     listEnrollmentProgress,
     unenrollFromCourse,
     getEnrollmentStats,

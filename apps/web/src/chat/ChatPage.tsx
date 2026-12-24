@@ -25,7 +25,7 @@ import {
   useChatStream,
   useUpdateMyChatState,
 } from "../services/chat";
-import { ShortcutsDialog } from "./ChatExtras";
+import { ShortcutsDialog } from "../shortcuts/ShortcutsDialog";
 import { ChatIconTheme } from "./ChatControls";
 import { ChatHome } from "./ChatHome";
 import { ChatList, type ListPanel } from "./ChatList";
@@ -682,7 +682,10 @@ export function ChatPage() {
         ) : null}
 
         {shortcutsOpen ? (
-          <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />
+          <ShortcutsDialog
+            place="chat"
+            onClose={() => setShortcutsOpen(false)}
+          />
         ) : null}
         <ToastNotification message={toast} onDismiss={() => setToast(null)} />
       </div>

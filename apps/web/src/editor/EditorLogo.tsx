@@ -19,10 +19,10 @@ export function EditorLogo({
   size?: number;
 }) {
   const id = useId().replace(/:/g, "");
-  return app === "vscode" ? (
-    <VsCodeLogo id={id} size={size} />
-  ) : (
+  return app === "antigravity-ide" ? (
     <AntigravityLogo id={id} size={size} />
+  ) : (
+    <VsCodeLogo id={id} size={size} />
   );
 }
 

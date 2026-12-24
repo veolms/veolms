@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { isModalOpen } from "../../components/layers/useModalLayer";
 import { isEditingShortcutTarget } from "../../keyboardShortcuts";
 
 /**
@@ -51,6 +52,8 @@ export function useLearningPlayerMinimizeShortcut({
       if (event.code !== "KeyI" || event.shiftKey) {
         return;
       }
+
+      if (isModalOpen("[data-coding-page]")) return;
 
       event.preventDefault();
       onTrigger();

@@ -89,6 +89,12 @@ export interface LabSyncDeps {
     pairs: { path: string; online: string }[],
   ): Promise<void>;
   showError(message: string): void;
+  /** Time spent coding: goes up with the code, and `credited` says the site has counted some. */
+  active?: {
+    take(folder: string, most: number): number;
+    giveBack(folder: string, seconds: number): void;
+    credited(site: string): void;
+  };
 }
 
 type Outcome = "none" | "pulled" | "pushed" | "recorded" | "resolved";
@@ -284,13 +290,25 @@ export function createLabSync(deps: LabSyncDeps) {
     } else if (!note) reported.delete(folder);
     if (files.length === 0) return "none";
     lastUpload = deps.now();
+    const activeSeconds =
+      deps.active?.take(folder, CODING_LIMITS.maxActiveSecondsPerSave) ?? 0;
     try {
-      const saved = await api.put(
-        state.site,
-        `/coding-assignments/${enc(state.assignmentId)}/draft`,
-        { versionId: state.versionId, files },
-        saveCodingDraftResponseSchema,
-      );
+      const saved = await api
+        .put(
+          state.site,
+          `/coding-assignments/${enc(state.assignmentId)}/draft`,
+          {
+            versionId: state.versionId,
+            files,
+            ...(activeSeconds > 0 && { activeSeconds }),
+          },
+          saveCodingDraftResponseSchema,
+        )
+        .catch((error: unknown) => {
+          deps.active?.giveBack(folder, activeSeconds);
+          throw error;
+        });
+      if (activeSeconds > 0) deps.active?.credited(state.site);
       // What was sent, not what the file says now: a change made during the upload is still to go.
       const hashes: Record<string, string> = {};
       for (const path of Object.keys(texts)) {
@@ -365,7 +383,10 @@ export function createLabSync(deps: LabSyncDeps) {
     return raw ? { raw, ...(await load(folder, raw, editable)) } : undefined;
   }
 
-  async function reconcile(folder: string): Promise<Result | Question> {
+  async function reconcile(
+    folder: string,
+    timeOnly = false,
+  ): Promise<Result | Question> {
     const open = questions.get(folder);
     if (open) return { pending: open };
     const raw = await readLabState(folder);
@@ -395,6 +416,11 @@ export function createLabSync(deps: LabSyncDeps) {
         disk,
         online: { versionId: data.versionId, editable: editablePaths, draft },
       });
+      // The learner is typing: nothing is asked and no file is replaced now.
+      if (timeOnly)
+        return decision.action === "none" || decision.action === "push"
+          ? push(folder, state, texts)
+          : "none";
       switch (decision.action) {
         case "none":
           return "none";
@@ -419,6 +445,7 @@ export function createLabSync(deps: LabSyncDeps) {
           return startQuestion(folder, () => askNewVersion(folder, data));
       }
     } catch (error) {
+      if (timeOnly) return "none"; // The time stays gathered for the next one.
       return failed(folder, error);
     }
   }
@@ -491,6 +518,11 @@ export function createLabSync(deps: LabSyncDeps) {
     locked(folder, () => reconcile(folder));
 
   return {
+    /** Sends the coding time while the learner types: the site counts at most two minutes for a first save, and later only the time since the last one. */
+    async sendTime(folder: string): Promise<void> {
+      if (dismissed.has(folder) || questions.has(folder)) return;
+      await locked(folder, () => reconcile(folder, true));
+    },
     /** "blocked": a question is open. "offline": the site could not be reached. "signed-out": a 401. "failed": the site refused. "error": this computer's files. */
     async check(folder: string, opts: { wait: boolean }): Promise<Result> {
       dismissed.delete(folder);

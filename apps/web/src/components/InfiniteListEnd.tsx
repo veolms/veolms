@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { LoadingSpinnerIcon } from "./LoadingSpinner";
 
@@ -14,12 +14,15 @@ export function InfiniteListEnd({
   isFetchingNextPage,
   fetchNextPage,
   label,
+  loading,
 }: {
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   fetchNextPage: () => unknown;
   /** What is loading, for screen readers and the button ("students"). */
   label: string;
+  /** What stands in for the next page while it loads, in place of the spinner. */
+  loading?: ReactNode;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
   const fetchRef = useRef(fetchNextPage);
@@ -40,6 +43,7 @@ export function InfiniteListEnd({
   }, [hasNextPage, isFetchingNextPage]);
 
   if (!hasNextPage) return null;
+  if (isFetchingNextPage && loading) return <div ref={endRef}>{loading}</div>;
   return (
     <div ref={endRef} className="flex justify-center p-4">
       {isFetchingNextPage ? (

@@ -402,7 +402,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       // listed only when they answered the message (a reply or a reaction).
       const [repliers, reactors] = await Promise.all([
         repository.listRepliers(database, roomId, seq),
-        repository.listReactions(database, roomId, seq, MESSAGE_INFO_LIMIT),
+        repository.listReactions(
+          database,
+          roomId,
+          seq,
+          MESSAGE_INFO_LIMIT,
+          userId,
+        ),
       ]);
       const answered = new Set([...repliers, ...reactors.map((r) => r.id)]);
       const shown = [];
@@ -442,17 +448,14 @@ export function createMessagesService(runtime: ChatRuntime) {
         roomId,
         seq,
         MESSAGE_INFO_LIMIT,
+        userId,
       );
-      const people = rows.map((r) => ({
-        ...presentPerson(r),
-        emoji: r.emoji,
-        at: new Date(r.created_at).toISOString(),
-      }));
       return {
-        reactions: [
-          ...people.filter((p) => p.id === userId),
-          ...people.filter((p) => p.id !== userId),
-        ],
+        reactions: rows.map((r) => ({
+          ...presentPerson(r),
+          emoji: r.emoji,
+          at: new Date(r.created_at).toISOString(),
+        })),
       };
     },
 

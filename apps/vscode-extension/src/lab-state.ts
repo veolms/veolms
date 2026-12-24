@@ -8,8 +8,8 @@ import { placeFile, readIfExists } from "./local-fs.ts";
 
 const hashes = z.record(z.string(), z.string());
 
-/** What the extension remembers about one lab folder: `files` and `readOnly` are path -> sha256 of the text as last synced or written. */
-const labStateSchema = z.strictObject({
+/** What the extension remembers about one lab folder (a newer version in another editor may keep more there): `files` and `readOnly` are path -> sha256 of the text as last synced or written. */
+const labStateSchema = z.object({
   site: z.string(),
   courseId: z.uuid(),
   // The contract allows a lab with no lesson.
@@ -26,7 +26,7 @@ export type LabState = z.infer<typeof labStateSchema>;
 
 export const LAB_STATE_FILE = "lab.json";
 
-/** undefined when the file is missing, not JSON, or not exactly a lab state. */
+/** undefined when the file is missing, not JSON, or not a lab state. */
 export async function readLabState(
   folder: string,
 ): Promise<LabState | undefined> {

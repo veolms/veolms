@@ -19,6 +19,7 @@ import type { ReactNode, RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
 import { ExpandableSearch } from "../ExpandableSearch";
+import { fuzzyMatches } from "../lib/fuzzySearch";
 import { ContextMenu, ContextMenuTrigger } from "../components/ui/context-menu";
 import { ElasticScroller } from "../components/elastic-scroller";
 import type { ElasticScrollerHandle } from "../components/elastic-scroller";
@@ -459,6 +460,15 @@ export const Curriculum = memo(function Curriculum({
     DEFAULT_DEBOUNCE_DELAY_MS,
   );
   const activeLessonSearch = searchOpen ? debouncedLessonSearch : "";
+  const nothingFound =
+    activeLessonSearch.trim() !== "" &&
+    !sections.some(
+      (section) =>
+        fuzzyMatches(activeLessonSearch, section.title) ||
+        section.lessons.some((lesson) =>
+          fuzzyMatches(activeLessonSearch, lesson[1]),
+        ),
+    );
   const lessonSearchInputId = `learning-curriculum-search-${useId().replaceAll(":", "")}`;
   const activeLessonRef = useRef<HTMLButtonElement>(null);
   const currentSectionRef = useRef<HTMLElement>(null);
@@ -1219,6 +1229,7 @@ export const Curriculum = memo(function Curriculum({
           scrollAreaLabel="Curriculum"
           contentRevision={`${selectedLesson}:${activeLessonSearch}:${expanded.join(",")}`}
           bottomClearance={scrollControlBottomClearance}
+          disabled={nothingFound}
         />
         {/* Until the course is known the header has nothing true to show:
             its title would be the address's slug, its progress zero, its
@@ -1506,12 +1517,19 @@ export const Curriculum = memo(function Curriculum({
                 </div>
               ))}
             </div>
+          ) : nothingFound ? (
+            <div role="status" className="px-6 py-10 text-center">
+              <p className="text-[0.9375rem] font-semibold wrap-anywhere text-(--text)">
+                No lessons match “{activeLessonSearch.trim()}”.
+              </p>
+              <p className="mt-1 text-[0.8125rem] leading-5 text-(--muted)">
+                Try one word from the lesson’s name.
+              </p>
+            </div>
           ) : (
             sections.map((section) => {
               const matchingLessons = section.lessons.filter((lesson) =>
-                lesson[1]
-                  .toLowerCase()
-                  .includes(activeLessonSearch.toLowerCase()),
+                fuzzyMatches(activeLessonSearch, lesson[1]),
               );
               const completedLessons = section.lessons.filter(
                 ([number, , , status]) =>
@@ -1531,9 +1549,7 @@ export const Curriculum = memo(function Curriculum({
                 Boolean(activeLessonSearch && matchingLessons.length > 0);
               if (
                 activeLessonSearch &&
-                !section.title
-                  .toLowerCase()
-                  .includes(activeLessonSearch.toLowerCase()) &&
+                !fuzzyMatches(activeLessonSearch, section.title) &&
                 matchingLessons.length === 0
               )
                 return null;

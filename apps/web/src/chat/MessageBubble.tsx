@@ -54,6 +54,10 @@ import { quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
 import { AssistantCard } from "./assistant/AssistantCard";
 import { VeoAgentCard } from "./veo-agent/VeoAgentCard";
 import { useSwipeToReply } from "./useSwipeToReply";
+import {
+  useCommentTapGestures,
+  type TapPoint,
+} from "../learning/useCommentTapGestures";
 
 export interface BubbleContext {
   viewerId: string | null;
@@ -69,6 +73,8 @@ export interface BubbleContext {
   /** Choosing messages (Forward several): a tap ticks instead. */
   selected?: ReadonlySet<number> | null;
   onToggleSelect?: (seq: number) => void;
+  /** A double tap or double click on a message (a like). */
+  onDoubleTap?: (message: ChatMessage, point: TapPoint) => void;
   /** A name, picture or @mention was clicked: show that person's card. */
   onOpenPerson?: (
     person: { id: string; name: string; avatarUrl: string | null },
@@ -176,6 +182,7 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
     (!after.rightClickMenu || a.menuBoundary === b.menuBoundary) &&
     a.myReactions === b.myReactions &&
     a.onToggleSelect === b.onToggleSelect &&
+    a.onDoubleTap === b.onDoubleTap &&
     a.onOpenPerson === b.onOpenPerson &&
     a.knownPerson === b.knownPerson &&
     a.onAssistantError === b.onAssistantError &&
@@ -267,6 +274,11 @@ export const MessageBubble = memo(function MessageBubble({
     canInfo: swipeable && outgoing && message.seq > 0,
   });
   const haptic = useHaptics();
+  const { onDoubleTap } = ctx;
+  const tapGestures = useCommentTapGestures({
+    onDoubleTap: (point) => onDoubleTap?.(message, point),
+    enabled: Boolean(onDoubleTap) && swipeable && message.seq > 0,
+  });
 
   // Its pictures are drawn inside the reply that made them.
   if (ctx.assistantInlineSeqs?.has(message.seq)) return null;
@@ -529,6 +541,9 @@ export const MessageBubble = memo(function MessageBubble({
             "w-full max-w-[min(100%,46rem)] px-2.5 pt-2 pb-1.5 max-[640px]:max-w-[94%]",
         )}
         data-bubble
+        data-tap-gesture
+        onMouseDown={tapGestures.onMouseDown}
+        onClick={tapGestures.onClick}
         ref={swipe.bubbleRef}
       >
         {firstOfRun && ctx.isGroup && !outgoing && message.sender ? (

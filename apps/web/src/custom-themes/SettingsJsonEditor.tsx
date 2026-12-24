@@ -37,10 +37,7 @@ import {
 } from "../services/settings";
 import { themeRevealOriginFromClick } from "../shell/themeViewTransition";
 import { authStore } from "../store/auth.store";
-import {
-  activateCustomTheme,
-  invalidateThemeActions,
-} from "./customThemeRuntime";
+import { activateCustomTheme, claimThemeChoice } from "./customThemeRuntime";
 import {
   getActiveCustomThemeSnapshot,
   useActiveCustomTheme,
@@ -59,6 +56,7 @@ import {
 } from "./SettingsJsonEditorSkeleton";
 import { snapshotFromRecord } from "./settingsJsonRouting";
 import { createThemeFromPalette, type ThemeMode } from "./themeKit";
+import { UnsavedSettingsGuard } from "./UnsavedSettingsGuard";
 
 const SettingsJsonMonacoEditor = lazy(
   () => import("./monaco/SettingsJsonMonacoEditor"),
@@ -375,8 +373,13 @@ export default function SettingsJsonEditor({
     loadedOnceRef.current = null;
     const result = await settingsQuery.refetch();
     if (!isCurrentAccount(requestAccount)) return;
-    const saved = result.data?.settings;
     loadedOnceRef.current = requestScope;
+    // A failed read still carries the older data; it must not replace the draft.
+    if (result.isError) {
+      setActionError(result.error.message);
+      return;
+    }
+    const saved = result.data?.settings;
     // Typing or importing while the reload was waiting makes this draft newer
     // than the server answer; keep it instead of replacing it.
     if (draftGenerationRef.current !== requestGeneration) return;
@@ -414,7 +417,7 @@ export default function SettingsJsonEditor({
     // settings intent than any palette sync still in flight, and it makes a
     // pending palette transition stale.
     claimSettingsWriteIntent();
-    const applyThemeGeneration = invalidateThemeActions();
+    const applyThemeGeneration = claimThemeChoice();
     const origin = themeRevealOriginFromClick(event) ?? undefined;
     setActionError(null);
     setNotice(null);
@@ -480,25 +483,25 @@ export default function SettingsJsonEditor({
       setActionError(error.message);
     };
 
+    // Awaited, not passed to `mutate`: its callbacks are dropped once the
+    // editor unmounts, and a theme saved while leaving must still be applied.
     if (record) {
-      updateSettings.mutate(
-        {
+      void updateSettings
+        .mutateAsync({
           accountId: initiatingAccount,
           // The revision the loaded draft was based on, not whatever a
           // background read has since brought in: a newer server revision
           // must answer 409 instead of being overwritten.
           revision: baseRevision ?? record.revision,
           settings: document,
-        },
-        { onSuccess, onError },
-      );
+        })
+        .then(onSuccess, onError);
       return;
     }
 
-    createSettings.mutate(
-      { accountId: initiatingAccount, settings: document },
-      { onSuccess, onError },
-    );
+    void createSettings
+      .mutateAsync({ accountId: initiatingAccount, settings: document })
+      .then(onSuccess, onError);
   };
 
   // The file stays plain JSON, so a learner can keep it in a repository or
@@ -638,7 +641,8 @@ export default function SettingsJsonEditor({
     return <SettingsJsonEditorSkeleton status="Loading your settings…" />;
   }
 
-  if (settingsQuery.isError) {
+  // A failed background refresh must not take away a file already open.
+  if (settingsQuery.isError && !loadedForAccount) {
     return (
       <ErrorState
         title="Could not load your settings"
@@ -670,6 +674,7 @@ export default function SettingsJsonEditor({
 
   return (
     <div className="settings-content flex min-h-0 flex-1 flex-col">
+      <UnsavedSettingsGuard dirty={dirty} />
       <section
         aria-label="settings.json editor"
         className="flex min-h-96 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-(--border-strong) bg-(--card-surface) shadow-(--card-shadow)"

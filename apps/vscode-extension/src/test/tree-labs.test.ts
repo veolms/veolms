@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import type { z } from "zod";
 
+import { decorationFor } from "../lab-results.ts";
 import { createTreeModel, hasLabs } from "../tree-model.ts";
 
 const SITE = "https://learn.example.com";
@@ -100,6 +101,18 @@ describe("lab rows", () => {
     assert.equal(views[2]!.description, "Online");
     assert.equal(views[2]!.resourceUri, undefined);
     assert.equal(model.describe(lessonNode).collapsible, "collapsed");
+  });
+
+  it("a passed lab has one mark: its green icon, and no badge", async () => {
+    const { model } = setup([withLabs]);
+    const { lessonNode } = await dig(model);
+    const [, , passed] = await model.children(lessonNode);
+    const view = model.describe(passed!);
+    assert.equal(view.icon?.id, "pass-filled");
+    assert.equal(
+      decorationFor(view.resourceUri!, { get: () => undefined }),
+      undefined,
+    );
   });
 
   it("a lab with a check result but no pass shows the filled mark", async () => {
@@ -238,12 +251,14 @@ describe("row menus", () => {
     assert.equal(model.describe(courseNode).contextValue, "course");
   });
 
-  it("keep the button through a refresh, until the outline says otherwise", async () => {
+  it("keep the button through one course's refresh, but not through a refresh of everything (the account may have changed)", async () => {
     const { model } = setup([lesson({ labs: [local] })]);
     const { courseNode } = await dig(model);
     model.refresh(course.id);
     assert.equal(model.describe(courseNode).contextValue, "course-labs");
+    assert.ok(model.describe(courseNode).description);
     model.refresh();
-    assert.equal(model.describe(courseNode).contextValue, "course-labs");
+    assert.notEqual(model.describe(courseNode).contextValue, "course-labs");
+    assert.equal(model.describe(courseNode).description, undefined);
   });
 });

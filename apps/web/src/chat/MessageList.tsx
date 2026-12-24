@@ -251,6 +251,9 @@ export function MessageList({
       liveRef.current.onJumpTo(seq, from),
     onFollow: (path: string) => void liveRef.current.navigate(path),
     onToggleSelect: (seq: number) => liveRef.current.ctx.onToggleSelect?.(seq),
+    onDoubleTap: (
+      ...args: Parameters<NonNullable<BubbleContext["onDoubleTap"]>>
+    ) => liveRef.current.ctx.onDoubleTap?.(...args),
     onOpenPerson: (
       ...args: Parameters<NonNullable<BubbleContext["onOpenPerson"]>>
     ) => liveRef.current.ctx.onOpenPerson?.(...args),
@@ -263,6 +266,7 @@ export function MessageList({
   const bubbleCtx: BubbleContext = {
     ...ctx,
     onToggleSelect: ctx.onToggleSelect && calls.onToggleSelect,
+    onDoubleTap: ctx.onDoubleTap && calls.onDoubleTap,
     onOpenPerson: ctx.onOpenPerson && calls.onOpenPerson,
     knownPerson: ctx.knownPerson && calls.knownPerson,
     onAssistantError: ctx.onAssistantError && calls.onAssistantError,

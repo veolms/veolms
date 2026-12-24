@@ -9,8 +9,9 @@ export interface CustomThemeApplyOptions {
   animate?: boolean;
   origin?: ThemeRevealOrigin;
   /**
-   * Only apply when no newer theme action has happened since this value was
-   * read. A save response that arrives after a palette choice is discarded.
+   * Only apply when no newer theme choice was made since this value was
+   * claimed. A save response that arrives after a palette choice is discarded;
+   * a preview in between does not count.
    */
   expectedGeneration?: number;
 }
@@ -44,6 +45,12 @@ let actuator: CustomThemeActuator | null = null;
  */
 let themeActionGeneration = 0;
 /**
+ * Counts only lasting theme choices (apply, clear, account restore), never
+ * previews: a palette the learner clicked must still commit when they preview
+ * another one while its stylesheet loads.
+ */
+let themeChoiceGeneration = 0;
+/**
  * A palette preview takes the custom theme off the screen while keeping it
  * selected. Suspended means selected but not painted, so a device light/dark
  * change must not paint it over the preview, and the preview follows the
@@ -60,8 +67,8 @@ export function registerCustomThemeActuator(
   };
 }
 
-export function getThemeActionGeneration(): number {
-  return themeActionGeneration;
+export function isThemeChoiceCurrent(generation: number): boolean {
+  return generation === themeChoiceGeneration;
 }
 
 export function isCustomThemeActionCurrent(generation: number): boolean {
@@ -69,12 +76,14 @@ export function isCustomThemeActionCurrent(generation: number): boolean {
 }
 
 /**
- * Claims a new theme action token without painting anything, so pending
- * palette transitions become stale as soon as a custom-theme Apply starts.
+ * Claims a new theme choice without painting anything, so whatever was chosen
+ * before (a palette still loading, a save still running) becomes stale as soon
+ * as the learner chooses again. Returns the token for `isThemeChoiceCurrent`.
  */
-export function invalidateThemeActions(): number {
+export function claimThemeChoice(): number {
   themeActionGeneration += 1;
-  return themeActionGeneration;
+  themeChoiceGeneration += 1;
+  return themeChoiceGeneration;
 }
 
 /** Returns false when a newer theme action already superseded this apply. */
@@ -84,22 +93,22 @@ export function activateCustomTheme(
 ): boolean {
   if (
     options.expectedGeneration !== undefined &&
-    options.expectedGeneration !== themeActionGeneration
+    !isThemeChoiceCurrent(options.expectedGeneration)
   ) {
     return false;
   }
   // Applying a theme ends any palette preview that was on screen.
   suspended = false;
-  const generation = (themeActionGeneration += 1);
-  actuator?.activate(snapshot, options, generation);
+  claimThemeChoice();
+  actuator?.activate(snapshot, options, themeActionGeneration);
   return true;
 }
 
 export function deactivateCustomTheme(options?: CustomThemeApplyOptions): void {
   // Leaving the custom theme also ends a preview it was suspended for.
   suspended = false;
-  const generation = (themeActionGeneration += 1);
-  actuator?.deactivate(options, generation);
+  claimThemeChoice();
+  actuator?.deactivate(options, themeActionGeneration);
 }
 
 export function suspendCustomTheme(): void {
@@ -116,6 +125,7 @@ export function resumeCustomTheme(
   // Closing an untouched palette menu calls this without a preview to undo.
   // That is not a theme action, so it must not invalidate a pending save.
   if (!wasSuspended && !options.invalidate) return;
+  if (options.invalidate) themeChoiceGeneration += 1;
   themeActionGeneration += 1;
   actuator?.resume();
 }
@@ -128,6 +138,11 @@ export function resumeCustomTheme(
 export function repaintCustomTheme(): void {
   if (suspended) return;
   actuator?.resume();
+}
+
+/** Whether a palette preview has taken the theme off the screen. */
+export function isCustomThemeSuspended(): boolean {
+  return suspended;
 }
 
 /** The mode a one-variant active theme forces, for the shell's mode effect. */

@@ -4,13 +4,15 @@ import { createLearningLessonVideoSource } from "../learning/player/lessonVideoS
 import { resolveVideoPlaybackCdnUrl } from "../learning/videoPlaybackBootstrap";
 import { workshopsPublicService } from "../services/workshops";
 
+export { defaultShakaRuntimeLoader } from "@veolms/video-player/shaka";
+
 /**
  * Loads a session's recording into a plain `<video>` element, the way a
  * course trailer is loaded: the API hands out the stream and a short-lived
  * token for its segments, renewed while it plays.
  *
- * This module carries the streaming engine, so it is imported only once
- * someone presses "Watch recording".
+ * This module carries the streaming engine, so it is imported only for
+ * people who can watch (see `loadRecordingPlayer`).
  */
 export async function loadWorkshopRecording(
   video: HTMLVideoElement,

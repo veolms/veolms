@@ -40,7 +40,7 @@ test("a learner finds links that open the lesson in VS Code or Antigravity", asy
   const site = new URL(page.url()).origin;
   for (const [name, scheme] of [
     ["Open in VS Code", "vscode"],
-    ["Open in Antigravity", "antigravity"],
+    ["Open in Antigravity", "antigravity-ide"],
   ] as const) {
     const href = await page
       .getByRole("menuitem", { name })
@@ -85,7 +85,7 @@ test("a learner finds Do it in VS Code on the quiz", async ({
   const site = new URL(page.url()).origin;
   for (const [name, scheme] of [
     ["Open in VS Code", "vscode"],
-    ["Open in Antigravity", "antigravity"],
+    ["Open in Antigravity", "antigravity-ide"],
   ] as const) {
     const href = await page
       .getByRole("menuitem", { name })

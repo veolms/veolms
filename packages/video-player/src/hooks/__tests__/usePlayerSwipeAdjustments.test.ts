@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   computeSwipeAdjustmentValue,
   resolveSwipeAdjustmentZone,
+  SWIPE_EDGE_ZONE_MAX_PX,
   SWIPE_EDGE_ZONE_RATIO,
 } from "../usePlayerSwipeAdjustments";
 import {
@@ -13,15 +14,25 @@ import {
 describe("resolveSwipeAdjustmentZone", () => {
   const rect = { left: 100, width: 1000 };
 
-  it("assigns the left 30% to brightness, right 30% to volume, and leaves center neutral", () => {
+  it("gives a thumb's width at each side (at most 88px) to brightness and volume, and leaves the rest neutral", () => {
     assert.equal(SWIPE_EDGE_ZONE_RATIO, 0.3);
+    assert.equal(SWIPE_EDGE_ZONE_MAX_PX, 88);
     assert.equal(resolveSwipeAdjustmentZone(100, rect), "brightness");
-    assert.equal(resolveSwipeAdjustmentZone(399, rect), "brightness");
+    assert.equal(resolveSwipeAdjustmentZone(187, rect), "brightness");
+    assert.equal(resolveSwipeAdjustmentZone(188, rect), null);
     assert.equal(resolveSwipeAdjustmentZone(400, rect), null);
-    assert.equal(resolveSwipeAdjustmentZone(600, rect), null);
     assert.equal(resolveSwipeAdjustmentZone(800, rect), null);
-    assert.equal(resolveSwipeAdjustmentZone(801, rect), "volume");
+    assert.equal(resolveSwipeAdjustmentZone(1012, rect), null);
+    assert.equal(resolveSwipeAdjustmentZone(1013, rect), "volume");
     assert.equal(resolveSwipeAdjustmentZone(1100, rect), "volume");
+  });
+
+  it("keeps the zones at 30% of a player narrower than the thumb limit allows", () => {
+    const narrow = { left: 0, width: 200 };
+    assert.equal(resolveSwipeAdjustmentZone(59, narrow), "brightness");
+    assert.equal(resolveSwipeAdjustmentZone(60, narrow), null);
+    assert.equal(resolveSwipeAdjustmentZone(140, narrow), null);
+    assert.equal(resolveSwipeAdjustmentZone(141, narrow), "volume");
   });
 
   it("returns null for degenerate bounds or non-finite coordinates", () => {

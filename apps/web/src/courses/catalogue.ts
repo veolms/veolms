@@ -88,6 +88,12 @@ export interface Course {
    * for them).
    */
   priceStatus?: "pending" | "failed";
+  /**
+   * When the learner's access ends, or ended for a course they no longer
+   * hold; null for access that does not end. Absent when there is nothing
+   * to say: a course they never had, or an end not known yet.
+   */
+  accessExpiresAt?: string | null;
   duration: string;
   students: number;
   thumbnail: string;

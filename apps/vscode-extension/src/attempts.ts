@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import type { CheckReport, CheckResult } from "@veolms/code-checker";
 import type {
   CodingFile,
+  CodingLearnerState,
   CodingSubmissionSummary,
   CodingTests,
   SubmitCodingResponse,
@@ -94,11 +95,14 @@ export function answerToStatus(
 ): {
   status: AttemptStatus;
   server?: ServerResult;
+  state?: CodingLearnerState;
 } {
   const { check } = response;
-  if (check.status === "checking") return { status: "checking" };
-  if (check.status === "error") return { status: "not-checked" };
+  const state = response.state ? { state: response.state } : {};
+  if (check.status === "checking") return { status: "checking", ...state };
+  if (check.status === "error") return { status: "not-checked", ...state };
   return {
+    ...state,
     status: check.agreed ? "confirmed" : "different",
     server: {
       passed: response.passedCount,
