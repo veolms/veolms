@@ -497,8 +497,8 @@ export const Composer = forwardRef<
   function cancelRecordingAndGoBack() {
     setAskCancel(false);
     cancellingRef.current = true;
-    if (speech.phase !== "idle") speech.cancel();
-    else recorder.cancel();
+    speech.cancel();
+    recorder.cancel();
     // The box's own step first, then the one Back was pressed for.
     leaveRecording(() => {
       cancellingRef.current = false;
@@ -1232,7 +1232,8 @@ export const Composer = forwardRef<
         event.preventDefault();
         void speech.start();
       }}
-      disabled={speech.secondsLeft <= 0}
+      // One recording at a time.
+      disabled={speech.secondsLeft <= 0 || recorder.starting}
       aria-label="Speak to text"
       title={
         speech.secondsLeft <= 0
@@ -1496,6 +1497,8 @@ export const Composer = forwardRef<
       )}
       aria-busy={recorder.starting || undefined}
       aria-label="Record voice message"
+      // One recording at a time.
+      disabled={speech.starting}
       onClick={() => {
         void recorder.start().then((problem) => {
           if (problem) onError(problem);
