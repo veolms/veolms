@@ -80,7 +80,15 @@ export function QuizAiWriter({
         : result.summary ||
             "The AI found nothing to ask about in this lecture.",
     );
-    setWarnings(result.warnings);
+    // The AI numbers its own batch; it lands after the questions there.
+    setWarnings(
+      result.warnings.map((warning) =>
+        warning.replace(
+          /^Question (\d+)/,
+          (_, n) => `Question ${existingPrompts.length + Number(n)}`,
+        ),
+      ),
+    );
     setOpen(false);
   };
 

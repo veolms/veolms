@@ -244,6 +244,8 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
     courseId: string,
     lessonId: string,
     signal: AbortSignal,
+    /** A course-wide run's id: the summary's cost counts as its spend. */
+    subjectId?: string,
   ) {
     const lecture = await buildLectureContext(
       options,
@@ -252,7 +254,7 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
       lessonId,
     );
     const [summary, live] = await Promise.all([
-      confusion.summaryFor(actor, courseId, lessonId, { signal }),
+      confusion.summaryFor(actor, courseId, lessonId, { signal, subjectId }),
       listLiveQuizQuestions(database, courseId, lessonId),
     ]);
     return {

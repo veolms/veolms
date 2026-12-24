@@ -34,6 +34,14 @@ export const EMPTY_CONFUSION: ConfusionSummary = Object.freeze({
   builtAt: null,
 });
 
+/** The work a summary is a step of. */
+interface SummaryRun {
+  signal?: AbortSignal;
+  via?: AiCallVia;
+  /** What the call's cost is counted under; the lecture when not given. */
+  subjectId?: string;
+}
+
 const DAY_MS = 24 * 60 * 60 * 1_000;
 /** The summary is a step before the person's own work: it gets this long. */
 const BUILD_TIME_LIMIT_MS = 30_000;
@@ -77,7 +85,7 @@ export function createConfusionService(options: ConfusionServiceOptions) {
     row: Awaited<ReturnType<typeof repo.findSummary>>,
     commentsNow: number,
     useComments: boolean,
-    run: { signal?: AbortSignal; via?: AiCallVia } | undefined,
+    run: SummaryRun | undefined,
   ): Promise<ConfusionSummary> {
     const [comments, questions] = await Promise.all([
       useComments
@@ -91,8 +99,8 @@ export function createConfusionService(options: ConfusionServiceOptions) {
       listLiveQuizQuestions(database, courseId, lessonId),
     ]);
 
-    // Everyone who wrote, replied or was mentioned: their usernames and
-    // display names are what gets taken out of the text.
+    // Everyone who wrote, replied, was replied to or was mentioned: their
+    // usernames and display names are what gets taken out of the text.
     const replies = comments.flatMap((comment) => comment.replies);
     const mentioned = await repo.listMentionedUserIds(database, [
       ...comments.map((comment) => comment.id),
@@ -102,6 +110,7 @@ export function createConfusionService(options: ConfusionServiceOptions) {
       ...new Set([
         ...comments.map((comment) => comment.userId),
         ...replies.map((reply) => reply.userId),
+        ...replies.flatMap((reply) => reply.replyToUserId ?? []),
         ...mentioned,
       ]),
     ]);
@@ -143,7 +152,7 @@ export function createConfusionService(options: ConfusionServiceOptions) {
     const result = await ai.runJson({
       feature: "confusion.summary",
       userId: actor.id,
-      subjectId: lessonId,
+      subjectId: run?.subjectId ?? lessonId,
       system: CONFUSION_SYSTEM,
       user: signalsText(input),
       schema: CONFUSION_SCHEMA,
@@ -177,7 +186,7 @@ export function createConfusionService(options: ConfusionServiceOptions) {
     actor: { id: string },
     courseId: string,
     lessonId: string,
-    run?: { signal?: AbortSignal; via?: AiCallVia },
+    run?: SummaryRun,
   ): Promise<ConfusionSummary> {
     let row: Awaited<ReturnType<typeof repo.findSummary>>;
     try {

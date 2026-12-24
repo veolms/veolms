@@ -75,3 +75,19 @@ await test("a two-letter name is removed as written, the same letters as a word 
     "thanks [name], it is on. [name] said so; li and om",
   );
 });
+
+await test("a link with a path but no http or www", () => {
+  assert.equal(
+    scrubLearnerText(
+      "see github.com/adarsh-k/app and linkedin.com/in/rahul-verma-91 or Me.GitHub.IO/riya",
+      [],
+    ),
+    "see [link] and [link] or [link]",
+  );
+});
+
+await test("code with dots is not a link", () => {
+  const text =
+    "use fs.readFile, process.nextTick and module.exports in src/app.js";
+  assert.equal(scrubLearnerText(text, []), text);
+});

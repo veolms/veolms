@@ -144,6 +144,13 @@ await test("isStale: no row, 14 days, 5 new comments", () => {
   );
 });
 
+await test("isStale: a summary made without comments, once there are enough", () => {
+  const now = new Date("2026-12-20T00:00:00Z");
+  const row = { built_at: new Date("2026-12-19T00:00:00Z"), comment_count: 0 };
+  assert.equal(isStale(row, now, 2), false);
+  assert.equal(isStale(row, now, 3), true);
+});
+
 await test("parseSummary never throws, caps at 6, scrubs, maps the wrong share", () => {
   const input = {
     comments: [c(), c(), c()],

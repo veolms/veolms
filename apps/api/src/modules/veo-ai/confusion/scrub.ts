@@ -9,7 +9,12 @@
  */
 
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
-const LINK = /(?:https?:\/\/|www\.)[^\s<>"']+/giu;
+/**
+ * With http:// or www., or a bare domain followed by a path
+ * ("github.com/name"). The path keeps code such as fs.readFile out.
+ */
+const LINK =
+  /(?:https?:\/\/|www\.|(?<![\p{L}\p{N}-])[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.(?:com|in|io|dev|me|org|net|co|app|ai|so|gg|xyz)\/)[^\s<>"']*/giu;
 const MENTION = /@[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*/gu;
 /**
  * An optional +, then 9 digits or more with spaces, dashes, dots or
