@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  passkeyLoginVerifyRequestSchema,
+  totpVerifyRequestSchema,
+} from "./auth/session.ts";
+import {
   veoAiDoorSchema,
   veoAiToolKindSchema,
   veoAiToolOutcomeSchema,
@@ -58,3 +62,26 @@ export type AiConnectionCallsResponse = z.infer<
 export const aiConnectionRevokedResponseSchema = z.object({
   revoked: z.literal(true),
 });
+
+/** The person proves it is them, now: a code, or their passkey. */
+export const freshProofSchema = z.discriminatedUnion("kind", [
+  totpVerifyRequestSchema.extend({ kind: z.literal("code") }),
+  passkeyLoginVerifyRequestSchema.extend({ kind: z.literal("passkey") }),
+]);
+export type FreshProof = z.infer<typeof freshProofSchema>;
+
+/** Makes a personal key: it reads, and does more only when ticked. */
+export const createAiKeyRequestSchema = z.strictObject({
+  name: z.string().trim().min(1).max(60),
+  write: z.boolean().default(false),
+  confirm: z.boolean().default(false),
+  proof: freshProofSchema,
+});
+export type CreateAiKeyRequest = z.output<typeof createAiKeyRequestSchema>;
+
+export const createAiKeyResponseSchema = z.object({
+  /** Shown this once; only its hash is kept. */
+  key: z.string(),
+  connection: aiConnectionSchema,
+});
+export type CreateAiKeyResponse = z.infer<typeof createAiKeyResponseSchema>;

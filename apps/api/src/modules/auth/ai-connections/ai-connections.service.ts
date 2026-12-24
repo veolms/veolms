@@ -4,7 +4,11 @@
  * one person's, does only what its scopes allow, and works on `/mcp` only.
  */
 import crypto from "node:crypto";
-import type { AiConnection, AiConnectionScope } from "@veolms/contracts";
+import type {
+  AiConnection,
+  AiConnectionScope,
+  VeoAiDoor,
+} from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
@@ -216,8 +220,9 @@ export function createAiConnectionService({
     const row = await repository.findConnection(database, id);
     if (row?.user_id !== userId) throw connectionNotFound();
     const calls = await listConnectionCalls(database, userId, id, CALLS_SHOWN);
-    return calls.map(({ created_at, ...call }) => ({
+    return calls.map(({ created_at, door, ...call }) => ({
       ...call,
+      door: door as VeoAiDoor,
       createdAt: created_at.toISOString(),
     }));
   }
