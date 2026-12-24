@@ -8,6 +8,7 @@ import { getApiError } from "../../lib/api-error";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
 import { useCurrentUser } from "../../services/auth";
 import {
+  useRestoreWhatsAppOutbox,
   useWhatsAppChat,
   useWhatsAppChats,
 } from "../../services/whatsapp-chats";
@@ -34,6 +35,8 @@ export function WhatsAppChatPage() {
   const [toast, setToast] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   usePageSearchShortcut(WHATSAPP_SEARCH_ID);
+  // Unsent words go on their way whichever chat is open.
+  useRestoreWhatsAppOutbox();
 
   const open = useCallback(
     (id: string | null) => {
