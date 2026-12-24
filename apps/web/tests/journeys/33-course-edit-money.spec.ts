@@ -227,3 +227,37 @@ test("a partial access price being typed survives closing and opening its row", 
   await row.click();
   await expect(price).toHaveValue("1499");
 });
+
+test("emptying a quiz price on sale does not say the quizzes are free", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Quiz pass course",
+    pricing: "paid",
+    price: 4999,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  await page
+    .getByRole("button", { name: "Paid, course quiz pass" })
+    .or(page.getByRole("radio", { name: "Paid, course quiz pass" }))
+    .click({ timeout: 60_000 });
+  const staysFree = page.getByText("Until then they stay free.");
+  await expect(staysFree).toBeVisible();
+
+  const price = page.getByRole("textbox", { name: "Quiz pass price" });
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().includes("quiz") &&
+      response.request().method() !== "GET" &&
+      response.ok(),
+  );
+  await price.fill("499");
+  await saved;
+  await price.fill("");
+  await expect(
+    page.getByText("Price must be a whole number greater than 0."),
+  ).toBeVisible();
+  await expect(staysFree).toHaveCount(0);
+});
