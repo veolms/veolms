@@ -156,6 +156,17 @@ function flash(row: HTMLElement) {
 }
 const RUN_GAP_MS = 5 * 60_000;
 
+/**
+ * Your own message keeps its key from sending to delivered: with a new one it
+ * was drawn anew, and a menu open on it closed.
+ */
+function rowKey(message: ChatMessage, viewerId: BubbleContext["viewerId"]) {
+  if (message.seq === 0) return `p${message.id}`;
+  return message.clientId && message.sender?.id === viewerId
+    ? `p${message.clientId}`
+    : `m${message.seq}`;
+}
+
 /** A message on its way, drawn as a bubble (clock tick, local previews). */
 function asMessage(
   outgoing: OutgoingMessage,
@@ -677,7 +688,7 @@ export function MessageList({
     const previous = rows[index - 1];
     if (!previous || !sameDay(previous.createdAt, message.createdAt)) {
       days.push({
-        key: message.seq > 0 ? `d${message.seq}` : `dp${message.id}`,
+        key: `d${rowKey(message, ctx.viewerId)}`,
         label: dayLabel(message.createdAt),
         start: index,
       });
@@ -767,11 +778,7 @@ export function MessageList({
                           ?.outgoing
                       : undefined;
                   return (
-                    <Fragment
-                      key={
-                        message.seq > 0 ? `m${message.seq}` : `p${message.id}`
-                      }
-                    >
+                    <Fragment key={rowKey(message, ctx.viewerId)}>
                       {showUnread ? (
                         <div
                           data-unread-divider

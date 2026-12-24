@@ -218,6 +218,41 @@ test("an admin cancels the mention picker with Escape without losing a reply", a
   );
 });
 
+test("the menu of a message on its way stays open when it is delivered", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { box } = await openGroupChat(page, request, academy, ["JohnSmith"]);
+  let deliver!: () => void;
+  const mayGo = new Promise<void>((resolve) => {
+    deliver = resolve;
+  });
+  await page.route(/\/chat\/rooms\/[^/]+\/messages$/u, async (route) => {
+    if (route.request().method() === "POST") await mayGo;
+    await route.continue();
+  });
+
+  await box.fill("on its way");
+  await box.press("Enter");
+  const messages = page.getByRole("log", { name: "Messages" });
+  await messages.getByText("on its way").click({ button: "right" });
+  await expect(
+    page.getByRole("menu", { name: "Message options" }),
+  ).toBeVisible();
+  const sent = page.waitForResponse(
+    (reply) =>
+      reply.request().method() === "POST" &&
+      /\/chat\/rooms\/[^/]+\/messages$/u.test(reply.url()),
+  );
+  deliver();
+  await sent;
+  await page.getByRole("menuitem", { name: "Reply" }).click();
+  await expect(
+    page.getByRole("button", { name: "Cancel reply" }),
+  ).toBeVisible();
+});
+
 test("an admin finds precomposed and decomposed Unicode names and combining-mark queries", async ({
   page,
   request,
