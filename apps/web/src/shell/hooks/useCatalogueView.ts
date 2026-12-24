@@ -239,6 +239,12 @@ export function useCatalogueView({
       // 0.00% (see `hasStartedCourse`).
       const startedSet = new Set<string>();
       const progressMap = new Map<string, number | null>();
+      const accessEnds = new Map(
+        [
+          ...(enrolledCoursesData?.endedCourses ?? []),
+          ...(enrolledCoursesData?.courses ?? []),
+        ].map((ec) => [ec.courseId, ec.accessExpiresAt]),
+      );
       if (enrolledCoursesData?.courses) {
         for (const ec of enrolledCoursesData.courses) {
           enrolledSet.add(ec.courseId);
@@ -296,6 +302,7 @@ export function useCatalogueView({
             (course.slug ? startedSet.has(course.slug) : false),
           viewerStatePending: !learnerStateKnown,
           viewerStateFailed: learnerStateFailed,
+          accessExpiresAt: accessEnds.get(course.id),
           ...(priceStatus ? { priceStatus } : {}),
         };
       });
