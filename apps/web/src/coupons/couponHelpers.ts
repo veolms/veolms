@@ -40,12 +40,13 @@ export const couponTypeOptions = [
   ["fixed", "Fixed amount"],
 ] as const satisfies readonly (readonly [Coupon["discountType"], string])[];
 
+/** Each order and what it is called turned round. */
 export const couponSortOptions = [
-  ["newest", "Newest"],
-  ["oldest", "Oldest"],
-  ["discount_high", "Highest discount"],
-  ["expiring_soon", "Expiring soon"],
-] as const satisfies readonly (readonly [CouponSort, string])[];
+  ["newest", "Newest", "Oldest"],
+  ["oldest", "Oldest", "Newest"],
+  ["discount_high", "Highest discount", "Lowest discount"],
+  ["expiring_soon", "Expiring soon", "Expiring last"],
+] as const satisfies readonly (readonly [CouponSort, string, string])[];
 
 export function couponStatusLabel(status: CouponStatus) {
   return couponStatusOptions.find(([id]) => id === status)![1];
@@ -75,14 +76,6 @@ export function formatCouponDiscount(
 ) {
   return `${formatCouponAmount(coupon)} off`;
 }
-
-/** The dot before a status word; a coupon still to start has a ring. */
-export const couponStatusDotClass: Record<CouponStatus, string> = {
-  active: "bg-emerald-500",
-  scheduled: "shadow-[inset_0_0_0_1.5px_var(--text-secondary)]",
-  expired: "bg-rose-400",
-  draft: "bg-zinc-500",
-};
 
 /** Whole days on the calendar from today to `value`: 0 is later today. */
 export function couponCalendarDaysLeft(value: string | Date) {

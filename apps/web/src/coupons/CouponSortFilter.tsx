@@ -39,8 +39,10 @@ export function CouponSortFilter({
     setOpen(next);
   };
 
-  const name = couponSortOptions.find(([sort]) => sort === value.sortBy)![1];
-  const buttonLabel = value.reverse ? `${name}, reversed` : name;
+  const [, name, reversedName] = couponSortOptions.find(
+    ([sort]) => sort === value.sortBy,
+  )!;
+  const buttonLabel = value.reverse ? reversedName : name;
   const toggleReverse = () => setDraft({ ...draft, reverse: !draft.reverse });
 
   return (
@@ -51,7 +53,9 @@ export function CouponSortFilter({
       trigger={
         <>
           {buttonLeading}
-          <span className="truncate">{buttonLabel}</span>
+          <span title={buttonLabel} className="truncate">
+            {buttonLabel}
+          </span>
         </>
       }
       triggerClassName={triggerClassName}

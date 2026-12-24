@@ -130,6 +130,133 @@ test("a slow save leaves the coupon opened meanwhile open", async ({
   await expect(codeField(page)).toHaveValue(second.code);
 });
 
+test("turning the phone during a save still closes the coupon once it is saved", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { id, code } = await createCoupon(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let saves = 0;
+  await page.route(`**/v1/coupons/${id}`, async (route) => {
+    if (route.request().method() === "PATCH") {
+      saves += 1;
+      await held;
+    }
+    await route.continue();
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/coupons/${id}`);
+  await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+  await discount(page).fill("30");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(discount(page)).toHaveValue("30");
+  // Pressed again meanwhile: it is not sent twice.
+  await expect(
+    page.getByRole("button", { name: "Save changes" }),
+  ).toBeDisabled();
+  answer();
+  await expect(page).toHaveURL(/\/coupons$/u);
+  await expect(discount(page)).toBeHidden();
+  expect(saves).toBe(1);
+});
+
+test("nothing can be typed during a save, and typing works again when it fails", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { id, code } = await createCoupon(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`**/v1/coupons/${id}`, async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    await held;
+    return route.abort();
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/coupons/${id}`);
+  await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+  const field = page.getByLabel(/Discount Value/u);
+  const pressAndType = async (key: string) => {
+    const box = (await field.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 3, box.y + box.height / 2);
+    await page.keyboard.press("End");
+    await page.keyboard.type(key);
+  };
+  await field.fill("3");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await pressAndType("5");
+  await expect(field).toHaveValue("3");
+
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect(field).toHaveValue("3");
+  // The panel has slid in.
+  await page.getByRole("button", { name: "Cancel" }).click({ trial: true });
+  await pressAndType("5");
+  await expect(field).toHaveValue("3");
+
+  answer();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await pressAndType("5");
+  await expect(field).toHaveValue("35");
+});
+
+test("saving keeps a bundle's discount that changed while the coupon was open", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const course = await academy.createCourse();
+  const headers = { origin: WEB_URL };
+  const bundle = await page.request.post(`${API}/bundles`, {
+    headers,
+    data: {
+      slug: `pack-${Date.now().toString(36)}`,
+      title: "Pack",
+      status: "published",
+      price: 1000,
+      courseIds: [course.id],
+    },
+  });
+  expect(bundle.ok(), await bundle.text()).toBe(true);
+  const bundleId = ((await bundle.json()) as { data: { id: string } }).data.id;
+  const rule = (discountValue: number) => ({
+    targetType: "bundle",
+    targetId: bundleId,
+    discountType: "fixed",
+    discountValue,
+    maxDiscountAmount: null,
+  });
+  const { id, code } = await createCoupon(page, { discountRules: [rule(100)] });
+  await page.goto(`/coupons/${id}`);
+  await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+  await discount(page).fill("30");
+
+  // Changed elsewhere; the coupon is read again after its switch is used.
+  const changed = await page.request.patch(`${API}/coupons/${id}`, {
+    headers,
+    data: { discountRules: [rule(300)] },
+  });
+  expect(changed.ok(), await changed.text()).toBe(true);
+  const readAgain = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/v1/coupons/${id}`) &&
+      response.request().method() === "GET",
+  );
+  await page.getByRole("switch", { name: `${code} active` }).click();
+  await readAgain;
+  await expect(discount(page)).toHaveValue("30");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page).toHaveURL(/\/coupons$/u);
+  const saved = await page.request.get(`${API}/coupons/${id}`);
+  const { data } = await saved.json();
+  expect(data.discountValue).toBe(30);
+  expect(data.discountRules[0].discountValue).toBe(300);
+});
+
 test("a discount with a decimal point is never saved as a bigger number", async ({
   page,
   academy,

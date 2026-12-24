@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import type { CouponListItem } from "@veolms/contracts";
@@ -18,9 +18,9 @@ import { CouponsTable } from "./CouponsTable";
 import { CouponsAccessDenied } from "./CouponsAccessDenied";
 import { SidePanel } from "../components/SidePanel";
 import { withKeepScroll } from "../shell/applicationScroll";
-import { CouponForm, type CouponDraft } from "./CouponForm";
+import { CouponForm, newCouponOpening } from "./CouponForm";
+import { useCompactList } from "./useCompactList";
 import { useCouponsFilter } from "./useCouponsFilter";
-import { surfaceClass } from "./couponHelpers";
 
 export interface CouponsPageProps {
   /** The coupon open in the panel, "create" for a new one; none when closed. */
@@ -81,13 +81,9 @@ export function CouponsPage({
     if (coupon) showCoupon(coupon.id);
   };
 
-  // What is typed and not saved, for the same coupon only: the panel is drawn
-  // anew when the window becomes a phone's, a tablet's or a desktop's.
-  const draftRef = useRef<CouponDraft | null>(null);
-  useEffect(
-    () => () => {
-      draftRef.current = null;
-    },
+  const openingRef = useMemo(
+    () => ({ current: newCouponOpening() }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new one each time
     [openCoupon],
   );
 
@@ -103,6 +99,8 @@ export function CouponsPage({
     isFetchNextPageError,
     fetchNextPage,
   ]);
+
+  const { ref: listRef, filterBarRef, compact } = useCompactList();
 
   const handleToggleStatus = async (coupon: CouponListItem) => {
     try {
@@ -137,19 +135,24 @@ export function CouponsPage({
 
   return (
     <main
+      ref={listRef}
       data-coupon-surface=""
-      className="@container/coupons mx-auto grid w-full max-w-[1800px] grid-cols-1 gap-3.5 min-[781px]:gap-4.5"
+      data-compact={compact ? "" : undefined}
+      data-wide={compact ? undefined : ""}
+      className="group/coupons @container/coupons mx-auto grid w-full max-w-[1800px] grid-cols-1 gap-4.5 data-compact:gap-3.5"
       aria-labelledby="coupons-page-title"
     >
-      <header className="flex flex-col gap-3.5 pt-2 sm:flex-row sm:items-start sm:justify-between sm:gap-5 sm:pt-0">
-        <div>
+      <header className="flex flex-col gap-3.5 pt-2 sm:flex-row sm:items-start sm:justify-between sm:gap-5 sm:pt-0 group-data-compact/coupons:sm:grid group-data-compact/coupons:sm:grid-cols-[minmax(0,1fr)_auto] group-data-compact/coupons:sm:items-center group-data-compact/coupons:sm:gap-x-3 group-data-compact/coupons:sm:gap-y-1.5">
+        {/* In a narrow list on a laptop the button stays beside the title and
+            the sentence takes the whole line under both. */}
+        <div className="group-data-compact/coupons:sm:contents">
           <h1
             id="coupons-page-title"
-            className="text-[clamp(1.8rem,2.4vw,2.15rem)] font-bold leading-tight tracking-[-0.035em] text-(--text)"
+            className="text-[clamp(1.8rem,2.4vw,2.15rem)] font-bold leading-tight tracking-[-0.035em] text-(--text) group-data-compact/coupons:text-[1.8rem]"
           >
             Coupons
           </h1>
-          <p className="mt-1.5 max-w-2xl text-[0.88rem] leading-6 text-(--muted)">
+          <p className="mt-1.5 max-w-2xl text-[0.88rem] leading-6 text-(--muted) group-data-compact/coupons:sm:order-1 group-data-compact/coupons:sm:col-span-full group-data-compact/coupons:sm:mt-0 group-data-compact/coupons:sm:max-w-none">
             Create discount codes, schedule campaigns, and track redemptions
             from one library.
           </p>
@@ -167,6 +170,8 @@ export function CouponsPage({
       <CouponSummaryCards summary={summary} />
 
       <CouponFiltersBar
+        ref={filterBarRef}
+        compact={compact}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         filters={filters}
@@ -175,7 +180,11 @@ export function CouponsPage({
         totalCount={summary?.totalCount}
       />
 
-      <section data-fixed-radius className={surfaceClass} aria-label="Coupons">
+      <section
+        data-fixed-radius
+        className="overflow-clip rounded-2xl bg-(--card-surface) text-(--text) shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_8%,transparent)]"
+        aria-label="Coupons"
+      >
         {isError ? (
           <LoadError
             subject="the coupons"
@@ -211,7 +220,6 @@ export function CouponsPage({
           storageKey="veolms-coupon-panel-width"
           onClose={() => showCoupon(null)}
           onReopen={showCoupon}
-          wideList
           step={
             openCoupon === "create"
               ? undefined
@@ -228,7 +236,7 @@ export function CouponsPage({
               key={openCoupon}
               couponId={openCoupon}
               setNotice={setNotice}
-              draftRef={draftRef}
+              openingRef={openingRef}
             />
           ) : null}
         </SidePanel>

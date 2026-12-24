@@ -45,8 +45,7 @@ import {
 } from "./couponHelpers";
 
 /** Everything typed in the form and not saved yet. */
-export interface CouponDraft {
-  couponId: string;
+interface CouponDraft {
   code: string;
   discountType: "percentage" | "fixed";
   discountValue: number | "";
@@ -57,18 +56,37 @@ export interface CouponDraft {
   perUserLimit: number | "";
   restrictedCourseIds: string[];
   courseRates: CourseRateDraft[];
-  otherRules: CouponDiscountRule[];
   /** The values it was filled in with, as the form compares them. */
   savedValues: string | null | undefined;
   showMore: boolean;
 }
 
+/**
+ * One opening of a coupon in the panel, from its press until it closes. The
+ * page keeps it: when the window becomes a phone's, a tablet's or a desktop's
+ * the form is drawn anew, with its typing or a save still on its way.
+ */
+export interface CouponOpening {
+  draft: CouponDraft | null;
+  /** The form on the screen now; none once it closed. */
+  form: { close: () => void; saveFailed: (message: string) => void } | null;
+  saving: boolean;
+  /** Saved: it closes without a question. */
+  finished: boolean;
+}
+
+export const newCouponOpening = (): CouponOpening => ({
+  draft: null,
+  form: null,
+  saving: false,
+  finished: false,
+});
+
 export interface CouponFormProps {
   /** The coupon to edit; "create" for a new one. */
   couponId: string;
   setNotice?: (message: string) => void;
-  /** Kept by the page, so that it outlives a form drawn anew. */
-  draftRef: RefObject<CouponDraft | null>;
+  openingRef: RefObject<CouponOpening>;
 }
 
 const discountTypeOptions: readonly [string, string][] = [
@@ -146,7 +164,11 @@ const lineClass =
  * A coupon, new or existing, in the Coupons page's side panel. What every
  * coupon needs is in view; the rest waits under More options.
  */
-export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
+export function CouponForm({
+  couponId,
+  setNotice,
+  openingRef,
+}: CouponFormProps) {
   const { close } = useSidePanel();
   const isEditMode = couponId !== "create";
   const [searchParams] = useSearchParams();
@@ -184,9 +206,7 @@ export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
     [],
   );
 
-  const [draft] = useState(() =>
-    draftRef.current?.couponId === couponId ? draftRef.current : null,
-  );
+  const [draft] = useState(() => openingRef.current.draft);
   const [code, setCode] = useState(draft?.code ?? "");
   const [discountType, setDiscountType] = useState<"percentage" | "fixed">(
     draft?.discountType ?? "percentage",
@@ -214,10 +234,9 @@ export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
     draft?.courseRates ?? [],
   );
   // Bundle rules have no editor here; they are kept as they are on save.
-  const [otherRules, setOtherRules] = useState<CouponDiscountRule[]>(
-    draft?.otherRules ?? [],
-  );
+  const [otherRules, setOtherRules] = useState<CouponDiscountRule[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(() => openingRef.current.saving);
   const [showMore, setShowMore] = useState(draft?.showMore ?? false);
 
   // What the form held when it was filled in, to tell unsaved typing.
@@ -238,23 +257,27 @@ export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
   const [savedValues, setSavedValues] = useState<string | null | undefined>(
     draft?.savedValues,
   );
-  const finishedRef = useRef(false);
   const unsaved = savedValues != null && values !== savedValues;
   const unsavedRef = useRef(unsaved);
   unsavedRef.current = unsaved;
   useEffect(() => {
-    draftRef.current = unsaved
-      ? { ...typedValues, couponId, savedValues, otherRules, showMore }
+    openingRef.current.draft = unsaved
+      ? { ...typedValues, savedValues, showMore }
       : null;
   });
-  // False once another coupon or page is open instead.
-  const onScreenRef = useRef(false);
   useEffect(() => {
-    onScreenRef.current = true;
-    return () => {
-      onScreenRef.current = false;
+    const opening = openingRef.current;
+    opening.form = {
+      close,
+      saveFailed: (message) => {
+        setErrorMessage(message);
+        setSaving(false);
+      },
     };
-  }, []);
+    return () => {
+      opening.form = null;
+    };
+  }, [openingRef, close]);
 
   const handleDiscountTypeChange = (value: string) => {
     const nextType = value as "percentage" | "fixed";
@@ -297,6 +320,8 @@ export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
 
   useEffect(() => {
     if (isEditMode && existingCoupon) {
+      const rules = existingCoupon.discountRules ?? [];
+      setOtherRules(rules.filter((rule) => rule.targetType !== "course"));
       // Read again meanwhile (its switch in the list, a new use): what is
       // being typed stays.
       if (unsavedRef.current) return;
@@ -314,7 +339,6 @@ export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
       setUsageLimit(existingCoupon.globalUsageLimit ?? 2000);
       setPerUserLimit(existingCoupon.perUserLimit ?? 1);
       setRestrictedCourseIds(existingCoupon.restrictedCourseIds ?? []);
-      const rules = existingCoupon.discountRules ?? [];
       setCourseRates(
         rules
           .filter((rule) => rule.targetType === "course")
@@ -324,7 +348,6 @@ export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
             discountValue: rule.discountValue,
           })),
       );
-      setOtherRules(rules.filter((rule) => rule.targetType !== "course"));
       setErrorMessage(null);
       setSavedValues(null);
       return;
@@ -414,6 +437,8 @@ export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
 
   const handleSubmit = async (event?: React.FormEvent) => {
     event?.preventDefault();
+    const opening = openingRef.current;
+    if (opening.saving) return;
     setErrorMessage(null);
 
     const cleanCode = code.trim().toUpperCase();
@@ -504,12 +529,10 @@ export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
       discountValue: numericDiscountValue,
     });
 
+    opening.saving = true;
+    setSaving(true);
     try {
-      if (isEditMode) {
-        if (!existingCoupon) {
-          setErrorMessage("Could not load coupon details to update.");
-          return;
-        }
+      if (existingCoupon) {
         // No minOrderAmount, description or isActive: this form does not
         // edit them, so the stored ones must be left as they are.
         const payload: UpdateCouponRequest = {
@@ -545,16 +568,18 @@ export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
         await createMutation.mutateAsync(payload);
         setNotice?.(`${cleanCode} created.`);
       }
-      finishedRef.current = true;
-      if (onScreenRef.current) close();
+      opening.finished = true;
+      // Not when another coupon or page was opened meanwhile.
+      opening.form?.close();
     } catch (err) {
       const { message } = getApiError(err);
-      if (onScreenRef.current) setErrorMessage(message);
+      if (opening.form) opening.form.saveFailed(message);
       else setNotice?.(`${cleanCode} was not saved. ${message}`);
+    } finally {
+      opening.saving = false;
     }
   };
 
-  const isSubmitting = createMutation.isPending || updateMutation.isPending;
   const header = (
     <SidePanelHeader title={isEditMode ? "Edit coupon" : "New coupon"} />
   );
@@ -605,14 +630,21 @@ export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
 
   return (
     <>
-      <UnsavedPanelGuard unsaved={unsaved} allows={() => finishedRef.current} />
+      <UnsavedPanelGuard
+        unsaved={unsaved}
+        allows={() => openingRef.current.finished}
+      />
       {header}
       <form
         onSubmit={handleSubmit}
         noValidate
         className="flex min-h-0 flex-1 flex-col"
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-4.25 overflow-y-auto px-5 py-4.5">
+        <div
+          // What is typed during a save would be lost when it closes.
+          inert={saving}
+          className="flex min-h-0 flex-1 flex-col gap-4.25 overflow-y-auto px-5 py-4.5"
+        >
           <div>
             <CouponTicket
               {...typed}
@@ -892,8 +924,8 @@ export function CouponForm({ couponId, setNotice, draftRef }: CouponFormProps) {
             >
               Cancel
             </button>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? (
+            <Button type="submit" disabled={saving}>
+              {saving ? (
                 <CircleNotch size={16} className="animate-spin" />
               ) : null}
               {isEditMode ? "Save changes" : "Create coupon"}
