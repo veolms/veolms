@@ -138,6 +138,12 @@ export function EmailCampaignEditor({
     ...(!audienceComplete || count === 0 ? ["people" as const] : []),
   ]);
 
+  /** Saves what is still waiting; if it can't, it stays on this device. */
+  function leave(to = MARKETING_PATH) {
+    void autosync.flush().catch(() => undefined);
+    onNavigatePage?.(to);
+  }
+
   async function send() {
     setError("");
     try {
@@ -177,7 +183,7 @@ export function EmailCampaignEditor({
       step={step}
       unfinished={unfinished}
       onStep={goTo}
-      onLeave={() => onNavigatePage?.(MARKETING_PATH)}
+      onLeave={() => leave()}
       status={
         <WorkshopSaveStatus status={autosync.status} error={autosync.error} />
       }
