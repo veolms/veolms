@@ -1,4 +1,5 @@
 import {
+  COURSE_COVER_ART,
   LESSON_DOCUMENT_MAX_BYTES,
   type NoteQuiz,
   type NoteQuizCheckRequest,
@@ -660,6 +661,66 @@ export function createCourseService({
   }
 
   /**
+   * The address of a course's cover art, in the one size the apps are given.
+   * Null when there is none, or when it is not public: the phone fetches it
+   * outside the page, without the viewer's session. Whoever uploaded it, it
+   * is the same for every viewer: it was checked when it was saved.
+   */
+  async function resolveCoverArtUrl(
+    coverArtMediaId: string | null | undefined,
+  ): Promise<string | null> {
+    if (!coverArtMediaId) return null;
+    const media = await mediaService.getMediaAsset(coverArtMediaId);
+    if (!media || !services.storage.isCdnPublicKey(media.storage_key)) {
+      return null;
+    }
+    return services.storage.getPublicObjectUrl(
+      `${resolveThumbnailPrefix(media.id, media.storage_key)}/${COURSE_COVER_ART.width}.webp`,
+    );
+  }
+
+  /** Refuses a picture the phone's media controls could not show well. */
+  async function assertCoverArt(
+    coverArtMediaId: string,
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<void> {
+    const refuse = (message: string) =>
+      new AppError(400, "INVALID_COVER_ART", message);
+    const media = await mediaService.getMediaAsset(
+      coverArtMediaId,
+      userId,
+      userRoles,
+    );
+    if (
+      !media ||
+      media.type !== "image" ||
+      !(COURSE_COVER_ART.mimeTypes as readonly string[]).includes(
+        media.mime_type,
+      )
+    ) {
+      throw refuse("This picture must be a JPG, PNG or WebP image.");
+    }
+    // An upload that is given up takes its row, and so the course's picture.
+    if (media.status !== "ready" && media.status !== "uploaded") {
+      throw refuse("This picture has not finished uploading.");
+    }
+    if (!services.storage.isCdnPublicKey(media.storage_key)) {
+      throw refuse("This picture must be uploaded as a public image.");
+    }
+    const size = await mediaService.readPictureSize(media);
+    if (!size) throw refuse("This picture could not be read.");
+    if (size.width !== size.height) {
+      throw refuse("This picture must be square.");
+    }
+    if (size.width < COURSE_COVER_ART.minSide) {
+      throw refuse(
+        `This picture must be at least ${COURSE_COVER_ART.minSide} x ${COURSE_COVER_ART.minSide} pixels.`,
+      );
+    }
+  }
+
+  /**
    * One read for every media row a curriculum shows: lesson videos (for
    * their duration) and resource files (for their name, type and size).
    */
@@ -1141,6 +1202,10 @@ export function createCourseService({
       }
     }
 
+    if (updates.coverArtMediaId) {
+      await assertCoverArt(updates.coverArtMediaId, creatorId, userRoles);
+    }
+
     if (updates.trailerMediaId) {
       const trailer = await mediaService.getMediaAsset(
         updates.trailerMediaId,
@@ -1172,6 +1237,7 @@ export function createCourseService({
         thumbnail_media_id: updates.thumbnailMediaId,
         trailer_media_id: updates.trailerMediaId,
         banner_media_id: updates.bannerMediaId,
+        cover_art_media_id: updates.coverArtMediaId,
         instructor_alias: updates.instructorAlias,
         version: newVersion,
         updated_at: now,
@@ -1260,6 +1326,7 @@ export function createCourseService({
       includes,
       thumbnail,
       banner,
+      coverArtUrl,
     ] = await Promise.all([
       curriculumService.findSectionsByCourseId(courseId),
       curriculumService.findLessonsByCourseId(courseId),
@@ -1278,6 +1345,7 @@ export function createCourseService({
         mediaOwnerId,
         userRoles,
       ),
+      resolveCoverArtUrl(course.cover_art_media_id),
     ]);
     const mediaById = await loadCurriculumMedia(
       lessons,
@@ -1294,6 +1362,7 @@ export function createCourseService({
       course: presentCourse(course, {
         thumbnail,
         banner,
+        coverArtUrl,
         totalDurationSeconds,
       }),
       sections: presentCurriculum({
@@ -1457,7 +1526,7 @@ export function createCourseService({
     const courseId = course.id;
     const viewerManagesCourse = visibility.managesCourse;
 
-    const [content, thumbnail, banner] = await Promise.all([
+    const [content, thumbnail, banner, coverArtUrl] = await Promise.all([
       getCourseContent(contentSources, course),
       resolveCourseThumbnailUrls(
         course.thumbnail_media_id,
@@ -1469,6 +1538,7 @@ export function createCourseService({
         course.creator_id ?? user?.id,
         user?.roles,
       ),
+      resolveCoverArtUrl(course.cover_art_media_id),
     ]);
     const {
       category,
@@ -1613,6 +1683,9 @@ export function createCourseService({
         thumbnailSrcSet: toSrcSet(thumbnail.thumbnailSrcSet),
         bannerUrl: banner.thumbnailUrl,
         bannerSrcSet: toSrcSet(banner.thumbnailSrcSet),
+        // Left out when unset, so a course without one keeps the curriculum
+        // version its built pages carry.
+        ...(coverArtUrl ? { coverArtUrl } : {}),
         trailerMediaId: course.trailer_media_id,
         instructorAlias: instructorHidden ? null : course.instructor_alias,
       },
@@ -2223,8 +2296,9 @@ export function createCourseService({
       c.banner_media_id,
       c.creator_id ?? undefined,
     );
+    const coverArtUrl = await resolveCoverArtUrl(c.cover_art_media_id);
 
-    return presentCourse(c, { thumbnail, banner });
+    return presentCourse(c, { thumbnail, banner, coverArtUrl });
   }
 
   /**
