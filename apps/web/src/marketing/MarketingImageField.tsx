@@ -1,4 +1,11 @@
-import { useId, useRef, useState, type DragEvent } from "react";
+import {
+  createContext,
+  useContext,
+  useId,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 import {
   MARKETING_IMAGE_CONTENT_TYPES,
   MARKETING_IMAGE_MAX_BYTES,
@@ -7,12 +14,29 @@ import { ImageIcon as ImageSquare } from "@phosphor-icons/react/Image";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
-import { getApiError } from "../lib/api-error";
 import { useUploadMarketingImage } from "../services/marketing";
 import { inputClass } from "../workshops/workshopHelpers";
 import { isWebAddress } from "./marketingHelpers";
+import { useKeptUpload } from "./useKeptUpload";
 
 const ACCEPT = MARKETING_IMAGE_CONTENT_TYPES.join(",");
+
+/**
+ * Which email or template the pictures belong to: a picture still uploading
+ * is kept under it.
+ */
+export const PictureOwnerContext = createContext("email");
+
+function imageProblem(file: File) {
+  if (
+    !(MARKETING_IMAGE_CONTENT_TYPES as readonly string[]).includes(file.type)
+  ) {
+    return "Choose a PNG, JPEG, GIF or WebP image.";
+  }
+  return file.size > MARKETING_IMAGE_MAX_BYTES
+    ? "That image is over 5 MB. Choose a smaller one."
+    : "";
+}
 
 function hasImage(url: string | null): url is string {
   return Boolean(url && isWebAddress(url) && url.length > 10);
@@ -24,6 +48,7 @@ function hasImage(url: string | null): url is string {
  * the block keeps.
  */
 export function MarketingImageField({
+  slot,
   label,
   value,
   onChange,
@@ -31,6 +56,8 @@ export function MarketingImageField({
   optional = false,
   compact = false,
 }: {
+  /** The block this picture is in. */
+  slot: string;
   label: string;
   value: string | null;
   onChange: (url: string | null) => void;
@@ -42,7 +69,7 @@ export function MarketingImageField({
   const inputId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const upload = useUploadMarketingImage();
-  const [error, setError] = useState<string | null>(null);
+  const owner = useContext(PictureOwnerContext);
   const [pasting, setPasting] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const shown = hasImage(value) ? value : null;
@@ -52,33 +79,27 @@ export function MarketingImageField({
     (value ?? "").length > 8 &&
     !(value!.startsWith("https://") && isWebAddress(value!));
 
-  async function send(file: File | undefined) {
-    if (!file) return;
-    setError(null);
-    if (
-      !(MARKETING_IMAGE_CONTENT_TYPES as readonly string[]).includes(file.type)
-    ) {
-      setError("Choose a PNG, JPEG, GIF or WebP image.");
-      return;
-    }
-    if (file.size > MARKETING_IMAGE_MAX_BYTES) {
-      setError("That image is over 5 MB. Choose a smaller one.");
-      return;
-    }
-    try {
-      const result = await upload.mutateAsync(file);
+  const kept = useKeptUpload({
+    slot: `email:${owner}:${slot}`,
+    check: imageProblem,
+    upload: (file, _onProgress, signal) => upload.mutateAsync({ file, signal }),
+    onUploaded: (result) => {
       setPasting(false);
       onChange(result.url);
-    } catch (problem) {
-      setError(getApiError(problem).message);
-    }
-  }
+    },
+  });
+  const uploading = kept.progress !== null;
+  const picture = kept.preview || shown;
+  const error = kept.error;
+  const send = (file: File | undefined) => {
+    if (file) kept.choose(file);
+  };
 
   function onDrop(event: DragEvent) {
     event.preventDefault();
     setDragOver(false);
     if (disabled) return;
-    void send(event.dataTransfer.files[0]);
+    send(event.dataTransfer.files[0]);
   }
 
   return (
@@ -104,8 +125,8 @@ export function MarketingImageField({
           }`}
           aria-hidden="true"
         >
-          {shown ? (
-            <img src={shown} alt="" className="size-full object-cover" />
+          {picture ? (
+            <img src={picture} alt="" className="size-full object-cover" />
           ) : (
             <ImageSquare size={22} />
           )}
@@ -114,17 +135,33 @@ export function MarketingImageField({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              disabled={disabled || upload.isPending}
+              disabled={disabled || uploading}
               onClick={() => fileInput.current?.click()}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) px-2.5 text-[12px] font-semibold text-(--text) transition-colors hover:border-(--accent)/40 disabled:pointer-events-none disabled:opacity-50"
             >
               <UploadSimple size={14} className="text-(--accent)" />
-              {upload.isPending
-                ? "Uploading…"
-                : shown
-                  ? "Replace"
-                  : "Upload image"}
+              {uploading ? "Uploading…" : picture ? "Replace" : "Upload image"}
             </button>
+            {kept.failed ? (
+              <>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={kept.retry}
+                  className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[12px] font-semibold text-(--accent) hover:underline disabled:opacity-50"
+                >
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={kept.clear}
+                  className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[12px] font-semibold text-(--muted) hover:text-rose-500 disabled:opacity-50"
+                >
+                  Remove
+                </button>
+              </>
+            ) : null}
             <button
               type="button"
               disabled={disabled}
@@ -135,11 +172,14 @@ export function MarketingImageField({
               <LinkSimple size={14} />
               Paste a link
             </button>
-            {shown && optional ? (
+            {shown && optional && !kept.file ? (
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() => onChange(null)}
+                onClick={() => {
+                  kept.clear();
+                  onChange(null);
+                }}
                 aria-label="Remove the picture"
                 title="Remove the picture"
                 className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-none bg-transparent text-(--muted) hover:bg-rose-500/10 hover:text-rose-500"
@@ -164,7 +204,7 @@ export function MarketingImageField({
           accept={ACCEPT}
           className="hidden"
           onChange={(event) => {
-            void send(event.target.files?.[0]);
+            send(event.target.files?.[0]);
             event.target.value = "";
           }}
         />
@@ -179,13 +219,15 @@ export function MarketingImageField({
             type="url"
             inputMode="url"
             value={value ?? ""}
-            onChange={(event) =>
+            onChange={(event) => {
+              // A link is used instead of a file still waiting.
+              if (kept.file) kept.clear();
               onChange(
                 optional && !event.target.value.trim()
                   ? null
                   : event.target.value,
-              )
-            }
+              );
+            }}
             placeholder="https://.../banner.png"
             disabled={disabled}
             aria-invalid={linkInvalid || undefined}

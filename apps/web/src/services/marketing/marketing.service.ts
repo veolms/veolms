@@ -139,14 +139,22 @@ export const marketingService = {
    * Uploads an image for an email straight to storage, then checks it;
    * answers its public address. The type must already be an image's.
    */
-  async uploadImage(file: File): Promise<{ url: string }> {
+  async uploadImage(
+    file: File,
+    signal?: AbortSignal,
+  ): Promise<{ url: string }> {
     const contentType = file.type as MarketingImageContentType;
     const { uploadId, uploadUrl } =
       await api.post<MarketingImagePresignResponse>(
         "/marketing/images/presign",
         { contentType, fileSize: file.size },
       );
-    await mediaService.uploadFileToPresignedUrl(uploadUrl, file);
+    await mediaService.uploadFileToPresignedUrl(
+      uploadUrl,
+      file,
+      undefined,
+      signal,
+    );
     return await api.post<{ url: string }>("/marketing/images/complete", {
       uploadId,
       contentType,
