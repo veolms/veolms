@@ -6,6 +6,7 @@ export {
 } from "./campaigns.service.ts";
 export {
   createWhatsAppMarketingContext,
+  type WhatsAppMarketingContext,
   type WhatsAppMarketingContextOptions,
 } from "./whatsapp-marketing.context.ts";
 export { createWhatsAppMarketingWebhookListener } from "./whatsapp-marketing.webhook.ts";

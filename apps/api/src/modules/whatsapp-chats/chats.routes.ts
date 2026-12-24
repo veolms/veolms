@@ -2,6 +2,7 @@ import {
   readWhatsAppChatRequestSchema,
   sendWhatsAppChatMessageRequestSchema,
   sendWhatsAppChatTemplateRequestSchema,
+  startWhatsAppChatRequestSchema,
   whatsAppChatMessageResponseSchema,
   whatsAppChatListQuerySchema,
   whatsAppChatListResponseSchema,
@@ -42,17 +43,17 @@ const sending = {
 const chatsRoutes: RoutePlugin = async (app, options) => {
   const { requires } = createPermissionPreHandlers(options.database);
   const preHandler = requires(WHATSAPP_PERMISSION, "platform");
+  const context = createWhatsAppMarketingContext({
+    database: options.database,
+    services: options.services,
+    logger: app.log,
+  });
   const controller = createChatsController(
     createChatsService({
       database: options.database,
       services: options.services,
-      campaigns: createCampaignsService(
-        createWhatsAppMarketingContext({
-          database: options.database,
-          services: options.services,
-          logger: app.log,
-        }),
-      ),
+      campaigns: createCampaignsService(context),
+      numberInfo: context.numberInfo,
       logger: app.log,
     }),
   );
@@ -77,6 +78,25 @@ const chatsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.list,
+  );
+  app.post(
+    BASE,
+    {
+      preHandler,
+      config: { rateLimit: perAccount(30, "1 minute") },
+      schema: {
+        operationId: "startWhatsAppChat",
+        tags,
+        summary: "The chat with a number, to write to someone new",
+        body: startWhatsAppChatRequestSchema,
+        response: {
+          200: jsonResponse("The chat.", whatsAppChatResponseSchema),
+          ...refused,
+          409: errorResponse("That is our own number."),
+        },
+      },
+    },
+    controller.start,
   );
   app.get(
     `${BASE}/summary`,

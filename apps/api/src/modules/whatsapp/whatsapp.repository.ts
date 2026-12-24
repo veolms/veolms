@@ -334,7 +334,26 @@ export async function touchContacts(
     .map((row) => ({ id: row.id, phoneNo: row.phone_no }));
 }
 
-/** A reply of the team's: the chat moves up, and has been read. */
+/** A number the team wants to write to. Says nothing of its consent. */
+export async function addContact(
+  database: Executor,
+  phoneNo: string,
+): Promise<void> {
+  await database
+    .insertInto("whatsapp_contacts")
+    .values({
+      phone_no: phoneNo,
+      user_id: ownerOf(phoneNo),
+      profile_name: null,
+      last_incoming_at: null,
+      marketing_opted_in_at: null,
+      marketing_opted_out_at: null,
+    })
+    .onConflict((conflict) => conflict.column("phone_no").doNothing())
+    .execute();
+}
+
+/** A message of the team's: the chat moves up. */
 export async function markAnswered(
   database: Executor,
   chats: readonly { phoneNo: string; at: Date }[],
@@ -348,7 +367,7 @@ export async function markAnswered(
       ${sql.val(chats.map((chat) => chat.phoneNo))}::text[],
       ${sql.val(chats.map((chat) => chat.at))}::timestamptz[]
     ) as e(phone_no, at)
-    where c.phone_no = e.phone_no and c.last_incoming_at is not null
+    where c.phone_no = e.phone_no
   `.execute(database);
 }
 
