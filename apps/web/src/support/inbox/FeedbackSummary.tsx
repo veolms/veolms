@@ -29,7 +29,7 @@ export function FeedbackSummary({
   return (
     <section
       aria-label="Feedback in numbers"
-      className="grid grid-cols-[auto_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)] items-center gap-x-8.5 gap-y-3 rounded-2xl bg-(--surface) px-5.5 py-4 text-[0.78rem]/5.25 text-(--muted) group-data-narrow/support:grid-cols-[auto_minmax(0,1fr)] group-data-narrow/support:gap-x-5 group-data-narrow/support:gap-y-3.5 group-data-narrow/support:px-4 group-data-narrow/support:py-3.5"
+      className="grid grid-cols-[auto_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)] items-center gap-x-8.5 gap-y-3 rounded-2xl bg-(--card-surface) px-5.5 py-4 text-[0.78rem]/5.25 text-(--muted) group-data-narrow/support:grid-cols-[auto_minmax(0,1fr)] group-data-narrow/support:gap-x-5 group-data-narrow/support:gap-y-3.5 group-data-narrow/support:px-4 group-data-narrow/support:py-3.5"
     >
       <p className="m-0">
         <strong className="block text-[2.5rem]/11 font-bold tracking-[-0.04em] text-(--text) tabular-nums">
