@@ -88,7 +88,7 @@ const code = (expected: string) => (error: unknown) =>
 
 const DELETES = ["DELETE /v1/transcriptions/job-1", "DELETE /v1/files/file-1"];
 
-test("uploads, starts the job, waits, reads the text and deletes both", async () => {
+await test("uploads, starts the job, waits, reads the text and deletes both", async () => {
   const { calls, fetchImpl } = soniox([
     { status: "queued" },
     { status: "processing" },
@@ -129,7 +129,7 @@ test("uploads, starts the job, waits, reads the text and deletes both", async ()
   });
 });
 
-test("a job that ends in error or failed is given up, and still cleaned up", async () => {
+await test("a job that ends in error or failed is given up, and still cleaned up", async () => {
   for (const status of ["error", "failed"]) {
     const { calls, fetchImpl } = soniox([
       { status, error_type: "invalid_audio_file" },
@@ -144,7 +144,7 @@ test("a job that ends in error or failed is given up, and still cleaned up", asy
   }
 });
 
-test("a job that never ends times out, and a refused delete is let be", async () => {
+await test("a job that never ends times out, and a refused delete is let be", async () => {
   const { calls, fetchImpl } = soniox([{ status: "processing" }], (call) =>
     call.method === "DELETE" ? reply(409, {}) : undefined,
   );
@@ -155,7 +155,7 @@ test("a job that never ends times out, and a refused delete is let be", async ()
   assert.deepEqual(sequence(calls).slice(-2), DELETES);
 });
 
-test("a call that does not answer is reported as a timeout", async () => {
+await test("a call that does not answer is reported as a timeout", async () => {
   const { calls, fetchImpl } = fake(() => {
     throw new DOMException("slow", "TimeoutError");
   });
@@ -166,7 +166,7 @@ test("a call that does not answer is reported as a timeout", async () => {
   assert.equal(calls.length, 1);
 });
 
-test("the upload is tried once more after a blip", async () => {
+await test("the upload is tried once more after a blip", async () => {
   for (const blip of [429, 503, "network"] as const) {
     const { calls, fetchImpl } = soniox(undefined, (call, all) => {
       if (call.path !== "/v1/files" || all.length > 1) return undefined;
@@ -182,7 +182,7 @@ test("the upload is tried once more after a blip", async () => {
   }
 });
 
-test("a refusal is never tried again", async () => {
+await test("a refusal is never tried again", async () => {
   for (const status of [400, 401, 402]) {
     const { calls, fetchImpl } = fake(() => reply(status, {}));
     await assert.rejects(
@@ -193,7 +193,7 @@ test("a refusal is never tried again", async () => {
   }
 });
 
-test("a job that cannot be started still has its file deleted", async () => {
+await test("a job that cannot be started still has its file deleted", async () => {
   const { calls, fetchImpl } = soniox(undefined, (call) =>
     call.path === "/v1/transcriptions" ? reply(500, {}) : undefined,
   );
