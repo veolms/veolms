@@ -114,7 +114,7 @@ export function StaffTicketView({
           className="size-11"
         />
         <div className="min-w-0 flex-1">
-          <p className="m-0 truncate text-[1.0625rem]/6 font-bold tracking-[-0.01em] text-(--text)">
+          <p className="m-0 text-[1.0625rem]/6 font-bold tracking-[-0.01em] [overflow-wrap:anywhere] text-(--text)">
             {ticket.requester.name}
           </p>
           {ticket.requester.email ? (

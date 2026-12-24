@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
 
+/** The line at the left edge of the row that is open, for a `relative` row. */
+export const openRowLineClasses =
+  "data-open:before:absolute data-open:before:inset-y-0 data-open:before:left-0 data-open:before:w-1 data-open:before:bg-(--accent)";
+
 /**
  * The name in a list row that opens the item in the `SidePanel`. Its press
  * area is the whole row, which must be `relative`; other controls in the row

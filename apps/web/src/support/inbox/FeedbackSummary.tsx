@@ -29,7 +29,7 @@ export function FeedbackSummary({
   return (
     <section
       aria-label="Feedback in numbers"
-      className="grid grid-cols-[auto_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)] items-center gap-x-8.5 gap-y-3 rounded-2xl bg-(--surface) px-5.5 py-4 text-[0.78rem]/5.25 text-(--muted) @max-[720px]/support:gap-x-5 max-[780px]:grid-cols-[auto_minmax(0,1fr)] max-[780px]:gap-x-5 max-[780px]:gap-y-3.5 max-[780px]:px-4 max-[780px]:py-3.5"
+      className="grid grid-cols-[auto_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)] items-center gap-x-8.5 gap-y-3 rounded-2xl bg-(--surface) px-5.5 py-4 text-[0.78rem]/5.25 text-(--muted) @max-[720px]/support:gap-x-5 min-[781px]:@max-[540px]/support:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] max-[780px]:grid-cols-[auto_minmax(0,1fr)] max-[780px]:gap-x-5 max-[780px]:gap-y-3.5 max-[780px]:px-4 max-[780px]:py-3.5"
     >
       <p className="m-0">
         <strong className="block text-[2.5rem]/11 font-bold tracking-[-0.04em] text-(--text) tabular-nums">
@@ -40,6 +40,7 @@ export function FeedbackSummary({
         {rated} {rated === 1 ? "rating" : "ratings"}
       </p>
       <Bars
+        className="min-[781px]:@max-[540px]/support:col-span-2"
         items={[...SUPPORT_RATINGS].reverse().map((rating) => ({
           label: rating.label,
           count: stats?.ratings[rating.value - 1] ?? 0,
@@ -47,7 +48,7 @@ export function FeedbackSummary({
         }))}
       />
       <Bars
-        className={moreClasses}
+        className={`${moreClasses} min-[781px]:@max-[540px]/support:col-span-2`}
         items={FEEDBACK_CATEGORY_ORDER.map((value) => ({
           label: SUPPORT_CATEGORIES[value].short,
           count: stats?.[value as "idea"] ?? 0,

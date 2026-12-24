@@ -6,7 +6,10 @@ import type {
 } from "@veolms/contracts/support";
 import { memo, useState, type ReactNode } from "react";
 
-import { PanelRowButton } from "../../components/PanelRowButton";
+import {
+  openRowLineClasses,
+  PanelRowButton,
+} from "../../components/PanelRowButton";
 import { TimeAgo } from "../../components/TimeAgo";
 import { DiscussionAvatar } from "../../learning/DiscussionAvatar";
 import {
@@ -38,7 +41,7 @@ export interface RowChange {
 }
 
 const valueClasses =
-  "relative inline-flex min-h-7.5 -my-1 max-w-full min-w-0 items-center gap-2 text-sm/5.5!";
+  "relative inline-flex min-h-7.5 -my-1 max-w-full min-w-0 items-center gap-2 text-sm/5.5! min-[781px]:@max-[480px]/support:gap-1.5";
 /** The same place, with a soft box around it while it is pointed at. */
 const valueButtonClasses = `${valueClasses} -mx-2 rounded-lg px-2 transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 data-popup-open:bg-(--hover) max-[780px]:-my-2.25 max-[780px]:min-h-10`;
 
@@ -79,8 +82,8 @@ export const TicketRow = memo(function TicketRow({
   return (
     <li
       data-open={open ? "" : undefined}
-      // At rest nothing is drawn on the row's edge; the open one has the line.
-      className="item-look relative grid grid-cols-[44px_132px_minmax(0,1fr)_28px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 py-4 not-data-open:bg-none! first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] data-open:[--item-tone:var(--accent)] min-[781px]:@max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_28px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 max-[780px]:grid-cols-[44px_minmax(0,1fr)_28px] max-[780px]:px-4"
+      // `item-look` only marks the row for the panel; its line and tint are off.
+      className={`item-look bg-none! relative grid grid-cols-[44px_132px_minmax(0,1fr)_28px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 py-4 first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[480px]/support:gap-x-2.5 @max-[480px]/support:px-3.5 min-[781px]:@max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_28px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 max-[780px]:grid-cols-[44px_minmax(0,1fr)_28px] max-[780px]:gap-x-3.5 max-[780px]:px-4 ${openRowLineClasses}`}
     >
       {ticket.unread ? (
         <span
@@ -115,7 +118,7 @@ export const TicketRow = memo(function TicketRow({
         >
           {message}
         </p>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-5 gap-y-1 max-[780px]:mt-2 max-[780px]:gap-y-3">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-5 gap-y-1 min-[781px]:@max-[480px]/support:gap-x-2 max-[780px]:mt-2 max-[780px]:gap-y-3">
           <RowField
             {...field}
             name="Status"
@@ -142,57 +145,60 @@ export const TicketRow = memo(function TicketRow({
               {rating.label}
             </span>
           ) : null}
-          <RowField
-            {...field}
-            name={ticket.kind === "problem" ? "Category" : "Type"}
-            valueName={category.label}
-            value={ticket.category}
-            options={options.category}
-            heading="What is it about?"
-            onSelect={(next) =>
-              onChange(ticket, {
-                body: { category: next },
-                undo: { category: ticket.category },
-                said: `${ticket.kind === "problem" ? "Category" : "Type"}: ${SUPPORT_CATEGORIES[next].label}`,
-              })
-            }
-          >
-            <CategoryIcon category={ticket.category} />
-            <span className="truncate text-(--muted)">{category.short}</span>
-          </RowField>
-          {canManage || ticket.priority ? (
+          {/* Together on one line: the priority's bars never stand alone. */}
+          <div className="flex max-w-full items-center gap-x-5 min-[781px]:@max-[480px]/support:gap-x-2">
             <RowField
               {...field}
-              name="Priority"
-              valueName={QUEUE_PRIORITIES[priority].label}
-              value={priority}
-              options={options.priority}
-              heading="How urgent is it?"
+              name={ticket.kind === "problem" ? "Category" : "Type"}
+              valueName={category.label}
+              value={ticket.category}
+              options={options.category}
+              heading="What is it about?"
               onSelect={(next) =>
                 onChange(ticket, {
-                  body: { priority: next === NO_PRIORITY ? null : next },
-                  undo: { priority: ticket.priority },
-                  said: `Priority: ${QUEUE_PRIORITIES[next].label}`,
+                  body: { category: next },
+                  undo: { category: ticket.category },
+                  said: `${ticket.kind === "problem" ? "Category" : "Type"}: ${SUPPORT_CATEGORIES[next].label}`,
                 })
               }
             >
-              {ticket.priority ? (
-                <>
-                  <PriorityIcon priority={ticket.priority} size={16} />
-                  <span className={QUEUE_PRIORITIES[ticket.priority].tone}>
-                    {QUEUE_PRIORITIES[ticket.priority].label}
-                  </span>
-                </>
-              ) : (
-                <CellSignalHigh
-                  size={16}
-                  weight="bold"
-                  aria-hidden="true"
-                  className="text-(--muted) opacity-60"
-                />
-              )}
+              <CategoryIcon category={ticket.category} />
+              <span className="truncate text-(--muted)">{category.short}</span>
             </RowField>
-          ) : null}
+            {canManage || ticket.priority ? (
+              <RowField
+                {...field}
+                name="Priority"
+                valueName={QUEUE_PRIORITIES[priority].label}
+                value={priority}
+                options={options.priority}
+                heading="How urgent is it?"
+                onSelect={(next) =>
+                  onChange(ticket, {
+                    body: { priority: next === NO_PRIORITY ? null : next },
+                    undo: { priority: ticket.priority },
+                    said: `Priority: ${QUEUE_PRIORITIES[next].label}`,
+                  })
+                }
+              >
+                {ticket.priority ? (
+                  <>
+                    <PriorityIcon priority={ticket.priority} size={16} />
+                    <span className={QUEUE_PRIORITIES[ticket.priority].tone}>
+                      {QUEUE_PRIORITIES[ticket.priority].label}
+                    </span>
+                  </>
+                ) : (
+                  <CellSignalHigh
+                    size={16}
+                    weight="bold"
+                    aria-hidden="true"
+                    className="text-(--muted) opacity-60"
+                  />
+                )}
+              </RowField>
+            ) : null}
+          </div>
         </div>
       </div>
       <div className="self-center max-[780px]:col-start-3 max-[780px]:row-start-1">

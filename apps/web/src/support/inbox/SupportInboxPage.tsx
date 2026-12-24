@@ -209,7 +209,9 @@ function SupportInbox({
     >
       <div className="grid grid-cols-[minmax(max-content,1fr)_minmax(0,318px)_auto] items-start gap-x-3 @max-[480px]/support:grid-cols-[minmax(0,1fr)_auto] @max-[480px]/support:gap-y-3.5 max-[780px]:grid-cols-[minmax(0,1fr)_auto] max-[780px]:gap-y-3.5 max-[359px]:grid-cols-1!">
         <InboxHeading kind={kind} />
-        <div className="flex gap-2.5 @max-[480px]/support:col-span-full @max-[480px]/support:row-start-2 max-[780px]:col-span-full max-[780px]:row-start-2 max-[359px]:row-start-3!">
+        <div
+          className={`flex gap-2.5 ${canManage ? "" : "col-span-2"} @max-[480px]/support:col-span-full @max-[480px]/support:row-start-2 max-[780px]:col-span-full max-[780px]:row-start-2 max-[359px]:row-start-3!`}
+        >
           <SearchField
             value={searchInput}
             onChange={setSearchInput}

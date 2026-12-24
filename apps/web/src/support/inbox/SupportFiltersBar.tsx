@@ -407,10 +407,11 @@ export function SupportFiltersBar({
         ) : null}
       </div>
       <div
-        className={`grid min-w-0 flex-1 justify-end gap-2.5 @max-[860px]/support:gap-2 @max-[480px]/support:grid-cols-2 ${
+        // A second line before a word is cut off.
+        className={`flex min-w-0 flex-1 flex-wrap justify-end gap-2.5 *:max-w-50 *:min-w-max *:flex-1 *:basis-33 @max-[860px]/support:gap-2 ${
           props.kind === "problem"
-            ? "grid-cols-[repeat(4,minmax(0,200px))]"
-            : "grid-cols-[repeat(5,minmax(0,200px))] @max-[620px]/support:grid-cols-3"
+            ? "@max-[620px]/support:*:max-w-none @max-[620px]/support:*:basis-[calc(50%-0.25rem)]"
+            : "@max-[620px]/support:*:max-w-none"
         }`}
       >
         <FilterControls {...props} />
