@@ -1372,14 +1372,26 @@ export function createChatRepository() {
           on m.id = h."messageId" and m.room_id = ${input.roomId}
         join chat_members cm
           on cm.room_id = m.room_id and cm.user_id = ${input.userId}
-        -- One push is held per message, so whoever still reacts to it counts,
-        -- the person it was held for first.
+        join push_deliveries held on held.id = h."deliveryId"
+        -- One push is held per message, so it also stands for whoever else
+        -- reacted since; the person it was held for comes first.
         left join lateral (
           select r.user_id, r.emoji from chat_reactions r
           where m.sender_id = cm.user_id
             and r.room_id = m.room_id and r.seq = m.seq
             and r.user_id <> cm.user_id
-          order by r.user_id = h."senderId" desc, r.user_id
+            and (
+              r.user_id = h."senderId" or r.created_at >= held.created_at
+            )
+            and exists (
+              select 1 from users u
+              where u.id = r.user_id and u.is_deleted = false
+            )
+            and not exists (
+              select 1 from chat_user_blocks b
+              where b.blocker_id = cm.user_id and b.blocked_id = r.user_id
+            )
+          order by r.user_id = h."senderId" desc, r.created_at desc
           limit 1
         ) cr on true
         where ${mayHearOf(sql`coalesce(cr.user_id, h."senderId")`)}

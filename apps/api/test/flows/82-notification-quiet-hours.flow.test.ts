@@ -857,6 +857,7 @@ await test("a held chat push follows what changed overnight: a large group, edit
   const sender = await signedUpLearner(flow, "ovsender");
   const reader = await signedUpLearner(flow, "ovreader");
   const friend = await signedUpLearner(flow, "ovfriend");
+  const blocked = await signedUpLearner(flow, "ovblocked");
   const phoneFid = `ophone${crypto.randomBytes(8).toString("hex")}`;
   ok(
     await reader.client.put("/v1/me/push-devices", {
@@ -871,6 +872,7 @@ await test("a held chat push follows what changed overnight: a large group, edit
     await enrollForFree(sender.client, course);
     await enrollForFree(reader.client, course);
     await enrollForFree(friend.client, course);
+    await enrollForFree(blocked.client, course);
     const { room } = ok<{ room: { id: string } }>(
       await admin.post(`/v1/chat/courses/${course.id}/room`),
     );
@@ -888,7 +890,8 @@ await test("a held chat push follows what changed overnight: a large group, edit
   const hidden = await openRoom("Overnight Hidden Course");
   const changed = await openRoom("Overnight Emoji Course");
   const shared = await openRoom("Overnight Two Reactions Course");
-  for (const { client } of [sender, reader, friend])
+  const old = await openRoom("Overnight Old Reaction Course");
+  for (const { client } of [sender, reader, friend, blocked])
     ok(await client.get("/v1/chat/rooms"));
   const send = async (
     from: typeof sender,
@@ -932,6 +935,8 @@ await test("a held chat push follows what changed overnight: a large group, edit
   await react(changed, note);
   const liked = await send(reader, shared, "My joke");
   await react(shared, liked);
+  const past = await send(reader, old, "My old joke");
+  await react(old, past);
   await runUntilIdle();
   const held = await flow.database
     .selectFrom("push_deliveries")
@@ -940,7 +945,7 @@ await test("a held chat push follows what changed overnight: a large group, edit
     .where("source", "=", "chat")
     .where("status", "=", "pending")
     .execute();
-  assert.equal(held.length, 7, "all seven wait for the end of quiet hours");
+  assert.equal(held.length, 8, "all eight wait for the end of quiet hours");
 
   ok(
     await reader.client.patch(`/v1/chat/rooms/${edited}/messages/${own}`, {
@@ -956,7 +961,22 @@ await test("a held chat push follows what changed overnight: a large group, edit
   await react(changed, note, "🎉");
   // A second person reacts, then the first takes theirs back.
   await react(shared, liked, "😂", friend);
+  // The newest reaction is from someone the reader blocked.
+  await react(shared, liked, "🙄", blocked);
+  await flow.database
+    .insertInto("chat_user_blocks")
+    .values({ blocker_id: reader.userId, blocked_id: blocked.userId })
+    .execute();
   await react(shared, liked, null);
+  // Only a reaction from last week is left: that one is not news.
+  await react(old, past, "👏", friend);
+  await flow.database
+    .updateTable("chat_reactions")
+    .set({ created_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) })
+    .where("room_id", "=", old)
+    .where("user_id", "=", friend.userId)
+    .execute();
+  await react(old, past, null);
   await flow.database
     .updateTable("notification_quiet_hours_occurrences")
     .set({ scheduled_end_at: new Date() })
