@@ -22,7 +22,7 @@ import { ChatAvatar } from "./ChatAvatar";
 import { ChatIconTheme } from "./ChatControls";
 import { dayLabel, formatBytes, messageTime } from "./chatFormat";
 import { CHAT_THEME } from "./chatTheme";
-import { ChatImage, retryChatPhoto } from "./ChatImage";
+import { ChatImage, LOST_PHOTO, retryChatPhoto } from "./ChatImage";
 import { DocumentView } from "./FilePreview";
 import { fileTone, type ViewableMedia } from "./MessageAttachments";
 import type { BubbleContext } from "./MessageBubble";
@@ -384,16 +384,18 @@ export function MediaViewer({
                       <span className="text-[0.95rem]">
                         Couldn’t load this photo.
                       </span>
-                      <button
-                        type="button"
-                        className="h-10 cursor-pointer rounded-full border border-solid border-white/30 bg-transparent px-5 text-[0.88rem] font-semibold text-white hover:bg-white/10"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          retryChatPhoto(item.url);
-                        }}
-                      >
-                        Try again
-                      </button>
+                      {item.url === LOST_PHOTO ? null : (
+                        <button
+                          type="button"
+                          className="h-10 cursor-pointer rounded-full border border-solid border-white/30 bg-transparent px-5 text-[0.88rem] font-semibold text-white hover:bg-white/10"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            retryChatPhoto(item.url);
+                          }}
+                        >
+                          Try again
+                        </button>
+                      )}
                     </span>
                   }
                 />
