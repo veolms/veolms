@@ -23,7 +23,7 @@ import {
   getPlayerThemeStyle,
   VideoPlayer as VeoVideoPlayer,
   VideoPlayerNotice,
-  VideoLoadingSpinner,
+  DelayedVideoLoadingSpinner,
   type VideoPlayerEvent,
   type VideoPlayerHandle,
   type VideoEngine,
@@ -2197,7 +2197,7 @@ export function LessonVideoPlayer({
             )}
           >
             {isPending ? (
-              <VideoLoadingSpinner />
+              <DelayedVideoLoadingSpinner />
             ) : (
               <div
                 className={cn(
@@ -2660,7 +2660,7 @@ export function LessonVideoPlayer({
               aria-label="Loading video"
               data-learning-playback-gate="pending"
             >
-              <VideoLoadingSpinner />
+              <DelayedVideoLoadingSpinner />
             </div>
           ) : presentation === "full" && !minimizeGesture.controlsSuppressed ? (
             <LessonAmbientProjection enabled={ambientEnabled && !audioOnly} />
