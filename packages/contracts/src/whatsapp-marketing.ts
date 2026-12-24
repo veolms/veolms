@@ -1427,15 +1427,32 @@ export type WhatsAppCampaignTestResponse = z.infer<
   typeof whatsAppCampaignTestResponseSchema
 >;
 
+const testNumber = z.string().max(20);
+const testValues = z.record(z.string().max(100), value.min(1));
+
 /** One approved template to one number, to see it on a phone. */
 export const sendWhatsAppTemplateRequestSchema = z.object({
   /** With the country code: +919876543210. */
-  phoneNo: z.string().max(20),
+  phoneNo: testNumber,
   /** By variable key; what is left out is filled with the template's sample. */
-  values: z.record(z.string().max(100), value.min(1)).default({}),
+  values: testValues.default({}),
 });
 export type SendWhatsAppTemplateRequest = z.input<
   typeof sendWhatsAppTemplateRequestSchema
+>;
+
+/**
+ * A campaign's test. Empty: to one's own number, only when the campaign is
+ * finished. With a number or words: to try it, finished or not.
+ */
+export const sendWhatsAppTestRequestSchema = z
+  .object({
+    phoneNo: testNumber.optional(),
+    values: testValues.optional(),
+  })
+  .nullish();
+export type SendWhatsAppTestRequest = z.input<
+  typeof sendWhatsAppTestRequestSchema
 >;
 
 export const whatsAppCampaignReportResponseSchema = z.object({

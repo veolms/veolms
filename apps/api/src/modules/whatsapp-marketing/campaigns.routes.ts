@@ -7,6 +7,7 @@ import {
   marketingOverviewSchema,
   scheduleWhatsAppCampaignRequestSchema,
   sendWhatsAppTemplateRequestSchema,
+  sendWhatsAppTestRequestSchema,
   updateWhatsAppCampaignRequestSchema,
   whatsAppAudienceCountRequestSchema,
   whatsAppAudienceCountResponseSchema,
@@ -285,8 +286,9 @@ const campaignsRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "testWhatsAppCampaign",
         tags,
-        summary: "Send a test to your own verified number",
+        summary: "Send a test, to your own number or one given",
         params,
+        body: sendWhatsAppTestRequestSchema,
         response: {
           200: jsonResponse("Sent.", whatsAppCampaignTestResponseSchema),
           429: errorResponse("Today's limit is used up."),
