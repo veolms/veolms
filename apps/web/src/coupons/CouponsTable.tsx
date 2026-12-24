@@ -133,7 +133,7 @@ export function CouponsTable({
     <>
       <div
         aria-hidden="true"
-        className="hidden h-10 items-center gap-3.5 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_3%,transparent)] px-5 text-[0.6875rem] font-bold tracking-[0.05em] text-(--muted) uppercase @min-[40rem]/coupons:flex"
+        className="hidden h-10 items-center gap-3.5 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_3%,transparent)] px-5 text-[0.6875rem] font-bold tracking-[0.05em] text-(--muted) uppercase group-data-wide/coupons:flex"
       >
         <span className="flex-1">Coupon</span>
         <span className="w-26">Status</span>
@@ -149,7 +149,7 @@ export function CouponsTable({
               key={coupon.id}
               data-open={open ? "" : undefined}
               // `item-look` marks a list row for SidePanel and the menus.
-              className={`item-look transition-colors hover:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] relative flex items-center gap-2.5 px-3 py-2.75 @min-[40rem]/coupons:gap-3.5 @min-[40rem]/coupons:px-5 ${openRowLineClasses}`}
+              className={`item-look transition-colors hover:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] relative flex items-center gap-2.5 px-3 py-2.75 group-data-wide/coupons:gap-3.5 group-data-wide/coupons:px-5 ${openRowLineClasses}`}
             >
               <CouponTicketStub
                 discountType={coupon.discountType}
@@ -169,21 +169,21 @@ export function CouponsTable({
                     coupon.code
                   )}
                 </p>
-                <p className="m-0 mt-0.5 truncate text-xs leading-4 text-(--muted) @max-[40rem]/coupons:hidden">
+                <p className="m-0 mt-0.5 truncate text-xs leading-4 text-(--muted) group-data-compact/coupons:hidden">
                   {discount} · {formatCouponDate(coupon.startsAt, true)} –{" "}
                   {formatCouponDate(coupon.expiresAt, true)}
                 </p>
-                <p className="m-0 mt-0.5 truncate text-xs leading-4 text-(--muted) @min-[40rem]/coupons:hidden">
+                <p className="m-0 mt-0.5 truncate text-xs leading-4 text-(--muted) group-data-wide/coupons:hidden">
                   {discount} · {nextDate(coupon, status)}
                 </p>
-                <div className="mt-1 @min-[40rem]/coupons:hidden">
+                <div className="mt-1 group-data-wide/coupons:hidden">
                   <CouponStatusWord status={status} />
                 </div>
               </div>
-              <div className="w-26 shrink-0 @max-[40rem]/coupons:hidden">
+              <div className="w-26 shrink-0 group-data-compact/coupons:hidden">
                 <CouponStatusWord status={status} />
               </div>
-              <div className="relative flex shrink-0 items-center justify-end gap-1 @min-[40rem]/coupons:w-23.5 @min-[40rem]/coupons:gap-3.5">
+              <div className="relative flex shrink-0 items-center justify-end gap-1 group-data-wide/coupons:w-23.5 group-data-wide/coupons:gap-3.5">
                 <CouponCopyButton code={coupon.code} setNotice={setNotice} />
                 {onToggleStatus ? (
                   <ToggleSwitch

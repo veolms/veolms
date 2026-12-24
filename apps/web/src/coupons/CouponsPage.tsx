@@ -19,6 +19,7 @@ import { CouponsAccessDenied } from "./CouponsAccessDenied";
 import { SidePanel } from "../components/SidePanel";
 import { withKeepScroll } from "../shell/applicationScroll";
 import { CouponForm, newCouponOpening } from "./CouponForm";
+import { useCompactList } from "./useCompactList";
 import { useCouponsFilter } from "./useCouponsFilter";
 import { surfaceClass } from "./couponHelpers";
 
@@ -100,6 +101,8 @@ export function CouponsPage({
     fetchNextPage,
   ]);
 
+  const { ref: listRef, filterBarRef, compact } = useCompactList();
+
   const handleToggleStatus = async (coupon: CouponListItem) => {
     try {
       await updateMutation.mutateAsync({
@@ -133,8 +136,11 @@ export function CouponsPage({
 
   return (
     <main
+      ref={listRef}
       data-coupon-surface=""
-      className="@container/coupons mx-auto grid w-full max-w-[1800px] grid-cols-1 gap-3.5 min-[781px]:gap-4.5"
+      data-compact={compact ? "" : undefined}
+      data-wide={compact ? undefined : ""}
+      className="group/coupons @container/coupons mx-auto grid w-full max-w-[1800px] grid-cols-1 gap-3.5 min-[781px]:gap-4.5"
       aria-labelledby="coupons-page-title"
     >
       <header className="flex flex-col gap-3.5 pt-2 sm:flex-row sm:items-start sm:justify-between sm:gap-5 sm:pt-0">
@@ -163,6 +169,8 @@ export function CouponsPage({
       <CouponSummaryCards summary={summary} />
 
       <CouponFiltersBar
+        ref={filterBarRef}
+        compact={compact}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         filters={filters}

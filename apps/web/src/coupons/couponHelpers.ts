@@ -40,12 +40,13 @@ export const couponTypeOptions = [
   ["fixed", "Fixed amount"],
 ] as const satisfies readonly (readonly [Coupon["discountType"], string])[];
 
+/** Each order and what it is called turned round. */
 export const couponSortOptions = [
-  ["newest", "Newest"],
-  ["oldest", "Oldest"],
-  ["discount_high", "Highest discount"],
-  ["expiring_soon", "Expiring soon"],
-] as const satisfies readonly (readonly [CouponSort, string])[];
+  ["newest", "Newest", "Oldest"],
+  ["oldest", "Oldest", "Newest"],
+  ["discount_high", "Highest discount", "Lowest discount"],
+  ["expiring_soon", "Expiring soon", "Expiring last"],
+] as const satisfies readonly (readonly [CouponSort, string, string])[];
 
 export function couponStatusLabel(status: CouponStatus) {
   return couponStatusOptions.find(([id]) => id === status)![1];

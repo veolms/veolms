@@ -1,15 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { FunnelIcon as Funnel } from "@phosphor-icons/react/Funnel";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { XIcon as X } from "@phosphor-icons/react/X";
 
 import { FilterBar, filterControlClasses } from "../components/FilterBar";
-import { filterTriggerClasses } from "../components/FilterDropdown";
+import { FilterDropdown } from "../components/FilterDropdown";
 import {
   MultiSelectFilter,
   type MultiSelectValue,
 } from "../components/MultiSelectFilter";
-import { Drawer, DrawerContent, DrawerTitle } from "../components/ui/drawer";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import {
   SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
@@ -50,7 +49,7 @@ const typeGroups = [
   },
 ];
 
-/** "All statuses", "Active", "2 statuses", "All except Active". */
+/** "All statuses", "Active", "2 statuses", "Except Active". */
 function selectionLabel(
   { selected, mode }: MultiSelectValue,
   options: readonly (readonly [string, string])[],
@@ -61,18 +60,22 @@ function selectionLabel(
     selected.length === 1
       ? options.find(([id]) => id === selected[0])![1]
       : `${selected.length} ${noun}`;
-  return mode === "exclude" ? `All except ${chosen}` : chosen;
+  return mode === "exclude" ? `Except ${chosen}` : chosen;
 }
 
-/** On a phone each filter is a line of the window: its name, its choice, ›. */
+/** In a narrow list each filter is a line of the window: its name, its choice, ›. */
 const lineClass =
   "h-14! w-full rounded-none! border-0! border-b! border-[color-mix(in_srgb,var(--text)_8%,transparent)]! bg-transparent! px-4! text-sm! hover:bg-(--hover)! focus-visible:-outline-offset-2! [&>span:last-of-type]:ml-auto [&>span:last-of-type]:font-medium [&>span:last-of-type]:text-(--muted) [&>svg]:ml-0! [&>svg]:-rotate-90 last:border-b-0!";
 const lineName = (name: string) => (
   <span className="shrink-0 font-semibold">{name}</span>
 );
 
-const narrowButton =
-  "min-w-29 max-w-56 text-sm! font-medium! @min-[60rem]/coupons:min-w-34";
+/**
+ * All in one row from the list's 700px up. As wide as the longest choice, so
+ * no word is cut and nothing moves on a choice.
+ */
+const rowButton =
+  "w-50 text-sm! font-medium! @max-[860px]/coupons:w-41 @max-[860px]/coupons:px-2.5! @max-[860px]/coupons:[&>svg]:hidden";
 
 function CouponFilterControls({
   filters,
@@ -98,11 +101,7 @@ function CouponFilterControls({
         value={filters.status}
         defaultValue={NO_SELECTION}
         onChange={(status) => onChange({ ...filters, status })}
-        triggerClassName={
-          asLines
-            ? lineClass
-            : "min-w-33 max-w-56 text-sm! font-medium! @min-[60rem]/coupons:min-w-37.5"
-        }
+        triggerClassName={asLines ? lineClass : rowButton}
       />
       <MultiSelectFilter
         name="Type"
@@ -113,20 +112,20 @@ function CouponFilterControls({
         value={filters.type}
         defaultValue={NO_SELECTION}
         onChange={(type) => onChange({ ...filters, type })}
-        triggerClassName={asLines ? lineClass : narrowButton}
+        triggerClassName={asLines ? lineClass : rowButton}
       />
       <CouponSortFilter
         value={filters}
         onChange={(sort) => onChange({ ...filters, ...sort })}
         buttonLeading={asLines ? lineName("Sort by") : undefined}
-        triggerClassName={asLines ? lineClass : narrowButton}
+        triggerClassName={asLines ? lineClass : rowButton}
         contentClassName="w-[22rem]"
       />
     </>
   );
 }
 
-/** The phone's one filter button and the window it opens. */
+/** The one filter button of a narrow list and the window it opens. */
 function CouponFilterWindow({
   filters,
   onChange,
@@ -149,7 +148,9 @@ function CouponFilterWindow({
     const closeFromOutside = (event: MouseEvent) => {
       if (
         event.target instanceof Element &&
-        event.target.closest("[data-slot=drawer-popup]")
+        event.target.closest(
+          "[data-slot=drawer-popup], [data-slot=popover-content]",
+        )
       )
         return;
       timer = window.setTimeout(() => setOpen(false), 0);
@@ -162,81 +163,74 @@ function CouponFilterWindow({
   }, [open]);
 
   return (
-    <>
-      <button
-        type="button"
-        aria-label={inUse > 0 ? `Filters, ${inUse} in use` : "Filters"}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        data-open={open ? "" : undefined}
-        onClick={() => setOpen(true)}
-        className={`${filterTriggerClasses} relative w-11 shrink-0 justify-center px-0!`}
-      >
-        <Funnel size={19} aria-hidden="true" />
-        {inUse > 0 ? (
-          <span
-            aria-hidden="true"
-            className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-(--accent) text-[0.6875rem] font-bold text-(--on-accent)"
-          >
-            {inUse}
-          </span>
-        ) : null}
-      </button>
-      <Drawer open={open} onOpenChange={setOpen} showSwipeHandle>
-        <DrawerContent aria-label="Filter coupons" className="bg-(--surface)">
-          <DrawerTitle className="sr-only">Filter coupons</DrawerTitle>
-          <div className="flex min-h-0 flex-1 flex-col pb-(--app-inset-bottom)">
-            <p
-              aria-live="polite"
-              className="m-0 min-h-10 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3 text-xs text-(--muted)"
+    <FilterDropdown
+      open={open}
+      onOpenChange={setOpen}
+      label={inUse > 0 ? `Filters, ${inUse} in use` : "Filters"}
+      align="end"
+      hideCaret
+      triggerClassName="relative w-11 shrink-0 justify-center px-0!"
+      contentClassName="w-88"
+      trigger={
+        <>
+          <Funnel size={19} aria-hidden="true" />
+          {inUse > 0 ? (
+            <span
+              aria-hidden="true"
+              className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-(--accent) text-[0.6875rem] font-bold text-(--on-accent)"
             >
-              {matchingCount === undefined || totalCount === undefined
-                ? null
-                : matchingCount === totalCount
-                  ? `Showing all ${totalCount} coupons`
-                  : `Showing ${matchingCount} of ${totalCount} coupons`}
-            </p>
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-              <CouponFilterControls
-                filters={filters}
-                onChange={onChange}
-                asLines
-              />
-            </div>
-            <div className="flex items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3">
-              <span
-                className="mr-auto text-xs text-(--muted)"
-                aria-live="polite"
-              >
-                {inUse} of 3 in use
-              </span>
-              <button
-                type="button"
-                onClick={() => onChange(DEFAULT_COUPON_FILTERS)}
-                className="h-9 rounded-lg px-3 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
-              >
-                Reset
-              </button>
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                className="h-9 rounded-lg bg-(--accent) px-4 text-sm font-bold text-(--on-accent) hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </DrawerContent>
-      </Drawer>
-    </>
+              {inUse}
+            </span>
+          ) : null}
+        </>
+      }
+    >
+      <p
+        aria-live="polite"
+        className="m-0 min-h-10 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3 text-xs text-(--muted)"
+      >
+        {matchingCount === undefined || totalCount === undefined
+          ? null
+          : matchingCount === totalCount
+            ? `Showing all ${totalCount} coupons`
+            : `Showing ${matchingCount} of ${totalCount} coupons`}
+      </p>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <CouponFilterControls filters={filters} onChange={onChange} asLines />
+      </div>
+      <div className="flex items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3">
+        <span className="mr-auto text-xs text-(--muted)" aria-live="polite">
+          {inUse} of 3 in use
+        </span>
+        <button
+          type="button"
+          onClick={() => onChange(DEFAULT_COUPON_FILTERS)}
+          className="h-9 rounded-lg px-3 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
+        >
+          Reset
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen(false)}
+          className="h-9 rounded-lg bg-(--accent) px-4 text-sm font-bold text-(--on-accent) hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+        >
+          Done
+        </button>
+      </div>
+    </FilterDropdown>
   );
 }
 
 export function CouponFiltersBar({
+  ref,
+  compact,
   searchQuery,
   onSearchChange,
   ...filterProps
 }: {
+  ref: Ref<HTMLDivElement>;
+  /** One filter button beside the search, as on a phone. */
+  compact: boolean;
   searchQuery: string;
   onSearchChange: (query: string) => void;
   filters: CouponFilters;
@@ -247,10 +241,10 @@ export function CouponFiltersBar({
 }) {
   const phone = useSidePanelVariant() === "phone";
   return (
-    <FilterBar>
-      <div className="flex items-center gap-2.5 min-[781px]:flex-wrap min-[781px]:gap-3">
+    <FilterBar ref={ref}>
+      <div className="flex items-center gap-2.5">
         <label
-          className={`${filterControlClasses} min-w-0 flex-1 cursor-text gap-2.5 min-[781px]:min-w-56`}
+          className={`${filterControlClasses} min-w-0 flex-1 cursor-text gap-2.5`}
         >
           <MagnifyingGlass
             size={17}
@@ -269,7 +263,11 @@ export function CouponFiltersBar({
             data-search-shortcut-target
             className="w-full min-w-0 border-0 bg-transparent p-0 text-base! text-(--text) outline-none placeholder:text-(--muted) min-[781px]:text-sm!"
           />
-          {phone ? null : <SearchShortcutHint />}
+          {phone ? null : (
+            <span className="group-data-wide/coupons:@max-[860px]/coupons:hidden">
+              <SearchShortcutHint />
+            </span>
+          )}
           {searchQuery ? (
             <button
               type="button"
@@ -281,7 +279,7 @@ export function CouponFiltersBar({
             </button>
           ) : null}
         </label>
-        {phone ? (
+        {compact ? (
           <CouponFilterWindow {...filterProps} />
         ) : (
           <CouponFilterControls {...filterProps} />

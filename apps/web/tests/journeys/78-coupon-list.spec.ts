@@ -240,3 +240,38 @@ test("a coupon that starts while the list shows only active ones comes in by its
   await page.clock.runFor(61_000);
   await expect(row(page, code)).toBeVisible();
 });
+
+test("a search, chosen filters and an open filter menu survive the list becoming narrow or wide", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { code } = await createCoupon(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/coupons");
+  await expect(row(page, code)).toBeVisible({ timeout: 60_000 });
+  const search = page.getByRole("textbox", { name: "Search coupons" });
+  const status = page.getByRole("button", { name: /^Status filter/u });
+  const allFilters = page.getByRole("button", { name: /^Filters/u });
+  await search.fill(code);
+  await status.click();
+  await page.getByText("Active", { exact: true }).last().click();
+
+  await test.step("a tick not applied yet is still there in a narrow window", async () => {
+    await page.setViewportSize({ width: 820, height: 900 });
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(allFilters).toHaveAccessibleName("Filters, 1 in use");
+    await expect(search).toHaveValue(code);
+  });
+
+  await test.step("the open filter window stays open in a wide one", async () => {
+    await allFilters.click();
+    await expect(page.getByText("1 of 3 in use")).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByText("1 of 3 in use")).toBeVisible();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(status).toHaveAccessibleName("Status filter: Active");
+    await expect(search).toHaveValue(code);
+    await expect(row(page, code)).toBeVisible();
+  });
+});
