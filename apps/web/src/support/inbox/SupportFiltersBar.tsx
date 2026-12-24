@@ -408,10 +408,10 @@ export function SupportFiltersBar({
       </div>
       <div
         // A second line before a word is cut off.
-        className={`flex min-w-0 flex-1 flex-wrap justify-end gap-2.5 *:max-w-50 *:min-w-max *:flex-1 *:basis-33 @max-[860px]/support:gap-2 ${
+        className={`flex min-w-0 flex-1 flex-wrap justify-end gap-2.5 *:max-w-50 *:min-w-max *:flex-1 *:basis-30 @max-[860px]/support:gap-2 ${
           props.kind === "problem"
             ? "@max-[620px]/support:*:max-w-none @max-[620px]/support:*:basis-[calc(50%-0.25rem)]"
-            : "@max-[620px]/support:*:max-w-none"
+            : "@max-[720px]/support:*:max-w-none @max-[720px]/support:*:basis-[30%]"
         }`}
       >
         <FilterControls {...props} />
