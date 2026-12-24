@@ -972,6 +972,9 @@ export const Composer = forwardRef<
         ) : null}
         <div className="min-w-0 flex-1">
           <ReplyQuoteBody
+            // A new quote starts clean: another message’s photo never stands
+            // in while this one’s loads.
+            key={(editing ?? replyTo)?.clientId ?? (editing ?? replyTo)?.id}
             title={
               editing
                 ? "Edit message"
