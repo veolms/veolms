@@ -10,7 +10,7 @@ import type { MarketingChannel } from "../marketing/marketing-channel.ts";
 import { NON_US_AREA_CODES } from "./us-numbers.ts";
 
 /** Said stop, and not yes again since. `k` is `whatsapp_contacts`. */
-const STOPPED = sql`k.marketing_opted_out_at is not null
+export const STOPPED = sql`k.marketing_opted_out_at is not null
   and (k.marketing_opted_in_at is null
     or k.marketing_opted_out_at >= k.marketing_opted_in_at)`;
 

@@ -105,7 +105,11 @@ export interface WhatsAppClient {
     },
   ): Promise<WhatsAppSendResult>;
   /** Free-form text; Meta accepts it only inside the 24-hour window. */
-  sendText(to: string, body: string): Promise<WhatsAppSendResult>;
+  sendText(
+    to: string,
+    body: string,
+    options?: { reference?: string | undefined },
+  ): Promise<WhatsAppSendResult>;
   /** Shows the learner's message as read (blue ticks). */
   markRead(messageId: string): Promise<boolean>;
 }
@@ -201,6 +205,10 @@ export function mapWhatsAppError(
 export function toWhatsAppNumber(phoneNo: string): string {
   return phoneNo.replace(/\D/gu, "");
 }
+
+/** Meta hands this back with every status of the message. */
+const referenceOf = (options?: { reference?: string | undefined }) =>
+  options?.reference ? { biz_opaque_callback_data: options.reference } : {};
 
 interface GraphErrorBody {
   error?: {
@@ -318,9 +326,7 @@ export function createWhatsAppClient({
       await send(
         to,
         {
-          ...(options?.reference
-            ? { biz_opaque_callback_data: options.reference }
-            : {}),
+          ...referenceOf(options),
           type: "template",
           template: {
             name: template.name,
@@ -340,10 +346,14 @@ export function createWhatsAppClient({
         },
         `template ${template.name}`,
       ),
-    sendText: async (to, body) =>
+    sendText: async (to, body, options) =>
       await send(
         to,
-        { type: "text", text: { preview_url: false, body } },
+        {
+          ...referenceOf(options),
+          type: "text",
+          text: { preview_url: false, body },
+        },
         "text",
       ),
     async markRead(messageId) {

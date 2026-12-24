@@ -19,8 +19,10 @@ import type { ChatThread, OutgoingMessage } from "../services/chat";
 import { StorageFullNotice } from "../storage/StorageFullNotice";
 import { useHasMouse } from "./useHasMouse";
 import { dayLabel, sameDay } from "./chatFormat";
+import { DAY_PILL } from "./chatTheme";
 import { useFloatingDayChip } from "./useFloatingDayChip";
-import { FailedMark, MessageBubble, type BubbleContext } from "./MessageBubble";
+import { FailedMark } from "./BubbleMeta";
+import { MessageBubble, type BubbleContext } from "./MessageBubble";
 import type { MessageAction } from "./MessageMenu";
 import type { ViewableMedia } from "./MessageAttachments";
 
@@ -39,14 +41,6 @@ export interface MessageFocus {
 /** A scroll this soon after the reader's touch, wheel or key is theirs. */
 const READER_SCROLL_MS = 3_000;
 
-/**
- * WhatsApp Web's date pill (measured 2 Dec 2026, dark): 12px semibold in
- * sentence case, 4px by 12px, 6px corners, text at 60%, on a colour half
- * way between the chat and an incoming bubble (white by day), with a
- * hairline shadow. The same pill stands between days and floats at the top.
- */
-const DAY_PILL =
-  "rounded-md bg-[color-mix(in_srgb,var(--chat-in)_50%,var(--chat-bg))] px-3 py-1 text-[0.75rem] leading-4 font-semibold text-[color-mix(in_srgb,var(--text)_60%,transparent)] shadow-[0_0_1px_1px_rgb(0_0_0/0.06),0_1px_0_rgb(0_0_0/0.05)] [:root[data-theme=light]_&]:bg-(--chat-in)";
 /**
  * Where each chat was left this visit: the message at the top of the view
  * and how far down it sat, or the bottom. Coming back to the chat (from a

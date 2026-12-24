@@ -635,6 +635,12 @@ export function renderNotificationTemplate(
       };
       break;
     }
+    case "whatsapp.message_received":
+      inApp = {
+        title: `${stringValue(data, "name")} on WhatsApp`,
+        body: stringValue(data, "preview"),
+      };
+      break;
     case "support.reply_posted":
       inApp = {
         title: `Reply to your ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")}`,

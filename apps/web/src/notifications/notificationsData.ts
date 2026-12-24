@@ -30,6 +30,7 @@ export interface NotificationItem {
     | "book"
     | "wallet"
     | "chat"
+    | "whatsapp"
     | "shield";
   tone: NotificationTone;
   actionUrl?: string;
@@ -111,6 +112,8 @@ function visualFor(type: string): Pick<NotificationItem, "iconType" | "tone"> {
   if (type.endsWith(".mentioned")) return { iconType: "at", tone: "mention" };
   if (type.startsWith("workshop."))
     return { iconType: "calendar", tone: "live" };
+  if (type.startsWith("whatsapp."))
+    return { iconType: "whatsapp", tone: "people" };
   if (type.startsWith("support."))
     return { iconType: "lifebuoy", tone: "people" };
   if (type.includes("task")) return { iconType: "tasks", tone: "learn" };

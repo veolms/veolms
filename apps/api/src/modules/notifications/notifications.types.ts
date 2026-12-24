@@ -26,6 +26,7 @@ export type NotificationTemplateKey =
   | "moderation.report_resolved"
   | "support.reply_posted"
   | "support.ticket_created"
+  | "whatsapp.message_received"
   | "access.validity_extended"
   | "support.assigned"
   | "chat.mentioned"
@@ -140,6 +141,8 @@ export interface NotificationHandlerDependencies {
   listAllLearnerUserIds?(): Promise<string[]>;
   /** Team members whose roles grant this permission across the platform. */
   listPermissionHolderUserIds?(permissionKey: string): Promise<string[]>;
+  /** False once the team has read a WhatsApp chat: no notice is needed. */
+  isWhatsAppChatUnread?(chatId: string): Promise<boolean>;
 }
 
 /** A chat message to push, with who should get it (from the chat module). */

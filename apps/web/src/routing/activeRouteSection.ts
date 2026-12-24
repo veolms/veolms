@@ -26,9 +26,12 @@ export function getNavigationMatch(
     // this session, so their tab URLs are still the menu's destination rather
     // than a detail page that should inherit the previously selected section.
     // (Platform's tabs used to keep the section navigated from lit: arriving
-    // from Coupons left Coupons highlighted on the Platform page.)
+    // from Coupons left Coupons highlighted on the Platform page.) An open
+    // chat is Chats too, wherever it was opened from.
     const isMenuTab =
-      (itemPath === "/discussions" || itemPath === "/platform") &&
+      (itemPath === "/discussions" ||
+        itemPath === "/platform" ||
+        itemPath === "/chat") &&
       path.startsWith(`${itemPath}/`);
     const exact = path === itemPath || isMenuTab;
     const isChild =

@@ -1,5 +1,3 @@
-import "./chat.css";
-
 import type { ChatMessage } from "@veolms/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -26,23 +24,18 @@ import {
   useUpdateMyChatState,
 } from "../services/chat";
 import { ShortcutsDialog } from "../shortcuts/ShortcutsDialog";
-import { ChatIconTheme } from "./ChatControls";
+import { ChatFrame } from "./ChatFrame";
 import { ChatHome } from "./ChatHome";
 import { ChatList, type ListPanel } from "./ChatList";
 import { ChatSettingsPanel } from "./ChatSettingsPanel";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
-import { CHAT_THEME } from "./chatTheme";
 import { Conversation } from "./Conversation";
 import { DraftConversation, useDraftRoom } from "./DraftConversation";
 import { CourseGroupsPanel } from "./CourseGroupsPanel";
 import { MessageInfoPanel } from "./MessageInfoPanel";
 import { MessageSearchPanel } from "./MessageSearchPanel";
 import { RoomInfoPanel } from "./RoomInfoPanel";
-import { useChatListWidth } from "./useChatListWidth";
-import { useChatPrefs } from "../store/chatPrefs.store";
-import { CHAT_TEXT_SIZES, CHAT_WALLPAPERS } from "./chatWallpapers";
 import { useChatShortcuts } from "./useChatShortcuts";
-import { MOBILE_NAV_KEEP_ATTRIBUTE } from "../shell/academyShellConstants";
 import { isSlowOrMeteredConnection } from "../lib/scheduleWarmUp";
 import { useCapabilities } from "../services/authorization";
 import { useBackDismiss } from "../navigation/useBackDismiss";
@@ -101,8 +94,6 @@ export function ChatPage() {
   useChatStream(viewerId, Boolean(viewerId));
   usePageSearchShortcut("chat-search");
 
-  const areaRef = useRef<HTMLDivElement>(null);
-  const { width: listWidth, handleProps } = useChatListWidth(areaRef);
   const rooms = useChatRooms(Boolean(viewerId));
   const room = useChatRoom(roomId);
   const myState = useUpdateMyChatState();
@@ -186,34 +177,6 @@ export function ChatPage() {
       replace: true,
     });
   }, [roomId, tasksLink, navigate]);
-
-  const prefs = useChatPrefs();
-  // A file dropped where Chats has no use for it is ignored, not opened by
-  // the browser in place of the page (or in a new tab).
-  useEffect(() => {
-    const ignore = (event: DragEvent) => {
-      if (
-        event.dataTransfer?.types.includes("Files") &&
-        !event.defaultPrevented
-      ) {
-        event.preventDefault();
-        if (event.type === "dragover") event.dataTransfer.dropEffect = "none";
-      }
-    };
-    window.addEventListener("dragover", ignore);
-    window.addEventListener("drop", ignore);
-    return () => {
-      window.removeEventListener("dragover", ignore);
-      window.removeEventListener("drop", ignore);
-    };
-  }, []);
-
-  // The shell's padding comes off while Chats is open (chat.css).
-  useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-chat-page", "");
-    return () => root.removeAttribute("data-chat-page");
-  }, []);
 
   // Messages the stream did not carry, and chats it does not cover yet.
   useEffect(() => {
@@ -436,6 +399,7 @@ export function ChatPage() {
       />
     ) : (
       <ChatList
+        withWhatsApp={capabilities.can("whatsapp.answer")}
         rooms={rooms.data?.rooms}
         loading={rooms.isLoading}
         requestsCount={rooms.data?.requestsCount ?? 0}
@@ -474,94 +438,29 @@ export function ChatPage() {
     );
 
   return (
-    <ChatIconTheme>
-      <div
-        ref={areaRef}
-        onDragOver={(event) => {
-          if (!current || !current.me.canPost) return;
-          if (!event.dataTransfer.types.includes("Files")) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "copy";
-        }}
-        onDrop={(event) => {
-          if (!current || !current.me.canPost) return;
-          if (!event.dataTransfer.types.includes("Files")) return;
-          event.preventDefault();
-          const files = [...event.dataTransfer.files];
-          if (files.length === 0) return;
-          setPendingDropFiles((prev) => ({
-            roomId: current.id,
-            files,
-            token: (prev?.token ?? 0) + 1,
-          }));
-        }}
-        className={cn(
-          CHAT_THEME,
-          "@container/chat relative flex overflow-hidden bg-(--chat-panel) text-(--text)",
-          // Fills the shell's main area (its padding is off, see chat.css).
-          "min-[641px]:absolute min-[641px]:inset-0",
-          // Edge to edge it reaches the top and right of the screen: its
-          // colour runs under the status bar and the Dynamic Island, its
-          // content starts inside them (iPad, a sideways iPhone; 0 elsewhere).
-          // Framed, the frame already keeps clear of them.
-          "min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pr-(--app-inset-right)",
-          // Phones: a fixed screen down to the bottom bar (58 px + the safe
-          // area), so nothing scrolls behind it, as in WhatsApp.
-          "max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:top-0 max-[640px]:bottom-[calc(58px+var(--app-viewport-safe-area-max-bottom,0px))]",
-          // It reaches the top and sides of the screen, under the status bar
-          // where the app draws edge to edge; its content starts inside them.
-          "max-[640px]:pt-(--app-inset-top) max-[640px]:pr-(--app-inset-right) max-[640px]:pl-(--app-inset-left)",
-          // An open chat covers the bar too (the bar is z-140): this screen is
-          // a stacking context of its own, so its full-screen chat and drawers
-          // only rise above the bar when the screen does.
-          paneOpen && "max-[640px]:z-150",
-        )}
-        // On a phone this screen stops at the bottom menu's top edge (or an
-        // open chat covers it), so its scrolling must not hide the menu: that
-        // left an empty band under the list once a chat was closed.
-        {...{ [MOBILE_NAV_KEEP_ATTRIBUTE]: "" }}
-        // Settings › Chats: wallpaper, its pattern and the text size.
-        data-chat-pattern={prefs.pattern}
-        style={
-          {
-            "--chat-list-w": `${listWidth}px`,
-            "--chat-wall": CHAT_WALLPAPERS[prefs.wallpaper].value,
-            "--chat-text": CHAT_TEXT_SIZES[prefs.textSize].size,
-          } as React.CSSProperties
-        }
-      >
-        <div
-          className={cn(
-            "relative h-full w-full shrink-0 flex-col border-solid border-(--chat-line) bg-(--chat-panel) @[720px]/chat:flex @[720px]/chat:w-(--chat-list-w) @[720px]/chat:border-r",
-            paneOpen ? "hidden" : "flex",
-          )}
-        >
-          {listPanel}
-          <div
-            {...handleProps}
-            title="Drag to resize · double-click to reset"
-            className="absolute inset-y-0 -right-1.5 z-20 hidden w-3 cursor-col-resize touch-none outline-none @[720px]/chat:block [&:focus-visible>span]:bg-(--accent) [&:hover>span]:bg-(--accent)"
-          >
-            <span
-              aria-hidden="true"
-              className="absolute inset-y-0 left-1.25 w-0.5 bg-transparent transition-colors"
-            />
-          </div>
-        </div>
-
-        <div
-          className={cn(
-            // Phones: the open chat's own panel colour runs under the status
-            // bar and to the sides, the chat inside them (while none is open,
-            // this is hidden).
-            "max-[640px]:bg-(--chat-panel) max-[640px]:pt-(--app-inset-top) max-[640px]:pr-(--app-inset-right) max-[640px]:pl-(--app-inset-left)",
-            "min-w-0 flex-1",
-            paneOpen ? "flex" : "hidden @[720px]/chat:flex",
-            // Phones: the open chat covers the screen, as in WhatsApp's app.
-            paneOpen &&
-              "max-[640px]:fixed max-[640px]:inset-0 max-[640px]:z-200",
-          )}
-        >
+    <ChatFrame
+      paneOpen={paneOpen}
+      list={listPanel}
+      onDragOver={(event) => {
+        if (!current || !current.me.canPost) return;
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      }}
+      onDrop={(event) => {
+        if (!current || !current.me.canPost) return;
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        const files = [...event.dataTransfer.files];
+        if (files.length === 0) return;
+        setPendingDropFiles((prev) => ({
+          roomId: current.id,
+          files,
+          token: (prev?.token ?? 0) + 1,
+        }));
+      }}
+      thread={
+        <>
           {roomId && current ? (
             <Conversation
               key={current.id}
@@ -629,66 +528,63 @@ export function ChatPage() {
               onCourseGroups={() => setPanel("groups")}
             />
           )}
+        </>
+      }
+    >
+      {(roomId ? current : draftRoom) && drawer ? (
+        <div
+          className={cn(
+            "absolute inset-y-0 right-0 z-30 flex w-full border-l border-solid border-(--chat-line) shadow-[-8px_0_24px_rgb(0_0_0/0.18)]",
+            "min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:bg-(--chat-panel) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pr-(--app-inset-right) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pb-(--app-inset-bottom)",
+            "@[720px]/chat:w-95 @[1180px]/chat:static @[1180px]/chat:[:root[data-content-layout=edge-to-edge]_&]:pt-0 @[1180px]/chat:[:root[data-content-layout=edge-to-edge]_&]:pr-0 @[1180px]/chat:w-[clamp(340px,30%,440px)] @[1180px]/chat:shrink-0 @[1180px]/chat:shadow-none",
+            // Phones: full screen, its colour under the status bar, the home
+            // indicator and the sides, its content inside them.
+            "max-[640px]:fixed max-[640px]:z-210 max-[640px]:bg-(--chat-panel) max-[640px]:pt-(--app-inset-top) max-[640px]:pr-(--app-inset-right) max-[640px]:pb-(--app-inset-bottom) max-[640px]:pl-(--app-inset-left)",
+          )}
+        >
+          {drawer.kind === "info" ? (
+            <RoomInfoPanel
+              draft={!roomId}
+              room={(roomId ? current : draftRoom)!}
+              viewerId={viewerId}
+              onClose={() => setDrawer(null)}
+              onOpenChat={(id) => open(id)}
+              onMessagePerson={messagePerson}
+              onToast={setToast}
+              onJumpTo={jumpTo}
+              onOpenMedia={(url) =>
+                setMediaRequest((current) => ({
+                  url,
+                  token: (current?.token ?? 0) + 1,
+                }))
+              }
+            />
+          ) : !roomId || !current ? null : drawer.kind === "search" ? (
+            <MessageSearchPanel
+              roomId={current.id}
+              onClose={() => setDrawer(null)}
+              onJumpTo={(seq) => {
+                jumpTo(seq);
+                // On a phone the panel covers the chat: close it so the
+                // message (and its blink) is on screen, as in WhatsApp.
+                if (phone) setDrawer(null);
+              }}
+            />
+          ) : (
+            <MessageInfoPanel
+              roomId={current.id}
+              message={drawer.message}
+              isDirect={current.kind === "direct"}
+              onClose={() => setDrawer(null)}
+            />
+          )}
         </div>
+      ) : null}
 
-        {(roomId ? current : draftRoom) && drawer ? (
-          <div
-            className={cn(
-              "absolute inset-y-0 right-0 z-30 flex w-full border-l border-solid border-(--chat-line) shadow-[-8px_0_24px_rgb(0_0_0/0.18)]",
-              "min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:bg-(--chat-panel) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pr-(--app-inset-right) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pb-(--app-inset-bottom)",
-              "@[720px]/chat:w-95 @[1180px]/chat:static @[1180px]/chat:[:root[data-content-layout=edge-to-edge]_&]:pt-0 @[1180px]/chat:[:root[data-content-layout=edge-to-edge]_&]:pr-0 @[1180px]/chat:w-[clamp(340px,30%,440px)] @[1180px]/chat:shrink-0 @[1180px]/chat:shadow-none",
-              // Phones: full screen, its colour under the status bar, the home
-              // indicator and the sides, its content inside them.
-              "max-[640px]:fixed max-[640px]:z-210 max-[640px]:bg-(--chat-panel) max-[640px]:pt-(--app-inset-top) max-[640px]:pr-(--app-inset-right) max-[640px]:pb-(--app-inset-bottom) max-[640px]:pl-(--app-inset-left)",
-            )}
-          >
-            {drawer.kind === "info" ? (
-              <RoomInfoPanel
-                draft={!roomId}
-                room={(roomId ? current : draftRoom)!}
-                viewerId={viewerId}
-                onClose={() => setDrawer(null)}
-                onOpenChat={(id) => open(id)}
-                onMessagePerson={messagePerson}
-                onToast={setToast}
-                onJumpTo={jumpTo}
-                onOpenMedia={(url) =>
-                  setMediaRequest((current) => ({
-                    url,
-                    token: (current?.token ?? 0) + 1,
-                  }))
-                }
-              />
-            ) : !roomId || !current ? null : drawer.kind === "search" ? (
-              <MessageSearchPanel
-                roomId={current.id}
-                onClose={() => setDrawer(null)}
-                onJumpTo={(seq) => {
-                  jumpTo(seq);
-                  // On a phone the panel covers the chat: close it so the
-                  // message (and its blink) is on screen, as in WhatsApp.
-                  if (phone) setDrawer(null);
-                }}
-              />
-            ) : (
-              <MessageInfoPanel
-                roomId={current.id}
-                message={drawer.message}
-                isDirect={current.kind === "direct"}
-                onClose={() => setDrawer(null)}
-              />
-            )}
-          </div>
-        ) : null}
-
-        {shortcutsOpen ? (
-          <ShortcutsDialog
-            place="chat"
-            onClose={() => setShortcutsOpen(false)}
-          />
-        ) : null}
-        <ToastNotification message={toast} onDismiss={() => setToast(null)} />
-      </div>
-    </ChatIconTheme>
+      {shortcutsOpen ? (
+        <ShortcutsDialog place="chat" onClose={() => setShortcutsOpen(false)} />
+      ) : null}
+      <ToastNotification message={toast} onDismiss={() => setToast(null)} />
+    </ChatFrame>
   );
 }

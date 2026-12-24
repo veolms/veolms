@@ -6,19 +6,16 @@ import {
 import { PaperPlaneRightIcon as Send } from "@phosphor-icons/react/PaperPlaneRight";
 import { useRef, useState } from "react";
 
-import {
-  CountryCodeSelect,
-  getDefaultCountry,
-} from "../../../auth/CountryCodeSelect";
+import { getDefaultCountry } from "../../../auth/CountryCodeSelect";
 import { CountryFlag } from "../../../auth/CountryFlag";
 import {
   findCountry,
   findCountryByPhoneNumber,
-  formatNationalPhoneNumber,
   toInternationalPhoneNumber,
   toNationalNumber,
   validateMobile,
 } from "../../../auth/identifier";
+import { MobileNumberField } from "../../../auth/MobileNumberField";
 import { Button } from "../../../components/Button";
 import { getApiError } from "../../../lib/api-error";
 import { useCurrentUser } from "../../../services/auth";
@@ -27,23 +24,14 @@ import {
   useWhatsAppTemplate,
 } from "../../../services/whatsapp-marketing";
 import { ConfirmActionModal } from "../../../shell/ConfirmActionModal";
-import {
-  fieldClass,
-  selectTriggerClass,
-} from "../../../workshops/workshopHelpers";
+import { fieldClass } from "../../../workshops/workshopHelpers";
 import { FieldsSkeleton } from "../../MarketingSkeletons";
 import { FieldLabel } from "../../marketingUi";
 import { previewDraftOf } from "../editor/templateDraft";
+import { WhatsAppPreview } from "../preview/WhatsAppPreview";
 import { sampleOf, variableTitle } from "../messages/messageFields";
+import { shownNumber } from "./shownNumber";
 import { defaultTestNumber, rememberTestNumber } from "./testNumber";
-
-/** `+919000000000` as `+91 90000 00000`. */
-function shownNumber(phoneNo: string): string {
-  const country = findCountryByPhoneNumber(phoneNo);
-  return country
-    ? `${country.dialCode} ${formatNationalPhoneNumber(phoneNo, country)}`
-    : phoneNo;
-}
 
 interface TypedForm {
   /** Null until the default number is changed. */
@@ -52,7 +40,10 @@ interface TypedForm {
   values: Record<string, string>;
 }
 
-/** A number, the words for each variable, and Send. */
+/**
+ * A number, the words for each variable, and Send. With `to` the number is
+ * settled: the message is previewed and every box starts empty unless given.
+ */
 export function SendTemplateDialog({
   title,
   draft,
@@ -61,7 +52,11 @@ export function SendTemplateDialog({
   onSend,
   onSent,
   onClose,
+  to,
+  overlayClassName,
 }: {
+  to?: string;
+  overlayClassName?: string;
   title: string;
   /** Undefined while it loads. */
   draft: WhatsAppTemplateDraft | undefined;
@@ -84,16 +79,18 @@ export function SendTemplateDialog({
   const sending = useRef(false);
 
   const fallback = defaultTestNumber(user);
-  const editing = form.number !== null || fallback === null;
+  const editing = !to && (form.number !== null || fallback === null);
   const country =
     findCountry(form.number?.countryId ?? "") ?? getDefaultCountry();
   const digits = form.number?.digits ?? "";
   const invalid = editing ? validateMobile(digits, country) : null;
-  const phoneNo = !editing
-    ? fallback
-    : invalid
-      ? null
-      : toInternationalPhoneNumber(digits, country);
+  const phoneNo =
+    to ??
+    (!editing
+      ? fallback
+      : invalid
+        ? null
+        : toInternationalPhoneNumber(digits, country));
 
   const variables = draft ? whatsAppVariables(draft) : [];
   const values = Object.fromEntries(
@@ -101,7 +98,8 @@ export function SendTemplateDialog({
       variable.key,
       form.values[variable.key] ??
         initialValues?.[variable.key] ??
-        sampleOf(draft!, variable),
+        // A real person gets no example words by accident.
+        (to ? "" : sampleOf(draft!, variable)),
     ]),
   );
   const incomplete =
@@ -125,7 +123,7 @@ export function SendTemplateDialog({
     setError("");
     try {
       await onSend({ phoneNo, values });
-      if (user) rememberTestNumber(user.id, phoneNo);
+      if (user && !to) rememberTestNumber(user.id, phoneNo);
       onClose();
       onSent(`Sent to ${shownNumber(phoneNo)}`);
     } catch (failure) {
@@ -138,6 +136,7 @@ export function SendTemplateDialog({
   return (
     <ConfirmActionModal
       id="whatsapp-template-send"
+      overlayClassName={overlayClassName}
       isOpen
       isPending={isPending}
       confirmDisabled={incomplete}
@@ -145,45 +144,30 @@ export function SendTemplateDialog({
       onConfirm={() => void send()}
       icon={Send}
       title={title}
-      description="See it on a phone."
+      description={to ? "They get it on WhatsApp." : "See it on a phone."}
       cancelLabel="Cancel"
       confirmLabel="Send"
       pendingLabel="Sending…"
     >
-      {editing ? (
-        <div className="min-w-0">
-          <FieldLabel htmlFor="whatsapp-send-number">Mobile number</FieldLabel>
-          <div className="flex min-w-0 gap-2">
-            <div className={`${fieldClass} flex shrink-0 items-center`}>
-              <CountryCodeSelect
-                value={country.id}
-                onCountryChange={(next) =>
-                  setNumber({ countryId: next.id, digits })
-                }
-                triggerClassName={selectTriggerClass}
-              />
-            </div>
-            <input
-              id="whatsapp-send-number"
-              type="tel"
-              inputMode="numeric"
-              autoFocus={form.number !== null}
-              autoComplete="tel-national"
-              value={formatNationalPhoneNumber(digits, country)}
-              onChange={(event) =>
-                setNumber({
-                  countryId: country.id,
-                  digits: toNationalNumber(event.target.value, country),
-                })
-              }
-              onBlur={() => setLeft(true)}
-              className={`${fieldClass} w-full min-w-0`}
-            />
-          </div>
-          {left && digits && invalid ? (
-            <p className="mt-1 mb-0 text-[12px] text-amber-500">{invalid}</p>
-          ) : null}
-        </div>
+      {to && draft ? (
+        <WhatsAppPreview
+          draft={draft}
+          values={Object.fromEntries(
+            Object.entries(values).filter(([, words]) => words.trim()),
+          )}
+          className="rounded-xl"
+        />
+      ) : null}
+      {to ? null : editing || fallback === null ? (
+        <MobileNumberField
+          id="whatsapp-send-number"
+          countryId={country.id}
+          digits={digits}
+          onChange={setNumber}
+          onBlur={() => setLeft(true)}
+          autoFocus={form.number !== null}
+          error={left && digits ? invalid : null}
+        />
       ) : (
         <div className="flex min-w-0 items-center justify-between gap-3">
           <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-(--text)">
@@ -207,6 +191,7 @@ export function SendTemplateDialog({
             <input
               id={`whatsapp-send-${variable.key}`}
               value={values[variable.key]}
+              placeholder={to ? sampleOf(draft, variable) : undefined}
               maxLength={1024}
               onChange={(event) =>
                 setForm((current) => ({

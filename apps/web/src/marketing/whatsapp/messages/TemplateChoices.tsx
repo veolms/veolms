@@ -18,9 +18,12 @@ export function TemplateChoices({
   value,
   onChange,
   onNavigatePage,
+  hideCreate = false,
 }: Pick<WhatsAppScreenProps, "onNavigatePage"> & {
   value: string | null;
   onChange: (templateId: string) => void;
+  /** Where a new template can't be started from. */
+  hideCreate?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const list = useWhatsAppTemplates({
@@ -88,17 +91,19 @@ export function TemplateChoices({
           {search ? "Nothing matches." : "No active template yet."}
         </p>
       ) : null}
-      <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-(--muted)">
-        <Info size={16} aria-hidden="true" className="shrink-0" />
-        Meta checks each new template first.
-        <button
-          type="button"
-          onClick={() => onNavigatePage?.(WHATSAPP_NEW_TEMPLATE_PATH)}
-          className="min-h-8 cursor-pointer border-none bg-transparent p-0 text-[13px] font-semibold text-(--accent) hover:underline"
-        >
-          Create template
-        </button>
-      </p>
+      {hideCreate ? null : (
+        <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-(--muted)">
+          <Info size={16} aria-hidden="true" className="shrink-0" />
+          Meta checks each new template first.
+          <button
+            type="button"
+            onClick={() => onNavigatePage?.(WHATSAPP_NEW_TEMPLATE_PATH)}
+            className="min-h-8 cursor-pointer border-none bg-transparent p-0 text-[13px] font-semibold text-(--accent) hover:underline"
+          >
+            Create template
+          </button>
+        </p>
+      )}
     </div>
   );
 }

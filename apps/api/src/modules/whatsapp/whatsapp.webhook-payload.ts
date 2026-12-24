@@ -6,6 +6,9 @@
  * skipped rather than trusted.
  */
 
+import type { WhatsAppChatMessageType } from "@veolms/contracts";
+import type { WhatsAppMedia } from "@veolms/database";
+
 export interface WebhookStatus {
   waMessageId: string;
   /** What we sent along with the message, to know it by. */
@@ -22,8 +25,12 @@ export interface WebhookIncomingMessage {
   waMessageId: string;
   /** E.164, with the "+". */
   phoneNo: string;
-  /** The text, or a button's text; null for media and other kinds. */
+  /** A reaction is no message of its own in a conversation. */
+  type: WhatsAppChatMessageType | "reaction";
+  /** The words: a text, a button's, a file's caption, a place or contacts. */
   body: string | null;
+  /** A file they sent. */
+  media?: WhatsAppMedia | undefined;
   /** What a tapped quick-reply button carries, when it was a button. */
   buttonPayload?: string | undefined;
   at: Date;
@@ -91,21 +98,86 @@ function readStatus(value: unknown): WebhookStatus | null {
   };
 }
 
+const MEDIA_TYPES = ["image", "video", "audio", "document", "sticker"] as const;
+
+const record = (value: unknown) => (isRecord(value) ? value : {});
+
+/** What kind a message is, its words and its file. */
+function readContent(
+  value: Record<string, unknown>,
+): Pick<WebhookIncomingMessage, "type" | "body" | "media"> {
+  const kind = asString(value.type) ?? (value.button ? "button" : "text");
+  switch (kind) {
+    case "text":
+      return { type: "text", body: asString(record(value.text).body) };
+    case "button":
+      return { type: "button", body: asString(record(value.button).text) };
+    case "interactive": {
+      const reply = record(value.interactive);
+      const title = asString(
+        record(reply.button_reply ?? reply.list_reply).title,
+      );
+      return title
+        ? { type: "button", body: title }
+        : { type: "unsupported", body: null };
+    }
+    case "location": {
+      const place = record(value.location);
+      const words = [asString(place.name), asString(place.address)]
+        .filter(Boolean)
+        .join(", ");
+      const point =
+        typeof place.latitude === "number" &&
+        typeof place.longitude === "number"
+          ? `${place.latitude}, ${place.longitude}`
+          : null;
+      return { type: "location", body: words || point };
+    }
+    case "contacts": {
+      const names = asArray(value.contacts)
+        .map((contact) => asString(record(record(contact).name).formatted_name))
+        .filter(Boolean)
+        .join(", ");
+      return { type: "contacts", body: names || null };
+    }
+    case "reaction":
+      return { type: "reaction", body: null };
+  }
+  const type = MEDIA_TYPES.find((media) => media === kind);
+  if (!type) return { type: "unsupported", body: null };
+  const file = record(value[type]);
+  const id = asString(file.id);
+  return {
+    type,
+    body: asString(file.caption),
+    ...(id
+      ? {
+          media: {
+            id,
+            mimeType: asString(file.mime_type),
+            sha256: asString(file.sha256),
+            fileName: asString(file.filename)?.slice(0, 255) ?? null,
+          },
+        }
+      : {}),
+  };
+}
+
 function readMessage(value: unknown): WebhookIncomingMessage | null {
   if (!isRecord(value)) return null;
   const waMessageId = asString(value.id);
   const from = asString(value.from);
   const phoneNo = from ? fromWhatsAppNumber(from) : null;
   if (!waMessageId || !phoneNo) return null;
-  const text = isRecord(value.text) ? asString(value.text.body) : null;
-  const button = isRecord(value.button) ? asString(value.button.text) : null;
   const buttonPayload = isRecord(value.button)
     ? asString(value.button.payload)
     : null;
+  const content = readContent(value);
   return {
     waMessageId,
     phoneNo,
-    body: (text ?? button)?.slice(0, 4096) ?? null,
+    ...content,
+    body: content.body?.slice(0, 4096) ?? null,
     ...(buttonPayload ? { buttonPayload: buttonPayload.slice(0, 256) } : {}),
     at: readTime(value.timestamp),
   };
@@ -148,6 +220,10 @@ export function readWebhookPayload(payload: unknown): WebhookChange[] {
   }
   return changes;
 }
+
+/** What they wrote or tapped; a file's caption or a place's name is not it. */
+export const saidWords = ({ type, body }: WebhookIncomingMessage) =>
+  type === "text" || type === "button" ? body : null;
 
 const normalise = (text: string | null) =>
   (text ?? "")

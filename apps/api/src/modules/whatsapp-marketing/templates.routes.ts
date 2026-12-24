@@ -41,6 +41,8 @@ const changeRefused = {
 const templatesRoutes: RoutePlugin = async (app, options) => {
   const { requires } = createPermissionPreHandlers(options.database);
   const preHandler = requires("marketing.manage", "platform");
+  // Who answers WhatsApp picks an approved template in a chat.
+  const reading = requires(["marketing.manage", "whatsapp.answer"], "platform");
   const context = createWhatsAppMarketingContext({
     database: options.database,
     services: options.services,
@@ -57,7 +59,7 @@ const templatesRoutes: RoutePlugin = async (app, options) => {
   app.get(
     `${BASE}/templates`,
     {
-      preHandler,
+      preHandler: reading,
       schema: {
         operationId: "listWhatsAppTemplates",
         tags,
@@ -77,7 +79,7 @@ const templatesRoutes: RoutePlugin = async (app, options) => {
   app.get(
     `${BASE}/templates/:id`,
     {
-      preHandler,
+      preHandler: reading,
       schema: {
         operationId: "getWhatsAppTemplate",
         tags,
