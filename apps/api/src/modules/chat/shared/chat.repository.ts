@@ -2137,23 +2137,35 @@ export function createChatRepository() {
     ): Promise<boolean> {
       const { roomId, seq, uploadId, transcript } = input;
       return db.transaction().execute(async (trx) => {
-        const message = await sql<{ seq: string }>`
-          select seq from chat_messages
-          where room_id = ${roomId}::uuid and seq = ${seq}::bigint
-            and deleted_at is null
-          for update
-        `.execute(trx);
-        if (message.rows.length === 0) return false;
+        // Locked in the order the other changes take them, so none can
+        // deadlock with this one: the upload, the chat, then the message.
         const upload = await trx
-          .updateTable("chat_uploads")
-          .set({ transcript })
+          .selectFrom("chat_uploads")
+          .select("id")
           .where("id", "=", uploadId)
           .where("room_id", "=", roomId)
           .where("message_seq", "=", String(seq))
           .where("removed_at", "is", null)
-          .returning("id")
+          .forUpdate()
           .executeTakeFirst();
         if (!upload) return false;
+        const room = await sql`
+          select id from chat_rooms where id = ${roomId}::uuid
+          for no key update
+        `.execute(trx);
+        if (room.rows.length === 0) return false;
+        const message = await sql`
+          select seq from chat_messages
+          where room_id = ${roomId}::uuid and seq = ${seq}::bigint
+            and deleted_at is null
+          for no key update
+        `.execute(trx);
+        if (message.rows.length === 0) return false;
+        await trx
+          .updateTable("chat_uploads")
+          .set({ transcript })
+          .where("id", "=", uploadId)
+          .execute();
         await sql`
           with bump as (
             update chat_rooms set last_event_seq = last_event_seq + 1
