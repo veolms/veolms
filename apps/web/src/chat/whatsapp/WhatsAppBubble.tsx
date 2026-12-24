@@ -14,6 +14,7 @@ import { BubbleMeta } from "../BubbleMeta";
 import { messageTime, nameTone } from "../chatFormat";
 import { MessageText } from "../MessageText";
 import { TYPE_LABELS } from "./whatsappChatFormat";
+import { messageKey } from "./useThreadScroll";
 import { WhatsAppTicks } from "./WhatsAppTicks";
 
 const FILES = {
@@ -92,6 +93,7 @@ export const WhatsAppBubble = memo(function WhatsAppBubble({
   const ticks = outgoing ? <WhatsAppTicks status={message.status} /> : null;
   return (
     <div
+      data-message={messageKey(message)}
       className={cn(
         "flex flex-col px-2 sm:px-3",
         outgoing ? "items-end" : "items-start",
