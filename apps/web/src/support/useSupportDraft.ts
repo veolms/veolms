@@ -181,34 +181,63 @@ export function useSupportDraft(
     setNotice(null);
   }, [keepAs]);
 
+  /** Puts the message aside for when its box opens again. */
+  const putAside = useCallback(() => {
+    if (!keepAs) return;
+    if (
+      hasDiscussionDraftContent(latestDraft.current) ||
+      latest.current.length > 0
+    ) {
+      keptDrafts.set(keepAs, {
+        markdown: latestDraft.current.markdown,
+        attachments: latest.current.map((item) =>
+          item.state === "uploading"
+            ? {
+                ...item,
+                state: "failed",
+                error: "The upload stopped when you left. Try again.",
+              }
+            : item,
+        ),
+      });
+    } else {
+      keptDrafts.delete(keepAs);
+    }
+  }, [keepAs]);
+
   // Leaving the page stops what is still uploading and frees the previews,
   // unless the message is put aside for later.
-  useEffect(
-    () => () => {
+  const goneRef = useRef(false);
+  const sendingRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
       for (const controller of uploads.current.values()) controller.abort();
-      if (!keepAs) {
-        latest.current.forEach(revokeLocalAttachmentPreview);
-      } else if (
-        hasDiscussionDraftContent(latestDraft.current) ||
-        latest.current.length > 0
-      ) {
-        keptDrafts.set(keepAs, {
-          markdown: latestDraft.current.markdown,
-          attachments: latest.current.map((item) =>
-            item.state === "uploading"
-              ? {
-                  ...item,
-                  state: "failed",
-                  error: "The upload stopped when you left. Try again.",
-                }
-              : item,
-          ),
-        });
-      } else {
-        keptDrafts.delete(keepAs);
-      }
+      if (!keepAs) latest.current.forEach(revokeLocalAttachmentPreview);
+      // On its way: put aside only if it is refused, so it is not sent twice.
+      else if (sendingRef.current) keptDrafts.delete(keepAs);
+      else putAside();
+    };
+  }, [keepAs, putAside]);
+
+  /** Empties the box once the message is sent, also after the box has gone. */
+  const clearOnceSent = useCallback(
+    (request: Promise<unknown>) => {
+      sendingRef.current = true;
+      request.then(
+        () => {
+          sendingRef.current = false;
+          if (!goneRef.current) reset();
+          else latest.current.forEach(revokeLocalAttachmentPreview);
+        },
+        () => {
+          sendingRef.current = false;
+          if (goneRef.current && keepAs && !keptDrafts.has(keepAs)) putAside();
+        },
+      );
     },
-    [keepAs],
+    [keepAs, putAside, reset],
   );
 
   const uploading = attachments.some((item) => item.state === "uploading");
@@ -224,6 +253,7 @@ export function useSupportDraft(
     retryAttachment,
     removeAttachment,
     reset,
+    clearOnceSent,
     uploading,
     failed,
     hasText: hasDiscussionDraftContent(draft),

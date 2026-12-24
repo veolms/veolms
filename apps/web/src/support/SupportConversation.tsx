@@ -209,14 +209,14 @@ export function SupportReplyBox({
     if (!canSend) return;
     // A promise, not `onSuccess`: that is not called once the panel moved
     // on, and the sent message would wait here as if it were not sent.
-    post
-      .mutateAsync({
+    draft.clearOnceSent(
+      post.mutateAsync({
         content: draft.draft.markdown,
         attachmentIds: draft.attachmentIds,
         internal: note,
         ...(close && closingStatus ? { status: closingStatus } : {}),
-      })
-      .then(draft.reset, () => undefined);
+      }),
+    );
   };
 
   if (staff && !canReply) {

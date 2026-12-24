@@ -252,14 +252,14 @@ function CommentBox({ taskId }: { taskId: string }) {
   const send = () => {
     if (!canSend) return;
     // A promise: `onSuccess` is not called once the panel moved on.
-    add
-      .mutateAsync({
+    draft.clearOnceSent(
+      add.mutateAsync({
         content: draft.draft.markdown,
         ...(draft.attachmentIds.length
           ? { attachmentIds: draft.attachmentIds }
           : {}),
-      })
-      .then(draft.reset, () => undefined);
+      }),
+    );
   };
   return (
     <div className="flex flex-col gap-2">

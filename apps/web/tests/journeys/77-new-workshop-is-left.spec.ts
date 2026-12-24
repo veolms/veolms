@@ -40,3 +40,26 @@ test("leaving a new workshop while it is being saved does not bring you back", a
   await page.getByRole("searchbox", { name: "Search workshops" }).fill("zzzz");
   await expect(page.getByText('Nothing matches "zzzz"')).toBeVisible();
 });
+
+test("closing a list in a new workshop's form is not leaving it", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const course = await academy.createCourse({ title: "Streams for workshops" });
+  await academy.signInAsAdmin();
+  await page.goto("/workshops/new");
+  await page.getByLabel("Who it's for", { exact: true }).click();
+  await page.getByRole("option", { name: /course's learners/u }).click();
+  await page.getByLabel(/^Title/u).fill("For one course");
+  await page.getByLabel("Course", { exact: true }).click();
+  await page.getByRole("option", { name: course.title }).click();
+
+  // Saved: the panel is now this workshop's own, ready to publish.
+  await expect(page).toHaveURL(/\/workshops\/[^/]+\/edit$/u, {
+    timeout: 30_000,
+  });
+  await expect(
+    page.getByRole("button", { name: /^Publish/u }).first(),
+  ).toBeVisible();
+});
