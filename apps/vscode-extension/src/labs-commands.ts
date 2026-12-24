@@ -685,6 +685,9 @@ export function createLabs(deps: LabsDeps) {
       currentEntry = join(lab.folder, state.entry);
       if (!folderOf(currentEntry, [lab.folder]))
         return showError("This lab's entry file is outside its folder.");
+      // The attempt counts for whoever is signed in, so the folder must be theirs.
+      if (!isFor(state, await deps.who?.(state.site)))
+        return showInfo("You switched accounts. Press the button again.");
       await runCheckNow.run(state, lab.folder);
     } catch (error) {
       if (error instanceof LabFilesError) showError(error.message);
