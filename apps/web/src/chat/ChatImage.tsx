@@ -1,8 +1,12 @@
+import { ImageBrokenIcon as ImageBroken } from "@phosphor-icons/react/ImageBroken";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ImgHTMLAttributes,
+  type ReactNode,
   type RefObject,
 } from "react";
 
@@ -86,6 +90,90 @@ function useDrawable(
 }
 
 /**
+ * Photos that could not be loaded, for every place that shows one: the list,
+ * the viewer and its strip share the verdict and the "Try again".
+ */
+const failed = new Set<string>();
+const watchers = new Map<string, Set<() => void>>();
+const photoKey = (src: string) => chatFileIdIn(src) ?? src;
+
+function setFailed(key: string, value: boolean) {
+  if (value) failed.add(key);
+  else failed.delete(key);
+  watchers.get(key)?.forEach((notify) => notify());
+}
+
+/** Whether every way of loading this photo has failed. */
+export function useChatPhotoFailed(src: string): boolean {
+  const key = photoKey(src);
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const mine = watchers.get(key) ?? new Set();
+      watchers.set(key, mine.add(notify));
+      return () => {
+        mine.delete(notify);
+        if (mine.size > 0) return;
+        // Off the screen everywhere: tried afresh the next time it shows.
+        watchers.delete(key);
+        failed.delete(key);
+      };
+    },
+    [key],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => failed.has(key),
+    () => false,
+  );
+}
+
+/** Loads a photo that failed once more, everywhere it is shown. */
+export function retryChatPhoto(src: string): void {
+  setFailed(photoKey(src), false);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    for (const key of [...failed]) setFailed(key, false);
+  });
+}
+
+type PhotoProps = Omit<
+  ImgHTMLAttributes<HTMLImageElement>,
+  "src" | "width" | "height" | "onError"
+> & {
+  src: string;
+  width?: number | null;
+  height?: number | null;
+  /** Added while the photo's place is held. */
+  holdingClassName?: string;
+};
+
+/** A chat photo, or, once it can't be loaded, what stands for it. */
+export function ChatImage({
+  failure,
+  ...props
+}: PhotoProps & {
+  /** Shown when it can't be loaded (the default: a broken-picture icon). */
+  failure?: ReactNode;
+}) {
+  // While failed the photo is gone, so a retry starts it from the beginning.
+  if (!useChatPhotoFailed(props.src)) return <Photo {...props} />;
+  return (
+    failure ?? (
+      <span
+        role="img"
+        aria-label={props.alt || "Photo couldn’t load"}
+        data-photo-state="failed"
+        className="flex size-full items-center justify-center text-(--muted)"
+      >
+        <ImageBroken size={24} aria-hidden="true" />
+      </span>
+    )
+  );
+}
+
+/**
  * A chat photo, from this device when it was opened before (kept by
  * chat/chatMediaSource.ts), otherwise downloaded once and kept. When the
  * device's copy can't be used it loads the usual way, and once more with a
@@ -95,9 +183,8 @@ function useDrawable(
  * Until there is a picture that can be drawn, its place is held in the
  * photo's shape (`width` and `height`, where the caller needs that shape).
  */
-export function ChatImage({
+function Photo({
   src,
-  onFail,
   loading,
   decoding,
   width,
@@ -105,18 +192,7 @@ export function ChatImage({
   className,
   holdingClassName,
   ...props
-}: Omit<
-  ImgHTMLAttributes<HTMLImageElement>,
-  "src" | "width" | "height" | "onError"
-> & {
-  src: string;
-  /** Every way of loading it failed. */
-  onFail?: () => void;
-  width?: number | null;
-  height?: number | null;
-  /** Added while the photo's place is held. */
-  holdingClassName?: string;
-}) {
+}: PhotoProps) {
   const element = useRef<HTMLImageElement>(null);
   const lazy = loading === "lazy";
   const media = useChatPhotoSource(src, lazy, element);
@@ -150,7 +226,7 @@ export function ChatImage({
       setTimeout(() => setRetry({ for: src, url: fresh(src) }), 600);
       return;
     }
-    onFail?.();
+    setFailed(photoKey(src), true);
   };
   const shown = useDrawable(address, chatFileIdIn(src), lazy, element, fail);
 

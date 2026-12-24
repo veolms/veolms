@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { chatService } from "../services/chat";
 import { formatDuration } from "./chatFormat";
-import { ChatImage } from "./ChatImage";
+import { ChatImage, useChatPhotoFailed } from "./ChatImage";
 import { VideoThumb } from "./VideoThumb";
 
 /**
@@ -116,12 +116,14 @@ export function ReplyQuoteBody({
 }
 
 function QuoteThumb({ media }: { media: QuoteMedia }) {
-  const [failed, setFailed] = useState(false);
-  const [fallback, setFallback] = useState<string | null>(null);
-  if (failed) return null;
-  const url =
-    fallback ??
-    chatService.fileUrl({ url: media.url, directUrl: media.directUrl });
+  const [videoFailed, setVideoFailed] = useState(false);
+  const url = chatService.fileUrl({
+    url: media.url,
+    directUrl: media.directUrl,
+  });
+  // A thumbnail that can't be loaded goes away (the viewer offers a retry).
+  const photoFailed = useChatPhotoFailed(url);
+  if (videoFailed || photoFailed) return null;
   return (
     <span className="-my-1 -mr-2 block size-12 shrink-0 overflow-hidden rounded-r-md bg-(--chat-input)">
       {media.kind === "image" ? (
@@ -130,17 +132,12 @@ function QuoteThumb({ media }: { media: QuoteMedia }) {
           alt=""
           loading="lazy"
           decoding="async"
-          onFail={() => {
-            const to = fallback ? null : chatService.fileFallbackUrl(url);
-            if (to) setFallback(to);
-            else setFailed(true);
-          }}
           className="size-full object-cover"
         />
       ) : (
         <VideoThumb
           src={url}
-          onError={() => setFailed(true)}
+          onError={() => setVideoFailed(true)}
           className="pointer-events-none size-full object-cover"
         />
       )}
