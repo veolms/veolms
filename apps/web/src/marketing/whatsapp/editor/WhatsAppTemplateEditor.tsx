@@ -45,7 +45,6 @@ import { OfferCard } from "./OfferCard";
 import { ProblemsContext, focusField } from "./problems";
 import { SetUpStep } from "./SetUpStep";
 import { SubmitStep } from "./SubmitStep";
-import { fromExample } from "./templateDraft";
 import {
   TEMPLATE_TYPES,
   WHATSAPP_MANAGER_URL,
@@ -252,15 +251,6 @@ export function WhatsAppTemplateEditor({
                 locked={!form.isDraft}
                 onChange={setDraft}
                 onType={(next) => setElsewhere(next.kind ? null : next)}
-                onExample={(example) => {
-                  setDraft({
-                    ...fromExample(example),
-                    name: draft.name || example.name,
-                    language: draft.language,
-                  });
-                  setElsewhere(null);
-                  goTo(2);
-                }}
               />
             ) : step === 2 ? (
               <>
