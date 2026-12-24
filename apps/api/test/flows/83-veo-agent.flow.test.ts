@@ -21,6 +21,7 @@ import { VEO_AGENT_USER_ID, grantPlatformRole } from "@veolms/database";
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import { config } from "../../src/config.ts";
 import { setAiProviderForTests } from "../../src/modules/ai/index.ts";
+import { createChatRetention } from "../../src/modules/chat/index.ts";
 import type {
   AiDecisionAnswer,
   AiDecisionQuestion,
@@ -1799,6 +1800,41 @@ await test("a voice file its sender deletes leaves no words on the upload or the
     const after = await storedWords(room, seq);
     assert.deepEqual(after.message, [null]);
     assert.deepEqual(after.uploads, [null]);
+  });
+});
+
+await test("a deleted voice message keeps its words only as long as a deleted message keeps its text", async () => {
+  const speaker = await person("vaold", "Omar Old");
+  const room = await openChat(speaker.client);
+  const cleanUp = () =>
+    createChatRetention(flow.services.storage).run(flow.database);
+  await listening(async () => {
+    soniox.says = "The video has a problem I will delete";
+    const seq = await sendFile(speaker.client, room, "audio");
+    await waitFor(speaker.client, room, seq);
+    ok(
+      await speaker.client.delete(
+        `/v1/chat/rooms/${room}/messages/${seq}?for=everyone`,
+      ),
+    );
+    await cleanUp();
+    const kept = await storedWords(room, seq);
+    assert.deepEqual(
+      kept.message,
+      [soniox.says],
+      "still in the restore window",
+    );
+
+    await flow.database
+      .updateTable("chat_messages")
+      .set({ deleted_at: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000) })
+      .where("room_id", "=", room)
+      .where("seq", "=", String(seq))
+      .execute();
+    await cleanUp();
+    const gone = await storedWords(room, seq);
+    assert.deepEqual(gone.message, [null]);
+    assert.deepEqual(gone.uploads, [], "the upload goes with its words");
   });
 });
 
