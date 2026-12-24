@@ -25,7 +25,7 @@ import type {
 import { SETTINGS_DOCUMENT_MAX_BYTES } from "@veolms/contracts/settings";
 
 import { Button } from "../components/Button";
-import { getApiError, type ApiError } from "../lib/api-error";
+import { getApiError } from "../lib/api-error";
 import { askFirst } from "../shell/askFirst";
 import {
   claimSettingsWriteIntent,
@@ -122,8 +122,6 @@ export default function SettingsJsonEditor({
   const [baseRevision, setBaseRevision] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  // The save was refused because the file was changed somewhere else.
-  const [newerSaved, setNewerSaved] = useState(false);
   const [baseLoading, setBaseLoading] = useState(false);
   const [baseError, setBaseError] = useState<string | null>(null);
   const [baseAttempt, setBaseAttempt] = useState(0);
@@ -369,14 +367,15 @@ export default function SettingsJsonEditor({
 
   const reloadLatest = async () => {
     const requestAccount = accountIdRef.current;
-    const requestScope = accountScope(requestAccount);
     const requestGeneration = draftGenerationRef.current;
+    const shownError = actionError;
     setActionError(null);
     setNotice(null);
-    loadedOnceRef.current = null;
+    // Counts as loaded: otherwise the answer moves the saved baseline under a
+    // draft that is kept, and the next save overwrites the newer version.
+    loadedOnceRef.current = accountScope(requestAccount);
     const result = await settingsQuery.refetch();
     if (!isCurrentAccount(requestAccount)) return;
-    loadedOnceRef.current = requestScope;
     // A failed read still carries the older data; it must not replace the draft.
     if (result.isError) {
       setActionError(result.error.message);
@@ -386,19 +385,38 @@ export default function SettingsJsonEditor({
     // Typing or importing while the reload was waiting makes this draft newer
     // than the server answer; keep it instead of replacing it.
     if (draftGenerationRef.current !== requestGeneration) return;
-    if (saved) {
-      loadThemeDocument(
-        saved.settings.methods.theme,
-        `settings:${saved.revision}`,
-        saved.revision,
-      );
+    const load = () => {
+      if (!isCurrentAccount(requestAccount)) return;
+      setActionError(null);
+      if (saved) {
+        loadThemeDocument(
+          saved.settings.methods.theme,
+          `settings:${saved.revision}`,
+          saved.revision,
+        );
+        return;
+      }
+      draftGenerationRef.current += 1;
+      loadedKeyRef.current = null;
+      setLoadedKey(null);
+      setBaseRevision(null);
+      setBaseAttempt((attempt) => attempt + 1);
+    };
+    if (textRef.current === savedTextRef.current) {
+      load();
       return;
     }
-    draftGenerationRef.current += 1;
-    loadedKeyRef.current = null;
-    setLoadedKey(null);
-    setBaseRevision(null);
-    setBaseAttempt((attempt) => attempt + 1);
+    // Cancel leaves the page as it was, message and button included.
+    setActionError(shownError);
+    askFirst(
+      {
+        title: "Load the latest version?",
+        description:
+          "What you typed here is not saved and will be replaced. Export it first to keep it.",
+        confirmLabel: "Load latest",
+      },
+      load,
+    );
   };
 
   const retryBaseDocument = () => {
@@ -481,9 +499,8 @@ export default function SettingsJsonEditor({
       );
       setNotice(applied ? "Saved and applied." : "Saved.");
     };
-    const onError = (error: ApiError) => {
+    const onError = (error: { message: string }) => {
       if (!isCurrentAccount(initiatingAccount)) return;
-      setNewerSaved(error.status === 409);
       setActionError(error.message);
     };
 
@@ -791,28 +808,13 @@ export default function SettingsJsonEditor({
           >
             <WarningCircle size={15} weight="fill" className="shrink-0" />
             <span className="min-w-0 flex-1">{actionError}</span>
-            {newerSaved ? (
-              <Button
-                variant="quiet"
-                className="h-7! px-2! text-[0.66rem]!"
-                onClick={() =>
-                  askFirst(
-                    {
-                      title: "Load the latest version?",
-                      description:
-                        "What you typed here is replaced by the version saved somewhere else. Export yours first to keep it.",
-                      confirmLabel: "Load latest",
-                    },
-                    () => {
-                      setNewerSaved(false);
-                      void reloadLatest();
-                    },
-                  )
-                }
-              >
-                Load latest
-              </Button>
-            ) : null}
+            <Button
+              variant="quiet"
+              className="h-7! px-2! text-[0.66rem]!"
+              onClick={() => void reloadLatest()}
+            >
+              Load latest
+            </Button>
           </div>
         ) : null}
 
