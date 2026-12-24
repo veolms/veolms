@@ -84,10 +84,31 @@ export const challengePhaseSchema = z.strictObject({
     .optional(),
 });
 
+/** The small drawings a pattern can be shown with, named by their shape. */
+export const challengePictureSchema = z.enum([
+  "table",
+  "two-arrows",
+  "window",
+  "bars",
+  "middle",
+  "pile",
+  "chain",
+  "branch-down",
+  "branch-wide",
+  "network",
+  "pyramid",
+  "spans",
+  "fork",
+  "big-to-small",
+  "grid",
+]);
+
 export const challengePatternSchema = z.strictObject({
   key,
   phaseKey: key,
   name: shortText,
+  /** Left out: its number is shown instead. */
+  picture: challengePictureSchema.optional(),
   /** Heading the pattern is listed under, such as "Start here". */
   group: shortText,
   meaning: markdown,
@@ -221,6 +242,7 @@ export const patternPickResponseSchema = z.strictObject({
 /* ---------- What learners see ---------- */
 
 const patternRefSchema = z.strictObject({ key: z.string(), name: z.string() });
+const pictureOrNull = challengePictureSchema.nullable();
 const isoDay = z.iso.date();
 
 const publicPhaseSchema = z.strictObject({
@@ -261,6 +283,7 @@ export const challengeOverviewResponseSchema = z.strictObject({
       key: z.string(),
       phaseKey: z.string(),
       name: z.string(),
+      picture: pictureOrNull,
       group: z.string(),
       realWork: z.string(),
     }),
@@ -429,7 +452,14 @@ export const challengeMeResponseSchema = z.strictObject({
     found: z.number().int(),
     total: z.number().int(),
     solvesToFind: z.number().int(),
-    foundPatterns: z.array(patternRefSchema),
+    /** The patterns of the phases the learner is in, in order. */
+    tiles: z.array(
+      patternRefSchema.extend({
+        picture: pictureOrNull,
+        finds: z.number().int(),
+        found: z.boolean(),
+      }),
+    ),
     closestNext: closestPatternSchema.nullable(),
   }),
   revisit: z
@@ -614,6 +644,7 @@ export type ChallengeDefinition = z.infer<typeof challengeDefinitionSchema>;
 export type ChallengeDefinitionInput = z.input<
   typeof challengeDefinitionSchema
 >;
+export type ChallengePicture = z.infer<typeof challengePictureSchema>;
 export type ChallengeItem = z.infer<typeof challengeItemSchema>;
 export type ChallengePatternCheck = z.infer<typeof challengePatternCheckSchema>;
 export type ChallengeImportMessage = z.infer<
