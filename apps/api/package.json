@@ -42,6 +42,7 @@
     "@fastify/swagger": "^9.9.5",
     "@fastify/swagger-ui": "^6.1.5",
     "@google/genai": "3.6.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@simplewebauthn/server": "^13.3.2",
     "@veolms/api-core": "workspace:*",
     "@veolms/code-checker": "workspace:*",
