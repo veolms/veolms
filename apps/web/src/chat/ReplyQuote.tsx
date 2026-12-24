@@ -130,7 +130,7 @@ function QuoteThumb({ media }: { media: QuoteMedia }) {
           alt=""
           loading="lazy"
           decoding="async"
-          onError={() => {
+          onFail={() => {
             const to = fallback ? null : chatService.fileFallbackUrl(url);
             if (to) setFallback(to);
             else setFailed(true);
