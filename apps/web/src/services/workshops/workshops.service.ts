@@ -2,6 +2,7 @@ import { api } from "../../lib/api-client";
 import type {
   CancelWorkshopRequest,
   AddWorkshopRegistrantRequest,
+  CheckWorkshopImportResponse,
   ImportWorkshopRegistrantsRequest,
   ImportWorkshopRegistrantsResponse,
   WorkshopCourseSectionsResponse,
@@ -90,6 +91,15 @@ export const workshopsService = {
   ): Promise<WorkshopCourseSectionsResponse> =>
     api.get<WorkshopCourseSectionsResponse>(
       `${ADMIN_BASE}/${workshopId}/course-sections`,
+    ),
+
+  checkImport: (
+    workshopId: string,
+    payload: ImportWorkshopRegistrantsRequest,
+  ): Promise<CheckWorkshopImportResponse> =>
+    api.post<CheckWorkshopImportResponse>(
+      `${ADMIN_BASE}/${workshopId}/registrants/import/check`,
+      payload,
     ),
 
   importRegistrants: (
