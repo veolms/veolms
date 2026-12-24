@@ -21,6 +21,12 @@
   direction: ltr;
 }
 
+.note-formula .note-formula-letter {
+  font-family: "STIX Two Text", Cambria, "Times New Roman", serif;
+  font-style: italic;
+  text-transform: none;
+}
+
 .note-formula math * {
   border-color: currentColor;
 }

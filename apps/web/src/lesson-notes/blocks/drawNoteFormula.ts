@@ -46,4 +46,10 @@ export function drawNoteFormula(
     element.removeAttribute("id");
     element.removeAttribute("href");
   }
+  // Browsers swap a single letter for a mathematical one, which shows as
+  // nothing on a device whose fonts lack it (Greek ones often).
+  for (const letter of box.querySelectorAll("mi:not([mathvariant])")) {
+    if (/^[a-zA-Z\u0370-\u03ff∂]$/u.test(letter.textContent))
+      letter.classList.add("note-formula-letter");
+  }
 }
