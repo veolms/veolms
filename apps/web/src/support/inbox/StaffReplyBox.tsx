@@ -7,6 +7,7 @@ import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 import { SupportComposer } from "../SupportComposer";
 import { useSupportReply, type ReplyMode } from "../useSupportReply";
 import { editorCursorClasses } from "./SupportMessageEditing";
+import { clearMutedClasses } from "./supportQueueCatalog";
 
 const footClasses =
   "shrink-0 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5 pt-2 pb-4 max-sm:px-4 max-[780px]:pb-[calc(0.75rem+var(--app-inset-bottom))]";
@@ -119,7 +120,9 @@ export function StaffReplyBox({
         foldTools
         minHeightClassName="min-h-14"
         className={`${editorCursorClasses} ${
-          note ? "bg-amber-400/8! ring-amber-400/45" : "bg-(--canvas)!"
+          note
+            ? `bg-amber-400/8! ring-amber-400/45 ${clearMutedClasses}`
+            : "bg-(--canvas)!"
         }`}
         actions={
           <>

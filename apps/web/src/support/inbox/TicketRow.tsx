@@ -21,6 +21,7 @@ import {
 import { PropertyPicker, type PickerOption } from "./PropertyPicker";
 import {
   AssigneeAvatar,
+  clearMutedClasses,
   NO_PRIORITY,
   PriorityIcon,
   QUEUE_PRIORITIES,
@@ -83,8 +84,7 @@ export const TicketRow = memo(function TicketRow({
     <li
       data-open={open ? "" : undefined}
       // `item-look` only marks the row for the panel; its line and tint are off.
-      // The open row's tint would leave the grey words faint in some themes.
-      className={`item-look bg-none! relative grid grid-cols-[44px_132px_minmax(0,1fr)_28px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 pt-4 pb-3 first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] [--open-row-muted:color-mix(in_srgb,var(--muted)_80%,var(--text))] data-open:*:[--muted:var(--open-row-muted)] @max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_28px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 group-data-narrow/support:grid-cols-[44px_minmax(0,1fr)_28px] group-data-narrow/support:px-4 group-data-narrow/support:pb-2.25 ${openRowLineClasses}`}
+      className={`item-look bg-none! relative grid grid-cols-[44px_132px_minmax(0,1fr)_28px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 pt-4 pb-3 first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_28px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 group-data-narrow/support:grid-cols-[44px_minmax(0,1fr)_28px] group-data-narrow/support:px-4 group-data-narrow/support:pb-2.25 ${openRowLineClasses} ${open ? clearMutedClasses : ""}`}
     >
       {ticket.unread ? (
         <span

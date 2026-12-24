@@ -23,7 +23,7 @@ import {
   SupportDeleteConfirm,
   SupportMessageEditor,
 } from "./SupportMessageEditing";
-import { AssigneeAvatar } from "./supportQueueCatalog";
+import { AssigneeAvatar, clearMutedClasses } from "./supportQueueCatalog";
 
 const barButton =
   "grid size-7 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-40";
@@ -99,7 +99,7 @@ export function SupportNoteCard({
       className={`group relative flex gap-3 rounded-2xl p-3.5 ring-1 ring-inset transition-shadow outline-none ${
         deleting
           ? "bg-rose-500/8 ring-rose-500/35"
-          : "bg-amber-400/8 ring-amber-400/30"
+          : `bg-amber-400/8 ring-amber-400/30 ${clearMutedClasses}`
       } ${highlighted ? "ring-2 ring-amber-400/70" : ""}`}
     >
       <AssigneeAvatar person={note.author} size={28} />

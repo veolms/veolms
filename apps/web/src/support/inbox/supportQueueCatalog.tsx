@@ -154,6 +154,10 @@ export function PriorityIcon({
   );
 }
 
+/** On a tinted box that has this, the grey words inside stay easy to read. */
+export const clearMutedClasses =
+  "[--clear-muted:color-mix(in_srgb,var(--muted)_80%,var(--text))] *:[--muted:var(--clear-muted)]";
+
 /** First letters of a name, for an avatar without a picture. */
 function initials(name: string): string {
   return (
