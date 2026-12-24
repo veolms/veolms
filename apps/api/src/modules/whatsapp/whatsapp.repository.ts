@@ -6,6 +6,7 @@ import type {
   WhatsAppMessageKind,
   WhatsAppMessageStatus,
 } from "@veolms/database";
+import type { WhatsAppSendResult } from "@veolms/services";
 import { sql, type Kysely } from "kysely";
 
 import { isCursorUuid } from "../../lib/keyset.ts";
@@ -43,6 +44,20 @@ export interface OutgoingMessageRecord {
   sentBy?: string | null | undefined;
   clientId?: string | null | undefined;
 }
+
+/** What the message log keeps of a send's answer. */
+export const sendOutcome = (result: WhatsAppSendResult) => ({
+  waMessageId: result.status === "sent" ? result.messageId : null,
+  status:
+    result.status === "failed" ? ("failed" as const) : ("accepted" as const),
+  ...(result.status === "failed"
+    ? {
+        errorCode: result.code,
+        errorMetaCode: result.metaCode,
+        errorMessage: result.message.slice(0, 500),
+      }
+    : {}),
+});
 
 /** The account that owns a number. */
 const ownerOf = (phoneNo: string) => sql<string | null>`(

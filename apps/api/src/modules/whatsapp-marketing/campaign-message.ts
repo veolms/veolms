@@ -16,7 +16,7 @@ import {
   type WhatsAppTemplate,
 } from "@veolms/services";
 
-import type { OutgoingMessageRecord } from "../whatsapp/index.ts";
+import { sendOutcome, type OutgoingMessageRecord } from "../whatsapp/index.ts";
 import { linkPlace } from "./campaign-links.ts";
 
 /** A header file chosen for this campaign in place of the template's. */
@@ -34,27 +34,34 @@ export interface CampaignTemplate {
   draft: WhatsAppTemplateDraft | null;
 }
 
-/** The message log's line for a send. */
+/** The message log's line for a send of a template. */
+export const templateRecord = (
+  template: CampaignTemplate,
+  to: { phone_no: string; user_id: string | null },
+  purpose: "campaign" | "campaign_test" | "chat",
+  /** What it says, so the team's Chat can show it. */
+  words: string,
+) => ({
+  phoneNo: to.phone_no,
+  userId: to.user_id,
+  kind:
+    template.category === "utility"
+      ? ("utility" as const)
+      : ("marketing" as const),
+  purpose,
+  templateName: template.name,
+  body: words,
+});
+
 export const messageRecord = (
   template: CampaignTemplate,
   to: { phone_no: string; user_id: string | null },
   purpose: "campaign" | "campaign_test",
   result: WhatsAppSendResult,
+  words: string,
 ): OutgoingMessageRecord => ({
-  waMessageId: result.status === "sent" ? result.messageId : null,
-  phoneNo: to.phone_no,
-  userId: to.user_id,
-  kind: template.category === "utility" ? "utility" : "marketing",
-  purpose,
-  templateName: template.name,
-  status: result.status === "failed" ? "failed" : "accepted",
-  ...(result.status === "failed"
-    ? {
-        errorCode: result.code,
-        errorMetaCode: result.metaCode,
-        errorMessage: result.message.slice(0, 500),
-      }
-    : {}),
+  ...templateRecord(template, to, purpose, words),
+  ...sendOutcome(result),
 });
 
 const isMedia = (type: string) =>
@@ -183,6 +190,38 @@ function fill(
   return text.replace(/\s+/gu, " ").trim() || "-";
 }
 
+const filledValues = (
+  variables: WhatsAppCampaignVariables,
+  person: { name: string; academyName: string },
+) =>
+  Object.fromEntries(
+    Object.entries(variables.values).map(([key, value]) => [
+      key,
+      fill(value, person),
+    ]),
+  );
+
+/** A template's header, body and footer as this person reads them. */
+export function templateWords(
+  draft: WhatsAppTemplateDraft,
+  variables: WhatsAppCampaignVariables,
+  person: { name: string; academyName: string },
+): string {
+  const values = filledValues(variables, person);
+  const written = (part: "header" | "body", text: string) =>
+    text.replace(
+      /\{\{\s*([^{}]*?)\s*\}\}/gu,
+      (whole, name: string) => values[`${part}.${name}`] ?? whole,
+    );
+  return [
+    draft.header.type === "text" ? written("header", draft.header.text) : "",
+    written("body", draft.body),
+    draft.footer,
+  ]
+    .filter((part) => part.trim())
+    .join("\n\n");
+}
+
 export function campaignMessage(
   template: CampaignTemplate & { draft: WhatsAppTemplateDraft },
   variables: WhatsAppCampaignVariables,
@@ -192,12 +231,7 @@ export function campaignMessage(
   linkToken: (place: number) => string,
 ): WhatsAppTemplate {
   const { draft } = template;
-  const values = Object.fromEntries(
-    Object.entries(variables.values).map(([key, value]) => [
-      key,
-      fill(value, person),
-    ]),
-  );
+  const values = filledValues(variables, person);
   for (const link of whatsAppTrackedLinks(draft)) {
     values[link.key] = linkToken(linkPlace(link.key));
   }
