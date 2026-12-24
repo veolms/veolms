@@ -174,7 +174,7 @@ const outlineClasses =
 const buttonClasses =
   "w-full px-3! [&>span]:flex-1 [&>span]:text-left @max-[860px]/support:gap-1.75! @max-[860px]/support:px-2.5! @max-[860px]/support:[&>svg:last-child]:hidden";
 /** A long choice takes its own width; only it is cut when nothing else fits. */
-const longClasses = "min-w-0! max-w-none! flex-initial!";
+const longClasses = "w-auto! min-w-0! max-w-none! flex-initial!";
 const inUseClasses = "border-[color-mix(in_srgb,var(--text)_50%,transparent)]!";
 /** On a phone each filter is a line of the window: its name, its choice, ›. */
 const lineClasses =
