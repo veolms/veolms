@@ -82,6 +82,7 @@ export function presentVersion(row: VersionRow): CodingExerciseVersion {
     id: row.id,
     versionNumber: row.version_number,
     ...content,
+    slowSolutionFiles: readFiles(row.slow_solution_files),
     suiteHash: row.suite_hash,
     validatedAt: iso(row.validated_at),
     publishedAt: iso(row.published_at),
