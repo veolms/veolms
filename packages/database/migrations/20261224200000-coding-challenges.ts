@@ -2,11 +2,11 @@ import { sql, type Kysely } from "kysely";
 
 /**
  * Coding challenges: a layer on one course that gives its labs days,
- * patterns, project parts and points.
+ * patterns and project parts.
  *
  * - `coding_challenges`: the file staff import, and whether it is published.
  * - `coding_challenge_items`: which lab is which item; rebuilt on import.
- * - Everything a learner earns (`_enrolments`, `_completions`,
+ * - Everything a learner does (`_enrolments`, `_completions`,
  *   `_mock_starts`, `_solves`, `_picks`) stays through an import. Solves and
  *   picks therefore name their lab without a foreign key: they outlive it.
  * - `coding_exercise_versions.slow_solution_files`: the slow answer a lab
@@ -93,8 +93,8 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     )
   `.execute(database);
 
-  // The learner's first pass our server confirmed after they started, with
-  // what it was worth then. Not a points book: the ranking reads these.
+  // The learner's first pass our server confirmed after they started. Facts
+  // only: the ranking reads these and pays by its own rules.
   await sql`
     create table coding_challenge_solves (
       user_id uuid not null references users (id) on delete cascade,
@@ -107,21 +107,17 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       problem_type text not null
         check (problem_type in ('core', 'real_world', 'interview')),
       optimised boolean not null,
-      worth integer not null check (worth >= 0),
-      day_limit integer not null check (day_limit > 0),
       zero_reason text check (
         zero_reason in ('solution_opened', 'not_server_graded', 'over_time')
       ),
       earned_at timestamptz not null,
-      points_date date not null,
       created_at timestamptz not null default clock_timestamp(),
-      primary key (user_id, assignment_id),
-      check (zero_reason is null or worth = 0)
+      primary key (user_id, assignment_id)
     )
   `.execute(database);
   await sql`
     create index coding_challenge_solves_challenge_idx
-      on coding_challenge_solves (challenge_id, user_id, points_date)
+      on coding_challenge_solves (challenge_id, user_id)
   `.execute(database);
   await sql`
     create index coding_challenge_solves_created_idx

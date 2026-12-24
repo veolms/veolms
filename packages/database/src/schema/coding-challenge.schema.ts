@@ -60,7 +60,7 @@ export interface CodingChallengeMockStartTable {
 
 /**
  * A learner's first pass of a problem that our server confirmed after they
- * started. Facts, not a points book: the ranking reads these and pays.
+ * started. Facts only: the ranking reads these and pays by its own rules.
  */
 export interface CodingChallengeSolveTable {
   user_id: string;
@@ -72,15 +72,9 @@ export interface CodingChallengeSolveTable {
   problem_type: ChallengeProblemType;
   /** A "make it fast" part. */
   optimised: boolean;
-  /** What it was worth then, before the day's limit; a later import never changes it. */
-  worth: number;
-  /** The most points a day could earn then. */
-  day_limit: number;
   zero_reason: "solution_opened" | "not_server_graded" | "over_time" | null;
   /** When our server received the passing submission. */
   earned_at: Date;
-  /** `earned_at` as a date in PRACTICE_POINTS_TIME_ZONE. */
-  points_date: string;
   created_at: Generated<Date>;
 }
 

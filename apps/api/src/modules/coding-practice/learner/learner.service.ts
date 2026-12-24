@@ -21,10 +21,10 @@ import { createCache } from "@veolms/api-core";
 import { openAttempt, SealError } from "@veolms/code-checker/seal";
 import { withLocalCommit, type DatabaseExecutor } from "@veolms/database";
 import { AppError } from "../../../lib/errors.ts";
-import { isOpenFreeCourse, scopeOpensSection } from "../../access/index.ts";
-import { mayManageCourse } from "../../courses/shared/courses.utils.ts";
 import type { StreakThresholdPolicy } from "../../platform/index.ts";
 import { createLearningSignalService } from "../../notifications/learning-signal.service.ts";
+import { createChallengeGates } from "../challenge/challenge-gates.service.ts";
+import { createChallengeSolves } from "../challenge/challenge-solves.service.ts";
 import { buildCheckInput } from "../check/check-input.ts";
 import {
   checkInlineWaitMs,
@@ -46,16 +46,19 @@ import {
   type VersionRow,
 } from "../shared/coding.presenters.ts";
 import {
+  clientTests,
   expectedTests,
+  learnerSupportFiles,
+  learnerTests,
   totalBytes,
   type CodingContent,
 } from "../shared/coding.suite.ts";
 import {
   CodingErrors,
-  isAdmin,
   type CodingActor,
   type CodingServiceOptions,
 } from "../shared/coding.types.ts";
+import { createLessonAccess } from "./lesson-access.ts";
 
 /**
  * Published versions never change, so a version read once serves every
@@ -162,6 +165,13 @@ const dayNumber = (date: string) =>
   Date.parse(`${date}T00:00:00Z`) / 86_400_000;
 
 /**
+ * A "make it fast" lab's first draft, from the Part 1 code: given, not saved.
+ * Dated at the epoch, so a copy the learner's device already holds wins.
+ */
+const givenDraft = (files: CodingFile[] | null, versionId: string) =>
+  files && { versionId, files, updatedAt: new Date(0).toISOString() };
+
+/**
  * Days in a row with a submit. The current run counts if it reaches today
  * or yesterday (today's practice may not have happened yet).
  */
@@ -193,7 +203,11 @@ export interface LearnerServiceOptions extends CodingServiceOptions {
 }
 
 export function createLearnerService(options: LearnerServiceOptions) {
-  const { database, courseService, accessService, activityCredit } = options;
+  const { database, courseService, activityCredit } = options;
+  const { requireLessonAccess, practisableLessons } =
+    createLessonAccess(options);
+  const gates = createChallengeGates(options);
+  const challengeSolves = createChallengeSolves();
   const learningSignal =
     options.learningSignal ?? createLearningSignalService({ database });
 
@@ -203,156 +217,6 @@ export function createLearnerService(options: LearnerServiceOptions) {
       if (!row) throw CodingErrors.assignmentNotFound();
       return { row, content: readContent(row) };
     });
-  }
-
-  /**
-   * Who may practise a lesson: the rule lesson playback applies. Admins,
-   * the course's creator and staff who manage it always; anyone on a
-   * preview lesson; anyone on a free course that is not restricted; anyone
-   * else while they hold the course (and the lesson's section, for part of
-   * a course). An unpublished lesson or course answers "not found".
-   */
-  async function requireLessonAccess(
-    actor: CodingActor,
-    assignment: Pick<AssignmentRow, "course_id" | "lesson_id">,
-  ) {
-    const course = await courseService.findCourseById(assignment.course_id);
-    if (!course || course.deleted_at) throw CodingErrors.assignmentNotFound();
-    const isManager =
-      isAdmin(actor) ||
-      course.creator_id === actor.id ||
-      (await mayManageCourse(
-        database,
-        course,
-        actor.id,
-        actor.roles,
-        "coding.read",
-      ));
-    if (isManager) return { course, isManager };
-    if (!assignment.lesson_id) return await requireCourseAccess(actor, course);
-    const content = await courseService.getCourseContent(course);
-    const lesson = content.lessons.find(
-      (item) => item.id === assignment.lesson_id,
-    );
-    if (
-      !lesson?.is_published ||
-      !(await accessService.isCourseOpenToLearner(database, actor.id, course))
-    )
-      throw CodingErrors.assignmentNotFound();
-    if (lesson.is_preview) return { course, isManager };
-    if (
-      isOpenFreeCourse({
-        pricing_type: content.pricing?.pricing_type,
-        access_type: content.accessRule?.access_type,
-      })
-    )
-      return { course, isManager };
-    const scope = await accessService.getAccessScope(
-      database,
-      actor.id,
-      course.id,
-    );
-    if (!scope)
-      throw new AppError(
-        403,
-        "COURSE_ACCESS_REQUIRED",
-        "Get the course to practise this lesson.",
-      );
-    if (!scopeOpensSection(scope, lesson.section_id))
-      throw new AppError(
-        403,
-        "LESSON_ACCESS_DENIED",
-        "This lesson is not part of your access to the course.",
-      );
-    return { course, isManager };
-  }
-
-  /**
-   * The course's practice list (not under a lecture): open to whoever holds
-   * any part of the course, and to everyone on an open free course.
-   */
-  async function requireCourseAccess(
-    actor: CodingActor,
-    course: NonNullable<
-      Awaited<ReturnType<typeof courseService.findCourseById>>
-    >,
-  ) {
-    if (
-      !(await accessService.isCourseOpenToLearner(database, actor.id, course))
-    )
-      throw CodingErrors.assignmentNotFound();
-    const content = await courseService.getCourseContent(course);
-    if (
-      isOpenFreeCourse({
-        pricing_type: content.pricing?.pricing_type,
-        access_type: content.accessRule?.access_type,
-      })
-    )
-      return { course, isManager: false };
-    const scope = await accessService.getAccessScope(
-      database,
-      actor.id,
-      course.id,
-    );
-    if (!scope)
-      throw new AppError(
-        403,
-        "COURSE_ACCESS_REQUIRED",
-        "Get the course to practise.",
-      );
-    return { course, isManager: false };
-  }
-
-  /**
-   * The lessons of a course whose practice this learner may open, by the
-   * rule of requireLessonAccess: every published lesson for staff, on an
-   * open free course and for whoever holds the course (their sections);
-   * otherwise only the free-preview lessons. Null: every lesson.
-   */
-  async function practisableLessons(
-    actor: CodingActor,
-    courseId: string,
-  ): Promise<Set<string> | null> {
-    const course = await courseService.findCourseById(courseId);
-    if (!course || course.deleted_at) throw CodingErrors.assignmentNotFound();
-    const isManager =
-      isAdmin(actor) ||
-      course.creator_id === actor.id ||
-      (await mayManageCourse(
-        database,
-        course,
-        actor.id,
-        actor.roles,
-        "coding.read",
-      ));
-    if (isManager) return null;
-    if (
-      !(await accessService.isCourseOpenToLearner(database, actor.id, course))
-    )
-      throw CodingErrors.assignmentNotFound();
-    const content = await courseService.getCourseContent(course);
-    const published = content.lessons.filter((lesson) => lesson.is_published);
-    if (
-      isOpenFreeCourse({
-        pricing_type: content.pricing?.pricing_type,
-        access_type: content.accessRule?.access_type,
-      })
-    )
-      return new Set(published.map((lesson) => lesson.id));
-    const scope = await accessService.getAccessScope(
-      database,
-      actor.id,
-      course.id,
-    );
-    return new Set(
-      published
-        .filter(
-          (lesson) =>
-            lesson.is_preview ||
-            (scope ? scopeOpensSection(scope, lesson.section_id) : false),
-        )
-        .map((lesson) => lesson.id),
-    );
   }
 
   /**
@@ -369,7 +233,9 @@ export function createLearnerService(options: LearnerServiceOptions) {
     const rows = (
       await repo.listCoursePractice(database, courseId, actor.id, open === null)
     ).filter((row) => open === null || open.has(row.lesson_id));
-    return { items: await presentPracticeItems(courseId, rows) };
+    return {
+      items: await presentPracticeItems(actor, open === null, courseId, rows),
+    };
   }
 
   /**
@@ -377,6 +243,8 @@ export function createLearnerService(options: LearnerServiceOptions) {
    * topics, and whether it is a timed round; in curriculum order.
    */
   async function presentPracticeItems(
+    actor: CodingActor,
+    isManager: boolean,
     courseId: string,
     rows: Array<{
       id: string;
@@ -391,12 +259,11 @@ export function createLearnerService(options: LearnerServiceOptions) {
     }>,
   ): Promise<LecturePracticeResponse["items"]> {
     const course = await courseService.findCourseById(courseId);
-    const [content, details] = await Promise.all([
+    const ids = rows.map((row) => row.id);
+    const [content, details, hidden] = await Promise.all([
       course ? courseService.getCourseContent(course) : null,
-      repo.listPracticeDetails(
-        database,
-        rows.map((row) => row.id),
-      ),
+      repo.listPracticeDetails(database, ids),
+      isManager ? new Set<string>() : gates.hiddenTopics(actor, ids),
     ]);
     const lessons = new Map(
       (content?.lessons ?? []).map((lesson) => [lesson.id, lesson]),
@@ -439,7 +306,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
             : ("new" as const),
         lessonTitle: lesson?.title ?? null,
         sectionTitle: section?.title ?? null,
-        topics: more?.topics ?? [],
+        topics: hidden.has(row.id) ? [] : (more?.topics ?? []),
         mode: settings.mode,
         timeLimitMinutes: settings.timeLimitMinutes,
         ...(row.exercise_version_id === null ? { draft: true } : {}),
@@ -477,7 +344,9 @@ export function createLearnerService(options: LearnerServiceOptions) {
       actor.id,
       isManager,
     );
-    return { items: await presentPracticeItems(courseId, rows) };
+    return {
+      items: await presentPracticeItems(actor, isManager, courseId, rows),
+    };
   }
 
   /**
@@ -521,9 +390,9 @@ export function createLearnerService(options: LearnerServiceOptions) {
         estimatedMinutes: exercise.estimated_minutes,
         statement: content.statement,
         starterFiles: content.starterFiles.filter((file) => !file.hidden),
-        supportFiles: content.starterFiles.filter((file) => file.hidden),
+        supportFiles: learnerSupportFiles(content),
         entry: content.entry,
-        tests: content.tests,
+        ...learnerTests(content.tests),
         hints: content.hints,
         settings: content.settings,
         suiteHash: version.suite_hash,
@@ -550,7 +419,8 @@ export function createLearnerService(options: LearnerServiceOptions) {
     // Not published yet: staff see it as a preview; others, not found.
     if (!live) return await previewPractice(actor, assignmentId);
     const assignment = live;
-    await requireLessonAccess(actor, assignment);
+    const { isManager } = await requireLessonAccess(actor, assignment);
+    const gate = await gates.openLab(actor, assignment.id, { isManager });
     const [{ row: version, content }, exercise, state, code] =
       await Promise.all([
         loadVersion(assignment.exercise_version_id),
@@ -584,13 +454,13 @@ export function createLearnerService(options: LearnerServiceOptions) {
         estimatedMinutes: exercise.estimated_minutes,
         statement: content.statement,
         starterFiles: content.starterFiles.filter((file) => !file.hidden),
-        supportFiles: content.starterFiles.filter((file) => file.hidden),
+        supportFiles: learnerSupportFiles(content),
         entry: content.entry,
-        tests: content.tests,
+        ...learnerTests(content.tests),
         hints: content.hints,
         settings: content.settings,
         suiteHash: version.suite_hash,
-        topics: exercise.topics ?? [],
+        topics: gate.hideTopics ? [] : (exercise.topics ?? []),
         hasEditorial:
           content.editorial.trim().length > 0 ||
           content.solutionFiles.length > 0,
@@ -602,7 +472,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
             files: readFiles(code.files),
             updatedAt: code.updated_at.toISOString(),
           }
-        : null,
+        : givenDraft(gate.partOneFiles, assignment.exercise_version_id),
     };
   }
 
@@ -616,7 +486,8 @@ export function createLearnerService(options: LearnerServiceOptions) {
     assignmentId: string,
   ): Promise<EditorLabFiles> {
     const assignment = await requireAssignment(assignmentId);
-    await requireLessonAccess(actor, assignment);
+    const { isManager } = await requireLessonAccess(actor, assignment);
+    const gate = await gates.openLab(actor, assignment.id, { isManager });
     const [{ content }, exercise, code] = await Promise.all([
       loadVersion(assignment.exercise_version_id),
       repo.findExercise(database, assignment.exercise_id),
@@ -644,7 +515,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
             files: readFiles(code.files).map(plain),
             updatedAt: code.updated_at.toISOString(),
           }
-        : null,
+        : givenDraft(gate.partOneFiles, assignment.exercise_version_id),
     };
   }
 
@@ -681,7 +552,8 @@ export function createLearnerService(options: LearnerServiceOptions) {
     payload: SaveCodingDraftRequest,
   ) {
     const assignment = await requireAssignment(assignmentId);
-    await requireLessonAccess(actor, assignment);
+    const { isManager } = await requireLessonAccess(actor, assignment);
+    await gates.openLab(actor, assignment.id, { isManager });
     const { content } = await loadVersion(assignment.exercise_version_id);
     const files = assertLearnerFiles(content, payload.files);
     const now = new Date();
@@ -846,6 +718,8 @@ export function createLearnerService(options: LearnerServiceOptions) {
           keep: CODING_LIMITS.keptFailedSubmissions,
         });
     }
+    if (verdict.passed)
+      await challengeSolves.onPass(trx, { submissionId: row.id });
     return { firstPass };
   }
 
@@ -985,7 +859,10 @@ export function createLearnerService(options: LearnerServiceOptions) {
       throw CodingErrors.versionChanged();
     const files = assertLearnerFiles(content, input.files);
 
-    const expected = expectedTests(content.tests);
+    // The report covers what the learner's computer can run; generated cases
+    // count as tests of the lab all the same.
+    const expected = clientTests(content.tests);
+    const hasAnyTest = expectedTests(content.tests).length > 0;
     const reported = new Map(
       input.clientResults.map((result) => [result.id, result]),
     );
@@ -1007,7 +884,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
     // Nothing written passes no test, whatever the report says.
     if (
       clientPassed &&
-      expected.length > 0 &&
+      hasAnyTest &&
       content.starterFiles.some((file) => !file.hidden && !file.readOnly) &&
       files.every((file) => file.content.trim() === "")
     )
@@ -1039,7 +916,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
     // Only a claimed pass needs checking; with no tests there is nothing to run.
     const serverChecks =
       clientPassed &&
-      expected.length > 0 &&
+      hasAnyTest &&
       (exercise.kind === "function" || exercise.kind === "node") &&
       options.runner().kind !== "trust";
 
@@ -1175,7 +1052,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
     payload: SubmitCodingRequest,
   ): Promise<SubmitCodingResponse> {
     const assignment = await requireAssignment(assignmentId);
-    await requireLessonAccess(actor, assignment);
+    const { isManager } = await requireLessonAccess(actor, assignment);
     // A retry of a submit whose answer was lost: answer the first one.
     const earlier = await answerEarlierAttempt(
       actor,
@@ -1183,6 +1060,9 @@ export function createLearnerService(options: LearnerServiceOptions) {
       payload.attemptId,
     );
     if (earlier) return earlier;
+    // Before the attempt is timed: a start the gate makes must not be later
+    // than its received_at, or this pass would not count.
+    await gates.openLab(actor, assignment.id, { isManager });
     return await recordChecked(actor, assignment, {
       source: "website",
       attemptId: payload.attemptId ?? null,
@@ -1212,7 +1092,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
     body: SendAttemptRequest,
   ): Promise<SubmitCodingResponse> {
     const assignment = await requireAssignment(assignmentId);
-    await requireLessonAccess(actor, assignment);
+    const { isManager } = await requireLessonAccess(actor, assignment);
     let plain;
     try {
       plain = openAttempt(body.envelope, options.sealing.privateKeys);
@@ -1233,6 +1113,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
       plain.attemptId,
     );
     if (earlier) return earlier;
+    await gates.openLab(actor, assignment.id, { isManager });
     return await recordChecked(actor, assignment, {
       source: "editor",
       attemptId: plain.attemptId,
@@ -1312,6 +1193,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
     }
     const assignment = live;
     const { isManager } = await requireLessonAccess(actor, assignment);
+    await gates.openLab(actor, assignment.id, { isManager });
     const current = await repo.findLearnerState(
       database,
       actor.id,

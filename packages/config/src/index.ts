@@ -161,25 +161,10 @@ const liveNodesSchema = z
     ),
   );
 
-/** An IANA time zone name the runtime understands, such as "Asia/Kolkata". */
-const ianaTimeZoneSchema = z.string().refine((value) => {
-  try {
-    new Intl.DateTimeFormat("en-GB", { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}, "Expected an IANA time zone name such as Asia/Kolkata.");
-
 const serverConfigSchema = z.object({
   DATABASE_URL: z
     .string()
     .default("postgresql://veolms:veolms@localhost:5433/veolms"),
-  /**
-   * The one time zone that dates practice points and sets where points weeks
-   * begin, so every learner shares the same week.
-   */
-  PRACTICE_POINTS_TIME_ZONE: ianaTimeZoneSchema.default("Asia/Kolkata"),
   API_HOST: z.string().min(1).default("127.0.0.1"),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   NODE_ENV: z

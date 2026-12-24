@@ -8,7 +8,8 @@ import {
  * A coding challenge: a layer on one course. Its days are the course's
  * lessons and its items are the coding labs assigned to them. Staff describe
  * the whole challenge in one file (`challengeDefinitionSchema`); every name,
- * number of days, pattern and point value comes from that file.
+ * number of days and pattern comes from that file. It sets no points: the
+ * ranking reads what was solved and pays by its own rules.
  */
 
 const key = z
@@ -20,8 +21,6 @@ const key = z
 const shortText = z.string().trim().min(1).max(160);
 const lineText = z.string().trim().min(1).max(300);
 const markdown = z.string().trim().min(1).max(4_000);
-const points = z.number().int().min(0).max(1_000);
-const multiplier = z.number().min(0).max(10);
 const MAX_DAYS = 120;
 const day = z.number().int().min(1).max(MAX_DAYS);
 
@@ -39,32 +38,6 @@ export const challengeDayKindSchema = z.enum([
 export const challengeStatusSchema = z.enum(["draft", "published"]);
 
 export const challengeSettingsSchema = z.strictObject({
-  /** Points by the lab's difficulty. */
-  points: z
-    .strictObject({
-      easy: points.default(10),
-      medium: points.default(30),
-      hard: points.default(90),
-    })
-    .prefault({}),
-  /** Multiplies the points by the problem's type. */
-  multipliers: z
-    .strictObject({
-      core: multiplier.default(1),
-      real_world: multiplier.default(1.5),
-      interview: multiplier.default(1.2),
-    })
-    .prefault({}),
-  /** A Part 2 earns this share of its Part 1's points. */
-  partTwoBonusPercent: z.number().int().min(0).max(200).default(50),
-  /** The most points problems can earn in one day; past it they are cut. */
-  dailyCap: z.number().int().min(1).max(10_000).default(200),
-  weeklyBonus: z
-    .strictObject({
-      points: points.default(50),
-      activeDays: z.number().int().min(1).max(7).default(5),
-    })
-    .prefault({}),
   /** Right picks with a pass that a pattern needs to count as found. */
   solvesToFind: z.number().int().min(1).max(10).default(2),
 });
@@ -155,6 +128,8 @@ export const challengeItemSchema = z.strictObject({
   pickOptions: pickOptions.optional(),
   /** Makes this lab the "make it fast" part of that one. */
   partOneAssignmentId: z.uuid().optional(),
+  /** One sentence shown under the title. Never name a hidden pattern here. */
+  line: z.string().trim().min(1).max(160).optional(),
 });
 
 /** Extra problems that hide their pattern. They never hold anything back. */
@@ -310,14 +285,6 @@ export const challengeItemStateSchema = z.enum([
   "needs_check",
   "unavailable",
 ]);
-/** Why a problem earned less than it is worth. */
-export const challengeReducedReasonSchema = z.enum([
-  "solution_opened",
-  "not_server_graded",
-  "over_time",
-  "daily_cap",
-]);
-
 export const challengeItemViewSchema = z.strictObject({
   assignmentId: z.uuid(),
   title: z.string(),
@@ -325,11 +292,7 @@ export const challengeItemViewSchema = z.strictObject({
   kind: codingExerciseKindSchema,
   type: challengeProblemTypeSchema,
   estimatedMinutes: z.number().int(),
-  /** What a pass is worth. 0 for labs our server does not grade. */
-  points: z.number().int(),
-  /** What it earned; null until it is credited. */
-  earned: z.number().int().nullable(),
-  reducedReason: challengeReducedReasonSchema.nullable(),
+  line: z.string().nullable(),
   state: challengeItemStateSchema,
   /** Locked: the problem that opens this one. */
   waitingFor: z
@@ -446,7 +409,6 @@ export const challengeMeResponseSchema = z.strictObject({
       }),
     ),
     streak: z.number().int(),
-    points: z.number().int(),
   }),
   patterns: z.strictObject({
     found: z.number().int(),
@@ -666,9 +628,6 @@ export type ChallengeOverviewResponse = z.infer<
   typeof challengeOverviewResponseSchema
 >;
 export type ChallengeItemState = z.infer<typeof challengeItemStateSchema>;
-export type ChallengeReducedReason = z.infer<
-  typeof challengeReducedReasonSchema
->;
 export type ChallengeItemView = z.infer<typeof challengeItemViewSchema>;
 export type ChallengeStage = z.infer<typeof challengeStageSchema>;
 export type ChallengePartView = z.infer<typeof challengePartViewSchema>;
