@@ -4,7 +4,13 @@ import { test } from "node:test";
 
 import { whatsAppTemplateDraftSchema } from "@veolms/contracts";
 
-import { messageValuesFrom, previewValues } from "./messageFields.ts";
+import {
+  campaignVariablesOf,
+  messageProblems,
+  messageValuesFrom,
+  previewValues,
+  withDefaults,
+} from "./messageFields.ts";
 
 const draft = whatsAppTemplateDraftSchema.parse({
   name: "open",
@@ -42,4 +48,40 @@ await test("an empty box of own words stays a variable", () => {
   assert.deepEqual(previewValues(draft, typed, "Our Academy"), {
     "body.academy_name": "Our Academy",
   });
+});
+
+await test("named variables start off; a chosen value stays", () => {
+  const started = withDefaults(draft, messageValuesFrom({ values: {} })).values;
+  assert.deepEqual(started, {
+    "body.first_name": { source: "first_name", fallback: "there" },
+    "body.course_name": { source: "text", value: "" },
+    "body.academy_name": { source: "academy_name" },
+  });
+  const chosen = {
+    "body.first_name": { source: "text", value: "friend" },
+  } as const;
+  assert.deepEqual(
+    withDefaults(draft, messageValuesFrom({ values: chosen })).values[
+      "body.first_name"
+    ],
+    chosen["body.first_name"],
+  );
+});
+
+await test("a saved name in a course's place becomes an empty box", () => {
+  const typed = withDefaults(
+    draft,
+    messageValuesFrom({
+      values: {
+        "body.course_name": { source: "first_name", fallback: "there" },
+      },
+    }),
+  );
+  assert.deepEqual(typed.values["body.course_name"], {
+    source: "text",
+    value: "",
+  });
+  // Unfinished, so the step is too, and it is left out when saved.
+  assert.deepEqual(messageProblems(draft, typed), ["Fill in Course name."]);
+  assert.ok(!("body.course_name" in campaignVariablesOf(typed).values));
 });
