@@ -6,19 +6,16 @@ import {
 import { PaperPlaneRightIcon as Send } from "@phosphor-icons/react/PaperPlaneRight";
 import { useRef, useState } from "react";
 
-import {
-  CountryCodeSelect,
-  getDefaultCountry,
-} from "../../../auth/CountryCodeSelect";
+import { getDefaultCountry } from "../../../auth/CountryCodeSelect";
 import { CountryFlag } from "../../../auth/CountryFlag";
 import {
   findCountry,
   findCountryByPhoneNumber,
-  formatNationalPhoneNumber,
   toInternationalPhoneNumber,
   toNationalNumber,
   validateMobile,
 } from "../../../auth/identifier";
+import { MobileNumberField } from "../../../auth/MobileNumberField";
 import { Button } from "../../../components/Button";
 import { getApiError } from "../../../lib/api-error";
 import { useCurrentUser } from "../../../services/auth";
@@ -27,10 +24,7 @@ import {
   useWhatsAppTemplate,
 } from "../../../services/whatsapp-marketing";
 import { ConfirmActionModal } from "../../../shell/ConfirmActionModal";
-import {
-  fieldClass,
-  selectTriggerClass,
-} from "../../../workshops/workshopHelpers";
+import { fieldClass } from "../../../workshops/workshopHelpers";
 import { FieldsSkeleton } from "../../MarketingSkeletons";
 import { FieldLabel } from "../../marketingUi";
 import { previewDraftOf } from "../editor/templateDraft";
@@ -162,39 +156,15 @@ export function SendTemplateDialog({
         />
       ) : null}
       {to ? null : editing || fallback === null ? (
-        <div className="min-w-0">
-          <FieldLabel htmlFor="whatsapp-send-number">Mobile number</FieldLabel>
-          <div className="flex min-w-0 gap-2">
-            <div className={`${fieldClass} flex shrink-0 items-center`}>
-              <CountryCodeSelect
-                value={country.id}
-                onCountryChange={(next) =>
-                  setNumber({ countryId: next.id, digits })
-                }
-                triggerClassName={selectTriggerClass}
-              />
-            </div>
-            <input
-              id="whatsapp-send-number"
-              type="tel"
-              inputMode="numeric"
-              autoFocus={form.number !== null}
-              autoComplete="tel-national"
-              value={formatNationalPhoneNumber(digits, country)}
-              onChange={(event) =>
-                setNumber({
-                  countryId: country.id,
-                  digits: toNationalNumber(event.target.value, country),
-                })
-              }
-              onBlur={() => setLeft(true)}
-              className={`${fieldClass} w-full min-w-0`}
-            />
-          </div>
-          {left && digits && invalid ? (
-            <p className="mt-1 mb-0 text-[12px] text-amber-500">{invalid}</p>
-          ) : null}
-        </div>
+        <MobileNumberField
+          id="whatsapp-send-number"
+          countryId={country.id}
+          digits={digits}
+          onChange={setNumber}
+          onBlur={() => setLeft(true)}
+          autoFocus={form.number !== null}
+          error={left && digits ? invalid : null}
+        />
       ) : (
         <div className="flex min-w-0 items-center justify-between gap-3">
           <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-(--text)">
