@@ -12,6 +12,7 @@ import { Button } from "../components/Button";
 import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { ThemedSelect } from "../ThemedSelect";
 import {
+  dateFieldColours,
   DURATION_OPTIONS,
   durationMinutes,
   fieldClass,
@@ -263,6 +264,7 @@ export function WorkshopSessionsField({
                   ariaLabel={`Session ${index + 1} start`}
                   placeholder="Date and time"
                   className="w-full"
+                  triggerClassName={dateFieldColours}
                 />
                 {seen ? (
                   <p className="m-0 mt-1.5 text-[13px] text-amber-500">

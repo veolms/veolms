@@ -38,6 +38,7 @@ import { absoluteClassUrl } from "./calendarLinks";
 import { MeetingChangeForm } from "./MeetingChangeForm";
 import { Avatar, PeopleChips, type Person } from "./MeetingPeopleChips";
 import {
+  dateFieldColours,
   DURATION_OPTIONS,
   browserTimeZone,
   fieldClass,
@@ -213,6 +214,7 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
               ariaLabel="Starts at"
               placeholder="Date and time"
               className="w-full"
+              triggerClassName={dateFieldColours}
             />
             <div className={`${fieldClass} flex w-full items-center`}>
               <ThemedSelect

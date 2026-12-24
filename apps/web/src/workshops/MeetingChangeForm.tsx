@@ -9,6 +9,7 @@ import { getApiError } from "../lib/api-error";
 import { useMeeting, useUpdateMeeting } from "../services/workshops";
 import { PeopleChips } from "./MeetingPeopleChips";
 import {
+  dateFieldColours,
   DURATION_OPTIONS,
   browserTimeZone,
   durationMinutes,
@@ -168,6 +169,7 @@ export function MeetingChangeForm({
                 ariaLabel="Starts"
                 placeholder="Date and time"
                 className="w-full"
+                triggerClassName={`${dateFieldColours} h-11 rounded-xl! text-sm!`}
               />
               {newStart && meeting.invitees.length > 0 ? (
                 <p className="m-0 text-[0.8125rem] text-(--muted)">
