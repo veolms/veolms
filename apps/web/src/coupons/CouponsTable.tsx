@@ -10,10 +10,10 @@ import {
 } from "../components/PanelRowButton";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { CouponCopyButton } from "./CouponCopyButton";
+import { CouponStatusIcon } from "./CouponStatusIcon";
 import { CouponsTableLoadingRows } from "./CouponsTableLoadingRows";
 import { CouponTicketStub } from "./CouponTicket";
 import {
-  couponStatusDotClass,
   couponStatusLabel,
   formatCouponDiscount,
   formatCouponDate,
@@ -29,15 +29,9 @@ function nextDate(coupon: CouponListItem, status: CouponStatus) {
 }
 
 function CouponStatusWord({ status }: { status: CouponStatus }) {
-  const muted = status === "expired" || status === "draft";
   return (
-    <span
-      className={`flex items-center gap-2 text-[0.8125rem] leading-4.5 font-semibold ${muted ? "text-(--muted)" : "text-(--text)"}`}
-    >
-      <span
-        aria-hidden="true"
-        className={`size-2 shrink-0 rounded-full ${couponStatusDotClass[status]}`}
-      />
+    <span className="flex items-center gap-2 text-sm/5.5 font-medium text-(--text) group-data-compact/coupons:text-[0.8125rem]/5">
+      <CouponStatusIcon status={status} />
       {couponStatusLabel(status)}
     </span>
   );
@@ -131,14 +125,6 @@ export function CouponsTable({
 
   return (
     <>
-      <div
-        aria-hidden="true"
-        className="hidden h-10 items-center gap-3.5 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_3%,transparent)] px-5 text-[0.6875rem] font-bold tracking-[0.05em] text-(--muted) uppercase group-data-wide/coupons:flex"
-      >
-        <span className="flex-1">Coupon</span>
-        <span className="w-26">Status</span>
-        <span className="w-23.5 text-right">Action</span>
-      </div>
       <ul className="m-0 list-none divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)] p-0">
         {coupons.map((coupon) => {
           const status = getCouponStatus(coupon);
@@ -149,7 +135,7 @@ export function CouponsTable({
               key={coupon.id}
               data-open={open ? "" : undefined}
               // `item-look` marks a list row for SidePanel and the menus.
-              className={`item-look transition-colors hover:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] relative flex items-center gap-2.5 px-3 py-2.75 group-data-wide/coupons:gap-3.5 group-data-wide/coupons:px-5 ${openRowLineClasses}`}
+              className={`item-look relative flex items-center gap-4.5 px-5.5 py-3.5 transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[750px]/coupons:gap-3.5 @max-[750px]/coupons:px-4.5 group-data-compact/coupons:gap-3 group-data-compact/coupons:px-3.5 @max-[370px]/coupons:gap-2.5! @max-[370px]/coupons:p-3! @max-[310px]/coupons:gap-1.75! @max-[310px]/coupons:px-2.25! ${openRowLineClasses}`}
             >
               <CouponTicketStub
                 discountType={coupon.discountType}
@@ -157,7 +143,7 @@ export function CouponsTable({
                 status={status}
               />
               <div className="min-w-0 flex-1">
-                <p className="m-0 truncate text-sm leading-5.25 font-semibold text-(--text)">
+                <p className="m-0 truncate text-base/6.25 font-semibold text-(--text) @max-[310px]/coupons:text-[0.8125rem]/5">
                   {onEditCoupon ? (
                     <PanelRowButton
                       open={open}
@@ -169,21 +155,25 @@ export function CouponsTable({
                     coupon.code
                   )}
                 </p>
-                <p className="m-0 mt-0.5 truncate text-xs leading-4 text-(--muted) group-data-compact/coupons:hidden">
+                <p className="m-0 truncate text-sm/5.5 text-(--muted) group-data-compact/coupons:hidden @max-[750px]/coupons:text-[0.8125rem]">
                   {discount} · {formatCouponDate(coupon.startsAt, true)} –{" "}
                   {formatCouponDate(coupon.expiresAt, true)}
                 </p>
-                <p className="m-0 mt-0.5 truncate text-xs leading-4 text-(--muted) group-data-wide/coupons:hidden">
-                  {discount} · {nextDate(coupon, status)}
+                <p className="m-0 truncate text-[0.8125rem]/5 text-(--muted) group-data-wide/coupons:hidden @max-[370px]/coupons:text-[0.71875rem]/5 @max-[310px]/coupons:text-[0.6875rem]/5">
+                  {/* The ticket says it too, so where the row is short it goes. */}
+                  <span className="@max-[335px]/coupons:hidden">
+                    {discount} ·{" "}
+                  </span>
+                  {nextDate(coupon, status)}
                 </p>
                 <div className="mt-1 group-data-wide/coupons:hidden">
                   <CouponStatusWord status={status} />
                 </div>
               </div>
-              <div className="w-26 shrink-0 group-data-compact/coupons:hidden">
+              <div className="w-28 shrink-0 group-data-compact/coupons:hidden">
                 <CouponStatusWord status={status} />
               </div>
-              <div className="relative flex shrink-0 items-center justify-end gap-1 group-data-wide/coupons:w-23.5 group-data-wide/coupons:gap-3.5">
+              <div className="relative flex shrink-0 items-center justify-end gap-1 group-data-wide/coupons:gap-4.5">
                 <CouponCopyButton code={coupon.code} setNotice={setNotice} />
                 {onToggleStatus ? (
                   <ToggleSwitch

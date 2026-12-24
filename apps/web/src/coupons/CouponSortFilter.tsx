@@ -53,7 +53,9 @@ export function CouponSortFilter({
       trigger={
         <>
           {buttonLeading}
-          <span className="truncate">{buttonLabel}</span>
+          <span title={buttonLabel} className="truncate">
+            {buttonLabel}
+          </span>
         </>
       }
       triggerClassName={triggerClassName}

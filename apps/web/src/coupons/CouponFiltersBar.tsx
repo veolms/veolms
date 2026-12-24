@@ -1,6 +1,12 @@
 import { useEffect, useState, type Ref } from "react";
+import type { Icon } from "@phosphor-icons/react";
+import { ArrowsDownUpIcon as ArrowsDownUp } from "@phosphor-icons/react/ArrowsDownUp";
+import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { CurrencyInrIcon as CurrencyInr } from "@phosphor-icons/react/CurrencyInr";
 import { FunnelIcon as Funnel } from "@phosphor-icons/react/Funnel";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
+import { PercentIcon as Percent } from "@phosphor-icons/react/Percent";
+import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
 import { XIcon as X } from "@phosphor-icons/react/X";
 
 import { FilterBar, filterControlClasses } from "../components/FilterBar";
@@ -14,11 +20,8 @@ import {
   SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
   SearchShortcutHint,
 } from "../searchShortcut";
-import {
-  couponStatusDotClass,
-  couponStatusOptions,
-  couponTypeOptions,
-} from "./couponHelpers";
+import { couponStatusOptions, couponTypeOptions } from "./couponHelpers";
+import { CouponStatusIcon } from "./CouponStatusIcon";
 import { CouponSortFilter } from "./CouponSortFilter";
 import {
   couponFiltersInUse,
@@ -33,29 +36,37 @@ const statusGroups = [
     options: couponStatusOptions.map(([id, label]) => ({
       id,
       label,
-      leading: (
-        <span
-          aria-hidden="true"
-          className={`size-2 shrink-0 rounded-full ${couponStatusDotClass[id]}`}
-        />
-      ),
+      leading: <CouponStatusIcon status={id} />,
     })),
   },
 ];
 const typeGroups = [
   {
     id: "type",
-    options: couponTypeOptions.map(([id, label]) => ({ id, label })),
+    options: couponTypeOptions.map(([id, label]) => {
+      const TypeIcon = id === "percentage" ? Percent : CurrencyInr;
+      return {
+        id,
+        label,
+        leading: (
+          <TypeIcon
+            size={17}
+            aria-hidden="true"
+            className="shrink-0 text-(--muted)"
+          />
+        ),
+      };
+    }),
   },
 ];
 
-/** "All statuses", "Active", "2 statuses", "Except Active". */
+/** "Active", "2 statuses", "Except Active"; nothing when nothing is chosen. */
 function selectionLabel(
   { selected, mode }: MultiSelectValue,
   options: readonly (readonly [string, string])[],
   noun: string,
 ) {
-  if (selected.length === 0) return `All ${noun}`;
+  if (selected.length === 0) return "";
   const chosen =
     selected.length === 1
       ? options.find(([id]) => id === selected[0])![1]
@@ -65,17 +76,24 @@ function selectionLabel(
 
 /** In a narrow list each filter is a line of the window: its name, its choice, ›. */
 const lineClass =
-  "h-14! w-full rounded-none! border-0! border-b! border-[color-mix(in_srgb,var(--text)_8%,transparent)]! bg-transparent! px-4! text-sm! hover:bg-(--hover)! focus-visible:-outline-offset-2! [&>span:last-of-type]:ml-auto [&>span:last-of-type]:font-medium [&>span:last-of-type]:text-(--muted) [&>svg]:ml-0! [&>svg]:-rotate-90 last:border-b-0!";
-const lineName = (name: string) => (
-  <span className="shrink-0 font-semibold">{name}</span>
-);
-
+  "h-14! w-full rounded-none! border-0! border-b! border-[color-mix(in_srgb,var(--text)_8%,transparent)]! bg-transparent! px-4! text-sm! hover:bg-(--hover)! focus-visible:-outline-offset-2! [&>span:last-of-type]:ml-auto [&>span:last-of-type]:font-medium [&>span:last-of-type]:text-(--muted) [&>svg:last-child]:ml-0! [&>svg:last-child]:-rotate-90";
 /**
- * All in one row from the list's 700px up. As wide as the longest choice, so
- * no word is cut and nothing moves on a choice.
+ * The same width whatever is chosen, so nothing moves; a long choice ends in
+ * dots. It looks like the search box beside it.
  */
 const rowButton =
-  "w-50 text-sm! font-medium! @max-[860px]/coupons:w-41 @max-[860px]/coupons:px-2.5! @max-[860px]/coupons:[&>svg]:hidden";
+  "w-34.5 text-sm! font-medium! not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]! not-data-open:not-hover:bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]! @min-[1000px]/coupons:w-43.5 [&>svg:last-child]:hidden";
+
+const lead = (FilterIcon: Icon, name?: string) => (
+  <>
+    <FilterIcon
+      size={17}
+      aria-hidden="true"
+      className="shrink-0 text-(--muted)"
+    />
+    {name ? <span className="shrink-0 font-semibold">{name}</span> : null}
+  </>
+);
 
 function CouponFilterControls({
   filters,
@@ -86,39 +104,47 @@ function CouponFilterControls({
   onChange: (filters: CouponFilters) => void;
   asLines?: boolean;
 }) {
+  const status = selectionLabel(
+    filters.status,
+    couponStatusOptions,
+    "statuses",
+  );
+  const type = selectionLabel(filters.type, couponTypeOptions, "types");
+  const triggerClassName = asLines ? lineClass : rowButton;
   return (
     <>
-      <MultiSelectFilter
-        name="Status"
-        buttonLabel={selectionLabel(
-          filters.status,
-          couponStatusOptions,
-          "statuses",
-        )}
-        buttonLeading={asLines ? lineName("Status") : undefined}
-        noun="statuses"
-        groups={statusGroups}
-        value={filters.status}
-        defaultValue={NO_SELECTION}
-        onChange={(status) => onChange({ ...filters, status })}
-        triggerClassName={asLines ? lineClass : rowButton}
-      />
-      <MultiSelectFilter
-        name="Type"
-        buttonLabel={selectionLabel(filters.type, couponTypeOptions, "types")}
-        buttonLeading={asLines ? lineName("Type") : undefined}
-        noun="types"
-        groups={typeGroups}
-        value={filters.type}
-        defaultValue={NO_SELECTION}
-        onChange={(type) => onChange({ ...filters, type })}
-        triggerClassName={asLines ? lineClass : rowButton}
-      />
+      {/* The box around it only holds the whole choice for the pointer. */}
+      <span title={status || undefined} className="contents">
+        <MultiSelectFilter
+          name="Status"
+          buttonLabel={status || (asLines ? "" : "Status")}
+          buttonLeading={lead(CircleHalf, asLines ? "Status" : undefined)}
+          noun="statuses"
+          groups={statusGroups}
+          value={filters.status}
+          defaultValue={NO_SELECTION}
+          onChange={(next) => onChange({ ...filters, status: next })}
+          triggerClassName={triggerClassName}
+        />
+      </span>
+      <span title={type || undefined} className="contents">
+        <MultiSelectFilter
+          name="Type"
+          buttonLabel={type || (asLines ? "" : "Types")}
+          buttonLeading={lead(Tag, asLines ? "Types" : undefined)}
+          noun="types"
+          groups={typeGroups}
+          value={filters.type}
+          defaultValue={NO_SELECTION}
+          onChange={(next) => onChange({ ...filters, type: next })}
+          triggerClassName={triggerClassName}
+        />
+      </span>
       <CouponSortFilter
         value={filters}
         onChange={(sort) => onChange({ ...filters, ...sort })}
-        buttonLeading={asLines ? lineName("Sort by") : undefined}
-        triggerClassName={asLines ? lineClass : rowButton}
+        buttonLeading={lead(ArrowsDownUp, asLines ? "Sort by" : undefined)}
+        triggerClassName={triggerClassName}
         contentClassName="w-[22rem]"
       />
     </>
@@ -169,7 +195,7 @@ function CouponFilterWindow({
       label={inUse > 0 ? `Filters, ${inUse} in use` : "Filters"}
       align="end"
       hideCaret
-      triggerClassName="relative w-11 shrink-0 justify-center px-0!"
+      triggerClassName="relative w-11 shrink-0 justify-center px-0! not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]! not-data-open:not-hover:bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]!"
       contentClassName="w-88"
       trigger={
         <>
@@ -198,7 +224,7 @@ function CouponFilterWindow({
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <CouponFilterControls filters={filters} onChange={onChange} asLines />
       </div>
-      <div className="flex items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3">
+      <div className="flex items-center gap-2 px-4 py-3">
         <span className="mr-auto text-xs text-(--muted)" aria-live="polite">
           {inUse} of 3 in use
         </span>
@@ -264,7 +290,7 @@ export function CouponFiltersBar({
             className="w-full min-w-0 border-0 bg-transparent p-0 text-base! text-(--text) outline-none placeholder:text-(--muted) min-[781px]:text-sm!"
           />
           {phone ? null : (
-            <span className="group-data-wide/coupons:@max-[860px]/coupons:hidden">
+            <span className="group-data-compact/coupons:hidden @max-[730px]/coupons:hidden">
               <SearchShortcutHint />
             </span>
           )}
