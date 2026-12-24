@@ -375,9 +375,7 @@ export function WorkshopCsvImport({ workshopId }: { workshopId: string }) {
   const foot = pending ? (
     <>
       {/* One foot at a time: the workshop's own waits while this is open. */}
-      <style>
-        {"[data-side-panel] > form > div:last-child { display: none }"}
-      </style>
+      <style>{"[data-workshop-foot] { display: none }"}</style>
       <div className="grid shrink-0 gap-3 border-0 border-t border-solid border-[color-mix(in_srgb,var(--text)_12%,transparent)] px-5 pt-3.5 pb-4">
         {importRows.isError ? (
           <p role="alert" className="m-0 text-sm text-rose-500">
