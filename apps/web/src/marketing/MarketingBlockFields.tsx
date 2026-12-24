@@ -569,6 +569,7 @@ function CardFields({
         </div>
       ) : null}
       <MarketingImageField
+        slot={block.id}
         label="Picture"
         value={block.imageUrl}
         onChange={(imageUrl) => onChange({ ...block, imageUrl })}
@@ -801,6 +802,7 @@ export function MarketingBlockFields({
         <>
           <div className="grid gap-3 p-3">
             <MarketingImageField
+              slot={block.id}
               label="Image"
               value={block.url === "https://" ? null : block.url}
               onChange={(url) => onChange({ ...block, url: url ?? "https://" })}

@@ -94,6 +94,11 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "chat",
       caseSensitive: true,
     }),
+    // WhatsApp conversations, for the staff who answer them.
+    route("chat/whatsapp/:chatId?", "routes/chat/whatsapp.tsx", {
+      id: "chat-whatsapp",
+      caseSensitive: true,
+    }),
     route("tasks/:taskId?", "routes/tasks/tasks.tsx", {
       id: "tasks",
       caseSensitive: true,

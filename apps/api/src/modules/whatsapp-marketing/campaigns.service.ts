@@ -42,6 +42,7 @@ import {
   campaignMessage,
   campaignProblem,
   messageRecord,
+  templateWords,
   testVariables,
   type CampaignTemplate,
   type HeaderFile,
@@ -432,8 +433,11 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     }
   }
 
-  /** One message to one number, outside any campaign's own sending. */
-  async function deliverTest(
+  /**
+   * The message and its words for one person outside a campaign's own
+   * sending, if today's limit allows one more.
+   */
+  async function prepare(
     {
       id,
       template,
@@ -446,7 +450,6 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
       headerFile: HeaderFile | null;
       variables: WhatsAppCampaignVariables;
     },
-    to: { phone_no: string; user_id: string | null },
     name: string,
   ) {
     if ((await context.quota()).left === 0) {
@@ -456,19 +459,33 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
         "Today's WhatsApp limit is used up. Try again later.",
       );
     }
+    const draft = template.draft!;
+    const person = {
+      name,
+      academyName: await repository.findAcademyName(database),
+    };
     const message: WhatsAppTemplate = campaignMessage(
-      { ...template, draft: template.draft! },
+      { ...template, draft },
       variables,
       headerFile,
-      { name, academyName: await repository.findAcademyName(database) },
+      person,
       (place) => createLinkToken({ kind: "test", id, place }),
     );
+    return { message, words: templateWords(draft, variables, person) };
+  }
+
+  async function deliverTest(
+    loaded: Parameters<typeof prepare>[0],
+    to: { phone_no: string; user_id: string | null },
+    name: string,
+  ) {
+    const { message, words } = await prepare(loaded, name);
     const result = await context.services.whatsapp.sendTemplate(
       to.phone_no,
       message,
     );
     await insertOutgoingMessages(database, [
-      messageRecord(template, to, "campaign_test", result),
+      messageRecord(loaded.template, to, "campaign_test", result, words),
     ]);
     if (result.status === "failed") {
       throw new AppError(
@@ -480,8 +497,8 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     return { sent: true as const };
   }
 
-  /** A template by itself to any one number, with no campaign. */
-  async function sendTemplate(
+  /** A template by itself, checked for this number and not yet sent. */
+  async function forNumber(
     templateId: string,
     { phoneNo, values }: SendWhatsAppTemplateRequest,
   ) {
@@ -492,11 +509,28 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
       "A template with a location can only be sent in a campaign.",
     );
     await assertCanReceive(template, phoneNo);
+    return { id: templateId, template, headerFile, variables };
+  }
+
+  /** A template by itself to any one number, with no campaign. */
+  async function sendTemplate(
+    templateId: string,
+    input: SendWhatsAppTemplateRequest,
+  ) {
     return await deliverTest(
-      { id: templateId, template, headerFile, variables },
-      { phone_no: phoneNo, user_id: null },
+      await forNumber(templateId, input),
+      { phone_no: input.phoneNo, user_id: null },
       "",
     );
+  }
+
+  /** The same checks and message for a chat, which sends and logs it. */
+  async function prepareTemplate(
+    templateId: string,
+    input: SendWhatsAppTemplateRequest,
+  ) {
+    const loaded = await forNumber(templateId, input);
+    return { template: loaded.template, ...(await prepare(loaded, "")) };
   }
 
   async function schedule(id: string, scheduledAt: string) {
@@ -672,6 +706,7 @@ export function createCampaignsService(context: WhatsAppMarketingContext) {
     previewAudience,
     test,
     sendTemplate,
+    prepareTemplate,
     schedule,
     sendNow,
     unschedule,

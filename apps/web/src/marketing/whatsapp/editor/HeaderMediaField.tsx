@@ -1,10 +1,11 @@
 import { WHATSAPP_MEDIA_TYPES, type WhatsAppHeader } from "@veolms/contracts";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useContext, useRef, useState, type DragEvent } from "react";
 
 import { Button } from "../../../components/Button";
-import { getApiError } from "../../../lib/api-error";
 import { cn } from "../../../lib/utils";
 import { whatsAppMarketingService } from "../../../services/whatsapp-marketing";
+import { useKeptUpload } from "../../useKeptUpload";
+import { TemplateSlotsContext } from "./mediaSlots";
 import type { FieldProps } from "./problems";
 import type { MediaHeaderType } from "./templateDraft";
 
@@ -19,68 +20,57 @@ type MediaHeader = Extract<WhatsAppHeader, { type: MediaHeaderType }>;
 /** Uploads the header's file by click or drop, with progress. */
 export function HeaderMediaField({
   id,
+  slot,
   header,
   onChange,
   field,
 }: {
   id: string;
+  /** "header", or "card:<place>". */
+  slot: string;
   header: MediaHeader;
   onChange: (header: MediaHeader) => void;
   field: FieldProps;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const abort = useRef<AbortController | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [error, setError] = useState("");
+  const slots = useContext(TemplateSlotsContext);
   const [over, setOver] = useState(false);
   const { contentTypes, maxBytes } = WHATSAPP_MEDIA_TYPES[header.type];
   const words = WORDS[header.type];
   const limit = `${words.formats}, up to ${maxBytes / 1024 / 1024} MB`;
   const has = Boolean(header.mediaId || header.url);
 
-  useEffect(() => () => abort.current?.abort(), []);
-
-  async function upload(file: File) {
-    setError("");
-    if (!contentTypes.includes(file.type)) {
-      setError(`Choose a ${words.formats} file.`);
-      return;
-    }
-    if (file.size > maxBytes) {
-      setError(`That file is too big. Use ${limit}.`);
-      return;
-    }
-    abort.current?.abort();
-    const controller = new AbortController();
-    abort.current = controller;
-    setProgress(0);
-    try {
-      const media = await whatsAppMarketingService.uploadMedia(
+  const kept = useKeptUpload({
+    slot: `${slots}${slot}`,
+    check: (file) =>
+      !contentTypes.includes(file.type)
+        ? `Choose a ${words.formats} file.`
+        : file.size > maxBytes
+          ? `That file is too big. Use ${limit}.`
+          : "",
+    upload: (file, onProgress, signal) =>
+      whatsAppMarketingService.uploadMedia(
         header.type,
         file,
-        ({ percent }) => setProgress(percent),
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
+        ({ percent }) => onProgress(percent),
+        signal,
+      ),
+    onUploaded: (media) =>
       onChange({
         type: header.type,
         mediaId: media.mediaId,
         url: media.url,
         contentType: media.contentType,
         fileName: media.fileName,
-      });
-    } catch (failure) {
-      if (controller.signal.aborted) return;
-      setError(getApiError(failure).message);
-    }
-    setProgress(null);
-  }
+      }),
+  });
+  const { progress, error } = kept;
 
   function drop(event: DragEvent) {
     event.preventDefault();
     setOver(false);
     const file = event.dataTransfer.files[0];
-    if (file) void upload(file);
+    if (file) kept.choose(file);
   }
 
   return (
@@ -106,10 +96,43 @@ export function HeaderMediaField({
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file) void upload(file);
+          if (file) kept.choose(file);
         }}
       />
-      {progress !== null ? (
+      {/* The chosen file, until it is in the template. */}
+      {kept.preview ? (
+        header.type === "video" ? (
+          <video
+            src={kept.preview}
+            muted
+            className="max-h-28 max-w-full rounded-lg"
+          />
+        ) : (
+          <img
+            src={kept.preview}
+            alt=""
+            className="max-h-28 max-w-full rounded-lg object-contain"
+          />
+        )
+      ) : null}
+      {kept.failed ? (
+        <>
+          <p className="m-0 max-w-full truncate text-[13px] font-semibold text-(--text)">
+            {kept.file?.name}
+          </p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button id={id} variant="quiet" onClick={kept.retry}>
+              Try again
+            </Button>
+            <Button variant="quiet" onClick={() => input.current?.click()}>
+              Replace
+            </Button>
+            <Button variant="quiet" onClick={kept.clear}>
+              Remove
+            </Button>
+          </div>
+        </>
+      ) : progress !== null ? (
         <>
           <progress
             value={progress}
@@ -157,15 +180,16 @@ export function HeaderMediaField({
               </Button>
               <Button
                 variant="quiet"
-                onClick={() =>
+                onClick={() => {
+                  kept.clear();
                   onChange({
                     type: header.type,
                     mediaId: "",
                     url: "",
                     contentType: "",
                     fileName: "",
-                  })
-                }
+                  });
+                }}
               >
                 Remove
               </Button>

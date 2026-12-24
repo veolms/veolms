@@ -13,6 +13,10 @@ import type { TemplatesService } from "./templates.service.ts";
 
 type WithId<T = unknown> = FastifyRequest<{ Params: { id: string }; Body: T }>;
 
+/** Without `marketing.manage` (the first key asked), only what can be sent. */
+const approvedOnly = (request: FastifyRequest) =>
+  request.authorization?.permission !== "marketing.manage";
+
 export function createTemplatesController(
   service: TemplatesService,
   media: TemplateMediaService,
@@ -20,13 +24,24 @@ export function createTemplatesController(
   return {
     list: async (
       request: FastifyRequest<{ Querystring: WhatsAppTemplateListQuery }>,
-    ) => await service.list(request.query),
+    ) =>
+      await service.list(
+        approvedOnly(request)
+          ? { ...request.query, status: "approved" }
+          : request.query,
+      ),
     get: async (
       request: FastifyRequest<{
         Params: { id: string };
         Querystring: GetWhatsAppTemplateQuery;
       }>,
-    ) => await service.get(request.params.id, request.query.deleted === "true"),
+    ) =>
+      approvedOnly(request)
+        ? await service.getApproved(request.params.id)
+        : await service.get(
+            request.params.id,
+            request.query.deleted === "true",
+          ),
     create: async (request: FastifyRequest<{ Body: WhatsAppTemplateDraft }>) =>
       await service.create(request.body, request.user!.id),
     update: async (request: WithId<WhatsAppTemplateDraft>) =>

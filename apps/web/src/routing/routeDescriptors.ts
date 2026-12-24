@@ -587,6 +587,12 @@ export const routeDescriptors = {
     title: "Chats",
     description: "Course groups, team groups and private chats.",
   },
+  "chat-whatsapp": {
+    kind: "shell",
+    page: "extension",
+    title: "Chats",
+    description: "Answer the people who write to your WhatsApp number.",
+  },
   // Coding practice: pages that render their own route inside the shell.
   // /practice itself forwards to the practice section of Progress.
   practice: {
@@ -875,6 +881,7 @@ const canonicalPathsByRouteId = {
   "support-new": "/support/new",
   certificates: "/certificates",
   chat: "/chat",
+  "chat-whatsapp": "/chat/whatsapp",
   practice: "/practice",
   reviews: "/reviews",
   quizzes: "/quizzes",
@@ -1133,6 +1140,12 @@ export const getEffectiveRouteId = (
 
   if (routeId === "chat") {
     return /^\/chat(?:\/[0-9a-f-]{36})?$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "chat-whatsapp") {
+    return /^\/chat\/whatsapp(?:\/[0-9a-f-]{36})?$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }

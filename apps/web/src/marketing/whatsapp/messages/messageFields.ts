@@ -202,16 +202,22 @@ export function withDefaults(
 
 /**
  * A course picked for a button also names it, in boxes still empty or still
- * naming the course picked before (`previous`).
+ * naming the course picked before (`previous`). A carousel card's button
+ * leaves the other cards alone. An empty title is no course picked.
  */
 export function withCourseName(
   draft: WhatsAppTemplateDraft,
   values: MessageValues["values"],
+  /** The button's place, as in `whatsAppTrackedLinks`. */
+  buttonKey: string,
   title: string,
   previous?: string,
 ): MessageValues["values"] {
+  const cardOf = (key: string) => /^card\.\d+\./u.exec(key)?.[0];
   const filled = { ...values };
   for (const { key, name } of whatsAppVariables(draft)) {
+    const card = cardOf(key);
+    if (card && card !== cardOf(buttonKey)) continue;
     const value = filled[key];
     if (
       isCourseNameVariable(name) &&

@@ -16,6 +16,7 @@ import { Checkbox } from "../../components/Checkbox";
 import { FilterChips } from "../../components/FilterChips";
 import { useDebounce } from "../../hooks/useDebounce";
 import { getApiError } from "../../lib/api-error";
+import { useDeviceDraft } from "../../lib/autosync";
 import { cn } from "../../lib/utils";
 import {
   useAddPeopleToList,
@@ -29,7 +30,7 @@ import {
   selectTriggerClass,
 } from "../../workshops/workshopHelpers";
 import { formatCount } from "../marketingHelpers";
-import { FieldLabel } from "../marketingUi";
+import { FieldLabel, RestoredNotice } from "../marketingUi";
 import { CheckedPeople } from "./CheckedPeople";
 import {
   PERSON_FIELDS,
@@ -52,6 +53,33 @@ interface ReadFile {
   table: PeopleTable;
   map: ColumnMap;
 }
+
+/** What is kept on the device. Never the "they agreed" tick. */
+const NOTHING_TYPED = {
+  source: "file" as Source,
+  typed: [NOBODY],
+  name: "",
+  country: getDefaultCountry(),
+};
+type Typed = typeof NOTHING_TYPED;
+
+const isTypedForm = (kept: Typed) =>
+  (kept?.source === "file" || kept?.source === "manual") &&
+  Array.isArray(kept.typed) &&
+  kept.typed.length > 0 &&
+  kept.typed.every((person) =>
+    PERSON_FIELDS.every(({ field }) => typeof person?.[field] === "string"),
+  ) &&
+  typeof kept.name === "string" &&
+  typeof kept.country?.id === "string" &&
+  typeof kept.country.dialCode === "string";
+
+const isReadFile = (kept: ReadFile | null) =>
+  typeof kept?.name === "string" &&
+  Array.isArray(kept.table?.columns) &&
+  Array.isArray(kept.table.rows) &&
+  kept.table.rows.every(Array.isArray) &&
+  PERSON_FIELDS.every(({ field }) => typeof kept.map?.[field] === "number");
 
 const SAMPLE = `data:text/csv;charset=utf-8,${encodeURIComponent(
   "Name,Email,Phone\r\nAsha Rao,asha@example.com,+91 98765 43210\r\n",
@@ -238,11 +266,27 @@ export function AddPeopleDialog({
   onClose: () => void;
   onSaved: (list: MarketingList) => void;
 }) {
-  const [source, setSource] = useState<Source>("file");
-  const [file, setFile] = useState<ReadFile | null>(null);
-  const [typed, setTyped] = useState<MarketingPersonInput[]>([NOBODY]);
-  const [country, setCountry] = useState(getDefaultCountry);
-  const [name, setName] = useState("");
+  // Kept on this device until saved, so closing this loses nothing.
+  const keyOf = (scope: string) => ({
+    entity: "add-people",
+    entityId: list?.id ?? "new",
+    scope,
+  });
+  const form = useDeviceDraft<Typed>({
+    key: keyOf("form"),
+    initialValue: NOTHING_TYPED,
+    accept: isTypedForm,
+  });
+  // Apart from the rest: typing a name doesn't rewrite a large file.
+  const readFile = useDeviceDraft<ReadFile | null>({
+    key: keyOf("file"),
+    initialValue: null,
+    accept: isReadFile,
+  });
+  const { source, typed, name, country } = form.value;
+  const file = readFile.value;
+  const patch = (changes: Partial<Typed>) =>
+    form.setValue((current) => ({ ...current, ...changes }));
   const [agreed, setAgreed] = useState(false);
   const [problem, setProblem] = useState("");
   const create = useCreatePeopleList();
@@ -280,30 +324,32 @@ export function AddPeopleDialog({
       setProblem("No people were found in this file. Use a CSV or JSON file.");
       return;
     }
-    setFile({
+    readFile.setValue({
       name: chosen.name,
       source: table.source,
       table,
       map: guessColumns(table),
     });
-    setName(
-      (current) => current || chosen.name.replace(/\.\w+$/u, "").slice(0, 80),
-    );
+    form.setValue((current) => ({
+      ...current,
+      name: current.name || chosen.name.replace(/\.\w+$/u, "").slice(0, 80),
+    }));
   }
 
   async function save() {
     setProblem("");
     const body = { people, dialCode, agreed: true as const };
     try {
-      onSaved(
-        list
-          ? await add.mutateAsync({ id: list.id, body })
-          : await create.mutateAsync({
-              ...body,
-              name: name.trim(),
-              source: source === "manual" ? "manual" : (file?.source ?? "csv"),
-            }),
-      );
+      const saved = list
+        ? await add.mutateAsync({ id: list.id, body })
+        : await create.mutateAsync({
+            ...body,
+            name: name.trim(),
+            source: source === "manual" ? "manual" : (file?.source ?? "csv"),
+          });
+      form.forget();
+      readFile.forget();
+      onSaved(saved);
     } catch (error) {
       setProblem(getApiError(error).message);
     }
@@ -340,22 +386,35 @@ export function AddPeopleDialog({
       confirmLabel={ready ? `Add ${formatCount(ready)}` : "Add"}
       pendingLabel="Adding…"
     >
+      {form.restored || readFile.restored ? (
+        <RestoredNotice
+          onStartOver={() => {
+            form.startOver();
+            readFile.startOver();
+            setAgreed(false);
+            setProblem("");
+          }}
+        />
+      ) : null}
       <FilterChips<Source>
         ariaLabel="Where from"
         value={source}
-        onChange={setSource}
+        onChange={(next) => patch({ source: next })}
         items={[
           { id: "file", label: "From a file" },
           { id: "manual", label: "Type them in" },
         ]}
       />
       {source === "manual" ? (
-        <TypedPeople people={typed} onChange={setTyped} />
+        <TypedPeople
+          people={typed}
+          onChange={(next) => patch({ typed: next })}
+        />
       ) : file ? (
         <ColumnChoices
           file={file}
-          onChange={(map) => setFile({ ...file, map })}
-          onOtherFile={() => setFile(null)}
+          onChange={(map) => readFile.setValue({ ...file, map })}
+          onOtherFile={() => readFile.setValue(null)}
         />
       ) : (
         <FileDrop onFile={(chosen) => void read(chosen)} />
@@ -382,7 +441,7 @@ export function AddPeopleDialog({
                   value={name}
                   maxLength={80}
                   placeholder="Webinar guests"
-                  onChange={(event) => setName(event.target.value)}
+                  onChange={(event) => patch({ name: event.target.value })}
                   className={`${fieldClass} w-full`}
                 />
               </div>
@@ -396,7 +455,7 @@ export function AddPeopleDialog({
                   <CountryCodeSelect
                     id="people-country"
                     value={country.id}
-                    onCountryChange={setCountry}
+                    onCountryChange={(next) => patch({ country: next })}
                     triggerClassName={selectTriggerClass}
                   />
                 </div>

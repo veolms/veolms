@@ -138,8 +138,13 @@ export function useSetMarketingAutomationActive() {
 }
 
 export function useUploadMarketingImage() {
-  return useMutation<{ url: string }, ApiError, File>({
-    mutationFn: (file) => marketingService.uploadImage(file),
+  return useMutation<
+    { url: string },
+    ApiError,
+    { file: File; signal?: AbortSignal }
+  >({
+    mutationFn: ({ file, signal }) =>
+      marketingService.uploadImage(file, signal),
   });
 }
 

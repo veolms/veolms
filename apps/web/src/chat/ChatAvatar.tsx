@@ -1,4 +1,5 @@
 import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
+import { UserIcon } from "@phosphor-icons/react/User";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { useState } from "react";
 
@@ -52,6 +53,7 @@ export function ChatAvatar({
   srcSet,
   group = false,
   assistant = false,
+  unnamed = false,
   size = "lg",
   className,
 }: {
@@ -62,6 +64,8 @@ export function ChatAvatar({
   group?: boolean;
   /** The chat assistant: a sparkle mark instead of initials. */
   assistant?: boolean;
+  /** Only a number is known: a person's mark instead of initials. */
+  unnamed?: boolean;
   size?: keyof typeof SIZES;
   className?: string;
 }) {
@@ -132,7 +136,11 @@ export function ChatAvatar({
         color: `color-mix(in srgb, ${tone} 70%, var(--text))`,
       }}
     >
-      {initials(name)}
+      {unnamed ? (
+        <UserIcon weight="fill" className="size-[55%]" />
+      ) : (
+        initials(name)
+      )}
     </span>
   );
 }

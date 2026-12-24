@@ -20,6 +20,7 @@ import {
 } from "../../components/ui/dropdown-menu";
 import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
 import { getApiError } from "../../lib/api-error";
+import { useDeviceDraft } from "../../lib/autosync";
 import { cn } from "../../lib/utils";
 import {
   useDeletePeopleList,
@@ -51,19 +52,25 @@ function RenameDialog({
   onClose: () => void;
 }) {
   const rename = useRenamePeopleList();
-  const [name, setName] = useState(list.name);
+  const kept = useDeviceDraft({
+    key: { entity: "people-list", entityId: list.id, scope: "name" },
+    initialValue: list.name,
+  });
+  const { value: name, setValue: setName } = kept;
+  // Saved or called off: nothing to bring back.
+  const done = () => {
+    kept.forget();
+    onClose();
+  };
   return (
     <ConfirmActionModal
       id="rename-list"
       isOpen
       isPending={rename.isPending}
       confirmDisabled={!name.trim()}
-      onClose={onClose}
+      onClose={done}
       onConfirm={() =>
-        rename.mutate(
-          { id: list.id, name: name.trim() },
-          { onSuccess: onClose },
-        )
+        rename.mutate({ id: list.id, name: name.trim() }, { onSuccess: done })
       }
       icon={Pencil}
       title="Rename list"
