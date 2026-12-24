@@ -248,7 +248,12 @@ export function EmailCampaignEditor({
       ) : step === "message" ? (
         <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(380px,0.8fr)]">
           <div className="grid min-w-0 gap-5">
-            <EmailFields id="campaign" value={form} onChange={patch} />
+            <EmailFields
+              id="campaign"
+              ownerId={email.id}
+              value={form}
+              onChange={patch}
+            />
           </div>
           <div
             id="campaign-preview"

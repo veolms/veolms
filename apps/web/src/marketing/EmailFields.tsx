@@ -9,6 +9,7 @@ import {
 
 import { fieldClass } from "../workshops/workshopHelpers";
 import { MarketingBlockEditor } from "./MarketingBlockEditor";
+import { PictureOwnerContext } from "./MarketingImageField";
 import { MarketingDesignPanel } from "./MarketingDesignPanel";
 import { blockLabel } from "./marketingHelpers";
 import { EditorCard, FieldLabel } from "./marketingUi";
@@ -34,12 +35,15 @@ const COURSE_WORD = ["{course_title}", "Course name"] as const;
 /** An email's words and look: the same for a campaign, an automation and a template. */
 export function EmailFields({
   id,
+  ownerId,
   value,
   onChange,
   aboutCourse = false,
 }: {
   /** Before each field's id. */
   id: string;
+  /** The email or template being written. */
+  ownerId: string;
   value: MarketingEmailContent;
   onChange: (changes: Partial<MarketingEmailContent>) => void;
   /** Whether it is about a course: its name and link can be used. */
@@ -106,14 +110,16 @@ export function EmailFields({
       </EditorCard>
 
       <EditorCard title="Content">
-        <MarketingBlockEditor
-          blocks={blocks}
-          onChange={(next) => onChange({ blocks: next })}
-          aboutCourse={aboutCourse}
-          accentColor={
-            design.accent ?? MARKETING_THEME_COLORS[design.theme].accent
-          }
-        />
+        <PictureOwnerContext.Provider value={ownerId}>
+          <MarketingBlockEditor
+            blocks={blocks}
+            onChange={(next) => onChange({ blocks: next })}
+            aboutCourse={aboutCourse}
+            accentColor={
+              design.accent ?? MARKETING_THEME_COLORS[design.theme].accent
+            }
+          />
+        </PictureOwnerContext.Provider>
       </EditorCard>
 
       <EditorCard title="Design">

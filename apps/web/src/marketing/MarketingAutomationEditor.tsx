@@ -277,6 +277,7 @@ export function MarketingAutomationEditor({
           ) : null}
 
           <EmailFields
+            ownerId={email.id}
             id="marketing"
             value={form}
             onChange={patch}

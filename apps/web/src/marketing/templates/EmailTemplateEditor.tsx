@@ -151,7 +151,12 @@ function Editor({
               />
             </div>
           </EditorCard>
-          <EmailFields id="email-template" value={form} onChange={patch} />
+          <EmailFields
+            id="email-template"
+            ownerId={template.id}
+            value={form}
+            onChange={patch}
+          />
         </div>
         <div className="min-w-0 xl:sticky xl:top-4">
           <MarketingPreview
