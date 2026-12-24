@@ -23,6 +23,7 @@ import {
   sendAttemptRequestSchema,
   submitCodingRequestSchema,
   submitCodingResponseSchema,
+  submitCodingWebsiteResponseSchema,
   updateCodingAssignmentPlacementRequestSchema,
   updateCodingExerciseRequestSchema,
   type Permission,
@@ -353,7 +354,10 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
         params: assignmentParams,
         body: submitCodingRequestSchema,
         response: {
-          200: jsonResponse("Submission recorded", submitCodingResponseSchema),
+          200: jsonResponse(
+            "Submission recorded",
+            submitCodingWebsiteResponseSchema,
+          ),
           ...errors,
         },
       },
