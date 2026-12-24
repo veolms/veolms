@@ -70,3 +70,18 @@ export async function listWaiting(database: DatabaseExecutor, userId: string) {
     .orderBy("created_at", "desc")
     .execute();
 }
+
+/** Cancels what these connections still ask for: nothing of theirs may run. */
+export async function cancelWaitingOf(
+  database: DatabaseExecutor,
+  connectionIds: readonly string[],
+  now: Date,
+): Promise<void> {
+  if (connectionIds.length === 0) return;
+  await database
+    .updateTable("pending_actions")
+    .set({ state: "cancelled", decided_at: now })
+    .where("connection_id", "in", connectionIds)
+    .where("state", "=", "waiting")
+    .execute();
+}

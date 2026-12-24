@@ -14,6 +14,9 @@ import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
 import * as repo from "./pending-actions.repository.ts";
 
+/** For a connection that ends: in the caller's transaction (auth uses it). */
+export { cancelWaitingOf } from "./pending-actions.repository.ts";
+
 /** A request waits this long for the click (owner, 22 Dec: 24 hours). */
 export const CONFIRM_EXPIRY_HOURS = 24;
 /** Open requests one person may have at once (6.4). */

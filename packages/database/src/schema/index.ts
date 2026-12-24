@@ -292,6 +292,10 @@ import type {
   VeoAiToolCallTable,
   LearnerCodeTable,
   PendingActionTable,
+  AiAuthCodeTable,
+  AiClientTable,
+  AiConnectionTable,
+  AiConnectionTokenTable,
 } from "./veo-ai.schema.ts";
 import type {
   QuestionGenerationItemTable,
@@ -540,6 +544,11 @@ export interface Database {
   veo_ai_tool_calls: VeoAiToolCallTable;
   learner_codes: LearnerCodeTable;
   pending_actions: PendingActionTable;
+  // VeoAI: staff's own AI apps, connected by a browser sign-in or a key
+  ai_clients: AiClientTable;
+  ai_auth_codes: AiAuthCodeTable;
+  ai_connections: AiConnectionTable;
+  ai_connection_tokens: AiConnectionTokenTable;
   // AI runs that write draft questions for a whole course
   question_generation_jobs: QuestionGenerationJobTable;
   question_generation_items: QuestionGenerationItemTable;

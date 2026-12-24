@@ -1,4 +1,4 @@
-import type { Generated } from "kysely";
+import type { ColumnType, Generated } from "kysely";
 
 /**
  * What confuses one lecture's learners, as the AI summarised it from their
@@ -79,4 +79,59 @@ export interface PendingActionTable {
   expires_at: Date;
   seen_at: Date | null;
   decided_at: Date | null;
+}
+
+/** An AI app that may ask to connect: by its own web file, or self-registered. */
+export interface AiClientTable {
+  /** `cimd`: the file's web address; `dcr`: an id of ours (`veo_client_...`). */
+  id: string;
+  kind: "cimd" | "dcr";
+  name: string;
+  redirect_uris: ColumnType<string[], string, string>;
+  /** When the web file was last read; null for `dcr`. */
+  fetched_at: Date | null;
+  created_at: Generated<Date>;
+}
+
+/** One staff person's connected AI app, or one personal key. */
+export interface AiConnectionTable {
+  id: Generated<string>;
+  user_id: string;
+  client_id: string | null;
+  app_name: string;
+  return_host: string | null;
+  kind: "oauth" | "key";
+  /** The app is known by its own website; false shows as "Unverified". */
+  checked: Generated<boolean>;
+  scopes: string[];
+  created_at: Generated<Date>;
+  last_used_at: Date | null;
+  /** The passkey or code check it was made with: it ends 90 days later. */
+  last_mfa_at: Date;
+  revoked_at: Date | null;
+}
+
+/** A one-time code of a browser sign-in, swapped for tokens within a minute. */
+export interface AiAuthCodeTable {
+  code_hash: string;
+  client_id: string;
+  user_id: string;
+  redirect_uri: string;
+  code_challenge: string;
+  scopes: string[];
+  mfa_at: Date;
+  expires_at: Date;
+  used_at: Date | null;
+  /** The connection made from it, so a code used twice ends it. */
+  connection_id: string | null;
+}
+
+/** An access token, refresh token or personal key; only its hash is kept. */
+export interface AiConnectionTokenTable {
+  token_hash: string;
+  connection_id: string;
+  kind: "access" | "refresh" | "key";
+  expires_at: Date;
+  /** Set when a refresh token was swapped for new ones. */
+  replaced_at: Date | null;
 }
