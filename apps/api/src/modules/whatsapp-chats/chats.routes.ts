@@ -14,6 +14,7 @@ import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
 import { createChatsController } from "./chats.controller.ts";
 import { createChatsService } from "./chats.service.ts";
+import { WHATSAPP_PERMISSION } from "./chats.signal.ts";
 
 const BASE = "/whatsapp/chats";
 const tags = ["WhatsApp chats"];
@@ -26,7 +27,7 @@ const oneChat = { ...refused, 404: errorResponse("Not found.") };
 /** The people who write to our WhatsApp number, for the team's Chat. */
 const chatsRoutes: RoutePlugin = async (app, options) => {
   const { requires } = createPermissionPreHandlers(options.database);
-  const preHandler = requires("whatsapp.answer", "platform");
+  const preHandler = requires(WHATSAPP_PERMISSION, "platform");
   const controller = createChatsController(
     createChatsService({ database: options.database }),
   );

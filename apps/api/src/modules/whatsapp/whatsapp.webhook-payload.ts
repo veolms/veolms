@@ -221,6 +221,10 @@ export function readWebhookPayload(payload: unknown): WebhookChange[] {
   return changes;
 }
 
+/** What they wrote or tapped; a file's caption or a place's name is not it. */
+export const saidWords = ({ type, body }: WebhookIncomingMessage) =>
+  type === "text" || type === "button" ? body : null;
+
 const normalise = (text: string | null) =>
   (text ?? "")
     .trim()
