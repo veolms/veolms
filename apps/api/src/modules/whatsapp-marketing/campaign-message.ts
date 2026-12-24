@@ -66,6 +66,8 @@ export function campaignProblem(
   variables: WhatsAppCampaignVariables,
   headerFile: HeaderFile | null,
   now = new Date(),
+  /** Off for one sent by itself: its tracked buttons open the home page. */
+  needsLinks = true,
 ): string | null {
   const draft = template.draft;
   if (template.category === "authentication" || !draft) {
@@ -81,9 +83,9 @@ export function campaignProblem(
     (variable) => !variables.values[variable.key],
   );
   if (missing) return `Fill in {{${missing.name}}}.`;
-  const loose = whatsAppTrackedLinks(draft).find(
-    (link) => !variables.links?.[link.key],
-  );
+  const loose = needsLinks
+    ? whatsAppTrackedLinks(draft).find((link) => !variables.links?.[link.key])
+    : undefined;
   if (loose) return `Choose where “${loose.text}” goes.`;
   // The template's own code is an example made for Meta's review.
   if (
@@ -117,6 +119,52 @@ export function campaignProblem(
     }
   }
   return null;
+}
+
+/**
+ * What a test says: the words typed for it, else the campaign's (`saved`),
+ * else the template's own examples. An offer that ends, and has no time
+ * left, is given a day.
+ */
+export function testVariables(
+  draft: WhatsAppTemplateDraft,
+  typed: Record<string, string>,
+  saved: WhatsAppCampaignVariables = { values: {} },
+  now = new Date(),
+): WhatsAppCampaignVariables {
+  const buttons = (key: string) => {
+    const [, card, place] =
+      /^(?:card\.(\d+)\.)?button\.(\d+)$/u.exec(key) ?? [];
+    const list =
+      card === undefined ? draft.buttons : draft.cards[Number(card)]?.buttons;
+    return list?.[Number(place)];
+  };
+  const values: WhatsAppCampaignVariables["values"] = {};
+  const set = (key: string, sample: string | undefined) => {
+    const words = typed[key] ?? (saved.values[key] ? "" : sample?.trim());
+    const value = words
+      ? ({ source: "text", value: words } as const)
+      : saved.values[key];
+    if (value) values[key] = value;
+  };
+  for (const variable of whatsAppVariables(draft)) {
+    const button = variable.part === "url" ? buttons(variable.key) : undefined;
+    set(
+      variable.key,
+      button?.type === "url" ? button.sample : draft.samples[variable.key],
+    );
+  }
+  const code = draft.buttons.find((button) => button.type === "copy_code");
+  if (code) set(WHATSAPP_COPY_CODE_KEY, code.sample);
+  const ends = saved.offerExpiresAt;
+  return {
+    ...saved,
+    values,
+    offerExpiresAt:
+      draft.offer?.hasExpiration && !(ends && new Date(ends) > now)
+        ? new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString()
+        : ends,
+  };
 }
 
 function fill(

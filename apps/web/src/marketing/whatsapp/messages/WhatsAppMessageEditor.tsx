@@ -1,9 +1,7 @@
 import {
-  whatsAppVariables,
   type MarketingAudience,
   type WhatsAppAudience,
   type WhatsAppCampaign,
-  type WhatsAppTemplateDetail,
 } from "@veolms/contracts";
 import { PaperPlaneTiltIcon as PaperPlane } from "@phosphor-icons/react/PaperPlaneTilt";
 import { useState } from "react";
@@ -41,6 +39,7 @@ import { useAudienceTotal } from "../../people/useAudienceTotal";
 import { previewDraftOf } from "../editor/templateDraft";
 import { PreviewSheet } from "../preview/PreviewSheet";
 import { WhatsAppPreview } from "../preview/WhatsAppPreview";
+import { SendTemplateDialog } from "../templates/SendTemplateDialog";
 import { WHATSAPP_PATH, formatWhen, languageName } from "../whatsappHelpers";
 import type { WhatsAppScreenProps } from "../whatsappTypes";
 import {
@@ -48,7 +47,8 @@ import {
   messageProblems,
   messageValuesFrom,
   previewValues,
-  suggestedValue,
+  testStartValues,
+  withDefaults,
   withOfferCode,
   type MessageValues,
 } from "./messageFields";
@@ -79,20 +79,6 @@ const bodyOf = (form: FormState) => ({
   ...(audienceIsComplete(form.audience) ? { audience: form.audience } : {}),
 });
 
-/** The typed values with the obvious ones filled in. */
-function withSuggestions(
-  typed: MessageValues,
-  template: WhatsAppTemplateDetail | undefined,
-): MessageValues {
-  if (!template?.draft) return typed;
-  const values = { ...typed.values };
-  for (const variable of whatsAppVariables(template.draft)) {
-    const suggested = suggestedValue(variable);
-    if (!values[variable.key] && suggested) values[variable.key] = suggested;
-  }
-  return { ...typed, values };
-}
-
 /** A WhatsApp campaign that is still a draft, a step at a time. */
 export function WhatsAppMessageEditor({
   message,
@@ -107,7 +93,7 @@ export function WhatsAppMessageEditor({
   const academy = useAcademyBrand().data;
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState("");
-  const [testMessage, setTestMessage] = useState("");
+  const [testing, setTesting] = useState(false);
   const time = useSendTime();
   // Someone who left before filling it in goes on there.
   const [step, goTo] = useCampaignStep(() =>
@@ -138,8 +124,10 @@ export function WhatsAppMessageEditor({
     autosync.update((current) => ({ ...current, ...changes }));
 
   const template = useWhatsAppTemplate(form.templateId);
-  const typed = withSuggestions(form.typed, template.data);
   const draft = template.data ? previewDraftOf(template.data) : null;
+  const typed = template.data?.draft
+    ? withDefaults(template.data.draft, form.typed)
+    : form.typed;
   const shownDraft = draft ? withOfferCode(draft, typed) : null;
   const shownValues = shownDraft
     ? previewValues(shownDraft, typed, academy?.name ?? "")
@@ -167,8 +155,6 @@ export function WhatsAppMessageEditor({
     ...(!audienceComplete || count === 0 ? ["people" as const] : []),
   ]);
   const sendingOff = status ? !status.sendingEnabled : false;
-  const canTest =
-    templateActive && !inMessage.length && Boolean(form.name.trim());
 
   /** Saves everything, with the filled-in names, before it is used. */
   async function save() {
@@ -202,15 +188,20 @@ export function WhatsAppMessageEditor({
     }
   }
 
-  async function sendTest() {
-    setTestMessage("");
-    try {
-      await save();
-      await test.mutateAsync(message.id);
-      setTestMessage("Test sent to your WhatsApp number.");
-    } catch (failure) {
-      setTestMessage(getApiError(failure).message);
+  async function sendTest(body: {
+    phoneNo: string;
+    values: Record<string, string>;
+  }) {
+    if (!form.name.trim()) {
+      // Shaped as an API refusal, so the pop-up shows these words.
+      throw {
+        status: 409,
+        code: "NO_NAME",
+        message: "Name the campaign first.",
+      };
     }
+    await save();
+    await test.mutateAsync({ id: message.id, body });
   }
 
   function changeAudience({ segment, ...rest }: MarketingAudience) {
@@ -253,20 +244,12 @@ export function WhatsAppMessageEditor({
             ) : null}
             <Button
               variant="quiet"
-              disabled={!canTest || sendingOff || test.isPending}
-              onClick={() => void sendTest()}
+              disabled={!templateActive || sendingOff || test.isPending}
+              onClick={() => setTesting(true)}
             >
               <PaperPlane size={15} />
-              {test.isPending ? "Sending…" : "Send me a test"}
+              Send a test
             </Button>
-            {testMessage ? (
-              <p
-                role="status"
-                className="m-0 basis-full text-[13px] text-(--muted)"
-              >
-                {testMessage}
-              </p>
-            ) : null}
           </>
         ) : null
       }
@@ -294,6 +277,11 @@ export function WhatsAppMessageEditor({
             Sending is switched off. You can still write this draft.
           </NoticeBanner>
         ) : null}
+        {step === "message"
+          ? inTemplate.map((problem) => (
+              <NoticeBanner key={problem}>{problem}</NoticeBanner>
+            ))
+          : null}
         {step === "details" ? (
           <DetailsStep value={form} onChange={patch} channel="whatsapp" />
         ) : step === "template" ? (
@@ -373,6 +361,18 @@ export function WhatsAppMessageEditor({
           />
         )}
       </div>
+      {testing ? (
+        <SendTemplateDialog
+          title="Send a test"
+          draft={draft ?? undefined}
+          initialValues={
+            draft ? testStartValues(draft, typed, academy?.name ?? "") : {}
+          }
+          onSend={sendTest}
+          onSent={(sent) => setNotice?.(sent)}
+          onClose={() => setTesting(false)}
+        />
+      ) : null}
       {confirming && count !== undefined ? (
         <SendDialog
           later={false}
