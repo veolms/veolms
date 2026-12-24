@@ -2,7 +2,6 @@
 /* Graphite Studio provides the shared borderless material hierarchy. Palette
    variants shift academy-owned hue and emphasis; Veo Onyx is selected by the
    application as the product default. */
-:root,
 :root:not([data-theme="light"])[data-palette="graphite"] {
   --app-shell: #141616;
   --main-surface: #222425;
