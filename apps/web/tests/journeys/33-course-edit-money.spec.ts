@@ -131,6 +131,55 @@ test("a wrong price says why and is not saved", async ({ page, academy }) => {
   ).toHaveValue("4999");
 });
 
+test("a price typed while a slow disk is still busy is offered back after a reload", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Slow disk price",
+    status: "draft",
+    pricing: "paid",
+    price: 4999,
+  });
+  // A disk that takes ten seconds over each write the page waits for.
+  await page.addInitScript(() => {
+    const begin = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (stores, mode, options) {
+      const transaction = begin.call(this, stores, mode, options);
+      if (
+        this.name === "veolms-editor-drafts" &&
+        options?.durability === "strict"
+      ) {
+        document.documentElement.dataset.diskBusy = "true";
+        const store = transaction.objectStore(transaction.objectStoreNames[0]!);
+        const until = Date.now() + 10_000;
+        const busy = () => {
+          if (Date.now() < until) store.count().onsuccess = busy;
+        };
+        busy();
+      }
+      return transaction;
+    };
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  await page.getByRole("textbox", { name: "Original price" }).fill("9999");
+  await page.waitForFunction(
+    () => document.documentElement.dataset.diskBusy === "true",
+  );
+  await page.getByRole("textbox", { name: "Selling price" }).fill("12000");
+  await expect(
+    page.getByText("Sale price cannot be greater than original price."),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByText(/Restored your unsaved changes from/u),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "Selling price" }),
+  ).toHaveValue("12000");
+});
+
 test("fixed access of 30 days stays 30 days", async ({ page, academy }) => {
   const course = await academy.createCourse({
     title: "Thirty days",

@@ -10,7 +10,7 @@ import {
 } from "react";
 import { useAuthStore } from "../../store/auth.store";
 import { listForPage, storageUnavailable } from "./draftDb";
-import { onWriteFailing, remove, stage } from "./draftWriter";
+import { onWriteFailing, remove, stage, takeLeft } from "./draftWriter";
 import { decideRestore, newestPerPath } from "./restoreDecision";
 import {
   claimPage,
@@ -218,6 +218,7 @@ export function EditorDraftsProvider({
     const claim = claims ? claimPage(pageName) : Promise.resolve(true);
     void (async () => {
       void holdTabLock();
+      await takeLeft();
       const read = () =>
         listForPage(userId, courseId, page === "lesson" ? lessonId : null);
       const [mine, first] = await Promise.all([claim, read()]);
