@@ -27,6 +27,7 @@ export {
   getAutosyncMutationOptions,
 } from "./tanstack";
 export { useAutosync } from "./useAutosync";
+export { forgetDeviceDraft, useDeviceDraft } from "./useDeviceDraft";
 export {
   AutosyncSyncError,
   type AutosyncKey,

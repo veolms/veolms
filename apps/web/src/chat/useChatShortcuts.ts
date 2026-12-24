@@ -18,7 +18,7 @@ export interface ChatShortcutHandlers {
 }
 
 /**
- * WhatsApp Web's shortcuts, adapted (CHAT_SHORTCUTS lists them):
+ * WhatsApp Web's shortcuts, adapted (shortcuts/shortcutGroups.ts lists them):
  * Ctrl/⌘+Alt+N new chat, Alt+↑/↓ (or Ctrl+Alt+Shift+[ / ]) previous/next
  * chat, Ctrl/⌘+Alt+P info, Ctrl/⌘+Alt+E archive, Ctrl/⌘+Alt+Shift+M mute,
  * Ctrl/⌘+Alt+Shift+P pin, Shift+? (or Ctrl/⌘+/) the shortcuts list, Esc

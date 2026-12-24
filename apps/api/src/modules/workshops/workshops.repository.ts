@@ -1220,3 +1220,17 @@ export async function setCalendarConsent(
     .where("id", "=", userId)
     .execute();
 }
+
+/** Which of these pictures a workshop's cover uses. */
+export async function findMediaIdsUsedAsWorkshopCover(
+  database: DatabaseExecutor,
+  mediaIds: string[],
+) {
+  const rows = await database
+    .selectFrom("workshops")
+    .select("cover_media_id")
+    .where("cover_media_id", "in", mediaIds)
+    .where("deleted_at", "is", null)
+    .execute();
+  return rows.map((row) => row.cover_media_id);
+}

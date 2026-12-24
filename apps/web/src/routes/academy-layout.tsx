@@ -104,6 +104,8 @@ import {
   readLoginPurpose,
 } from "../routing/routeAccess";
 import { LoginDialogHost } from "../auth/LoginDialogHost";
+import { isModalOpen } from "../components/layers/useModalLayer";
+import { ShortcutsHost } from "../shortcuts/ShortcutsHost";
 import {
   getNavigationDestination,
   getRoleNavigationItems,
@@ -167,7 +169,6 @@ import {
 import { resolveLearningBackgroundSurface } from "../learning/learningPagePreview";
 import { useCourseOverviewDocumentTitle } from "../routing/useCourseDocumentTitle";
 import { showLoginDialogAhead } from "../store/loginDialogIntent";
-import { isModalOpen } from "../components/layers/useModalLayer";
 
 export const links: Route.LinksFunction = () => [
   { rel: "stylesheet", href: academyShellStylesheet },
@@ -1085,6 +1086,7 @@ export default function AcademyLayout() {
           ? getNumberShortcutIndex(event)
           : null;
       if (cycleDirection === null && numberIndex === null) return;
+      if (isModalOpen("[data-coding-page]")) return;
 
       const storedWorkspaceRole = localStorage.getItem(
         getWorkspaceRoleStorageKey(activeUser?.id),
@@ -1168,8 +1170,10 @@ export default function AcademyLayout() {
         window.clearTimeout(numberNavigationTimerRef.current);
       }
       numberNavigationTimerRef.current = window.setTimeout(() => {
-        navigateToRef.current(getNavigationDestination(destination));
         numberNavigationTimerRef.current = null;
+        // Something may have opened over the page since the key.
+        if (isModalOpen("[data-coding-page]")) return;
+        navigateToRef.current(getNavigationDestination(destination));
       }, 60);
     };
 
@@ -2164,6 +2168,7 @@ export default function AcademyLayout() {
             }
           />
           <LoginDialogHost />
+          <ShortcutsHost />
           <ProfilePreviewHost />
         </TabHistoryProvider>
       </ProfileNavigationProvider>

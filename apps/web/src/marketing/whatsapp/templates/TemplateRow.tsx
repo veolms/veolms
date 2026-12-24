@@ -1,5 +1,6 @@
 import type { WhatsAppTemplateSummary } from "@veolms/contracts";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
+import { DeviceMobileIcon as Phone } from "@phosphor-icons/react/DeviceMobile";
 import { DotsThreeIcon as Dots } from "@phosphor-icons/react/DotsThree";
 import { LockSimpleIcon as Lock } from "@phosphor-icons/react/LockSimple";
 import { PaperPlaneRightIcon as Send } from "@phosphor-icons/react/PaperPlaneRight";
@@ -79,10 +80,21 @@ function RowMenu({
           </>
         ) : null}
         {template.status === "approved" && !template.deletedAt ? (
-          <DropdownMenuItem dismissBeforeClick onClick={onUse}>
-            <Send />
-            New campaign
-          </DropdownMenuItem>
+          <>
+            {template.editable ? (
+              <DropdownMenuItem
+                dismissBeforeClick
+                onClick={() => onDialog({ kind: "send", template })}
+              >
+                <Phone />
+                Send template
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem dismissBeforeClick onClick={onUse}>
+              <Send />
+              New campaign
+            </DropdownMenuItem>
+          </>
         ) : null}
         {template.deletedAt ? null : (
           <DropdownMenuItem

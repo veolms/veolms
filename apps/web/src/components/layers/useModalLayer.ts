@@ -11,13 +11,16 @@ interface ModalLayer {
 /** Open pop-ups, the newest last: only that one answers the keyboard. */
 const layers: ModalLayer[] = [];
 
-/** Whether anything over the page holds it: page shortcuts stand down then. */
-export function isModalOpen(): boolean {
-  return (
-    document.querySelector(
+/**
+ * Whether anything over the page holds it: page shortcuts stand down then.
+ * `except` names a layer that does not count, such as a full-screen page.
+ */
+export function isModalOpen(except?: string): boolean {
+  return [
+    ...document.querySelectorAll(
       "[aria-modal=true]:not(dialog), dialog[open], [data-dialog-open], [data-modal=true] > [data-slot=drawer-popup][data-open]",
-    ) !== null
-  );
+    ),
+  ].some((layer) => !except || !layer.matches(except));
 }
 
 /** Whether `target` is in the newest pop-up, which then takes its Escape. */

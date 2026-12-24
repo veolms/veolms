@@ -208,6 +208,9 @@ function AutomationView({
 function newCampaignKey(search: string): string {
   const params = new URLSearchParams(search);
   params.delete("step");
+  // Changed by the form itself: the form stays.
+  params.delete("channel");
+  params.delete("templateId");
   return params.toString();
 }
 

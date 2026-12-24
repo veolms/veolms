@@ -19,6 +19,12 @@ const PLACES: readonly (readonly [LinkFields["to"], string])[] = [
   ["address", "Another web page"],
 ];
 
+/** The titles of the course just picked and of the one before it. */
+export interface PickedCourse {
+  title: string;
+  previous: string | undefined;
+}
+
 function LinkRow({
   id,
   title,
@@ -28,11 +34,12 @@ function LinkRow({
   id: string;
   title: string;
   link: LinkFields;
-  onChange: (link: LinkFields) => void;
+  onChange: (link: LinkFields, course?: PickedCourse) => void;
 }) {
   const options = useMarketingAudienceOptions().data;
   const course = link.to === "course";
   const items = (course ? options?.courses : options?.workshops) ?? [];
+  const titleOf = (id: string) => items.find((item) => item.id === id)?.title;
   const what = course ? "Course" : "Live session";
   return (
     <div className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -42,7 +49,13 @@ function LinkRow({
           <ThemedSelect<LinkFields["to"]>
             id={id}
             value={link.to}
-            onValueChange={(to) => onChange({ ...NEW_LINK, to, url: link.url })}
+            onValueChange={(to) => {
+              const previous = course ? titleOf(link.itemId) : undefined;
+              onChange(
+                { ...NEW_LINK, to, url: link.url },
+                previous ? { title: "", previous } : undefined,
+              );
+            }}
             options={PLACES}
             ariaLabel={title}
             triggerClassName={selectTriggerClass}
@@ -69,7 +82,17 @@ function LinkRow({
             <ThemedSelect
               id={`${id}-item`}
               value={link.itemId}
-              onValueChange={(itemId) => onChange({ ...link, itemId })}
+              onValueChange={(itemId) => {
+                onChange(
+                  { ...link, itemId },
+                  course
+                    ? {
+                        title: titleOf(itemId) ?? "",
+                        previous: titleOf(link.itemId),
+                      }
+                    : undefined,
+                );
+              }}
               options={[
                 ["", course ? "Choose a course" : "Choose a live session"],
                 ...items.map((item) => [item.id, item.title] as const),
@@ -102,7 +125,11 @@ export function LinkRows({
 }: {
   draft: WhatsAppTemplateDraft;
   links: Record<string, LinkFields>;
-  onChange: (links: Record<string, LinkFields>) => void;
+  /** `key` is the button the course was picked for. */
+  onChange: (
+    links: Record<string, LinkFields>,
+    course?: PickedCourse & { key: string },
+  ) => void;
 }) {
   return whatsAppTrackedLinks(draft).map((link) => (
     <LinkRow
@@ -110,7 +137,12 @@ export function LinkRows({
       id={`whatsapp-link-${link.key}`}
       title={linkTitle(link)}
       link={links[link.key] ?? NEW_LINK}
-      onChange={(next) => onChange({ ...links, [link.key]: next })}
+      onChange={(next, course) =>
+        onChange(
+          { ...links, [link.key]: next },
+          course && { ...course, key: link.key },
+        )
+      }
     />
   ));
 }

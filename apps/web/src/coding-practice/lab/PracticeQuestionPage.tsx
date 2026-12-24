@@ -164,6 +164,7 @@ export function PracticeQuestionPage() {
     <FullScreenLayer
       role="dialog"
       aria-modal="true"
+      data-coding-page
       aria-label={`Practice: ${practice.data?.exercise.title ?? "question"}`}
       className="z-[1200] bg-(--canvas)"
     >
