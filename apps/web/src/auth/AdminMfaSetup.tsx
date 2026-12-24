@@ -24,6 +24,8 @@ export interface AdminMfaSetupProps {
   onDone: () => void;
   onError: (message: string) => void;
   onClearError: () => void;
+  /** Shows a way out on the first screen; the set-up page has no other. */
+  onSignOut?: () => void;
 }
 
 const STEP_LABELS = {
@@ -129,6 +131,7 @@ export function AdminMfaSetup({
   onDone,
   onError,
   onClearError,
+  onSignOut,
 }: AdminMfaSetupProps) {
   const [screen, setScreen] = useState<Screen>("chooseMethod");
   const [totpSecret, setTotpSecret] = useState("");
@@ -506,6 +509,16 @@ export function AdminMfaSetup({
             </button>
           </>
         )}
+
+        {onSignOut ? (
+          <button
+            className="auth-two-factor__alternate"
+            onClick={onSignOut}
+            type="button"
+          >
+            Sign out
+          </button>
+        ) : null}
       </div>
     </div>
   );
