@@ -92,8 +92,6 @@ export function SendChatTemplate({
 }) {
   const [choice, setChoice] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
-  // "Next" closes the picker first (its Back entry goes), then moves on.
-  const next = useRef(false);
 
   if (chosen)
     return (
@@ -109,13 +107,7 @@ export function SendChatTemplate({
       id="whatsapp-chat-template"
       overlayClassName={OVER_CHAT}
       isOpen
-      onClose={() => {
-        if (!next.current) onClose();
-      }}
-      closeOnConfirm
-      onConfirmStart={() => {
-        next.current = true;
-      }}
+      onClose={onClose}
       onConfirm={() => setChosen(choice)}
       confirmDisabled={!choice}
       icon={Send}
