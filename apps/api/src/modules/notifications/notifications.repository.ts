@@ -375,6 +375,24 @@ export async function createNotification(
   return existing.id;
 }
 
+/** Which of these people were emailed a calendar entry for this workshop. */
+export async function listCalendarInvitedUserIds(
+  database: DatabaseExecutor,
+  workshopId: string,
+  userIds: readonly string[],
+): Promise<Set<string>> {
+  const rows = await database
+    .selectFrom("notification_deliveries as d")
+    .innerJoin("notifications as n", "n.id", "d.notification_id")
+    .select("n.recipient_user_id")
+    .distinct()
+    .where("n.recipient_user_id", "in", [...userIds])
+    .where("d.channel", "=", "email")
+    .where(sql<string>`d.payload->'calendar'->>'workshopId'`, "=", workshopId)
+    .execute();
+  return new Set(rows.map((row) => row.recipient_user_id));
+}
+
 export async function createDelivery(
   database: DatabaseExecutor,
   input: {
