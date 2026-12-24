@@ -14,6 +14,7 @@ import { directKey } from "../shared/chat.access.ts";
 import { ChatErrors } from "../shared/chat.errors.ts";
 import { presentMessage } from "../shared/chat.presenters.ts";
 import { getChatRuntime } from "../shared/chat.runtime.ts";
+import { keytermsFor } from "../speech/speech.service.ts";
 import { createUploadsService } from "../uploads/uploads.service.ts";
 
 function uploadKindOf(mimeType: string): ChatUploadKind {
@@ -238,6 +239,48 @@ export function createChatAssistantBridge(
         kind: row.kind as ChatUploadKind,
         size: Number(row.size_bytes),
       };
+    },
+
+    /** Names speech-to-text should spell right: the academy's and ours. */
+    async speechKeyterms() {
+      const settings = await repository.getSettings(database);
+      return keytermsFor(settings.speech_keyterms);
+    },
+
+    /**
+     * Saves the words of a voice message someone sent in this chat, and
+     * shows them to open tabs as a change to the message. False when the
+     * message or the file was deleted meanwhile: nothing is kept.
+     */
+    async saveTranscript(input: {
+      roomId: string;
+      seq: number;
+      uploadId: string;
+      transcript: string;
+    }): Promise<boolean> {
+      if (!(await repository.saveTranscript(database, input))) return false;
+      const row = await repository.findMessage(
+        database,
+        input.roomId,
+        input.seq,
+      );
+      if (row) {
+        const message = presentMessage(row);
+        await repository
+          .publish(
+            database,
+            encodeChatEvent({
+              type: "update",
+              roomId: message.roomId,
+              seq: message.seq,
+              eventSeq: message.eventSeq,
+              json: JSON.stringify(message),
+            }),
+          )
+          // Best effort: clients catch up by number.
+          .catch(() => undefined);
+      }
+      return true;
     },
 
     /**
