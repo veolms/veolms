@@ -20,6 +20,7 @@ import type {
 } from "@veolms/contracts";
 
 import type { ApiError } from "../../lib/api-error";
+import { getDeviceTimeZone } from "../../lib/device-time-zone";
 import { marketingKeys } from "./marketing.keys";
 import {
   marketingService,
@@ -179,7 +180,7 @@ export function useMarketingOverview(
 
 /** Email and WhatsApp side by side, by the viewer's days. */
 export function useMarketingAnalytics(days: number) {
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timeZone = getDeviceTimeZone();
   return useQuery<MarketingAnalytics, ApiError>({
     queryKey: marketingKeys.analytics(days, timeZone),
     queryFn: () => marketingService.analytics(days, timeZone),

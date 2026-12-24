@@ -832,22 +832,6 @@ export async function seedUserTimeZone(
 }
 
 /**
- * Which of these zone ids Postgres can bucket days in. JavaScript's `Intl`
- * accepts ids Postgres rejects ("CTT"), and `at time zone` throws on those.
- */
-export async function listSupportedTimeZones(
-  database: LearningProgressExecutor,
-  candidates: readonly string[],
-): Promise<string[]> {
-  if (candidates.length === 0) return [];
-  const result = await sql<{ name: string }>`
-    select name from pg_timezone_names
-    where name = any(${[...candidates]}::text[])
-  `.execute(database);
-  return result.rows.map((row) => row.name);
-}
-
-/**
  * Today's and the last seven days' totals, and what today is judged by, in
  * ONE round trip, in the user's local calendar. The streak itself comes from
  * the durable `user_learning_streaks` row; this query supplies the day's
