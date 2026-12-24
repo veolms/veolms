@@ -52,13 +52,15 @@ import { isPlaceholderLesson } from "../../staticLessonPage";
 
 /**
  * Bootstrap failures that are not a fault: the learner must sign in or get
- * the course, or the lesson has no video. Everything else that stops a
- * video from being prepared is reported as a `page_error` incident.
+ * the course, the lesson has no video, or its download may not play offline.
+ * Everything else that stops a video from being prepared is reported as a
+ * `page_error` incident.
  */
 const EXPECTED_BOOTSTRAP_REFUSALS = new Set([
   "UNAUTHORIZED",
   "MFA_REQUIRED",
   "MEDIA_NOT_FOUND",
+  "OFFLINE_LESSON_UNAVAILABLE",
 ]);
 
 export interface UseLessonStagePlanArgs {
