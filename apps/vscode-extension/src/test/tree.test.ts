@@ -500,6 +500,7 @@ describe("the outline when it must come from the site", () => {
         readCourses: async () => undefined,
         readOutline: async () => outline,
         writeOutline: async () => {},
+        writeProgress: async () => {},
       },
       who: async () => "alice",
     } as never);

@@ -264,8 +264,11 @@ export function createTreeModel({
   const listeners = new Set<(node?: TreeNode) => void>();
   const listReads = new Map<string, Promise<EditorCourse[]>>();
   const outlineReads = new Map<string, Promise<EditorOutline>>();
-  // Goes up on every refresh: a reply asked for before one is out of date.
-  let age = 0;
+  // Every request takes the next number, so a late reply can be told from a newer one.
+  let asks = 0;
+  let refreshedAt = 0;
+  // The number of the request that gave each course's count.
+  const countedAt = new Map<string, number>();
   // The lesson marked "You are here".
   let here: { site: string; courseId: string; lessonId: string } | undefined;
 
@@ -292,7 +295,7 @@ export function createTreeModel({
     const key = `${site}|${courseId}`;
     const cached = reread ? undefined : outlines.get(key);
     if (cached) return cached;
-    const asked = age;
+    const asked = ++asks;
     const account = await who?.(site);
     let fresh: EditorOutline;
     let online = true;
@@ -306,7 +309,8 @@ export function createTreeModel({
       );
       // A reply for an account that has since signed out is not for the one signed in now.
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
-      if (asked !== age) return readOutline(site, courseId, reread, needOnline);
+      if (asked < refreshedAt)
+        return readOutline(site, courseId, reread, needOnline);
     } catch (error) {
       // The account may have changed while the request was out: A's copy is not for B.
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
@@ -319,8 +323,11 @@ export function createTreeModel({
       if (!copy) throw error;
       fresh = copy;
       online = false;
-      const list = await saved?.readCourses(account!, site);
+      const list = await saved
+        ?.readCourses(account!, site)
+        .catch(() => undefined);
       listed = !!list?.find((c) => c.id === courseId)?.progress;
+      if ((await who?.(site)) !== account) throw new WrongAccountError(site);
     }
     // A saved copy is not remembered, so the next refresh asks the server again.
     if (online) {
@@ -329,11 +336,13 @@ export function createTreeModel({
     }
     const labs = hasLabs(fresh);
     const before = progressByCourse.get(key);
-    // A saved outline's count never replaces a known one or the saved list's.
-    const count =
-      !online && (before || listed)
-        ? before
-        : countOf(fresh.sections.flatMap((s) => s.lessons));
+    // A saved outline's count never replaces a known one or the saved list's, nor a late reply's a newer one.
+    const count = (
+      online ? asked < (countedAt.get(key) ?? 0) : before || listed
+    )
+      ? before
+      : countOf(fresh.sections.flatMap((s) => s.lessons));
+    if (online) countedAt.set(key, Math.max(asked, countedAt.get(key) ?? 0));
     if (
       (hasLabsByCourse.get(key) ?? false) !== labs ||
       before?.done !== count?.done ||
@@ -347,7 +356,10 @@ export function createTreeModel({
     }
     // After memory is set: a switch during this write clears the memory, and A's outline is not put back.
     if (online && account !== undefined)
-      await saved?.writeOutline(account, site, courseId, fresh).catch(() => {});
+      await Promise.allSettled([
+        saved?.writeOutline(account, site, courseId, fresh),
+        count && saved?.writeProgress(account, site, courseId, count),
+      ]);
     return fresh;
   }
 
@@ -358,18 +370,26 @@ export function createTreeModel({
   async function readCourseList(site: string): Promise<EditorCourse[]> {
     let list = courses.get(site);
     if (list) return list;
-    const asked = age;
+    const asked = ++asks;
     const account = await who?.(site);
     try {
       list = (
         await api.get(site, "/editor/courses", editorCoursesSchema, account)
       ).courses;
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
-      if (asked !== age) return readCourseList(site);
+      if (asked < refreshedAt) return readCourseList(site);
+      list = list.map((course) => {
+        const key = `${site}|${course.id}`;
+        // An outline asked for later has counted this course already.
+        if (asked < (countedAt.get(key) ?? 0))
+          return { ...course, progress: progressByCourse.get(key) };
+        if (course.progress) {
+          progressByCourse.set(key, course.progress);
+          countedAt.set(key, asked);
+        }
+        return course;
+      });
       courses.set(site, list);
-      // Newer than what any outline read earlier counted.
-      for (const { id: courseId, progress } of list)
-        if (progress) progressByCourse.set(`${site}|${courseId}`, progress);
       if (account !== undefined)
         await saved?.writeCourses(account, site, list).catch(() => {});
     } catch (error) {
@@ -799,7 +819,7 @@ export function createTreeModel({
     },
     /** Read one course's outline again (the live stream calls this), or everything when no id is given. */
     refresh(courseId?: string): void {
-      age++;
+      refreshedAt = ++asks;
       if (courseId) {
         for (const reads of [outlines, outlineReads])
           for (const key of reads.keys())
@@ -815,6 +835,7 @@ export function createTreeModel({
         here = undefined;
         // The account may have changed: the next one starts with its own counts.
         progressByCourse.clear();
+        countedAt.clear();
         hasLabsByCourse.clear();
       }
       for (const listener of listeners) listener();

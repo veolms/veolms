@@ -37,6 +37,17 @@ function memory(): SavedOutlines & { kept: Map<string, unknown> } {
     writeCourses: async (a, s, v) => void kept.set(`c|${a}|${s}`, v),
     readOutline: async (a, s, c) => kept.get(`o|${a}|${s}|${c}`) as never,
     writeOutline: async (a, s, c, v) => void kept.set(`o|${a}|${s}|${c}`, v),
+    writeProgress: async (a, s, c, progress) => {
+      const list = kept.get(`c|${a}|${s}`) as
+        { id: string; progress?: unknown }[] | undefined;
+      if (list)
+        kept.set(
+          `c|${a}|${s}`,
+          list.map((row) =>
+            row.id === c && row.progress ? { ...row, progress } : row,
+          ),
+        );
+    },
   };
 }
 
@@ -138,8 +149,37 @@ describe("tree with a saved copy", () => {
     assert.equal(model.describe(c!).description, "75%");
   });
 
-  it("a reply asked for before a refresh never replaces the newer one", async () => {
+  it("a saved outline still opens when the saved list cannot be read", async () => {
     const saved = memory();
+    const kept = outlineOf([lesson({ done: true }), lesson()]);
+    saved.kept.set(`o|a|${SITE}|${course.id}`, kept);
+    saved.readCourses = async () => {
+      throw new Error("EPERM");
+    };
+    const model = setup({ saved, error: () => new ApiError(0, "offline") });
+    assert.deepEqual(await model.outline(SITE, course.id), kept);
+  });
+
+  it("lessons finished while the list was hidden are in the saved percent after an offline restart", async () => {
+    const saved = memory();
+    saved.kept.set(`c|a|${SITE}`, [
+      { ...course, progress: { done: 1, total: 4 } },
+    ]);
+    const done = lesson({ done: true });
+    await setup({
+      saved,
+      outline: () => outlineOf([done, done, done, lesson()]),
+    }).outline(SITE, course.id);
+
+    const model = setup({ saved, error: () => new ApiError(0, "offline") });
+    const [c] = await model.children(undefined);
+    assert.equal(model.describe(c!).description, "75%");
+    await model.children(c!);
+    assert.equal(model.describe(c!).description, "75%");
+  });
+
+  /** A model whose requests wait until the test answers them, in the order asked. */
+  function waiting(saved: SavedOutlines) {
     const replies: ((body: unknown) => void)[] = [];
     const model = createTreeModel({
       sites: { active: () => SITE },
@@ -154,6 +194,40 @@ describe("tree with a saved copy", () => {
       },
     } as never);
     const settle = () => new Promise((done) => setImmediate(done));
+    return { model, replies, settle };
+  }
+  const listOf = (done: number) => ({
+    courses: [{ ...course, progress: { done, total: 2 } }],
+  });
+
+  it("of a list and an outline on the way together, the one asked for last gives the percent", async () => {
+    const lessons = (done: number) =>
+      outlineOf([lesson({ done: done > 0 }), lesson({ done: done > 1 })]);
+    for (const listLast of [true, false]) {
+      const saved = memory();
+      const { model, replies, settle } = waiting(saved);
+      const reads = [
+        () => model.outline(SITE, course.id),
+        () => model.children(undefined),
+      ];
+      if (!listLast) reads.reverse();
+      const older = reads[0]!();
+      await settle();
+      const newer = reads[1]!();
+      await settle();
+      replies[1]!(listLast ? listOf(1) : lessons(1));
+      await newer;
+      replies[0]!(listLast ? lessons(0) : listOf(0));
+      await older;
+      const [c] = await model.children(undefined);
+      assert.equal(model.describe(c!).description, "50%");
+      assert.deepEqual(saved.kept.get(`c|a|${SITE}`), listOf(1).courses);
+    }
+  });
+
+  it("a reply asked for before a refresh never replaces the newer one", async () => {
+    const saved = memory();
+    const { model, replies, settle } = waiting(saved);
     const twice = async (
       read: () => Promise<unknown>,
       older: unknown,
@@ -171,13 +245,10 @@ describe("tree with a saved copy", () => {
       replies[0]!(older);
       await first;
     };
-    const list = (done: number) => ({
-      courses: [{ ...course, progress: { done, total: 2 } }],
-    });
-    await twice(() => model.children(undefined), list(0), list(1));
+    await twice(() => model.children(undefined), listOf(0), listOf(1));
     const [c] = await model.children(undefined);
     assert.equal(model.describe(c!).description, "50%");
-    assert.deepEqual(saved.kept.get(`c|a|${SITE}`), list(1).courses);
+    assert.deepEqual(saved.kept.get(`c|a|${SITE}`), listOf(1).courses);
 
     const lessons = [lesson(), lesson()];
     const newer = outlineOf([
