@@ -13,6 +13,7 @@ export type ExerciseForm = Required<
     | "statement"
     | "starterFiles"
     | "solutionFiles"
+    | "slowSolutionFiles"
     | "entry"
     | "tests"
     | "hints"
@@ -33,6 +34,7 @@ export function formFrom(exercise: CodingExercise): ExerciseForm {
     statement: editable.statement,
     starterFiles: editable.starterFiles,
     solutionFiles: editable.solutionFiles,
+    slowSolutionFiles: editable.slowSolutionFiles,
     entry: editable.entry,
     tests: editable.tests,
     hints: editable.hints,

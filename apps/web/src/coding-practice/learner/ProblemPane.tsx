@@ -33,6 +33,7 @@ import {
   MONO,
   PanelTabs,
 } from "../shared/ui";
+import { serverCasesOf } from "../runner/ServerCases";
 import { PracticeMarkdown } from "../shared/PracticeMarkdown";
 import { readOpenedHints, writeOpenedHints } from "./deviceStore";
 import {
@@ -41,6 +42,7 @@ import {
   DIFFERENT_TEXT,
 } from "./serverCheck";
 import { clock } from "./usePracticeTimer";
+import type { WorkspaceSlots } from "./CodingWorkspace";
 
 export type ProblemTab = "problem" | "editorial" | "submissions" | "result";
 
@@ -289,8 +291,15 @@ function EditorialPanel({ lesson }: { lesson: CodingLesson }) {
  * Runtime as the result card counts it: the tests' own time (the whole
  * run, start-up included, for older rows without per-test times).
  */
-function runtimeOf(submission: CodingSubmissionSummary): number | null {
-  const timed = submission.results.filter((result) => result.ms !== undefined);
+function runtimeOf(
+  submission: CodingSubmissionSummary,
+  lesson: CodingLesson,
+): number | null {
+  // A big test has no time to show: the server does not send its real one.
+  const big = serverCasesOf(lesson.exercise).map((test) => test.id);
+  const timed = submission.results.filter(
+    (result) => result.ms !== undefined && !big.includes(result.id),
+  );
   if (timed.length)
     return timed.reduce((sum, result) => sum + (result.ms ?? 0), 0);
   return submission.durationMs;
@@ -324,10 +333,16 @@ function SubmissionDetail({
   onLoadCode: (files: CodingFile[]) => void;
 }) {
   const names = new Map(
-    (lesson.exercise.tests.format === "cases"
-      ? lesson.exercise.tests.cases
-      : lesson.exercise.tests.tests
-    ).map((test) => [test.id, test]),
+    [
+      ...(lesson.exercise.tests.format === "cases"
+        ? lesson.exercise.tests.cases
+        : lesson.exercise.tests.tests),
+      // Named even though hidden: what the server says of them is safe.
+      ...serverCasesOf(lesson.exercise).map((test) => ({
+        ...test,
+        hidden: false,
+      })),
+    ].map((test) => [test.id, test]),
   );
   const failed = submission.results.filter((result) => !result.passed);
   return (
@@ -353,11 +368,11 @@ function SubmissionDetail({
         />
       </div>
       <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
-        {runtimeOf(submission) !== null ? (
+        {runtimeOf(submission, lesson) !== null ? (
           <div className="rounded-lg bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3 py-2">
             <dt className="text-xs text-(--muted)">Runtime</dt>
             <dd className="font-semibold text-(--text)">
-              {runtimeOf(submission)} ms
+              {runtimeOf(submission, lesson)} ms
             </dd>
           </div>
         ) : null}
@@ -486,9 +501,9 @@ function SubmissionsList({
             <span className="text-xs text-(--text-secondary) tabular-nums">
               {row.passedCount}/{row.totalCount}
             </span>
-            {runtimeOf(row) !== null ? (
+            {runtimeOf(row, lesson) !== null ? (
               <span className="text-xs text-(--muted) tabular-nums">
-                {runtimeOf(row)} ms
+                {runtimeOf(row, lesson)} ms
               </span>
             ) : null}
             <TimeAgo
@@ -523,7 +538,13 @@ export interface SubmitResult {
   serverState?: "sending" | "checking" | "different" | "error";
 }
 
-function ResultPanel({ result }: { result: SubmitResult | null }) {
+function ResultPanel({
+  result,
+  passedExtra,
+}: {
+  result: SubmitResult | null;
+  passedExtra?: ReactNode;
+}) {
   if (!result)
     return (
       <p className="text-sm text-(--muted)">Submit to see your result here.</p>
@@ -616,6 +637,7 @@ function ResultPanel({ result }: { result: SubmitResult | null }) {
           or read the editorial to compare approaches.
         </p>
       ) : null}
+      {result.passed ? passedExtra : null}
     </div>
   );
 }
@@ -628,6 +650,7 @@ export function ProblemPane({
   onLoadCode,
   actions,
   result,
+  slots,
 }: {
   lesson: CodingLesson;
   idPrefix: string;
@@ -638,6 +661,7 @@ export function ProblemPane({
   actions?: ReactNode;
   /** The latest submit's result, once there is one. */
   result: SubmitResult | null;
+  slots?: WorkspaceSlots;
 }) {
   const { exercise, state } = lesson;
   const machine = exercise.settings.mode === "machine_coding";
@@ -695,11 +719,13 @@ export function ProblemPane({
       >
         {tab === "problem" ? (
           <article>
+            {slots?.top}
             <h2 className="text-lg font-bold text-(--text) text-balance">
               {exercise.title}
             </h2>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <DifficultyLabel difficulty={exercise.difficulty} />
+              {slots?.meta}
               {machine ? (
                 <span className="inline-flex h-6 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-2 text-xs font-semibold text-(--accent-ink,var(--accent))">
                   <Timer size={12} weight="bold" aria-hidden="true" />
@@ -728,6 +754,7 @@ export function ProblemPane({
                 </span>
               ) : null}
             </div>
+            {slots?.intro}
             <div className="mt-4 text-[0.9375rem]">
               <PracticeMarkdown text={exercise.statement} label="Problem" />
             </div>
@@ -745,7 +772,9 @@ export function ProblemPane({
         {tab === "submissions" && !lesson.preview ? (
           <SubmissionsList lesson={lesson} onLoadCode={onLoadCode} />
         ) : null}
-        {tab === "result" ? <ResultPanel result={result} /> : null}
+        {tab === "result" ? (
+          <ResultPanel result={result} passedExtra={slots?.result} />
+        ) : null}
       </div>
     </div>
   );

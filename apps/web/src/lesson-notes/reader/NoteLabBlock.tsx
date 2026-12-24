@@ -111,10 +111,19 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
 
   let body;
   if (practice.error) {
+    // A challenge's lab may ask for something first; its own page does that.
+    const heldBack = courseSlug && getApiError(practice.error).status === 409;
     body = (
-      <p className="p-4 text-sm text-(--text-secondary)">
-        This lab could not be opened here.
-      </p>
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        <p className="min-w-0 flex-1 text-sm text-(--text-secondary)">
+          This lab could not be opened here.
+        </p>
+        {heldBack ? (
+          <Link to={fullLabPath} state={fullLabState} className={LINK_BUTTON}>
+            Open lab
+          </Link>
+        ) : null}
+      </div>
     );
   } else if (!lesson || !exercise) {
     body = (

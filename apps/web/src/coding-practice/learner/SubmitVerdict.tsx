@@ -16,14 +16,29 @@ export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
       ) : null}
     </div>
   );
+  // The big tests are not in the list below: name the ones that failed.
+  const big =
+    outcome.kind === "failed" || outcome.kind === "different"
+      ? outcome.big?.map((test) => (
+          <p key={test.name} className="px-4 pt-1 text-sm text-(--text)">
+            <b>Failed: {test.name}.</b>{" "}
+            {test.message ?? "Too slow on a big input."}
+          </p>
+        ))
+      : null;
   if (outcome.kind === "passed" || outcome.kind === "failed") {
     const { passedCount, totalCount } = outcome.response;
     if (outcome.kind === "passed" && totalCount === 0)
       return heading("Done", true, "Marked as done.");
-    return heading(
-      outcome.kind === "passed" ? "Accepted" : "Wrong Answer",
-      outcome.kind === "passed",
-      `${passedCount} / ${totalCount} passed`,
+    return (
+      <>
+        {heading(
+          outcome.kind === "passed" ? "Accepted" : "Wrong Answer",
+          outcome.kind === "passed",
+          `${passedCount} / ${totalCount} passed`,
+        )}
+        {big}
+      </>
     );
   }
   if (outcome.kind === "checking")
@@ -44,6 +59,7 @@ export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
         <p className="px-4 pt-1 text-sm text-(--text-secondary)">
           {DIFFERENT_TEXT}
         </p>
+        {big}
       </>
     );
   }

@@ -613,6 +613,31 @@ export const routeDescriptors = {
     title: "Coding practice",
     description: "Solve a coding question in the browser.",
   },
+  "challenge-home": {
+    kind: "shell",
+    page: "extension",
+    title: "Coding challenge",
+    description: "Your challenge: what is up next, the project and your week.",
+  },
+  "challenge-overview": {
+    kind: "shell",
+    page: "extension",
+    title: "Coding challenge",
+    description:
+      "What the coding challenge is: its patterns and how a day works.",
+  },
+  "challenge-track": {
+    kind: "shell",
+    page: "extension",
+    title: "Challenge track",
+    description: "The challenge day by day and what you have built.",
+  },
+  "challenge-patterns": {
+    kind: "shell",
+    page: "extension",
+    title: "Patterns",
+    description: "The patterns of the challenge and the ones you have found.",
+  },
   marketing: {
     kind: "shell",
     page: "marketing",
@@ -1139,6 +1164,20 @@ export const getEffectiveRouteId = (
 
   if (routeId === "practice-question") {
     return /^\/practice\/[^/]+\/[0-9a-f-]{36}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "challenge-home") {
+    return /^\/challenge\/[^/]+$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  const challengePage = /^challenge-(overview|track|patterns)$/.exec(routeId);
+  if (challengePage) {
+    const page = challengePage[1] === "overview" ? "about" : challengePage[1];
+    return new RegExp(`^/challenge/[^/]+/${page}$`).test(normalizedPath)
       ? routeId
       : "home-fallback";
   }

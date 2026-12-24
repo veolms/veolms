@@ -47,6 +47,7 @@ const RESERVED_PROFILE_PATHS = new Set([
   "/messages",
   "/chat",
   "/practice",
+  "/challenge",
   "/purchase-history",
   "/progress",
   "/notifications",
@@ -219,6 +220,11 @@ export function isInvitePath(pathname: string): boolean {
   return /^\/invite\/[^/]+$/.test(normalizeAppPath(pathname));
 }
 
+/** The page that says what a challenge is: open to signed-out visitors. */
+export function isChallengeAboutPath(pathname: string): boolean {
+  return /^\/challenge\/[^/]+\/about$/.test(normalizeAppPath(pathname));
+}
+
 export function isPublicAcademyPath(pathname: string): boolean {
   return (
     normalizeAppPath(pathname) === "/home" ||
@@ -227,6 +233,7 @@ export function isPublicAcademyPath(pathname: string): boolean {
     isSettingsPath(pathname) ||
     isCoursesPublicPath(pathname) ||
     isWorkshopsPublicPath(pathname) ||
+    isChallengeAboutPath(pathname) ||
     isPublicProfilePath(pathname) ||
     (ALLOW_GUEST_LEARNING && isLearningPath(pathname))
   );
@@ -249,6 +256,7 @@ const LOGIN_PROMPT_PATH_ROOTS = [
   "/tasks",
   "/chat",
   "/practice",
+  "/challenge",
   "/coupons",
   "/home-page",
   "/marketing",

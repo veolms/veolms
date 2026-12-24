@@ -4,20 +4,36 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  Link,
   useLocation,
   useNavigate,
   useParams,
   useSearchParams,
 } from "react-router";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
+import {
+  CHALLENGE_ERROR_CODES,
+  challengePickRequiredDetailsSchema,
+  type ChallengePickRequiredDetails,
+} from "@veolms/contracts";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
-import { getApiError } from "../../lib/api-error";
+import {
+  getApiError,
+  UNREACHABLE_API_ERROR_MESSAGE,
+} from "../../lib/api-error";
 import { useDocumentTitle } from "../../routing/useDocumentTitle";
+import {
+  getChallengeError,
+  useAssignmentChallenge,
+} from "../../services/coding-challenge";
+import { challengePath } from "../../coding-challenge/shared/challenge";
+import { challengeSlots } from "../../coding-challenge/workspace/challengeSlots";
 import {
   useCodingPractice,
   useCoursePractice,
@@ -33,6 +49,14 @@ const CodingWorkspace = lazy(() =>
     default: module.CodingWorkspace,
   })),
 );
+
+const PatternPickScreen = lazy(() =>
+  import("../../coding-challenge/workspace/PatternPickScreen").then(
+    (module) => ({ default: module.PatternPickScreen }),
+  ),
+);
+
+const CHALLENGE_DOORS: string[] = Object.values(CHALLENGE_ERROR_CODES);
 
 function Waiting({ label }: { label: string }) {
   return (
@@ -59,15 +83,42 @@ export function PracticeQuestionPage() {
   const returnPath = returnPathOf(location.state);
   // ?preview=1: staff try the newest version (from the question editor).
   const [search] = useSearchParams();
-  const practice = useCodingPractice(questionId, {
-    preview: search.get("preview") === "1",
-  });
+  const preview = search.get("preview") === "1";
+  const practice = useCodingPractice(questionId, { preview });
+  // Beside the lab, never before it: a lab opens whatever this answers.
+  const challenge =
+    useAssignmentChallenge(questionId, { enabled: !preview }).data?.challenge ??
+    null;
+
+  // A challenge lab that will not open yet says why, and where to go.
+  const refusal = practice.error ? getChallengeError(practice.error) : null;
+  const door =
+    refusal && CHALLENGE_DOORS.includes(refusal.code)
+      ? (refusal.details as { slug?: string } | undefined)
+      : undefined;
+  const pickDetails =
+    refusal?.code === CHALLENGE_ERROR_CODES.pickRequired
+      ? challengePickRequiredDetailsSchema.safeParse(refusal.details).data
+      : undefined;
+  // Asking again clears the error while it runs: the pick screen, and what
+  // is typed on it, stay until the lab itself is here.
+  const heldPick = useRef<{
+    id: string;
+    details: ChallengePickRequiredDetails;
+  } | null>(null);
+  if (pickDetails) heldPick.current = { id: questionId, details: pickDetails };
+  else if (practice.data) heldPick.current = null;
+  const pick =
+    heldPick.current?.id === questionId ? heldPick.current.details : null;
+  const homeSlug = challenge?.slug ?? door?.slug;
+  const home = homeSlug ? challengePath(homeSlug) : null;
+
   const courseId = practice.data?.assignment.courseId ?? null;
   const list = useCoursePractice(courseId);
   const [listOpen, setListOpen] = useState(false);
   useDocumentTitle(
-    practice.data
-      ? `${practice.data.exercise.title} · Coding practice`
+    practice.data || pick
+      ? `${practice.data?.exercise.title ?? pick?.title} · Coding practice`
       : "Coding practice",
   );
 
@@ -85,8 +136,11 @@ export function PracticeQuestionPage() {
   // course's list) instead, so Back never leaves the site or loops.
   const close = useCallback(() => {
     if (canStepBack(location.state)) navigate(-1);
-    else navigate(returnPath ?? practicePath(courseSlug), { replace: true });
-  }, [courseSlug, location.state, navigate, returnPath]);
+    else
+      navigate(returnPath ?? home ?? practicePath(courseSlug), {
+        replace: true,
+      });
+  }, [courseSlug, home, location.state, navigate, returnPath]);
 
   const items = useMemo(() => list.data ?? [], [list.data]);
   const index = items.findIndex((item) => item.assignmentId === questionId);
@@ -104,7 +158,29 @@ export function PracticeQuestionPage() {
     index >= 0 && index < items.length - 1 ? items[index + 1] : undefined;
 
   let body;
-  if (practice.isLoading) body = <Waiting label="Opening the question" />;
+  if (pick)
+    body = (
+      <Suspense fallback={<Waiting label="Opening the question" />}>
+        <PatternPickScreen
+          key={questionId}
+          details={pick}
+          dayKind={challenge?.dayKind ?? null}
+          assignmentId={questionId}
+          opening={practice.isFetching}
+          openError={
+            // Offline, the ask waits instead of failing.
+            practice.fetchStatus === "paused"
+              ? UNREACHABLE_API_ERROR_MESSAGE
+              : practice.error
+                ? getApiError(practice.error).message
+                : null
+          }
+          onBack={close}
+          onOpen={() => void practice.refetch()}
+        />
+      </Suspense>
+    );
+  else if (practice.isLoading) body = <Waiting label="Opening the question" />;
   else if (practice.error || !practice.data) {
     const error = getApiError(practice.error);
     body = (
@@ -118,6 +194,14 @@ export function PracticeQuestionPage() {
                 ? error.message
                 : error.message}
         </p>
+        {door && home ? (
+          <Link
+            to={home}
+            className="text-sm font-semibold text-(--text) underline"
+          >
+            Go to the challenge
+          </Link>
+        ) : null}
         <Button variant="quiet" elevation="flat" onClick={close}>
           <ArrowLeft size={16} weight="bold" aria-hidden="true" />
           Back
@@ -135,6 +219,16 @@ export function PracticeQuestionPage() {
           onPassed={() => {}}
           onContinue={next ? () => go(next.assignmentId) : undefined}
           onReload={() => void practice.refetch()}
+          slots={
+            challenge && !preview
+              ? challengeSlots({
+                  challenge,
+                  courseSlug,
+                  lesson: practice.data.state,
+                  linkState: location.state,
+                })
+              : undefined
+          }
           fill
           onClose={close}
           nav={
@@ -159,7 +253,7 @@ export function PracticeQuestionPage() {
       role="dialog"
       aria-modal="true"
       data-coding-page
-      aria-label={`Practice: ${practice.data?.exercise.title ?? "question"}`}
+      aria-label={`Practice: ${practice.data?.exercise.title ?? pick?.title ?? "question"}`}
       className="z-[1200] bg-(--canvas)"
     >
       {body}

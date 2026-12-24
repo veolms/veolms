@@ -1,11 +1,13 @@
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
+import { challengePath } from "../../coding-challenge/shared/challenge";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { PageHeading } from "../../components/PageHeading";
 import { getApiError } from "../../lib/api-error";
 import { useCoursePublicCurriculum } from "../../services/courses";
 import { useCoursePractice } from "../../services/coding-practice";
+import { useCourseChallenge } from "../../services/coding-challenge";
 import { useDocumentTitle } from "../../routing/useDocumentTitle";
 import { ProblemTable } from "./ProblemTable";
 import { canStepBack, practicePath, returnPathOf } from "./practicePaths";
@@ -22,6 +24,10 @@ export function CoursePracticePage() {
   const courseId = curriculum.data?.course.id ?? null;
   const practice = useCoursePractice(courseId);
   usePreloadPracticeWorkspace(Boolean(practice.data?.length));
+  // Asked once the list shows: its answer is a signed-in learner's.
+  const challenge = useCourseChallenge(courseId, {
+    enabled: Boolean(practice.data),
+  }).data?.challenge;
   const title = curriculum.data?.course.title ?? "Coding practice";
   useDocumentTitle(`${title} · Coding practice`);
   // Back: to where the list was opened from (Progress, a lecture), or to
@@ -56,6 +62,23 @@ export function CoursePracticePage() {
           </Link>
         ) : null}
       </div>
+      {challenge ? (
+        <p className="text-sm text-(--muted)">
+          This course has a challenge:{" "}
+          <Link
+            to={challengePath(
+              challenge.slug,
+              challenge.started ? undefined : "about",
+            )}
+            className="font-semibold text-(--text) underline"
+          >
+            {challenge.title}
+          </Link>
+          {challenge.dayNumber > 0
+            ? ` · Day ${challenge.dayNumber} of ${challenge.days}`
+            : null}
+        </p>
+      ) : null}
       {error ? (
         <ElevatedCard padded className="text-sm text-(--text-secondary)">
           {getApiError(error).status === 404

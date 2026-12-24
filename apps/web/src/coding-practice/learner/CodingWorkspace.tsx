@@ -10,6 +10,7 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
@@ -63,12 +64,15 @@ import {
   type QuestionNavigation,
 } from "./WorkspaceHeaderParts";
 import { serverChecksLab } from "../../services/coding-practice";
+import { ServerCases, serverCasesOf } from "../runner/ServerCases";
 import { runLab, submissionBody, submissionResults } from "./labRun";
 import {
   CHECKING_TEXT,
   COULD_NOT_CHECK_TEXT,
   DIFFERENT_TEXT,
   withServerResults,
+  failedBigTests,
+  serverDisagrees,
 } from "./serverCheck";
 import { useKeyboardOpen } from "./useKeyboardOpen";
 import { useSubmitWithRetry } from "./useSubmitWithRetry";
@@ -167,7 +171,22 @@ function Divider({
 
 type PhoneView = "problem" | "code" | "result";
 
+/** What a page adds to the workspace around one lab. Each is optional. */
+export interface WorkspaceSlots {
+  /** Above the problem's title. */
+  top?: ReactNode;
+  /** Beside the difficulty. */
+  meta?: ReactNode;
+  /** Above the statement. */
+  intro?: ReactNode;
+  /** Under the verdict of a passing submit. */
+  result?: ReactNode;
+  /** The way on after a pass, in place of the next question. */
+  passedAction?: ReactNode;
+}
+
 export interface CodingWorkspaceProps {
+  slots?: WorkspaceSlots;
   lesson: CodingLesson;
   /** "Practice · Anchors". */
   context: string;
@@ -198,6 +217,7 @@ export function CodingWorkspace({
   fill = false,
   onClose,
   nav,
+  slots,
 }: CodingWorkspaceProps) {
   const ids = useId();
   const { exercise } = lesson;
@@ -249,10 +269,15 @@ export function CodingWorkspace({
   const [problemTab, setProblemTab] = useState<ProblemTab>("problem");
   // Without tests, practice is free-form: Run shows the output, and
   // Submit ("Mark as done") records it as done.
+  const serverCases = useMemo(() => serverCasesOf(exercise), [exercise]);
+  const [serverResults, setServerResults] = useState<
+    SubmitCodingResponse["check"]["results"]
+  >([]);
   const withTests =
-    exercise.tests.format === "cases"
+    serverCases.length > 0 ||
+    (exercise.tests.format === "cases"
       ? exercise.tests.cases.length > 0
-      : exercise.tests.tests.length > 0;
+      : exercise.tests.tests.length > 0);
   const outputTab: ResultsTab =
     exercise.kind === "function" || exercise.kind === "node"
       ? "console"
@@ -305,7 +330,7 @@ export function CodingWorkspace({
         draft.markSaved(editableOnly(submittedFiles.current));
         submittedFiles.current = null;
       }
-      const { status, agreed } = response.check;
+      const { status } = response.check;
       if (status === "checking" || status === "error") {
         // Nothing counts yet: the counts stay the ones from this device.
         setSubmitResult((current) =>
@@ -323,8 +348,10 @@ export function CodingWorkspace({
         );
         return;
       }
+      setServerResults(response.check.results);
+      const [bigFailure] = failedBigTests(response.check.results, serverCases);
       // The server failed a run this device passed: its failing tests show.
-      const different = agreed === false && !response.passed;
+      const different = serverDisagrees(response, serverCases);
       const shown =
         different && reportRef.current
           ? withServerResults(reportRef.current, response.check.results)
@@ -340,9 +367,11 @@ export function CodingWorkspace({
               attempts: response.state.attempts,
               pending: false,
               serverState: different ? "different" : undefined,
-              firstFailure: shown
-                ? firstFailureOf(shown, exercise.settings.showHiddenInputs)
-                : current.firstFailure,
+              firstFailure:
+                (shown
+                  ? firstFailureOf(shown, exercise.settings.showHiddenInputs)
+                  : current.firstFailure) ??
+                (bigFailure ? { ...bigFailure, hidden: false } : null),
             }
           : current,
       );
@@ -363,7 +392,13 @@ export function CodingWorkspace({
         );
       }
     },
-    [draft, onPassed, pauseTimer, exercise.settings.showHiddenInputs],
+    [
+      draft,
+      onPassed,
+      pauseTimer,
+      exercise.settings.showHiddenInputs,
+      serverCases,
+    ],
   );
   const submitter = useSubmitWithRetry(lesson, recorded, () => {
     pauseTimer();
@@ -399,6 +434,7 @@ export function CodingWorkspace({
       setResultsTab(withTests ? "tests" : outputTab);
       setPhoneView("result");
       submitter.clearOutcome();
+      setServerResults([]);
       setAnnouncement(
         scope === "all"
           ? "Running all tests."
@@ -459,7 +495,7 @@ export function CodingWorkspace({
     const serverChecked =
       !preview &&
       ranPassed &&
-      results.length > 0 &&
+      (results.length > 0 || serverCases.length > 0) &&
       serverChecksLab(exercise.kind);
     // The verdict shows at once, from this run; the server records it in
     // the background (and again later when offline).
@@ -492,7 +528,16 @@ export function CodingWorkspace({
         activeSeconds: activeTime.take(),
       }),
     );
-  }, [run, submitter, exercise, lesson, timer, activeTime, preview]);
+  }, [
+    run,
+    submitter,
+    exercise,
+    lesson,
+    timer,
+    activeTime,
+    preview,
+    serverCases,
+  ]);
 
   // LeetCode's keys anywhere on the screen; inside the editor, the editor
   // handles them itself.
@@ -707,6 +752,7 @@ export function CodingWorkspace({
             onTabChange={setProblemTab}
             onLoadCode={loadCode}
             result={submitResult}
+            slots={slots}
             actions={
               <MaximizeButton
                 pane="problem"
@@ -912,6 +958,26 @@ export function CodingWorkspace({
               tab={resultsTab}
               onTabChange={setResultsTab}
               report={report}
+              serverCases={
+                <ServerCases
+                  cases={serverCases}
+                  results={serverResults}
+                  checking={
+                    submitter.outcome?.kind === "checking" ||
+                    (submitter.sending &&
+                      submitResult?.serverState === "sending")
+                  }
+                />
+              }
+              score={
+                failedBigTests(serverResults, serverCases).length
+                  ? {
+                      passed: serverResults.filter((item) => item.passed)
+                        .length,
+                      total: serverResults.length,
+                    }
+                  : undefined
+              }
               consoleLines={consoleLines}
               onClearConsole={() => setConsoleLines([])}
               onPreviewMessage={(message) => {
@@ -974,6 +1040,7 @@ export function CodingWorkspace({
           <OutcomeBar
             outcome={outcome}
             onContinue={onContinue}
+            passedAction={slots?.passedAction}
             onReload={onReload}
           />
           {/* Phones only: the views and Run/Submit. On wider screens these
@@ -1113,10 +1180,12 @@ function firstFailureOf(
 function OutcomeBar({
   outcome,
   onContinue,
+  passedAction,
   onReload,
 }: {
   outcome: ReturnType<typeof useSubmitWithRetry>["outcome"];
   onContinue?: () => void;
+  passedAction?: ReactNode;
   onReload: () => void;
 }) {
   if (!outcome) return null;
@@ -1137,7 +1206,9 @@ function OutcomeBar({
             ? "Marked as done. Run it again any time."
             : `All ${outcome.response.totalCount} tests passed. Practice done.`}
         </span>
-        {onContinue ? (
+        {passedAction ? (
+          passedAction
+        ) : onContinue ? (
           <Button className="ml-auto h-9" onClick={onContinue}>
             Next lesson
             <ArrowRight size={16} weight="bold" aria-hidden="true" />

@@ -27,6 +27,7 @@ import {
 import { getApiError, isFinalRefusal } from "../../lib/api-error";
 import { useCurrentUser } from "../auth";
 import { lessonNotesKeys } from "../lesson-notes";
+import { challengeKeys } from "../coding-challenge";
 import { codingKeys } from "./coding-practice.keys";
 import { serverChecksLab } from "./coding-practice.kinds";
 import { codingPracticeService } from "./coding-practice.service";
@@ -161,6 +162,7 @@ export function useRestoreCodingExercise() {
 
 /** What changes for the learner once a submit has an answer. */
 function refreshAfterAnswer(qc: QueryClient, lesson: CodingLesson) {
+  void qc.invalidateQueries({ queryKey: challengeKeys.all });
   void qc.invalidateQueries({ queryKey: [...codingKeys.all, "stats"] });
   void qc.invalidateQueries({ queryKey: codingKeys.practiceCourses() });
   void qc.invalidateQueries({

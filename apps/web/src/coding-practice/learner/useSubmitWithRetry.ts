@@ -18,15 +18,21 @@ import {
   sameSubmit,
   writePendingSubmit,
 } from "./deviceStore";
-import { COULD_NOT_CHECK_TEXT } from "./serverCheck";
+import {
+  COULD_NOT_CHECK_TEXT,
+  failedBigTests,
+  serverDisagrees,
+} from "./serverCheck";
+
+type BigFailure = ReturnType<typeof failedBigTests>[number];
 
 export type SubmitOutcome =
   | { kind: "passed"; response: SubmitCodingResponse }
-  | { kind: "failed"; response: SubmitCodingResponse }
+  | { kind: "failed"; response: SubmitCodingResponse; big?: BigFailure[] }
   /** A passing node or function run: the server is re-running it. Counts are from this device. */
   | { kind: "checking"; passedCount: number; totalCount: number }
   /** The server's result is not the one this device got; the response is the server's. */
-  | { kind: "different"; response: SubmitCodingResponse }
+  | { kind: "different"; response: SubmitCodingResponse; big?: BigFailure[] }
   | { kind: "saving"; passed: boolean }
   | { kind: "updated" }
   | { kind: "error"; message: string };
@@ -45,6 +51,7 @@ export function useSubmitWithRetry(
   onSolvedLate?: () => void,
 ) {
   const assignmentId = lesson.assignment.id;
+  const serverCases = lesson.exercise.serverCases;
   const mutation = useSubmitCoding(lesson);
   // The saved submit belongs to the account that made it.
   const userId = useCurrentUser().data?.id;
@@ -84,7 +91,7 @@ export function useSubmitWithRetry(
       runOf: number,
       local?: SubmitCodingRequest,
     ) => {
-      const { status, agreed } = response.check;
+      const { status } = response.check;
       if (status === "checking") {
         setWatching({
           response,
@@ -101,19 +108,20 @@ export function useSubmitWithRetry(
         setOutcome(
           status === "error"
             ? { kind: "error", message: COULD_NOT_CHECK_TEXT }
-            : {
-                kind: response.passed
-                  ? "passed"
-                  : agreed === false
+            : response.passed
+              ? { kind: "passed", response }
+              : {
+                  kind: serverDisagrees(response, serverCases)
                     ? "different"
                     : "failed",
-                response,
-              },
+                  response,
+                  big: failedBigTests(response.check.results, serverCases),
+                },
         );
       }
       recorded.current(response);
     },
-    [],
+    [serverCases],
   );
 
   // The stream tells the page when a check ends. Without it (no stream, or
