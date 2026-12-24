@@ -1218,6 +1218,9 @@ export async function listMeetingInvitees(
     .where("r.workshop_id", "=", workshopId)
     .where("r.cancelled_at", "is", null)
     .orderBy("r.registered_at", "asc")
+    // Guests invited together share the time: keep them in one order.
+    .orderBy("u.display_name", "asc")
+    .orderBy("r.user_id", "asc")
     .execute();
 }
 

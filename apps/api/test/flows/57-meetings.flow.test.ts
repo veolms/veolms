@@ -423,9 +423,17 @@ await test("one save moves the time and takes a guest out: who stays is told onc
   );
   assert.equal(no.status, 200, JSON.stringify(no.body));
   const read = await admin.get<Meeting>(`/v1/meetings/${before.workshop.id}`);
+  assert.equal(read.body.data?.invitees.length, 3);
   assert.deepEqual(
-    read.body.data?.invitees.map((person) => person.declined),
-    [false, false, true],
+    read.body.data?.invitees
+      .filter((person) => person.declined)
+      .map((person) => person.userId),
+    [declines.userId],
+  );
+  // Invited together, yet always in the same order.
+  assert.deepEqual(
+    read.body.data?.invitees.map((person) => person.userId),
+    before.invitees.map((person) => person.userId),
   );
 
   const change = {
