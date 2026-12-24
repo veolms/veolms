@@ -97,8 +97,7 @@ test("a learner can reply to a discussion on a phone, and an unsaved change to i
 
   // An edit left without saving is still there on coming back.
   await page
-    .getByRole("button", { name: /^More actions/u })
-    .last()
+    .getByRole("button", { name: /^More actions for (?!discussion)/u })
     .click();
   await page.getByRole("menuitem", { name: "Edit" }).click();
   const edit = page.getByRole("textbox", { name: "Edit reply" });

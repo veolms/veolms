@@ -49,10 +49,10 @@ test("closing a list in a new workshop's form is not leaving it", async ({
   const course = await academy.createCourse({ title: "Streams for workshops" });
   await academy.signInAsAdmin();
   await page.goto("/workshops/new");
-  await page.getByLabel("Who it's for", { exact: true }).click();
+  await page.getByRole("button", { name: /^Who it's for/u }).click();
   await page.getByRole("option", { name: /course's learners/u }).click();
   await page.getByLabel(/^Title/u).fill("For one course");
-  await page.getByLabel("Course", { exact: true }).click();
+  await page.getByRole("button", { name: /^Course:/u }).click();
   await page.getByRole("option", { name: course.title }).click();
 
   // Saved: the panel is now this workshop's own, ready to publish.

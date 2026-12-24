@@ -70,6 +70,8 @@ test("turning the phone or resizing the window keeps what was typed", async ({
     });
     await question.getByRole("button", { name: "Leave" }).click();
     await expect(page).toHaveURL(/\/coupons$/u);
+    // The sheet is gone: its own button has the same name as the page's.
+    await expect(codeField(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Create coupon" }).first().click();
     await expect(discount(page)).toHaveValue("20");
     await expect(codeField(page)).not.toHaveValue("TURNED");

@@ -40,8 +40,8 @@ const refundsOfOrder = sql<number>`(
  */
 const refundsOfLine = sql<number>`(
   select coalesce(sum(case when r.order_item_id = oi.id then r.amount
-    else r.amount * oi.final_amount / nullif((
-      select sum(line.final_amount)::numeric from order_items line
+    else r.amount::numeric * oi.final_amount / nullif((
+      select sum(line.final_amount) from order_items line
       where line.order_id = o.id
     ), 0) end), 0)
   from refunds r

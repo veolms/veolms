@@ -16,7 +16,8 @@ const startedQuizKey = (accountId: string, quizId: string) =>
 /**
  * Edit lesson > Quiz makes a lesson's quiz at the first touch, and attaches
  * it only on Save as draft or Publish. Until then only this note says which
- * lesson its kept work belongs to.
+ * lesson it belongs to.
+ * shortcut: in this browser only, until Save puts the quiz on its lesson.
  */
 export function rememberStartedQuiz(
   accountId: string,
@@ -30,12 +31,19 @@ export function rememberStartedQuiz(
   }
 }
 
-/** The lesson `quizId` was started for in this browser, else null. */
-export function startedQuizLesson(accountId: string, quizId: string) {
+/** The quizzes started for `lessonId` in this browser. */
+export function quizzesStartedFor(accountId: string, lessonId: string) {
+  const prefix = startedQuizKey(accountId, "");
   try {
-    return window.localStorage.getItem(startedQuizKey(accountId, quizId));
+    return Object.keys(window.localStorage)
+      .filter(
+        (key) =>
+          key.startsWith(prefix) &&
+          window.localStorage.getItem(key) === lessonId,
+      )
+      .map((key) => key.slice(prefix.length));
   } catch {
-    return null;
+    return [];
   }
 }
 

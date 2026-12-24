@@ -27,7 +27,7 @@ import {
 import { useEdgeResize } from "../../../components/lesson-editor/useEdgeResize";
 import { getCoursePlayerPath } from "../../../learning/coursePlayerNavigation";
 import { getApiError, isFinalRefusal } from "../../../lib/api-error";
-import { startedQuizLesson } from "../../../quizzes/quizBuilderDraft";
+import { quizzesStartedFor } from "../../../quizzes/quizBuilderDraft";
 import { QuizSwitcher } from "../../../quizzes/part/QuizSwitcher";
 import { useRefreshNoteLinks } from "../../../services/lesson-notes";
 import { useQuiz } from "../../../services/quizzes";
@@ -166,37 +166,43 @@ export function LessonQuizPart({
     (record) => record.path.slice("quiz:".length).split(".")[0],
   );
   // The lesson's quiz is attached only on Save as draft or Publish. Left
-  // before that with work kept, it is opened again. Decided once, when the
-  // server has answered: undefined until then.
+  // before that, saved or not, it is opened again: one with work kept first.
+  // Decided once, when the server has answered: undefined until then.
   const drafts = useEditorDrafts();
   const [started, setStarted] = useState<string | null>();
+  const [notStarted, setNotStarted] = useState<readonly string[]>([]);
+  const notThis = (id: string) => setNotStarted((ids) => [...ids, id]);
   const candidate =
     started !== undefined || isLoading || isError || (drafts && !drafts.ready)
       ? undefined
       : (!hasLessonQuiz &&
           drafts &&
-          keptQuizIds.find(
-            (id) =>
-              !items.some((item) => item.quizId === id) &&
-              startedQuizLesson(drafts.userId, id!) === lessonId,
-          )) ||
+          quizzesStartedFor(drafts.userId, lessonId)
+            .filter(
+              (id) =>
+                !notStarted.includes(id) &&
+                !items.some((item) => item.quizId === id),
+            )
+            .sort(
+              (a, b) =>
+                Number(keptQuizIds.includes(b)) -
+                Number(keptQuizIds.includes(a)),
+            )[0]) ||
         null;
   const startedQuiz = useQuiz(candidate);
   if (candidate === null) setStarted(null);
-  else if (candidate && startedQuiz.data)
+  else if (candidate && startedQuiz.data) {
     // Only a published quiz can be on a lesson, so a published one may have
     // been taken off on purpose: it does not come back by itself.
-    setStarted(
-      startedQuiz.data.versions.some((version) => version.publishedAt)
-        ? null
-        : candidate,
-    );
-  else if (
+    if (startedQuiz.data.versions.some((version) => version.publishedAt))
+      notThis(candidate);
+    else setStarted(candidate);
+  } else if (
     candidate &&
     startedQuiz.error &&
     isFinalRefusal(getApiError(startedQuiz.error).status)
   )
-    setStarted(null);
+    notThis(candidate);
   const startedFailed = Boolean(candidate && startedQuiz.isError);
   const deciding = !hasLessonQuiz && started === undefined;
   // Kept work of a quiz no longer on the lesson: the "was deleted" line.

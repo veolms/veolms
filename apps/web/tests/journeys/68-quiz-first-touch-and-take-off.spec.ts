@@ -126,6 +126,24 @@ test("a question typed before the quiz is saved to the lesson is there on return
   expect(made.count).toBe(1);
 });
 
+test("a first quiz kept with Save at the top is there on return", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse();
+  await academy.signInAsAdmin();
+  const lessonId = course.lessons[1]!.id;
+  await page.goto(`/courses/${course.id}/edit/lessons/${lessonId}?part=quiz`);
+  await typeFirstQuestion(page, lessonId);
+  await page.getByRole("button", { name: /^Save( ·| \d|$)/u }).click();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.reload();
+  await expect(page.getByText(TYPED).first()).toBeVisible({ timeout: 90_000 });
+});
+
 test("a quiz deleted before it got to its lesson does not come back", async ({
   page,
   academy,
