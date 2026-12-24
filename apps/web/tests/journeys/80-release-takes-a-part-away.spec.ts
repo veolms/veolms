@@ -41,15 +41,34 @@ test("a reply being written survives an emoji picker that is gone", async ({
     `/learn/${course.slug}?lessonId=${lessonId}&thread=${data.id}&focus=comment`,
   );
   const reply = page.getByRole("textbox", { name: /^Reply to /u });
-  await reply.click();
-  await page.keyboard.type("Half a reply");
+  // The page is usable once the player is; a click before that is lost.
+  await expect(
+    page.getByRole("button", { name: /elapsed of 0:12/u }),
+  ).toBeVisible();
+  await expect(async () => {
+    await page.getByRole("button", { name: "Reply", exact: true }).click();
+    await expect(reply).toBeVisible({ timeout: 8_000 });
+  }).toPass();
+  // Into the box itself: typed before it has the keyboard, the letters are
+  // the player's shortcuts (space plays, f fills the screen).
+  await expect(async () => {
+    await reply.click();
+    await expect(reply).toBeFocused({ timeout: 2_000 });
+  }).toPass();
+  await reply.pressSequentially("Half a reply");
+  await expect(reply).toContainText("Half a reply");
   await page.evaluate(() => {
     (window as Marked).sameDocument = true;
   });
 
-  await page.getByRole("button", { name: "Insert emoji" }).last().click();
-
-  await expect(page.getByRole("alert")).toContainText("could not be loaded");
+  await page.getByRole("button", { name: "Show formatting" }).last().click();
+  // The toolbar slides open: a click on a button still moving misses it.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Insert emoji" }).last().click();
+    await expect(page.getByRole("alert")).toContainText("could not be loaded", {
+      timeout: 8_000,
+    });
+  }).toPass();
   expect(
     await page.evaluate(() => (window as Marked).sameDocument === true),
   ).toBe(true);
@@ -57,6 +76,7 @@ test("a reply being written survives an emoji picker that is gone", async ({
 
   // The reload the notice asks for keeps the reply too.
   await page.reload();
+  await page.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: /^Reply to /u }),
   ).toContainText("Half a reply");
