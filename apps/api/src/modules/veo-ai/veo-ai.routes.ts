@@ -3,8 +3,7 @@ import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
-import { createQuestionAiServices } from "../question-ai/question-ai.factory.ts";
-import { createToolRunnerDeps } from "./tools/tools.ts";
+import { createVeoAiRunnerDeps } from "./tools/runner-deps.ts";
 import { createVeoAiController } from "./veo-ai.controller.ts";
 
 const tags = ["VeoAI"];
@@ -16,16 +15,9 @@ const tags = ["VeoAI"];
  */
 const veoAiRoutes: RoutePlugin = async (app, options) => {
   const { requires } = createPermissionPreHandlers(options.database);
-  const built = createQuestionAiServices(options);
-  const controller = createVeoAiController({
-    ...createToolRunnerDeps(options.database, {
-      ...built.contextDeps,
-      confusion: built.confusion,
-      quizAuthoring: built.quizAuthoring,
-      quizAssignments: built.quizAssignments,
-    }),
-    logger: app.log,
-  });
+  const controller = createVeoAiController(
+    createVeoAiRunnerDeps(options, app.log),
+  );
 
   app.post(
     "/veo-ai/tools/:name",

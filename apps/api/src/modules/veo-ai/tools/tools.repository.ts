@@ -115,3 +115,15 @@ export async function listLessonQuizLatestPrompts(
     .execute();
   return rows.map((row) => row.prompt);
 }
+
+export async function findStaffName(
+  database: DatabaseExecutor,
+  userId: string,
+): Promise<string> {
+  const row = await database
+    .selectFrom("users")
+    .select("display_name")
+    .where("id", "=", userId)
+    .executeTakeFirstOrThrow();
+  return row.display_name;
+}

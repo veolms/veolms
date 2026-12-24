@@ -10,6 +10,8 @@ const uuid = z.uuid();
  * person publishes: there is no publish tool and no delete tool.
  */
 export const veoAiToolNameSchema = z.enum([
+  "whoami",
+  "check_confirm",
   "list_my_courses",
   "get_course_outline",
   "get_lecture_material",
@@ -211,6 +213,16 @@ export const pendingActionDraftSchema = z.object({
 });
 export type PendingActionDraft = z.infer<typeof pendingActionDraftSchema>;
 
+export const whoamiInputSchema = z.strictObject({});
+export const whoamiOutputSchema = z.object({
+  /** The staff person's own name; learners never have one here. */
+  staffName: z.string(),
+  roles: z.array(z.string()),
+  /** What an AI app may use now; `actions` is empty for a plain tool. */
+  doors: z.array(z.object({ door: z.string(), actions: z.array(z.string()) })),
+  guide: z.string(),
+});
+
 /** What the chat gets back from a confirm action. */
 export const pendingActionAnswerSchema = z.object({
   status: z.literal("waiting_for_confirm"),
@@ -229,3 +241,21 @@ export const pendingActionStateSchema = z.enum([
   "failed",
 ]);
 export type PendingActionState = z.infer<typeof pendingActionStateSchema>;
+
+export const checkConfirmInputSchema = z.strictObject({
+  /** One request; without it, every one still waiting. */
+  confirmId: uuid.optional(),
+});
+/** The chat's copy only: never the page's text, the input or the result. */
+export const checkConfirmOutputSchema = z.object({
+  requests: z.array(
+    z.object({
+      confirmId: uuid,
+      action: z.string(),
+      state: pendingActionStateSchema,
+      summary: z.string(),
+      createdAt: z.string(),
+      expiresAt: z.string(),
+    }),
+  ),
+});

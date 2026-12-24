@@ -4,6 +4,8 @@ import { sql, type Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import { createAuthorizationService } from "../../authorization/authorization.service.ts";
 import { assertCanManageCourse } from "../../quizzes/shared/quiz.types.ts";
+import { doorsOf, jobAllowed } from "../mcp/doors.ts";
+import { checkConfirm, whoami } from "./account.tools.ts";
 import { getCourseOutline, listMyCourses } from "./courses.tools.ts";
 import { getConfusionSummary, getLectureMaterial } from "./lecture.tools.ts";
 import {
@@ -11,12 +13,13 @@ import {
   getHouseStandard,
   saveQuizDraft,
 } from "./quiz.tools.ts";
-import type { AnyTool, ToolRunnerDeps } from "./registry.ts";
+import type { AnyTool, ToolActor, ToolRunnerDeps } from "./registry.ts";
 import { claimCall, finishCall } from "./tool-calls.repository.ts";
 import { codesFor } from "./learner-codes.repository.ts";
 import { createPendingActionService } from "../confirm/pending-actions.service.ts";
 import {
   findLessonQuizId,
+  findStaffName,
   listLessonFlags,
   listLessonQuizLatestPrompts,
 } from "./tools.repository.ts";
@@ -26,6 +29,8 @@ import type { ReadToolServices, ToolServices } from "./tool-services.ts";
 /** Every VeoAI tool. Short on purpose: each one costs tokens in MCP later. */
 export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
   [
+    whoami,
+    checkConfirm,
     listMyCourses,
     getCourseOutline,
     getLectureMaterial,
@@ -49,8 +54,22 @@ export function createToolRunnerDeps(
     | "lessonQuizId"
     | "assertCanManage"
     | "oneSaveAtATime"
+    | "pendingActions"
+    | "staffCard"
   >,
-): ToolRunnerDeps<ToolServices, ReadToolServices> {
+): ToolRunnerDeps<ToolServices, ReadToolServices> & {
+  /** The jobs this person may use through this connection, now. */
+  allowedJobs: (
+    actor: ToolActor,
+  ) => Promise<AnyTool<ToolServices, ReadToolServices>[]>;
+} {
+  const pendingActions = createPendingActionService({ database });
+  const allowedJobs = async (actor: ToolActor) => {
+    const granted = await createAuthorizationService(database).getCapabilities({
+      userId: actor.id,
+    });
+    return VEO_AI_TOOLS.filter((job) => jobAllowed(job, actor, granted));
+  };
   const assertAllowed = async (
     actor: { id: string },
     permission: Permission,
@@ -66,6 +85,14 @@ export function createToolRunnerDeps(
   };
   const services: ToolServices = {
     ...built,
+    pendingActions,
+    staffCard: async (actor) => {
+      const [staffName, jobs] = await Promise.all([
+        findStaffName(database, actor.id),
+        allowedJobs(actor),
+      ]);
+      return { staffName, doors: doorsOf(jobs) };
+    },
     lessonFlags: (lessonIds) => listLessonFlags(database, lessonIds),
     livePrompts: async (courseId, lessonId) => {
       const [live, latest] = await Promise.all([
@@ -122,6 +149,7 @@ export function createToolRunnerDeps(
   };
   return {
     assertAllowed,
+    allowedJobs,
     tools: VEO_AI_TOOLS,
     services,
     readServices,
@@ -129,7 +157,7 @@ export function createToolRunnerDeps(
     finishCall: (id, outcome, touched) =>
       finishCall(database, id, outcome, touched),
     assertCanManage: services.assertCanManage,
-    createPending: createPendingActionService({ database }).create,
+    createPending: pendingActions.create,
     codesFor: (staffId, learnerIds) => codesFor(database, staffId, learnerIds),
   };
 }

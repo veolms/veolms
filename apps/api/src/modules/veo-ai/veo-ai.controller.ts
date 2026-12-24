@@ -6,7 +6,7 @@ export function createVeoAiController(
   deps: ToolRunnerDeps<ToolServices, ReadToolServices>,
 ) {
   return {
-    /** One tool call from the app; MCP will call `runTool` with "mcp". */
+    /** One tool call from the app; `/mcp` calls `runTool` with "mcp". */
     callTool: async (request: FastifyRequest) => {
       const user = request.user!;
       return await runTool(

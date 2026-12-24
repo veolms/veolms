@@ -65,6 +65,8 @@ export interface ToolDefinition<In, Out, Services> {
   door: VeoAiDoor;
   /** Its action inside the door; none for a plain tool. */
   action?: string;
+  /** For a door's `help`: what the action does, and an input that works. */
+  help?: { does: string; example: unknown };
   ownership: ToolOwnership;
   /**
    * Its answer holds course or learner text, which could be written to
@@ -381,6 +383,6 @@ export async function runTool<Services, ReadServices>(
   }
   await finish("ok");
   return tool.untrusted && via === "mcp"
-    ? { data: output, note: VEO_AI_DATA_NOTE }
+    ? { note: VEO_AI_DATA_NOTE, data: output }
     : output;
 }

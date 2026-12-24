@@ -2,14 +2,15 @@
  * What must never work with a connected AI app, and what ends a connection:
  * a change of the account's email, "sign out everywhere", its second step
  * switched off, its staff role gone. The admin's switch survives a save of
- * the other security settings.
+ * the other security settings. The tokens work on `/mcp` only, and nothing
+ * else works there. A page inside VS Code cannot make or end a connection.
  */
 import "./setup/mcp-env.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
-import { grantPlatformRole } from "@veolms/database";
+import { grantPlatformRole, revokePlatformRole } from "@veolms/database";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import {
@@ -17,7 +18,9 @@ import {
   signedInAdmin,
   signedUpLearner,
   startFlowApp,
+  type FlowClient,
 } from "./setup/flow-app.ts";
+import { createCourse } from "./setup/flow-courses.ts";
 import { enrolTotp } from "./setup/flow-mfa.ts";
 
 // App modules load after the flow setup has pointed the settings at the
@@ -180,6 +183,198 @@ await test("losing the staff role ends the person's connections", async () => {
   });
   assert.equal(done.status, 200, JSON.stringify(done.body));
   await assertEnded(made, "role removed");
+});
+
+const allowAiApps = (allowAiApps: boolean) =>
+  admin.patch("/v1/platform/settings", { security: { allowAiApps } });
+const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+const LIST = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+/** A call to `/mcp` as an AI app sends it. */
+const mcp = (headers: Record<string, string>, client = flow.visitor()) =>
+  client.request("POST", "/mcp", LIST, {
+    accept: "application/json, text/event-stream",
+    ...headers,
+  });
+
+/** The person's sign-in inside a page shown by the VS Code extension. */
+async function vsCodePage(browser: FlowClient) {
+  const handoff = await browser.post<{ code: string }>(
+    "/v1/auth/editor/handoff",
+  );
+  assert.equal(handoff.status, 200, JSON.stringify(handoff.body));
+  const editor = flow.visitor();
+  const exchanged = await editor.post<{ token: string }>(
+    "/v1/auth/editor/exchange",
+    { code: handoff.body.data!.code },
+  );
+  const embed = await editor.request<{ code: string }>(
+    "POST",
+    "/v1/auth/editor/embed-code",
+    {},
+    bearer(exchanged.body.data!.token),
+  );
+  const page = flow.visitor();
+  await page.request(
+    "GET",
+    `/v1/auth/editor/embed?code=${encodeURIComponent(embed.body.data!.code)}&next=${encodeURIComponent("/lessons/1?embed=editor")}`,
+    undefined,
+    { "sec-fetch-dest": "iframe" },
+  );
+  assert.ok(await page.whoAmI(), "the page is signed in");
+  return page;
+}
+
+await test("a page inside VS Code cannot make a key, list or end a connection", async () => {
+  const person = await staff("mcpvscode");
+  const made = await keyWithRequest(person.userId);
+  const page = await vsCodePage(person.client);
+  const answers = [
+    await page.post("/v1/ai-connections/keys", {
+      name: "Mine",
+      proof: { kind: "code", code: person.codes[0] },
+    }),
+    await page.get("/v1/ai-connections"),
+    await page.delete(`/v1/ai-connections/${made.connectionId}`),
+  ];
+  for (const answer of answers) {
+    assert.equal(answer.status, 401);
+    assert.equal(answer.body.error?.code, "SESSION_REQUIRED");
+  }
+  assert.ok(await connections.authenticate(made.key));
+});
+
+await test("/mcp takes a live token in the Authorization header, and nothing else", async () => {
+  const person = await staff("mcpdoor");
+  const { key } = await keyWithRequest(person.userId);
+  assert.equal((await mcp(bearer(key))).status, 200);
+  const connection = await connections.createConnection({
+    userId: person.userId,
+    appName: "Test app",
+    clientId: "veo_client_test",
+    returnHost: "localhost",
+    checked: false,
+    scopes: ["procodrr.read"],
+    mfaAt: new Date(),
+  });
+  const tokens = await connections.issueTokens(connection);
+  assert.equal((await mcp(bearer(tokens.accessToken))).status, 200);
+
+  assert.equal((await mcp(bearer(tokens.refreshToken))).status, 401);
+  assert.equal((await mcp(bearer("veo_key_made-up"))).status, 401);
+  assert.equal((await mcp({}, person.client)).status, 401, "the cookie alone");
+  assert.equal(
+    (await mcp({ ...bearer(key), origin: "https://evil.test" })).status,
+    403,
+  );
+  for (const method of ["GET", "DELETE"] as const) {
+    const answer = await flow
+      .visitor()
+      .request(method, "/mcp", undefined, bearer(key));
+    assert.equal(answer.status, 405, method);
+  }
+
+  // Swapping the refresh token: the new ones work, using the old one again
+  // ends the whole connection.
+  const next = await connections.rotate(tokens.refreshToken, "veo_client_test");
+  assert.equal((await mcp(bearer(next!.accessToken))).status, 200);
+  assert.equal(
+    await connections.rotate(tokens.refreshToken, "veo_client_test"),
+    null,
+  );
+  assert.equal((await mcp(bearer(next!.accessToken))).status, 401);
+});
+
+await test("a refresh token used twice at once gives new tokens once, and ends the connection", async () => {
+  const person = await staff("mcptwice");
+  const connection = await connections.createConnection({
+    userId: person.userId,
+    appName: "Test app",
+    clientId: "veo_client_twice",
+    returnHost: "localhost",
+    checked: false,
+    scopes: ["procodrr.read"],
+    mfaAt: new Date(),
+  });
+  const { refreshToken } = await connections.issueTokens(connection);
+  assert.equal(await connections.rotate(refreshToken, "another_app"), null);
+  const both = await Promise.all([
+    connections.rotate(refreshToken, "veo_client_twice"),
+    connections.rotate(refreshToken, "veo_client_twice"),
+  ]);
+  assert.ok(both.filter(Boolean).length <= 1);
+  const row = await flow.database
+    .selectFrom("ai_connections")
+    .select("revoked_at")
+    .where("id", "=", connection.id)
+    .executeTakeFirstOrThrow();
+  assert.ok(row.revoked_at);
+});
+
+await test("the admin's switch stops every connected app at once", async () => {
+  const person = await staff("mcpswitch");
+  const { key } = await keyWithRequest(person.userId);
+  assert.equal((await allowAiApps(false)).status, 200);
+  const off = await mcp(bearer(key));
+  assert.equal(off.status, 403);
+  assert.match(JSON.stringify(off.body), /Connected AI apps are turned off\./);
+  const refused = await person.client.post("/v1/ai-connections/keys", {
+    name: "While off",
+    proof: { kind: "code", code: person.codes[0] },
+  });
+  assert.equal(refused.status, 403);
+  assert.equal((await allowAiApps(true)).status, 200);
+  assert.equal((await mcp(bearer(key))).status, 200);
+});
+
+await test("with the staff role gone, the next call is signed out", async () => {
+  const person = await staff("mcpexstaff");
+  const { key } = await keyWithRequest(person.userId);
+  // Taken in the database, so only the check at the call itself can notice.
+  await flow.database.transaction().execute((trx) =>
+    revokePlatformRole(trx, {
+      userId: person.userId,
+      roleId: SYSTEM_ROLES.instructor.id,
+    }),
+  );
+  clearAllCaches();
+  assert.equal((await mcp(bearer(key))).status, 401);
+});
+
+await test("an AI app's token is signed out everywhere but on /mcp", async () => {
+  const person = await staff("mcpelsewhere");
+  const { key } = await keyWithRequest(person.userId);
+  const connection = await connections.createConnection({
+    userId: person.userId,
+    appName: "Test app",
+    clientId: "veo_client_else",
+    returnHost: "localhost",
+    checked: false,
+    scopes: ["procodrr.read"],
+    mfaAt: new Date(),
+  });
+  const { accessToken } = await connections.issueTokens(connection);
+  const course = await createCourse(flow, { lessons: [{}] });
+  for (const token of [key, accessToken]) {
+    const as = (method: "GET" | "POST", url: string) =>
+      flow
+        .visitor()
+        .request(
+          method,
+          url,
+          method === "POST" ? {} : undefined,
+          bearer(token),
+        );
+    for (const answer of [
+      await as("POST", "/v1/auth/editor/embed-code"),
+      await as(
+        "GET",
+        `/v1/courses/${course.id}/lessons/${course.lessons[0]!.id}/notes`,
+      ),
+      await as("GET", "/v1/ai-connections"),
+      await as("POST", "/v1/veo-ai/tools/list_my_courses"),
+    ])
+      assert.equal(answer.status, 401, JSON.stringify(answer.body));
+  }
 });
 
 await flow.close();

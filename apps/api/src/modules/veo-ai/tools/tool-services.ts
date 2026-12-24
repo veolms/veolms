@@ -2,8 +2,10 @@ import type { Permission } from "@veolms/contracts";
 import type { AssignmentService } from "../../quizzes/assignments/assignment.service.ts";
 import type { AuthoringService as QuizAuthoringService } from "../../quizzes/authoring/authoring.service.ts";
 import type { CourseService } from "../../courses/course/course.service.ts";
+import type { PendingActionService } from "../confirm/pending-actions.service.ts";
 import type { ConfusionService } from "../confusion/confusion.service.ts";
 import type { LectureContextDeps } from "../context/lecture-context.ts";
+import type { ToolActor } from "./registry.ts";
 
 /** What lessons already have, as sets of lesson ids. */
 export interface LessonFlags {
@@ -35,6 +37,13 @@ export interface ToolServices extends LectureContextDeps {
     courseId: string,
     permission: Permission,
   ) => Promise<void>;
+  /** The person's requests that wait for their Confirm. */
+  pendingActions: Pick<PendingActionService, "get" | "listOpen">;
+  /** The staff person's own name, and what an AI app may use for them. */
+  staffCard: (actor: ToolActor) => Promise<{
+    staffName: string;
+    doors: { door: string; actions: string[] }[];
+  }>;
   /** The quiz attached to the lecture, if any. */
   lessonQuizId: (courseId: string, lessonId: string) => Promise<string | null>;
   /** Runs `work` while no other save on this lecture runs (two saves take turns). */
