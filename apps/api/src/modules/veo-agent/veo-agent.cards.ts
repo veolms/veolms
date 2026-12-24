@@ -34,6 +34,8 @@ export interface StoredTask {
   withFiles: boolean;
   /** Files on the message (they come along when it is the first item). */
   attachmentCount: number;
+  /** A voice message whose words these are, sent after the files. */
+  voiceSeq?: number;
 }
 
 export interface StoredTicket {
@@ -46,6 +48,8 @@ export interface StoredTicket {
   unsure: Array<"category" | "priority">;
   duplicate: VeoAgentDuplicate | null;
   attachmentCount: number;
+  /** A voice message whose words these are, sent after the files. */
+  voiceSeq?: number;
   /** Set after it is made: who took it and why (team members see it). */
   routing: { name: string; reason: string } | null;
 }
@@ -67,6 +71,8 @@ export interface StoredAsk {
     | "recipient"
     | "recipient_name"
     | "message_text";
+  /** A voice message whose words these are, sent after the files. */
+  voiceSeq?: number;
   /** A message still being put together. */
   message?: { to: TaskPerson | null; text: string };
   /** The item's words (the message, or this bullet of it). */
