@@ -2074,7 +2074,8 @@ export function createChatRepository() {
         message_seq: string | null;
       }>`
         update chat_uploads u
-          set removed_at = now(), message_deleted = true
+          -- A voice message's words go with its file.
+          set removed_at = now(), message_deleted = true, transcript = null
           where u.id = any (${[...ids]}::uuid[])
             and u.owner_id = ${ownerId}::uuid
             and not u.is_copy
