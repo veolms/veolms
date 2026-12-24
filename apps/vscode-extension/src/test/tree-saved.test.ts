@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import type { z } from "zod";
 
-import { ApiError } from "../api.ts";
+import { ApiError, WrongAccountError } from "../api.ts";
 import { labLocations } from "../lab-layout.ts";
 import { createContinue } from "../last-opened.ts";
 import type { SavedOutlines } from "../saved-outline.ts";
@@ -225,6 +225,43 @@ describe("tree with a saved copy", () => {
     }
   });
 
+  it("an outline asked for first but answered last does not put older lessons back", async () => {
+    const saved = memory();
+    const { model, replies, settle } = waiting(saved);
+    const one = lesson();
+    const newest = outlineOf([{ ...one, done: true }]);
+    const first = model.outline(SITE, course.id);
+    await settle();
+    const second = model.outline(SITE, course.id, true);
+    await settle();
+    replies[1]!(newest);
+    await second;
+    replies[0]!(outlineOf([one]));
+    const done = (o: unknown) =>
+      (o as typeof newest).sections[0]!.lessons.map(
+        (l) => (l as { done: boolean }).done,
+      );
+    assert.deepEqual(done(await first), [true]);
+    assert.deepEqual(done(await model.outline(SITE, course.id)), [true]);
+    assert.deepEqual(done(saved.kept.get(`o|a|${SITE}|${course.id}`)), [true]);
+  });
+
+  it("a saved outline is not given to an account that signed in while the saved list was read", async () => {
+    const saved = memory();
+    let account = "a";
+    saved.kept.set(`o|a|${SITE}|${course.id}`, outlineOf([lesson()]));
+    saved.readCourses = async () => {
+      account = "b";
+      return undefined;
+    };
+    const model = setup({
+      saved,
+      who: () => account,
+      error: () => new ApiError(0, "offline"),
+    });
+    await assert.rejects(model.outline(SITE, course.id), WrongAccountError);
+  });
+
   it("a reply asked for before a refresh never replaces the newer one", async () => {
     const saved = memory();
     const { model, replies, settle } = waiting(saved);
@@ -245,7 +282,13 @@ describe("tree with a saved copy", () => {
       replies[0]!(older);
       await first;
     };
-    await twice(() => model.children(undefined), listOf(0), listOf(1));
+    // The older list still names a course the learner has left.
+    const left = { id: id(), title: "Git", slug: "git" };
+    await twice(
+      () => model.children(undefined),
+      { courses: [...listOf(0).courses, left] },
+      listOf(1),
+    );
     const [c] = await model.children(undefined);
     assert.equal(model.describe(c!).description, "50%");
     assert.deepEqual(saved.kept.get(`c|a|${SITE}`), listOf(1).courses);

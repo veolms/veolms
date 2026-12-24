@@ -406,15 +406,19 @@ export function createLabs(deps: LabsDeps) {
   async function prepareLab(
     args: LabArgs,
   ): Promise<{ folder: string; entryFile: string } | undefined> {
+    const account = await deps.who?.(args.site);
     const outline = await model.outline(args.site, args.courseId);
     const location = labLocations(outline).get(args.assignmentId);
     if (!location) return void showInfo(NO_LAB);
     const root = await pickRoot(args.site, args.courseId, {
       kind: "lab",
       ...args,
+      account,
     });
     if (!root) return undefined;
-    const made = await serial(() => setup.ensureLab(args.site, root, location));
+    const made = await serial(() =>
+      setup.ensureLab(args.site, root, location, account),
+    );
     // The known spelling of the folder, so Run and sync see one folder, not two.
     const folder = known.add(made.folder);
     const { entryFile, skipped } = made;
@@ -931,8 +935,12 @@ export function createLabs(deps: LabsDeps) {
         await vscode.commands.executeCommand(id("getStarted"));
       // Anything else is from an older version: taken above, and dropped.
       else if (action.kind === "lab") {
-        const { site, courseId, lessonId, assignmentId } = action;
-        await openLab({ site, courseId, lessonId, assignmentId });
+        const { site, courseId, lessonId, assignmentId, account } = action;
+        if (
+          account === undefined ||
+          (await resumeSection({ site, account }, async (s) => deps.who?.(s)))
+        )
+          await openLab({ site, courseId, lessonId, assignmentId });
       }
     },
     dispose: () => {

@@ -269,6 +269,8 @@ export function createTreeModel({
   let refreshedAt = 0;
   // The number of the request that gave each course's count.
   const countedAt = new Map<string, number>();
+  // The same for each remembered outline.
+  const outlineAt = new Map<string, number>();
   // The lesson marked "You are here".
   let here: { site: string; courseId: string; lessonId: string } | undefined;
 
@@ -331,6 +333,9 @@ export function createTreeModel({
     }
     // A saved copy is not remembered, so the next refresh asks the server again.
     if (online) {
+      const newer = outlines.get(key);
+      if (newer && asked < outlineAt.get(key)!) return newer;
+      outlineAt.set(key, asked);
       outlines.set(key, fresh);
       loaded?.(fresh);
     }
