@@ -19,6 +19,7 @@ import { test } from "node:test";
 import { VEO_AGENT_USER_ID, grantPlatformRole } from "@veolms/database";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
+import { config } from "../../src/config.ts";
 import { setAiProviderForTests } from "../../src/modules/ai/index.ts";
 import type {
   AiDecisionAnswer,
@@ -1341,6 +1342,415 @@ await test("a card's type can turn an idea into a report, and a report into feed
     { category: "course" },
   );
   assert.notEqual(unknown.status, 200);
+});
+
+// -------------------------------------------- voice messages become words
+
+/** Speech-to-text, faked: the real provider talks to this instead. */
+const soniox = {
+  url: "http://soniox.flow.test",
+  /** What the next recording says. */
+  says: "",
+  /** Every recording comes back as one Soniox could not read. */
+  broken: false,
+  /** Set to make the job wait, as a long recording does. */
+  gate: null as Promise<void> | null,
+  uploads: 0,
+};
+
+const WEBM = Buffer.concat([
+  Buffer.from([0x1a, 0x45, 0xdf, 0xa3]),
+  Buffer.from("a voice recording"),
+]);
+const PICTURE = Buffer.from("a screenshot");
+
+/**
+ * Runs with a speech-to-text key set, the fake answering at its address, and
+ * the storage's signed links giving the files' bytes.
+ */
+async function listening(run: () => Promise<void>) {
+  const realFetch = globalThis.fetch;
+  const { SONIOX_API_KEY, SONIOX_API_URL } = config;
+  config.SONIOX_API_KEY = "soniox.flow.test.key.0000000083";
+  config.SONIOX_API_URL = soniox.url;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith(process.env.STORAGE_ENDPOINT!)) {
+      return new Response(new Uint8Array(/\.png/.test(url) ? PICTURE : WEBM));
+    }
+    if (!url.startsWith(soniox.url)) return await realFetch(input, init);
+    const path = `${init?.method} ${new URL(url).pathname}`;
+    const json = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body), { status });
+    if (path === "POST /v1/files") {
+      soniox.uploads += 1;
+      return json(201, { id: "file-1" });
+    }
+    if (path === "POST /v1/transcriptions") {
+      return json(201, { id: "job-1", status: "queued" });
+    }
+    if (path === "GET /v1/transcriptions/job-1") {
+      await soniox.gate;
+      return json(
+        200,
+        soniox.broken
+          ? { status: "error", error_type: "invalid_audio_file" }
+          : { status: "completed", audio_duration_ms: 4_000 },
+      );
+    }
+    if (path === "GET /v1/transcriptions/job-1/transcript") {
+      return json(200, { text: soniox.says });
+    }
+    return new Response(null, { status: 204 });
+  };
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = realFetch;
+    config.SONIOX_API_KEY = SONIOX_API_KEY;
+    config.SONIOX_API_URL = SONIOX_API_URL;
+    Object.assign(soniox, { says: "", broken: false, gate: null });
+  }
+}
+
+/** Sends one file, with or without words; answers the message's number. */
+async function sendFile(
+  client: FlowClient,
+  roomId: string,
+  kind: "audio" | "image",
+  body = "",
+) {
+  const bytes = kind === "audio" ? WEBM : PICTURE;
+  const started = ok<{ uploadId: string; uploadUrl: string }>(
+    await client.post(`/v1/chat/rooms/${roomId}/uploads`, {
+      kind,
+      ...(kind === "audio"
+        ? {
+            name: "voice-message.weba",
+            mimeType: "audio/webm;codecs=opus",
+            durationMs: 4_000,
+          }
+        : { name: "screen.png", mimeType: "image/png" }),
+      size: bytes.length,
+    }),
+  );
+  flow.storage.upload(started.uploadUrl, bytes);
+  ok(await client.post(`/v1/chat/uploads/${started.uploadId}/complete`));
+  return ok<{ message: { seq: number } }>(
+    await client.post(`/v1/chat/rooms/${roomId}/messages`, {
+      clientId: crypto.randomUUID(),
+      body,
+      attachmentIds: [started.uploadId],
+    }),
+    201,
+  ).message.seq;
+}
+
+type Said = {
+  seq: number;
+  body: string;
+  sender: { id: string };
+  attachments: Array<{ kind: string; transcript: string | null }>;
+};
+
+const messagesOf = async (client: FlowClient, roomId: string) =>
+  ok<{ messages: Said[] }>(
+    await client.get(`/v1/chat/rooms/${roomId}/messages`),
+  ).messages;
+
+const transcriptOf = async (client: FlowClient, roomId: string, seq: number) =>
+  (await messagesOf(client, roomId)).find((message) => message.seq === seq)
+    ?.attachments[0]?.transcript;
+
+async function until(check: () => Promise<boolean>, what: string) {
+  for (let wait = 0; wait < 150; wait += 1) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.fail(what);
+}
+
+const agentReplied = (client: FlowClient, roomId: string, words: RegExp) =>
+  until(
+    async () =>
+      (await agentSaid(client, roomId)).some((body) => words.test(body)),
+    `the agent did not say ${words}`,
+  );
+
+const filesOf = async (ticketId: string) =>
+  (
+    await flow.database
+      .selectFrom("support_attachments")
+      .select("mime_type")
+      .where("ticket_id", "=", ticketId)
+      .execute()
+  )
+    .map((row) => row.mime_type)
+    .sort();
+
+await test("without a speech-to-text key a voice message is asked about, as before", async () => {
+  const speaker = await person("vanokey", "Nikhil Nokey");
+  const room = await openChat(speaker.client);
+  const seq = await sendFile(speaker.client, room, "audio");
+  await agentReplied(speaker.client, room, /can't see or hear files yet/);
+  assert.equal(await transcriptOf(speaker.client, room, seq), null);
+  assert.ok(!(await auditActions(speaker.userId)).includes("transcribe"));
+});
+
+await test("a voice message is written out under it and read as typed words; a forwarded copy has no words", async () => {
+  const speaker = await person("vaheard", "Hema Heard");
+  const words = "The video has a problem, it stops after a minute";
+  const course = await createCourse(flow, {
+    title: "Voice words",
+    pricing: "free",
+  });
+  await enrollForFree(speaker.client, course);
+  const group = ok<{ room: { id: string } }>(
+    await admin.post(`/v1/chat/courses/${course.id}/room`),
+  ).room.id;
+  ok(
+    await admin.patch(`/v1/chat/rooms/${group}/settings`, {
+      postingPolicy: "everyone",
+    }),
+  );
+  const room = await openChat(speaker.client);
+  await listening(async () => {
+    soniox.says = words;
+    const seq = await sendFile(speaker.client, room, "audio");
+    const [card] = await waitFor(speaker.client, room, seq);
+    assert.equal(card!.kind, "ticket");
+    assert.match(String(card!.draft?.content), /stops after a minute/);
+    assert.equal(card!.draft?.attachmentCount, 1);
+    assert.equal(await transcriptOf(speaker.client, room, seq), words);
+    const stored = await flow.database
+      .selectFrom("chat_uploads")
+      .select("transcript")
+      .where("room_id", "=", room)
+      .execute();
+    assert.deepEqual(stored, [{ transcript: words }]);
+
+    const audit = await flow.database
+      .selectFrom("veo_agent_audit")
+      .selectAll()
+      .where("user_id", "=", speaker.userId)
+      .execute();
+    const row = audit.find((one) => one.action === "transcribe");
+    assert.equal(row?.ok, true);
+    assert.ok(
+      !JSON.stringify(audit).includes("stops after"),
+      "the audit trail holds no words",
+    );
+
+    const made = ok<{ card: Card }>(
+      await post(speaker.client, `${card!.id}/confirm`),
+    ).card;
+    assert.deepEqual(await filesOf(made.result!.id), ["audio/webm"]);
+
+    ok(
+      await speaker.client.post("/v1/chat/forward", {
+        fromRoomId: room,
+        seqs: [seq],
+        toRoomIds: [group],
+      }),
+    );
+    const copy = (await messagesOf(speaker.client, group)).at(-1)!;
+    assert.equal(copy.attachments[0]!.kind, "audio");
+    assert.equal(copy.attachments[0]!.transcript, null);
+    const copies = await flow.database
+      .selectFrom("chat_uploads")
+      .select("transcript")
+      .where("room_id", "=", group)
+      .execute();
+    assert.deepEqual(copies, [{ transcript: null }]);
+  });
+});
+
+await test("a question is answered by voice", async () => {
+  const speaker = await person("vaanswer", "Anil Answer");
+  await grantPlatformRole(flow.database, {
+    userId: speaker.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const room = await openChat(speaker.client);
+  const [question] = await turn(speaker.client, room, "?");
+  assert.equal(question!.kind, "ask");
+  await listening(async () => {
+    soniox.says = "Rahul should fix the footer links";
+    const seq = await sendFile(speaker.client, room, "audio");
+    const [card] = await waitFor(speaker.client, room, seq);
+    assert.equal(card!.kind, "task");
+    assert.match(String(card!.draft?.description), /fix the footer links/);
+    assert.equal(card!.draft?.attachmentCount, 1);
+    const old = (await cardsOf(speaker.client, room)).find(
+      (one) => one.id === question!.id,
+    );
+    assert.equal(old!.state, "cancelled");
+  });
+});
+
+await test("a photo then a voice message: both files reach the ticket", async () => {
+  const speaker = await person("vaphoto", "Pooja Photo");
+  const room = await openChat(speaker.client);
+  await listening(async () => {
+    const photo = await sendFile(speaker.client, room, "image");
+    await agentReplied(speaker.client, room, /can't see or hear files yet/);
+    soniox.says = "The video has a problem, see the picture";
+    const voice = await sendFile(speaker.client, room, "audio");
+    const [card] = await waitFor(speaker.client, room, photo);
+    assert.equal(card!.kind, "ticket");
+    assert.equal(card!.draft?.attachmentCount, 2);
+    assert.equal(await transcriptOf(speaker.client, room, voice), soniox.says);
+    const made = ok<{ card: Card }>(
+      await post(speaker.client, `${card!.id}/confirm`),
+    ).card;
+    assert.deepEqual(await filesOf(made.result!.id), [
+      "audio/webm",
+      "image/png",
+    ]);
+  });
+});
+
+await test("a photo then a voice message: both files reach the task", async () => {
+  const speaker = await person("vaphototask", "Tara Task");
+  await grantPlatformRole(flow.database, {
+    userId: speaker.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const room = await openChat(speaker.client);
+  await listening(async () => {
+    const photo = await sendFile(speaker.client, room, "image");
+    await agentReplied(speaker.client, room, /can't see or hear files yet/);
+    soniox.says = "Task for Rahul: redraw the banner in this picture";
+    await sendFile(speaker.client, room, "audio");
+    const [card] = await waitFor(speaker.client, room, photo);
+    assert.equal(card!.kind, "task");
+    const made = ok<{ card: Card }>(
+      await post(speaker.client, `${card!.id}/confirm`),
+    ).card;
+    const files = await flow.database
+      .selectFrom("task_attachments")
+      .select("mime_type")
+      .where("task_id", "=", made.result!.id)
+      .execute();
+    assert.deepEqual(files.map((file) => file.mime_type).sort(), [
+      "audio/webm",
+      "image/png",
+    ]);
+  });
+});
+
+await test("a voice message that cannot be heard gets a plain reply, and the typed words that follow take it along", async () => {
+  const speaker = await person("vabroken", "Bina Broken");
+  const room = await openChat(speaker.client);
+  await listening(async () => {
+    soniox.broken = true;
+    const seq = await sendFile(speaker.client, room, "audio");
+    await agentReplied(speaker.client, room, /couldn't listen to that/);
+    assert.equal(await transcriptOf(speaker.client, room, seq), null);
+    assert.equal((await cardsOf(speaker.client, room)).length, 0);
+    const failed = await flow.database
+      .selectFrom("veo_agent_audit")
+      .select(["ok", "error_code"])
+      .where("user_id", "=", speaker.userId)
+      .where("action", "=", "transcribe")
+      .executeTakeFirstOrThrow();
+    assert.deepEqual(failed, { ok: false, error_code: "rejected" });
+
+    await write(speaker.client, room, "The video has a problem");
+    const [card] = await waitFor(speaker.client, room, seq);
+    assert.equal(card!.draft?.attachmentCount, 1);
+
+    soniox.broken = false;
+    soniox.says = "";
+    await sendFile(speaker.client, room, "audio");
+    await agentReplied(speaker.client, room, /couldn't hear any words/);
+  });
+});
+
+await test("trying a failed card again does not listen a second time", async () => {
+  const speaker = await person("vaagain", "Gita Again");
+  const room = await openChat(speaker.client);
+  await listening(async () => {
+    soniox.says = "The video has a problem with sound";
+    const before = soniox.uploads;
+    down = true;
+    let failed: Card;
+    try {
+      const seq = await sendFile(speaker.client, room, "audio");
+      [failed] = (await waitFor(speaker.client, room, seq)) as [Card];
+    } finally {
+      down = false;
+    }
+    assert.equal(failed.state, "failed");
+    const again = ok<{ card: Card }>(
+      await post(speaker.client, `${failed.id}/retry`),
+    ).card;
+    assert.equal(again.kind, "ticket");
+    assert.equal(again.draft?.attachmentCount, 1);
+    assert.equal(soniox.uploads, before + 1);
+  });
+});
+
+await test("words typed while a voice message is being heard wait their turn", async () => {
+  const speaker = await person("vaquick", "Qadir Quick");
+  const room = await openChat(speaker.client);
+  await listening(async () => {
+    const started = soniox.uploads;
+    let release = () => {};
+    soniox.gate = new Promise((resolve) => (release = resolve));
+    soniox.says = "The video has a problem with sound";
+    const voice = await sendFile(speaker.client, room, "audio");
+    await until(async () => soniox.uploads > started, "not being heard");
+    const typed = await write(
+      speaker.client,
+      room,
+      "I also have a payment problem",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal((await cardsOf(speaker.client, room)).length, 0);
+    release();
+    const [spoken] = await waitFor(speaker.client, room, voice);
+    const [written] = await waitFor(speaker.client, room, typed);
+    assert.equal(spoken!.draft?.attachmentCount, 1);
+    assert.equal(written!.draft?.attachmentCount, 0);
+    assert.equal((await cardsOf(speaker.client, room)).length, 2);
+  });
+});
+
+await test("a voice message deleted while it is being heard leaves no words and no card", async () => {
+  const speaker = await person("vagone", "Gopal Gone");
+  const room = await openChat(speaker.client);
+  await listening(async () => {
+    const started = soniox.uploads;
+    let release = () => {};
+    soniox.gate = new Promise((resolve) => (release = resolve));
+    soniox.says = "The video has a problem nobody should read";
+    const seq = await sendFile(speaker.client, room, "audio");
+    await until(async () => soniox.uploads > started, "not being heard");
+    ok(
+      await speaker.client.delete(
+        `/v1/chat/rooms/${room}/messages/${seq}?for=everyone`,
+      ),
+    );
+    release();
+    await until(
+      async () => (await auditActions(speaker.userId)).includes("transcribe"),
+      "the recording was never heard out",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const stored = await flow.database
+      .selectFrom("chat_uploads")
+      .select("transcript")
+      .where("room_id", "=", room)
+      .execute();
+    assert.deepEqual(stored, [{ transcript: null }]);
+    assert.equal((await cardsOf(speaker.client, room)).length, 0);
+    assert.equal(
+      (await agentSaid(speaker.client, room)).length,
+      1,
+      "only the welcome",
+    );
+  });
 });
 
 await flow.close();
