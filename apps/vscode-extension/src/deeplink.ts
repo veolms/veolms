@@ -23,9 +23,10 @@ export interface DeepLinkDeps {
 
 /**
  * `vscode://veolms.veolms/open?site=<origin>&course=<id>&lesson=<id>&kind=notes|quiz`
- * (and the same with the other editors' schemes: `cursor://`, `antigravity-ide://`
- * and so on). The link names a lesson; it never names a page: the quiz and
- * notes views find what they need in the course's outline.
+ * or `...&kind=lab&lab=<assignmentId>` (and the same with the other editors'
+ * schemes: `cursor://`, `antigravity-ide://` and so on). The link names a lesson
+ * and at most one of its labs; it never names a page: what opens is found in the
+ * course's outline.
  *
  * `.../try?site=<origin>&course=<id>&lesson=<id>&index=<n>` is a note's "Try it":
  * it names the n-th code example of a lesson's notes. It works only for a site
@@ -75,15 +76,18 @@ export function createDeepLink(deps: DeepLinkDeps) {
     const courseId = params.get("course") ?? "";
     const lessonId = params.get("lesson") ?? "";
     const kind = params.get("kind");
+    const lab = params.get("lab") ?? "";
     if (
       !UUID.test(courseId) ||
       !UUID.test(lessonId) ||
-      (kind !== "notes" && kind !== "quiz")
+      (kind !== "notes" && kind !== "quiz" && kind !== "lab") ||
+      (kind === "lab" && !UUID.test(lab))
     ) {
       deps.showError("Could not open the link: it does not name a lesson.");
       return;
     }
     const args: OpenArgs = { site: origin, courseId, lessonId, kind };
+    if (kind === "lab") args.assignmentId = lab;
 
     if (deps.fixedSite && origin !== deps.fixedSite) return refuse();
 

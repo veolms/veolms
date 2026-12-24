@@ -108,6 +108,21 @@ describe("tree with a saved copy", () => {
     assert.equal(model.describe(c2!).label, "Node");
   });
 
+  it("opening a course keeps the saved list's percent over an older saved outline's", async () => {
+    const saved = memory();
+    saved.kept.set(`c|a|${SITE}`, [
+      { ...course, progress: { done: 3, total: 4 } },
+    ]);
+    saved.kept.set(
+      `o|a|${SITE}|${course.id}`,
+      outlineOf([lesson({ done: true }), lesson(), lesson(), lesson()]),
+    );
+    const model = setup({ saved, error: () => new ApiError(0, "offline") });
+    const { c, kids } = await labels(model);
+    assert.equal(kids[0]!.kind, "section");
+    assert.equal(model.describe(c).description, "75%");
+  });
+
   it("a server error (500) also falls back", async () => {
     const saved = memory();
     saved.kept.set(`c|a|${SITE}`, [course]);
