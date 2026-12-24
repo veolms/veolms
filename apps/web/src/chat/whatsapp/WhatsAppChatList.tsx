@@ -1,17 +1,23 @@
 import type { WhatsAppChatFilter } from "@veolms/contracts";
+import { NotePencilIcon as NotePencil } from "@phosphor-icons/react/NotePencil";
 import { useState } from "react";
 
+import { Button } from "../../components/Button";
 import { FilterChips } from "../../components/FilterChips";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
 import { useDebounce } from "../../hooks/useDebounce";
+import { shownNumber } from "../../marketing/whatsapp/templates/shownNumber";
 import { productName } from "../../routing/routeDescriptors";
 import {
+  useStartWhatsAppChat,
   useWhatsAppChats,
   useWhatsAppUnreadChats,
 } from "../../services/whatsapp-chats";
-import { SearchBox } from "../ChatControls";
+import { chatIconButton, SearchBox } from "../ChatControls";
 import { ChatListSkeleton } from "../ChatSkeletons";
 import { ChatSwitch } from "../ChatSwitch";
+import { NewWhatsAppChatPanel } from "./NewWhatsAppChatPanel";
+import { typedNumber } from "./typedNumber";
 import { WhatsAppChatRow } from "./WhatsAppChatRow";
 
 const FILTERS: Array<{ id: WhatsAppChatFilter; label: string }> = [
@@ -31,9 +37,16 @@ export const WHATSAPP_SEARCH_ID = "whatsapp-chat-search";
 export function WhatsAppChatList({
   selectedId,
   onSelect,
+  starting,
+  onStarting,
+  onToast,
 }: {
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** The "New chat" panel is over the list. */
+  starting: boolean;
+  onStarting: (starting: boolean) => void;
+  onToast: (message: string) => void;
 }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<WhatsAppChatFilter>("all");
@@ -41,6 +54,17 @@ export function WhatsAppChatList({
   const list = useWhatsAppChats({ filter, search: term || undefined });
   const unread = useWhatsAppUnreadChats(true);
   const { chats } = list;
+  const start = useStartWhatsAppChat();
+  // A search that finds nobody may be a number to write to.
+  const number = term && list.data && !chats.length ? typedNumber(term) : null;
+
+  if (starting)
+    return (
+      <NewWhatsAppChatPanel
+        onBack={() => onStarting(false)}
+        onStarted={onSelect}
+      />
+    );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -48,6 +72,15 @@ export function WhatsAppChatList({
         <h1 className="m-0 min-w-0 flex-1 truncate text-[1.2rem] font-bold tracking-[-0.01em] text-(--text) @[18rem]/chat-head:text-[1.4rem]">
           {productName} Chats
         </h1>
+        <button
+          type="button"
+          className={`${chatIconButton} size-11`}
+          onClick={() => onStarting(true)}
+          aria-label="New chat"
+          title="New chat (Ctrl+Alt+N)"
+        >
+          <NotePencil size={24} />
+        </button>
       </div>
       <ChatSwitch value="whatsapp" />
       <SearchBox
@@ -111,6 +144,23 @@ export function WhatsAppChatList({
           >
             {term ? `No chats match “${term}”.` : EMPTY[filter]}
           </p>
+        ) : null}
+        {number ? (
+          <div className="flex justify-center">
+            <Button
+              variant="helper"
+              className="h-11!"
+              disabled={start.isPending}
+              onClick={() =>
+                start.mutate(number, {
+                  onSuccess: (chat) => onSelect(chat.id),
+                  onError: (error) => onToast(error.message),
+                })
+              }
+            >
+              Message {shownNumber(number)}
+            </Button>
+          </div>
         ) : null}
       </div>
     </div>
