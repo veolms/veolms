@@ -42,6 +42,7 @@ import { ButtonList } from "./ButtonList";
 import { CarouselCard } from "./CarouselCard";
 import { ContentCard } from "./ContentCard";
 import { IdentityCard } from "./IdentityCard";
+import { TemplateSlotsContext } from "./mediaSlots";
 import { NameLanguageCard } from "./NameLanguageCard";
 import { OfferCard } from "./OfferCard";
 import { ProblemsContext, focusField } from "./problems";
@@ -103,6 +104,8 @@ export function WhatsAppTemplateEditor({
   const [card, setCard] = useState<number | null>(0);
   const [failure, setFailure] = useState("");
   const [discarding, setDiscarding] = useState(false);
+  /** Counts "Start over": the fields then start afresh. */
+  const [restarts, setRestarts] = useState(0);
   const [sentId, setSentId] = useState<string | null>(null);
   // Follows Meta's decision while it is awaited.
   const sent = useWhatsAppTemplate(sentId);
@@ -216,244 +219,254 @@ export function WhatsAppTemplateEditor({
   const title = template ? "Edit template" : "Create template";
   return (
     <ProblemsContext.Provider value={context}>
-      <main
-        className="mx-auto grid w-full max-w-[1800px] gap-5"
-        aria-labelledby="whatsapp-editor-title"
-      >
-        <header className={cn("grid gap-3 border-b pb-4", dividerClass)}>
-          <PageHeading
-            id="whatsapp-editor-title"
-            title={title}
-            onNavigateBack={leave}
-          />
-          <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
-            <StepLine<EditorStep>
-              current={step}
-              onStep={goTo}
-              steps={STEPS.map((item) => ({
-                ...item,
-                state: item.id < step || step === 3 ? "done" : "todo",
-                // Only back, and not after submitting.
-                open: item.id < step && step < 3,
-              }))}
+      <TemplateSlotsContext.Provider value={form.fileSlots}>
+        <main
+          className="mx-auto grid w-full max-w-[1800px] gap-5"
+          aria-labelledby="whatsapp-editor-title"
+        >
+          <header className={cn("grid gap-3 border-b pb-4", dividerClass)}>
+            <PageHeading
+              id="whatsapp-editor-title"
+              title={title}
+              onNavigateBack={leave}
             />
-            <div className="flex flex-wrap items-center gap-3">
-              {form.isDraft && step === 2 ? (
-                <WorkshopSaveStatus status={form.status} error={form.error} />
-              ) : step === 2 && form.hasKeptEdits ? (
-                <p className="m-0 text-[13px] text-(--muted)">
-                  Kept on this device until you submit
-                </p>
-              ) : null}
-              {step === 2 ? (
-                <PreviewSheet draft={draft} activeCard={card} />
+            <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
+              <StepLine<EditorStep>
+                current={step}
+                onStep={goTo}
+                steps={STEPS.map((item) => ({
+                  ...item,
+                  state: item.id < step || step === 3 ? "done" : "todo",
+                  // Only back, and not after submitting.
+                  open: item.id < step && step < 3,
+                }))}
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                {form.isDraft && step === 2 ? (
+                  <WorkshopSaveStatus status={form.status} error={form.error} />
+                ) : step === 2 && form.hasKeptEdits ? (
+                  <p className="m-0 text-[13px] text-(--muted)">
+                    Kept on this device until you submit
+                  </p>
+                ) : null}
+                {step === 2 ? (
+                  <PreviewSheet draft={draft} activeCard={card} />
+                ) : null}
+              </div>
+            </div>
+          </header>
+
+          {step < 3 && form.restoredEdits ? (
+            <RestoredNotice
+              onStartOver={() => {
+                form.forgetEdits();
+                setRestarts((count) => count + 1);
+              }}
+            >
+              {form.changedSince
+                ? "Your unsaved changes are back. The template has changed since."
+                : "Your unsaved changes are back."}
+            </RestoredNotice>
+          ) : null}
+
+          {step < 3 && editsLeft ? (
+            <NoticeBanner>
+              {noEditsLeft
+                ? "This template has no edits left for now. Meta allows 1 a day and 10 in 30 days."
+                : `Edits left: ${editsLeft.today} today, ${editsLeft.month} in these 30 days.`}
+              {template?.inUse
+                ? ` ${template.inUse === 1 ? "1 campaign uses" : `${template.inUse} campaigns use`} it and will wait while Meta checks your changes.`
+                : ""}
+            </NoticeBanner>
+          ) : null}
+          {step < 3 &&
+          template?.status === "rejected" &&
+          template.rejectionReason ? (
+            <ErrorBanner>{rejectionText(template.rejectionReason)}</ErrorBanner>
+          ) : null}
+
+          <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22.5rem] xl:gap-9">
+            {/* The margins keep a focused field clear of the bottom bar. */}
+            <div
+              key={restarts}
+              className="grid min-w-0 gap-4 [&_:is(input,textarea,button)]:scroll-my-36"
+            >
+              {step === 1 ? (
+                <SetUpStep
+                  draft={draft}
+                  type={type}
+                  locked={!form.isDraft}
+                  onChange={setDraft}
+                  onType={(next) => setElsewhere(next.kind ? null : next)}
+                />
+              ) : step === 2 ? (
+                <>
+                  <IdentityCard draft={draft} />
+                  <NameLanguageCard {...cardProps} locked={!form.isDraft} />
+                  {draft.category === "authentication" ? (
+                    <AuthenticationCard {...cardProps} />
+                  ) : (
+                    <>
+                      <ContentCard {...cardProps} />
+                      {draft.kind === "limited_time_offer" ? (
+                        <OfferCard {...cardProps} />
+                      ) : null}
+                      {draft.kind === "carousel" ? (
+                        <CarouselCard
+                          {...cardProps}
+                          active={card}
+                          onActive={setCard}
+                        />
+                      ) : (
+                        <EditorCard
+                          title="Buttons"
+                          optional={draft.kind === "standard"}
+                          description={
+                            draft.kind === "standard"
+                              ? "Up to ten. More than three show as a list."
+                              : undefined
+                          }
+                        >
+                          <ButtonList
+                            kind={draft.kind}
+                            path="buttons"
+                            buttons={draft.buttons}
+                            onChange={(buttons) => patch({ buttons })}
+                          />
+                        </EditorCard>
+                      )}
+                    </>
+                  )}
+                  {draft.category === "marketing" ? null : (
+                    <ValidityCard {...cardProps} />
+                  )}
+                </>
+              ) : result ? (
+                <SubmitStep draft={draft} template={result} />
               ) : null}
             </div>
-          </div>
-        </header>
-
-        {step < 3 && form.restoredEdits ? (
-          <RestoredNotice onStartOver={form.forgetEdits}>
-            {form.changedSince
-              ? "Your unsaved changes are back. The template has changed since."
-              : "Your unsaved changes are back."}
-          </RestoredNotice>
-        ) : null}
-
-        {step < 3 && editsLeft ? (
-          <NoticeBanner>
-            {noEditsLeft
-              ? "This template has no edits left for now. Meta allows 1 a day and 10 in 30 days."
-              : `Edits left: ${editsLeft.today} today, ${editsLeft.month} in these 30 days.`}
-            {template?.inUse
-              ? ` ${template.inUse === 1 ? "1 campaign uses" : `${template.inUse} campaigns use`} it and will wait while Meta checks your changes.`
-              : ""}
-          </NoticeBanner>
-        ) : null}
-        {step < 3 &&
-        template?.status === "rejected" &&
-        template.rejectionReason ? (
-          <ErrorBanner>{rejectionText(template.rejectionReason)}</ErrorBanner>
-        ) : null}
-
-        <div className="grid w-full min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_22.5rem] xl:gap-9">
-          {/* The margins keep a focused field clear of the bottom bar. */}
-          <div className="grid min-w-0 gap-4 [&_:is(input,textarea,button)]:scroll-my-36">
             {step === 1 ? (
-              <SetUpStep
-                draft={draft}
-                type={type}
-                locked={!form.isDraft}
-                onChange={setDraft}
-                onType={(next) => setElsewhere(next.kind ? null : next)}
-              />
-            ) : step === 2 ? (
-              <>
-                <IdentityCard draft={draft} />
-                <NameLanguageCard {...cardProps} locked={!form.isDraft} />
-                {draft.category === "authentication" ? (
-                  <AuthenticationCard {...cardProps} />
-                ) : (
-                  <>
-                    <ContentCard {...cardProps} />
-                    {draft.kind === "limited_time_offer" ? (
-                      <OfferCard {...cardProps} />
-                    ) : null}
-                    {draft.kind === "carousel" ? (
-                      <CarouselCard
-                        {...cardProps}
-                        active={card}
-                        onActive={setCard}
-                      />
-                    ) : (
-                      <EditorCard
-                        title="Buttons"
-                        optional={draft.kind === "standard"}
-                        description={
-                          draft.kind === "standard"
-                            ? "Up to ten. More than three show as a list."
-                            : undefined
-                        }
-                      >
-                        <ButtonList
-                          kind={draft.kind}
-                          path="buttons"
-                          buttons={draft.buttons}
-                          onChange={(buttons) => patch({ buttons })}
-                        />
-                      </EditorCard>
-                    )}
-                  </>
-                )}
-                {draft.category === "marketing" ? null : (
-                  <ValidityCard {...cardProps} />
-                )}
-              </>
-            ) : result ? (
-              <SubmitStep draft={draft} template={result} />
-            ) : null}
-          </div>
-          {step === 1 ? (
-            <PreviewCard
-              draft={exampleDraft(draft.category, type)}
-              className="xl:sticky xl:top-4"
-            >
-              <PreviewNote title="This template is good for">
-                {type.goodFor}
-              </PreviewNote>
-              <PreviewNote title="Template areas that you can customise">
-                {type.areas}
-              </PreviewNote>
-            </PreviewCard>
-          ) : (
-            <PreviewCard
-              draft={draft}
-              activeCard={card}
-              className={cn(
-                "xl:sticky xl:top-4",
-                step === 2 && "hidden xl:block",
-              )}
-            />
-          )}
-        </div>
-
-        <StepBar error={failure}>
-          {step === 3 ? (
-            <>
-              <Button
-                variant="quiet"
-                className="mr-auto"
-                onClick={() =>
-                  result?.status === "rejected" && sentId
-                    ? onNavigatePage?.(whatsAppTemplateEditPath(sentId))
-                    : onNavigatePage?.(
-                        `${WHATSAPP_NEW_TEMPLATE_PATH}?again=${sentId}`,
-                      )
-                }
+              <PreviewCard
+                draft={exampleDraft(draft.category, type)}
+                className="xl:sticky xl:top-4"
               >
-                {result?.status === "rejected"
-                  ? "Edit template"
-                  : "Create another"}
-              </Button>
-              {result?.status === "approved" ? (
+                <PreviewNote title="This template is good for">
+                  {type.goodFor}
+                </PreviewNote>
+                <PreviewNote title="Template areas that you can customise">
+                  {type.areas}
+                </PreviewNote>
+              </PreviewCard>
+            ) : (
+              <PreviewCard
+                draft={draft}
+                activeCard={card}
+                className={cn(
+                  "xl:sticky xl:top-4",
+                  step === 2 && "hidden xl:block",
+                )}
+              />
+            )}
+          </div>
+
+          <StepBar error={failure}>
+            {step === 3 ? (
+              <>
                 <Button
-                  variant="helper"
+                  variant="quiet"
+                  className="mr-auto"
                   onClick={() =>
-                    onNavigatePage?.(
-                      newCampaignPath({
-                        channel: "whatsapp",
-                        templateId: result.id,
-                      }),
-                    )
+                    result?.status === "rejected" && sentId
+                      ? onNavigatePage?.(whatsAppTemplateEditPath(sentId))
+                      : onNavigatePage?.(
+                          `${WHATSAPP_NEW_TEMPLATE_PATH}?again=${sentId}`,
+                        )
                   }
                 >
-                  Use in a campaign
+                  {result?.status === "rejected"
+                    ? "Edit template"
+                    : "Create another"}
                 </Button>
-              ) : null}
-              <Button onClick={toList}>Done</Button>
-            </>
-          ) : (
-            <>
-              <Button
-                variant="quiet"
-                className="mr-auto"
-                onClick={() =>
-                  form.isSaved || !form.isDraft
-                    ? setDiscarding(true)
-                    : leaveUnsaved()
-                }
-              >
-                Discard
-              </Button>
-              {step === 2 ? (
-                <>
-                  <Button variant="quiet" onClick={() => goTo(1)}>
-                    Previous
-                  </Button>
+                {result?.status === "approved" ? (
                   <Button
-                    onClick={() => void submit()}
-                    disabled={form.isSending || noEditsLeft}
-                    aria-busy={form.isSending}
+                    variant="helper"
+                    onClick={() =>
+                      onNavigatePage?.(
+                        newCampaignPath({
+                          channel: "whatsapp",
+                          templateId: result.id,
+                        }),
+                      )
+                    }
                   >
-                    {form.isSending ? "Submitting…" : "Submit for Review"}
+                    Use in a campaign
                   </Button>
-                </>
-              ) : elsewhere ? (
-                <a
-                  href={WHATSAPP_MANAGER_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={buttonClassName()}
+                ) : null}
+                <Button onClick={toList}>Done</Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="quiet"
+                  className="mr-auto"
+                  onClick={() =>
+                    form.isSaved || !form.isDraft
+                      ? setDiscarding(true)
+                      : leaveUnsaved()
+                  }
                 >
-                  Open WhatsApp Manager
-                  <External size={16} weight="bold" aria-hidden="true" />
-                </a>
-              ) : (
-                <Button onClick={() => goTo(2)}>Next</Button>
-              )}
-            </>
-          )}
-        </StepBar>
+                  Discard
+                </Button>
+                {step === 2 ? (
+                  <>
+                    <Button variant="quiet" onClick={() => goTo(1)}>
+                      Previous
+                    </Button>
+                    <Button
+                      onClick={() => void submit()}
+                      disabled={form.isSending || noEditsLeft}
+                      aria-busy={form.isSending}
+                    >
+                      {form.isSending ? "Submitting…" : "Submit for Review"}
+                    </Button>
+                  </>
+                ) : elsewhere ? (
+                  <a
+                    href={WHATSAPP_MANAGER_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={buttonClassName()}
+                  >
+                    Open WhatsApp Manager
+                    <External size={16} weight="bold" aria-hidden="true" />
+                  </a>
+                ) : (
+                  <Button onClick={() => goTo(2)}>Next</Button>
+                )}
+              </>
+            )}
+          </StepBar>
 
-        <ConfirmActionModal
-          id="whatsapp-template-discard"
-          isOpen={discarding}
-          isPending={remove.isPending}
-          onClose={() => setDiscarding(false)}
-          onConfirm={() => void discard()}
-          icon={Trash}
-          tone="danger"
-          title={form.isDraft ? "Discard this template?" : "Discard changes?"}
-          description={
-            form.isDraft
-              ? "Everything you wrote in it is deleted."
-              : "The template stays as it is in Meta."
-          }
-          cancelLabel="Keep editing"
-          confirmLabel="Discard"
-          pendingLabel="Discarding…"
-        />
-      </main>
+          <ConfirmActionModal
+            id="whatsapp-template-discard"
+            isOpen={discarding}
+            isPending={remove.isPending}
+            onClose={() => setDiscarding(false)}
+            onConfirm={() => void discard()}
+            icon={Trash}
+            tone="danger"
+            title={form.isDraft ? "Discard this template?" : "Discard changes?"}
+            description={
+              form.isDraft
+                ? "Everything you wrote in it is deleted."
+                : "The template stays as it is in Meta."
+            }
+            cancelLabel="Keep editing"
+            confirmLabel="Discard"
+            pendingLabel="Discarding…"
+          />
+        </main>
+      </TemplateSlotsContext.Provider>
     </ProblemsContext.Provider>
   );
 }
