@@ -144,6 +144,9 @@ export function SidePanel(props: SidePanelProps) {
   );
   const variant =
     size === "desktop" && props.wideList && !roomForWideList ? "tablet" : size;
+  // Read by a frame as it goes: closed, or only changed for another one?
+  const variantRef = useRef(variant);
+  variantRef.current = variant;
   // Stepping with the arrows can reach a row outside the screen.
   useEffect(() => {
     const frame = requestAnimationFrame(revealOpenRow);
@@ -166,7 +169,7 @@ export function SidePanel(props: SidePanelProps) {
   return variant === "tablet" ? (
     <TabletPanel {...over} />
   ) : (
-    <PhonePanel {...over} />
+    <PhonePanel {...over} variantRef={variantRef} />
   );
 }
 
@@ -426,7 +429,14 @@ function TabletPanel({
 const PHONE_REST = 0.7;
 const PHONE_STOPS = [PHONE_REST, 1];
 
-function PhonePanel({ itemId, noun, onClose, step, children }: SidePanelProps) {
+function PhonePanel({
+  itemId,
+  noun,
+  onClose,
+  step,
+  children,
+  variantRef,
+}: SidePanelProps & { variantRef: RefObject<SidePanelVariant> }) {
   const [open, setOpen] = useState(true);
   const [stop, setStop] = useState<number | null>(PHONE_REST);
   const dismissThenRef = useRef<DrawerDismissThen | null>(null);
@@ -471,20 +481,15 @@ function PhonePanel({ itemId, noun, onClose, step, children }: SidePanelProps) {
     >
       <DrawerContent
         aria-label={`${capitalize(noun)} details`}
-        finalFocus={() => {
-          // A turned phone moves the content, and its focus, to another
-          // frame: that is no closing, so the focus stays there.
-          const active = document.activeElement;
-          const elsewhere =
-            active &&
-            active !== document.body &&
-            !active.closest("[data-slot=drawer-popup]");
-          return !elsewhere &&
-            openedFrom instanceof HTMLElement &&
-            openedFrom.isConnected
+        // A turned phone moves the content, and its focus, to another frame:
+        // that is no closing, so the focus stays there.
+        finalFocus={() =>
+          variantRef.current === "phone" &&
+          openedFrom instanceof HTMLElement &&
+          openedFrom.isConnected
             ? openedFrom
-            : false;
-        }}
+            : false
+        }
         // The part of the sheet below the screen's edge is kept empty, so
         // what sits at the panel's foot (a reply box, its buttons) shows at
         // 70% too. Read here because the drawer's own variable is not
