@@ -137,25 +137,37 @@ export const saveQuizDraft = defineTool({
   permission: "quiz.create",
   courseOf: (input) => input.courseId,
   run: async (services: ToolServices, actor, input) => {
-    const { lesson, check } = await checkForLesson(
-      services,
-      input,
-      input.questions,
-    );
-    if (!check.ok) return { saved: false, quizId: null, check };
-
+    // The AI's option ids mean nothing here, and a repeated one fails the insert.
     const questions = input.questions.map((question, position) => ({
       ...question,
+      options: question.options.map(({ id: _id, ...option }) => option),
       position: question.position ?? position,
     }));
-    // Two saves on one lecture take turns, so the second finds the first's quiz.
+    // Two saves on one lecture take turns, so the second finds the first's
+    // quiz, and its repeat check sees the first's questions.
     return await services.oneSaveAtATime(input.lessonId, async () => {
+      const { lesson, check } = await checkForLesson(
+        services,
+        input,
+        input.questions,
+      );
+      if (!check.ok) return { saved: false, quizId: null, check };
+
       const existing = await services.lessonQuizId(
         input.courseId,
         input.lessonId,
       );
       if (existing) {
-        for (const question of input.questions)
+        // The editor's own route asks for this; `addQuestion` alone does not
+        // for the quiz's creator.
+        await services.assertCanManage(
+          actor,
+          input.courseId,
+          "quiz.questions.manage",
+        );
+        // shortcut: one transaction per question, so a database failure midway
+        // keeps the ones before it; give the quiz service a batch add if seen.
+        for (const question of questions)
           await services.quizAuthoring.addQuestion(actor, existing, {
             ...question,
             position: undefined,

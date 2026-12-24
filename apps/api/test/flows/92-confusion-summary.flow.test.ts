@@ -112,7 +112,7 @@ const quizCalls = () =>
 
 const course = await createCourse(flow, {
   pricing: "free",
-  lessons: [{ preview: true }, {}, {}, {}, {}, {}, {}, {}],
+  lessons: [{ preview: true }, {}, {}, {}, {}, {}, {}, {}, {}, {}],
 });
 const lesson = (n: number) => course.lessons[n]!.id;
 
@@ -498,6 +498,142 @@ await test("the ledger names the feature, where the call came from and the instr
         row.recipe_version === "quiz-2026-12-22",
     ),
     JSON.stringify(rows),
+  );
+});
+
+// A second writer: the first is near the limit of 20 comments a minute.
+const { client: writer } = await signedUpLearner(flow, "meera");
+assert.equal((await enrollForFree(writer, course)).status, 200);
+
+await test("the name of the person replied to is removed, also when their own reply is hidden", async () => {
+  const {
+    client: other,
+    learner: otherNames,
+    userId: otherId,
+  } = await signedUpLearner(flow, "rahul");
+  assert.equal((await enrollForFree(other, course)).status, 200);
+  const thread = await comment(writer, lesson(8), "What is a stream?");
+  await comment(writer, lesson(8), "What is backpressure?");
+  await comment(writer, lesson(8), "When do I call pipe?");
+  const theirs = await other.post<{ id: string }>(
+    `/v1/threads/${thread}/replies`,
+    { content: "A stream is a file." },
+  );
+  assert.equal(theirs.status, 201, JSON.stringify(theirs.body));
+  const answer = await writer.post(`/v1/threads/${thread}/replies`, {
+    content: "Rahul, that is wrong",
+    replyToReplyId: theirs.body.data!.id,
+  });
+  assert.equal(answer.status, 201, JSON.stringify(answer.body));
+  const hidden = await admin.post(
+    `/v1/courses/${course.id}/moderation/replies/${theirs.body.data!.id}`,
+    { action: "hide" },
+  );
+  assert.equal(hidden.status, 200, JSON.stringify(hidden.body));
+  assert.ok(otherId && otherNames.displayName.includes("rahul"));
+
+  const done = await draft(lesson(8));
+  assert.equal(done.type, "done", JSON.stringify(done));
+  const summary = summaryCalls().at(-1)!;
+  assert.ok(summary.user.includes("[name], that is wrong"), summary.user);
+  assert.doesNotMatch(summary.user, /rahul/i);
+});
+
+await test("one teacher's work builds at most 40 summaries in 24 hours", async () => {
+  const { user_id: adminId } = await flow.database
+    .selectFrom("ai_usage")
+    .select("user_id")
+    .where("feature", "=", "confusion.summary")
+    .executeTakeFirstOrThrow();
+  const { built } = await flow.database
+    .selectFrom("ai_usage")
+    .select((eb) => eb.fn.countAll<string>().as("built"))
+    .where("feature", "=", "confusion.summary")
+    .where("user_id", "=", adminId)
+    .executeTakeFirstOrThrow();
+  await flow.database
+    .insertInto("ai_usage")
+    .values(
+      Array.from({ length: 40 - Number(built) }, () => ({
+        user_id: adminId,
+        feature: "confusion.summary",
+        provider: "anthropic",
+        model: "flow-cap-test",
+        status: "ok" as const,
+        error_code: null,
+        subject_id: null,
+      })),
+    )
+    .execute();
+
+  await comment(writer, lesson(9), "What is a cluster?");
+  await comment(writer, lesson(9), "What is a worker thread?");
+  await comment(writer, lesson(9), "When do I fork?");
+  const before = summaryCalls().length;
+  const done = await draft(lesson(9));
+  await flow.database
+    .deleteFrom("ai_usage")
+    .where("model", "=", "flow-cap-test")
+    .execute();
+
+  assert.equal(done.type, "done", JSON.stringify(done));
+  assert.equal(summaryCalls().length, before, "no 41st summary call");
+});
+
+await test("a course-wide run's spent money includes its summary calls", async () => {
+  const run = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }],
+  });
+  assert.equal((await enrollForFree(writer, run)).status, 200);
+  const lessonId = run.lessons[0]!.id;
+  for (const content of [
+    "What is a module?",
+    "What does require cache?",
+    "When is exports empty?",
+  ]) {
+    const made = await writer.post(
+      `/v1/courses/${run.id}/lessons/${lessonId}/threads`,
+      {
+        courseId: run.id,
+        lessonId,
+        kind: "comment",
+        content,
+        visibility: "public",
+      },
+    );
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+  }
+  await flow.database.deleteFrom("ai_usage").execute();
+
+  const started = await admin.post(`/v1/courses/${run.id}/question-jobs`, {
+    coding: false,
+    questionsPerQuiz: 3,
+    types: ["single_choice"],
+  });
+  assert.equal(started.status, 201, JSON.stringify(started.body));
+  type Run = { status: string; spentUsd: number };
+  let job: Run | null = null;
+  for (let wait = 0; wait < 120; wait += 1) {
+    const latest = await admin.get<{ job: Run | null }>(
+      `/v1/courses/${run.id}/question-jobs/latest`,
+    );
+    job = latest.body.data!.job;
+    if (job && ["done", "failed", "cancelled"].includes(job.status)) break;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.equal(job?.status, "done", JSON.stringify(job));
+
+  const rows = await flow.database
+    .selectFrom("ai_usage")
+    .select(["feature", "cost_usd"])
+    .execute();
+  assert.ok(rows.some((row) => row.feature === "confusion.summary"));
+  const cost = rows.reduce((sum, row) => sum + Number(row.cost_usd), 0);
+  // The run shows its spend to four decimals.
+  assert.ok(
+    Math.abs(job!.spentUsd - cost) <= 0.00005 + 1e-9,
+    `spent ${job!.spentUsd}, the calls cost ${cost}`,
   );
 });
 

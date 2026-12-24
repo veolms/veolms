@@ -13,7 +13,13 @@ export interface LessonComment {
   likes: number;
   userId: string;
   createdAt: Date;
-  replies: { id: string; text: string; userId: string }[];
+  replies: {
+    id: string;
+    text: string;
+    userId: string;
+    /** Who it answers: named in it, even when their own reply is not read. */
+    replyToUserId?: string | null;
+  }[];
 }
 
 const KINDS = ["comment", "question"] as const;
@@ -64,7 +70,7 @@ export async function listLessonComments(
 
   const replies = await database
     .selectFrom("learning_replies")
-    .select(["id", "thread_id", "plain_text", "user_id"])
+    .select(["id", "thread_id", "plain_text", "user_id", "reply_to_user_id"])
     .where(
       "thread_id",
       "in",
@@ -78,7 +84,12 @@ export async function listLessonComments(
   const repliesOf = new Map<string, LessonComment["replies"]>();
   for (const reply of replies) {
     const list = repliesOf.get(reply.thread_id) ?? [];
-    list.push({ id: reply.id, text: reply.plain_text, userId: reply.user_id });
+    list.push({
+      id: reply.id,
+      text: reply.plain_text,
+      userId: reply.user_id,
+      replyToUserId: reply.reply_to_user_id,
+    });
     repliesOf.set(reply.thread_id, list);
   }
 

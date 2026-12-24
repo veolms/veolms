@@ -148,7 +148,11 @@ export function enoughSignal(input: SignalInput): boolean {
   );
 }
 
-/** No summary yet, an old one, or enough new comments since it was built. */
+/**
+ * No summary yet, an old one, enough new comments since it was built, or
+ * one made without comments (none then, or the switch was off) when there
+ * are now enough to read.
+ */
 export function isStale(
   row: { built_at: Date; comment_count: number } | undefined,
   now: Date,
@@ -157,6 +161,8 @@ export function isStale(
   if (!row) return true;
   const ageMs = now.getTime() - new Date(row.built_at).getTime();
   if (ageMs > CONFUSION.staleDays * 24 * 60 * 60 * 1_000) return true;
+  if (row.comment_count === 0 && commentsNow >= CONFUSION.minComments)
+    return true;
   return commentsNow - row.comment_count >= CONFUSION.newComments;
 }
 

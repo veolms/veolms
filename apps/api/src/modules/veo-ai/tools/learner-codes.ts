@@ -90,7 +90,8 @@ export async function toLearnerCodes(
   return mapped(value, codes);
 }
 
-const EMAIL = /[^\s@"]+@[^\s@"]+\.[a-z]{2,}/iu;
+// Bounded: open-ended runs take quadratic time on a long text with no match.
+const EMAIL = /[^\s@"]{1,64}@[^\s@"]{1,255}\.[a-z]{2,}/iu;
 // Ten or more digits with spaces, dashes, dots or brackets between. UUIDs
 // and ISO dates are taken out first, so their digits do not count.
 const PHONE = /(?<!\w)\+?\(?\d(?:[ .()-]{0,2}\d){9,}(?!\w)/u;

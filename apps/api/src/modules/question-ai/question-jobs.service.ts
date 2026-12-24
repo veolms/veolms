@@ -597,6 +597,7 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
         job.course_id,
         item.lesson_id,
         signal,
+        job.id,
       );
       const quiz = await quizAi.writeQuiz(
         actor,
