@@ -9,6 +9,7 @@ import {
   messageProblems,
   messageValuesFrom,
   previewValues,
+  withCourseName,
   withDefaults,
 } from "./messageFields.ts";
 
@@ -84,4 +85,14 @@ await test("a saved name in a course's place becomes an empty box", () => {
   // Unfinished, so the step is too, and it is left out when saved.
   assert.deepEqual(messageProblems(draft, typed), ["Fill in Course name."]);
   assert.ok(!("body.course_name" in campaignVariablesOf(typed).values));
+});
+
+await test("a picked course names only the boxes still empty", () => {
+  const { values } = withDefaults(draft, messageValuesFrom({ values: {} }));
+  const filled = withCourseName(draft, values, "Git in a week");
+  assert.deepEqual(filled["body.course_name"], {
+    source: "text",
+    value: "Git in a week",
+  });
+  assert.deepEqual(withCourseName(draft, filled, "React"), filled);
 });

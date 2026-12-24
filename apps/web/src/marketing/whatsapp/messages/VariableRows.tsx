@@ -23,6 +23,7 @@ import {
   sampleOf,
   takesOfferCode,
   variableTitle,
+  withCourseName,
   type LocationFields,
   type MessageValues,
   type ValueSource,
@@ -243,7 +244,14 @@ export function VariableRows({
       <LinkRows
         draft={draft}
         links={typed.links}
-        onChange={(links) => onChange({ links })}
+        onChange={(links, courseTitle) =>
+          onChange({
+            links,
+            ...(courseTitle
+              ? { values: withCourseName(draft, typed.values, courseTitle) }
+              : {}),
+          })
+        }
       />
       {takesOfferCode(draft, typed) ? (
         <OfferCodeField
