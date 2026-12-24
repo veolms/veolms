@@ -226,6 +226,9 @@ describe("lab sync", () => {
         | ((message: string, choices: string[]) => Promise<string | undefined>)
         | undefined,
       savedAt: "2026-12-16T10:09:00.000Z",
+      /** Coding time waiting to go up, and the sites that counted some. */
+      seconds: 0,
+      credited: [] as string[],
     };
     const api = {
       get: async () => {
@@ -268,6 +271,15 @@ describe("lab sync", () => {
       },
       compare: async (_folder, pairs) => void compares.push(pairs),
       showError: (m) => void errors.push(m),
+      active: {
+        take: () => {
+          const taken = h.seconds;
+          h.seconds = 0;
+          return taken;
+        },
+        giveBack: (_folder, seconds) => void (h.seconds += seconds),
+        credited: (site) => void h.credited.push(site),
+      },
     });
     return Object.assign(h, { sync });
   }
@@ -311,6 +323,41 @@ describe("lab sync", () => {
     const state = await stateOf(dir);
     assert.equal(state.syncedAt, h.savedAt);
     assert.equal(state.files["index.js"], sha256("B"));
+  });
+
+  it("coding time goes up with the code, and comes back when the upload fails", async () => {
+    const dir = await labFolder("B");
+    const h = harness();
+    h.seconds = 40;
+    h.putError = new ApiError(0, "offline");
+    assert.equal(await h.sync.check(dir, { wait: true }), "offline");
+    assert.equal(h.seconds, 40);
+    assert.deepEqual(h.credited, []);
+    h.putError = undefined;
+    assert.equal(await h.sync.check(dir, { wait: true }), "pushed");
+    assert.equal(h.puts[1]!.body.activeSeconds, 40);
+    assert.equal(h.seconds, 0);
+    assert.deepEqual(h.credited, [SITE]);
+  });
+
+  it("sendTime: the time goes up even when the code has not changed", async () => {
+    const dir = await labFolder("A");
+    const h = harness();
+    h.seconds = 60;
+    await h.sync.sendTime(dir);
+    assert.equal(h.puts[0]!.body.activeSeconds, 60);
+    assert.deepEqual(h.credited, [SITE]);
+  });
+
+  it("sendTime: a newer online draft is left for the next sync: nothing asked, no file replaced", async () => {
+    for (const mine of ["A", "mine"]) {
+      const dir = await labFolder(mine);
+      const h = harness({ draft: { text: "C", at: LATER } });
+      h.seconds = 60;
+      await h.sync.sendTime(dir);
+      assert.equal(await readFile(join(dir, "index.js"), "utf8"), mine);
+      assert.deepEqual([h.puts, h.questions, h.seconds], [[], [], 60]);
+    }
   });
 
   it("the state holds the hash of what was sent when the file changes during the PUT", async () => {
@@ -550,16 +597,48 @@ describe("lab sync", () => {
       assert.ok(sentAt[5]! - sentAt[0]! >= 5 * MIN_GAP_MS);
     });
 
-    it("check says failed, not blocked, when the site cannot be reached", async () => {
+    it("check says offline, not blocked, when the site cannot be reached", async () => {
       const dir = await labFolder("B");
       const h = harness();
       h.getError = new ApiError(0, "offline");
-      assert.equal(await h.sync.check(dir, { wait: false }), "failed");
-      assert.equal(await h.sync.check(dir, { wait: true }), "failed");
+      assert.equal(await h.sync.check(dir, { wait: false }), "offline");
+      assert.equal(await h.sync.check(dir, { wait: true }), "offline");
+      h.getError = new ApiError(503, "down");
+      assert.equal(await h.sync.check(dir, { wait: false }), "offline");
       h.getError = new ApiError(429, "slow down");
-      assert.equal(await h.sync.check(dir, { wait: false }), "failed");
+      assert.equal(await h.sync.check(dir, { wait: false }), "offline");
       // The 429 retry is unchanged.
       assert.equal(h.c.delays.at(-1), RETRY_429_MS);
+    });
+
+    it("check says failed, not offline, when the site answers and refuses", async () => {
+      const dir = await labFolder("B");
+      const h = harness();
+      h.getError = new ApiError(403, "no access");
+      assert.equal(await h.sync.check(dir, { wait: false }), "failed");
+      assert.deepEqual(h.errors, ["no access"]);
+    });
+
+    it("check says signed-out for a 401: no error shown, nothing retried", async () => {
+      const dir = await labFolder("B");
+      const h = harness();
+      h.getError = new ApiError(401, "Signed out of the site.");
+      assert.equal(await h.sync.check(dir, { wait: false }), "signed-out");
+      assert.deepEqual(h.errors, []);
+      assert.equal(h.c.pending.size, 0);
+      assert.equal(await h.sync.flush(dir), "failed");
+    });
+
+    it("check says error, not failed, when this computer's files could not be read", async () => {
+      const dir = await labFolder("mine");
+      const h = harness({ versionId: uuid() });
+      h.askImpl = async () => {
+        throw new Error("EBUSY");
+      };
+      assert.equal(await h.sync.check(dir, { wait: true }), "error");
+      assert.deepEqual(h.errors, [
+        "The lab files could not be synced. Check the folder.",
+      ]);
     });
 
     it("a 429 keeps the files and retries after 15 s without losing them", async () => {

@@ -33,12 +33,17 @@ describe("attempt docs", () => {
     showHiddenInputs: false,
   };
 
-  function setup(current: CodingFile[]) {
-    const attempts = createAttempts(join(dir, String(Math.random())));
+  function setup(
+    current: CodingFile[],
+    account?: (site: string) => Promise<string | undefined>,
+    onSave?: () => void,
+    onRead?: () => void,
+  ) {
+    const attempts = createAttempts(join(dir, String(Math.random())), account);
     const log: string[] = [];
     const lines: string[] = [];
     const written: Array<[string, string]> = [];
-    const diffs: Array<[string, string, string]> = [];
+    const diffs: Array<[{ scheme: string; path: string }, string, string]> = [];
     let picks: string[] = [];
     const docs = createAttemptDocs({
       attempts,
@@ -49,8 +54,11 @@ describe("attempt docs", () => {
         clear: () => void log.push("clear"),
         write: (l) => void lines.push(...l),
       },
-      saveFiles: async () => void log.push("save"),
-      readFiles: async () => current,
+      saveFiles: async () => {
+        log.push("save");
+        onSave?.();
+      },
+      readFiles: async () => (onRead?.(), current),
       writeFile: async (_f, path, content) => {
         log.push("write");
         written.push([path, content]);
@@ -86,6 +94,126 @@ describe("attempt docs", () => {
     assert.deepEqual(s.written, [["server.js", "old"]]);
   });
 
+  it("restore keeps the current code in the account that asked, even if another signs in meanwhile", async () => {
+    let who: string | undefined = "u1";
+    const s = setup(
+      [{ path: "server.js", content: "now" }],
+      async () => who,
+      () => void (who = "u2"), // B signs in while the folder is being saved
+    );
+    for (const text of ["old", "mid"])
+      await s.attempts.add(
+        lab.labKey,
+        [{ path: "server.js", content: text }],
+        report(5, 8),
+        "v1",
+        undefined,
+        "u1",
+      );
+    await s.docs.restore(lab, 1);
+    assert.deepEqual(s.written, [["server.js", "old"]]);
+    assert.deepEqual(await s.attempts.list(lab.labKey), []); // u2's log is untouched
+    assert.equal((await s.attempts.list(lab.labKey, "u1")).length, 3);
+  });
+
+  it("an open attempt document keeps showing the account's snapshot it was opened for", async () => {
+    let who: string | undefined = "u1";
+    const s = setup([], async () => who);
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "A's code" }],
+      report(1, 1),
+      "v1",
+    );
+    await s.docs.compare(lab, 1);
+    const path = s.diffs[0]![0].path;
+    who = "u2"; // B signs in and has an attempt 1 of their own
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "B's code" }],
+      report(1, 1),
+      "v1",
+    );
+    assert.equal(await s.docs.text(path), "A's code");
+  });
+
+  it("a Restore chosen for account A is refused once B is signed in, and writes nothing", async () => {
+    let who: string | undefined = "u1";
+    const s = setup([{ path: "server.js", content: "now" }], async () => who);
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "A's old" }],
+      report(1, 1),
+      "v1",
+      { attemptId: "a-1", suiteHash: "h", status: "confirmed" },
+    );
+    const picked = { who: await s.attempts.who(lab.labKey), attemptId: "a-1" };
+    // The same attempt, still A's: restored.
+    assert.equal(await s.docs.restore(lab, 1, picked), true);
+    assert.deepEqual(s.written, [["server.js", "A's old"]]);
+    s.written.length = 0;
+    who = "u2";
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "B's old" }],
+      report(1, 1),
+      "v1",
+    );
+    assert.equal(await s.docs.restore(lab, 1, picked), false);
+    assert.deepEqual(s.written, []);
+    assert.equal((await s.attempts.list(lab.labKey)).length, 1); // no backup in B's log
+    // The attempt at that number is not the one that was chosen: refused too.
+    who = "u1";
+    assert.equal(
+      await s.docs.restore(lab, 1, { ...picked, attemptId: "other" }),
+      false,
+    );
+    assert.deepEqual(s.written, []);
+  });
+
+  it("a Restore is refused when the account changes while the code is being saved", async () => {
+    let who: string | undefined = "u1";
+    const s = setup(
+      [{ path: "server.js", content: "now" }],
+      async () => who,
+      () => void (who = "u2"),
+    );
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "old" }],
+      report(1, 1),
+      "v1",
+      { attemptId: "a-1", suiteHash: "h", status: "confirmed" },
+    );
+    assert.equal(
+      await s.docs.restore(lab, 1, { who: "u1", attemptId: "a-1" }),
+      false,
+    );
+    assert.deepEqual(s.written, []);
+  });
+
+  it("a Restore writes nothing when the account changes while the current code is being kept", async () => {
+    let who: string | undefined = "u1";
+    const s = setup(
+      [{ path: "server.js", content: "now" }],
+      async () => who,
+      undefined,
+      () => void (who = "u2"), // B signs in after the save, while the code is read and kept
+    );
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "old" }],
+      report(1, 1),
+      "v1",
+      { attemptId: "a-1", suiteHash: "h", status: "confirmed" },
+    );
+    assert.equal(
+      await s.docs.restore(lab, 1, { who: "u1", attemptId: "a-1" }),
+      false,
+    );
+    assert.deepEqual(s.written, []);
+  });
+
   it("an attempt document returns the exact text of that attempt's file", async () => {
     const s = setup([]);
     const text = "a\r\n  b\n\u00e9";
@@ -111,18 +239,71 @@ describe("attempt docs", () => {
       ],
       report(5, 8),
       "v1",
+      { attemptId: "a1", suiteHash: "h", status: "confirmed" },
     );
-    await s.attempts.markSent(lab.labKey, 1, false);
     await s.docs.compare(lab, 1);
     assert.equal(s.diffs[0]![2], "server.js (attempt 1 ↔ now)");
-    assert.match(s.diffs[0]![0], /\/1\/server\.js$/);
+    assert.equal(s.diffs[0]![0].scheme, "procodrr-attempt");
+    assert.match(s.diffs[0]![0].path, /\/1\/server\.js$/);
     assert.equal(s.diffs[0]![1], join("/lab", "server.js"));
     assert.deepEqual(s.picks(), ["util.js"]);
     assert.equal(s.diffs[1]![2], "util.js (attempt 1 ↔ now)");
     assert.ok(
       s.lines.some((l) => l.includes("Attempt 1 · 5 of 8 checks passed")),
     );
-    assert.ok(s.lines.some((l) => l.includes("confirmed by ProCodrr")));
+    // A fail the server agreed with is a fail, not "confirmed".
+    assert.ok(!s.lines.some((l) => l.includes("Confirmed by")));
+  });
+
+  it("looking at an old attempt does not show the terminal", async () => {
+    const s = setup([]);
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "1" }],
+      report(5, 8),
+      "v1",
+    );
+    await s.docs.compare(lab, 1);
+    assert.ok(!s.log.includes("show"));
+    assert.ok(s.lines.length > 0); // still written, for "See the output"
+  });
+
+  it("compare says confirmed for a confirmed pass", async () => {
+    const s = setup([]);
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "1" }],
+      report(8, 8),
+      "v1",
+      { attemptId: "a1", suiteHash: "h", status: "confirmed" },
+    );
+    // The server ran the checks itself: that is what "Confirmed" means.
+    await s.attempts.setStatus(lab.labKey, "a1", "confirmed", {
+      passed: 8,
+      total: 8,
+      results: [],
+      nodeVersion: null,
+      rerun: true,
+    });
+    await s.docs.compare(lab, 1);
+    assert.ok(s.lines.some((l) => l.includes("Confirmed by ProCodrr")));
+  });
+
+  it("a restored attempt is never sent", async () => {
+    const s = setup([{ path: "server.js", content: "now" }]);
+    await s.attempts.add(
+      lab.labKey,
+      [{ path: "server.js", content: "old" }],
+      report(5, 8),
+      "v1",
+      { attemptId: "a1", suiteHash: "h", status: "confirmed" },
+    );
+    await s.docs.restore(lab, 1);
+    const [kept, original] = await s.attempts.list(lab.labKey);
+    assert.equal(kept!.status, "local");
+    assert.equal(kept!.attemptId, null);
+    assert.equal(kept!.suiteHash, "h");
+    assert.equal(original!.status, "confirmed");
   });
 
   it("restore does nothing when the current files cannot be read", async () => {

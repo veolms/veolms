@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -183,6 +183,41 @@ test("runs from a folder whose name has spaces and Devanagari letters", async ()
   }
 });
 
+test("runs from a temp folder behind a symlink, as on macOS (/var -> /private/var)", async () => {
+  const real = await mkdtemp(path.join(tmpdir(), "veo-real-"));
+  const link = `${real}-link`;
+  // "junction" lets Windows link a folder without admin rights; elsewhere it is ignored.
+  await symlink(real, link, "junction");
+  const previous = process.env.TMPDIR;
+  const prevTemp = process.env.TEMP;
+  const prevTmp = process.env.TMP;
+  process.env.TMPDIR = process.env.TEMP = process.env.TMP = link;
+  try {
+    const report = await run(
+      lab(
+        [
+          file(
+            "sum.ts",
+            "function add(a: number, b: number): number { return a + b; }",
+          ),
+        ],
+        [{ args: [1, 2], expected: 3 }],
+        { file: "sum.ts", name: "add" },
+      ),
+    );
+    assert.equal(report.results[0]!.passed, true, report.results[0]!.message);
+  } finally {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+    if (prevTemp === undefined) delete process.env.TEMP;
+    else process.env.TEMP = prevTemp;
+    if (prevTmp === undefined) delete process.env.TMP;
+    else process.env.TMP = prevTmp;
+    await rm(link, { force: true });
+    await rm(real, { recursive: true, force: true });
+  }
+});
+
 test("stops at once when the signal aborts, with no result after the abort", async () => {
   const controller = new AbortController();
   const seen: unknown[] = [];
@@ -245,4 +280,30 @@ test("the whole suite stops at its limit, like the website: the running check is
       [false, "Not run: the tests ran out of time."],
     ],
   );
+});
+
+test("Node that cannot start is a checker error, not a failed case", async () => {
+  const report = await runChecks(
+    {
+      kind: "function",
+      files: [{ path: "solution.js", content: "exports.add = () => 1;" }],
+      entry: { file: "solution.js", name: "add" },
+      tests: {
+        format: "cases",
+        cases: [
+          {
+            id: "case-0",
+            name: "case 0",
+            args: [],
+            expected: 1,
+            compare: "deepEqual",
+            hidden: false,
+          },
+        ],
+      },
+    },
+    { node: path.join(tmpdir(), "no-such-node-binary"), harness },
+  );
+  assert.deepEqual(report.results, []);
+  assert.match(report.error ?? "", /^Could not start Node/);
 });

@@ -171,7 +171,10 @@ export function createQuizController({
         (request.params as { attemptId: string }).attemptId,
       ),
     history: async (request: FastifyRequest) =>
-      attempts.listMine(context(request).user.id),
+      attempts.listMine(
+        context(request).user.id,
+        (request.query as { assignmentId?: string }).assignmentId,
+      ),
     assignmentAnalytics: async (request: FastifyRequest) =>
       analytics.assignment(
         actor(request),

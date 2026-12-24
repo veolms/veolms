@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { editorCoursesSchema } from "@veolms/contracts";
+import { z } from "zod";
 
-import { ApiError, createApi } from "../api.ts";
+import { ApiError, createApi, wayOut } from "../api.ts";
 import { createTokenStore, type SecretStore } from "../tokens.ts";
 
 const A = "https://a.example.com";
@@ -18,6 +19,17 @@ function secrets(): SecretStore {
     delete: async (k) => void data.delete(k),
   };
 }
+
+it("wayOut: trying again is only advised when it can help", () => {
+  const say = (status: number) => wayOut(new ApiError(status, "x"));
+  assert.match(say(0), /connection/);
+  assert.match(say(200), /Update the extension/);
+  assert.match(say(503), /few minutes/);
+  assert.match(say(429), /Wait a minute/);
+  assert.match(say(401), /Sign in again/);
+  assert.equal(say(403), "Your account cannot open this.");
+  assert.equal(say(404), "It is no longer on the website.");
+});
 
 // Like the real API: a success is wrapped in { success, statusCode, data }.
 function json(status: number, body: unknown) {
@@ -100,6 +112,21 @@ describe("api.get", () => {
     assert.equal(signedOut.length, 1);
   });
 
+  it("a refusal keeps the server's own message", async () => {
+    const message = "The solution opens after 3 attempts, or once you pass.";
+    const { api } = await setup(() =>
+      json(403, { error: { code: "CODING_SOLUTION_LOCKED", message } }),
+    );
+    await assert.rejects(
+      api.get(A, "/editor/courses/x/outline", editorCoursesSchema),
+      (e) =>
+        e instanceof ApiError &&
+        e.serverMessage === message &&
+        e.code === "CODING_SOLUTION_LOCKED" &&
+        e.message === `${A} answered 403.`,
+    );
+  });
+
   it("a 403 keeps the token", async () => {
     const { api, tokens, notices } = await setup(() => json(403, {}));
     await assert.rejects(
@@ -115,6 +142,16 @@ describe("api.get", () => {
     await assert.rejects(
       api.get(A, "/editor/courses", editorCoursesSchema),
       ApiError,
+    );
+  });
+
+  it("a field the site added later does not stop an installed extension", async () => {
+    const key = { kid: "k1", publicKey: "a".repeat(44) };
+    const schema = z.strictObject({ kid: z.string(), publicKey: z.string() });
+    const { api } = await setup(() => json(200, { ...key, added: true }));
+    assert.deepEqual(
+      await api.get(A, "/coding-attempts/sealing-key", schema),
+      key,
     );
   });
 
@@ -141,6 +178,41 @@ describe("api.get", () => {
       ApiError,
     );
     assert.equal((await tokens.get(A))?.token, "tok-a");
+  });
+});
+
+describe("api.post as an account", () => {
+  const schema = editorCoursesSchema;
+  it("sends only when the site is signed in as that account", async () => {
+    const { api, tokens, calls } = await setup(() =>
+      json(200, { courses: [COURSE] }),
+    );
+    await tokens.set(A, {
+      token: "tok-a",
+      tokenId: "id-a",
+      userName: "Asha",
+      userId: "u1",
+    });
+    assert.equal(await api.account(A), "u1");
+    await api.post(A, "/x", schema, {}, "u1");
+    assert.equal(calls.length, 1);
+    // Another learner signs in: the first one's call is refused before anything leaves.
+    await tokens.set(A, {
+      token: "tok-2",
+      tokenId: "id-2",
+      userName: "Ben",
+      userId: "u2",
+    });
+    await assert.rejects(api.post(A, "/x", schema, {}, "u1"), {
+      status: 401,
+    });
+    assert.equal(calls.length, 1);
+    assert.equal(await tokens.get(A).then((t) => t?.token), "tok-2"); // not signed out by this
+  });
+
+  it("a token stored before ids were kept is known by name", async () => {
+    const { api } = await setup(() => json(200, {}));
+    assert.equal(await api.account(A), "name:Asha");
   });
 });
 

@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import type { CheckReport } from "@veolms/code-checker";
 
-import { formatChecklist } from "../checklist.ts";
+import { formatChecklist, verdictLines } from "../checklist.ts";
 
 const strip = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, "");
 const r = (o: object) => ({
@@ -74,5 +74,155 @@ describe("formatChecklist", () => {
       run([h], true).map(strip).join("\n"),
       /expected  E1   got  G1/,
     );
+  });
+});
+
+describe("verdictLines", () => {
+  const base = {
+    name: "ProCodrr",
+    localPassed: true,
+    attempt: 7,
+    files: ["server.js"],
+    showHiddenInputs: false,
+  };
+  const server = {
+    passed: 1,
+    total: 2,
+    nodeVersion: "v20.1.0" as string | null,
+    results: [
+      r({ name: "a" }),
+      r({ name: "b", passed: false, message: "nope" }),
+    ] as never,
+  };
+  it("says each status in the Copy table's words", () => {
+    assert.deepEqual(verdictLines({ ...base, status: "waiting" }), [
+      "Passed on your computer. It is sent to ProCodrr when you are back online.",
+    ]);
+    assert.deepEqual(
+      verdictLines({ ...base, name: "VeoLMS", status: "waiting" }),
+      [
+        "Passed on your computer. It is sent to VeoLMS when you are back online.",
+      ],
+    );
+    assert.deepEqual(
+      verdictLines({ ...base, localPassed: false, status: "waiting" }),
+      ["Waiting to send. It is sent when you are back online."],
+    );
+    assert.deepEqual(verdictLines({ ...base, status: "checking" }), [
+      "Passed on your computer. ProCodrr is checking…",
+    ]);
+    assert.deepEqual(
+      verdictLines({ ...base, localPassed: false, status: "checking" }),
+      ["ProCodrr is checking…"],
+    );
+    assert.deepEqual(
+      verdictLines({
+        ...base,
+        status: "confirmed",
+        server: { ...server, passed: 2, rerun: true },
+      }),
+      ["Confirmed by ProCodrr"],
+    );
+    assert.deepEqual(verdictLines({ ...base, status: "not-checked" }), [
+      "ProCodrr could not check this attempt. Run & check again.",
+    ]);
+    assert.deepEqual(verdictLines({ ...base, status: "local" }), []);
+  });
+  it("an agreed fail says nothing: only a server-agreed pass is confirmed", () => {
+    assert.deepEqual(
+      verdictLines({ ...base, status: "confirmed", server }),
+      [],
+    );
+    assert.deepEqual(
+      verdictLines({
+        ...base,
+        status: "confirmed",
+        server: { ...server, passed: 2, rerun: true },
+      }),
+      ["Confirmed by ProCodrr"],
+    );
+  });
+  it('a pass the server took without running the checks says "Saved on", never "Confirmed by"', () => {
+    const pass = { ...server, passed: 2 };
+    assert.deepEqual(
+      verdictLines({ ...base, status: "confirmed", server: pass }),
+      ["Saved on ProCodrr"],
+    );
+    assert.deepEqual(
+      verdictLines({
+        ...base,
+        status: "confirmed",
+        server: { ...pass, rerun: false },
+      }),
+      ["Saved on ProCodrr"],
+    );
+    assert.deepEqual(verdictLines({ ...base, status: "confirmed" }), [
+      "Saved on ProCodrr",
+    ]);
+  });
+  it("a disagreement lists the server's checklist, and the Node line only when the majors differ", () => {
+    const lines = verdictLines({ ...base, status: "different", server });
+    assert.equal(lines[0], "ProCodrr got a different result");
+    assert.equal(strip(lines[1]!), "Attempt 7 · 1 of 2 checks passed");
+    assert.ok(lines.some((l) => strip(l).includes("nope")));
+    assert.ok(!lines.some((l) => l.startsWith("Your Node")));
+    const other = verdictLines({
+      ...base,
+      status: "different",
+      server,
+      localNode: "v22.3.0",
+    });
+    assert.equal(
+      other.at(-1),
+      "Node.js v22.3.0 on your computer gave a different result from ProCodrr's (v20.1.0).",
+    );
+    const same = verdictLines({
+      ...base,
+      status: "different",
+      server: { ...server, nodeVersion: "v22.9.9" },
+      localNode: "v22.3.0",
+    });
+    assert.ok(!same.some((l) => l.startsWith("Your Node")));
+  });
+});
+
+describe("formatChecklist links", () => {
+  const lines = (
+    results: object[],
+    jump: { entry: string; entryLine?: number },
+    mac = false,
+  ) =>
+    formatChecklist({
+      attempt: 1,
+      report: { durationMs: 1, results: results.map(r) } as CheckReport,
+      files: ["index.js"],
+      showHiddenInputs: false,
+      jump,
+      mac,
+    }).map(strip);
+  const wrong = { passed: false, name: "w", expected: "1", actual: "2" };
+  it("a wrong answer in a function lab links the function's line", () => {
+    const l = lines([wrong], { entry: "index.js", entryLine: 3 });
+    assert.ok(
+      l.some((x) => x.endsWith("   index.js:3")),
+      l.join("\n"),
+    );
+  });
+  it("a node lab's wrong answer has no link and no Ctrl+click line", () => {
+    const l = lines([wrong], { entry: "index.js" });
+    assert.ok(!l.some((x) => x.includes("index.js:")), l.join("\n"));
+    assert.ok(!l.some((x) => x.includes("click")));
+  });
+  it("the Ctrl+click line shows once under a checklist with links", () => {
+    const l = lines([wrong, { ...wrong, name: "v" }], {
+      entry: "index.js",
+      entryLine: 3,
+    });
+    assert.equal(l.filter((x) => x.includes("click")).length, 1);
+    assert.equal(l.at(-1), "Ctrl+click a file:line to open it.");
+  });
+  it("says Cmd+click on a Mac", () => {
+    const l = lines([wrong], { entry: "index.js", entryLine: 3 }, true);
+    assert.equal(l.at(-1), "Cmd+click a file:line to open it.");
   });
 });

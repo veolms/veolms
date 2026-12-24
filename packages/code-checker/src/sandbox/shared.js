@@ -8,6 +8,25 @@
   var scope = typeof self !== "undefined" ? self : globalThis;
   var nativeSetTimeout = scope.setTimeout.bind(scope);
   var MAX_TEXT = 500;
+  // Taken once, before test code runs. A learner can add Date[Symbol.hasInstance] or
+  // Object.prototype.getTime, so equal() never asks the values what they are.
+  var nativeApply = Reflect.apply;
+  var dateGetTime = Date.prototype.getTime;
+  var nativeIsArray = Array.isArray;
+  var nativeKeys = Object.keys;
+  var nativeHasOwn = Object.prototype.hasOwnProperty;
+  var nativeIsNaN = Number.isNaN;
+  var nativeAbs = Math.abs;
+
+  /** A real Date (brand check). */
+  function isDate(value) {
+    try {
+      nativeApply(dateGetTime, value, []);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
 
   function truncate(text) {
     return text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) + "…" : text;
@@ -16,9 +35,9 @@
   /** Equality for test answers: deep, NaN equals NaN, optional tolerance. */
   function equal(actual, expected, approx, seen) {
     if (typeof actual === "number" && typeof expected === "number") {
-      if (Number.isNaN(actual) && Number.isNaN(expected)) return true;
+      if (nativeIsNaN(actual) && nativeIsNaN(expected)) return true;
       if (approx)
-        return actual === expected || Math.abs(actual - expected) <= 1e-6;
+        return actual === expected || nativeAbs(actual - expected) <= 1e-6;
       return actual === expected;
     }
     if (actual === expected) return true;
@@ -29,32 +48,34 @@
       expected === null
     )
       return false;
-    if (Array.isArray(actual) !== Array.isArray(expected)) return false;
+    if (nativeIsArray(actual) !== nativeIsArray(expected)) return false;
     seen = seen || [];
     for (var s = 0; s < seen.length; s++) {
       if (seen[s][0] === actual && seen[s][1] === expected) return true;
     }
-    seen.push([actual, expected]);
-    if (actual instanceof Date || expected instanceof Date) {
+    seen[seen.length] = [actual, expected];
+    var actualIsDate = isDate(actual);
+    if (actualIsDate || isDate(expected)) {
       return (
-        actual instanceof Date &&
-        expected instanceof Date &&
-        actual.getTime() === expected.getTime()
+        actualIsDate &&
+        isDate(expected) &&
+        nativeApply(dateGetTime, actual, []) ===
+          nativeApply(dateGetTime, expected, [])
       );
     }
-    if (Array.isArray(actual)) {
+    if (nativeIsArray(actual)) {
       if (actual.length !== expected.length) return false;
       for (var i = 0; i < actual.length; i++) {
         if (!equal(actual[i], expected[i], approx, seen)) return false;
       }
       return true;
     }
-    var actualKeys = Object.keys(actual);
-    var expectedKeys = Object.keys(expected);
+    var actualKeys = nativeKeys(actual);
+    var expectedKeys = nativeKeys(expected);
     if (actualKeys.length !== expectedKeys.length) return false;
     for (var k = 0; k < actualKeys.length; k++) {
       var key = actualKeys[k];
-      if (!Object.prototype.hasOwnProperty.call(expected, key)) return false;
+      if (!nativeApply(nativeHasOwn, expected, [key])) return false;
       if (!equal(actual[key], expected[key], approx, seen)) return false;
     }
     return true;

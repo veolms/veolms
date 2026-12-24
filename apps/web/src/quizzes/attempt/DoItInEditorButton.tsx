@@ -1,4 +1,3 @@
-import { CodeIcon as Code } from "@phosphor-icons/react/Code";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -6,6 +5,7 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
 import { useHydrated } from "../../courses/viewerCourseState";
+import { EditorLogo } from "../../editor/EditorLogo";
 import {
   buildEditorOpenLink,
   EDITORS,
@@ -25,7 +25,7 @@ export function useDoItInEditorAvailable(): boolean {
 }
 
 /**
- * "Do it in VS Code" in the quiz bar: the open lesson's quiz, opened in VS
+ * The VS Code logo in the quiz bar (no words, the label says "Do it in VS Code"): the open lesson's quiz, opened in VS
  * Code or Antigravity through the extension. `onChosen` tells the bar, which
  * then shows the install line under itself.
  */
@@ -36,10 +36,10 @@ export function DoItInEditorButton({ onChosen }: { onChosen?: () => void }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="Do it in VS Code"
-        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem]! font-semibold! text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) data-popup-open:bg-(--hover) data-popup-open:text-(--text) active:scale-[0.98]"
+        title="Do it in VS Code"
+        className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) data-popup-open:bg-(--hover) active:scale-[0.96]"
       >
-        <Code size={15} weight="bold" aria-hidden="true" />
-        <span className="hidden min-[480px]:inline">Do it in VS Code</span>
+        <EditorLogo app="vscode" size={20} />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         aria-label="Do it in VS Code"
@@ -81,7 +81,7 @@ function EditorLink({
   });
   return (
     <DropdownMenuItem render={<a href={href} />} onClick={onChosen}>
-      <Code size={18} aria-hidden="true" />
+      <EditorLogo app={app} />
       {`Open in ${name}`}
     </DropdownMenuItem>
   );

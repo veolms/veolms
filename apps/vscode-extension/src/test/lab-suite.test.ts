@@ -8,6 +8,7 @@ import { ApiError } from "../api.ts";
 import {
   NOT_DOWNLOADED,
   createSuiteStore,
+  loadSealingKey,
   loadSuite,
   prefetchSuite,
   type SuiteStore,
@@ -41,6 +42,12 @@ const lesson = (versionId: string, kind = "function") => ({
 const apiReturning = (data: unknown) => ({
   get: async () => data as never,
 });
+// The suite asks for the sealing key in the background, unawaited: refusing it keeps that
+// write from racing the test's folder cleanup.
+const lessonOnly = (path: string, data: unknown): never => {
+  if (path.endsWith("/sealing-key")) throw new Error("no key in this test");
+  return data as never;
+};
 const apiFailing = (error: unknown) => ({
   get: async () => {
     throw error;
@@ -89,8 +96,25 @@ describe("loadSuite", () => {
     }
   });
 
-  it("does not hide a 401, 403 or 404 behind the cache", async () => {
-    for (const status of [401, 403, 404]) {
+  it("signed out (a 401) the cached suite stands in: the lab still runs on this computer", async () => {
+    const suite = await loadSuite(
+      { api: apiFailing(new ApiError(401, "Not signed in")), store },
+      SITE,
+      ID,
+    );
+    assert.equal(suite.versionId, "v1");
+    await assert.rejects(
+      loadSuite(
+        { api: apiFailing(new ApiError(401, "Not signed in")), store },
+        SITE,
+        crypto.randomUUID(),
+      ),
+      { message: NOT_DOWNLOADED },
+    );
+  });
+
+  it("does not hide a 403 or 404 behind the cache", async () => {
+    for (const status of [403, 404]) {
       const error = new ApiError(status, "no");
       await assert.rejects(
         loadSuite({ api: apiFailing(error), store }, SITE, ID),
@@ -125,6 +149,117 @@ describe("loadSuite", () => {
       loadSuite({ api: apiReturning(lesson("v3", "web")), store }, SITE, ID),
       { message: "This lab runs on the website." },
     );
+  });
+});
+
+describe("loadSuite: what opens the answer", () => {
+  const withHelp = (versionId: string) => {
+    const l = lesson(versionId) as any;
+    l.assignment = {
+      solutionPolicy: "after_failed_submits",
+      solutionAfterFailedSubmits: 3,
+    };
+    l.exercise.hasEditorial = true;
+    l.state = {
+      attempts: 4,
+      failedAttempts: 2,
+      passed: false,
+      solutionAvailable: false,
+    };
+    return l;
+  };
+  it("keeps the policy and, per account, the server's counts", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-help-"));
+    try {
+      const store = createSuiteStore(dir);
+      const api = {
+        get: async (_site: string, path: string) =>
+          lessonOnly(path, withHelp("v1")),
+        account: async () => "A",
+      };
+      const suite = await loadSuite({ api, store }, SITE, ID);
+      assert.deepEqual(suite.help, {
+        policy: "after_failed_submits",
+        after: 3,
+        hasEditorial: true,
+      });
+      const key = `${SITE}|${ID}`;
+      assert.deepEqual(await store.readState("A", key), {
+        failedAttempts: 2,
+        passed: false,
+        solutionAvailable: false,
+      });
+      assert.equal(await store.readState("B", key), undefined);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  it("A's counts are never filed under B when the account changes before the reply", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-help-"));
+    try {
+      const store = createSuiteStore(dir);
+      const asked: unknown[] = [];
+      let calls = 0;
+      const api = {
+        get: async (...a: unknown[]) => {
+          asked.push(a[3]);
+          return lessonOnly(a[1] as string, withHelp("v1"));
+        },
+        // A when the lab is asked for, B when the reply lands.
+        account: async () => (calls++ === 0 ? "A" : "B"),
+      };
+      await loadSuite({ api, store }, SITE, ID);
+      const key = `${SITE}|${ID}`;
+      assert.equal(asked[0], "A");
+      assert.equal(await store.readState("A", key), undefined);
+      assert.equal(await store.readState("B", key), undefined);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  it("rewrites a saved suite that has no policy yet, and stores no counts for nobody", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-help-"));
+    try {
+      const store = createSuiteStore(dir);
+      const key = `${SITE}|${ID}`;
+      const old = await loadSuite(
+        { api: apiReturning(lesson("v1")), store },
+        SITE,
+        ID,
+      );
+      await store.write(key, { ...old, help: undefined });
+      const api = {
+        get: async () => withHelp("v1") as never,
+        account: async () => undefined,
+      };
+      await loadSuite({ api, store }, SITE, ID);
+      assert.equal((await store.read(key))?.help?.after, 3);
+      assert.equal(await store.readState("undefined", key), undefined);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("loadSuite and the sealing key", () => {
+  it("a stalled key request does not hold up the suite", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-keystall-"));
+    try {
+      const store = createSuiteStore(dir);
+      const api = {
+        get: async (_s: string, path: string) =>
+          path.endsWith("/sealing-key")
+            ? new Promise<never>(() => {}) // never answers
+            : (lesson("v1") as never),
+      };
+      const suite = await Promise.race([
+        loadSuite({ api, store }, SITE, crypto.randomUUID()),
+        new Promise<"stuck">((r) => setTimeout(() => r("stuck"), 2000)),
+      ]);
+      assert.notEqual(suite, "stuck");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -174,5 +309,61 @@ describe("prefetchSuite (a lab opened online)", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("loadSealingKey", () => {
+  const KEY = { kid: "k1", publicKey: "pk" };
+  const keyApi = (get: () => Promise<unknown>) => ({ get: get as never });
+
+  it("keeps the key it was given and uses the kept copy when the site cannot be reached", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "procodrr-key-"));
+    try {
+      const store = createSuiteStore(dir);
+      assert.equal(
+        await loadSealingKey(
+          {
+            api: keyApi(async () => {
+              throw new ApiError(503, "no key");
+            }),
+            store,
+          },
+          SITE,
+        ),
+        undefined,
+      );
+      assert.deepEqual(
+        await loadSealingKey({ api: keyApi(async () => KEY), store }, SITE),
+        KEY,
+      );
+      // Offline now: the kept copy stands in.
+      assert.deepEqual(
+        await loadSealingKey(
+          {
+            api: keyApi(async () => {
+              throw new ApiError(0, "offline");
+            }),
+            store,
+          },
+          SITE,
+        ),
+        KEY,
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("returns the fresh key even when it cannot be kept", async () => {
+    const store = {
+      writeKey: async () => {
+        throw new Error("disk full");
+      },
+      readKey: async () => undefined,
+    } as unknown as SuiteStore;
+    assert.deepEqual(
+      await loadSealingKey({ api: keyApi(async () => KEY), store }, SITE),
+      KEY,
+    );
   });
 });

@@ -1,8 +1,15 @@
+import type { CodingCheckedEvent } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
-import { encodeLearningSignal } from "./notification-signal.ts";
-import { publishLearningSignal } from "./notifications.repository.ts";
+import {
+  encodeCodingSignal,
+  encodeLearningSignal,
+} from "./notification-signal.ts";
+import {
+  publishCodingSignal,
+  publishLearningSignal,
+} from "./notifications.repository.ts";
 
 export interface LearningSignalService {
   /**
@@ -12,6 +19,11 @@ export interface LearningSignalService {
    * and a stream that missed it refetches when it reconnects.
    */
   changed(userId: string, courseId: string): void;
+  /**
+   * Tells this learner's open streams the server finished checking their lab
+   * attempt. Same rules as `changed`: after commit, best effort.
+   */
+  codingChecked(userId: string, event: CodingCheckedEvent): void;
 }
 
 export function createLearningSignalService({
@@ -26,6 +38,18 @@ export function createLearningSignalService({
           await publishLearningSignal(
             database,
             encodeLearningSignal(userId, courseId),
+          );
+        } catch {
+          // See above.
+        }
+      })();
+    },
+    codingChecked(userId, event) {
+      void (async () => {
+        try {
+          await publishCodingSignal(
+            database,
+            encodeCodingSignal(userId, event),
           );
         } catch {
           // See above.

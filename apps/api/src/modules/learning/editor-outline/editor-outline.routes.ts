@@ -12,6 +12,7 @@ import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { createAccessService } from "../../access/access.service.ts";
 import { createAuthContext } from "../../auth/shared/auth.context.ts";
 import { createCourseService } from "../../courses/course/course.service.ts";
+import { learnerCheckOptions } from "../../coding-practice/check/check-options.ts";
 import { createLearnerService } from "../../coding-practice/learner/learner.service.ts";
 import { createLearningActivityCredit } from "../../learning-progress/index.ts";
 import { createLearningProgressService } from "../../learning-progress/learning-progress.service.ts";
@@ -45,6 +46,7 @@ const editorOutlineRoutes: RoutePlugin = async (app, options) => {
         database: options.database,
         clock: options.clock,
       }),
+      ...learnerCheckOptions(app.log),
     }),
     quizzes: createAttemptService({
       database: options.database,

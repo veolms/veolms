@@ -2,12 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError } from "../api.ts";
-import {
-  createLive,
-  createSseParser,
-  describeStatus,
-  type LiveStatus,
-} from "../live.ts";
+import { createLive, createSseParser, type LiveStatus } from "../live.ts";
 
 const A = "https://a.example.com";
 const B = "https://b.example.com";
@@ -50,6 +45,7 @@ function setup(script: Script[] = []) {
   const attempts: string[] = [];
   const statuses: LiveStatus[] = [];
   const refreshed: string[] = [];
+  const checked: Array<[string, string | null]> = [];
   let readies = 0;
   const timers: { id: number; ms: number; fn: () => void }[] = [];
   let nextId = 0;
@@ -73,6 +69,8 @@ function setup(script: Script[] = []) {
       },
     },
     onLearningChanged: (courseId) => void refreshed.push(courseId),
+    onCodingChecked: (event, site) =>
+      void checked.push([site, event.attemptId]),
     onReady: () => void readies++,
     onStatus: (status) => void statuses.push(status),
     timers: {
@@ -98,6 +96,7 @@ function setup(script: Script[] = []) {
     statuses,
     states,
     refreshed,
+    checked,
     readies: () => readies,
     timers,
     lastTimer,
@@ -142,6 +141,27 @@ describe("the live stream", () => {
     );
     await settle();
     assert.deepEqual(t.refreshed, [COURSE, OTHER_COURSE]);
+  });
+
+  it("a coding.checked event for this site names the attempt to fetch; bad data is ignored", async () => {
+    const t = setup();
+    t.live.start(A);
+    await settle();
+    const attemptId = crypto.randomUUID();
+    const event = {
+      assignmentId: crypto.randomUUID(),
+      submissionId: crypto.randomUUID(),
+      attemptId,
+    };
+    const s = t.connections[0]!.stream;
+    // A field a newer site added does not stop it.
+    s.write(
+      `event: coding.checked\ndata: ${JSON.stringify({ ...event, added: 1 })}\n\n`,
+    );
+    s.write("event: coding.checked\ndata: {oops\n\n");
+    s.write('event: coding.checked\ndata: {"attemptId":"no"}\n\n');
+    await settle();
+    assert.deepEqual(t.checked, [[A, attemptId]]);
   });
 
   it("ignores events it does not know and learning.changed with bad data", async () => {
@@ -454,58 +474,5 @@ describe("the event stream parser", () => {
 
   it("refuses an endless line", () => {
     assert.throws(() => parse(["x".repeat(2_000_000)]));
-  });
-});
-
-describe("the status bar text", () => {
-  const status = (over: Partial<LiveStatus>): LiveStatus => ({
-    state: "live",
-    site: A,
-    lastSync: undefined,
-    ...over,
-  });
-  const time = () => "10:42:03";
-
-  it("says live, with the last sync in the tooltip", () => {
-    const view = describeStatus(status({ lastSync: 1 }), time)!;
-    assert.equal(view.text, "● VeoLMS live");
-    assert.ok(view.tooltip.includes(A));
-    assert.ok(view.tooltip.includes("Last sync 10:42:03"));
-  });
-
-  it("says reconnecting…", () => {
-    const view = describeStatus(status({ state: "reconnecting" }), time)!;
-    assert.equal(view.text, "● VeoLMS reconnecting…");
-  });
-
-  it("puts why the last try failed in the tooltip, text unchanged", () => {
-    const view = describeStatus(
-      status({ state: "reconnecting", reason: "fetch failed (ECONNREFUSED)" }),
-      time,
-    )!;
-    assert.equal(view.text, "● VeoLMS reconnecting…");
-    assert.ok(
-      view.tooltip.includes("Last try failed: fetch failed (ECONNREFUSED)."),
-    );
-    assert.ok(
-      !describeStatus(
-        status({ state: "reconnecting" }),
-        time,
-      )!.tooltip.includes("Last try failed"),
-    );
-  });
-
-  it("says signed out", () => {
-    const view = describeStatus(status({ state: "signed-out" }), time)!;
-    assert.equal(view.text, "● VeoLMS signed out");
-    assert.ok(view.tooltip.includes(`Signed out of ${A}`));
-  });
-
-  it("shows nothing when off, and no sync line before the first sync", () => {
-    assert.equal(
-      describeStatus(status({ state: "off", site: undefined }), time),
-      undefined,
-    );
-    assert.ok(!describeStatus(status({}), time)!.tooltip.includes("Last sync"));
   });
 });

@@ -4,16 +4,35 @@
  * run-checks as `node [--import tsx] harness <job.json>`; talks by stdout
  * lines that start with PREFIX (learner console output is ignored).
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
 import { compileModule, needsCompile } from "./compile.ts";
+import { pristine } from "./pristine.ts";
+import { snapshot } from "./snapshot.ts";
 import { createTestApi, type Veo } from "./test-api.ts";
 import { PREFIX, type CaseJob, type ScriptJob } from "./types.ts";
 
+let nonce = "";
+let sent = false;
+
 // A test may replace process.exit; the harness keeps the real one.
 const realExit = process.exit.bind(process);
+// Learner code can replace fs.writeSync (and re-sync the ESM binding), so the harness
+// keeps the originals it reports through; every other built-in is covered by pristine().
+const rawWrite = writeSync;
+// The line is encoded by hand: Buffer.from and TextEncoder run code the learner can lock.
+const nativeSlice = String.prototype.slice;
+const nativeCharCodeAt = String.prototype.charCodeAt;
+const HEX = "0123456789abcdef";
+const nativeCreate = Object.create;
+const nativeAssign = Object.assign;
+const NativePromise = Promise;
+const nativeThen = Promise.prototype.then;
+const nativeApply = Reflect.apply;
+// JSON.stringify can be replaced AND locked by the learner; the report is serialised with this.
+const nativeStringify = JSON.stringify;
 
 const SOURCE_EXTENSIONS = [
   ".js",
@@ -26,10 +45,47 @@ const SOURCE_EXTENSIONS = [
   ".tsx",
 ];
 
+/** A JSON text in ASCII only: every non-ASCII character becomes a backslash-u escape, which JSON.parse reads back. */
+function asciiText(text: string) {
+  let ascii = "";
+  for (let i = 0; i < text.length; i++) {
+    const code = nativeApply(nativeCharCodeAt, text, [i]) as number;
+    ascii +=
+      code < 127
+        ? text[i]
+        : "\\u" +
+          HEX[(code >> 12) & 15] +
+          HEX[(code >> 8) & 15] +
+          HEX[(code >> 4) & 15] +
+          HEX[code & 15];
+  }
+  return ascii;
+}
+
 function send(message: Record<string, unknown>, done = false) {
-  process.stdout.write(PREFIX + JSON.stringify(message) + "\n", () => {
-    if (done) realExit(0);
-  });
+  if (message.type === "result") {
+    if (sent) return;
+    sent = true;
+  }
+  // Only functions captured at load run here (no pristine(), no Buffer): learner code can
+  // replace and lock any built-in, but not the references taken before it ran. The leading
+  // newline keeps a learner's unfinished line from swallowing ours; a null prototype keeps an
+  // Object.prototype.toJSON from rewriting the message.
+  const plain = nativeAssign(nativeCreate(null), message);
+  // A string, never a typed array: fs.writeSync reads a buffer's byteLength, and learner
+  // code can put a getter there (or on length) that rewrites the bytes. A string's length
+  // cannot be hooked, and in ASCII one character is one byte written.
+  const line = asciiText(
+    "\n" + PREFIX + nonce + " " + nativeStringify(plain) + "\n",
+  );
+  for (let offset = 0; offset < line.length;) {
+    try {
+      offset += rawWrite(1, nativeApply(nativeSlice, line, [offset]) as string);
+    } catch (error) {
+      if ((error as { code?: string }).code !== "EAGAIN") throw error;
+    }
+  }
+  if (done) realExit(0);
 }
 
 /** The learner file and line an error came from. Compiled code keeps every line in place. */
@@ -77,6 +133,8 @@ async function prepare(job: CaseJob | ScriptJob, withEntrySuffix: boolean) {
     readFileSync(new URL("./sandbox/shared.js", import.meta.url), "utf8"),
   );
   const veo = (globalThis as unknown as { __veo: Veo }).__veo;
+  // Learner code can overwrite globalThis.__veo.equal; the harness keeps its own copy.
+  const safe = { ...veo } as Veo;
 
   // Sucrase loads asynchronously and require hooks are synchronous: compile first.
   const compiled = new Map<string, string>();
@@ -104,7 +162,7 @@ async function prepare(job: CaseJob | ScriptJob, withEntrySuffix: boolean) {
       )._compile(filename === entryAbs ? code + "\n" + suffix : code, filename);
     };
   }
-  return { veo, require, entryAbs, name };
+  return { veo: safe, require, entryAbs, name };
 }
 
 async function runScript(job: ScriptJob) {
@@ -138,9 +196,13 @@ async function runScript(job: ScriptJob) {
     return;
   }
   const { veo, require } = prepared;
-  const errors: unknown[] = [];
-  process.on("uncaughtException", (error) => errors.push(error));
-  process.on("unhandledRejection", (error) => errors.push(error));
+  // Plain assignment, not Array.prototype.push, which the learner can replace.
+  let crash: { error: unknown } | undefined;
+  const onCrash = (error: unknown) => {
+    crash ??= { error };
+  };
+  process.on("uncaughtException", onCrash);
+  process.on("unhandledRejection", onCrash);
   // The test's deadline stops while server() waits for the server to start.
   const clock = {
     remaining: job.timeoutMs,
@@ -213,12 +275,14 @@ async function runScript(job: ScriptJob) {
   }
   // The website's ids: slug of the name, a repeat gets -2, -3.
   const seen: Record<string, number> = {};
-  const mine = api.registered.find((t) => {
-    let id = veo.slug(t.name);
-    const count = (seen[id] = (seen[id] ?? 0) + 1);
-    if (count > 1) id = id + "-" + count;
-    return id === job.testId;
-  });
+  const mine = pristine(() =>
+    api.registered.find((t) => {
+      let id = veo.slug(t.name);
+      const count = (seen[id] = (seen[id] ?? 0) + 1);
+      if (count > 1) id = id + "-" + count;
+      return id === job.testId;
+    }),
+  );
   if (!mine) {
     finish({
       passed: false,
@@ -234,20 +298,43 @@ async function runScript(job: ScriptJob) {
   send({ type: "start" });
   const begun = performance.now();
   try {
-    await new Promise((resolve, reject) => {
-      clock.expire = () =>
-        reject(
-          new Error(
-            "The test did not finish within " + job.timeoutMs / 1000 + " s.",
-          ),
-        );
-      arm();
-      Promise.resolve()
-        .then(() => mine.fn())
-        .then(resolve, reject);
-    }).finally(() => clearTimeout(clock.timer));
+    // The verdict is written by native promise callbacks into `outcome`. Awaiting the
+    // test's own promise (or .then/.finally on it) would run Promise.prototype code the
+    // learner can replace to turn a rejection into a pass. `settled` only ever resolves.
+    let outcome: { ok: boolean; error?: unknown } | undefined;
+    let release!: () => void;
+    const settled = new NativePromise<void>((resolve) => (release = resolve));
+    const conclude = (ok: boolean, error?: unknown) => {
+      if (outcome) return;
+      outcome = { ok, error };
+      release();
+    };
+    clock.expire = () =>
+      conclude(
+        false,
+        new Error(
+          "The test did not finish within " + job.timeoutMs / 1000 + " s.",
+        ),
+      );
+    arm();
+    try {
+      const value = mine.fn() as { then?: unknown } | undefined;
+      if (value && typeof value.then === "function") {
+        // A real promise only: anything else makes the native then throw, which fails the test.
+        nativeApply(nativeThen, value, [
+          () => conclude(true),
+          (error: unknown) => conclude(false, error),
+        ]);
+      } else conclude(true);
+    } catch (error) {
+      conclude(false, error);
+    }
+    await settled;
+    clearTimeout(clock.timer);
+    if (!outcome?.ok)
+      throw outcome ? outcome.error : new Error("The test did not finish.");
     await new Promise((resolve) => setTimeout(resolve, 0));
-    if (errors.length) throw errors[0];
+    if (crash) throw crash.error;
     api.stopAll();
     finish({ passed: true, ms: Math.round(performance.now() - begun) });
   } catch (error) {
@@ -266,15 +353,21 @@ async function runScript(job: ScriptJob) {
 }
 
 async function main() {
-  const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as
-    CaseJob | ScriptJob;
+  const jobFile = process.argv[2]!;
+  const job = JSON.parse(readFileSync(jobFile, "utf8")) as CaseJob | ScriptJob;
+  // Gone before any learner code can read it (it holds the nonce).
+  rmSync(jobFile, { force: true });
+  nonce = job.nonce;
   if ("testSource" in job) return runScript(job);
   const { dir, test } = job;
   const { veo, require, entryAbs, name } = await prepare(job, true);
 
-  const uncaught: unknown[] = [];
-  process.on("uncaughtException", (error) => uncaught.push(error));
-  process.on("unhandledRejection", (error) => uncaught.push(error));
+  let crash: { error: unknown } | undefined;
+  const onCrash = (error: unknown) => {
+    crash ??= { error };
+  };
+  process.on("uncaughtException", onCrash);
+  process.on("unhandledRejection", onCrash);
 
   const timeoutMs = test.timeoutMs;
   const started = performance.now();
@@ -305,18 +398,26 @@ async function main() {
     if (value && typeof value.then === "function")
       value = await race(value, timeoutMs);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    if (uncaught.length) throw uncaught[0];
-    const actual = veo.describe(value);
-    if (veo.equal(value, test.expected, test.compare === "approx")) {
-      finish({ passed: true, actual, expected: veo.describe(test.expected) });
-    } else {
-      finish({
-        passed: false,
-        message: `Expected ${veo.describe(test.expected)}, got ${actual}.`,
-        actual,
-        expected: veo.describe(test.expected),
-      });
-    }
+    if (crash) throw crash.error;
+    // Copied first (its own call, so a getter that patches built-ins is undone). The copies
+    // have no prototype, so describe()'s JSON.stringify can run no learner toJSON on either
+    // side; the verdict is decided before anything is described.
+    const answer = pristine(() => snapshot(value));
+    const verdict = pristine(() => {
+      const want = snapshot(test.expected);
+      const ok = veo.equal(answer, want, test.compare === "approx");
+      const actual = veo.describe(answer);
+      const expected = veo.describe(want);
+      return ok
+        ? { passed: true, actual, expected }
+        : {
+            passed: false,
+            message: `Expected ${expected}, got ${actual}.`,
+            actual,
+            expected,
+          };
+    });
+    finish(verdict);
   } catch (error) {
     const where = locate(error, job.files, dir);
     finish({

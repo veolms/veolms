@@ -23,6 +23,8 @@ export interface AuthDeps {
   randomState?(): string;
   /** The one site this build opens, or null for any site. */
   fixedSite: string | null;
+  /** `vscode.env.uriScheme`: the site sends the browser back to this editor. */
+  editor: string;
 }
 
 /** Sign-in: open the site's connect page, then take the code the browser sends back. */
@@ -36,7 +38,7 @@ export function createAuth(deps: AuthDeps) {
     )();
     pending.set(origin, { at: deps.now(), state });
     await deps.openExternal(
-      `${origin}/editor/connect?state=${encodeURIComponent(state)}`,
+      `${origin}/editor/connect?state=${encodeURIComponent(state)}&app=${encodeURIComponent(deps.editor)}`,
     );
   }
 
@@ -84,7 +86,12 @@ export function createAuth(deps: AuthDeps) {
         origin,
         code,
       );
-      await deps.tokens.set(origin, { token, tokenId, userName: user.name });
+      await deps.tokens.set(origin, {
+        token,
+        tokenId,
+        userName: user.name,
+        userId: user.id,
+      });
       await deps.sites.add(origin);
       await deps.sites.setActive(origin);
       deps.showInfo(`Signed in to ${origin} as ${user.name}.`);

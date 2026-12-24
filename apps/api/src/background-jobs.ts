@@ -51,6 +51,14 @@ import {
 import { startYoutubeImportWorker } from "./modules/media/youtube-import/youtube-import.worker.ts";
 import { startQuestionJobsWorker } from "./modules/question-ai/question-jobs.worker.ts";
 import { startWrittenGradingWorker } from "./modules/quizzes/grading/written-grading.worker.ts";
+import { startCodeCheckWorker } from "./modules/coding-practice/check/check.worker.ts";
+import { learnerCheckOptions } from "./modules/coding-practice/check/check-options.ts";
+import { createLearnerService } from "./modules/coding-practice/learner/learner.service.ts";
+import { createAuthContext } from "./modules/auth/shared/auth.context.ts";
+import { createAccessService } from "./modules/access/access.service.ts";
+import { createCourseService } from "./modules/courses/course/course.service.ts";
+import { createLearningActivityCredit } from "./modules/learning-progress/index.ts";
+import type { RoutePluginOptions } from "./lib/route-plugin.ts";
 import { getYoutubeImportTools } from "./modules/media/youtube-import/youtube-import.tools.ts";
 import { getHeroVideoReadyWatch } from "./modules/home/home-hero-video-ready.ts";
 import {
@@ -210,6 +218,27 @@ export function registerBackgroundJobs(
     logger: app.log,
   });
 
+  // Lab attempts left "checking" by a restart or an outage.
+  const auth = createAuthContext({
+    database,
+    services,
+  } as unknown as RoutePluginOptions);
+  const codingLearner = createLearnerService({
+    database,
+    getAcademyId: async () =>
+      (await auth.setupService.getAcademy())?.id ?? null,
+    authService: auth.authService,
+    courseService: createCourseService({ database, services }),
+    accessService: createAccessService(),
+    activityCredit: createLearningActivityCredit({ database, clock }),
+    ...learnerCheckOptions(app.log),
+  });
+  const codeCheckWorker = startCodeCheckWorker({
+    database,
+    logger: app.log,
+    finish: codingLearner.finishPendingCheck,
+  });
+
   // The static home page is built again once the video chosen for its hero
   // has been processed; a restart picks that watch up from the settings.
   const heroVideoReadyWatch = getHeroVideoReadyWatch({
@@ -243,6 +272,7 @@ export function registerBackgroundJobs(
     await stopYoutubeImportWorker?.();
     await stopQuestionJobsWorker();
     await stopWrittenGradingWorker();
+    await codeCheckWorker.stop();
     stopHeartbeat?.();
   });
 

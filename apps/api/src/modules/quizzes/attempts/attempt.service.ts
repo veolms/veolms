@@ -843,11 +843,12 @@ export function createAttemptService(options: QuizServiceOptions) {
     return buildAttempt(attempt, assignment);
   }
 
-  async function listMine(userId: string) {
+  async function listMine(userId: string, assignmentId?: string) {
     const attempts = await repo.listAttemptHistory(
       database,
       userId,
       ATTEMPT_HISTORY_LIMIT,
+      assignmentId,
     );
     return attempts.map((attempt) => ({
       id: attempt.id,

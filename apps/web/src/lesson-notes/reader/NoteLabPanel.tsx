@@ -30,6 +30,13 @@ import {
   useCodingDraft,
 } from "../../coding-practice/learner/useCodingDraft";
 import { usePracticeTimer } from "../../coding-practice/learner/usePracticeTimer";
+import {
+  CHECKING_TEXT,
+  COULD_NOT_CHECK_TEXT,
+  DIFFERENT_TEXT,
+  withServerResults,
+} from "../../coding-practice/learner/serverCheck";
+import { serverChecksLab } from "../../services/coding-practice";
 import { SubmitVerdict } from "../../coding-practice/learner/SubmitVerdict";
 import { useSubmitWithRetry } from "../../coding-practice/learner/useSubmitWithRetry";
 import {
@@ -84,7 +91,7 @@ export function NoteLabPanel({
   const [confirmReset, setConfirmReset] = useState(false);
   const editor = useRef<CodeEditorHandle | null>(null);
   // The code last submitted: what the server has once it answers.
-  const submitted = useRef<CodingFile[]>([]);
+  const submitted = useRef<CodingFile[] | null>(null);
 
   const statement = useMemo(
     () => createDiscussionDraft(exercise.statement),
@@ -94,12 +101,18 @@ export function NoteLabPanel({
 
   const recorded = useCallback(
     (response: SubmitCodingResponse) => {
-      draft.markSaved(
-        editableOnly(
-          submitted.current.length ? submitted.current : draft.latestFiles(),
-        ),
-      );
-      if (response.passed) {
+      // Once, and only the submitted code: newer edits stay unsaved.
+      if (submitted.current) {
+        draft.markSaved(editableOnly(submitted.current));
+        submitted.current = null;
+      }
+      const { status, agreed } = response.check;
+      // Counts are placeholders until the server has checked.
+      if (status === "checking" || status === "error") {
+        setAnnouncement(
+          status === "checking" ? CHECKING_TEXT : COULD_NOT_CHECK_TEXT,
+        );
+      } else if (response.passed) {
         // Solved (the server's word, also for a submit sent again later).
         pauseTimer();
         setAnnouncement(
@@ -109,13 +122,15 @@ export function NoteLabPanel({
         );
       } else {
         setAnnouncement(
-          `${response.passedCount} of ${response.totalCount} tests passed.`,
+          agreed === false
+            ? DIFFERENT_TEXT
+            : `${response.passedCount} of ${response.totalCount} tests passed.`,
         );
       }
     },
     [draft, pauseTimer],
   );
-  const submitter = useSubmitWithRetry(lesson, recorded);
+  const submitter = useSubmitWithRetry(lesson, recorded, pauseTimer);
 
   // A ref, not the state: two clicks in one moment must not start two runs.
   const runningRef = useRef(false);
@@ -163,7 +178,9 @@ export function NoteLabPanel({
     // The code that was tested, not whatever the editor holds by now.
     const { result, files } = ran;
     submitted.current = files;
+    // A node or function pass stops the timer once the server confirms it.
     if (
+      !serverChecksLab(exercise.kind) &&
       !result.problem &&
       result.tests.every((test) => test.status === "passed")
     )
@@ -174,7 +191,7 @@ export function NoteLabPanel({
         activeSeconds: activeTime.take(),
       }),
     );
-  }, [run, submitter, lesson, timer, activeTime]);
+  }, [run, submitter, lesson, exercise.kind, timer, activeTime]);
 
   const goToLine = useCallback((_file: string, line: number) => {
     editor.current?.goToLine(line);
@@ -184,7 +201,9 @@ export function NoteLabPanel({
   const passed =
     lesson.state.passed ||
     outcome?.kind === "passed" ||
-    (outcome?.kind === "saving" && outcome.passed);
+    (outcome?.kind === "saving" &&
+      outcome.passed &&
+      !serverChecksLab(exercise.kind));
   // The same rule as the lab page's Editorial tab: the server says the
   // solution may be opened, and the author wrote one.
   const solutionOpen =
@@ -211,7 +230,11 @@ export function NoteLabPanel({
           <SubmitVerdict outcome={outcome} />
         ) : null}
         <TestResultView
-          report={report}
+          report={
+            report && outcome?.kind === "different"
+              ? withServerResults(report, outcome.response.check.results)
+              : report
+          }
           kind={exercise.kind}
           showHiddenDetails={exercise.settings.showHiddenInputs}
           onGoToLine={goToLine}

@@ -51,6 +51,31 @@ const json = (status: number, body: unknown) =>
     },
   );
 
+describe("api errors", () => {
+  it("an error answer keeps the API's error code, so a caller can tell one 404 from another", async () => {
+    const answer = (code: string) =>
+      json(404, {
+        success: false,
+        statusCode: 404,
+        error: { code, message: "no" },
+      });
+    const { api } = await setup(() => answer("CODING_ASSIGNMENT_NOT_FOUND"));
+    await assert.rejects(
+      api.post(A, "/x", editorEmbedCodeResponseSchema),
+      (e: ApiError) =>
+        e.status === 404 && e.code === "CODING_ASSIGNMENT_NOT_FOUND",
+    );
+    // A body that is not the API's (a proxy's page) has no code.
+    const plain = await setup(
+      () => new Response("<html>nope</html>", { status: 404 }),
+    );
+    await assert.rejects(
+      plain.api.get(A, "/x", editorEmbedCodeResponseSchema),
+      (e: ApiError) => e.status === 404 && e.code === undefined,
+    );
+  });
+});
+
 describe("api.post", () => {
   it("posts with the bearer and checks the answer against the contract", async () => {
     const { api, calls } = await setup(() => json(200, { code: "c1" }));

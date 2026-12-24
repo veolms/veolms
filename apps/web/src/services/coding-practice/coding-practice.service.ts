@@ -15,10 +15,12 @@ import {
   lecturePracticeResponseSchema,
   saveCodingDraftResponseSchema,
   submitCodingResponseSchema,
+  submitCodingWebsiteResponseSchema,
   type CreateCodingExerciseRequest,
   type PublishCodingExerciseRequest,
   type SaveCodingDraftRequest,
   type SubmitCodingRequest,
+  type SubmitCodingResponse,
   type UpdateCodingAssignmentPlacementRequest,
   type UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
@@ -231,11 +233,36 @@ export const codingPracticeService = {
       },
     ).catch(() => undefined);
   },
-  submit: async (assignmentId: string, payload: SubmitCodingRequest) =>
-    submitCodingResponseSchema.parse(
+  submit: async (
+    assignmentId: string,
+    payload: SubmitCodingRequest,
+  ): Promise<SubmitCodingResponse> => {
+    const answer = submitCodingWebsiteResponseSchema.parse(
       await api.post<unknown>(
         `/coding-assignments/${id(assignmentId)}/submissions`,
         payload,
+      ),
+    );
+    if ("check" in answer) return answer;
+    // An API from before attempt ids: it stored this run's own result.
+    return {
+      ...answer,
+      attemptId: null,
+      rerun: false,
+      check: {
+        status: "checked",
+        clientPassed: answer.passed,
+        agreed: true,
+        serverNodeVersion: null,
+        results: payload.results,
+      },
+    };
+  },
+  /** One of my submits, by the attempt id it was sent with. */
+  getAttempt: async (assignmentId: string, attemptId: string) =>
+    submitCodingResponseSchema.parse(
+      await api.get<unknown>(
+        `/coding-assignments/${id(assignmentId)}/attempts/${id(attemptId)}`,
       ),
     ),
   listSubmissions: async (assignmentId: string) =>

@@ -453,6 +453,10 @@ export const quizHistoryEntrySchema = z.strictObject({
   submittedAt: z.string().nullable(),
 });
 export const quizHistoryResponseSchema = z.array(quizHistoryEntrySchema);
+export const quizHistoryQuerySchema = z.strictObject({
+  /** Only this quiz's attempts; every quiz's when left out. */
+  assignmentId: uuid.optional(),
+});
 export const quizAnswerSyncResponseSchema = z.strictObject({
   saved: z.literal(true),
 });

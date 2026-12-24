@@ -41,10 +41,14 @@ export interface CheckOptions {
   /** The whole suite's limit; 10 000 ms like the website. A seam for tests. */
   suiteTimeoutMs?: number;
   onResult?(result: CheckResult): void;
+  /** What the harness and learner code see as process.env; never the parent's secrets. */
+  env?: Record<string, string>;
 }
 
 /** What run-checks hands the harness for one case (written as job.json). */
 export interface CaseJob {
+  /** Secret that marks the harness's own result lines. */
+  nonce: string;
   dir: string;
   entry: CodingEntry;
   files: string[];
@@ -59,6 +63,7 @@ export interface CaseJob {
 
 /** What run-checks hands the harness for one script test (written as job.json). */
 export interface ScriptJob {
+  nonce: string;
   dir: string;
   entry: CodingEntry;
   files: string[];

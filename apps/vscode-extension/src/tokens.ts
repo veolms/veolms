@@ -9,9 +9,19 @@ export interface StoredToken {
   token: string;
   tokenId: string;
   userName: string;
+  /** The account's id; absent on tokens stored before it was kept. */
+  userId?: string;
 }
 
-const keyFor = (origin: string) => `veolms.token:${origin}`;
+/** Who a token belongs to: the account id, or the name for a token stored without one. */
+export const accountOf = (t: StoredToken) => t.userId ?? `name:${t.userName}`;
+
+const KEY_PREFIX = "veolms.token:";
+const keyFor = (origin: string) => `${KEY_PREFIX}${origin}`;
+
+/** The site a SecretStorage key belongs to, or undefined for any other key. */
+export const originOfKey = (key: string): string | undefined =>
+  key.startsWith(KEY_PREFIX) ? key.slice(KEY_PREFIX.length) : undefined;
 
 /** One editor token per site, kept only in SecretStorage. Never log or show these values. */
 export function createTokenStore(secrets: SecretStore) {
@@ -27,7 +37,12 @@ export function createTokenStore(secrets: SecretStore) {
         typeof v.tokenId === "string" &&
         typeof v.userName === "string"
       ) {
-        return { token: v.token, tokenId: v.tokenId, userName: v.userName };
+        return {
+          token: v.token,
+          tokenId: v.tokenId,
+          userName: v.userName,
+          ...(typeof v.userId === "string" && { userId: v.userId }),
+        };
       }
     } catch {
       // A damaged entry is the same as none.
@@ -37,6 +52,11 @@ export function createTokenStore(secrets: SecretStore) {
 
   return {
     get,
+    /** The signed-in account of a site, or undefined when signed out. */
+    async account(origin: string): Promise<string | undefined> {
+      const stored = await get(origin);
+      return stored && accountOf(stored);
+    },
     async set(origin: string, value: StoredToken): Promise<void> {
       await secrets.store(keyFor(origin), JSON.stringify(value));
     },

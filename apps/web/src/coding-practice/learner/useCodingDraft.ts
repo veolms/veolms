@@ -209,7 +209,13 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   const markSaved = useCallback(
     (saved: { path: string; content: string }[]) => {
       serverSnapshot.current = JSON.stringify(saved);
-      setSaveStatus("saved");
+      // Edits made since the submit are not on the server yet.
+      setSaveStatus(
+        JSON.stringify(editableOnly(filesRef.current)) ===
+          serverSnapshot.current
+          ? "saved"
+          : "unsaved",
+      );
     },
     [],
   );

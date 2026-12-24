@@ -24,10 +24,16 @@ function setup() {
     finish: (o) => void calls.finish.push(o),
   };
   const marks = createCheckMarks(port);
-  const finished = (results: object[], showHiddenInputs = false) =>
+  const finished = (
+    results: object[],
+    showHiddenInputs = false,
+    entryLine?: number,
+  ) =>
     marks.finished({
       folder,
       entry: "server.js",
+      files: ["server.js", "src/f.js"],
+      entryLine,
       showHiddenInputs,
       results: results.map(r) as never,
     });
@@ -78,5 +84,24 @@ describe("createCheckMarks", () => {
     assert.deepEqual(calls.items[0], [
       { id: "x", label: "n", file: join(folder, "server.js"), line: 0 },
     ]);
+  });
+  it("a check with no file points at the function line when known", () => {
+    const { calls, finished } = setup();
+    finished([{ id: "a", passed: false }], false, 5);
+    assert.equal(calls.items[0]![0]!.line, 4);
+  });
+  it("a failure in a hidden file is placed on the entry", () => {
+    const { calls, finished } = setup();
+    finished(
+      [{ id: "a", passed: false, file: "support/h.js", line: 9 }],
+      false,
+      2,
+    );
+    assert.deepEqual(calls.items[0]![0], {
+      id: "a",
+      label: "n",
+      file: join(folder, "server.js"),
+      line: 1,
+    });
   });
 });
