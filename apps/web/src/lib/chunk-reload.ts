@@ -177,14 +177,16 @@ export function takeWaitingBuild(): void {
 }
 
 /**
- * Reloads the page unless something would be lost by it, or it was already
- * reloaded for this a moment ago.
+ * Reloads the page unless the browser is offline, something would be lost by
+ * it, or it was already reloaded for this a moment ago.
  */
 export function reloadOnceForNewBuild(): boolean {
   if (typeof window === "undefined") return false;
   // The upload tray says a new version is ready instead.
   if (hasActiveLessonVideoUpload()) noteNewBuildWaiting();
-  if (!isPageReloadSafe()) {
+  // Offline, a file fails for want of a connection, and a reload can lose the
+  // app: the build waits for a change of page once back online.
+  if (navigator.onLine === false || !isPageReloadSafe()) {
     noteNewBuild();
     return false;
   }
