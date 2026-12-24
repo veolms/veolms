@@ -5,8 +5,9 @@
  * per channel (email and push) is built from the unread held originals, the
  * originals are skipped, and a second finalizer pass never duplicates the
  * digest; "skip today" and timed overrides release the rest of the window;
- * turning the schedule off finalizes it immediately; chat pushes (never
- * suppressed) and in-app notifications (always delivered) are unaffected.
+ * turning the schedule off finalizes it immediately; chat pushes wait too,
+ * then ring once per chat; security notices and in-app notifications are
+ * never held.
  */
 // First: the environment, before the API's config is read below.
 import { fakeFcm, FLOW_PHONE_APP_ID } from "./setup/fake-phone-push.ts";
@@ -43,9 +44,35 @@ import {
 } from "../../src/modules/notifications/notification-quiet-hours.repository.ts";
 import { claimEmailDeliveries } from "../../src/modules/notifications/notifications.repository.ts";
 import { claimPushDeliveries } from "../../src/modules/notifications/push/push-deliveries.repository.ts";
-import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
+import { createChatPushSource } from "../../src/modules/chat/index.ts";
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+} from "./setup/flow-app.ts";
+import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
+import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
 
 const flow = await startFlowApp();
+// See 16-web-push: earlier files' codes are moved a day back.
+await sql`
+  update otp_codes set created_at = created_at - interval '25 hours'
+  where identifier = ${FLOW_ADMIN.email}
+`.execute(flow.database);
+const admin = await signedInAdmin(flow);
+
+function ok<T>(
+  response: { status: number; body: { data?: T; error?: unknown } },
+  status = 200,
+): T {
+  assert.equal(
+    response.status,
+    status,
+    `answered ${response.status}: ${JSON.stringify(response.body.error)}`,
+  );
+  return response.body.data as T;
+}
+
 const quiet = {
   level: "silent",
   fatal() {},
@@ -72,6 +99,10 @@ function makeWorker() {
       config,
       sessions: createSessionService({ database: flow.database }),
       fcm: fakeFcm,
+    }),
+    chat: createChatPushSource({
+      database: flow.database,
+      groupMaxMembers: config.CHAT_PUSH_GROUP_MAX_MEMBERS,
     }),
     calendarInvites: createWorkshopInviteBuilder({
       database: flow.database,
@@ -664,73 +695,234 @@ await test("skip today covers the whole local day and idempotently; disable fina
   assert.equal(on.body.data?.schedule?.enabled, true);
 });
 
-await test("chat pushes are never suppressed by quiet hours", async () => {
-  const { client, userId } = await signedUpLearner(flow, "chatqh");
+await test("chat stays silent in quiet hours, then each chat rings once for its newest unread message", async () => {
+  const sender = await signedUpLearner(flow, "qhsender");
+  const reader = await signedUpLearner(flow, "qhreader");
   const phoneFid = `cphone${crypto.randomBytes(8).toString("hex")}`;
-  await client.put("/v1/me/push-devices", {
-    fid: phoneFid,
-    applicationId: FLOW_PHONE_APP_ID,
-    platform: "android",
-    pushAllowed: true,
+  ok(
+    await reader.client.put("/v1/me/push-devices", {
+      fid: phoneFid,
+      applicationId: FLOW_PHONE_APP_ID,
+      platform: "android",
+      pushAllowed: true,
+    }),
+  );
+  const openRoom = async (title: string) => {
+    const course = await createCourse(flow, { title, pricing: "free" });
+    await enrollForFree(sender.client, course);
+    await enrollForFree(reader.client, course);
+    const { room } = ok<{ room: { id: string } }>(
+      await admin.post(`/v1/chat/courses/${course.id}/room`),
+    );
+    ok(
+      await admin.patch(`/v1/chat/rooms/${room.id}/settings`, {
+        postingPolicy: "everyone",
+      }),
+    );
+    return { id: room.id, courseId: course.id };
+  };
+  const unread = await openRoom("Quiet Unread Course");
+  const readElsewhere = await openRoom("Quiet Read Course");
+  const left = await openRoom("Quiet Left Course");
+  for (const { client } of [sender, reader])
+    ok(await client.get("/v1/chat/rooms"));
+  const send = async (roomId: string, body: string) =>
+    ok<{ message: { seq: number } }>(
+      await sender.client.post(`/v1/chat/rooms/${roomId}/messages`, {
+        clientId: crypto.randomUUID(),
+        body,
+      }),
+      201,
+    ).message.seq;
+  const rung = () =>
+    fakeFcm
+      .pushesFor(phoneFid)
+      .filter((push) => push.data.kind === "chat_message")
+      .map((push) => `${push.data.roomId}:${push.data.seq}`);
+
+  const now = new Date();
+  await ensureOpenOccurrenceFixture(reader.userId, {
+    start: new Date(now.getTime() - 60 * 60 * 1000),
+    end: new Date(now.getTime() + 8 * 60 * 60 * 1000),
   });
-  await client.put("/v1/notification-quiet-hours", {
-    timezone: "Asia/Kolkata",
-    startTime: "22:00",
-    endTime: "06:30",
-    enabled: true,
+  await send(unread.id, "First");
+  const newest = await send(unread.id, "Second");
+  const deleted = await send(unread.id, "Oops");
+  const read = await send(readElsewhere.id, "Read this on the laptop");
+  await send(left.id, "Refunded before the morning");
+  await runUntilIdle();
+  assert.deepEqual(rung(), [], "nothing rings in quiet hours");
+
+  // The schedule is moved to start after those messages: still silent.
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({ scheduled_start_at: new Date() })
+    .where("user_id", "=", reader.userId)
+    .where("status", "=", "open")
+    .execute();
+  await runUntilIdle();
+  assert.deepEqual(rung(), [], "a changed schedule does not ring tonight");
+
+  // Overnight: one message is edited, one deleted, one chat read, one left.
+  ok(
+    await sender.client.patch(
+      `/v1/chat/rooms/${unread.id}/messages/${newest}`,
+      { body: "Second, corrected" },
+    ),
+  );
+  ok(
+    await sender.client.delete(
+      `/v1/chat/rooms/${unread.id}/messages/${deleted}`,
+    ),
+  );
+  await flow.database
+    .updateTable("chat_members")
+    .set({ last_read_seq: read })
+    .where("room_id", "=", readElsewhere.id)
+    .where("user_id", "=", reader.userId)
+    .execute();
+  await flow.database
+    .updateTable("chat_members")
+    .set({ state: "left" })
+    .where("room_id", "=", left.id)
+    .where("user_id", "=", reader.userId)
+    .execute();
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({ scheduled_end_at: new Date() })
+    .where("user_id", "=", reader.userId)
+    .where("status", "=", "open")
+    .execute();
+  await runUntilIdle();
+  assert.deepEqual(rung(), [`${unread.id}:${newest}`]);
+  assert.equal(
+    fakeFcm
+      .pushesFor(phoneFid)
+      .find((push) => push.data.kind === "chat_message")?.data.text,
+    "Second, corrected",
+  );
+
+  // Outside quiet hours chat rings at once again.
+  const later = await send(unread.id, "Good morning");
+  await runUntilIdle();
+  assert.deepEqual(rung().slice(1), [`${unread.id}:${later}`]);
+
+  // Held, then quiet hours skipped and a newer one rings: the older one
+  // does not ring after it in the morning.
+  await ensureOpenOccurrenceFixture(reader.userId, {
+    start: new Date(Date.now() - 1000),
+    end: new Date(now.getTime() + 8 * 60 * 60 * 1000),
+    localDate: "2026-01-01",
   });
-  // An open window is in force.
+  await send(unread.id, "Held");
+  await runUntilIdle();
+  await flow.database
+    .insertInto("notification_quiet_hours_overrides")
+    .values({
+      id: crypto.randomUUID(),
+      user_id: reader.userId,
+      kind: "duration",
+      local_date: null,
+      starts_at: new Date(),
+      expires_at: new Date(Date.now() + 60 * 60 * 1000),
+      ended_at: null,
+      updated_at: new Date(),
+    })
+    .execute();
+  const during = await send(unread.id, "While skipped");
+  await runUntilIdle();
+  await flow.database
+    .updateTable("notification_quiet_hours_occurrences")
+    .set({ scheduled_end_at: new Date() })
+    .where("user_id", "=", reader.userId)
+    .where("status", "=", "open")
+    .execute();
+  await runUntilIdle();
+  assert.deepEqual(rung().slice(2), [`${unread.id}:${during}`]);
+});
+
+await test("security notices come through quiet hours at once; ordinary ones wait", async () => {
+  const { client, userId, learner } = await signedUpLearner(flow, "urgent");
+  const phoneFid = `uphone${crypto.randomBytes(8).toString("hex")}`;
+  ok(
+    await client.put("/v1/me/push-devices", {
+      fid: phoneFid,
+      applicationId: FLOW_PHONE_APP_ID,
+      platform: "android",
+      pushAllowed: true,
+    }),
+  );
   const now = new Date();
   await ensureOpenOccurrenceFixture(userId, {
     start: new Date(now.getTime() - 60 * 60 * 1000),
     end: new Date(now.getTime() + 8 * 60 * 60 * 1000),
   });
-
-  // Queue a chat push directly (as the chat module would).
+  await queueEmail(userId);
   await flow.database.transaction().execute(async (trx) => {
-    await trx
-      .insertInto("push_deliveries")
-      .values({
-        id: crypto.randomUUID(),
-        user_id: userId,
-        source: "chat",
-        notification_id: null,
-        dedupe_key: `chat:${crypto.randomUUID()}`,
-        payload: {
-          v: 1,
-          kind: "chat_message",
-          title: "A message",
-          body: "hello",
-          androidChannelId: "chat",
-          importance: "DEFAULT",
-          collapseKey: null,
-          threadId: "chat:room",
-          androidDataOnly: true,
-          data: {
-            roomId: "room",
-            roomKind: "group",
-            roomTitle: "Room",
-            messageId: crypto.randomUUID(),
-            seq: "1",
-            senderId: "someone",
-            senderName: "Someone",
-            text: "hello",
-          },
-        },
-        status: "pending",
-        pending_device_ids: null,
-        locked_until: null,
-        last_error: null,
-        sent_at: null,
-        expires_at: new Date(now.getTime() + 60 * 60 * 1000),
-      })
-      .execute();
+    await outbox.publish(trx, {
+      type: "auth.passkey_added",
+      version: 1,
+      dedupeKey: `auth.passkey_added:${crypto.randomUUID()}`,
+      occurredAt: now,
+      payload: { recipientUserId: userId, passkeyId: crypto.randomUUID() },
+    });
   });
   await runUntilIdle();
-  const chatPush = fakeFcm
-    .pushesFor(phoneFid)
-    .find((p) => p.data?.kind === "chat_message");
-  assert.ok(chatPush, "the chat push was delivered during quiet hours");
+
+  const emails = await flow.database
+    .selectFrom("notification_deliveries as d")
+    .innerJoin("notifications as n", "n.id", "d.notification_id")
+    .select(["n.type", "d.status"])
+    .where("n.recipient_user_id", "=", userId)
+    .where("d.channel", "=", "email")
+    .orderBy("n.type")
+    .execute();
+  assert.deepEqual(emails, [
+    { type: "auth.passkey_added", status: "sent" },
+    { type: "learning.reminder", status: "pending" },
+  ]);
+  assert.ok(
+    flow.email.sent.some(
+      (mail) =>
+        mail.to === learner.email.toLowerCase() &&
+        /passkey/iu.test(mail.subject),
+    ),
+  );
+  assert.deepEqual(
+    fakeFcm.pushesFor(phoneFid).map((push) => push.data.type),
+    ["auth.passkey_added"],
+  );
+});
+
+await test("skipping quiet hours after midnight skips only the night under way", async () => {
+  const { client } = await signedUpLearner(flow, "midnight");
+  // The zone where it is between 00:00 and 01:00 right now.
+  const utcHour = new Date().getUTCHours();
+  const timezone =
+    utcHour === 0
+      ? "Etc/GMT"
+      : utcHour <= 12
+        ? `Etc/GMT+${utcHour}`
+        : `Etc/GMT-${24 - utcHour}`;
+  const saved = ok<QuietHoursState>(
+    await client.put("/v1/notification-quiet-hours", {
+      timezone,
+      startTime: "22:00",
+      endTime: "07:00",
+      enabled: true,
+    }),
+  );
+  assert.ok(saved.active);
+  const skipped = ok<QuietHoursState>(
+    await client.post("/v1/notification-quiet-hours/override", {
+      kind: "today",
+    }),
+  );
+  assert.equal(
+    skipped.override?.expiresAt,
+    saved.windowEndsAt,
+    "tonight's quiet hours still start",
+  );
 });
 
 await test("invoice and calendar originals are never replaced by the digest", async () => {

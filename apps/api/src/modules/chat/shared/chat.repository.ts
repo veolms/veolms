@@ -1309,6 +1309,80 @@ export function createChatRepository() {
       }));
     },
 
+    /**
+     * Of pushes held through someone's quiet hours, the newest that the
+     * rules above would still push now (a message before a reaction).
+     */
+    async newestHeldPush(
+      db: Executor,
+      input: {
+        userId: string;
+        roomId: string;
+        pushes: readonly {
+          deliveryId: string;
+          messageId: string;
+          senderId: string;
+        }[];
+      },
+    ) {
+      const result = await sql<{
+        delivery_id: string;
+        seq: string;
+        is_reaction: boolean;
+      }>`
+        select
+          h."deliveryId" as delivery_id,
+          m.seq,
+          (m.sender_id is not distinct from cm.user_id) as is_reaction
+        from jsonb_to_recordset(${JSON.stringify(input.pushes)}::jsonb)
+          as h("deliveryId" uuid, "messageId" uuid, "senderId" uuid)
+        join chat_messages m
+          on m.id = h."messageId" and m.room_id = ${input.roomId}
+        join chat_rooms r on r.id = m.room_id
+        join chat_members cm
+          on cm.room_id = m.room_id and cm.user_id = ${input.userId}
+        where m.deleted_at is null
+          and r.status <> 'archived'
+          and r.direct_status is distinct from 'declined'
+          and cm.state = 'active'
+          and (cm.muted_until is null or cm.muted_until <= now())
+          and not exists (
+            select 1 from chat_user_blocks b
+            where b.blocker_id = cm.user_id and b.blocked_id = h."senderId"
+          )
+          and case
+            -- Someone reacted to this person's own message.
+            when m.sender_id = cm.user_id then
+              cm.notify_level <> 'none'
+              and exists (
+                select 1 from chat_reactions cr
+                where cr.room_id = m.room_id and cr.seq = m.seq
+                  and cr.user_id = h."senderId"
+              )
+            else
+              cm.last_read_seq < m.seq
+              and (
+                cm.notify_level = 'all'
+                or (
+                  cm.notify_level = 'mentions'
+                  and (m.mention_all or cm.user_id = any (m.mentions))
+                )
+              )
+              -- A newer one already rang (quiet hours skipped for a while).
+              and not exists (
+                select 1 from chat_messages newer
+                join push_deliveries p
+                  on p.dedupe_key = 'chat:' || newer.id || ':' || cm.user_id
+                  and p.status = 'sent'
+                where newer.room_id = m.room_id and newer.seq > m.seq
+              )
+          end
+        order by is_reaction, m.seq desc
+        limit 1
+      `.execute(db);
+      return result.rows[0] ?? null;
+    },
+
     async countPinnedChats(db: Executor, userId: string) {
       const row = await db
         .selectFrom("chat_members")

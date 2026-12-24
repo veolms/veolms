@@ -179,6 +179,25 @@ export interface ChatMessagePush {
  */
 export interface ChatPushSource {
   resolveMessagePush(payload: unknown): Promise<ChatMessagePush | null>;
+  /**
+   * Of one chat's pushes held through a person's quiet hours, the one still
+   * worth sending: the newest they have not read and may still see, or null.
+   */
+  pickHeldPush(input: {
+    userId: string;
+    roomId: string;
+    pushes: readonly {
+      deliveryId: string;
+      messageId: string;
+      senderId: string;
+    }[];
+  }): Promise<HeldChatPick | null>;
+}
+
+export interface HeldChatPick {
+  deliveryId: string;
+  /** The message was edited while held: what it says now. */
+  editedText: string | null;
 }
 
 export const CHAT_MESSAGE_SENT_EVENT = "chat.message_sent";

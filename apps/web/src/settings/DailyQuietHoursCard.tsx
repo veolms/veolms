@@ -1514,8 +1514,8 @@ export default function DailyQuietHoursCard({
               : hasOverride
                 ? "Updates follow your normal delivery preferences during this temporary override. Your recurring schedule is unchanged."
                 : quietNow
-                  ? "Optional notifications are quiet right now. They return automatically at the end of this window."
-                  : "Optional notifications stay quiet during this window. Your saved schedule repeats automatically every day."}
+                  ? "Nothing buzzes right now. Emails, app alerts and chat messages wait until quiet hours end; only urgent security and account alerts come through."
+                  : "Emails, app alerts and chat messages wait until quiet hours end; only urgent security and account alerts come through. This repeats every day."}
           </p>
 
           {!editing ? (
@@ -2229,6 +2229,7 @@ function QuietHoursTimeline({
           aria-hidden="true"
         />
         <span
+          ref={tipRef}
           className="qht-now__tip"
           id={nowTipId}
           data-discontinuity={discontinuous ? "true" : undefined}
@@ -2391,7 +2392,7 @@ function ConfirmTodayDialog({
               </strong>{" "}
               occurrence will be skipped, including any time that continues
               after midnight. Your saved schedule stays unchanged and returns
-              for the next applicable day.
+              for the next quiet hours.
             </p>
           </div>
           <button

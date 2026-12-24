@@ -52,6 +52,7 @@ import {
 } from "./notifications.templates.ts";
 import type {
   ChatMessagePush,
+  ChatPushSource,
   NotificationIntent,
   NotificationRecipientDirectory,
 } from "./notifications.types.ts";
@@ -116,6 +117,8 @@ export interface NotificationService {
   processQuietHours(input?: {
     limit?: number;
   }): Promise<NotificationQuietHoursProcessingResult>;
+  /** Rings once per chat for messages held through quiet hours now over. */
+  releaseHeldChats(chat: ChatPushSource): Promise<void>;
   /** See the implementation: null for an invalid or expired link. */
   unsubscribeByToken(
     token: string,
@@ -1196,17 +1199,33 @@ export function createNotificationService({
             now,
           },
         );
-        // Cover the whole of today: through the end of today's window (which
-        // for an overnight schedule ends tomorrow) or next local midnight,
-        // whichever is later.
+        const current = await quietHoursRepository.currentWindowForSchedule(
+          transaction,
+          {
+            timezone: schedule.timezone,
+            startTime: schedule.start_time,
+            endTime: schedule.end_time,
+            now,
+          },
+        );
+        // After midnight in an overnight window, "today" is the night under
+        // way: skip only that one, so tonight's still starts.
+        const lastNight =
+          current && current.local_date !== coverage.localDate
+            ? current
+            : undefined;
+        // Otherwise cover the whole of today: through the end of today's
+        // window (which for an overnight schedule ends tomorrow) or next
+        // local midnight, whichever is later.
         const expiresAt =
-          coverage.windowEnd &&
+          lastNight?.scheduled_end_at ??
+          (coverage.windowEnd &&
           coverage.windowEnd.getTime() > coverage.nextMidnight.getTime()
             ? coverage.windowEnd
-            : coverage.nextMidnight;
+            : coverage.nextMidnight);
         await quietHoursRepository.insertTodayOverride(transaction, {
           userId,
-          localDate: coverage.localDate,
+          localDate: lastNight?.local_date ?? coverage.localDate,
           startsAt: now,
           expiresAt,
           now,
@@ -1775,6 +1794,43 @@ export function createNotificationService({
     return result;
   }
 
+  /**
+   * Chat pushes whose quiet hours are over: each chat rings once, for its
+   * newest message still unread, instead of once per message.
+   */
+  async function releaseHeldChats(chat: ChatPushSource): Promise<void> {
+    const held = await quietHoursRepository.listChatsHeldPastQuietHours(
+      database,
+      200,
+    );
+    if (held.length === 0) return;
+    const optedOut = await notificationRepository.listUsersWithPreferenceOff(
+      database,
+      [...new Set(held.map((row) => row.user_id))],
+      CHAT_MESSAGE_PUSH_TYPE,
+      "push",
+    );
+    for (const row of held) {
+      try {
+        const send = optedOut.has(row.user_id)
+          ? null
+          : await chat.pickHeldPush({
+              userId: row.user_id,
+              roomId: row.room_id,
+              pushes: row.pushes,
+            });
+        await quietHoursRepository.settleHeldChat(database, {
+          deliveryIds: row.pushes.map((push) => push.deliveryId),
+          send,
+          now: new Date(),
+          reason: HELD_DELIVERY_SKIP_REASON,
+        });
+      } catch (error) {
+        logWarningForQuietHours(error, row.user_id);
+      }
+    }
+  }
+
   async function processChatMessageEvent(
     event: ClaimedOutboxEvent,
     message: ChatMessagePush | null,
@@ -1824,6 +1880,7 @@ export function createNotificationService({
     setQuietHoursOverride,
     removeQuietHoursOverride,
     processQuietHours,
+    releaseHeldChats,
     unsubscribeByToken,
     processClaimedEvent,
     processChatMessageEvent,

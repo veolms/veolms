@@ -16,7 +16,7 @@ import { getChatPrefs, inQuietHours } from "../../store/chatPrefs.store";
 import { setNativeChatOnScreen } from "../../native-bridge";
 import { assistantKeys } from "../assistant/assistant.keys";
 import { applyAssistantCardEvent } from "../assistant/assistant.live";
-import { notificationKeys } from "../notifications";
+import { notificationKeys, notificationsService } from "../notifications";
 import {
   closeChatNotifications,
   isWebPushActive,
@@ -90,6 +90,28 @@ function desktopAlertsOn() {
     typeof Notification !== "undefined" &&
     Notification.permission === "granted"
   );
+}
+
+/**
+ * The account's daily quiet hours are on now: no sound and no alert here
+ * either. Asked only when a message would ring, at most every 5 seconds.
+ */
+async function accountIsQuiet(): Promise<boolean> {
+  if (!client || !viewer) return false;
+  const userId = viewer;
+  try {
+    const state = await client.fetchQuery({
+      queryKey: [...notificationKeys.quietHours(userId), "chat-alerts"],
+      queryFn: () => notificationsService.getQuietHours(userId),
+      staleTime: 5_000,
+    });
+    return (
+      state.active &&
+      (!state.windowEndsAt || Date.parse(state.windowEndsAt) > Date.now())
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** Chats on screen right now: their new messages are read, not unread. */
@@ -253,7 +275,7 @@ async function catchUp(roomId: string) {
  * alert for a private message, or an @mention in a group, unless the chat
  * is muted or already on screen.
  */
-function alertFor(message: ChatMessage) {
+async function alertFor(message: ChatMessage) {
   if (!client || message.kind === "system" || message.sender?.id === viewer) {
     return;
   }
@@ -271,6 +293,7 @@ function alertFor(message: ChatMessage) {
   // Another tab or app in front counts as away, as on WhatsApp Web.
   const away = document.visibilityState === "hidden" || !document.hasFocus();
   if (!away && visibleRooms.has(message.roomId)) return;
+  if (await accountIsQuiet()) return;
   const prefs = getChatPrefs();
   const quiet = inQuietHours(prefs.quietHours);
   if (prefs.messageSound && !quiet) chime();
@@ -329,8 +352,8 @@ function reactionAlertFor(before: ChatMessage, after: ChatMessage) {
     .messageReactions(after.roomId, after.seq)
     .then(({ reactions }) => reactions.find((r) => r.id !== viewer))
     .catch(() => undefined)
-    .then((person) => {
-      if (!person) return;
+    .then(async (person) => {
+      if (!person || (await accountIsQuiet())) return;
       const prefs = getChatPrefs();
       const quiet = inQuietHours(prefs.quietHours);
       if (prefs.messageSound && !quiet) chime();
@@ -399,7 +422,7 @@ function onMessage(
     visibleRooms.has(message.roomId) && document.visibilityState === "visible";
   applyToRoomList(client, message, { viewerId: viewer, isNew, open });
   if (isNew) {
-    alertFor(message);
+    void alertFor(message);
     stopTyping(message.roomId, message.sender?.id);
     if (message.sender && message.sender.id !== viewer) {
       // In a private chat, the other person writing means they have read

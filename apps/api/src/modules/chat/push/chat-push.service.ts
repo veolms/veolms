@@ -3,6 +3,7 @@ import type { S3StorageService } from "@veolms/storage";
 import type { Kysely } from "kysely";
 import { z } from "zod";
 
+import { clampText } from "../../../lib/text.ts";
 import { avatarPushUrl, pushPictureUrl } from "../../avatars/index.ts";
 import type {
   ChatMessagePush,
@@ -216,5 +217,34 @@ export function createChatPushSource({
     };
   }
 
-  return { resolveMessagePush };
+  async function pickHeldPush({
+    userId,
+    roomId,
+    pushes,
+  }: Parameters<ChatPushSource["pickHeldPush"]>[0]): ReturnType<
+    ChatPushSource["pickHeldPush"]
+  > {
+    const readers = await views.filterCanRead(database, roomId, [userId]);
+    if (!readers.has(userId)) return null;
+    const picked = await repository.newestHeldPush(database, {
+      userId,
+      roomId,
+      pushes,
+    });
+    if (!picked) return null;
+    const message = picked.is_reaction
+      ? undefined
+      : await repository.findMessage(database, roomId, Number(picked.seq));
+    return {
+      deliveryId: picked.delivery_id,
+      editedText: message?.edited_at
+        ? clampText(
+            messagePushText(message.body, message.attachments ?? []),
+            500,
+          ) || "New message"
+        : null,
+    };
+  }
+
+  return { resolveMessagePush, pickHeldPush };
 }
