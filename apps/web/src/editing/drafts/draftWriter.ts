@@ -72,22 +72,22 @@ function copyLeft(): void {
   }
 }
 
+const leftNames = () =>
+  Object.keys(localStorage).filter((name) => name.startsWith(LEFT_PREFIX));
+const readLeft = (name: string): [string, KeptRecord | null][] =>
+  JSON.parse(localStorage.getItem(name) ?? "[]");
+
 /** Puts what closed tabs left behind (`copyLeft`) in the database. */
 export async function takeLeft(): Promise<void> {
   try {
-    const names = Object.keys(localStorage).filter((name) =>
-      name.startsWith(LEFT_PREFIX),
-    );
-    for (const name of names) {
+    for (const name of leftNames()) {
       // A tab only hidden writes its own.
       if (await isTabAlive(name.slice(LEFT_PREFIX.length))) continue;
       // Read only once it is this tab's turn: a copy another tab has put back
       // is gone by then, and what was discarded since must not return.
       await oneTabAtATime(name, async () => {
         // Oldest first, so a key's newest entry is the one that stays.
-        const left = new Map<string, KeptRecord | null>(
-          JSON.parse(localStorage.getItem(name) ?? "[]"),
-        );
+        const left = new Map(readLeft(name));
         const stored = await writeBatch(
           [...left.values()].filter((record) => record !== null),
           [...left].filter(([, record]) => !record).map(([key]) => key),
@@ -249,6 +249,24 @@ export function remove(key: string, answered = true): void {
   waiting.set(key, null);
   if (answered) for (const listener of forgotten) listener(key);
   schedule();
+}
+
+/**
+ * Forgets a record the person threw away, also in what closed tabs left
+ * behind: a copy `takeLeft` could not store yet must not bring it back.
+ */
+export function throwAway(key: string): void {
+  remove(key);
+  try {
+    for (const name of leftNames()) {
+      const left = readLeft(name);
+      const rest = left.filter(([other]) => other !== key);
+      if (rest.length < left.length)
+        localStorage.setItem(name, JSON.stringify(rest));
+    }
+  } catch {
+    // Unreadable or no storage: `takeLeft` cannot read it either.
+  }
 }
 
 /** Whether a record is still waiting to be written (for a just-staged key). */
