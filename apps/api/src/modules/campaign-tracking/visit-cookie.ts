@@ -50,6 +50,11 @@ export function readVisitorId(request: FastifyRequest): string | null {
   return value && UUID_PATTERN.test(value) ? value : null;
 }
 
+/** At sign-out, so the next person on this browser does not inherit the visits. */
+export function clearVisitorId(reply: FastifyReply): void {
+  reply.clearCookie(VISIT_COOKIE, { path: "/" });
+}
+
 export function setOfferCode(reply: FastifyReply, code: string): void {
   setSignedCookie(reply, OFFER_COOKIE, code, 7);
 }

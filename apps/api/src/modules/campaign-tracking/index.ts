@@ -6,4 +6,8 @@ export {
 } from "./campaign-tracking.repository.ts";
 export { utmWord, withSource } from "./tracked-address.ts";
 export { isPreviewBot } from "./visit-channel.ts";
-export { readOfferCode, readVisitorId } from "./visit-cookie.ts";
+export {
+  clearVisitorId,
+  readOfferCode,
+  readVisitorId,
+} from "./visit-cookie.ts";
