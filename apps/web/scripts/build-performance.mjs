@@ -3,23 +3,33 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { alignRouteStylesheets } from "./align-route-stylesheets.mjs";
 import { loadBuildEnvironment } from "./build-environment.mjs";
+import { buildLessonPages, readLessonImports } from "./build-lesson-pages.mjs";
 import { runOldSafariCheck } from "./check-old-safari-syntax.mjs";
 import { inlineCriticalCss } from "./inline-critical-css.mjs";
+import {
+  FIRST_SECTION_FLAG,
+  lessonWorkerCount,
+  NO_LESSONS_FLAG,
+  ONLY_LESSONS_PREFIX,
+  readLessonScope,
+} from "./lesson-page-plan.mjs";
 import { markStartScripts } from "./mark-start-scripts.mjs";
 import { writeLegacyStylesheets } from "./legacy-stylesheets.mjs";
 import { writeAppPaths } from "./write-app-paths.mjs";
 import { writeEarlyHints } from "./write-early-hints.mjs";
 import { writeStaticCurricula } from "./write-static-curricula.mjs";
 
-export const FIRST_SECTION_FLAG = "--first-section";
-export const NO_LESSONS_FLAG = "--no-lessons";
-export const LEARNING_PRERENDER_FLAGS = [FIRST_SECTION_FLAG, NO_LESSONS_FLAG];
+export { FIRST_SECTION_FLAG, NO_LESSONS_FLAG, ONLY_LESSONS_PREFIX };
 /**
- * `--lessons=<course>:<count>[,<course>:<count>]`: lesson pages for those
- * courses only, their first <count> lessons each. For trying lesson pages
- * locally without building every lesson of every course.
+ * Everything but the lesson pages, which build-lesson-pages.mjs then adds: a
+ * build that can be deployed sooner.
  */
-export const ONLY_LESSONS_PREFIX = "--lessons=";
+export const LESSONS_LATER_FLAG = "--lessons-later";
+export const LEARNING_PRERENDER_FLAGS = [
+  FIRST_SECTION_FLAG,
+  NO_LESSONS_FLAG,
+  LESSONS_LATER_FLAG,
+];
 export const isLearningPrerenderArgument = (argument) =>
   LEARNING_PRERENDER_FLAGS.includes(argument) ||
   argument.startsWith(ONLY_LESSONS_PREFIX);
@@ -40,22 +50,15 @@ export const runPerformanceBuild = async (
   const reactRouterArgs = args.filter(
     (argument) => !isLearningPrerenderArgument(argument),
   );
-  const onlyLessons =
-    args
-      .find((argument) => argument.startsWith(ONLY_LESSONS_PREFIX))
-      ?.slice(ONLY_LESSONS_PREFIX.length) ?? "";
-  // Skipping lessons entirely wins when both flags are passed; a list of
-  // courses builds every lesson it asks for.
-  const scope = args.includes(NO_LESSONS_FLAG)
-    ? "none"
-    : onlyLessons
-      ? "all-lectures"
-      : args.includes(FIRST_SECTION_FLAG)
-        ? "first-section"
-        : "all-lectures";
+  const lessons = readLessonScope(args);
+  const { scope, onlyLessons } = lessons;
+  const lessonsLater = args.includes(LESSONS_LATER_FLAG);
+  const environment = { ...process.env, ...environmentOverrides };
+  // A mistyped number fails now, not after the build.
+  lessonWorkerCount(environment.VEO_LESSON_WORKERS);
 
   console.log(
-    `Learning prerender scope: ${scope}${onlyLessons ? ` (only ${onlyLessons})` : ""}`,
+    `Learning prerender scope: ${scope}${onlyLessons ? ` (only ${onlyLessons})` : ""}${lessonsLater ? ", later" : ""}`,
   );
 
   return new Promise((resolve, reject) => {
@@ -65,8 +68,10 @@ export const runPerformanceBuild = async (
       {
         env: {
           ...process.env,
-          VEO_LEARNING_PRERENDER_SCOPE: scope,
-          VEO_LEARNING_PRERENDER_ONLY: onlyLessons,
+          // React Router prerenders every page but the lessons, which are
+          // rendered below, in several processes.
+          VEO_LEARNING_PRERENDER_SCOPE: "none",
+          VEO_LEARNING_PRERENDER_ONLY: "",
           VEO_REACT_ROUTER_BUILD: "true",
           ...environmentOverrides,
         },
@@ -108,6 +113,16 @@ export const runPerformanceBuild = async (
         .then(() => markStartScripts(clientBuildDirectory))
         // Link headers Cloudflare turns into 103 Early Hints (see the script).
         .then(() => writeEarlyHints(clientBuildDirectory))
+        // The lesson pages, or, when they are built later, the scripts they
+        // will import.
+        .then(async () => {
+          const options = { ...lessons, environment };
+          if (!lessonsLater) return buildLessonPages(options);
+          const imports = await readLessonImports(options);
+          if (imports.length > 0) {
+            await markStartScripts(clientBuildDirectory, { imports });
+          }
+        })
         // No script syntax that Safari before iOS 16.4 rejects (it would
         // fail every page that loads the file).
         .then(() => runOldSafariCheck(clientBuildDirectory))
