@@ -382,6 +382,51 @@ test("'Load latest' that cannot reach the server says so and keeps the typed tex
   expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 });
 
+test("cancelling an import leaves the failed save's message and 'Load latest'", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("import_changer");
+  await page.goto("/settings/settings.json");
+  const editor = await expectSettingsJsonEditor(page);
+
+  await editor.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(JSON.stringify(journeySettings(), null, 2));
+  await page.route(
+    (url) =>
+      url.port === String(PORTS.api) && /\/settings$/u.test(url.pathname),
+    (route) => route.abort(),
+  );
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  const load = page.getByRole("button", { name: "Load latest" });
+  await expect(load).toBeVisible();
+
+  const question = page.getByRole("dialog", {
+    name: "Replace your unsaved changes?",
+  });
+  const importOther = () =>
+    importSettingsFile(
+      page,
+      "settings.json",
+      JSON.parse(
+        JSON.stringify(journeySettings()).replaceAll(ACCENT, "#0f5132"),
+      ),
+    );
+  await importOther();
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toBeHidden();
+  await expect(load).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+
+  await importOther();
+  await question.getByRole("button", { name: "Replace" }).click();
+  await expect(
+    page.getByText("Loaded settings.json. Apply to save it.", { exact: true }),
+  ).toBeVisible();
+  await expect(load).toHaveCount(0);
+});
+
 test("'Load latest' asks before it replaces typed text with a version saved somewhere else", async ({
   page,
   academy,
