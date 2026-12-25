@@ -6,13 +6,14 @@
  * whose AV1 fails plays H.264 from then on.
  */
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
 import type { VideoSource } from "../../../core/types";
 import {
   buildPlaybackCapabilityConfig,
   checkVideoCodecSupport,
   decideVideoCodec,
+  deviceVideoCodec,
   evaluateCodecSpeedCapability,
   isHandheldDevice,
   noteAv1Failure,
@@ -20,6 +21,7 @@ import {
   queryPlaybackCodecCapability,
   resetVideoCodecChoiceForTests,
   setVideoCodecOverride,
+  type MediaCapabilityInfoLike,
 } from "../codec-choice";
 import {
   createShakaConfiguration,
@@ -194,6 +196,113 @@ describe("which video codec the device plays", () => {
     deviceDecided("av1");
     assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
   });
+});
+
+const AV1_IN_HARDWARE = {
+  supported: true,
+  smooth: true,
+  powerEfficient: true,
+};
+const realNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+/** The browser the page runs in, and what it answers about AV1. */
+function browser(
+  nav: Record<string, unknown>,
+  answer: () => Promise<MediaCapabilityInfoLike> = async () => AV1_IN_HARDWARE,
+) {
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      maxTouchPoints: 0,
+      ...nav,
+      mediaCapabilities: { decodingInfo: answer },
+    },
+  });
+}
+
+afterEach(() => {
+  if (realNavigator) {
+    Object.defineProperty(globalThis, "navigator", realNavigator);
+  }
+});
+
+const MAC_SAFARI = {
+  vendor: "Apple Computer, Inc.",
+  platform: "MacIntel",
+  userAgent:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15",
+};
+const IPHONE_SAFARI = {
+  vendor: "Apple Computer, Inc.",
+  platform: "iPhone",
+  maxTouchPoints: 5,
+  userAgent:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1",
+};
+
+describe("browsers where Shaka decrypts lessons in page script", () => {
+  const inScript = {
+    "iPhone Safari": IPHONE_SAFARI,
+    "iPhone Chrome": {
+      ...IPHONE_SAFARI,
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0.7499.92 Mobile/15E148 Safari/604.1",
+    },
+    "an iPad asking for the desktop site": { ...MAC_SAFARI, maxTouchPoints: 5 },
+    "Mac Safari": MAC_SAFARI,
+  };
+  for (const [name, nav] of Object.entries(inScript)) {
+    it(`${name} plays H.264 though it decodes AV1 in hardware`, async () => {
+      browser(nav);
+      await checkVideoCodecSupport();
+      assert.equal(deviceVideoCodec().choice, "h264");
+      assert.equal(deviceVideoCodec().reason, "script-decryption");
+      assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+    });
+
+    it(`${name} plays H.264 with AV1 stored from an earlier visit`, () => {
+      browser(nav);
+      deviceDecided("av1");
+      assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+    });
+  }
+
+  it("the test override still gives AV1 there", () => {
+    browser(IPHONE_SAFARI);
+    setVideoCodecOverride("av1");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+
+  const inBrowser = {
+    "Mac Chrome": {
+      vendor: "Google Inc.",
+      platform: "MacIntel",
+      userAgentData: { mobile: false, platform: "macOS" },
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+    },
+    "Mac Firefox": {
+      vendor: "",
+      platform: "MacIntel",
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/20100101 Firefox/146.0",
+    },
+    "Android Chrome": {
+      vendor: "Google Inc.",
+      platform: "Linux armv81",
+      maxTouchPoints: 5,
+      userAgentData: { mobile: true, platform: "Android" },
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36",
+    },
+  };
+  for (const [name, nav] of Object.entries(inBrowser)) {
+    it(`${name} keeps AV1 in hardware`, async () => {
+      browser(nav);
+      await checkVideoCodecSupport();
+      assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+    });
+  }
 });
 
 describe("AV1 that fails to decode", () => {
