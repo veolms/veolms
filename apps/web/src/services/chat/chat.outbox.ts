@@ -755,9 +755,16 @@ export async function enqueueMessage(
     error: null,
     createdAt: new Date().toISOString(),
   };
-  // Already on its way in this tab, brought back from the device.
+  // Already on its way in this tab: safe once that one is kept.
   if (find(draft.roomId, message.clientId)) {
-    onSafe?.();
+    if (kept.has(message.clientId)) onSafe?.();
+    else if (onSafe) {
+      const first = safeListeners.get(message.clientId);
+      safeListeners.set(message.clientId, () => {
+        first?.();
+        onSafe();
+      });
+    }
     return message.clientId;
   }
   if (onSafe) safeListeners.set(message.clientId, onSafe);
