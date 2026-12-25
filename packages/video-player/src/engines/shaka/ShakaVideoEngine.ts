@@ -4412,6 +4412,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.watchSegmentActivity();
     media.addEventListener("waitingforkey", this.handleWaitingForKey);
     media.addEventListener("seeking", this.handleDecodeSeek);
+    media.addEventListener("play", this.handlePlayAfterPause);
     this.#watchdog = window.setInterval(
       () => this.watchPlayback(),
       WATCHDOG_INTERVAL_MS,
@@ -4488,6 +4489,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.handleWaitingForKey,
     );
     this.#watchdogMedia?.removeEventListener("seeking", this.handleDecodeSeek);
+    this.#watchdogMedia?.removeEventListener("play", this.handlePlayAfterPause);
     this.#watchdogMedia = null;
     this.#rvfcPending = false;
     this.#lastMeasuredVideoLagSec = null;
@@ -4507,6 +4509,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       clearCap: false,
     });
     if (media && this.#decodeSpots.length > 0) this.tickDecodeLadder(media);
+  };
+
+  /** The clock stood still for a pause, and takes a moment to run again. */
+  private readonly handlePlayAfterPause = (): void => {
+    this.#pressureController.notePlaybackTransition(Date.now(), {
+      clearCap: false,
+    });
   };
 
   private readonly handleWaitingForKey = (): void => {

@@ -149,6 +149,13 @@ describe("AutoQualityPressureController", () => {
       );
     };
 
+    // The engine keeps sampling once a second while a change settles.
+    const sampleThroughCooldown = (currentHeight: number) => {
+      for (let s = 0; s < 4; s += 1) {
+        assert.equal(pushPressuredTick({ currentHeight }).type, "none");
+      }
+    };
+
     // Baseline + first severe tick stays within threshold/cooldown; wait for 2 severe ticks.
     assert.equal(pushPressuredTick().type, "none");
     assert.equal(pushPressuredTick().type, "none"); // 1st pressured after baseline
@@ -173,9 +180,7 @@ describe("AutoQualityPressureController", () => {
     );
 
     // Cooldown ticks must hold off further adaptations (< 5s).
-    for (let s = 0; s < 4; s += 1) {
-      assert.equal(pushPressuredTick({ currentHeight: 720 }).type, "none");
-    }
+    sampleThroughCooldown(720);
     // At t = cooldown end, require fresh sustained pressure before stepping down: 720 -> 480.
     assert.equal(pushPressuredTick({ currentHeight: 720 }).type, "none");
     assert.equal(
@@ -184,7 +189,7 @@ describe("AutoQualityPressureController", () => {
       480,
     );
 
-    now += ADAPTATION_COOLDOWN_MS;
+    sampleThroughCooldown(480);
     assert.equal(pushPressuredTick({ currentHeight: 480 }).type, "none");
     assert.equal(
       (pushPressuredTick({ currentHeight: 480 }) as { toHeight?: number })
@@ -193,7 +198,7 @@ describe("AutoQualityPressureController", () => {
     );
 
     // Still at 360p on AV1 with no lower height: switch smoothly to H.264 before warning user.
-    now += ADAPTATION_COOLDOWN_MS;
+    sampleThroughCooldown(360);
     assert.equal(pushPressuredTick({ currentHeight: 360 }).type, "none");
     const codecFallback = pushPressuredTick({ currentHeight: 360 });
     assert.equal(codecFallback.type, "switch-codec-h264");
@@ -297,6 +302,53 @@ describe("AutoQualityPressureController", () => {
       toHeight: 720,
       reason: "av-lag+frame-drops",
     });
+  });
+
+  it("does not take a pause for a slow picture: pausing often keeps the quality", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+
+    let now = ADAPTATION_GRACE_MS;
+    let time = 10;
+    const actions: string[] = [];
+    for (let pause = 0; pause < 6; pause += 1) {
+      // Two seconds of healthy play, then no samples for five.
+      for (let second = 0; second < 2; second += 1) {
+        now += 1_000;
+        time += 1;
+        actions.push(
+          controller.evaluateTick(
+            makeSample({ now, currentTime: time, playbackRate: 1 }),
+          ).type,
+        );
+      }
+      now += 5_000;
+    }
+    assert.deepEqual([...new Set(actions)], ["none"]);
+    assert.equal(controller.adaptationCapHeight, null);
+  });
+
+  it("still lowers a picture that is slow after a pause", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+
+    let now = ADAPTATION_GRACE_MS;
+    let time = 10;
+    controller.evaluateTick(
+      makeSample({ now, currentTime: time, playbackRate: 1 }),
+    );
+    now += 60_000;
+    const slowSecond = () => {
+      now += 1_000;
+      time += 0.4;
+      return controller.evaluateTick(
+        makeSample({ now, currentTime: time, playbackRate: 1 }),
+      ).type;
+    };
+    assert.deepEqual(
+      [slowSecond(), slowSecond(), slowSecond(), slowSecond()],
+      ["none", "none", "none", "step-down"],
+    );
   });
 
   it("never stops the learner itself when nothing is left to lower (drops and lag alone)", () => {

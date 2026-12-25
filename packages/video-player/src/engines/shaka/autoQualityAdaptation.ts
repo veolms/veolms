@@ -2,6 +2,8 @@
 export const ADAPTATION_COOLDOWN_MS = 5_000;
 /** Grace period after start, seek, speed change, or load before sampling pressure. */
 export const ADAPTATION_GRACE_MS = 2_000;
+/** Samples come once a second: further apart, the video was not watched between them. */
+const MAX_SAMPLE_GAP_MS = 2_500;
 /** Number of recent 1s samples examined for sustained pressure. */
 export const PRESSURE_WINDOW_SIZE = 6;
 /** Pressured samples needed in the rolling window to trigger adaptation. */
@@ -217,7 +219,7 @@ export class AutoQualityPressureController {
     this.#lastPressuredAt = 0;
   }
 
-  /** Resets transient window after seek, speed change, or manual re-enable. */
+  /** Resets transient window after seek, play, speed change, or manual re-enable. */
   notePlaybackTransition(
     now: number,
     options: { clearCap?: boolean } = {},
@@ -304,6 +306,11 @@ export class AutoQualityPressureController {
       return { type: "none" };
     }
 
+    // No samples come while the video is paused or the computer sleeps. Compared
+    // with the one before that, the clock would seem to have stood still.
+    if (this.#previous && sample.now - this.#previous.now > MAX_SAMPLE_GAP_MS) {
+      this.#previous = null;
+    }
     const assessment = assessSamplePressure(sample, this.#previous);
     this.#previous = sample;
 
