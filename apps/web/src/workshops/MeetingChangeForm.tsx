@@ -185,6 +185,8 @@ export function MeetingChangeForm({
             className={`${fieldClass} w-full`}
             value={title}
             onChange={(event) => type("title", event.target.value)}
+            // A space at its end is no change to keep.
+            onBlur={() => type("title", title.trim())}
             disabled={update.isPending}
             maxLength={160}
           />

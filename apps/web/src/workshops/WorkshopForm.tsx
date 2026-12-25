@@ -609,9 +609,8 @@ export function WorkshopForm({
   }, [saved.sessions]);
 
   /** Its sessions and price wait for Save where learners would see them. */
-  const letItWait = () => {
-    const { sessions, isPaid, priceRupees, hasCapacity, capacity } = saved;
-    const priced = !samePrice(saved, initialForm);
+  const letItWait = (sessions: SessionDraft[], priced: boolean) => {
+    const { isPaid, priceRupees, hasCapacity, capacity } = saved;
     seenSessions.current = initialForm.sessions;
     setWaitingParts({
       sessions,
@@ -619,10 +618,10 @@ export function WorkshopForm({
     });
     autosync.mergeFromServer({
       sessions: initialForm.sessions,
+      isPaid: initialForm.isPaid,
+      priceRupees: initialForm.priceRupees,
       ...(priced
         ? {
-            isPaid: initialForm.isPaid,
-            priceRupees: initialForm.priceRupees,
             hasCapacity: initialForm.hasCapacity,
             capacity: initialForm.capacity,
           }
@@ -631,24 +630,48 @@ export function WorkshopForm({
   };
   const saveMyCopy = () => {
     autosync.saveHeldCopy();
-    if (isPublished) letItWait();
+    if (isPublished) letItWait(saved.sessions, !samePrice(saved, initialForm));
   };
   // Published by someone else while a price or time typed here had not been
-  // saved: it waits like any other from now on.
+  // saved: it waits like any other from now on. Kept is what the server had
+  // before it was typed, not what someone else saved after that.
   const draftRef = useRef<{ id: string; form: FormState } | null>(null);
   useEffect(() => {
     const draft = draftRef.current;
-    draftRef.current =
-      workshop && !isPublished ? { id: workshop.id, form: initialForm } : null;
+    if (workshop && !isPublished) {
+      const before = draft?.id === workshop.id ? draft.form : initialForm;
+      const { sessions } = sameSessions(saved.sessions, initialForm.sessions)
+        ? initialForm
+        : before;
+      const { isPaid, priceRupees } = samePrice(saved, initialForm)
+        ? initialForm
+        : before;
+      draftRef.current = {
+        id: workshop.id,
+        form: { ...initialForm, sessions, isPaid, priceRupees },
+      };
+      return;
+    }
+    draftRef.current = null;
     if (!isPublished || draft?.id !== workshop?.id || autosync.isCopyHeld)
       return;
-    const typedHere = (same: (left: FormState, right: FormState) => boolean) =>
-      !same(saved, draft!.form) && !same(saved, initialForm);
-    if (
-      typedHere(samePrice) ||
-      typedHere((left, right) => sameSessions(left.sessions, right.sessions))
-    )
-      letItWait();
+    const before = draft!.form;
+    const priceTyped =
+      !samePrice(saved, before) && !samePrice(saved, initialForm);
+    const sessionsTyped =
+      !sameSessions(saved.sessions, before.sessions) &&
+      !sameSessions(saved.sessions, initialForm.sessions);
+    if (priceTyped || sessionsTyped)
+      letItWait(
+        sessionsTyped
+          ? rebaseSessions(
+              before.sessions,
+              saved.sessions,
+              initialForm.sessions,
+            )
+          : initialForm.sessions,
+        priceTyped,
+      );
   });
 
   const payload = buildPayload(form);

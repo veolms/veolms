@@ -36,10 +36,29 @@ export function sameSessions(
   return text(left) === text(right);
 }
 
+/** The fields of one session that were changed here. */
+function changedFields(
+  before: SessionDraft,
+  mine: SessionDraft,
+): Partial<SessionDraft> {
+  const changed = Object.fromEntries(
+    Object.entries(mine).filter(
+      ([field, value]) =>
+        field !== "state" && value !== before[field as keyof SessionDraft],
+    ),
+  ) as Partial<SessionDraft>;
+  // A start is only right in the zone it was picked in.
+  const { startsWall, timeZone } = mine;
+  return changed.startsWall || changed.timeZone
+    ? { ...changed, startsWall, timeZone }
+    : changed;
+}
+
 /**
  * The sessions that wait for Save, on top of what someone else saved since:
- * only those changed here differ. One added elsewhere stays, one removed
- * elsewhere stays away.
+ * only the fields changed here differ. A session added elsewhere stays, one
+ * removed elsewhere stays away. One added here that the server has already,
+ * its answer lost on the way, is not added again.
  */
 export function rebaseSessions(
   before: readonly SessionDraft[],
@@ -52,10 +71,19 @@ export function rebaseSessions(
     const old = byId(before, session.id);
     const own = byId(mine, session.id);
     if (!old) return [session];
-    if (!own) return [];
-    return [sameSessions([old], [own]) ? session : own];
+    return own ? [{ ...session, ...changedFields(old, own) }] : [];
   });
-  return [...kept, ...mine.filter(({ id }) => id === undefined)];
+  const addedElsewhere = server.filter(({ id }) => !byId(before, id));
+  const added = mine.filter(
+    (session) =>
+      session.id === undefined &&
+      !addedElsewhere.some((other) => {
+        const { id, key } = other;
+        const changed = changedFields(other, { ...session, id, key });
+        return Object.keys(changed).length === 0;
+      }),
+  );
+  return [...kept, ...added];
 }
 
 /** "Wed 30 Dec, 21:00", in the session's own zone, as its picker writes it. */
