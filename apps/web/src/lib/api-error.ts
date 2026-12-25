@@ -18,6 +18,12 @@ export interface ApiError {
   details?: unknown;
 }
 
+/** The server's own answer (4xx): asking again gives the same one. */
+export function isClientError(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status >= 400 && status < 500;
+}
+
 interface HttpErrorLike {
   isAxiosError?: boolean;
   code?: string;

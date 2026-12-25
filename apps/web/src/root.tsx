@@ -96,6 +96,7 @@ import {
 import { AuthPageFrame } from "./auth/AuthPageFrame";
 import { GlobalGoogleOneTap } from "./auth/GoogleOneTap";
 import { AnalyticsPageViews } from "./lib/AnalyticsPageViews";
+import { VisitCapture } from "./campaign/VisitCapture";
 import { AnalyticsIdentity } from "./lib/AnalyticsIdentity";
 import { NotificationTapHandler } from "./notifications/NotificationTapHandler";
 import { SystemBarsSync } from "./system-bars/SystemBarsSync";
@@ -622,6 +623,7 @@ export default function Root() {
         <GlobalGoogleOneTap />
         <AnalyticsPageViews />
         <AnalyticsIdentity />
+        <VisitCapture />
         <PushDeviceRegistration />
         <NotificationTapHandler />
         <SystemBarsSync />

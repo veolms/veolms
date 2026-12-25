@@ -13,7 +13,10 @@ import type {
 import { matchesFuzzyText } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
 import { isCursorUuid } from "../../../lib/keyset.ts";
-import { hasAcademyPermission } from "../../authorization/index.ts";
+import {
+  createAuthorizationService,
+  hasAcademyPermission,
+} from "../../authorization/index.ts";
 import type { CourseService } from "../../courses/index.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
 import * as couponRepo from "./coupon.repository.ts";
@@ -33,6 +36,42 @@ export interface CouponActor {
 /** An admin of the academy (role "admin"), not any other team role. */
 function isAdmin(actor: CouponActor): boolean {
   return actor.roles.some((role) => role.toLowerCase() === "admin");
+}
+
+/**
+ * A role that reaches every course covers every coupon; anyone else manages
+ * only the coupons they created.
+ */
+async function canManageCoupon(
+  database: Kysely<Database>,
+  actorId: string,
+  coupon: { created_by: string | null },
+): Promise<boolean> {
+  return (
+    (await hasAcademyPermission(database, actorId, "coupon.manage")) ||
+    coupon.created_by === actorId
+  );
+}
+
+/**
+ * The id of the coupon with this code, when this person may manage it now:
+ * having created it is not enough without coupon.manage.
+ */
+export async function findManageableCouponId(
+  database: Kysely<Database>,
+  actorId: string,
+  code: string,
+): Promise<string | undefined> {
+  // As the coupon update route: an own-course role counts.
+  const { allowed } = await createAuthorizationService(database).check({
+    userId: actorId,
+    permission: "coupon.manage",
+  });
+  if (!allowed) return undefined;
+  const coupon = await couponRepo.findCouponByCode(database, code);
+  return coupon && (await canManageCoupon(database, actorId, coupon))
+    ? coupon.id
+    : undefined;
 }
 
 export interface CouponService {
@@ -196,8 +235,9 @@ export function createCouponService({
     actor: CouponActor,
     coupon: { id: string; created_by: string | null },
   ): Promise<void> {
-    if (await coversEveryCoupon(actor, "coupon.manage")) return;
-    if (coupon.created_by !== actor.id) throw couponNotFound(coupon.id);
+    if (!(await canManageCoupon(database, actor.id, coupon))) {
+      throw couponNotFound(coupon.id);
+    }
   }
 
   /**
