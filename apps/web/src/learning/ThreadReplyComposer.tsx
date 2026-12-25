@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PaperPlaneTiltIcon as PaperPlaneTilt } from "@phosphor-icons/react/PaperPlaneTilt";
 import {
   revokeLocalAttachmentPreview,
@@ -137,7 +137,9 @@ export function ThreadReplyComposer({
   const [submitError, setSubmitError] = useState("");
   // The editor is the heaviest part of the panel. Its place is held by a
   // look-alike until the panel has stopped sliding in, or until the reader
-  // goes to write, whichever comes first.
+  // goes to write, whichever comes first. The look-alike takes the typing
+  // until the editor stands there; this is the look-alike once it was used.
+  const usedLookAlikeRef = useRef<HTMLTextAreaElement | null>(null);
   const [editorMounted, setEditorMounted] = useState(
     editorReady && !onGuestIntent,
   );
@@ -209,7 +211,23 @@ export function ThreadReplyComposer({
     setSubmitError("");
   }, [draftOwner]);
 
-  useEffect(() => {
+  // The editor gets the words, the cursor and the focus in the same step that
+  // takes the look-alike away: left without a focused field for a moment, the
+  // sheet around it takes the focus for itself, and the next keys are lost.
+  useLayoutEffect(() => {
+    const lookAlike = usedLookAlikeRef.current;
+    if (!editorController || !lookAlike) return;
+    usedLookAlikeRef.current = null;
+    // Letters typed after the editor had read its text.
+    if (editorController.getMarkdown() !== draft.markdown)
+      editorController.insertMarkdown(draft.markdown, {
+        from: 0,
+        to: Infinity,
+      });
+    const cursor = lookAlike.selectionEnd;
+    editorController.insertMarkdown("", { from: cursor, to: cursor });
+  }, [editorController, draft.markdown]);
+  useLayoutEffect(() => {
     if (!editorController || focusRequest <= 0) return;
     editorController.focus();
     onFocusHandled(entry.id, focusRequest);
@@ -305,30 +323,34 @@ export function ThreadReplyComposer({
   const handleControllerChange = (
     controller: DiscussionEditorController | null,
   ) => {
-    setEditorController(controller);
+    // Not taken back while one editor makes way for another: the look-alike
+    // only stands in for the first.
+    if (controller) setEditorController(controller);
   };
 
   const composerAvatar = currentUser?.avatar || "";
 
   // Sized and set like the empty editor (its measures and its font variable
   // are in `atomic-editor.css`), so nothing moves or changes face when the
-  // editor takes its place. It is a text box
-  // to assistive technology too, and turns into the editor as soon as it is
-  // clicked or tabbed into.
+  // editor takes its place. It turns into the editor as soon as it is clicked
+  // or tabbed into.
   const editorPlaceholder = (
-    <div
-      role="textbox"
-      tabIndex={0}
+    <textarea
+      rows={1}
+      readOnly={Boolean(onGuestIntent)}
       data-thread-reply-editor-placeholder
-      aria-multiline="true"
       aria-label={`Reply to ${entry.name}`}
-      aria-placeholder={REPLY_PLACEHOLDER_TEXT}
+      placeholder={REPLY_PLACEHOLDER_TEXT}
+      value={draft.markdown}
+      onChange={(event) => setDraft(createDiscussionDraft(event.target.value))}
       onClick={openEditor}
-      onFocus={onGuestIntent ? undefined : openEditor}
-      className="min-h-11 w-full cursor-text px-4 py-2.5 font-(family-name:--app-font-family) text-[0.9375rem] leading-[1.6] text-(--muted) outline-none"
-    >
-      {REPLY_PLACEHOLDER_TEXT}
-    </div>
+      onFocus={(event) => {
+        if (onGuestIntent) return;
+        usedLookAlikeRef.current = event.currentTarget;
+        openEditor();
+      }}
+      className="block max-h-53 min-h-11 w-full resize-none border-0 bg-transparent px-4 py-2.5 font-(family-name:--app-font-family) text-[0.9375rem] leading-[1.6] text-(--text) outline-none [scrollbar-width:none] field-sizing-content placeholder:text-(--muted) placeholder:opacity-100"
+    />
   );
 
   return (
@@ -341,35 +363,38 @@ export function ThreadReplyComposer({
       }
       className={className}
     >
-      {editorMounted ? (
-        <DiscussionEditor
-          documentId={
-            draftRestoreToken === 0
-              ? `thread-reply-${entry.id}`
-              : `thread-reply-${entry.id}-restored-${draftRestoreToken}`
-          }
-          resetToken={composerKey}
-          value={draft}
-          label={`Reply to ${entry.name}`}
-          placeholderText={REPLY_PLACEHOLDER_TEXT}
-          autoGrow
-          courseId={courseId}
-          mentionsEnabled={true}
-          fallback={editorPlaceholder}
-          onChange={setDraft}
-          onControllerChange={handleControllerChange}
-          onFormattingStateChange={setFormattingState}
-          onAttachmentError={(message) => setSubmitError(message ?? "")}
-          onAttachmentSelected={(attachment) => {
-            setReplyAttachments((prev) => [...prev, attachment]);
-          }}
-          // Enter posts the reply (Shift+Enter for a new line), as in the
-          // lesson's comment box.
-          onSubmitShortcut={() => void submit()}
-        />
-      ) : (
-        editorPlaceholder
-      )}
+      {/* Both in one place: the look-alike stays until the editor is ready. */}
+      <div className="grid *:col-start-1 *:row-start-1 *:min-w-0">
+        {editorMounted && (
+          <div className={editorController ? undefined : "invisible"}>
+            <DiscussionEditor
+              documentId={
+                draftRestoreToken === 0
+                  ? `thread-reply-${entry.id}`
+                  : `thread-reply-${entry.id}-restored-${draftRestoreToken}`
+              }
+              resetToken={composerKey}
+              value={draft}
+              label={`Reply to ${entry.name}`}
+              placeholderText={REPLY_PLACEHOLDER_TEXT}
+              autoGrow
+              courseId={courseId}
+              mentionsEnabled={true}
+              onChange={setDraft}
+              onControllerChange={handleControllerChange}
+              onFormattingStateChange={setFormattingState}
+              onAttachmentError={(message) => setSubmitError(message ?? "")}
+              onAttachmentSelected={(attachment) => {
+                setReplyAttachments((prev) => [...prev, attachment]);
+              }}
+              // Enter posts the reply (Shift+Enter for a new line), as in the
+              // lesson's comment box.
+              onSubmitShortcut={() => void submit()}
+            />
+          </div>
+        )}
+        {!editorController && editorPlaceholder}
+      </div>
       <AttachmentComposerPreview
         attachments={replyAttachments}
         onRemove={(id) => {
