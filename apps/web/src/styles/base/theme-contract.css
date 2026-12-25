@@ -30,9 +30,24 @@
   --learning-panel-border: color-mix(in srgb, var(--accent) 16%, transparent);
   --accent-shadow: rgba(113, 72, 255, 0.28);
   --on-accent: #ffffff;
-  --on-accent-glyph: #ffffff;
+  /* Follows --on-accent, so a theme with dark words on a pale accent gets
+     dark glyphs without saying so twice. */
+  --on-accent-glyph: var(--on-accent);
+  /* The accent for marks on a surface that is dark in every theme: a deep
+     accent is lifted until it shows. */
+  --accent-on-dark: color-mix(in srgb, var(--accent) 60%, white);
+  /* Status colours for words and icons; light values in themes/contracts.css. */
   --success: #4ade80;
-  --danger: #e5675f;
+  --danger: #ff9a94;
+  --warning: #fbbf24;
+  /* A fixed bright hue used as words or an icon is held between these two
+     lightness bounds: `oklch(from #facc15 clamp(var(--tone-min-l), l,
+     var(--tone-max-l)) c h)` (lib/tone.ts). Dark themes lift deep hues;
+     light themes (themes/contracts.css) deepen pale ones. */
+  --tone-min-l: 0.72;
+  --tone-max-l: 1;
+  /* The track of a switch that is off: dark enough for its white knob. */
+  --switch-off-track: color-mix(in srgb, var(--text) 30%, var(--surface));
   /* The shared Button's main and helper actions. A theme whose accent has
      a hue sets its own main button (a deeper shade of the accent with
      white words; `pnpm --filter @veolms/web check:button-contrast` checks
@@ -49,4 +64,10 @@
   --reaction-love: var(--danger);
   --reaction-insightful: #f59e0b;
   --reaction-funny: #06b6d4;
+}
+
+@supports (color: oklab(from white l a b)) {
+  :root {
+    --accent-on-dark: oklab(from var(--accent) max(l, 0.7) a b);
+  }
 }

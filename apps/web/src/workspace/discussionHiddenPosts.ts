@@ -31,3 +31,17 @@ export function useDiscussionPostHidden(id: string): boolean {
     () => false,
   );
 }
+
+const deleteListeners = new Set<(id: string) => void>();
+
+/** A post was deleted from one of its menus. */
+export function announceDiscussionPostDeleted(id: string) {
+  deleteListeners.forEach((listener) => listener(id));
+}
+
+export function onDiscussionPostDeleted(listener: (id: string) => void) {
+  deleteListeners.add(listener);
+  return () => {
+    deleteListeners.delete(listener);
+  };
+}

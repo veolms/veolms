@@ -5,11 +5,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
-import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import type { DiscussionReactionType, LearningReply } from "@veolms/contracts";
 import {
   CommentActionMenu,
@@ -17,6 +14,13 @@ import {
 } from "../learning/CommentCard";
 import { discussionCommentPath } from "../learning/discussionLinks";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
+import {
+  isKeptText,
+  readKept,
+  useAccountKey,
+  writeKept,
+} from "../learning/keptWriting";
+import { accountScopedStorageKey } from "../store/accountScopedStorage";
 import { UndoDeleteButton } from "../learning/useUndoableDeletion";
 import { ProfileLink } from "../profiles/ProfileLink";
 import { ThreadReplyComposer } from "../learning/ThreadReplyComposer";
@@ -52,7 +56,10 @@ import { DiscussionLikeButton } from "./DiscussionLikeButton";
 import { useDiscussionTextScale } from "./discussionTextScale";
 import type { DiscussionWorkspaceCard } from "./discussions-workspace.adapter";
 import { useDiscussionWorkspaceCardActions } from "./useDiscussionWorkspaceCardActions";
+import { announceDiscussionPostDeleted } from "./discussionHiddenPosts";
 import { useDiscussionReplyFocus } from "./discussionReplyFocus";
+import { LoadError } from "../components/LoadError";
+import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
 import { TimeAgo } from "../components/TimeAgo";
 import { DiscussionCourseThumbnail } from "./DiscussionCourseThumbnail";
 import { DiscussionAttachmentsList } from "../learning/discussion-attachments/DiscussionAttachmentsList";
@@ -76,14 +83,11 @@ type RepliesPages = InfiniteData<{ replies: LearningReply[] }>;
 /** Thin lines between the panel's parts. */
 const LINE = "border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
 
-const ghostIconButtonClasses =
-  "grid size-8 shrink-0 place-items-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:pointer-events-none disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-(--accent)";
-
 // Instructors are marked beside their name; admins are not.
 function RoleBadge({ role }: { role?: string }) {
   if (role !== "Instructor") return null;
   return (
-    <span className="rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-0.5 text-[0.625rem] font-bold tracking-wide text-(--accent) uppercase">
+    <span className="rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-0.5 text-[0.625rem] font-bold tracking-wide text-(--accent-ink,var(--accent)) uppercase">
       {role}
     </span>
   );
@@ -190,12 +194,17 @@ function PanelEditFooter({
   );
 }
 
+/** The lesson page keeps an edited reply under the same name. */
+const keptReplyEdit = (replyId: string) => `veolms-reply-edit-${replyId}`;
+const keptPostEdit = (postId: string) => `veolms-post-edit-${postId}`;
+
 /**
  * The post's text in the discussion editor, in place of the text itself.
  * Escape leaves the edit, not the panel; Ctrl/⌘+Enter saves.
  */
 function PanelEditForm({
   documentId,
+  keptName,
   initialContent,
   label,
   saving,
@@ -203,12 +212,22 @@ function PanelEditForm({
   onSave,
 }: Omit<PanelEditHandlers, "onSaveDoc"> & {
   documentId: string;
+  keptName: string;
   initialContent: string;
   label: string;
 }) {
-  const [draft, setDraft] = useState<DiscussionDraft>(() =>
-    createDiscussionDraft(initialContent),
+  // Kept for the tab until saved or cancelled: closing the panel, or another
+  // page, does not lose it.
+  const keptKey = useAccountKey(keptName);
+  // Read at once: the editor takes its text only as it mounts.
+  const [text, setText] = useState(
+    () => readKept(keptKey, isKeptText) ?? initialContent,
   );
+  const draft = createDiscussionDraft(text);
+  const change = (next: string) => {
+    setText(next);
+    writeKept(keptKey, next === initialContent ? null : next);
+  };
   const save = () => {
     const content = draft.markdown.trim();
     if (!hasDiscussionDraftContent(draft) || saving) return;
@@ -238,7 +257,7 @@ function PanelEditForm({
         maxHeight="50dvh"
         className="min-h-24"
         mentionsEnabled
-        onChange={setDraft}
+        onChange={(next) => change(next.markdown)}
       />
       <PanelEditFooter
         saving={saving}
@@ -454,6 +473,7 @@ function PanelReply({
           <PanelEditForm
             {...edit}
             documentId={`discussions-panel-edit-reply-${reply.id}`}
+            keptName={keptReplyEdit(reply.id)}
             initialContent={reply.content}
             label="Edit reply"
           />
@@ -499,38 +519,15 @@ function PanelReply({
   );
 }
 
-export type DiscussionPanelVariant = "desktop" | "tablet" | "phone";
-
 /**
  * The open panel when the list beside it has nothing to show (an empty tab,
  * or filters that leave nothing): it stays open and says so, rather than
  * closing and opening again with the next tab.
  */
-export function DiscussionPanelEmpty({
-  message,
-  onClose,
-}: {
-  message: string;
-  /** Desktop only, as in the panel's bar. */
-  onClose?: () => void;
-}) {
+export function DiscussionPanelEmpty({ message }: { message: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div
-        className={`flex h-14 shrink-0 items-center border-b ${LINE} px-2.5`}
-      >
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close panel"
-            title="Close (Esc)"
-            className={ghostIconButtonClasses}
-          >
-            <X size={17} weight="bold" aria-hidden="true" />
-          </button>
-        )}
-      </div>
+      <SidePanelHeader />
       <div className="grid flex-1 place-items-center px-6 pb-14 text-center">
         <div>
           <ChatsCircle
@@ -551,31 +548,15 @@ export function DiscussionPanelEmpty({
   );
 }
 
-export interface DiscussionPanelStep {
-  /** Where the open discussion is in the list, from 0. */
-  index: number;
-  count: number;
-  onPrev: () => void;
-  onNext: () => void;
-}
-
 export interface DiscussionPanelContentProps {
   card: DiscussionWorkspaceCard;
   destination: string | null;
-  variant: DiscussionPanelVariant;
   editing: boolean;
   onEditingChange: (editing: boolean) => void;
-  /** Desktop only: the panel there is part of the page and has a close
-   * button. Elsewhere it closes by pressing outside or swiping it away. */
-  onClose?: () => void;
-  /** Called on Escape, where the container does not handle it itself. */
-  onEscape?: () => void;
-  /** Runs after closing a panel history layer before navigating away. */
-  onLeavePanel?: (then: () => void) => void;
+  /** Goes to the lesson; the panel is put away first. */
   onOpenInCourse: (path: string) => void;
   onReport?: (card: DiscussionWorkspaceCard) => void;
   setNotice?: (message: string) => void;
-  step?: DiscussionPanelStep;
   /** The course's thumbnail, shown small beside the course and lesson. */
   courseThumbnail?: { url?: string | null; mediaId?: string | null };
 }
@@ -588,17 +569,14 @@ export interface DiscussionPanelContentProps {
 export function DiscussionPanelContent({
   card,
   destination,
-  variant,
   editing,
   onEditingChange,
-  onClose,
-  onEscape,
   onOpenInCourse,
   onReport,
   setNotice,
-  step,
   courseThumbnail,
 }: DiscussionPanelContentProps) {
+  const { variant, leave } = useSidePanel();
   const queryClient = useQueryClient();
   const { data: currentUser } = useCurrentUser();
   const isNote = card.itemType === "note" || card.kind === "note";
@@ -668,6 +646,7 @@ export function DiscussionPanelContent({
       : kindName === "Q&A" && card.status === "answered"
         ? "Q&A · Answered"
         : kindName;
+  const repliesFailed = replies.isError && !replies.data;
   const replyList = replies.data?.pages.flatMap((page) => page.replies) ?? [];
   const post = isNote ? note.data : thread.data;
   const author = thread.data?.author;
@@ -713,11 +692,6 @@ export function DiscussionPanelContent({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
-      if (event.key === "Escape") {
-        onEscape?.();
-        return;
-      }
-      // The arrows step through the list, except while typing.
       const target = event.target;
       if (
         target instanceof Element &&
@@ -744,27 +718,13 @@ export function DiscussionPanelContent({
         )
       ) {
         event.preventDefault();
-        onOpenInCourse(destination);
+        leave(() => onOpenInCourse(destination));
         return;
       }
-      // Only while the focus is in this panel; elsewhere on the page the
-      // arrows move between the tabs (useSettingsTabShortcuts).
-      if (
-        (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
-        !panelRef.current?.contains(document.activeElement)
-      )
-        return;
-      if (event.key === "ArrowLeft" && step && step.index > 0) step.onPrev();
-      else if (
-        event.key === "ArrowRight" &&
-        step &&
-        step.index < step.count - 1
-      )
-        step.onNext();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [destination, onEscape, onOpenInCourse, step]);
+  }, [destination, leave, onOpenInCourse]);
 
   const refreshAfterChange = () => {
     if (threadId) {
@@ -785,7 +745,38 @@ export function DiscussionPanelContent({
   const activeEditingReplyId =
     editingReplyId ?? (editing && isReplyCard ? card.id : null);
   const isEditingPost = editing && !isReplyCard && editingReplyId === null;
+  const accountKey = (name: string) =>
+    accountScopedStorageKey(currentUser?.id ?? "guest", name);
+  // An edit left unsaved is open again, as on the lesson page.
+  const hasPost = Boolean(post);
+  const replyIds = replyList.map((reply) => reply.id).join();
+  useEffect(() => {
+    if (editing || editingReplyId !== null) return;
+    if (!isNote && !isReplyCard && hasPost) {
+      if (readKept(accountKey(keptPostEdit(card.id)), isKeptText) !== null) {
+        onEditingChange(true);
+        return;
+      }
+    }
+    const left = replyIds
+      .split(",")
+      .find(
+        (id) =>
+          id && readKept(accountKey(keptReplyEdit(id)), isKeptText) !== null,
+      );
+    if (left) setEditingReplyId(left);
+    // Only when another post, its replies or the end of an edit bring it up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card.id, currentUser?.id, hasPost, replyIds, editing, editingReplyId]);
   const stopEditing = () => {
+    writeKept(
+      accountKey(
+        activeEditingReplyId
+          ? keptReplyEdit(activeEditingReplyId)
+          : keptPostEdit(card.id),
+      ),
+      null,
+    );
     setEditingReplyId(null);
     if (editing) onEditingChange(false);
   };
@@ -971,7 +962,6 @@ export function DiscussionPanelContent({
   };
 
   const firstName = (authorName ?? "").split(" ")[0] || "them";
-  const showStepButtons = step && variant !== "phone";
   const canReply = !isNote && Boolean(threadId);
   const isLocked = Boolean(thread.data?.isLocked);
 
@@ -987,7 +977,6 @@ export function DiscussionPanelContent({
   );
   const hasLessonInfo = Boolean(card.course || card.lesson);
   const lessonPressRef = useRef<{ x: number; y: number } | null>(null);
-  const lessonInBar = variant === "phone" && hasLessonInfo;
   // The course and lesson are the way to the lesson (Enter does the same);
   // there is no separate button for it.
   const renderLessonLink = (className: string) => {
@@ -1035,7 +1024,7 @@ export function DiscussionPanelContent({
             Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6
           )
             return;
-          onOpenInCourse(destination);
+          leave(() => onOpenInCourse(destination));
         }}
         className={`@container flex items-center gap-3 px-5 py-3 no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) ${className}`}
       >
@@ -1054,83 +1043,16 @@ export function DiscussionPanelContent({
     <div
       ref={panelRef}
       tabIndex={-1}
-      data-arrow-keys-owner
       className="flex min-h-0 flex-1 flex-col outline-none"
     >
-      {lessonInBar ? (
-        // A phone has no ✕ and no steps (a swipe steps, the sheet closes
-        // itself), so the course and lesson are the top row, the menu on
-        // their right.
-        <div
-          // Pointing at the course and lesson lights the whole row, behind
-          // the menu too; the menu keeps its own hover.
-          className={`flex shrink-0 items-center gap-1 border-b ${LINE} rounded-t-[inherit] pt-0 pr-2.5 transition-colors has-[>a:hover]:bg-(--hover) [&>div:last-child]:mt-2`}
-        >
-          {renderLessonLink("min-w-0 flex-1 pt-5")}
-          {actionMenu}
-        </div>
-      ) : (
-        // The bar: out and through the list on the left, the menu alone on
-        // the right, so neither is pressed for the other.
-        <div
-          className={`flex h-14 shrink-0 items-center justify-between gap-2 border-b ${LINE} px-2.5`}
-        >
-          <div className="flex min-w-0 items-center gap-1">
-            {onClose && (
-              <>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close panel"
-                  title="Close (Esc)"
-                  className={ghostIconButtonClasses}
-                >
-                  <X size={17} weight="bold" aria-hidden="true" />
-                </button>
-                {showStepButtons && (
-                  <span
-                    className="mx-1 h-5 w-px bg-[color-mix(in_srgb,var(--text)_10%,transparent)]"
-                    aria-hidden="true"
-                  />
-                )}
-              </>
-            )}
-            {showStepButtons && (
-              <>
-                <button
-                  type="button"
-                  onClick={step.onPrev}
-                  disabled={step.index <= 0}
-                  aria-label="Previous discussion"
-                  title="Previous (←)"
-                  className={ghostIconButtonClasses}
-                >
-                  <CaretLeft size={15} weight="bold" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={step.onNext}
-                  disabled={step.index >= step.count - 1}
-                  aria-label="Next discussion"
-                  title="Next (→)"
-                  className={ghostIconButtonClasses}
-                >
-                  <CaretRight size={15} weight="bold" aria-hidden="true" />
-                </button>
-              </>
-            )}
-          </div>
-          {actionMenu}
-        </div>
-      )}
+      <SidePanelHeader title={kindName} />
 
       <div
         ref={scrollRef}
         // pan-y: a sideways swipe on a phone moves through the list.
         className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain"
       >
-        {!lessonInBar &&
-          renderLessonLink(`border-b ${LINE} hover:bg-(--hover)`)}
+        {renderLessonLink(`border-b ${LINE} hover:bg-(--hover)`)}
 
         <article
           className="px-5 pt-5 pb-4"
@@ -1177,6 +1099,8 @@ export function DiscussionPanelContent({
                 />
               )}
             </div>
+            {/* On the post it is for, not in the panel's own bar. */}
+            <div className="-mr-2 shrink-0 self-start">{actionMenu}</div>
           </div>
 
           {post?.title && (
@@ -1214,6 +1138,7 @@ export function DiscussionPanelContent({
                 key={card.id}
                 {...editHandlers}
                 documentId={`discussions-panel-edit-${card.id}`}
+                keptName={keptPostEdit(card.id)}
                 initialContent={postContent}
                 label={`Edit ${kindName === "Q&A" ? "question" : kindName.toLowerCase()}`}
               />
@@ -1281,7 +1206,14 @@ export function DiscussionPanelContent({
                   ? "Replies"
                   : `${replyList.length} ${replyList.length === 1 ? "reply" : "replies"}`}
             </h3>
-            {!replies.isLoading && replyList.length === 0 && (
+            {repliesFailed ? (
+              <LoadError
+                subject="the replies"
+                message="They are safe. Check your connection and try again."
+                onRetry={() => void replies.refetch()}
+              />
+            ) : null}
+            {!replies.isLoading && !repliesFailed && replyList.length === 0 && (
               <p className="m-0 text-sm text-(--muted)">
                 No replies yet.
                 {canReply &&
@@ -1343,6 +1275,7 @@ export function DiscussionPanelContent({
                             itemType: "reply",
                             id: targetReply.id,
                           });
+                          announceDiscussionPostDeleted(targetReply.id);
                           refreshAfterChange();
                         },
                         onBegin: () => {
@@ -1382,7 +1315,7 @@ export function DiscussionPanelContent({
                   type="button"
                   onClick={() => void replies.fetchNextPage()}
                   disabled={replies.isFetchingNextPage}
-                  className="self-start rounded-lg px-2.5 py-1.5 text-sm font-semibold text-(--accent) hover:bg-(--hover)"
+                  className="self-start rounded-lg px-2.5 py-1.5 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
                 >
                   {replies.isFetchingNextPage
                     ? "Loading…"

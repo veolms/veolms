@@ -86,6 +86,11 @@ function mentionAt(
   return null;
 }
 
+/** A long message cut inside a code block: the block is closed again. */
+export function closeCutCode(text: string): string {
+  return text.replace(FENCE, "").includes("```") ? `${text}\n\`\`\`` : text;
+}
+
 export function MessageText({
   text,
   mentions,

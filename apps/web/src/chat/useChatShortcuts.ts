@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { isModalOpen } from "../components/layers/useModalLayer";
 import { isEditingShortcutTarget } from "../keyboardShortcuts";
 
 export interface ChatShortcutHandlers {
@@ -29,6 +30,8 @@ export function useChatShortcuts(handlers: ChatShortcutHandlers) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // With a pop-up open the chat behind it takes no keys.
+      if (isModalOpen()) return;
       const h = ref.current;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();

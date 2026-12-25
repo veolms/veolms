@@ -18,6 +18,7 @@ import {
 import { copyTextToClipboard } from "../lib/clipboard";
 import { markdownToPlainText } from "../learning/discussion-editor/types";
 import {
+  announceDiscussionPostDeleted,
   markDiscussionPostHidden,
   useDiscussionPostHidden,
 } from "./discussionHiddenPosts";
@@ -332,6 +333,7 @@ export function useDiscussionWorkspaceCardActions({
       return;
     }
     setConfirmingDelete(false);
+    announceDiscussionPostDeleted(card.id);
 
     const itemType = isNote ? "note" : isReply ? "reply" : "thread";
     const snapshot = removeFromDiscussionsWorkspaceCache(queryClient, {
