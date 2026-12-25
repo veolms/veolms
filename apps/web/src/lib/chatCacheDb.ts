@@ -92,6 +92,55 @@ export async function chatCacheSetMany(
   }
 }
 
+/** Every entry whose key starts with `prefix`; undefined when unreadable. */
+export async function chatCacheGetPrefixed<T>(
+  prefix: string,
+): Promise<T[] | undefined> {
+  const db = await openDb();
+  if (!db) return undefined;
+  return new Promise((resolve) => {
+    try {
+      const request = db
+        .transaction(STORE)
+        .objectStore(STORE)
+        .getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      request.onsuccess = () => resolve(request.result as T[]);
+      request.onerror = () => resolve(undefined);
+    } catch {
+      resolve(undefined);
+    }
+  });
+}
+
+/**
+ * Changes one entry from what it is now, in one transaction, so no other tab
+ * writes in between; undefined removes it. True once it is on disk.
+ */
+export async function chatCacheChange<T>(
+  key: string,
+  change: (current: T | undefined) => T | undefined,
+): Promise<boolean> {
+  const db = await openDb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+      const store = tx.objectStore(STORE);
+      const read = store.get(key);
+      read.onsuccess = () => {
+        const next = change(read.result as T | undefined);
+        if (next === undefined) store.delete(key);
+        else store.put(next, key);
+      };
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 /** Sign-out: every account's copy goes. */
 export function forgetChatCache(): void {
   if (typeof indexedDB === "undefined") return;

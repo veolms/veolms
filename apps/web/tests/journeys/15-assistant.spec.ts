@@ -236,3 +236,36 @@ test("right-clicking a message near the composer keeps the chat input usable", a
   await composer.press("Enter");
   await expect(log.getByText("composer still works")).toBeVisible();
 });
+
+test("an assistant's name is shown as it is written, dollar signs too", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.route(/\/v1\/(chat|assistant)\b/u, async (route) => {
+    const response = await route.fetch().catch(() => null);
+    if (!response) return route.abort();
+    if (!response.headers()["content-type"]?.includes("application/json"))
+      return route.fulfill({ response });
+    return route.fulfill({
+      response,
+      body: (await response.text()).replaceAll('"Claude"', () => '"Cost $$"'),
+    });
+  });
+  await page.goto("/chat");
+  // One of the two, once the page knows whether the chat was opened before.
+  const chat = page
+    .getByRole("button", { name: /Cost \$\$.*tap to start/u })
+    .or(
+      page
+        .getByRole("list", { name: "Chats" })
+        .getByText("Cost $$", { exact: true }),
+    );
+  await chat.click();
+  await page.getByPlaceholder("Message Cost $$").fill("/");
+  await expect(
+    page
+      .getByRole("listbox", { name: "Cost $$ commands" })
+      .getByText("Cost $$ posts a plan first"),
+  ).toBeVisible();
+});
