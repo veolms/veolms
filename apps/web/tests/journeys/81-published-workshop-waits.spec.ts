@@ -89,3 +89,66 @@ test("a published workshop's new time goes out only with Save", async ({
   await expect.poll(minutes, { timeout: 30_000 }).toBe(120);
   await expect(page.getByText("The new time is not out yet")).toBeHidden();
 });
+
+test("a time typed before the workshop was published waits for Save, not lost", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await academy.signInAsAdmin();
+  const startsAt = new Date(Date.now() + 6 * 24 * 60 * 60_000);
+  startsAt.setUTCHours(10, 0, 0, 0);
+  const made = await page.request.post(API, {
+    data: {
+      title: "Typed before publishing",
+      summary: "A live session.",
+      sessions: [
+        {
+          startsAt: startsAt.toISOString(),
+          endsAt: new Date(startsAt.getTime() + 60 * 60_000).toISOString(),
+          timeZone: "Asia/Kolkata",
+          delivery: "live",
+        },
+      ],
+    },
+  });
+  expect(made.ok(), await made.text()).toBe(true);
+  const { id } = (await made.json()).data as WorkshopAdmin;
+  const address = `${API}/${id}`;
+  const minutes = async () => {
+    const { sessions } = (await (await page.request.get(address)).json())
+      .data as WorkshopAdmin;
+    return (
+      (Date.parse(sessions[0]!.endsAt) - Date.parse(sessions[0]!.startsAt)) /
+      60_000
+    );
+  };
+
+  // Typed while nothing reaches the server: kept in this browser only.
+  const saves = `**/v1/workshops/admin/${id}`;
+  await page.route(saves, (route) =>
+    route.request().method() === "PATCH" ? route.abort() : route.fallback(),
+  );
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto(`/workshops/${id}/edit`);
+  await page.getByRole("button", { name: /^Session 1 duration/u }).click();
+  await page.getByRole("option", { name: "2 hours", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: /^Session 1 duration.*2 hours/u }),
+  ).toBeVisible();
+
+  const published = await page.request.post(`${address}/publish`, {
+    data: { announce: false },
+  });
+  expect(published.ok(), await published.text()).toBe(true);
+  await page.unroute(saves);
+  await page.goto(`/workshops/${id}/edit`);
+
+  await page.getByRole("button", { name: "Save my copy" }).click();
+  await expect(page.getByText("The new time is not out yet")).toBeVisible();
+  await expect(page.getByText(/1 hour becomes 2 hours\./u)).toBeVisible();
+  expect(await minutes()).toBe(60);
+  await page.getByRole("button", { name: /^Save and tell/u }).click();
+  await expect.poll(minutes, { timeout: 30_000 }).toBe(120);
+  await expect(page.getByText("The new time is not out yet")).toBeHidden();
+});

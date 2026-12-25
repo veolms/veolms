@@ -1,3 +1,4 @@
+import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { Meeting, UpdateMeetingRequest } from "@veolms/contracts";
 import { useEffect, useRef, useState } from "react";
 
@@ -7,7 +8,9 @@ import { MONTH_NAMES, ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { ThemedSelect } from "../ThemedSelect";
 import { getApiError } from "../lib/api-error";
 import { useMeeting, useUpdateMeeting } from "../services/workshops";
+import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 import { PeopleChips } from "./MeetingPeopleChips";
+import { useNow } from "./useNow";
 import {
   dateFieldColours,
   DURATION_OPTIONS,
@@ -49,11 +52,9 @@ export function MeetingChangeForm({
     startsAt: instantToWallValue(session.startsAt, zone),
     duration: String(durationMinutes(session.startsAt, session.endsAt)),
   }));
-  const [started] = useState(
-    () =>
-      session.liveState === "live" ||
-      Date.parse(session.startsAt) <= Date.now(),
-  );
+  const now = useNow(5_000);
+  const started =
+    session.liveState === "live" || Date.parse(session.startsAt) <= now;
   const [title, setTitle] = useState(initial.title);
   const [startsAt, setStartsAt] = useState(initial.startsAt);
   const [duration, setDuration] = useState(initial.duration);
@@ -61,6 +62,7 @@ export function MeetingChangeForm({
   const [error, setError] = useState<string | null>(null);
   const update = useUpdateMeeting();
   const savedRef = useRef(false);
+  const [askingToLeave, setAskingToLeave] = useState(false);
 
   // The button says how many are told: ask again who the guests are.
   const { refetch } = useMeeting(meeting.workshop.id);
@@ -120,8 +122,11 @@ export function MeetingChangeForm({
           savedRef.current = true;
           onDone();
         },
-        onError: (failure) =>
-          setError(getApiError(failure).message || "Couldn't save it."),
+        onError: (failure) => {
+          setError(getApiError(failure).message || "Couldn't save it.");
+          // It may have been refused because the meeting has just started.
+          void refetch();
+        },
       },
     );
   };
@@ -139,6 +144,23 @@ export function MeetingChangeForm({
             }
           : {})}
       />
+      {/* Cancel stays on this page, so the guard above never sees it. */}
+      <ConfirmActionModal
+        id="meeting-change-unsaved"
+        isOpen={askingToLeave}
+        onClose={() => setAskingToLeave(false)}
+        onConfirm={onDone}
+        closeOnConfirm
+        icon={WarningCircle}
+        title="Leave without saving?"
+        description="Your changes to this meeting are not saved yet. If you leave, they are lost."
+        cancelLabel="Stay"
+        confirmLabel="Leave"
+        pendingLabel="Leave"
+        tone="danger"
+        emphasis="cancel"
+        overlayClassName="z-250"
+      />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-x-hidden overflow-y-auto p-5">
         <h2
           ref={heading}
@@ -153,6 +175,7 @@ export function MeetingChangeForm({
             className={`${fieldClass} w-full`}
             value={title}
             onChange={(event) => setTitle(event.target.value)}
+            disabled={update.isPending}
             maxLength={160}
           />
         </label>
@@ -166,6 +189,7 @@ export function MeetingChangeForm({
                 id="meeting-change-starts"
                 value={startsAt}
                 onChange={setStartsAt}
+                disabled={update.isPending}
                 ariaLabel="Starts"
                 placeholder="Date and time"
                 className="w-full"
@@ -187,6 +211,7 @@ export function MeetingChangeForm({
                   id="meeting-change-duration"
                   value={duration}
                   onValueChange={setDuration}
+                  disabled={update.isPending}
                   options={
                     DURATION_OPTIONS.some(
                       ([value]) => value === initial.duration,
@@ -209,6 +234,7 @@ export function MeetingChangeForm({
             <span className={labelClass}>Guests</span>
             <PeopleChips
               people={guests}
+              disabled={update.isPending}
               onRemove={(userId) =>
                 setRemoved((current) => [...current, userId])
               }
@@ -230,7 +256,7 @@ export function MeetingChangeForm({
             variant="quiet"
             elevation="flat"
             className="bg-transparent! px-2.5! hover:bg-(--hover)!"
-            onClick={onDone}
+            onClick={() => (changed ? setAskingToLeave(true) : onDone())}
             disabled={update.isPending}
           >
             Cancel
