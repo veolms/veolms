@@ -17,7 +17,12 @@ function useInvalidateLinks() {
     void queryClient.invalidateQueries({
       queryKey: marketingKeys.allSources(),
     });
-    return queryClient.invalidateQueries({ queryKey: linksKeys.all });
+    // Not refetched: an open form would be told its own new link has its path.
+    void queryClient.invalidateQueries({
+      queryKey: linksKeys.pathChecks(),
+      refetchType: "none",
+    });
+    return queryClient.invalidateQueries({ queryKey: linksKeys.list() });
   };
 }
 
