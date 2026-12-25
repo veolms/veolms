@@ -647,7 +647,7 @@ function MarkdownImage({ src, alt }: React.ComponentProps<"img">) {
 
 function CoveredCode() {
   return (
-    <span className="my-2 flex items-center gap-2 rounded-[10px] bg-[repeating-linear-gradient(-45deg,color-mix(in_srgb,var(--text)_5%,transparent)_0_8px,color-mix(in_srgb,var(--text)_9%,transparent)_8px_16px)] px-[15px] py-[13px] text-sm font-semibold text-(--muted)">
+    <span className="my-2 flex items-center gap-2 rounded-[10px] bg-[repeating-linear-gradient(-45deg,color-mix(in_srgb,var(--text)_5%,transparent)_0_8px,color-mix(in_srgb,var(--text)_9%,transparent)_8px_16px)] px-3.75 py-3.25 text-sm font-semibold text-(--muted)">
       <LockIcon size={17} weight="fill" aria-hidden="true" />
       Code, covered until you solve it
     </span>

@@ -1,0 +1,257 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import { getApiError } from "../../lib/api-error";
+import { CommentCard, InlineEditForm } from "../../learning/CommentCard";
+import {
+  createDiscussionDraft,
+  type DiscussionDraft,
+} from "../../learning/discussion-editor/types";
+import {
+  discussionCommentPath,
+  reportPostPath,
+} from "../../learning/discussionLinks";
+import { adaptLearningThreadToComment } from "../../learning/learning-threads.adapter";
+import { questionPostsKeys } from "../../services/coding-challenge";
+import {
+  desiredStateCoordinator,
+  learningInteractionKeys,
+  optimisticDeletionCoordinator,
+  useDeleteThread,
+  useUpdateThread,
+  type LearningThreadEntity,
+} from "../../services/learning-interactions";
+import { QuestionReplyBox } from "./QuestionReplyBox";
+
+/** A post a link led to. */
+export interface LinkedPost {
+  replyId: string | null;
+  onClear: () => void;
+}
+
+/** One post about a question, with its replies and the reply box under it. */
+export function QuestionPost({
+  assignmentId,
+  thread,
+  currentUser,
+  linked,
+  onReplyRefused,
+  onNotice,
+}: {
+  assignmentId: string;
+  thread: LearningThreadEntity;
+  /** Null for a visitor, who only reads. */
+  currentUser: { name: string; avatar: string } | null;
+  linked: LinkedPost | null;
+  onReplyRefused: (thread: LearningThreadEntity) => void;
+  onNotice: (message: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  // A practice page has the course's slug; elsewhere its id stands in.
+  const { courseSlug = thread.courseId } = useParams();
+  const updateThread = useUpdateThread();
+  const deleteThread = useDeleteThread();
+  const comment = adaptLearningThreadToComment(thread);
+  const threadId = thread.id;
+
+  const [replying, setReplying] = useState(false);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const openReply = () => {
+    setReplying(true);
+    setFocusRequest((request) => request + 1);
+  };
+
+  const [edit, setEdit] = useState<DiscussionDraft | null>(null);
+  const saveEdit = async () => {
+    if (!edit || updateThread.isPending) return;
+    try {
+      await updateThread.mutateAsync({
+        threadId,
+        payload: { content: edit.markdown || edit.plainText.trim() },
+      });
+    } catch {
+      return;
+    }
+    await Promise.all(
+      [
+        questionPostsKeys.assignment(assignmentId),
+        learningInteractionKeys.threadDetails(threadId),
+      ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+    );
+    setEdit(null);
+  };
+
+  // A link brings its post into view once; a linked reply is brought into
+  // view by the card, once its page of replies is in.
+  const [pulsed, setPulsed] = useState(false);
+  const itemRef = useRef<HTMLLIElement>(null);
+  const isLinked = linked !== null;
+  const linkedReplyId = linked?.replyId ?? null;
+  useEffect(() => {
+    setPulsed(false);
+    if (!isLinked || linkedReplyId) return;
+    itemRef.current?.scrollIntoView({
+      block: "center",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
+    itemRef.current?.querySelector("article")?.focus({ preventScroll: true });
+  }, [isLinked, linkedReplyId]);
+
+  return (
+    <li ref={itemRef}>
+      {edit ? (
+        <>
+          <InlineEditForm
+            documentId={`question-post-edit-${threadId}`}
+            label="Edit post"
+            value={edit}
+            courseId={thread.courseId}
+            onChange={setEdit}
+            onCancel={() => {
+              updateThread.reset();
+              setEdit(null);
+            }}
+            onSave={() => void saveEdit()}
+          />
+          {updateThread.error && (
+            <p role="alert" className="mt-1 mb-0 text-sm text-rose-500">
+              {getApiError(updateThread.error).message}
+            </p>
+          )}
+        </>
+      ) : (
+        <CommentCard
+          comment={comment}
+          isBackendMode
+          courseId={thread.courseId}
+          canParticipate={currentUser !== null}
+          shareUrl={discussionCommentPath({
+            courseId: thread.courseId,
+            threadId,
+            codingAssignmentId: assignmentId,
+            courseSlug,
+          })}
+          showReplies={replying && (comment.replies ?? 0) > 0}
+          isDeepLinkTarget={isLinked}
+          showHighlightedLabel={isLinked}
+          isHighlighted={isLinked && !pulsed}
+          onHighlightShown={() => setPulsed(true)}
+          linkedHighlight={
+            linked
+              ? {
+                  replyId: linked.replyId,
+                  viaEmail: false,
+                  onClear: linked.onClear,
+                }
+              : null
+          }
+          onOpenThread={
+            currentUser && !comment.isLocked ? openReply : undefined
+          }
+          onLike={(_id, liked, reaction) =>
+            desiredStateCoordinator.setLiked({
+              targetType: "thread",
+              targetId: comment.id as string,
+              serverId: threadId,
+              desiredLiked: liked,
+              reaction,
+              currentBaseline: Boolean(comment.liked),
+              currentBaselineReaction: comment.userReaction ?? null,
+              queryClient,
+            })
+          }
+          onToggleBookmark={(_id, bookmarked) => {
+            desiredStateCoordinator.setBookmarked({
+              threadId,
+              desiredBookmarked: bookmarked,
+              currentBaseline: !bookmarked,
+              queryClient,
+            });
+          }}
+          onToggleFollow={(_id, following) => {
+            desiredStateCoordinator.setFollowed({
+              threadId,
+              desiredFollowed: following,
+              currentBaseline: !following,
+              queryClient,
+            });
+          }}
+          onToggleLockThread={(_id, locked) => {
+            desiredStateCoordinator.setLocked({
+              threadId,
+              desiredLocked: locked,
+              currentBaseline: !locked,
+              queryClient,
+              onFailure: () => onNotice("The post could not be locked."),
+            });
+          }}
+          onToggleAcceptReply={(_id, _replyId, accepted, serverReplyId) => {
+            if (!serverReplyId) return;
+            desiredStateCoordinator.setAcceptedAnswer({
+              threadId,
+              desiredAcceptedReplyId: accepted ? serverReplyId : null,
+              currentBaselineReplyId: comment.acceptedAnswerId ?? null,
+              queryClient,
+              onFailure: () =>
+                onNotice("The accepted answer could not be changed."),
+            });
+          }}
+          onEdit={() => setEdit(createDiscussionDraft(thread.content))}
+          onDelete={() => {
+            optimisticDeletionCoordinator.begin({
+              kind: "thread",
+              clientId: comment.id as string,
+              serverId: threadId,
+              queryClient,
+              commit: async () => {
+                await deleteThread.mutateAsync(threadId);
+                await queryClient.invalidateQueries({
+                  queryKey: questionPostsKeys.assignment(assignmentId),
+                });
+              },
+              onFailure: () =>
+                onNotice("Couldn't delete this post. Please try again."),
+            });
+          }}
+          onEditFailure={() => onNotice("Couldn't save this reply.")}
+          onDeleteFailure={onNotice}
+          onCopyTextNotice={onNotice}
+          onReport={(target) => {
+            if (typeof target !== "object") return;
+            const reply = target.targetType === "reply";
+            navigate(
+              reportPostPath({
+                postPath: discussionCommentPath({
+                  courseId: thread.courseId,
+                  threadId,
+                  replyId: reply ? target.serverId : undefined,
+                  codingAssignmentId: assignmentId,
+                  courseSlug,
+                }),
+                kind: reply ? "reply" : "comment",
+                authorName: target.authorName,
+                courseId: thread.courseId,
+              }),
+            );
+          }}
+        />
+      )}
+      {replying && currentUser && !comment.isLocked && (
+        <QuestionReplyBox
+          assignmentId={assignmentId}
+          thread={thread}
+          authorName={comment.name}
+          currentUser={currentUser}
+          focusRequest={focusRequest}
+          onRequestFocus={() => setFocusRequest((request) => request + 1)}
+          onFocusHandled={() => setFocusRequest(0)}
+          onRefused={() => onReplyRefused(thread)}
+          onCancel={() => setReplying(false)}
+        />
+      )}
+    </li>
+  );
+}
