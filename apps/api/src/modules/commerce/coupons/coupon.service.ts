@@ -13,7 +13,10 @@ import type {
 import { matchesFuzzyText } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
 import { isCursorUuid } from "../../../lib/keyset.ts";
-import { hasAcademyPermission } from "../../authorization/index.ts";
+import {
+  createAuthorizationService,
+  hasAcademyPermission,
+} from "../../authorization/index.ts";
 import type { CourseService } from "../../courses/index.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
 import * as couponRepo from "./coupon.repository.ts";
@@ -50,12 +53,21 @@ async function canManageCoupon(
   );
 }
 
-/** The id of the coupon with this code, when this person may manage it. */
+/**
+ * The id of the coupon with this code, when this person may manage it now:
+ * having created it is not enough without coupon.manage.
+ */
 export async function findManageableCouponId(
   database: Kysely<Database>,
   actorId: string,
   code: string,
 ): Promise<string | undefined> {
+  // As the coupon update route: an own-course role counts.
+  const { allowed } = await createAuthorizationService(database).check({
+    userId: actorId,
+    permission: "coupon.manage",
+  });
+  if (!allowed) return undefined;
   const coupon = await couponRepo.findCouponByCode(database, code);
   return coupon && (await canManageCoupon(database, actorId, coupon))
     ? coupon.id
