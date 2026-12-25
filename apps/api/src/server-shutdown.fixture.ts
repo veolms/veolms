@@ -46,6 +46,11 @@ app.addHook("onListen", async () => {
 });
 app.addHook("onClose", async () => report("hook-ran"));
 
+// Added before startApiServer's own listener, so it is written first.
+process.on("message", (message) => {
+  if (message === "shutdown") report("stopping");
+});
+
 await startApiServer({
   app,
   database: { destroy: async () => report("database-closed") },
