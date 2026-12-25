@@ -1,0 +1,258 @@
+/**
+ * An AI app reads results and learners as codes, never with a name, an
+ * email or a phone number, and finds a learner only by a whole one.
+ */
+import "./setup/mcp-env.ts";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { clearAllCaches } from "@veolms/api-core";
+
+import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
+import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
+import { createLab } from "./setup/flow-labs.ts";
+import { startMcp } from "./setup/flow-mcp.ts";
+import { takeABreak } from "./setup/flow-tool-calls.ts";
+
+const flow = await startFlowApp();
+const { admin, connected, close } = await startMcp(flow);
+const boss = await connected("learnboss", "admin");
+const second = await connected("learnsecond", "admin");
+const teacher = await connected("learnteacher", "instructor");
+type Who = typeof boss;
+type Input = Record<string, unknown>;
+
+const course = await createCourse(flow, { title: "Open course" });
+const own = await createCourse(flow, { title: "Teacher's course" });
+await flow.database
+  .updateTable("courses")
+  .set({ creator_id: teacher.userId })
+  .where("id", "=", own.id)
+  .execute();
+clearAllCaches();
+
+/** A learner whose details stand out in any text. */
+async function person(label: string, name: string, phone: string) {
+  const made = await signedUpLearner(flow, label);
+  await flow.database
+    .updateTable("users")
+    .set({ display_name: name, phone_no: phone })
+    .where("id", "=", made.userId)
+    .execute();
+  const { username, email } = await flow.database
+    .selectFrom("users")
+    .select(["username", "email"])
+    .where("id", "=", made.userId)
+    .executeTakeFirstOrThrow();
+  return { ...made, name, phone, username, email: email! };
+}
+const riya = await person("riyastandsout", "Riya Zanzibar", "+919812345670");
+const kabir = await person("kabirstandsout", "Kabir Quetzal", "+919812345671");
+await enrollForFree(riya.client, course);
+await enrollForFree(kabir.client, own);
+
+const secrets = [riya, kabir].flatMap((one) => [
+  one.name,
+  one.name.split(" ")[1]!,
+  one.email,
+  one.phone,
+  one.username,
+  one.userId,
+]);
+/** Nothing that says who a learner is. */
+function noPerson(text: string, where: string) {
+  for (const secret of secrets)
+    assert.ok(
+      !text.toLowerCase().includes(secret.toLowerCase()),
+      `${where} gives "${secret}" away: ${text}`,
+    );
+}
+const read = async (
+  who: Who,
+  action: string,
+  input: Input = {},
+  door = "learners_read",
+) => {
+  const answer = await who.act(door, action, input);
+  noPerson(JSON.stringify(answer), action);
+  return (answer.data ?? answer) as Input;
+};
+const refused = async (
+  who: Who,
+  action: string,
+  input: Input,
+  door = "learners_read",
+) => {
+  await takeABreak(flow, who.userId);
+  const answer = await who.call(door, { action, input });
+  assert.equal(answer.isError, true, `${action}: ${answer.text}`);
+  return answer.text;
+};
+const codeFor = async (who: Who, term: string) =>
+  (await read(who, "find", { who: term })).learnerCode as string;
+
+let riyaCode: string;
+
+await test("a learner is found by a whole email, phone or username, as a code", async () => {
+  riyaCode = await codeFor(boss, riya.email);
+  assert.match(riyaCode, /^L-[A-Z2-9]{6}$/u);
+  for (const term of [
+    riya.email.toUpperCase(),
+    "+91 98123 45670",
+    "9812345670",
+    riya.username,
+    `@${riya.username}`,
+  ])
+    assert.equal(await codeFor(boss, term), riyaCode, term);
+});
+
+await test("a part of it, a name, or someone the person may not see is not found, in the same words", async () => {
+  const nobody = await refused(boss, "find", { who: "nobody@example.com" });
+  for (const term of [
+    riya.email.slice(0, 8),
+    riya.name,
+    riya.phone.slice(-8),
+    riya.username.slice(0, -1),
+    riya.userId,
+    "%",
+  ])
+    assert.equal(await refused(boss, "find", { who: term }), nobody, term);
+  // Riya is not in the teacher's course, and phones are not for teachers.
+  assert.equal(await refused(teacher, "find", { who: riya.email }), nobody);
+  assert.equal(await refused(teacher, "find", { who: kabir.phone }), nobody);
+  assert.match(await codeFor(teacher, kabir.email), /^L-/u);
+});
+
+await test("a code works only for the person it was given to", async () => {
+  const opened = await read(boss, "open", { learner: riyaCode });
+  assert.equal(opened.learnerCode, riyaCode);
+  assert.match(JSON.stringify(opened.courses), /Open course/u);
+  const unknown = await refused(boss, "open", { learner: "L-AAAAAA" });
+  assert.match(unknown, /LEARNER_NOT_FOUND/u);
+  assert.equal(await refused(second, "open", { learner: riyaCode }), unknown);
+});
+
+await test("a teacher's list holds only the learners of their own courses", async () => {
+  const mine = await read(teacher, "list");
+  assert.equal((mine.learners as unknown[]).length, 1);
+  const all = await read(boss, "list", { sortBy: "progress" });
+  assert.ok((all.learners as unknown[]).length >= 2);
+  // The order of names would say who is who.
+  await refused(boss, "list", { sortBy: "name" });
+});
+
+await test("no read about learners or results says who anyone is", async () => {
+  // What learners and staff typed can name them too.
+  const asked = await riya.client.post("/v1/storage/me/requests", {
+    note: `${riya.name} here, call ${riya.phone}`,
+  });
+  assert.ok(asked.status < 300, JSON.stringify(asked.body));
+  const helper = await admin.post("/v1/team/ta-accounts", {
+    mainUserId: riya.userId,
+    email: `helper.${riya.email}`,
+  });
+  assert.ok(helper.status < 300, JSON.stringify(helper.body));
+  const learner = { learner: riyaCode };
+  for (const [action, input] of [
+    ["access", learner],
+    ["enrollments", {}],
+    ["storage", {}],
+    ["storage", { filter: "requested" }],
+    ["open_storage", learner],
+    ["storage_settings", {}],
+    ["helpers", {}],
+    ["certificate_candidates", { courseId: course.id }],
+  ] as [string, Input][])
+    await read(boss, action, input);
+  const newest = await read(boss, "enrollments");
+  assert.ok(
+    (newest.items as Input[]).some((item) => item.learnerCode === riyaCode),
+    JSON.stringify(newest),
+  );
+  const range = { from: "2026-01-01", to: "2026-12-31" };
+  for (const [action, input] of [
+    ["dashboard", { range: "30d" }],
+    ["overview", {}],
+    ["overview", { ...range, courseId: course.id }],
+    ["revenue", range],
+    ["courses", {}],
+    ["course_quizzes", { courseId: course.id }],
+    ["learner_quizzes", learner],
+    ["ai_usage", {}],
+  ] as [string, Input][])
+    await read(boss, action, input, "insights_read");
+});
+
+await test("a teacher reads their own results, not the academy's bill or another's course", async () => {
+  await read(teacher, "overview", { courseId: own.id }, "insights_read");
+  await refused(teacher, "overview", { courseId: course.id }, "insights_read");
+  await refused(teacher, "ai_usage", {}, "insights_read");
+  await refused(teacher, "access", { learner: "L-AAAAAA" });
+});
+
+await test("quiz and lab results name codes, and no written answer", async () => {
+  const made = await admin.post<{ id: string }>("/v1/quizzes/complete", {
+    title: "Sums",
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: "2 + 2 = ?",
+        points: 1,
+        options: [
+          { text: "4", isCorrect: true },
+          { text: "5", isCorrect: false },
+        ],
+      },
+    ],
+  });
+  const published = await admin.post<{ versions: { id: string }[] }>(
+    `/v1/quizzes/${made.body.data!.id}/publish`,
+    {},
+  );
+  const placed = await admin.post<{ id: string }>(
+    `/v1/courses/${course.id}/lessons/${course.lessons[0]!.id}/quiz-assignment`,
+    { quizVersionId: published.body.data!.versions[0]!.id },
+  );
+  const assignmentId = placed.body.data!.id;
+  const attempt = await riya.client.post<{
+    id: string;
+    questions: { id: string; options: { id: string; text: string }[] }[];
+  }>(`/v1/quiz-assignments/${assignmentId}/attempts`, {});
+  const { id, questions } = attempt.body.data!;
+  await riya.client.put(`/v1/quiz-attempts/${id}/answers`, {
+    answers: [
+      {
+        questionId: questions[0]!.id,
+        responseValue: {
+          selectedOptionIds: [
+            questions[0]!.options.find((one) => one.text === "4")!.id,
+          ],
+        },
+      },
+    ],
+  });
+  await riya.client.post(`/v1/quiz-attempts/${id}/submit`, {});
+
+  const insights = (action: string, input: Input) =>
+    read(boss, action, input, "insights_read");
+  const results = await insights("quiz_results", { assignmentId });
+  assert.deepEqual(
+    (results.students as Input[]).map((one) => [one.learnerCode, one.status]),
+    [[riyaCode, "passed"]],
+  );
+  const answers = await insights("quiz_answers", {
+    assignmentId,
+    learner: riyaCode,
+  });
+  assert.match(JSON.stringify(answers), /2 \+ 2.*"isCorrect":true/su);
+  assert.doesNotMatch(JSON.stringify(answers), /textResponse/u);
+
+  const lab = await createLab(flow, admin, course, course.lessons[0]!.id);
+  const lab_results = await insights("lab_results", {
+    assignmentId: lab.assignmentId,
+  });
+  assert.match(JSON.stringify(lab_results), /Add two numbers/u);
+});
+
+await close();
+await flow.close();

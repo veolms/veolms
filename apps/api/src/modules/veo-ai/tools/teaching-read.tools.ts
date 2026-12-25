@@ -15,10 +15,9 @@ import {
   type CertificateDesignsResponse,
   type CodingExercise,
   type CourseCertificatesResponse,
-  type Permission,
 } from "@veolms/contracts";
 import { z } from "zod";
-import type { AppReader } from "../actions/act-as.ts";
+import { readsBehind } from "./read-job.ts";
 import { defineTool } from "./registry.ts";
 import type { ToolServices } from "./tool-services.ts";
 
@@ -28,35 +27,7 @@ const ofCourse = z.strictObject({ courseId: id });
 const inCourse = { courseId: EXAMPLE };
 const nothing = z.strictObject({});
 
-/** One read of our own routes, as the person: they check who may. */
-function defineRead<In, Out>(spec: {
-  action: string;
-  does: string;
-  example: In;
-  input: z.ZodType<In>;
-  output: z.ZodType<Out>;
-  permission: Permission;
-  platformWide?: boolean;
-  read: (api: AppReader, input: In) => Promise<unknown>;
-}) {
-  return defineTool({
-    name: `teaching_${spec.action}`,
-    kind: "read",
-    door: "teaching_read",
-    action: spec.action,
-    help: { does: spec.does, example: spec.example },
-    // Staff wrote it, but a quiz or a lab is still text to read, not orders.
-    untrusted: true,
-    ownership: { by: "job", where: "our own route checks the person" },
-    input: spec.input,
-    output: spec.output,
-    permission: spec.permission,
-    platformWide: spec.platformWide,
-    courseOf: (input: In) => (input as { courseId?: string }).courseId ?? null,
-    run: async (services: ToolServices, actor, input: In) =>
-      spec.output.parse(await spec.read(services.readAs(actor), input)),
-  });
-}
+const defineRead = readsBehind("teaching_read");
 
 /** Tests and settings hold values of any shape, and the entry has a "name",
  * which no answer may have: given as JSON text. */

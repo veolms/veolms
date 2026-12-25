@@ -5,6 +5,7 @@
  * `learner_codes`), and every personal field is dropped.
  */
 import { randomInt } from "node:crypto";
+import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
 
 /** Keys that never leave in a VeoAI answer, wherever they sit. */
@@ -53,6 +54,19 @@ const LEARNER_ID_FIELDS: Readonly<Record<string, string>> = {
 
 // No 0/O or 1/I: a person may read a code aloud or type it.
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export const learnerCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^L-[A-HJ-NP-Z2-9]{6}$/u, "A learner code looks like L-K7QF2M.");
+
+export const learnerNotFound = () =>
+  new AppError(
+    404,
+    "LEARNER_NOT_FOUND",
+    "No such learner. Use learners_read, find, with a whole email, phone number or username.",
+  );
 
 export function newLearnerCode(): string {
   let code = "L-";

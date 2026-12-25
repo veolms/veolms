@@ -42,6 +42,10 @@ const DOOR_TEXT = {
     "Look after quizzes, labs, the academy's own AI runs and certificates. What learners would see waits for the person's Confirm.",
   teaching_read:
     "Read quizzes, labs, AI runs and certificates of courses, with their ids.",
+  learners_read:
+    "Learners as codes: find one by a whole email, phone or username, their courses, access and storage.",
+  insights_read:
+    "How the academy and its courses do: sales, enrolments, quiz and lab results, AI use.",
 } as const satisfies Partial<Record<VeoAiDoor, string>>;
 type McpDoor = keyof typeof DOOR_TEXT;
 export const MCP_DOORS = Object.keys(DOOR_TEXT) as McpDoor[];

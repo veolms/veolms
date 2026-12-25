@@ -1,4 +1,5 @@
 import type { DatabaseExecutor } from "@veolms/database";
+import { sql } from "kysely";
 import { newLearnerCode } from "./learner-codes.ts";
 
 /**
@@ -45,17 +46,87 @@ export async function codesFor(
   return codes;
 }
 
-/** The learner behind this staff person's code, or null. */
+export interface Learner {
+  id: string;
+  username: string;
+  name: string;
+}
+
+/** The learner behind this staff person's code; none for a closed account. */
 export async function learnerOf(
   database: DatabaseExecutor,
   staffId: string,
   code: string,
-): Promise<string | null> {
-  const row = await database
-    .selectFrom("learner_codes")
-    .select("learner_id")
-    .where("staff_id", "=", staffId)
-    .where("code", "=", code)
+): Promise<Learner | undefined> {
+  return await database
+    .selectFrom("learner_codes as known")
+    .innerJoin("users as learner", "learner.id", "known.learner_id")
+    .select(["learner.id", "learner.username", "learner.display_name as name"])
+    .where("known.staff_id", "=", staffId)
+    .where("known.code", "=", code)
+    .where("learner.is_deleted", "=", false)
     .executeTakeFirst();
-  return row?.learner_id ?? null;
+}
+
+const INDIA = "91";
+const digitsOf = (text: string) => text.replace(/\D/gu, "");
+
+/** Whether it is the whole email, username or phone number, never a part. An
+ * Indian number may come without its country code. */
+export function isWhole(
+  term: string,
+  of: { email?: string | null; username: string; phoneNo?: string | null },
+): boolean {
+  const wanted = term.trim().toLowerCase();
+  if (wanted === of.email?.toLowerCase()) return true;
+  if (wanted.replace(/^@/u, "") === of.username.toLowerCase()) return true;
+  if (!of.phoneNo || !/^\+?[\d\s().-]+$/u.test(wanted)) return false;
+  const digits = digitsOf(wanted);
+  const phone = digitsOf(of.phoneNo);
+  return digits === phone || (digits.length === 10 && INDIA + digits === phone);
+}
+
+/** Usernames of the accounts this could be the whole email, username or phone
+ * number of. Only a hint: what the person may see is checked by our route. */
+export async function usernamesLike(
+  database: DatabaseExecutor,
+  term: string,
+): Promise<string[]> {
+  const wanted = term.trim().toLowerCase();
+  const digits = digitsOf(wanted);
+  const rows = await database
+    .selectFrom("users")
+    .select("username")
+    .where("is_deleted", "=", false)
+    .where((eb) =>
+      eb.or([
+        eb(eb.fn("lower", ["email"]), "=", wanted),
+        eb(eb.fn("lower", ["username"]), "=", wanted.replace(/^@/u, "")),
+        ...(digits.length >= 8
+          ? [
+              eb(sql<string>`regexp_replace(phone_no, '\\D', '', 'g')`, "in", [
+                digits,
+                INDIA + digits,
+              ]),
+            ]
+          : []),
+      ]),
+    )
+    .limit(5)
+    .execute();
+  return rows.map((row) => row.username);
+}
+
+/** The ids behind usernames, for lists of ours that carry no id. */
+export async function idsOfUsernames(
+  database: DatabaseExecutor,
+  usernames: readonly string[],
+): Promise<Map<string, string>> {
+  if (usernames.length === 0) return new Map();
+  const rows = await database
+    .selectFrom("users")
+    .select(["id", "username"])
+    .where("username", "in", [...usernames])
+    .execute();
+  return new Map(rows.map((row) => [row.username, row.id]));
 }

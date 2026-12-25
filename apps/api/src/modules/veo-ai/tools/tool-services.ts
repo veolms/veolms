@@ -10,6 +10,7 @@ import type { LectureContextDeps } from "../context/lecture-context.ts";
 import type { ActAs, AppReader } from "../actions/act-as.ts";
 import type { TranscriptLine } from "../context/transcript.ts";
 import type { KeptDraft } from "../drafts/drafts.repository.ts";
+import type { Learner } from "./learner-codes.repository.ts";
 import type { CourseReads } from "./course-reads.ts";
 import type { ToolActor } from "./registry.ts";
 
@@ -68,6 +69,13 @@ export interface ToolServices extends LectureContextDeps {
   openImports: (courseId: string) => Promise<string[]>;
   /** The names of those files that the person's AI app may still replace. */
   justSent: (mediaIds: readonly string[], userId: string) => Promise<string[]>;
+  /** The learner behind this staff person's code; 404 for anyone else's. */
+  learner: (staffId: string, code: string) => Promise<Learner>;
+  /** Accounts this could be the whole email, phone or username of. */
+  usernamesLike: (term: string) => Promise<string[]>;
+  idsOfUsernames: (
+    usernames: readonly string[],
+  ) => Promise<Map<string, string>>;
   /** What an AI run for a whole course would write and cost. */
   runEstimate: QuestionJobsService["estimate"];
   /** For the `courses_read` door: the editors' services, reads only. */
@@ -108,6 +116,7 @@ export type ReadToolServices = Pick<
   | "openImports"
   | "justSent"
   | "runEstimate"
+  | "learner"
 > & {
   courseService: Pick<
     ToolServices["courseService"],

@@ -7,6 +7,9 @@ import { COURSE_EXTRAS_ACTIONS } from "../actions/course-extras.actions.ts";
 import { COURSE_ACTIONS } from "../actions/course.actions.ts";
 import { LESSON_ACTIONS } from "../actions/lesson.actions.ts";
 import { MEDIA_ACTIONS } from "../actions/media.actions.ts";
+import { INSIGHTS_READS } from "./insights-read.tools.ts";
+import { LEARNERS_READS } from "./learners-read.tools.ts";
+import { learnerNotFound } from "./learner-codes.ts";
 import { TEACHING_ACTIONS } from "../actions/teaching.actions.ts";
 import { createAuthorizationService } from "../../authorization/authorization.service.ts";
 import { assertCanManageCourse } from "../../quizzes/shared/quiz.types.ts";
@@ -42,7 +45,12 @@ import { getHouseStandard } from "./house-standard.ts";
 import { checkQuizTool, saveQuizDraft } from "./quiz.tools.ts";
 import type { AnyTool, ToolActor, ToolRunnerDeps } from "./registry.ts";
 import { claimCall, finishCall } from "./tool-calls.repository.ts";
-import { codesFor } from "./learner-codes.repository.ts";
+import {
+  codesFor,
+  idsOfUsernames,
+  learnerOf,
+  usernamesLike,
+} from "./learner-codes.repository.ts";
 import { createPendingActionService } from "../confirm/pending-actions.service.ts";
 import { TEACHING_READS } from "./teaching-read.tools.ts";
 import { checkLab, saveLabDraft } from "./lab.tools.ts";
@@ -101,6 +109,8 @@ export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
     ...COURSE_ADMIN_ACTIONS,
     ...MEDIA_ACTIONS,
     ...TEACHING_READS,
+    ...LEARNERS_READS,
+    ...INSIGHTS_READS,
     ...TEACHING_ACTIONS,
     checkNote,
     saveNoteDraft,
@@ -129,6 +139,9 @@ export function createToolRunnerDeps(
     | "fileName"
     | "openImports"
     | "justSent"
+    | "learner"
+    | "usernamesLike"
+    | "idsOfUsernames"
     | "transcript"
     | "keepDraft"
     | "dropDraft"
@@ -178,6 +191,13 @@ export function createToolRunnerDeps(
       findFileName(database, courseId, mediaId, userId),
     openImports: (courseId) => listOpenImports(database, courseId),
     justSent: (mediaIds, userId) => listJustSent(database, mediaIds, userId),
+    learner: async (staffId, code) => {
+      const found = await learnerOf(database, staffId, code);
+      if (!found) throw learnerNotFound();
+      return found;
+    },
+    usernamesLike: (term) => usernamesLike(database, term),
+    idsOfUsernames: (usernames) => idsOfUsernames(database, usernames),
     staffCard: async (actor) => {
       const [staffName, jobs] = await Promise.all([
         findStaffName(database, actor.id),
@@ -265,6 +285,7 @@ export function createToolRunnerDeps(
     openImports: services.openImports,
     justSent: services.justSent,
     runEstimate: services.runEstimate,
+    learner: services.learner,
   };
   return {
     assertAllowed,
