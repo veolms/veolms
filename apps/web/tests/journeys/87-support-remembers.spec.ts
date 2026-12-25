@@ -45,18 +45,34 @@ async function openTheQueue(
   return { lag, theme };
 }
 
-const menu = (page: Page, name: string) =>
-  page
-    .getByRole("complementary", { name: "Creator navigation" })
-    .getByRole("link", { name, exact: true })
-    .click();
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 600;
+
+/** Opens a section as a person does: the side menu, or the phone's. */
+async function menu(page: Page, name: string) {
+  if (!isPhone(page)) {
+    await page
+      .getByRole("complementary", { name: "Creator navigation" })
+      .getByRole("link", { name, exact: true })
+      .click();
+    return;
+  }
+  const bar = page.getByRole("navigation", { name: /mobile navigation$/u });
+  await expect(bar).toBeVisible();
+  const inBar = bar.getByLabel(name, { exact: true });
+  if (await inBar.count()) return inBar.click();
+  await bar.getByRole("button", { name: /^You:/u }).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
 const title = (page: Page, name: string) =>
   expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+
 /** The filter's own button; the rows have a "Status: Open" of their own. */
 const filter = (page: Page, name: string) =>
   page.getByRole("button", {
-    name: new RegExp(`^${name === "Sort by" ? name : `${name} filter`}: `, "u"),
+    name: new RegExp(`^${name === "Sort by" ? name : `${name} filter`}:`, "u"),
   });
+const allFilters = (page: Page) =>
+  page.getByRole("button", { name: /^Filters/u });
 
 async function choose(
   page: Page,
@@ -64,19 +80,36 @@ async function choose(
   options: string[],
   exclude = false,
 ) {
+  if (isPhone(page)) await allFilters(page).click();
   await filter(page, name).click();
-  const window = page.getByRole("dialog");
+  const window = page.getByRole("dialog").last();
   if (exclude)
     await window.getByRole("switch", { name: "Exclude selected" }).click();
   for (const option of options)
     await window.getByText(option, { exact: true }).click();
-  await window.getByRole("button", { name: "Done" }).click();
-  await expect(window).toHaveCount(0);
+  if (name !== "Sort by")
+    await window.getByRole("button", { name: "Done" }).click();
+  await expect(window.getByText(options[0]!, { exact: true })).toHaveCount(0);
+  if (isPhone(page)) await closeFilters(page);
 }
 
-async function oldestFirst(page: Page) {
-  await filter(page, "Sort by").click();
-  await page.getByText("Oldest first", { exact: true }).last().click();
+async function closeFilters(page: Page) {
+  await page
+    .getByRole("dialog")
+    .last()
+    .getByRole("button", { name: "Done" })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
+/** What the filters say; on a phone they are in their window. */
+async function expectFilters(page: Page, said: Record<string, string>) {
+  if (isPhone(page)) await allFilters(page).click();
+  for (const [name, text] of Object.entries(said))
+    await expect
+      .soft(filter(page, name))
+      .toHaveAccessibleName(new RegExp(`: ${text}`, "u"));
+  if (isPhone(page)) await closeFilters(page);
 }
 
 /**
@@ -85,76 +118,137 @@ async function oldestFirst(page: Page) {
  */
 async function staysAfter(
   page: Page,
-  section: { name: string; away: string },
+  name: string,
   asLeft: () => Promise<void>,
 ) {
   test.slow();
+  const away = "Students";
   await test.step("as it was set", asLeft);
-  await test.step("after Back and Forward", async () => {
-    await menu(page, section.away);
-    await title(page, section.away);
-    await page.goBack();
-    await title(page, section.name);
-    await asLeft();
-    await page.goForward();
-    await title(page, section.away);
-  });
-  await test.step("after the menu", async () => {
-    await menu(page, section.name);
-    await title(page, section.name);
-    await asLeft();
-    await page.goBack();
-    await title(page, section.away);
-    await page.goForward();
-    await title(page, section.name);
-    await asLeft();
-  });
   await test.step("after a reload", async () => {
     await page.reload();
     await asLeft();
   });
+  await test.step("after Back", async () => {
+    await menu(page, away);
+    await title(page, away);
+    await page.goBack();
+    await title(page, name);
+    await asLeft();
+  });
+  await test.step("after Forward and the menu", async () => {
+    await page.goForward();
+    await title(page, away);
+    await menu(page, name);
+    await title(page, name);
+    await asLeft();
+  });
+  await test.step("after Back and Forward onto it", async () => {
+    await page.goBack();
+    await title(page, away);
+    await page.goForward();
+    await title(page, name);
+    await asLeft();
+  });
 }
 
-test("Support keeps its filters, search, order and open report", async ({
+for (const [size, width] of [
+  // Wide enough for the filters beside an open report.
+  ["a laptop", 1600],
+  ["a phone", 390],
+] as const) {
+  test(`Support on ${size} keeps its filters, search, order and open report`, async ({
+    page,
+    academy,
+  }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await openTheQueue(page, academy);
+    await page.goto("/support-inbox");
+    const search = page.getByRole("searchbox", { name: "Search reports" });
+    const report = page
+      .locator('[aria-label="Report details"]')
+      .getByRole("heading", { name: "Remember the lagging video" });
+    await choose(page, "Status", ["Waiting on student"]);
+    await choose(page, "Assignee", ["Not assigned"], true);
+    await choose(page, "Category", ["Payment or billing"], true);
+    await choose(page, "Sort by", ["Oldest first"]);
+    await search.fill("Remember the");
+    await expect(page).toHaveURL(/[?&]q=Remember/u);
+    const open = () =>
+      page
+        .getByRole("button", { name: /Remember the lagging video/u })
+        .first()
+        .click();
+    const filtersAsLeft = async () => {
+      await expect.soft(search).toHaveValue("Remember the");
+      await expectFilters(page, {
+        Status: "2 statuses",
+        Assignee: "Except Not assigned",
+        Category: "Except Payment or billing",
+        "Sort by": "Oldest",
+      });
+    };
+    if (isPhone(page)) {
+      // The report covers a phone: Back closes it, and the list is as left.
+      await open();
+      await expect(report).toBeVisible();
+      await page.reload();
+      await expect(report).toBeVisible();
+      await page.goBack();
+      await expect(report).toHaveCount(0);
+      await staysAfter(page, "Support", filtersAsLeft);
+      return;
+    }
+    await open();
+    await staysAfter(page, "Support", async () => {
+      await filtersAsLeft();
+      await expect.soft(report).toBeVisible();
+    });
+  });
+
+  test(`Feedback on ${size} keeps its filters, search and order`, async ({
+    page,
+    academy,
+  }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await openTheQueue(page, academy);
+    await page.goto("/support-inbox/feedback");
+    const search = page.getByRole("searchbox", { name: "Search feedback" });
+    await choose(page, "Status", ["New"]);
+    await choose(page, "Type", ["Idea or suggestion"]);
+    await choose(page, "Rating", ["Terrible"], true);
+    await choose(page, "Sort by", ["Oldest first"]);
+    await search.fill("dark theme");
+    await expect(page).toHaveURL(/[?&]q=dark/u);
+    await staysAfter(page, "Feedback", async () => {
+      await expect.soft(search).toHaveValue("dark theme");
+      await expectFilters(page, {
+        Status: "New",
+        Type: "Idea or suggestion",
+        Rating: "Except Terrible",
+        "Sort by": "Oldest",
+      });
+    });
+  });
+}
+
+test("the menu brings Support and Feedback back each as it was left", async ({
   page,
   academy,
 }) => {
-  // Wide enough for the filters beside an open report.
-  await page.setViewportSize({ width: 1600, height: 900 });
-  await openTheQueue(page, academy);
+  await academy.signInAsAdmin();
   await page.goto("/support-inbox");
   await choose(page, "Status", ["Waiting on student"]);
-  await choose(page, "Assignee", ["Not assigned"], true);
-  await choose(page, "Category", ["Payment or billing"], true);
-  await oldestFirst(page);
-  await page
-    .getByRole("searchbox", { name: "Search reports" })
-    .fill("Remember the");
-  await page
-    .getByRole("button", { name: /Remember the lagging video/u })
-    .first()
-    .click();
-
-  await staysAfter(page, { name: "Support", away: "Feedback" }, async () => {
-    await expect
-      .soft(page.getByRole("searchbox", { name: "Search reports" }))
-      .toHaveValue("Remember the");
-    await expect.soft(filter(page, "Status")).toContainText("2 statuses");
-    await expect
-      .soft(filter(page, "Assignee"))
-      .toContainText("Except Not assigned");
-    await expect
-      .soft(filter(page, "Category"))
-      .toContainText("Except Payment or billing");
-    await expect.soft(filter(page, "Sort by")).toContainText("Oldest");
-    await expect
-      .soft(
-        page
-          .locator('[aria-label="Report details"]')
-          .getByRole("heading", { name: "Remember the lagging video" }),
-      )
-      .toBeVisible();
-  });
+  await menu(page, "Feedback");
+  await title(page, "Feedback");
+  await choose(page, "Status", ["Reviewed"]);
+  await menu(page, "Students");
+  await title(page, "Students");
+  await menu(page, "Support");
+  await title(page, "Support");
+  await expectFilters(page, { Status: "2 statuses" });
+  await menu(page, "Feedback");
+  await title(page, "Feedback");
+  await expectFilters(page, { Status: "Reviewed" });
 });
 
 test("Support with every status shown does not go back to the active ones", async ({
@@ -173,40 +267,149 @@ test("Support with every status shown does not go back to the active ones", asyn
   expect(resolved.status()).toBe(200);
   await page.goto("/support-inbox");
   // Opens on what is still to do; those three are taken off.
-  await expect(filter(page, "Status")).toContainText("Active");
+  await expectFilters(page, { Status: "Active" });
   await choose(page, "Status", ["Open", "In progress", "Waiting on student"]);
-
-  await staysAfter(page, { name: "Support", away: "Feedback" }, async () => {
-    await expect.soft(filter(page, "Status")).not.toContainText("Active");
-    await expect
-      .soft(page.getByRole("button", { name: /Remember what is resolved/u }))
-      .toBeVisible();
+  const listed = page.getByRole("button", {
+    name: /Remember what is resolved/u,
   });
+  await staysAfter(page, "Support", async () => {
+    await expectFilters(page, { Status: "Status" });
+    await expect.soft(listed).toBeVisible();
+  });
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expectFilters(page, { Status: "Active" });
+  await expect(listed).toHaveCount(0);
 });
 
-test("Feedback keeps its filters, search and order", async ({
+test("a half-written reply waits, and one the server refused is not lost", async ({
   page,
   academy,
 }) => {
-  await openTheQueue(page, academy);
-  await page.goto("/support-inbox/feedback");
-  await choose(page, "Status", ["New"]);
-  await choose(page, "Type", ["Idea or suggestion"]);
-  await choose(page, "Rating", ["Terrible"], true);
-  await oldestFirst(page);
-  await page
-    .getByRole("searchbox", { name: "Search feedback" })
-    .fill("dark theme");
+  const { lag } = await openTheQueue(page, academy, "Remember my reply");
+  await page.goto(`/support-inbox?ticket=${lag}`);
+  const panel = page.locator('[aria-label="Report details"]');
+  const reply = panel.getByRole("textbox", { name: "Your reply" });
+  await reply.click();
+  await page.keyboard.type("Please try another browser");
+  await expect(reply).toContainText("Please try another browser");
+  await page.reload();
+  await expect(reply).toContainText("Please try another browser");
 
-  await staysAfter(page, { name: "Feedback", away: "Support" }, async () => {
-    await expect
-      .soft(page.getByRole("searchbox", { name: "Search feedback" }))
-      .toHaveValue("dark theme");
-    await expect.soft(filter(page, "Status")).toContainText("New");
-    await expect.soft(filter(page, "Type")).toContainText("Idea or suggestion");
-    await expect.soft(filter(page, "Rating")).toContainText("Except Terrible");
-    await expect.soft(filter(page, "Sort by")).toContainText("Oldest");
+  // Refused while the box is open, and again once its report is closed.
+  await page.route("**/support/tickets/*/messages*", (route) => route.abort());
+  const send = panel.getByRole("button", { name: "Send", exact: true });
+  await send.click();
+  await expect(panel.getByRole("alert")).toBeVisible();
+  await expect(reply).toContainText("Please try another browser");
+  await page.unroute("**/support/tickets/*/messages*");
+  let refuse = () => {};
+  const held = new Promise<void>((resolve) => (refuse = resolve));
+  await page.route("**/support/tickets/*/messages*", async (route) => {
+    await held;
+    await route.abort();
   });
+  await send.click();
+  await expect(panel.getByRole("button", { name: "Sending…" })).toBeVisible();
+  await menu(page, "Students");
+  await title(page, "Students");
+  const failed = page.waitForEvent("requestfailed", (request) =>
+    /\/messages/u.test(request.url()),
+  );
+  refuse();
+  await failed;
+  await page.goBack();
+  await expect(reply).toContainText("Please try another browser");
+  await page.reload();
+  await expect(reply).toContainText("Please try another browser");
+
+  await page.unroute("**/support/tickets/*/messages*");
+  await send.click();
+  await expect(panel.getByText("Please try another browser")).toBeVisible();
+  await expect(reply).not.toContainText("Please try another browser");
+  await page.reload();
+  await expect(panel.getByText("Please try another browser")).toBeVisible();
+  await expect(reply).not.toContainText("Please try another browser");
+});
+
+test("a half-made edit of a sent note or reply is open again after a reload", async ({
+  page,
+  academy,
+}) => {
+  const { lag } = await openTheQueue(page, academy, "Remember my edits");
+  for (const [content, internal] of [
+    ["The first note", true],
+    ["The first reply", false],
+  ] as const) {
+    const sent = await page.request.post(
+      `${API_URL}/support/tickets/${lag}/messages`,
+      { data: { content, internal } },
+    );
+    expect(sent.status()).toBe(201);
+  }
+  await page.goto(`/support-inbox?ticket=${lag}`);
+  const panel = page.locator('[aria-label="Report details"]');
+  for (const what of ["note", "reply"]) {
+    const message = panel
+      .getByRole("listitem")
+      .filter({ hasText: `The first ${what}` });
+    const box = panel.getByRole("textbox", { name: `Edit ${what}` });
+    await message.getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: `Edit ${what}` }).click();
+    await box.fill(`The better ${what}`);
+    await expect(box).toContainText(`The better ${what}`);
+    await page.reload();
+    await expect(box).toContainText(`The better ${what}`);
+
+    // Cancelled, it is gone; made again and saved, it is not offered again.
+    await panel.getByRole("button", { name: "Cancel" }).click();
+    await expect(box).toHaveCount(0);
+    await page.reload();
+    await expect(message).toBeVisible();
+    await expect(box).toHaveCount(0);
+    await message.getByRole("button", { name: "More" }).click();
+    await page.getByRole("menuitem", { name: `Edit ${what}` }).click();
+    await expect(box).toContainText(`The first ${what}`);
+    await box.fill(`The best ${what}`);
+    await panel.getByRole("button", { name: /^Save/u }).click();
+    await expect(box).toHaveCount(0);
+    await page.reload();
+    await expect(panel.getByText(`The best ${what}`)).toBeVisible();
+    await expect(box).toHaveCount(0);
+  }
+});
+
+test("a half-written comment on a task waits through a reload", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const made = await page.request.post(`${API_URL}/tasks`, {
+    data: { title: "Remember my comment" },
+  });
+  expect(made.ok(), await made.text()).toBe(true);
+  await page.goto("/tasks");
+  const task = page.getByRole("button", { name: "Remember my comment" });
+  const panel = page.getByRole("complementary", { name: "Task details" });
+  const box = panel.getByRole("textbox", { name: "Comment" });
+  const reopened = async () => {
+    if (!(await box.isVisible())) await task.first().click();
+    await expect(box).toBeVisible();
+  };
+  await task.first().click();
+  await box.click();
+  await page.keyboard.type("Half a thought");
+  await expect(box).toContainText("Half a thought");
+  await page.reload();
+  await expect(task.first()).toBeVisible();
+  await reopened();
+  await expect(box).toContainText("Half a thought");
+  await panel.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(box).not.toContainText("Half a thought");
+  await page.reload();
+  await expect(task.first()).toBeVisible();
+  await reopened();
+  await expect(panel.getByText("Half a thought")).toBeVisible();
+  await expect(box).not.toContainText("Half a thought");
 });
 
 test("a half-written team note waits as a team note until it is sent", async ({

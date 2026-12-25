@@ -162,7 +162,7 @@ function SupportForm({ keepAs }: { keepAs: string }) {
       contactAllowed: kind === "feedback" ? contactAllowed : true,
       attachmentIds: draft.attachmentIds,
     });
-    draft.clearOnceSent(request);
+    void draft.clearOnceSent(request);
     request
       .then(
         (created) => {

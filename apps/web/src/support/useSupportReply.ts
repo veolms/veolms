@@ -44,7 +44,7 @@ export function useSupportReply(ticket: SupportTicketDetail) {
     if (!canSend) return;
     // A promise, not `onSuccess`: that is not called once the panel moved
     // on, and the sent message would wait here as if it were not sent.
-    draft.clearOnceSent(
+    void draft.clearOnceSent(
       post.mutateAsync({
         content: draft.draft.markdown,
         attachmentIds: draft.attachmentIds,

@@ -251,7 +251,7 @@ function CommentBox({ taskId }: { taskId: string }) {
   const send = () => {
     if (!canSend) return;
     // A promise: `onSuccess` is not called once the panel moved on.
-    draft.clearOnceSent(
+    void draft.clearOnceSent(
       add.mutateAsync({
         content: draft.draft.markdown,
         ...(draft.attachmentIds.length

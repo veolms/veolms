@@ -1,15 +1,25 @@
 import type { KeyboardEvent } from "react";
 
 import { SupportComposer } from "../SupportComposer";
-import { useSupportDraft } from "../useSupportDraft";
+import { useAccountKey } from "../../learning/keptWriting";
+import { readKeptWords, useSupportDraft } from "../useSupportDraft";
 
 /** The writing cursor in the text's colour: the editor's own is violet in every theme. */
 export const editorCursorClasses =
   "[&_.atomic-cm-editor]:[--atomic-editor-accent-bright:var(--text)]!";
 
+const useEditKey = (messageId: string) =>
+  useAccountKey(`veolms-support-edit-${messageId}`);
+
+/** Whether an edit of this message waits half made: it opens again. */
+export function useEditWaiting(messageId: string): boolean {
+  return readKeptWords(useEditKey(messageId)) !== null;
+}
+
 /**
  * Edits a sent message in the composer it was written in, prefilled. Text
- * only: its files stay as they are. Esc cancels; Ctrl/⌘+Enter saves.
+ * only: its files stay as they are. Esc cancels; Ctrl/⌘+Enter saves. Half
+ * made it waits, also through a reload, until it is saved or cancelled.
  */
 export function SupportMessageEditor({
   messageId,
@@ -18,30 +28,37 @@ export function SupportMessageEditor({
   note = false,
   saving,
   onSave,
-  onCancel,
+  onClose,
 }: {
   messageId: string;
   content: string;
   label: string;
   note?: boolean;
   saving: boolean;
-  onSave: (content: string) => void;
-  onCancel: () => void;
+  onSave: (content: string) => Promise<unknown>;
+  onClose: () => void;
 }) {
-  const draft = useSupportDraft(content);
+  const draft = useSupportDraft(content, undefined, useEditKey(messageId));
   const next = draft.draft.markdown.trim();
   const canSave = draft.hasText && !saving;
+  const cancel = () => {
+    draft.reset();
+    onClose();
+  };
   const save = () => {
     if (!canSave) return;
-    if (next === content) onCancel();
-    else onSave(next);
+    if (next === content) cancel();
+    else
+      void draft.clearOnceSent(onSave(next)).then((emptied) => {
+        if (emptied) onClose();
+      });
   };
   // Capture, so the editor's own Ctrl+Enter (a blank line) never runs.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      onCancel();
+      cancel();
     } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       event.stopPropagation();
@@ -63,7 +80,7 @@ export function SupportMessageEditor({
           <>
             <button
               type="button"
-              onClick={onCancel}
+              onClick={cancel}
               className="h-9 rounded-lg px-3 text-sm font-semibold text-(--text-secondary) hover:bg-(--hover)"
             >
               Cancel

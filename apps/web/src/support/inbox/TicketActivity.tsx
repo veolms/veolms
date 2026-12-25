@@ -17,6 +17,7 @@ import type {
 import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 
+import { fullId } from "../../components/addressIds";
 import { CheckboxIndicator } from "../../components/Checkbox";
 import { TimeAgo } from "../../components/TimeAgo";
 import {
@@ -32,6 +33,7 @@ import { SUPPORT_CATEGORIES, SUPPORT_STATUSES } from "../supportCatalog";
 import {
   SupportDeleteConfirm,
   SupportMessageEditor,
+  useEditWaiting,
 } from "./SupportMessageEditing";
 import { SupportNoteCard } from "./SupportNoteCard";
 import { Fold } from "./Fold";
@@ -76,7 +78,7 @@ export function TicketActivity({
   const [stepsBetween, setStepsBetween] = useState(false);
   const viewerId = useAuthStore((state) => state.user?.id);
   const [params] = useSearchParams();
-  const linkedNote = params.get("note");
+  const linkedNote = fullId(params.get("note") ?? "");
   const staff = ticket.staff;
 
   const pinned = ticket.messages.filter(
@@ -342,7 +344,10 @@ function ReplyBubble({
   canDelete: boolean;
 }) {
   const action = useSupportMessageAction(ticketId);
-  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
+  const editWaiting = useEditWaiting(message.id);
+  const [mode, setMode] = useState<"view" | "edit" | "delete">(
+    canEdit && !message.deletedAt && editWaiting ? "edit" : "view",
+  );
   const fromTeam = message.authorRole === "staff";
   const firstName = studentName.split(" ")[0] || "the student";
   const deleted = Boolean(message.deletedAt);
@@ -413,12 +418,13 @@ function ReplyBubble({
             label="Edit reply"
             saving={action.isPending}
             onSave={(content) =>
-              action.mutate(
-                { type: "edit", messageId: message.id, content },
-                { onSuccess: () => setMode("view") },
-              )
+              action.mutateAsync({
+                type: "edit",
+                messageId: message.id,
+                content,
+              })
             }
-            onCancel={() => setMode("view")}
+            onClose={() => setMode("view")}
           />
         ) : (
           <div className={mode === "delete" ? "opacity-60" : ""}>

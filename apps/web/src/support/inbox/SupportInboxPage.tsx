@@ -23,6 +23,8 @@ import {
 } from "../../services/support";
 import { withKeepScroll } from "../../shell/applicationScroll";
 import { getNavigationIconColor } from "../../shell/navigation";
+import { fullId, shortId } from "../../components/addressIds";
+import { useReturnAddress } from "../../routing/sectionReturn";
 import { SearchField } from "../../team/TeamBits";
 import {
   useNarrowSupportList,
@@ -110,7 +112,9 @@ function SupportInbox({
   const page = PAGES[kind];
   const { narrow, pageProps } = useNarrowSupportList();
   const [params, setParams] = useSearchParams();
-  const selectedId = params.get("ticket");
+  const named = params.get("ticket");
+  const selectedId = named && fullId(named);
+  useReturnAddress({ ticket: named });
   const stats = useStaffSupportStats(kind === "feedback");
   const team = useSupportTeam(canManage);
   const members = team.data?.members;
@@ -140,10 +144,13 @@ function SupportInbox({
   const select = useCallback(
     (ticketId: string | null) => {
       setParams(
-        (current) => {
-          const next = new URLSearchParams(current);
-          if (ticketId) next.set("ticket", ticketId);
+        () => {
+          // The bar, not the last render, which may miss a filter just set.
+          const next = new URLSearchParams(window.location.search);
+          if (ticketId) next.set("ticket", shortId(ticketId));
           else next.delete("ticket");
+          // Only the link it was opened with points at a note.
+          next.delete("note");
           return next;
         },
         // Only the open one changes: the page keeps its scroll position.

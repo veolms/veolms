@@ -2,6 +2,7 @@ import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { useEffect, useRef, useState } from "react";
 
+import { shortId } from "../../components/addressIds";
 import { LoadError } from "../../components/LoadError";
 import {
   SidePanel,
@@ -87,7 +88,7 @@ function PanelContent({
   const copyLink = async () => {
     const url = new URL(window.location.href);
     url.search = "";
-    url.searchParams.set("ticket", ticketId);
+    url.searchParams.set("ticket", shortId(ticketId));
     if (await copyTextToClipboard(url.toString())) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);

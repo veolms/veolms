@@ -17,11 +17,13 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
 import { copyTextToClipboard } from "../../lib/clipboard";
+import { shortId } from "../../components/addressIds";
 import { useSupportMessageAction } from "../../services/support";
 import { SupportMessageBody } from "../SupportConversation";
 import {
   SupportDeleteConfirm,
   SupportMessageEditor,
+  useEditWaiting,
 } from "./SupportMessageEditing";
 import { AssigneeAvatar, clearMutedClasses } from "./supportQueueCatalog";
 
@@ -32,8 +34,8 @@ const barButton =
 export function noteLink(ticketId: string, messageId: string): string {
   const url = new URL(window.location.href);
   url.search = "";
-  url.searchParams.set("ticket", ticketId);
-  url.searchParams.set("note", messageId);
+  url.searchParams.set("ticket", shortId(ticketId));
+  url.searchParams.set("note", shortId(messageId));
   return url.toString();
 }
 
@@ -61,15 +63,15 @@ export function SupportNoteCard({
   onHandOff: () => void;
 }) {
   const action = useSupportMessageAction(ticketId);
-  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
+  const editWaiting = useEditWaiting(note.id);
+  const [mode, setMode] = useState<"view" | "edit" | "delete">(
+    canChange && editWaiting ? "edit" : "view",
+  );
   const [copied, setCopied] = useState(false);
 
   const startEdit = () => setMode("edit");
   const save = (content: string) =>
-    action.mutate(
-      { type: "edit", messageId: note.id, content },
-      { onSuccess: () => setMode("view") },
-    );
+    action.mutateAsync({ type: "edit", messageId: note.id, content });
   const togglePin = () =>
     action.mutate({ type: "pin", messageId: note.id, pinned: !note.pinned });
   const copyLink = async () => {
@@ -132,7 +134,7 @@ export function SupportNoteCard({
             note
             saving={action.isPending}
             onSave={save}
-            onCancel={() => setMode("view")}
+            onClose={() => setMode("view")}
           />
         ) : (
           <div className={`mt-1 ${deleting ? "opacity-60" : ""}`}>

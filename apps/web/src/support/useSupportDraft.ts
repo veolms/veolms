@@ -161,8 +161,13 @@ export function useSupportDraft(
     )
       return;
     savedRef.current = { markdown: draft.markdown, as: writtenAs };
-    writeKept(keepAs, draft.markdown ? savedRef.current : null);
-  }, [keepAs, draft.markdown, writtenAs]);
+    writeKept(
+      keepAs,
+      draft.markdown && draft.markdown !== initialMarkdown
+        ? savedRef.current
+        : null,
+    );
+  }, [keepAs, draft.markdown, initialMarkdown, writtenAs]);
 
   const addAttachment = useCallback(
     (local: LocalComposerAttachment) => {
@@ -226,7 +231,11 @@ export function useSupportDraft(
       list.forEach(revokeLocalAttachmentPreview);
       return [];
     });
-    setDraft(createEmptyDiscussionDraft());
+    const empty = createEmptyDiscussionDraft();
+    // At once: a box closed in the same step must not put the words aside.
+    latest.current = [];
+    latestDraft.current = empty;
+    setDraft(empty);
     setResetToken((token) => token + 1);
     setNotice(null);
   }, [keepAs]);
@@ -235,7 +244,8 @@ export function useSupportDraft(
   const putAside = useCallback(() => {
     if (!keepAs) return;
     if (
-      hasDiscussionDraftContent(latestDraft.current) ||
+      (hasDiscussionDraftContent(latestDraft.current) &&
+        latestDraft.current.markdown !== initialMarkdown) ||
       latest.current.length > 0
     ) {
       keptDrafts.set(keepAs, {
@@ -253,7 +263,7 @@ export function useSupportDraft(
     } else {
       keptDrafts.delete(keepAs);
     }
-  }, [keepAs]);
+  }, [initialMarkdown, keepAs]);
 
   // Leaving the page stops what is still uploading and frees the previews,
   // unless the message is put aside for later.
@@ -277,10 +287,11 @@ export function useSupportDraft(
 
   /**
    * Empties the box once the message is sent, also after the box has gone.
-   * What was written or added while it was on its way stays.
+   * What was written or added while it was on its way stays. Answers whether
+   * the box was emptied.
    */
   const clearOnceSent = useCallback(
-    (request: Promise<unknown>) => {
+    (request: Promise<unknown>): Promise<boolean> => {
       const sent = latestDraft.current.markdown;
       const sentFiles = latest.current;
       const isSentFile = ({ id }: SupportDraftAttachment) =>
@@ -291,7 +302,7 @@ export function useSupportDraft(
         sendingRef.current = false;
         if (keepAs) sendingWords.delete(keepAs);
       };
-      request.then(
+      return request.then(
         () => {
           settle();
           if (
@@ -300,7 +311,7 @@ export function useSupportDraft(
             latest.current.every(isSentFile)
           ) {
             reset();
-            return;
+            return true;
           }
           sentFiles.forEach(revokeLocalAttachmentPreview);
           if (!goneRef.current) {
@@ -309,9 +320,9 @@ export function useSupportDraft(
               setDraft(createEmptyDiscussionDraft());
               setResetToken((token) => token + 1);
             }
-            return;
+            return false;
           }
-          if (!keepAs) return;
+          if (!keepAs) return false;
           const aside = keptDrafts.get(keepAs);
           if (aside)
             keptDrafts.set(keepAs, {
@@ -322,15 +333,18 @@ export function useSupportDraft(
             });
           if (readKept(keepAs, isKeptWords)?.markdown === sent)
             writeKept(keepAs, null);
+          return false;
         },
         () => {
           settle();
-          if (!goneRef.current || !keepAs || keptDrafts.has(keepAs)) return;
+          if (!goneRef.current || !keepAs || keptDrafts.has(keepAs))
+            return false;
           const words = readKept(keepAs, isKeptWords);
           // Something newer was written in the box opened again.
-          if (words && words.markdown !== sent) return;
+          if (words && words.markdown !== sent) return false;
           putAside();
           if (sent) writeKept(keepAs, { markdown: sent, as: latestAs.current });
+          return false;
         },
       );
     },

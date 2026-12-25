@@ -43,7 +43,10 @@ test("a report is changed from its row, resolved and brought back", async ({
   await expect(
     report.getByRole("button", { name: "Priority: High" }),
   ).toBeVisible();
-  await expect(page).not.toHaveURL(/ticket=/u);
+  await expect(page).toHaveURL(/\/support-inbox\/?$/u);
+  await expect(
+    page.locator('[aria-label="Report details"]').getByRole("heading"),
+  ).toHaveCount(0);
 
   // Resolved, it leaves the list of what is active; Undo brings it back.
   await report.getByRole("button", { name: /^Status/u }).click();
