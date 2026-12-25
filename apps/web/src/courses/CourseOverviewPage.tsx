@@ -438,6 +438,14 @@ function CoursePurchaseSection({
   // so the answer was dropped and the old total stayed. The function is the
   // same one for the life of the component.
   const previewCheckout = preview.mutateAsync;
+  // The last link's coupon this page tried by itself, for whom, and what
+  // came of it; null once the buyer has chosen for themself.
+  const linkAttemptRef = useRef<{
+    key: string;
+    accepted: Promise<string | undefined>;
+  } | null>(null);
+  // The applied coupon, when the page applied it for a link.
+  const linkAppliedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!appliedCouponCode || !couponTotalIsStale) return;
 
@@ -450,6 +458,9 @@ function CoursePurchaseSection({
         });
         if (cancelled) return;
         if (res.couponValidation && !res.couponValidation.valid) {
+          // The next press asks about a link's coupon afresh.
+          linkAttemptRef.current = null;
+          linkAppliedRef.current = null;
           setAppliedCoupon(null);
           setCouponError(
             res.couponValidation.message ||
@@ -464,6 +475,8 @@ function CoursePurchaseSection({
         if (cancelled) return;
         // The total for this amount is unknown. The coupon comes off so the
         // button names a price that is known, and the reason is shown.
+        linkAttemptRef.current = null;
+        linkAppliedRef.current = null;
         setAppliedCoupon(null);
         setCouponError(
           `The coupon was removed because its total for this amount could not be worked out. ${getApiError(err).message}`,
@@ -640,15 +653,6 @@ function CoursePurchaseSection({
       };
     }
   };
-
-  // The last link's coupon this page tried by itself, for whom, and what
-  // came of it; null once the buyer has chosen for themself.
-  const linkAttemptRef = useRef<{
-    key: string;
-    accepted: Promise<string | undefined>;
-  } | null>(null);
-  // The applied coupon, when the page applied it for a link.
-  const linkAppliedRef = useRef<string | null>(null);
 
   // The buyer's own choice stands: a link's coupon, in the address or kept
   // from before, no longer changes it.
