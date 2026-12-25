@@ -56,9 +56,10 @@ test("closing a list in a new workshop's form is not leaving it", async ({
   await page.getByRole("option", { name: course.title }).click();
 
   // Saved: the panel is now this workshop's own, ready to publish.
-  await expect(page).toHaveURL(/\/workshops\/[^/]+\/edit$/u, {
-    timeout: 30_000,
-  });
+  await expect(page).toHaveURL(
+    /\/workshops\/[^/]+\/edit\?kind=workshops&status=drafts$/u,
+    { timeout: 30_000 },
+  );
   await expect(
     page.getByRole("button", { name: /^Publish/u }).first(),
   ).toBeVisible();

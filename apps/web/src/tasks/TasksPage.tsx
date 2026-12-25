@@ -51,7 +51,8 @@ const STATUS_CHIPS: readonly StatusChip[] = [
 ];
 const SORTS = ["newest", "oldest", "due", "priority"] as const;
 const ADDRESS_NAMES = [
-  ADDRESS_KEYS.view,
+  // Not a filter name: other panels change what they show by it.
+  "view",
   // The chat the list is narrowed to.
   "room",
   ADDRESS_KEYS.search,

@@ -35,8 +35,10 @@ export const ADDRESS_KEYS = {
   assignee: "assignee",
   exceptAssignee: "xa",
   priority: "priority",
-  /** The page's tab, where it is not part of the path. */
-  view: "view",
+  /** Which of the page's two lists (Live: meetings or workshops). */
+  kind: "kind",
+  /** The tab of the open item's panel. */
+  tab: "tab",
   /** The order, with "-" before it when turned round (`-newest`). */
   sort: "sort",
 } as const;
