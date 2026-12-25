@@ -872,4 +872,25 @@ await test("nobody is invited to a meeting that is cancelled in the same moment"
   }
 });
 
+await test("a meeting that starts while its move waits for another save is not moved", async () => {
+  const meeting = await scheduled("Started meanwhile", []);
+  const id = meeting.workshop.id;
+  const answer = await whileWorkshopChanges(
+    flow.database,
+    id,
+    (trx) =>
+      trx
+        .updateTable("workshop_sessions")
+        .set({ starts_at: new Date() })
+        .where("workshop_id", "=", id)
+        .execute(),
+    () =>
+      admin.patch<Meeting>(`/v1/meetings/${id}`, {
+        startsAt: laterToday(3).toISOString(),
+      }),
+  );
+  assert.equal(answer.status, 409, JSON.stringify(answer.body));
+  assert.equal(answer.body.error?.code, "MEETING_STARTED");
+});
+
 await flow.close();

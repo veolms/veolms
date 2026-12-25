@@ -20,6 +20,8 @@ export interface WaitingChange {
   title: string;
   /** What learners see now and what they will see. */
   text: string;
+  /** The price is part of it. */
+  priceWaits: boolean;
   /** How many people get an email and a notice when it is saved. */
   tells: number;
 }
@@ -162,5 +164,5 @@ export function describeWaitingChange({
       ? `${count(tells, "learner gets", "learners get")} one email and one notice.`
       : "Nobody is emailed about it.",
   );
-  return { title, text: lines.join(" "), tells };
+  return { title, text: lines.join(" "), priceWaits, tells };
 }
