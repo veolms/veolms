@@ -5,6 +5,7 @@ import { IconTile } from "../../components/lesson-editor/IconTile";
 import { LESSON_EDITOR_HAIRLINE } from "../../components/lesson-editor/partIdentity";
 import { COURSE_PARTS } from "../course-edit/courseParts";
 import { parseWizardTab, type CourseWizardStepId } from "./wizardSteps";
+import { CourseEditorStatusBarSpace } from "./CourseEditorStatusBarSpace";
 import { CourseWizardSkeleton } from "./CourseWizardSkeleton";
 
 /** A grey bar standing in for text while the page loads. */
@@ -36,6 +37,7 @@ export function CourseEditorSkeleton() {
       data-testid="course-editor-skeleton"
       aria-busy="true"
     >
+      <CourseEditorStatusBarSpace />
       <div className="lesson-editor-depth le-scale flex min-h-0 min-w-0 flex-1 flex-col bg-(--main-surface) motion-safe:[&_div:empty]:animate-pulse">
         <h1 className="sr-only">{heading}</h1>
         {/* Top bar: "Courses", the title, the save state and Preview. */}

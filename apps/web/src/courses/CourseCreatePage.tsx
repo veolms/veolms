@@ -42,6 +42,7 @@ import {
 } from "../services/courses";
 import { CourseBannerUpload } from "./course-editor/CourseBannerUpload";
 import { CourseCoverArtUpload } from "./course-editor/CourseCoverArtUpload";
+import { CourseEditorStatusBarSpace } from "./course-editor/CourseEditorStatusBarSpace";
 import type { CoursePictureSave } from "./course-editor/CoursePictureUpload";
 import { isBasicsMetaEqual } from "./course-editor/basicsState";
 import { useCourseThumbnailUpload } from "./course-edit/useCourseThumbnailUpload";
@@ -2351,6 +2352,7 @@ function CourseEditorPage({
       className="relative flex w-full flex-1 flex-col min-h-full p-0 text-[--text] box-border"
       data-course-wizard
     >
+      <CourseEditorStatusBarSpace />
       {thumbnailAdjustDialog}
       <CourseStaticPageRefreshNotice
         courseId={followsPageRefresh ? currentCourseId : null}
