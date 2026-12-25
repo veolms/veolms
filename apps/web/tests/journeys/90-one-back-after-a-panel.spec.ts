@@ -215,6 +215,48 @@ for (const [device, viewport] of [
       await oneBackLeaves(page);
     });
 
+    test("a quiz, a new task and a new meeting close the same way", async ({
+      page,
+      academy,
+    }) => {
+      const title = `Quiz ${Date.now().toString(36)}`;
+      const course = await academy.createCourse();
+      await academy.createQuiz(course, 1, {
+        title,
+        questions: [
+          {
+            questionType: "single_choice",
+            prompt: "Which keyword declares a constant?",
+            points: 1,
+            options: [
+              { text: "var", isCorrect: false },
+              { text: "const", isCorrect: true },
+            ],
+          },
+        ],
+      });
+      await academy.signInAsAdmin();
+      for (const [address, opener] of [
+        ["/quizzes", page.getByRole("button", { name: title }).first()],
+        ["/tasks", page.getByRole("button", { name: "New task" }).first()],
+        [
+          "/workshops",
+          page.getByRole("button", { name: "New meeting" }).first(),
+        ],
+      ] as [string, Locator][])
+        await test.step(address, async () => {
+          await openPage(page, address, opener);
+          const at = await steps(page);
+          await opener.click();
+          await expect(panel(page)).toBeVisible();
+          expect(await steps(page)).toBeGreaterThan(at);
+          await page.waitForTimeout(500);
+          await panel(page).click();
+          await closedToList(page, address, at);
+          await oneBackLeaves(page);
+        });
+    });
+
     test("a student closes to the searched list, one Back from the page before", async ({
       page,
       academy,
