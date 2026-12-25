@@ -59,7 +59,10 @@ export function createLinksController({
       // Never cache a miss (null) for 24h: a newly created link must not stay
       // stuck on a stale 404 if an edge purge fails or lags (Task #70).
       const edgeSeconds = link ? service.edgeCacheSeconds : 30;
-      reply.header("Cache-Control", `public, max-age=0, s-maxage=${edgeSeconds}`);
+      reply.header(
+        "Cache-Control",
+        `public, max-age=0, s-maxage=${edgeSeconds}`,
+      );
       return { link };
     },
 
