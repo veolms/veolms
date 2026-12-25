@@ -55,7 +55,7 @@ export interface StudentDetailsProps {
 }
 
 const squareClasses =
-  "inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-(--surface-strong) px-3 text-sm font-semibold text-(--text) transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-(--surface-strong) px-3 text-sm! font-semibold! text-(--text) transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60";
 
 // Only staff who may edit contact details open it, and it carries the
 // contact form's validation.

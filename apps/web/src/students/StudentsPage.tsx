@@ -199,7 +199,7 @@ export function StudentsPage({
           <button
             type="button"
             onClick={() => showAdding(true)}
-            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) @max-[340px]/students-page:gap-1.5 @max-[340px]/students-page:px-3"
+            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-(--accent) px-4 text-sm! font-semibold! text-(--on-accent) transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) @max-[340px]/students-page:gap-1.5 @max-[340px]/students-page:px-3"
           >
             <UserPlus size={18} weight="bold" className="shrink-0" />
             <span>Add student</span>
