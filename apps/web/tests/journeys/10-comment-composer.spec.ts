@@ -209,6 +209,70 @@ test("words typed while an edit is being saved stay in the editor", async ({
   ).toBeVisible();
 });
 
+test("the first words, taken back while others are being saved, are kept", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openOwnCommentInPanel(page, academy, "A comment to take back");
+  const finishSaving = await saveSlowlyInPanel(page, "!!");
+  await typeAtEnd(page, "");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await expect(editBox(page)).toHaveText("A comment to take back");
+  await page.goBack();
+  await expect(editBox(page)).toHaveCount(0);
+  await finishSaving();
+  await expect(page.getByText("Changes saved")).toBeVisible();
+
+  await page.getByText("A comment to take back!!").first().click();
+  await expect(editBox(page)).toHaveText("A comment to take back");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editBox(page)).toHaveCount(0);
+  await expect(page.getByText("A comment to take back!!")).toHaveCount(0);
+});
+
+test("a discussion being deleted is not deleted a second time", async ({
+  page,
+  academy,
+}) => {
+  // With another one in the list, the panel keeps showing the one going.
+  const course = await academy.createCourse({ title: "Delete once course" });
+  await academy.giveCourse(await academy.signedInLearner("once"), course);
+  await postComment(page, course, "Another comment");
+  await postComment(page, course, "A comment deleted once");
+  await page.goto("/discussions/all");
+  await page.getByText("A comment deleted once").first().click();
+  await expect(page.getByRole("textbox", { name: /Reply to/u })).toBeVisible();
+  const held = await holdRequests(page, "DELETE", /\/v1\/threads\/[^/]+$/u);
+  const pressDelete = async () => {
+    await page
+      .getByRole("button", { name: "More actions for discussion" })
+      .last()
+      .click();
+    await page.getByRole("menuitem", { name: "Delete comment" }).click();
+  };
+  const confirm = page.getByRole("menuitem", { name: "Confirm delete" });
+  await pressDelete();
+  await confirm.click();
+  await expect.poll(held.asked).toBe(1);
+
+  await pressDelete();
+  await page.waitForTimeout(500);
+  // At once: a menu left alone closes by itself and would pass too.
+  expect(await confirm.count()).toBe(0);
+  await page.keyboard.press("Escape");
+
+  // Refused: it can be deleted again.
+  held.refuse();
+  await expect(page.getByText("Couldn't delete comment")).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await pressDelete();
+  await confirm.click();
+  await expect(page.getByText("Comment deleted")).toBeVisible();
+  await expect(page.getByText("A comment deleted once")).toHaveCount(0);
+});
+
 test("a discussion whose deletion is refused stays open", async ({
   page,
   academy,
