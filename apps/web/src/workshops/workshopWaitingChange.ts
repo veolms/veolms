@@ -36,6 +36,28 @@ export function sameSessions(
   return text(left) === text(right);
 }
 
+/**
+ * The sessions that wait for Save, on top of what someone else saved since:
+ * only those changed here differ. One added elsewhere stays, one removed
+ * elsewhere stays away.
+ */
+export function rebaseSessions(
+  before: readonly SessionDraft[],
+  mine: readonly SessionDraft[],
+  server: readonly SessionDraft[],
+): SessionDraft[] {
+  const byId = (sessions: readonly SessionDraft[], id?: string) =>
+    sessions.find((session) => session.id !== undefined && session.id === id);
+  const kept = server.flatMap((session) => {
+    const old = byId(before, session.id);
+    const own = byId(mine, session.id);
+    if (!old) return [session];
+    if (!own) return [];
+    return [sameSessions([old], [own]) ? session : own];
+  });
+  return [...kept, ...mine.filter(({ id }) => id === undefined)];
+}
+
 /** "Wed 30 Dec, 21:00", in the session's own zone, as its picker writes it. */
 function startLabel(session: SessionDraft, withWeekday: boolean): string {
   const [date = "", time = ""] = session.startsWall.split("T");
