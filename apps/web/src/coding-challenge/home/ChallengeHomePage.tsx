@@ -403,6 +403,7 @@ function StageHome({
   const basicsAt = model.stages.findIndex((one) => one.basics);
   const phase = me.phases.find((one) => one.key === stage.key);
   const isFirstPhase = phase === me.phases[0];
+  const readyStage = model.stages.find((one) => one.ready);
 
   // The day being worked on: the learner's own, or an earlier one left open.
   const upDay = me.upNext?.item.day;
@@ -483,7 +484,7 @@ function StageHome({
     );
   } else if (stage.closed) {
     heading = stage.tab.replace("–", " to ");
-    const canStart = me.nextPhase?.key === stage.key && me.nextPhase.canStart;
+    const canStart = stage.ready;
     pill = (
       <StagePill>
         {canStart ? (
@@ -553,6 +554,9 @@ function StageHome({
     below = (
       <>
         {isCurrent ? <UpNextProblem me={me} today={today} /> : null}
+        {isCurrent && !me.upNext && readyStage ? (
+          <StartPhaseBox me={me} stage={readyStage} />
+        ) : null}
         {isCurrent ? (
           <WeekCards
             me={me}

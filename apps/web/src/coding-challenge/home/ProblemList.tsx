@@ -3,6 +3,7 @@ import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircl
 import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { FlagCheckeredIcon as FlagCheckered } from "@phosphor-icons/react/FlagCheckered";
 import { LockSimpleIcon as Lock } from "@phosphor-icons/react/LockSimple";
+import { LockSimpleOpenIcon as LockOpen } from "@phosphor-icons/react/LockSimpleOpen";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
@@ -274,6 +275,13 @@ function StageSwitch({
               weight="fill"
               className="text-(--pass)"
               aria-label="Done:"
+            />
+          ) : stage.ready ? (
+            <LockOpen
+              size={15}
+              weight="fill"
+              className="text-(--gold)"
+              aria-label="Ready to start:"
             />
           ) : stage.closed && index !== current ? (
             <Lock size={15} weight="fill" aria-label="Locked:" />

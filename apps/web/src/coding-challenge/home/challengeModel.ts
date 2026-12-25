@@ -48,6 +48,8 @@ export interface Stage {
   total: number;
   done: boolean;
   closed: boolean;
+  /** Closed, and the learner may start it now. */
+  ready: boolean;
   sections: StageSection[];
 }
 
@@ -183,6 +185,7 @@ function phaseStage(me: ChallengeMeResponse, phase: Phase, closed: boolean) {
     total,
     done: total > 0 && passed >= total,
     closed,
+    ready: closed && me.nextPhase?.key === phase.key && me.nextPhase.canStart,
     sections,
   } satisfies Stage;
 }
@@ -256,6 +259,7 @@ function basicsStage(
     total: basics.total,
     done: basics.total > 0 && basics.passed >= basics.total,
     closed: false,
+    ready: false,
     sections,
   };
 }
