@@ -6,6 +6,7 @@ import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type { TeamMember } from "@veolms/contracts";
 import {
+  useCallback,
   useDeferredValue,
   useMemo,
   useState,
@@ -54,7 +55,7 @@ import { SidePanel, SidePanelHeader } from "../../components/SidePanel";
 import { useTeamAccess } from "../useTeamAccess";
 import { useTaAccounts } from "../../services/ta-accounts";
 import { ManageTaPanel } from "../ta/ManageTaPanel";
-import { useNewItem } from "../useNewItem";
+import { NEW_ITEM, useNewItem } from "../useNewItem";
 import { AddMemberPanel } from "./AddMemberPanel";
 import { EditRolesPanel } from "./EditRolesPanel";
 
@@ -260,7 +261,17 @@ export function MembersTab({
   const open = listed ?? (last && lookedUp ? found : last);
   if (open) openRef.current = open;
 
-  const panel = usePanelItem("person", shown, personId, open ? [open] : []);
+  const { hasNextPage, isFetching, isError, fetchNextPage } = membersQuery;
+  const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
+  const panel = usePanelItem(
+    "person",
+    shown,
+    personId,
+    open ? [open] : [],
+    hasNextPage && !isFetching && !isError && openId !== NEW_ITEM
+      ? loadMore
+      : undefined,
+  );
   const adding = useNewItem("person", canAssign, panel);
 
   useEffect(() => {

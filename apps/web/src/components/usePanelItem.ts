@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router";
 
 import { withKeepScroll } from "../shell/applicationScroll";
@@ -14,6 +14,8 @@ export function usePanelItem<Item>(
   getId: (item: Item) => string,
   /** Items that stay open though the list no longer shows them (a filter). */
   others: readonly Item[] = [],
+  /** Loads more of the list; given while there is more to load. */
+  loadMore?: () => void,
 ) {
   const [searchParams, setSearchParams] = useSearchParams();
   const openId = searchParams.get(param);
@@ -22,13 +24,21 @@ export function usePanelItem<Item>(
 
   const item = items[index] ?? others.find((other) => getId(other) === openId);
 
+  // A saved or reloaded address can name one further down than is loaded.
+  const missing = openId !== null && !item;
+  useEffect(() => {
+    if (missing) loadMore?.();
+  }, [missing, loadMore]);
+
   const select = useCallback(
-    (id: string | null) =>
+    (id: string | null, also: Record<string, string | null> = {}) =>
       setSearchParams(
         (current) => {
           const next = new URLSearchParams(current);
-          if (id === null) next.delete(param);
-          else next.set(param, id);
+          for (const [key, value] of Object.entries({ ...also, [param]: id })) {
+            if (value === null) next.delete(key);
+            else next.set(key, value);
+          }
           return next;
         },
         { replace: openId !== null, state: withKeepScroll(null) },

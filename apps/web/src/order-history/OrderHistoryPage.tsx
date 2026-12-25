@@ -64,8 +64,11 @@ export function OrderHistoryPage({
     "order",
     paginatedOrders,
     (order) => order.id,
-    // A link can name an order of a later page.
     orders,
+    // A link can name an order of a page not loaded yet.
+    hasNextPage && !isFetchingNextPage && !isFetchNextPageError
+      ? fetchNextPage
+      : undefined,
   );
   const requestRefund = useRequestRefund();
   const [refundOrder, setRefundOrder] = useState<OrderHistoryItem | null>(null);
