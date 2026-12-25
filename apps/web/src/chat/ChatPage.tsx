@@ -440,6 +440,7 @@ export function ChatPage() {
   return (
     <ChatFrame
       paneOpen={paneOpen}
+      swipesMessages
       list={listPanel}
       onDragOver={(event) => {
         if (!current || !current.me.canPost) return;
