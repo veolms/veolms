@@ -62,18 +62,25 @@ export function CouponsPage({
     isFetchingNextPage,
     isFetchNextPageError,
     fetchNextPage,
-  } = useCouponsFilter({ enabled: isAuthorized });
+  } = useCouponsFilter({ enabled: isAuthorized, openCoupon });
 
   const updateMutation = useUpdateCoupon();
 
   usePageSearchShortcut("coupons-search-input");
 
   // Opening adds a step for Back; moving on and closing replace it.
-  const showCoupon = (id: string | null) =>
-    void navigate(id ? `/coupons/${id}` : "/coupons", {
-      replace: openCoupon !== null,
-      state: withKeepScroll(null),
-    });
+  const showCoupon = (id: string | null) => {
+    const search = new URLSearchParams(window.location.search);
+    // It was for the new coupon's form only.
+    search.delete("courseId");
+    void navigate(
+      {
+        pathname: id ? `/coupons/${id}` : "/coupons",
+        search: search.toString(),
+      },
+      { replace: openCoupon !== null, state: withKeepScroll(null) },
+    );
+  };
   const handleOpenCreate = () => showCoupon("create");
   const openIndex = coupons.findIndex((coupon) => coupon.id === openCoupon);
   const stepTo = (index: number) => {
