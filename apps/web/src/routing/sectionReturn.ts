@@ -25,6 +25,19 @@ interface SectionReturn {
   list?: string;
 }
 
+/** Menu entries that lie under another entry's address. */
+const INNER_SECTIONS = ["/support-inbox/feedback"];
+
+/** The menu entry an address belongs to: "/marketing/leads" → "/marketing". */
+function sectionOf(address: string): string {
+  const path = address.split(/[?#]/, 1)[0]!;
+  return (
+    INNER_SECTIONS.find(
+      (section) => path === section || path.startsWith(`${section}/`),
+    ) ?? navigationRoot(path)
+  );
+}
+
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
@@ -61,7 +74,7 @@ function remember(path: string, values: URLSearchParams, list?: string) {
   if (!key) return;
   const raw = readRaw();
   const sections = parse(raw);
-  const before = sections[navigationRoot(path)];
+  const before = sections[sectionOf(path)];
   const samePage = before?.path === path ? before : undefined;
   // One page may name its parts in several places (its filters, its panel).
   const search = new URLSearchParams(samePage?.search);
@@ -69,7 +82,7 @@ function remember(path: string, values: URLSearchParams, list?: string) {
     if (value) search.set(name, value);
     else search.delete(name);
   }
-  sections[navigationRoot(path)] = {
+  sections[sectionOf(path)] = {
     path,
     search: search.toString(),
     list: list ?? samePage?.list,
@@ -111,7 +124,7 @@ export function useReturnAddress(
   ).toString();
   useEffect(() => {
     // Shown behind a lesson, a page is not where the address says.
-    if (!accountId || navigationRoot(at) !== navigationRoot(pathname)) return;
+    if (!accountId || sectionOf(at) !== sectionOf(pathname)) return;
     remember(at, new URLSearchParams(kept), list);
   }, [accountId, at, kept, list, pathname]);
 }
@@ -122,14 +135,14 @@ function resolveMenuAddress(
   current: string,
   raw: string | null,
 ): string {
-  const root = navigationRoot(destination);
-  const left = destination === root ? parse(raw)[root] : undefined;
+  const section = sectionOf(destination);
+  const left = destination === section ? parse(raw)[section] : undefined;
   if (!left) return destination;
   // Settings, Platform and Discussions remember their tab themselves.
   const tab = resolveSessionTabPath(destination);
   if (tab !== destination && tab !== left.path) return destination;
   const search = left.search ? `?${left.search}` : "";
-  if (navigationRoot(current) !== root) return `${left.path}${search}`;
+  if (sectionOf(current) !== section) return `${left.path}${search}`;
   if (!left.list) return destination;
   return current.split("?", 1)[0] === left.list
     ? current

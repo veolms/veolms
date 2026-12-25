@@ -7,19 +7,22 @@
  */
 export function currentAddressWithoutSearchText(): string {
   if (typeof window === "undefined") return "";
-  return withoutSearchText(
-    `${window.location.pathname}${window.location.search}`,
-  );
+  const { pathname, search } = window.location;
+  try {
+    return withoutSearchText(`${pathname}${search}`);
+  } catch {
+    // It runs on every page: better a shorter address than a broken page.
+    return pathname;
+  }
 }
 
 function withoutSearchText(address: string): string {
+  // Put behind a host, "//" is read as a path too, not as another host.
   const { pathname, searchParams, hash } = new URL(
-    address,
-    "https://a.invalid",
+    `https://a.invalid${address}`,
   );
   searchParams.delete("q");
   for (const [name, value] of [...searchParams])
-    if (/^\/(?!\/)/.test(value))
-      searchParams.set(name, withoutSearchText(value));
+    if (value.startsWith("/")) searchParams.set(name, withoutSearchText(value));
   return `${pathname}${searchParams.size ? `?${searchParams}` : ""}${hash}`;
 }
