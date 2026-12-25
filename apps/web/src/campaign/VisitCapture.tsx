@@ -1,0 +1,141 @@
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
+import {
+  VISIT_LINK_PARAM,
+  VISIT_MESSAGE_PARAM,
+  type LinkOffer,
+} from "@veolms/contracts";
+
+import { useCurrentUser } from "../services/auth";
+import { useClaimVisits, useRecordVisit } from "../services/visits";
+import { authStore } from "../store/auth.store";
+import { markTabReported, readArrival, type Arrival } from "./arrival";
+import { keepLinkOffer } from "./linkOfferStore";
+import { OfferCard } from "./OfferCard";
+
+/**
+ * Set when this browser's visit was recorded signed out, until it has been
+ * tied to an account. The visitor id is in an HttpOnly cookie the page
+ * cannot read; this only says whether there is anything to claim.
+ */
+const CLAIM_PENDING_KEY = "veolms-visit-claim-pending";
+
+function readClaimPending(): boolean {
+  try {
+    return window.localStorage.getItem(CLAIM_PENDING_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeClaimPending(pending: boolean): void {
+  try {
+    if (pending) window.localStorage.setItem(CLAIM_PENDING_KEY, "1");
+    else window.localStorage.removeItem(CLAIM_PENDING_KEY);
+  } catch {
+    // Without storage the visit is tied only by a later one.
+  }
+}
+
+// One page load is one arrival: kept outside the component, so it is read
+// from the address it opened with and reported once.
+let arrival: Arrival | null | undefined;
+let reported = false;
+
+/**
+ * Lives once in the root. Pages are static files, so the browser reports the
+ * visit, from an effect: nothing differs in the first render. The page never
+ * waits for the answer, and a failure changes nothing for the visitor.
+ */
+export function VisitCapture() {
+  const { pathname, search, hash, state } = useLocation();
+  const navigate = useNavigate();
+  const { data: user } = useCurrentUser();
+  const { mutateAsync: record } = useRecordVisit();
+  const { mutateAsync: claim } = useClaimVisits();
+  const claimedForRef = useRef<string | null>(null);
+  const [shown, setShown] = useState<{
+    offer: LinkOffer;
+    pathname: string;
+  } | null>(null);
+
+  // A copied address must not carry someone's message; `utm_*` stay.
+  const removeVisitParams = useEffectEvent(() => {
+    const params = new URLSearchParams(search);
+    if (!params.has(VISIT_LINK_PARAM) && !params.has(VISIT_MESSAGE_PARAM)) {
+      return;
+    }
+    params.delete(VISIT_LINK_PARAM);
+    params.delete(VISIT_MESSAGE_PARAM);
+    const next = params.toString();
+    void navigate(
+      { pathname, search: next ? `?${next}` : "", hash },
+      { replace: true, preventScrollReset: true, state },
+    );
+  });
+
+  // Read by the answer, which may come after the visitor has moved on.
+  const showOffer = useEffectEvent((offer: LinkOffer) => {
+    setShown({ offer, pathname });
+  });
+
+  const report = useEffectEvent((found: Arrival) => {
+    reported = true;
+    markTabReported();
+    const signedOut = !authStore.getState().user;
+    record(found.body)
+      .then(({ offer }) => {
+        if (signedOut) writeClaimPending(true);
+        if (!offer) return;
+        keepLinkOffer(offer);
+        showOffer(offer);
+      })
+      .catch(() => undefined);
+    removeVisitParams();
+  });
+
+  useEffect(() => {
+    if (reported) return undefined;
+    if (arrival === undefined) arrival = readArrival();
+    const found = arrival;
+    if (!found) return undefined;
+    if (found.direct) {
+      // Waits until it is known who is looking.
+      if (user === undefined) return undefined;
+      if (user) {
+        reported = true;
+        return undefined;
+      }
+    }
+    // A page opened in the background and never seen is not a visit.
+    const reportWhenSeen = () => {
+      if (!reported && document.visibilityState === "visible") report(found);
+    };
+    reportWhenSeen();
+    document.addEventListener("visibilitychange", reportWhenSeen);
+    return () =>
+      document.removeEventListener("visibilitychange", reportWhenSeen);
+  }, [user]);
+
+  const userId = user?.id ?? null;
+  useEffect(() => {
+    if (!userId || claimedForRef.current === userId) return;
+    if (!readClaimPending()) return;
+    claimedForRef.current = userId;
+    claim()
+      .then(() => writeClaimPending(false))
+      .catch(() => undefined);
+  }, [userId, claim]);
+
+  // Moving to another page puts the card away for good.
+  useEffect(() => {
+    setShown((current) => (current?.pathname === pathname ? current : null));
+  }, [pathname]);
+
+  return (
+    <OfferCard
+      offer={shown?.pathname === pathname ? shown.offer : null}
+      onClose={() => setShown(null)}
+    />
+  );
+}

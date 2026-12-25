@@ -53,6 +53,11 @@ import {
 } from "./courseEnrollmentOffer";
 import { readCustomAmount } from "./customAmountEntry";
 import { readPastedCouponCode } from "./pastedCouponCode";
+import {
+  forgetLinkOffer,
+  setAppliedLinkCode,
+  useKeptLinkOffer,
+} from "../campaign/linkOfferStore";
 import { readCheckoutLinkParams } from "./overview/checkoutLinkParams";
 import { formatPlainDescription } from "./overview/formatPlainDescription";
 import { useCourseWishlisted, useToggleWishlistCourse } from "../wishlist";
@@ -600,10 +605,19 @@ function CoursePurchaseSection({
   const isPaidPurchase = !isFree && !isInvitationOnly && !isCreatorNormal;
   const priceSizeVariant = getPriceSizeVariant(displayPrice);
 
-  const applyCouponCode = async (rawCode: string) => {
+  // Says whether it worked, with the server's code when it refused. A
+  // `quiet` one was not asked for by the buyer (a link's offer): it says
+  // nothing on the card and never takes the place of an applied coupon.
+  const applyCouponCode = async (
+    rawCode: string,
+    { quiet = false }: { quiet?: boolean } = {},
+  ): Promise<{
+    applied: boolean;
+    refusal?: { code: string; message: string };
+  }> => {
     const code = rawCode.trim().toUpperCase();
     // A coupon's total is worked out from the price.
-    if (!code || pricePending) return;
+    if (!code || pricePending) return { applied: false };
     setCouponBusy(true);
     setCouponError(null);
     // A code tried while another is applied (it was pasted on the page)
@@ -622,22 +636,28 @@ function CoursePurchaseSection({
       if (res.couponValidation && !res.couponValidation.valid) {
         // Never the code itself: a private code is the creator's to share.
         trackAnalyticsEvent("coupon_rejected", { courseId: course.id });
-        setCouponError(
-          (res.couponValidation.message || "Invalid coupon code.") +
-            stillApplied,
-        );
-        return;
+        const message = res.couponValidation.message || "Invalid coupon code.";
+        if (!quiet) setCouponError(message + stillApplied);
+        return { applied: false, refusal: { code: "INVALID_COUPON", message } };
       }
 
       // `payableAmount` is the amount this request was made for. If the
       // buyer changed theirs while it was in flight, the total is stale on
       // arrival and the effect above asks again.
-      setAppliedCoupon(appliedCouponFromPreview(code, res, payableAmount));
+      const applied = appliedCouponFromPreview(code, res, payableAmount);
+      setAppliedCoupon((current) => (quiet ? (current ?? applied) : applied));
       trackAnalyticsEvent("coupon_applied", { courseId: course.id });
       setCouponInputOpen(false);
       setCouponCodeInput("");
+      return { applied: true };
     } catch (err) {
-      setCouponError(getApiError(err).message + stillApplied);
+      const { code: errorCode, message } = getApiError(err);
+      if (!quiet) setCouponError(message + stillApplied);
+      // Only the coupon's own errors are a refusal; a lost connection or a
+      // busy server says nothing about the code.
+      return /^(INVALID_)?COUPON/.test(errorCode)
+        ? { applied: false, refusal: { code: errorCode, message } }
+        : { applied: false };
     } finally {
       setCouponBusy(false);
     }
@@ -655,6 +675,8 @@ function CoursePurchaseSection({
   }, [appliedCouponCode, couponError]);
 
   const handleRemoveCoupon = () => {
+    // Taken off by the buyer: a link's offer does not put it back.
+    forgetLinkOffer();
     setAppliedCoupon(null);
     setCouponError(null);
     setCouponCodeInput("");
@@ -663,6 +685,7 @@ function CoursePurchaseSection({
   // The server has the money: unlike `payment_result: paid`, which the
   // gateway's window reports before the server has checked anything.
   const trackPaidEnrollment = (orderId: string) => {
+    forgetLinkOffer();
     trackAnalyticsEvent("payment_confirmed", {
       courseId: course.id,
       orderId,
@@ -817,6 +840,7 @@ function CoursePurchaseSection({
       });
 
       if (!order.gateway) {
+        forgetLinkOffer();
         trackAnalyticsEvent("payment_result", {
           courseId: course.id,
           orderId: order.order.id,
@@ -1107,27 +1131,35 @@ function CoursePurchaseSection({
   const listensForPastedCoupon = showApplyCoupon && !isPreview;
 
   // A checkout reminder's link (`?checkout=1&coupon=...`) opens the page
-  // ready to buy: its coupon is tried, the pay button is brought into view
+  // ready to buy: its coupon is applied, the pay button is brought into view
   // and focused. Nothing is paid: the buyer presses the button. Signed out,
-  // the link stays in the address so it runs again after signing in.
+  // only the coupon is applied and the link stays in the address so it runs
+  // again after signing in. A `coupon` without `checkout=1` is applied where
+  // the page stands and taken out of the address.
   const navigate = useNavigate();
   const buyPanelRef = useRef<HTMLElement | null>(null);
+  // The code and viewer already tried: the address can change while its
+  // parameters stay.
+  const linkTriedRef = useRef<string | null>(null);
   const openCheckoutFromLink = useEffectEvent(() => {
     const { checkout, coupon } = readCheckoutLinkParams(location.search);
-    if (!checkout || isPreview || pricePending) return;
-    const canBuy = showApplyCoupon && !isEnrolled;
-    if (!user) {
-      if (canBuy && coupon && !appliedCoupon) {
-        setCouponInputOpen(true);
-        setCouponCodeInput(coupon);
-      }
+    if ((!checkout && !coupon) || isPreview || pricePending || !viewerKnown) {
       return;
     }
-    if (canBuy) {
-      if (coupon && coupon !== appliedCoupon?.code) {
-        void applyCouponCode(coupon);
-      }
-      const panel = buyPanelRef.current;
+    const canBuy = showApplyCoupon && !isEnrolled;
+    const attempt = `${coupon}:${user?.id}`;
+    if (
+      canBuy &&
+      coupon &&
+      coupon !== appliedCoupon?.code &&
+      linkTriedRef.current !== attempt
+    ) {
+      linkTriedRef.current = attempt;
+      void applyCouponCode(coupon);
+    }
+    if (checkout) {
+      if (!user) return;
+      const panel = canBuy ? buyPanelRef.current : null;
       if (panel) {
         panel.scrollIntoView({ block: "center", behavior: "smooth" });
         panel
@@ -1145,12 +1177,48 @@ function CoursePurchaseSection({
         search: search ? `?${search}` : "",
         hash: location.hash,
       },
-      { replace: true },
+      { replace: true, preventScrollReset: true },
     );
   });
   useEffect(() => {
     openCheckoutFromLink();
-  }, [location.search, user?.id, isEnrolled, pricePending]);
+  }, [location.search, user?.id, isEnrolled, pricePending, viewerKnown]);
+
+  // The coupon of the link that brought the visitor (see linkOfferStore.ts),
+  // signed in or not. It opens, focuses and scrolls nothing.
+  const linkOffer = useKeptLinkOffer();
+  const linkOfferCode =
+    linkOffer &&
+    (!linkOffer.courseIds || linkOffer.courseIds.includes(buyCourseId))
+      ? linkOffer.code
+      : undefined;
+  const offerTriedRef = useRef<string | null>(null);
+  const applyLinkOffer = useEffectEvent(async () => {
+    // An address that names a coupon goes first.
+    if (!linkOfferCode || readCheckoutLinkParams(location.search).coupon)
+      return;
+    if (!showApplyCoupon || isPreview || pricePending || !viewerKnown) return;
+    const attempt = `${linkOfferCode}:${user?.id}`;
+    if (appliedCoupon || offerTriedRef.current === attempt) return;
+    offerTriedRef.current = attempt;
+    const { refusal } = await applyCouponCode(linkOfferCode, { quiet: true });
+    if (!refusal) return;
+    // Not for this course, but it may still fit another.
+    if (/NOT_APPLICABLE|MIN_ORDER_NOT_MET/.test(refusal.code)) return;
+    forgetLinkOffer();
+    if (user && refusal.code === "COUPON_USER_LIMIT_REACHED") {
+      setCouponError(refusal.message);
+    }
+  });
+  useEffect(() => {
+    void applyLinkOffer();
+  }, [linkOfferCode, user?.id, showApplyCoupon, pricePending, viewerKnown]);
+  // The link's card says whether this page has applied its coupon.
+  useEffect(() => {
+    if (!appliedCouponCode) return undefined;
+    setAppliedLinkCode(appliedCouponCode);
+    return () => setAppliedLinkCode(null);
+  }, [appliedCouponCode]);
   useEffect(() => {
     if (!listensForPastedCoupon) return undefined;
     const onPaste = (event: ClipboardEvent) => tryPastedCoupon(event);
