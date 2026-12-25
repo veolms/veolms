@@ -368,13 +368,16 @@ await test("a request for space is answered as shown, and uploads are stopped an
 });
 
 await test("a certificate is given by hand, taken back and made valid again", async () => {
+  // One connection may make sixty calls a minute; the first one is near it.
+  acting = second;
+  const riyaCode = await codeFor(second, riya.email);
   const page = await confirmed("issue_certificate", {
     learner: riyaCode,
     courseId: course.id,
   });
   assert.match(JSON.stringify(page.changes), /Riya Zanzibar/u);
   const list = await read(
-    boss,
+    second,
     "certificates",
     { courseId: course.id },
     "teaching_read",
