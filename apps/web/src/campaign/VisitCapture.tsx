@@ -61,7 +61,7 @@ export function VisitCapture() {
     pathname: string;
   } | null>(null);
 
-  // The server has the visit (or will never take it).
+  // The server has the visit (or will never take it), or there is none.
   const [settled, setSettled] = useState(false);
 
   // A copied address must not carry someone's message; `utm_*` stay. Read
@@ -116,12 +116,17 @@ export function VisitCapture() {
     if (reported) return undefined;
     if (arrival === undefined) arrival = readArrival();
     const found = arrival;
-    if (!found) return undefined;
+    // Nothing to report, so anything a sign-in return brings back can go.
+    if (!found) {
+      setSettled(true);
+      return undefined;
+    }
     if (found.direct) {
       // Waits until it is known who is looking.
       if (user === undefined) return undefined;
       if (user) {
         reported = true;
+        setSettled(true);
         return undefined;
       }
     }
