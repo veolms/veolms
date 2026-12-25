@@ -98,11 +98,13 @@ const round = (value: number) => Math.round(value * 10000) / 10000;
 export function CertificateDesignEditor({
   design,
   onClose,
+  onSaved,
   onDirtyChange,
   setNotice,
 }: {
   design: CertificateDesign;
   onClose: () => void;
+  onSaved: () => void;
   onDirtyChange: (dirty: boolean) => void;
   setNotice?: (message: string) => void;
 }) {
@@ -259,7 +261,7 @@ export function CertificateDesignEditor({
                 {
                   onSuccess: () => {
                     setNotice?.(`Saved the layout of ${design.name}.`);
-                    onClose();
+                    onSaved();
                   },
                 },
               )

@@ -74,6 +74,24 @@
   background-color: currentColor;
 }
 
+/* `\xcancel`: the same box cut to a cross, as Temml's own stylesheet does. */
+.note-formula .tml-xcancel {
+  clip-path: polygon(
+    0.05em 0,
+    0 0.05em,
+    calc(50% - 0.05em) 50%,
+    0 calc(100% - 0.05em),
+    0.05em 100%,
+    50% calc(50% + 0.05em),
+    calc(100% - 0.05em) 100%,
+    100% calc(100% - 0.05em),
+    calc(50% + 0.05em) 50%,
+    100% 0.05em,
+    calc(100% - 0.05em) 0,
+    50% calc(50% - 0.05em)
+  );
+}
+
 .note-formula .upstrike {
   clip-path: polygon(
     0.05em 100%,
