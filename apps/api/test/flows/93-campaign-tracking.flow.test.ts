@@ -893,3 +893,56 @@ test("the clean-up deletes visits older than 13 months and keeps order sources",
   assert.deepEqual(await sources(), sourcesBefore);
   assert.deepEqual(await sourceOf(orderId), source);
 });
+
+test("a deleted link keeps the credit of its paid orders", async () => {
+  const link = await createLink({ name: "Gone Offer", channel: "youtube" });
+  const guest = flow.visitor();
+  await followLink(guest, link);
+  await signUp(guest);
+  const { orderId } = await buy(
+    guest,
+    await createCourse(flow, { price: 550 }),
+  );
+  ok(await admin.delete(`/v1/links/${link.id}`));
+
+  assert.equal((await sourceOf(orderId))?.short_link_id, link.id);
+  const { links } = ok(
+    await admin.get<MarketingSources>("/v1/marketing/sources?days=30"),
+  );
+  const row = links.find((item) => item.id === link.id);
+  assert.equal(row?.name, "Gone Offer");
+  assert.deepEqual(row?.sales, {
+    orders: 1,
+    amount: 55_000,
+    currency: "INR",
+  });
+});
+
+test("a paid order without a source is direct, unless made before counting", async () => {
+  const direct = async () => {
+    const { channels } = ok(
+      await admin.get<MarketingSources>("/v1/marketing/sources?days=30"),
+    );
+    const row = channels.find((item) => item.channel === "direct");
+    return [row?.sales.orders ?? 0, row?.sales.amount ?? 0] as const;
+  };
+  const buyer = flow.visitor();
+  await signUp(buyer);
+  const { orderId } = await buy(
+    buyer,
+    await createCourse(flow, { price: 650 }),
+  );
+  const [orders, amount] = await direct();
+
+  await flow.database
+    .deleteFrom("order_sources")
+    .where("order_id", "=", orderId)
+    .execute();
+  assert.deepEqual(await direct(), [orders, amount]);
+
+  await sql`
+    update orders set created_at = now() - interval '2 years'
+    where id = ${orderId}
+  `.execute(flow.database);
+  assert.deepEqual(await direct(), [orders - 1, amount - 65_000]);
+});

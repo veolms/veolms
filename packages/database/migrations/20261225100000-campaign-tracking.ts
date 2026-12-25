@@ -81,7 +81,9 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       utm_medium text,
       utm_campaign text,
       utm_content text,
-      short_link_id uuid references short_links (id) on delete set null,
+      -- No foreign key: a deleted link keeps the credit of its orders.
+      short_link_id uuid,
+      short_link_label text,
       whatsapp_template_id uuid references whatsapp_templates (id) on delete set null,
       whatsapp_campaign_id uuid references whatsapp_campaigns (id) on delete set null,
       marketing_email_id uuid references marketing_emails (id) on delete set null,

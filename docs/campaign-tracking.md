@@ -24,7 +24,9 @@ With no such visit it is "Direct or unknown".
 
 - One order has one source, so the channels add up to all orders.
 - It is decided when the order is made and copied onto `order_sources`. A
-  cleared cookie or a deleted link cannot change it.
+  cleared cookie or a deleted link cannot change it: it keeps the link's id
+  and its label (name, else address), which the report shows once the link is
+  gone.
 - An unpaid order the buyer comes back to is continued, not made again, so its
   source is looked up again then: a reminder that brought them back gets the
   credit. Once paid it never changes.
@@ -34,8 +36,9 @@ With no such visit it is "Direct or unknown".
   currency counts as an order and adds no amount.
 - Paid orders and free ones (free course, coupon for all of it) are counted
   apart.
-- Orders from before this existed have no source and are left out; the page
-  says since when it counts.
+- A paid order with no source, made since counting began, counts as "Direct or
+  unknown". Orders from before that are left out; the page says since when it
+  counts.
 
 The figures on a campaign's own page and the two channel cards ("ordered within
 7 days of a click") are another question, whether a message helped, and stay.
@@ -56,6 +59,8 @@ The same order can be in several of those.
      and, for someone signed out, a direct one, once per tab.
    - Never a visit: moves inside the site, a reload, a return from a payment or
      sign-in page.
+   - The visit is stamped when its request arrives, so two saved in one batch
+     keep their order.
 3. **The API names the channel**, in this order: the signed message, the link's
    channel, `utm_source`/`utm_medium`, the referrer; with none of these,
    "other" for a visit through a link or with any UTM tag, else direct. `vm` is

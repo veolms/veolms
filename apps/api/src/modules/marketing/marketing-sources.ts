@@ -20,6 +20,12 @@ const SALES_CURRENCY = "INR";
 
 type SourceColumn = "channel" | "short_link_id" | "whatsapp_template_id";
 
+/** When the first visit or order source was counted. */
+const countingSince = sql<Date | null>`least(
+  (select min(created_at) from site_visits),
+  (select min(created_at) from order_sources)
+)`;
+
 interface ResultRow {
   key: string;
   visitors: string;
@@ -32,7 +38,8 @@ interface ResultRow {
  * `(key, visitors, orders, free_orders, amount)` per value of `column`.
  * Visitors count by when they came, orders by when they were paid. An order
  * brought what it was settled for, less the share refunded; a returned extra
- * payment is no refund of it.
+ * payment is no refund of it. By channel, an order made since counting began
+ * that has no source row is "direct".
  */
 function resultsBy(
   column: SourceColumn,
@@ -46,6 +53,18 @@ function resultsBy(
     keys
       ? sql`${sql.ref(key)} = any(${sql.val(keys)}::uuid[])`
       : sql`${sql.ref(key)} is not null`;
+  const bought =
+    column === "channel"
+      ? {
+          key: sql`coalesce(s.channel, 'direct')`,
+          from: sql`orders o left join order_sources s on s.order_id = o.id`,
+          counted: sql`(s.order_id is not null or o.created_at >= ${countingSince})`,
+        }
+      : {
+          key: sql.ref(`s.${column}`),
+          from: sql`orders o join order_sources s on s.order_id = o.id`,
+          counted: picked(`s.${column}`),
+        };
   return sql<ResultRow>`
     with visited as (
       select ${sql.ref(column)} as key, count(distinct visitor_id) as visitors
@@ -53,7 +72,7 @@ function resultsBy(
       where ${picked(column)} ${within("created_at")}
       group by 1
     ), bought as (
-      select ${sql.ref(`s.${column}`)} as key,
+      select ${bought.key} as key,
         count(*) filter (where o.total_amount > 0) as orders,
         count(*) filter (where o.total_amount = 0) as free_orders,
         sum(round(
@@ -63,9 +82,7 @@ function resultsBy(
         )) filter (
           where coalesce(o.settlement_currency, o.currency) = ${SALES_CURRENCY}
         ) as amount
-      from order_sources s
-      join orders o on o.id = s.order_id
-        and o.status in ('paid', 'partially_refunded')
+      from ${bought.from}
       left join lateral (
         select sum(r.amount) as refunded from refunds r
         where r.order_id = o.id and r.status = 'processed'
@@ -75,7 +92,8 @@ function resultsBy(
               and xp.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
           )
       ) f on true
-      where ${picked(`s.${column}`)} ${within("o.paid_at")}
+      where o.status in ('paid', 'partially_refunded')
+        and ${bought.counted} ${within("o.paid_at")}
       group by 1
     )
     select key, coalesce(v.visitors, 0) as visitors,
@@ -140,9 +158,16 @@ export async function marketingSources(
         channel: VisitChannel | null;
       }
     >`
-      select r.*, l.name, l.path, l.channel
+      select r.*, l.channel, coalesce(l.path, '') as path,
+        case when l.id is null then gone.short_link_label else l.name end as name
       from (${resultsBy("short_link_id", { days })}) r
-      join short_links l on l.id = r.key
+      left join short_links l on l.id = r.key
+      -- A deleted link is shown by the label its newest order kept.
+      left join lateral (
+        select s.short_link_label from order_sources s
+        where l.id is null and s.short_link_id = r.key
+        order by s.created_at desc limit 1
+      ) gone on true
       ${mostSalesFirst} limit ${TOP_ROWS}
     `.execute(database),
   ]);
@@ -153,12 +178,9 @@ export async function marketingSources(
       join whatsapp_templates t on t.id = r.key
       ${mostSalesFirst} limit ${TOP_ROWS}
     `.execute(database),
-    sql<{ since: Date | null }>`
-      select least(
-        (select min(created_at) from site_visits),
-        (select min(created_at) from order_sources)
-      ) as since
-    `.execute(database),
+    sql<{ since: Date | null }>`select ${countingSince} as since`.execute(
+      database,
+    ),
   ]);
   return {
     since: first.rows[0]?.since?.toISOString() ?? null,

@@ -152,10 +152,18 @@ export async function saveOrderSource(
   database: DatabaseExecutor,
   { order_id: orderId, ...source }: OrderSourceRow,
 ): Promise<void> {
+  // The link's label is copied too: the link may be deleted later.
+  const row = {
+    ...source,
+    short_link_label: source.short_link_id
+      ? sql<string>`(select coalesce(nullif(name, ''), path) from short_links
+          where id = ${source.short_link_id})`
+      : null,
+  };
   await database
     .insertInto("order_sources")
-    .values({ order_id: orderId, ...source })
-    .onConflict((conflict) => conflict.column("order_id").doUpdateSet(source))
+    .values({ order_id: orderId, ...row })
+    .onConflict((conflict) => conflict.column("order_id").doUpdateSet(row))
     .execute();
 }
 

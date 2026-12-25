@@ -29,6 +29,8 @@ export interface SiteVisitTable extends SourceColumns {
 /** The one visit an order is credited to, fixed when the order is made. */
 export interface OrderSourceTable extends SourceColumns {
   order_id: string;
+  /** The link's name, else its address, kept for when the link is deleted. */
+  short_link_label: Generated<string | null>;
   /** Null when the buyer came directly. */
   visited_at: Date | null;
   created_at: Generated<Date>;
