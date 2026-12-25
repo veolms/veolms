@@ -146,6 +146,10 @@ export function PlatformAiTab({
   const courseModel = models.find(
     (entry) => entry.id === settings.tierModels.balanced,
   );
+  // Scores written answers while the chosen model has no key.
+  const economyModel = models.find(
+    (entry) => entry.id === settings.tierModels.economy,
+  );
   const modelNote = (entry: AiModel | undefined) =>
     entry && !entry.available
       ? `Needs a ${providerName(entry.provider)} key above.`
@@ -171,13 +175,15 @@ export function PlatformAiTab({
           <div>
             <h3 id="ai-on-heading">AI features</h3>
             <p>
-              When on, the titles and text of a course are sent to the AI
+              When on, the titles and text of a course, and the share of
+              learners who got each quiz question wrong, are sent to the AI
               provider of the model in use when someone on your team asks AI to
               write for it. When a learner submits a quiz, each written answer
-              is sent with its question to be scored. Learners&rsquo; names,
-              emails and other details are never sent. Learner comments are sent
-              only while the second switch below is on, with names, email
-              addresses, phone numbers and links removed first.
+              is sent with its question to be scored, without the
+              learner&rsquo;s name, email or other account details. Learner
+              comments are sent only while the second switch below is on. Known
+              names, email addresses, phone numbers and links are removed first;
+              a name the platform does not know can stay in the text.
             </p>
           </div>
         </header>
@@ -209,13 +215,17 @@ export function PlatformAiTab({
             icon={ChatCircleText}
             label="Use learner comments"
             note={
-              settings.useLearnerComments
-                ? "Comments under a lecture go to the AI provider with names removed, to find what confuses learners. A name the platform does not know (someone outside the discussion) can stay in the text."
-                : "Off. AI drafts do not use what learners wrote under a lecture."
+              !settings.enabled
+                ? settings.useLearnerComments
+                  ? "Locked while Use AI is off. It turns on together with Use AI."
+                  : "Locked while Use AI is off."
+                : settings.useLearnerComments
+                  ? "Comments under a lecture go to the AI provider with names removed, to find what confuses learners. A name the platform does not know (someone outside the discussion) can stay in the text."
+                  : "Off. AI drafts do not use what learners wrote under a lecture."
             }
           >
             <SettingsToggle
-              checked={settings.useLearnerComments}
+              checked={settings.enabled && settings.useLearnerComments}
               disabled={!settings.enabled}
               label="Use learner comments to improve AI drafts"
               onChange={(useLearnerComments) =>
@@ -323,7 +333,7 @@ export function PlatformAiTab({
             label="Written quiz answers"
             note={
               gradingModel && !gradingModel.available
-                ? `${modelNote(gradingModel)} Until then the Economy model scores them.`
+                ? `${modelNote(gradingModel)} ${economyModel?.available ? `Until then ${economyModel.label} scores them.` : "Until then they are scored without AI."}`
                 : gradingModel?.kind === "score"
                   ? "Scores learners' written answers, with a confidence. Jev only scores; a chat model also writes a short reason."
                   : "Scores learners' written answers and writes a short reason."
