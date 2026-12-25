@@ -69,13 +69,24 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
       : server
         ? { versionId: server.versionId, files: server.files }
         : null;
+    const files = overlayFiles(starter, chosen?.files);
+    const unowned = deviceWins && device.unowned === true;
     return {
       serverAt: Math.max(serverAt, deviceWins ? (device.serverAt ?? 0) : 0),
-      files: overlayFiles(starter, chosen?.files),
+      files,
       fromOlderVersion: Boolean(chosen && chosen.versionId !== versionId),
-      serverSnapshot: server
-        ? JSON.stringify(editableOnly(overlayFiles(starter, server.files)))
-        : JSON.stringify(editableOnly(starter)),
+      unowned,
+      // Code nobody has shown to be this learner's is not sent to the server
+      // until they go on with it.
+      serverSnapshot: JSON.stringify(
+        editableOnly(
+          unowned
+            ? files
+            : server
+              ? overlayFiles(starter, server.files)
+              : starter,
+        ),
+      ),
     };
     // Read once when the lesson's exercise is opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -106,6 +117,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
     setFiles(initial.files);
     setFromOlderVersion(initial.fromOlderVersion);
     serverAt.current = initial.serverAt;
+    serverSnapshot.current = initial.serverSnapshot;
   }, [initial]);
 
   const keepOnDevice = useCallback(
@@ -122,12 +134,14 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
 
   // Kept on the device a moment after every change.
   useEffect(() => {
+    // Not under this account while the learner has not touched it.
+    if (initial.unowned && files === initial.files) return undefined;
     const timer = window.setTimeout(
       () => keepOnDevice(files),
       DEVICE_SAVE_DELAY_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [keepOnDevice, files]);
+  }, [keepOnDevice, files, initial]);
 
   // And on the server a few seconds after typing stops, so another device,
   // or this one after its storage was cleared, finds it too.

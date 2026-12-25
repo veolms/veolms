@@ -12,6 +12,7 @@ import { Link } from "react-router";
 import { TimeAgo } from "../components/TimeAgo";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
 import { supportKeys } from "../services/support";
+import { useAuthStore } from "../store/auth.store";
 import {
   SupportMessageBody,
   SupportMessageList,
@@ -57,6 +58,7 @@ export function SupportTicketView({
   activity?: ReactNode;
   canReply?: boolean;
 }) {
+  const viewerId = useAuthStore((state) => state.user?.id);
   const category = SUPPORT_CATEGORIES[ticket.category];
   const rating = SUPPORT_RATINGS.find((item) => item.value === ticket.rating);
   const Heading = headingLevel === 1 ? "h1" : "h2";
@@ -228,7 +230,11 @@ export function SupportTicketView({
         </section>
       )}
 
-      <SupportReplyBox key={ticket.id} ticket={ticket} canReply={canReply} />
+      <SupportReplyBox
+        key={`${viewerId}:${ticket.id}`}
+        ticket={ticket}
+        canReply={canReply}
+      />
     </div>
   );
 }

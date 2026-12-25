@@ -1,21 +1,25 @@
 /**
  * Typed work is never lost without a word: a half-written internal note waits
- * with its own report and stays internal, and unsaved text of a legal page is
- * asked about before another page takes its place.
+ * with its own report and stays internal, also one the server refused, and
+ * unsaved text of a legal page is asked about before another page takes its
+ * place.
  */
+import type { BrowserContext, Page } from "@playwright/test";
 import type { CreateSupportTicketResponse } from "@veolms/contracts";
 import { PORTS } from "./support/ports";
-import { expect, test } from "./support/test";
+import { expect, test, type Academy } from "./support/test";
 
 const API_URL = `http://127.0.0.1:${PORTS.api}/v1`;
 const NOTE = "Only the team should read this";
 
-test("a half-written note waits with its own report", async ({
-  page,
-  context,
-  academy,
-}) => {
-  await academy.signedInLearner("two_reports");
+/** Two reports of one learner, with the first open for the team. */
+async function openTwoReports(
+  page: Page,
+  context: BrowserContext,
+  academy: Academy,
+  learner: string,
+) {
+  await academy.signedInLearner(learner);
   const tickets: { id: string; content: string }[] = [];
   for (const content of ["The first lesson is silent", "My name is wrong"]) {
     const reported = await context.request.post(`${API_URL}/support/tickets`, {
@@ -45,6 +49,20 @@ test("a half-written note waits with its own report", async ({
       .click();
 
   await expect(heading(first.content)).toBeVisible();
+  return { panel, heading, note, open, first, second };
+}
+
+test("a half-written note waits with its own report", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { panel, heading, note, open, first, second } = await openTwoReports(
+    page,
+    context,
+    academy,
+    "two_reports",
+  );
   await panel.getByRole("tab", { name: "Internal note" }).click();
   await note.click();
   await page.keyboard.type(NOTE);
@@ -72,6 +90,46 @@ test("a half-written note waits with its own report", async ({
   await open(first.content);
   await expect(heading(first.content)).toBeVisible();
   await expect(note).not.toContainText(NOTE);
+});
+
+test("a note refused after its report was opened again comes back as a note", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { panel, heading, note, open, first, second } = await openTwoReports(
+    page,
+    context,
+    academy,
+    "refused_note",
+  );
+  let refuse: (() => void) | undefined;
+  await page.route(
+    /\/support\/tickets\/[^/]+\/messages(?:\?|$)/u,
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await new Promise<void>((answer) => (refuse = answer));
+      return route.abort();
+    },
+  );
+  await panel.getByRole("tab", { name: "Internal note" }).click();
+  await note.click();
+  await page.keyboard.type(NOTE);
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await expect.poll(() => Boolean(refuse)).toBe(true);
+  await open(second.content);
+  await expect(heading(second.content)).toBeVisible();
+  await open(first.content);
+  await expect(heading(first.content)).toBeVisible();
+
+  // The box stands ready for an answer to the student when the note returns.
+  await panel.getByRole("tab", { name: "Reply to student" }).click();
+  await expect(
+    panel.getByRole("textbox", { name: "Your reply" }),
+  ).not.toContainText(NOTE);
+  refuse!();
+  await expect(note).toContainText(NOTE);
+  await expect(panel.getByRole("button", { name: "Add note" })).toBeEnabled();
 });
 
 test("unsaved text of a legal page is asked about first", async ({
