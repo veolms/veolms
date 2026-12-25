@@ -247,3 +247,85 @@ test("leaving while the tests of a submit run does not record a failed try", asy
   });
   expect(submits).toHaveLength(1);
 });
+
+/**
+ * The server cannot be reached to save code: only this browser keeps it.
+ * Refused in the page, because a save sent while a page closes goes past
+ * `page.route`.
+ */
+const refuseDrafts = (page: Page) =>
+  page.addInitScript(() => {
+    const send = window.fetch;
+    window.fetch = (input, init) => {
+      const request = new Request(input, init);
+      return request.method === "PUT" && request.url.endsWith("/draft")
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : send(input, init);
+    };
+  });
+
+test("the next learner's questions never push out work only this computer has", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, assignmentId, path } = await createQuestion(academy);
+  const first = await academy.signedInLearner("keepsfirst");
+  const second = await academy.createLearner("keepssecond");
+  await academy.giveCourse(first, course);
+  await academy.giveCourse(second, course);
+  await refuseDrafts(page);
+
+  await openQuestion(page, path);
+  await writeCode(page, `function double(n) {\n  ${FIRST_LEARNERS_CODE}\n}`);
+  await expect(page.getByText("Saved on this device")).toBeVisible();
+  // The first learner has since worked on 29 more: all the room one gets.
+  await page.evaluate((id) => {
+    const index = JSON.parse(localStorage.getItem("veolms:coding-drafts")!) as {
+      id: string;
+      size: number;
+    }[];
+    const mine = index.find((entry) => entry.id.endsWith(id))!;
+    const others = Array.from({ length: 29 }, (_, n) => ({
+      id: mine.id.replace(id, `question-${n}`),
+      size: 100,
+    }));
+    localStorage.setItem(
+      "veolms:coding-drafts",
+      JSON.stringify([...others, mine]),
+    );
+  }, assignmentId);
+  await signOut(page, first);
+
+  await academy.signInAs(second);
+  await openQuestion(page, path);
+  await writeCode(page, "function double(n) {\n  return n * 5;\n}");
+  await expect(page.getByText("Saved on this device")).toBeVisible();
+  await signOut(page, second);
+
+  await academy.signInAs(await academy.onAnotherDevice(first));
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText(FIRST_LEARNERS_CODE);
+});
+
+test("code typed just before leaving is kept when the server cannot be reached", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("typesandleaves");
+  await academy.giveCourse(learner, course);
+  await refuseDrafts(page);
+
+  await openQuestion(page, path);
+  await writeCode(page, "function double(n) {\n  return n * 2; // last\n}");
+  // At once: a normal click first waits longer than the page needs to save.
+  await page
+    .getByRole("button", { name: "Back", exact: true })
+    .dispatchEvent("click");
+  await expect(editor(page)).toHaveCount(0);
+
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("return n * 2; // last");
+});

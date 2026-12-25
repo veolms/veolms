@@ -4,12 +4,13 @@ import type { CodingFile, SubmitCodingRequest } from "@veolms/contracts";
  * What the device keeps for coding lessons: the code being written (saved
  * on every change, so a crash or a closed tab loses nothing), a submit that
  * could not reach the server, and which hints were opened. Capped so many
- * lessons never fill the browser's storage: the 30 most recent drafts and
- * about 1 MB in all, oldest dropped first.
+ * lessons never fill the browser's storage: each account's 30 most recent
+ * drafts and about 1 MB in all, oldest dropped first.
  *
  * Everything is kept per account (`deviceKey`): on a shared computer the next
- * learner never sees, saves or submits the last one's work. Entries from
- * before that name no account: they are never read.
+ * learner never sees, saves, submits or pushes out the last one's work.
+ * Entries from before that name no account: they are never read, and make
+ * room for whoever writes next.
  */
 
 /** Null while no account is known: nothing is read or kept then. */
@@ -81,26 +82,33 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
   const store = storage();
   if (!store || !key) return;
   const text = JSON.stringify(draft);
-  let index = readIndex().filter((entry) => entry.id !== key);
-  index.unshift({ id: key, size: text.length });
+  const account = key.slice(0, key.indexOf(":") + 1);
+  const mine: IndexEntry[] = [{ id: key, size: text.length }];
+  const others: IndexEntry[] = [];
+  for (const entry of readIndex()) {
+    if (entry.id === key) continue;
+    const theirs = entry.id.includes(":") && !entry.id.startsWith(account);
+    (theirs ? others : mine).push(entry);
+  }
   // Oldest out first, by count and by size.
-  let total = index.reduce((sum, entry) => sum + entry.size, 0);
+  let total = mine.reduce((sum, entry) => sum + entry.size, 0);
   while (
-    index.length > MAX_DRAFTS ||
-    (total > MAX_TOTAL_CHARS && index.length > 1)
+    mine.length > MAX_DRAFTS ||
+    (total > MAX_TOTAL_CHARS && mine.length > 1)
   ) {
-    const dropped = index.pop()!;
+    const dropped = mine.pop()!;
     total -= dropped.size;
     store.removeItem(DRAFT_PREFIX + dropped.id);
   }
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       store.setItem(DRAFT_PREFIX + key, text);
-      writeIndex(index);
+      writeIndex([...mine, ...others]);
       return;
     } catch {
-      // Quota: drop the oldest other draft and try again.
-      const dropped = index.length > 1 ? index.pop() : undefined;
+      // The browser has no room left: drop the oldest other draft and try
+      // again, another account's only when this one has no more to give.
+      const dropped = mine.length > 1 ? mine.pop() : others.pop();
       if (!dropped) return;
       store.removeItem(DRAFT_PREFIX + dropped.id);
     }

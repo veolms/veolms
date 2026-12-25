@@ -118,11 +118,13 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   );
 
   // Kept on the device a moment after every change.
+  const deviceSaveWaits = useRef(false);
   useEffect(() => {
-    const timer = window.setTimeout(
-      () => keepOnDevice(files),
-      DEVICE_SAVE_DELAY_MS,
-    );
+    deviceSaveWaits.current = true;
+    const timer = window.setTimeout(() => {
+      deviceSaveWaits.current = false;
+      keepOnDevice(files);
+    }, DEVICE_SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
   }, [keepOnDevice, files]);
 
@@ -182,19 +184,28 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
     });
   }, [assignmentId, versionId, preview, isMine]);
 
-  // Leaving the lesson, closing the tab, or switching apps on a phone.
+  // Leaving the lesson, closing the tab, or switching apps on a phone. The
+  // device's copy goes under its owner's key, so it is kept even when another
+  // account has signed in; the server only gets it from its owner.
   useEffect(() => {
-    const onHidden = () => {
-      if (document.visibilityState === "hidden") flushToServer();
-    };
-    window.addEventListener("pagehide", flushToServer);
-    document.addEventListener("visibilitychange", onHidden);
-    return () => {
-      window.removeEventListener("pagehide", flushToServer);
-      document.removeEventListener("visibilitychange", onHidden);
+    const keepNow = () => {
+      if (deviceSaveWaits.current) {
+        deviceSaveWaits.current = false;
+        keepOnDevice(filesRef.current);
+      }
       flushToServer();
     };
-  }, [flushToServer]);
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") keepNow();
+    };
+    window.addEventListener("pagehide", keepNow);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", keepNow);
+      document.removeEventListener("visibilitychange", onHidden);
+      keepNow();
+    };
+  }, [flushToServer, keepOnDevice]);
 
   // The ref moves with every keystroke, before React re-renders: Run or
   // Submit pressed in the same moment as an edit (Ctrl+Enter right after a
