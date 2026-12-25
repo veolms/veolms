@@ -22,7 +22,7 @@
  * AV1 off on this device (30 days).
  *
  * For testing, `?videoCodec=av1` (or `h264`, or `auto` to clear) in the
- * page address sets an override kept on the device.
+ * page address sets an override for this tab.
  *
  * No Shaka here: the CDN warm-up and the early preload read it too.
  */
@@ -269,24 +269,40 @@ function removeStored(key: string): void {
 
 /** The override set with `?videoCodec=` (or by `setVideoCodecOverride`). */
 export function videoCodecOverride(): VideoCodecChoice | null {
-  const value = readJson<string>(OVERRIDE_KEY);
+  let value: string | null = null;
+  try {
+    value = globalThis.sessionStorage?.getItem(OVERRIDE_KEY) ?? null;
+  } catch {
+    // Storage is blocked.
+  }
+  value ??= readJson<string>(OVERRIDE_KEY);
   return value === "av1" || value === "h264" ? value : null;
 }
 
-/** `null` (or "auto") clears it. */
+/** Kept on the device, for every tab. `null` (or "auto") clears it. */
 export function setVideoCodecOverride(value: string | null): void {
+  try {
+    globalThis.sessionStorage?.removeItem(OVERRIDE_KEY);
+  } catch {
+    // Storage is blocked.
+  }
   if (value === "av1" || value === "h264") writeJson(OVERRIDE_KEY, value);
-  else storage()?.removeItem(OVERRIDE_KEY);
+  else removeStored(OVERRIDE_KEY);
 }
 
-function readOverrideFromAddress(): void {
+/** For this tab only: a shared link must not fix the codec for good. */
+export function readOverrideFromAddress(): void {
   try {
     const value = new URL(globalThis.location?.href ?? "").searchParams.get(
       "videoCodec",
     );
-    if (value) setVideoCodecOverride(value === "auto" ? null : value);
+    if (value === "av1" || value === "h264") {
+      globalThis.sessionStorage.setItem(OVERRIDE_KEY, value);
+    } else if (value) {
+      setVideoCodecOverride(null);
+    }
   } catch {
-    // No page address (tests, workers).
+    // No page address (tests, workers), or storage is blocked.
   }
 }
 
@@ -491,6 +507,8 @@ export function migrateVideoCodecStorage(): void {
   // Lessons were marked after a pause that was taken for a slow picture.
   // Decode errors, and AV1 turned off for them, are kept: those were real.
   removeStored(FAILED_LESSONS_KEY);
+  // Links used to set the override for good; nothing else in the app sets it.
+  removeStored(OVERRIDE_KEY);
   // AV1 in software is no longer chosen.
   if (!storedDecision()) removeStored(DECISION_KEY);
   writeJson(STORAGE_VERSION_KEY, STORAGE_VERSION);
