@@ -83,6 +83,36 @@ The owner's rule for what a chat may do alone:
 
 ---
 
+## 1A. Ground rule: the lecture's own words are the source of truth
+
+Added 25 Dec 2026 on Adarsh's word. Everything the AI writes for a lecture (notes, quizzes, labs, and course outlines built from videos) is built on this rule. It applies to every step, and the in-app Quiz AI (plan 1A) moves to it when step 4 builds the shared checks. Until then, Quiz AI reads only the start of a long lecture (below).
+
+**Order of sources**
+
+1. **The lecture's transcript**: what the teacher says in the video. Soon every video gets a transcript made with ElevenLabs. It is the source of truth: every fact, example and right answer in a draft must come from it.
+2. **What the creator wrote**: the lecture's notes, description and attached code or files. They add what the video shows but does not say (code on screen, links).
+3. **What learners show**: comments and quiz results (sections 3.5, 6.3). They only choose **what to stress** (the points that confuse learners). They never add a fact, and a learner's wrong idea never becomes a right answer.
+
+When sources disagree, the transcript wins. The AI says so in its summary instead of choosing quietly.
+
+**What the AI must do with the transcript**
+
+- **Read all of it.** Today the AI reads only the first 16,000 characters (about 15 to 20 minutes of speech; `lecture-context.ts`). A long lecture is read in parts, and the draft covers the whole lecture, not its start.
+- **Keep the times.** The transcript is read with its timestamps. Each question, note section and lab step names the part of the video it comes from (for example 12:40 to 14:05). The check before saving refuses an item whose time range is missing or not in the video, and the creator can jump to that moment to check it.
+- **Say when it is missing.** A lecture with no transcript is not written from its title alone. The AI says "This lecture has no transcript yet" and either waits or, if the creator asks, writes from the creator's notes, marked "made without the lecture's words".
+- **Code questions name what the answer depends on** (module type, Node version, and so on), so a question never has two right answers (found in the hand check of 25 Dec).
+
+**Where ElevenLabs fits**
+
+- The ElevenLabs transcripts are being built separately. VeoAI does not call ElevenLabs itself. It reads the transcript stored with the lesson, the same way it reads subtitles today (`lesson_subtitles`, English first).
+- When the ElevenLabs part is built, its stored format (words with times, speaker, language) is read as it is. No second copy is kept.
+- A transcript that changes (a new video, a corrected transcript) makes the lecture's stored confusion summary and drafts stale, the same way new comments do.
+
+**How it is tested**
+
+- Hand checks and the test set (P8) use lectures that have real ElevenLabs transcripts as soon as they exist. Until then the sample data holds a long, realistic transcript (over one hour, with times), so "reads all of it" and "names the time" are tested.
+- The test set checks, for every draft: each item has a time range, the range is in the video, and the right answer is said there.
+
 ## 2. How each app connects and signs in
 
 ### 2.1 What the three apps can do (from the research, late 2026)
@@ -826,7 +856,7 @@ changes and the Confirm page of P3.
 | **P1 Toolbox core**                     | The 1B plan, plus: doors in the registry; kinds on every job; the **ownership checklist** (for every job, where its ownership check lives; jobs whose check is only on a route, such as `quiz-assignments`, orders' billing scope and media uploads, add their own); learner codes table and step; the "data" wrapper; the day limit; audit fields; `pending_actions` table and service, version stamps (no screen yet). | Nothing in Claude yet. In the app: Quiz AI drafts read the same, in plainer words.                                                                                                           |
 | **P2 MCP server, sign-in, first reads** | `/mcp` (stateless, SDK 1.x), OAuth routes, CIMD and DCR with the guards of 2.2, token rules of 2.4, consent page, Connected apps with keys and revoke, `whoami`, `check_confirm`, the writing-loop read tools, `courses_read`. Consent page and Connected apps are designed and shown first.                                                                                                                             | From Claude Code or Codex with a personal key against the local test app: "List my courses." "Show the outline of the Node course." Revoke the key; the next call fails. claude.ai: see 7.1. |
 | **P3 Confirm, course building**         | "Waiting for your OK" panel (with Veo Agent cards) and Confirm page (designed and shown first), proof of the person, Undo, `courses_change` with the live-course rule, uploads, YouTube import.                                                                                                                                                                                                                          | "Add a section 'Streams' with three lessons." "Publish lesson 4." Confirm, see it live. "Delete the empty section," then Undo.                                                               |
-| **P4 Quiz, notes, lab drafting**        | **Builds the note gate, the lab gate and the lab-draft save path** (none exist; only the quiz gate does), then `check_draft`, `save_draft` for all three, `get_house_standard`, `teaching_read`, `teaching_change`, the six prompts.                                                                                                                                                                                     | "Write a quiz for lecture 12 and save it as a draft." "Publish it." Confirm. "Write a lab for lecture 15." Publish; the Confirm page runs the tests.                                         |
+| **P4 Quiz, notes, lab drafting**        | **Follows the ground rule of 1A** (whole transcript with times, each item names its time range, the gates check it). **Builds the note gate, the lab gate and the lab-draft save path** (none exist; only the quiz gate does), then `check_draft`, `save_draft` for all three, `get_house_standard`, `teaching_read`, `teaching_change`, the six prompts.                                                                | "Write a quiz for lecture 12 and save it as a draft." "Publish it." Confirm. "Write a lab for lecture 15." Publish; the Confirm page runs the tests.                                         |
 | **P5 Learners, access, money**          | `insights_read`, `learners_read`, `learners_change`, `money_read`, `money_change`, the special Confirm pages, the analytics name check.                                                                                                                                                                                                                                                                                  | "Which learners stopped after section 2?" (codes). "Give L-K7QF2M 30 more days." "Refund order 1042." Confirm with passkey.                                                                  |
 | **P6 Communication, support, team**     | `comms_read`, `comms_change`, `team_read`, `team_change`, the staff-text scrub (3.9).                                                                                                                                                                                                                                                                                                                                    | "Make a task for Bhupesh: check the video bug, due Friday." "What's in the support inbox?" "Post in the Node course group: live class at 7." Confirm.                                        |
 | **P7 Platform settings**                | `platform_read`, `platform_change`, the admin list of all connections, the share-summaries switch.                                                                                                                                                                                                                                                                                                                       | "Change the home page hero text to ..." Confirm. "Set the learning streak to 20 minutes."                                                                                                    |
@@ -955,6 +985,8 @@ request from the panel; revoke a connection. No look tests. **No frontend unit t
 12. **Support ticket text stays out of the chat.** The chat sees category, status and age only.
     You can still paste a ticket into your chat yourself. Later, a server-made summary with
     names removed is possible.
+
+- **Ground rule 1A (25 Dec), details chosen by the designer:** each draft item names its time range in the video, and the check refuses an item without one; a lecture without a transcript is not written from its title alone; long transcripts are read in parts; ElevenLabs is read from the stored transcript, never called by VeoAI; the sample data gets a long transcript with times until real ones exist.
 
 ## Reviewer points not taken (or taken differently)
 
