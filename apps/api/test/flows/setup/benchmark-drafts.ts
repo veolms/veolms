@@ -19,7 +19,8 @@ export const question = (
 });
 
 const text = (value: string) => [{ type: "text", text: value, marks: [] }];
-const slug = (value: string) => value.toLowerCase().replace(/ /gu, "-");
+const slug = (value: string) =>
+  (value.toLowerCase().match(/[a-z0-9]+/gu) ?? []).join("-");
 export const note = (
   parts: { heading: string; says: string[]; at?: string[] }[],
 ): Input => ({

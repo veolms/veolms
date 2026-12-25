@@ -96,8 +96,15 @@ export const claudeCode =
     /** One task stops here. */
     maxUsd: number;
     program?: string;
-  }): AiApp =>
-  async ({ ask, url, key, signal }) => {
+  }) =>
+  /** Without our server's address it has no tools at all: a judge. */
+  async ({
+    ask,
+    url,
+    key,
+    signal,
+  }: Pick<Parameters<AiApp>[0], "ask" | "signal"> &
+    Partial<Parameters<AiApp>[0]>): Promise<AppRun> => {
     // An empty folder: no project's own instructions around it.
     const folder = await mkdtemp(path.join(tmpdir(), "ai-app-"));
     try {
@@ -119,9 +126,11 @@ export const claudeCode =
         [
           "-p",
           ...["--output-format", "stream-json", "--verbose"],
-          ...["--mcp-config", servers, "--strict-mcp-config"],
+          ...(url
+            ? ["--mcp-config", servers, "--allowedTools", "mcp__procodrr"]
+            : []),
           // Our tools and nothing else: no shell, no files, no web.
-          ...["--tools", "", "--allowedTools", "mcp__procodrr"],
+          ...["--strict-mcp-config", "--tools", ""],
           ...["--permission-mode", "dontAsk", "--setting-sources", ""],
           "--no-session-persistence",
           ...["--model", model, "--max-budget-usd", String(maxUsd)],

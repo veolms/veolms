@@ -17,6 +17,15 @@ if (ask.includes("crash")) {
   console.error("Not signed in.");
   process.exit(1);
 }
+if (!args.includes("--mcp-config")) {
+  // As a judge: no server, no tools.
+  print({
+    type: "result",
+    subtype: "success",
+    result: JSON.stringify({ args }),
+  });
+  process.exit(0);
+}
 const file = readFileSync(args[args.indexOf("--mcp-config") + 1]!, "utf8");
 const { url, headers } = (
   JSON.parse(file) as {

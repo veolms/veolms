@@ -36,3 +36,4 @@ apps/web/playwright-report/
 
 # The report of the test set for AI apps
 ai-app-report.md
+ai-benchmark/

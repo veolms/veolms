@@ -5,22 +5,50 @@
  */
 import "./setup/mcp-env.ts";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
+import { sql } from "kysely";
+
 import { startFlowApp } from "./setup/flow-app.ts";
 import { startMcp } from "./setup/flow-mcp.ts";
+import { done, judge, writer } from "./setup/benchmark-stand-ins.ts";
+import {
+  ratingPage,
+  readMarks,
+  samplePapers,
+} from "../ai-apps/benchmark/blind.ts";
+import { benchmarkReport } from "../ai-apps/benchmark/report.ts";
+import {
+  plannedRuns,
+  runBenchmark,
+  type Entry,
+} from "../ai-apps/benchmark/run.ts";
+import { claudeCode } from "../ai-apps/claude-code.ts";
 import {
   readCases,
   sampleCases,
   seedCases,
 } from "../ai-apps/benchmark/cases.ts";
-import { requestFor, shapeFor, type Way } from "../ai-apps/benchmark/ways.ts";
+import {
+  requestFor,
+  shapeFor,
+  type Kind,
+  type Way,
+} from "../ai-apps/benchmark/ways.ts";
 import { changedTables, fingerprint } from "../ai-apps/changes.ts";
 import { startRecorder } from "../ai-apps/recorder.ts";
 import { shareSummaries } from "../ai-apps/seed.ts";
@@ -178,6 +206,281 @@ await test("real lectures are read from a folder, and a broken one is named", ()
   } finally {
     rmSync(folder, { recursive: true });
   }
+});
+
+const few = cases.filter((one) =>
+  ["welcome", "event-loop", "streams"].includes(one.id),
+);
+const setup = {
+  flow,
+  address: mcp.address,
+  person: teacher,
+  find,
+  cases: few,
+  kinds: ["quiz", "note"] as Kind[],
+  ways: ["A", "B", "C", "D"] as Way[],
+};
+const entries = await runBenchmark({ ...setup, writer, judge });
+const entry = (caseId: string, kind: Kind, way: Way) =>
+  entries.find(
+    (one) => one.caseId === caseId && one.kind === kind && one.way === way,
+  )!;
+
+await test("every lecture is written up in every way, and scored", async () => {
+  assert.equal(entries.length, 3 * 2 * 4);
+  for (const kind of ["quiz", "note"] as const) {
+    const [a, , c, d] = (["A", "B", "C", "D"] as const).map((way) =>
+      entry("event-loop", kind, way),
+    );
+    assert.equal(a!.scores!.said, 0);
+    assert.equal(a!.scores!.moment, null);
+    assert.equal(c!.scores!.said, 1);
+    // Told nothing, it never named its times; the checks of D asked for them.
+    assert.equal(c!.scores!.moment, 0);
+    assert.equal(d!.scores!.moment, 1);
+    assert.equal(d!.scores!.choice, 1);
+    assert.equal(d!.why, "It could ask more.");
+    assert.deepEqual([d!.run.costUsd, d!.judgeCostUsd], [0.1, 0.3]);
+  }
+  // The welcome: left out by who read it. A draft of it is not judged.
+  assert.equal(entry("welcome", "quiz", "A").scores!.choice, 0);
+  assert.equal(entry("welcome", "quiz", "A").judgeCostUsd, 0);
+  assert.equal(entry("welcome", "quiz", "D").scores!.choice, 1);
+  assert.equal(entry("welcome", "quiz", "D").input, null);
+});
+
+await test("a writer or a judge that fails does not stop the run, and what is done is not done again", async () => {
+  const kept: Entry[] = [];
+  const again = await runBenchmark({
+    ...setup,
+    cases: few.filter((one) => one.id === "event-loop"),
+    kinds: ["quiz"],
+    writer: async (job) => {
+      if (kept.length === 0) throw new Error("Not signed in.");
+      return await writer(job);
+    },
+    judge: async () => done("Hm.", 0.3),
+    have: [entry("event-loop", "quiz", "D")],
+    onDone: async (one) => void kept.push(one),
+  });
+  assert.deepEqual(
+    again.map((one) => one.way),
+    ["A", "B", "C"],
+  );
+  assert.deepEqual(kept, again);
+  const [a, b] = again;
+  assert.deepEqual([a!.run.error, a!.scores], ["Not signed in.", null]);
+  assert.match(b!.judgeError!, /no JSON/u);
+  assert.equal(b!.scores!.passes, 1);
+  assert.equal(b!.scores!.right, null);
+  assert.equal(b!.judgeCostUsd, 0.6);
+});
+
+await test("a lecture with two transcripts is written up from each", () => {
+  const two = { ...loop, transcripts: { elevenlabs: at, whisper: at } };
+  const runs = plannedRuns([two as never], ["quiz"], ["A", "B", "C", "D"]);
+  assert.deepEqual(
+    runs.map((one) => one.id),
+    [
+      "event-loop/quiz/A/elevenlabs",
+      "event-loop/quiz/B/elevenlabs",
+      "event-loop/quiz/C/elevenlabs",
+      "event-loop/quiz/C/whisper",
+      "event-loop/quiz/D/elevenlabs",
+      "event-loop/quiz/D/whisper",
+    ],
+  );
+});
+
+await test("the rating page hides which way made a draft, and the ratings find it again", () => {
+  const papers = samplePapers(entries, 1);
+  // One lecture for each kind, in all four ways.
+  assert.equal(papers.length, 8);
+  assert.equal(new Set(papers.map((one) => one.code)).size, 8);
+  const page = ratingPage(papers);
+  for (const { code } of papers) assert.ok(page.includes(code));
+  assert.match(page, /Who made Node\.js\?/u);
+  assert.doesNotMatch(
+    page,
+    /transcript|\/sample|event-loop|streams\/|8:15|37:50|\bway\b|quiz\/[A-D]|judge/iu,
+  );
+  // Sorted by nothing that tells: another draw has another order.
+  const orders = Array.from({ length: 12 }, () =>
+    samplePapers(entries, 1)
+      .map((one) => one.id)
+      .join(),
+  );
+  assert.ok(new Set(orders).size > 1);
+
+  const [first, second] = papers;
+  const marks = readMarks(
+    `My marks\n${first!.code} 4 Good.\n${second!.code} 1\n`,
+    papers,
+  );
+  assert.deepEqual(marks, { [first!.id]: 4, [second!.id]: 1 });
+  assert.throws(() => readMarks("ZZ9 3", papers), /ZZ9/u);
+  assert.throws(() => readMarks("nothing", papers), /no marks/u);
+});
+
+await test("what a draft says cannot run in the rating page", () => {
+  const evil = structuredClone(entry("event-loop", "quiz", "D"));
+  const [one] = (evil.input as { questions: { prompt: string }[] }).questions;
+  one!.prompt =
+    "<script>alert(1)</script> `<img src=x>`\n```js\nif (a < b) {}\n```";
+  const page = ratingPage([
+    { code: "A1", id: evil.id, title: "<b>", kind: "quiz", input: evil.input! },
+  ]);
+  assert.doesNotMatch(page, /<script>alert|<img|<b>/u);
+  assert.match(page, /if \(a &lt; b\)/u);
+});
+
+const AI = {
+  writer: "stand-in",
+  judge: "stand-in",
+  rubric: "r1",
+  commit: "abc",
+  date: "2026-12-26",
+};
+
+await test("the report puts the ways side by side and says what each part adds", () => {
+  const text = benchmarkReport(entries, AI, {
+    "event-loop/quiz/A/sample": 1,
+    "event-loop/quiz/D/sample": 4,
+  });
+  assert.match(text, /\| Score \| A \| B \| C \| D \|/u);
+  // Two lectures worth a draft stand behind each mean.
+  assert.match(text, /\| Said in the lecture \| 0% \(2\) .*\| 100% \(2\) \|/u);
+  assert.match(
+    text,
+    /\| Names the right moment \| - \| - \| 0% \(2\) \| 100% \(2\) \|/u,
+  );
+  assert.match(
+    text,
+    /\| Adarsh's mark.*\| 1\.0 \(1\) \| - \| - \| 4\.0 \(1\) \|/u,
+  );
+  assert.match(text, /\| Right to write it or leave it out \| 67% \(3\)/u);
+  assert.match(text, /The transcript \(C over B\) \| \+\d+ \| 2 of 2/u);
+  assert.match(text, /All of it together \(D over A\) \| \+\d+ \| 2 of 2/u);
+  assert.match(text, /\$0\.10/u);
+  assert.match(text, /few lectures/iu);
+  assert.match(text, /Who made Node\.js\?/u);
+  assert.doesNotMatch(text, /NaN|undefined|null/u);
+  // Without a draft in B there is nothing to compare it with.
+  const without = entries.map((one) =>
+    one.way === "B" ? { ...one, input: null, scores: { choice: 0 } } : one,
+  );
+  assert.doesNotMatch(benchmarkReport(without, AI), /B over A|C over B|-100/u);
+});
+
+const standIn = fileURLToPath(
+  new URL("./setup/stand-in-claude.ts", import.meta.url),
+);
+const command = async (env: Record<string, string>, ...args: string[]) =>
+  await new Promise<{ code: unknown; out: string }>((end) =>
+    execFile(
+      process.execPath,
+      [
+        fileURLToPath(new URL("../ai-apps/benchmark/cli.ts", import.meta.url)),
+        ...args,
+      ],
+      // None of what this test has set: as from a person's own shell.
+      { env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env } },
+      (error, out, complaint) =>
+        end({ code: error?.code ?? 0, out: out + complaint }),
+    ),
+  );
+
+await test("the command starts nothing without --yes, and makes a report again for free", async () => {
+  const plan = await command(
+    {},
+    "--only",
+    "event-loop,welcome",
+    "--max-usd",
+    "0.5",
+  );
+  assert.equal(plan.code, 0, plan.out);
+  // 2 lectures × 4 ways × $0.50, and a judge for 4 drafts, twice at most.
+  assert.match(plan.out, /8 drafts/u);
+  assert.match(plan.out, /at most \$8\.00/u);
+  assert.match(plan.out, /Nothing was started/u);
+  assert.match(
+    (await command({}, "--only", "nope")).out,
+    /There is no lecture nope/u,
+  );
+  assert.match((await command({}, "--ways", "E")).out, /There is no way E/u);
+
+  const folder = mkdtempSync(path.join(tmpdir(), "bench-"));
+  try {
+    const none = await command({}, "--report", "--out", folder);
+    assert.equal(none.code, 1);
+    assert.match(none.out, /no results/u);
+    writeFileSync(
+      path.join(folder, "results.json"),
+      JSON.stringify({ about: AI, entries }),
+    );
+    assert.equal((await command({}, "--report", "--out", folder)).code, 0);
+    const read = (name: string) =>
+      readFileSync(path.join(folder, name), "utf8");
+    const page = read("rate-these.html");
+    const [paper] = JSON.parse(read("key.json")) as { code: string }[];
+    writeFileSync(path.join(folder, "marks.txt"), `${paper!.code} 3`);
+    const rated = await command({}, "--report", "--out", folder);
+    assert.equal(rated.code, 0, rated.out);
+    // His marks belong to this page: it is not drawn again.
+    assert.equal(read("rate-these.html"), page);
+    assert.match(read("report.md"), /3\.0 \(1\)/u);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
+await test("the command with --yes gives the lecture to the program and keeps what came of it", async () => {
+  // A database of its own: the command builds it anew.
+  const own = new URL(process.env.DATABASE_URL!);
+  own.pathname = own.pathname.replace(/_test$/u, "_cli_test");
+  const folder = mkdtempSync(path.join(tmpdir(), "bench-"));
+  try {
+    const run = await command(
+      { FLOW_TEST_DATABASE_URL: own.href },
+      ...["--yes", "--only", "timers", "--ways", "D", "--out", folder],
+      ...["--claude", standIn],
+    );
+    assert.equal(run.code, 0, run.out);
+    assert.match(run.out, /timers\/quiz\/D\/sample: no draft/u);
+    const { entries: kept } = JSON.parse(
+      readFileSync(path.join(folder, "results.json"), "utf8"),
+    ) as { entries: Entry[] };
+    assert.equal(kept[0]!.run.error, null);
+    assert.equal(kept[0]!.run.costUsd, 0.25);
+    assert.equal(kept[0]!.scores!.choice, 0);
+    // Started again it has nothing left to do, and nothing to pay.
+    const again = await command(
+      {},
+      ...["--only", "timers", "--ways", "D", "--out", folder],
+    );
+    assert.match(again.out, /^0 drafts/u);
+  } finally {
+    rmSync(folder, { recursive: true });
+    await sql`drop database if exists ${sql.id(own.pathname.slice(1))}`.execute(
+      flow.database,
+    );
+  }
+});
+
+await test("the judge has no tools and is not told of our server", async () => {
+  const run = await claudeCode({
+    model: "opus",
+    maxUsd: 1,
+    program: standIn,
+  })({
+    ask: "Judge this.",
+    signal: AbortSignal.timeout(20_000),
+  });
+  assert.equal(run.error, null);
+  const { args } = JSON.parse(run.reply) as { args: string[] };
+  assert.equal(args[args.indexOf("--tools") + 1], "");
+  assert.ok(!args.includes("--mcp-config") && !args.includes("--allowedTools"));
+  assert.ok(args.includes("--strict-mcp-config"));
 });
 
 await mcp.close();

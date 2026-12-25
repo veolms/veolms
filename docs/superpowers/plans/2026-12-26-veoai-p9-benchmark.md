@@ -1,6 +1,6 @@
 # VeoAI P9: the quality benchmark, implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** a script that has the same lectures written up in four ways, scores every draft, and reports side by side what each part of our setup adds and what it costs.
 
@@ -58,20 +58,20 @@
 
 ## Files (in `apps/api/test/ai-apps/benchmark/`)
 
-| File                            | Job                                                                  |
-| ------------------------------- | -------------------------------------------------------------------- |
-| `cases.ts`                      | the lectures: `sampleCases()`, `readCases(folder)`, `seedCases(...)` |
-| `ways.ts`                       | the four ways: what is shown, the request                            |
-| `drafts.ts`                     | a saved draft as items and as text without times                     |
-| `run-code.ts`, `code-worker.ts` | running code from drafts, locked in                                  |
-| `score.ts`                      | the automatic scores                                                 |
-| `judge.ts`                      | rubric, request, reading the answer                                  |
-| `run.ts`                        | drafts, scores and judge, one after another                          |
-| `blind.ts`                      | the rating page and reading the ratings                              |
-| `report.ts`                     | side by side                                                         |
-| `cli.ts`, `README.md`           | the command `ai-app:benchmark`, and how to use it                    |
+| File                  | Job                                                                  |
+| --------------------- | -------------------------------------------------------------------- |
+| `cases.ts`            | the lectures: `sampleCases()`, `readCases(folder)`, `seedCases(...)` |
+| `ways.ts`             | the four ways: what is shown, the request                            |
+| `drafts.ts`           | a saved draft as items and as text without times                     |
+| `run-code.ts`         | running code from drafts, locked in                                  |
+| `score.ts`            | the automatic scores                                                 |
+| `judge.ts`            | rubric, request, reading the answer                                  |
+| `run.ts`              | drafts, scores and judge, one after another                          |
+| `blind.ts`            | the rating page and reading the ratings                              |
+| `report.ts`           | side by side                                                         |
+| `cli.ts`, `README.md` | the command `ai-app:benchmark`, and how to use it                    |
 
-Also: `recorder.ts` gets an optional step that changes what passes; `claude-code.ts` can run without our server (the judge). Proof: `flows/108-ai-benchmark.flow.test.ts` with stand-ins in `flows/setup/benchmark-stand-ins.ts`.
+Also: `recorder.ts` gets an optional step that changes what passes; `claude-code.ts` can run without our server (the judge). Proof: `flows/108-ai-benchmark.flow.test.ts` and `flows/109-ai-benchmark-scores.flow.test.ts`, with stand-ins in `flows/setup/benchmark-stand-ins.ts`.
 
 ## The slot for real lectures
 
@@ -90,24 +90,24 @@ With two sources, C and D are made from each, side by side. Later his videos onl
 
 ### Task 1: lectures and ways
 
-- [ ] Tests: what each way's app can see, asked with a plain MCP client: A has the title and neither notes nor transcript; B has the notes and no word of the transcript; C has the last minute of the transcript, no learner summary, no house standard, and hears no errors; D has all and hears errors. No way writes in the database. A folder of lectures is read; a missing title, no transcript and a broken `.vtt` each name the file.
-- [ ] Watch them fail, build `cases.ts`, `ways.ts`, the recorder's step; watch them pass, commit.
+- [x] Tests: what each way's app can see, asked with a plain MCP client: A has the title and neither notes nor transcript; B has the notes and no word of the transcript; C has the last minute of the transcript, no learner summary, no house standard, and hears no errors; D has all and hears errors. No way writes in the database. A folder of lectures is read; a missing title, no transcript and a broken `.vtt` each name the file.
+- [x] Watch them fail, build `cases.ts`, `ways.ts`, the recorder's step; watch them pass, commit.
 
 ### Task 2: automatic scores and running code
 
-- [ ] Tests: one good and one spoiled draft for each score; code that prints, prints another option, never ends, floods, reads the home folder, calls the network; CommonJS and ES module order; a lab that passes, one whose answer fails, one whose starter passes already.
-- [ ] Watch them fail, build `drafts.ts`, `run-code.ts`, `code-worker.ts`, `score.ts`; watch them pass, commit.
+- [x] Tests: one good and one spoiled draft for each score; code that prints, prints another option, never ends, floods, reads the home folder, calls the network; CommonJS and ES module order; a lab that passes, one whose answer fails, one whose starter passes already.
+- [x] Watch them fail, build `drafts.ts`, `run-code.ts`, `score.ts`; watch them pass, commit.
 
 ### Task 3: the judge
 
-- [ ] Tests: the request holds the rubric, the lecture, the confusing points and the draft, and nothing that tells the way or a time of the draft; an answer in a code fence is read; missing items, wrong JSON (twice), an invented quote; scores from an answer.
-- [ ] Watch them fail, build `judge.ts` and the run without tools in `claude-code.ts`; watch them pass, commit.
+- [x] Tests: the request holds the rubric, the lecture, the confusing points and the draft, and nothing that tells the way or a time of the draft; an answer in a code fence is read; missing items, wrong JSON (twice), an invented quote; scores from an answer.
+- [x] Watch them fail, build `judge.ts` and the run without tools in `claude-code.ts`; watch them pass, commit.
 
 ### Task 4: run, rating page, report, command
 
-- [ ] Tests: a whole run with stand-ins (12 lecture and way pairs for each kind); D scores better than A where the stand-in makes it so; a failing writer and a failing judge do not stop the run; the page has every sampled draft, in mixed order, and no hint of the way; ratings go back to their ways; the report has all scores, the differences, examples and prices; `--yes` rules as in P8; the report is made again from the kept file without an app.
-- [ ] Watch them fail, build; watch them pass, commit.
-- [ ] By hand, free: the real `claude` as judge and writer against the pretend AI server. Look at the rating page at phone and laptop width.
+- [x] Tests: a whole run with stand-ins (12 lecture and way pairs for each kind); D scores better than A where the stand-in makes it so; a failing writer and a failing judge do not stop the run; the page has every sampled draft, in mixed order, and no hint of the way; ratings go back to their ways; the report has all scores, the differences, examples and prices; `--yes` rules as in P8; the report is made again from the kept file without an app.
+- [x] Watch them fail, build; watch them pass, commit.
+- [x] By hand, free: the real `claude` as judge and writer against the pretend AI server. Look at the rating page at phone and laptop width.
 
 ### Task 5: review and wide run
 
