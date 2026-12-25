@@ -485,7 +485,7 @@ export function StudentDetails({
               ))}
             </div>
 
-            <dl className="m-0 flex flex-wrap justify-between gap-1.5">
+            <dl className="m-0 flex flex-wrap justify-between gap-1">
               {(
                 [
                   [
@@ -515,7 +515,7 @@ export function StudentDetails({
                   <span
                     aria-hidden="true"
                     style={{ color }}
-                    className="row-span-2 grid size-8.5 place-items-center rounded-full bg-(--surface-strong)"
+                    className="row-span-2 grid size-8 place-items-center rounded-full bg-(--surface-strong)"
                   >
                     <StatIcon size={17} weight="fill" />
                   </span>
