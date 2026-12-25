@@ -45,6 +45,9 @@ export function presentConnection(
     appName: row.app_name,
     kind: row.kind,
     checked: row.checked,
+    // A checked app's id is the address of the file on its own website.
+    checkedFrom:
+      row.checked && row.client_id ? new URL(row.client_id).hostname : null,
     returnHost: row.return_host,
     scopes: row.scopes as AiConnectionScope[],
     createdAt: row.created_at.toISOString(),
