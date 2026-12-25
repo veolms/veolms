@@ -188,7 +188,10 @@ function Tables({
 }) {
   const { can } = useCapabilities();
   const chosen = data.channels.find((row) => row.channel === channel)?.channel;
-  const links = data.links.filter((row) => !chosen || row.channel === chosen);
+  // A link with no channel of its own can be counted under any of them.
+  const links = data.links.filter(
+    (row) => !chosen || !row.channel || row.channel === chosen,
+  );
   const templates = !chosen || chosen === "whatsapp" ? data.templates : [];
   const linkColumns: DataTableColumn<LinkRow>[] = [
     {
@@ -278,7 +281,11 @@ function Tables({
             columns={linkColumns}
             rowKey={(row) => row.id}
             emptyTitle="No link visits"
-            emptyMessage="No link was opened in this period."
+            emptyMessage={
+              chosen
+                ? `No link for ${CHANNEL_LOOKS[chosen].label} was opened in this period.`
+                : "No link was opened in this period."
+            }
           />
         </div>
       </section>

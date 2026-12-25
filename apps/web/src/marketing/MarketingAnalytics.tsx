@@ -286,7 +286,7 @@ const BEST_COLUMNS: DataTableColumn<MarketingBestCampaign>[] = [
 
 function download(
   { days, best }: Analytics,
-  sources: MarketingSources,
+  sources: MarketingSources | undefined,
   period: MarketingPeriod,
 ) {
   const channels = ["email", "whatsapp"] as const;
@@ -318,7 +318,7 @@ function download(
         row.sales.orders,
       ]),
     },
-    ...sourceSections(sources),
+    ...(sources ? sourceSections(sources) : []),
   ]);
 }
 
@@ -435,10 +435,8 @@ export function MarketingAnalytics({
           </div>
           <Button
             variant="quiet"
-            disabled={!data || !sources.data || stale}
-            onClick={() =>
-              data && sources.data && download(data, sources.data, days)
-            }
+            disabled={!data || stale || sources.isPending}
+            onClick={() => data && download(data, sources.data, days)}
           >
             <Download size={16} />
             CSV
