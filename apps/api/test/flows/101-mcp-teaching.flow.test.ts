@@ -32,8 +32,8 @@ const [lesson, second] = course.lessons;
 
 const change = (who: Who, action: string, input: Input) =>
   who.act("teaching_change", action, input);
-const read = (who: Who, action: string, input: Input = {}) =>
-  who.act("teaching_read", action, input);
+const read = async (who: Who, action: string, input: Input = {}) =>
+  (await who.act("teaching_read", action, input)).data as Input;
 const now = async (who: Who, action: string, input: Input) => {
   const answer = await change(who, action, input);
   assert.equal(answer.done, true, `${action}: ${JSON.stringify(answer)}`);
@@ -217,7 +217,7 @@ await test("a deleted quiz comes back with an undo; taking it off a lesson asks 
   );
   await confirmed(
     boss,
-    "quiz_pass_price",
+    "set_quiz_pass_price",
     { courseId: course.id, pricingType: "paid", price: 200 },
     code(boss),
   );
@@ -350,7 +350,7 @@ await test("certificates are counted, without codes or printed names", async () 
       .thresholdPercent,
     80,
   );
-  await confirmed(boss, "certificate_settings", { thresholdPercent: 90 });
+  await confirmed(boss, "set_certificate_settings", { thresholdPercent: 90 });
   const settings = await read(boss, "certificate_settings");
   assert.equal(settings.thresholdPercent, 90);
 });

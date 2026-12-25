@@ -9,7 +9,13 @@ import { VEO_AI_TOOLS } from "../tools/tools.ts";
 import { defineTool, type AnyTool } from "../tools/registry.ts";
 import type { ReadToolServices, ToolServices } from "../tools/tool-services.ts";
 import { ROLE_CAPABILITY_MAPPINGS } from "../../../../../../packages/database/src/seed/rbac.ts";
-import { doorHelp, jobAllowed, listTools, MCP_DOORS } from "./doors.ts";
+import {
+  doorHelp,
+  inputSchemaOf,
+  jobAllowed,
+  listTools,
+  MCP_DOORS,
+} from "./doors.ts";
 
 type Job = AnyTool<ToolServices, ReadToolServices>;
 const READ_ONLY = { scopes: ["procodrr.read"] };
@@ -119,4 +125,13 @@ await test("help names the actions, or one action's input with an example that f
     /^courses_(?:read|change)$/u.test(item.door),
   ))
     assert.ok(job.help, `${job.name} has no help`);
+});
+
+await test("every job's input can be described to an app, dates as text", () => {
+  for (const job of VEO_AI_TOOLS) assert.ok(inputSchemaOf(job), job.name);
+  const place = VEO_AI_TOOLS.find((job) => job.action === "place_quiz")!;
+  assert.match(
+    JSON.stringify(inputSchemaOf(place)),
+    /"availableFrom":\{"anyOf":\[\{"type":"string","format":"date-time"\}/u,
+  );
 });

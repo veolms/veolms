@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { VEO_AI_TOOLS } from "../tools/tools.ts";
 import { MCP_DOORS } from "./doors.ts";
 import { MCP_PROMPTS, promptText } from "./prompts.ts";
+
+const known = new Set<string | undefined>([
+  ...MCP_DOORS,
+  ...VEO_AI_TOOLS.map((tool) => tool.action),
+]);
 
 await test("six ready-made requests, each naming only tools that are there", () => {
   assert.equal(MCP_PROMPTS.length, 6);
@@ -11,8 +17,7 @@ await test("six ready-made requests, each naming only tools that are there", () 
       ([tool]) => tool,
     );
     assert.ok(tools.length > 0, name);
-    for (const tool of tools)
-      assert.ok((MCP_DOORS as string[]).includes(tool), `${name}: ${tool}`);
+    for (const tool of tools) assert.ok(known.has(tool), `${name}: ${tool}`);
   }
 });
 

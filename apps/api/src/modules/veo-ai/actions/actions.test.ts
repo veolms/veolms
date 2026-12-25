@@ -135,6 +135,7 @@ const services = (
       highInr: 40,
       model: "Sonnet",
       blocked: null,
+      leftOut: [],
     }),
   } as unknown as ReadToolServices;
 };
@@ -202,11 +203,11 @@ await test("money, access and deletes that cannot be undone ask for proof of the
       "delete_partial_offer",
       "delete_short_link",
       "edit_partial_offer",
-      "quiz_pass_price",
       "remove_linked_course",
       "remove_quiz_from_lesson",
       "set_access_rules",
       "set_price",
+      "set_quiz_pass_price",
     ],
   );
 });
