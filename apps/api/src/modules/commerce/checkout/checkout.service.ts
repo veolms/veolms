@@ -577,7 +577,8 @@ export function createCheckoutService({
 
   /**
    * Notes where an unpaid order came from. Never a reason for a sale to
-   * fail: a failure is rolled back to here and logged.
+   * fail: a failure is rolled back to here and logged, and the order is left
+   * with no source (unknown) rather than an earlier one.
    */
   async function noteOrderSource(
     trx: Executor,
@@ -599,6 +600,28 @@ export function createCheckoutService({
       logger.error(
         { err: error, orderId },
         "The order's source was not recorded",
+      );
+      await forgetOrderSource(trx, orderId);
+    }
+  }
+
+  /** A source that could not be refreshed is no longer the order's. */
+  async function forgetOrderSource(
+    trx: Executor,
+    orderId: string,
+  ): Promise<void> {
+    await sql`savepoint order_source_removal`.execute(trx);
+    try {
+      await trx
+        .deleteFrom("order_sources")
+        .where("order_id", "=", orderId)
+        .execute();
+      await sql`release savepoint order_source_removal`.execute(trx);
+    } catch (error) {
+      await sql`rollback to savepoint order_source_removal`.execute(trx);
+      logger.error(
+        { err: error, orderId },
+        "The order's old source was not removed",
       );
     }
   }
