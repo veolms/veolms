@@ -23,8 +23,11 @@ did not come directly**. Coming back by typing the address changes nothing.
 With no such visit it is "Direct or unknown".
 
 - One order has one source, so the channels add up to all orders.
-- It is decided when the order is made and copied onto `order_sources`. A later
-  visit, a cleared cookie or a deleted link cannot change it.
+- It is decided when the order is made and copied onto `order_sources`. A
+  cleared cookie or a deleted link cannot change it.
+- An unpaid order the buyer comes back to is continued, not made again, so its
+  source is looked up again then: a reminder that brought them back gets the
+  credit. Once paid it never changes.
 - It counts in reports once the order is paid, by the day it was paid. A
   refunded order drops out; what was refunded of an order is taken off.
 - Paid orders and free ones (free course, coupon for all of it) are counted
@@ -93,6 +96,9 @@ suggestion of a code.
   does not use up the 30 tries a minute that a shared mobile address has.
 
 Codes can be guessed: a coupon on a link is public. Limits belong on the coupon.
+
+A campaign link is always a temporary redirect (302). Browsers keep a permanent
+one (301) for good, so a later change or pause would not reach them.
 
 ## Privacy
 
