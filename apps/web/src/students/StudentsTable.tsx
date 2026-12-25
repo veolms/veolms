@@ -283,7 +283,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
       aria-label={`View profile of ${student.displayName}`}
       onClick={() => onNavigateStudent(student.username)}
       onKeyDown={handleKeyDown}
-      className={`item-look absolute inset-x-0 top-0 cursor-pointer hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${openRowLineClasses} ${
+      className={`item-look absolute inset-x-0 top-0 cursor-pointer hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] data-open:hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] focus-visible:z-10 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${openRowLineClasses} ${
         compact
           ? "grid grid-cols-[minmax(0,1fr)_auto_1rem] gap-x-2.5 px-3.5 pt-3.25 pb-1.25"
           : `min-h-19 py-3.5 ${wideColumns}`

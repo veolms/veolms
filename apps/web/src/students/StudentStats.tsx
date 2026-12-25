@@ -1,6 +1,6 @@
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { ChartBarIcon as ChartBar } from "@phosphor-icons/react/ChartBar";
-import { ShoppingBagIcon as ShoppingBag } from "@phosphor-icons/react/ShoppingBag";
+import { ToteIcon as Tote } from "@phosphor-icons/react/Tote";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import type { StudentListResponse } from "@veolms/contracts";
 
@@ -25,12 +25,7 @@ export function StudentStats({
     ...(totals && totals.paidLearnersCount === undefined
       ? []
       : [
-          [
-            "Paid Learners",
-            totals?.paidLearnersCount,
-            ShoppingBag,
-            "Orders",
-          ] as const,
+          ["Paid Learners", totals?.paidLearnersCount, Tote, "Orders"] as const,
         ]),
     ["Total Enrollments", totals?.totalEnrollmentsCount, BookOpen, "Courses"],
     ["Avg Completion", totals?.averageProgressPercent, ChartBar, "Analytics"],
@@ -44,7 +39,7 @@ export function StudentStats({
       {stats.map(([label, value, StatIcon, page], index) => (
         <div
           key={label}
-          className={`grid grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-2 bg-(--card-surface) px-3.5 py-3 @min-[640px]/students-page:h-18 @min-[640px]/students-page:gap-x-3.5 @min-[640px]/students-page:rounded-2xl @min-[640px]/students-page:px-4 ${stats.length === 3 && index === 2 ? "col-span-2 @min-[640px]/students-page:col-span-1" : ""}`}
+          className={`grid grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-2 bg-(--card-surface) px-3.5 py-3 @min-[640px]/students-page:h-18 @min-[640px]/students-page:gap-x-2.5 @min-[640px]/students-page:rounded-2xl @min-[640px]/students-page:px-3 ${stats.length === 3 && index === 2 ? "col-span-2 @min-[640px]/students-page:col-span-1" : ""}`}
         >
           <span
             aria-hidden="true"
@@ -55,7 +50,7 @@ export function StudentStats({
           >
             <StatIcon size={18} weight="fill" />
           </span>
-          <dt className="min-w-0 text-xs/4 font-medium text-(--muted)">
+          <dt className="min-w-0 text-xs/4 @min-[640px]/students-page:whitespace-nowrap font-medium text-(--muted)">
             {label}
           </dt>
           <dd className="col-span-2 m-0 mt-1 text-[1.35rem]/7 font-bold tracking-[-0.03em] text-(--text) @min-[640px]/students-page:col-span-1 @min-[640px]/students-page:mt-0">
