@@ -94,8 +94,10 @@ suggestion of a code.
   sign-in. "Remove" forgets it.
 - It never replaces a coupon the buyer applied themselves.
 - The celebration plays once per link and browser, only when the coupon works
-  or the link has none, for under 3 seconds, and never takes a tap or the focus.
-  With reduced motion there is only the message.
+  or the link has none, for 3 seconds at most, and never takes a tap or the
+  focus. It is drawn only over the page area, never the sidebar or the card
+  itself, and stops when Pay is pressed. With reduced motion there is only the
+  message.
 - An ended or used coupon says so calmly, and the page works as always.
 - `veo_offer` (signed cookie) names the code the API gave out, so applying it
   does not use up the 30 tries a minute that a shared mobile address has.
