@@ -50,6 +50,7 @@ import {
   type RowMenuItem,
 } from "../TeamBits";
 import { PanelRowButton } from "../../components/PanelRowButton";
+import { fullId } from "../../components/addressIds";
 import { usePanelItem } from "../../components/usePanelItem";
 import { SidePanel, SidePanelHeader } from "../../components/SidePanel";
 import { useTeamAccess } from "../useTeamAccess";
@@ -243,7 +244,7 @@ export function MembersTab({
   // so typing in the panel is not lost. Searched out, they are looked up by
   // email, so that a save or a removal still shows.
   const [searchParams] = useSearchParams();
-  const openId = searchParams.get("person");
+  const openId = fullId(searchParams.get("person") ?? "");
   const openRef = useRef<TeamMember | null>(null);
   const listed = members.find((member) => personId(member) === openId);
   const last =

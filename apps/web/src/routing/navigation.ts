@@ -28,6 +28,11 @@ export interface NavigationOptions {
    */
   sourceScrollPosition?: ApplicationScrollPosition;
   exact?: boolean;
+  /**
+   * Pressed in the menu, which may lead to a tab or an open item of the
+   * section (`sectionReturn.ts`): that section is then the active one.
+   */
+  fromMenu?: boolean;
   replace?: boolean;
 }
 

@@ -1,12 +1,15 @@
 import { useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router";
 
+import { useReturnAddress } from "../routing/sectionReturn";
 import { withKeepScroll } from "../shell/applicationScroll";
+import { fullId, isUuid, shortId } from "./addressIds";
 
 /**
  * Which item of a list is open in its `SidePanel`, kept in the address
  * (`?person=…`), so that it can be shared, reloaded and closed with Back.
  * Stepping to the next one replaces the entry rather than adding to it.
+ * The id is written short (`shortId`); the long one is read as well.
  */
 export function usePanelItem<Item>(
   param: string,
@@ -18,7 +21,10 @@ export function usePanelItem<Item>(
   loadMore?: () => void,
 ) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const openId = searchParams.get(param);
+  const named = searchParams.get(param);
+  const openId = named && fullId(named);
+  // An id alone is brought back: "new" and the like start a form.
+  useReturnAddress({ [param]: openId && isUuid(openId) ? named : null });
   const index =
     openId === null ? -1 : items.findIndex((item) => getId(item) === openId);
 
@@ -33,11 +39,13 @@ export function usePanelItem<Item>(
   const select = useCallback(
     (id: string | null, also: Record<string, string | null> = {}) =>
       setSearchParams(
-        (current) => {
-          const next = new URLSearchParams(current);
+        () => {
+          // The bar, not the last render, which may miss a filter just set.
+          const next = new URLSearchParams(window.location.search);
           for (const [key, value] of Object.entries({ ...also, [param]: id })) {
             if (value === null) next.delete(key);
-            else next.set(key, value);
+            // Orders reads `order` itself, at the same address, long only.
+            else next.set(key, key === "order" ? value : shortId(value));
           }
           return next;
         },

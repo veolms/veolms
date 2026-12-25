@@ -14,6 +14,7 @@ import type {
 } from "@veolms/web-core";
 import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
 import type { NavigateTo } from "../routing/navigation";
+import { useReturnAddress } from "../routing/sectionReturn";
 import type { ThemedSelectOption } from "../ThemedSelect";
 import { useCapabilities } from "../services/authorization";
 import { useMyCourses } from "../services/courses";
@@ -158,6 +159,12 @@ function AnalyticsContent({
   // The address alone says which course (`?course=`), so Back changes it too.
   // Only one of the courses in the list below counts.
   const requestedCourseId = searchParams.get("course");
+  useReturnAddress({
+    range: requestedRange,
+    from: requestedFrom,
+    to: requestedTo,
+    course: requestedCourseId,
+  });
   const courseId =
     myCourses.data?.courses.find((course) => course.id === requestedCourseId)
       ?.id ?? "all";

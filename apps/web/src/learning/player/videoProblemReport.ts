@@ -4,6 +4,7 @@ import {
 } from "@veolms/video-player";
 
 import { appVersion } from "../../lib/appVersion";
+import { currentAddressWithoutSearchText } from "../../lib/currentAddress";
 import { supportService } from "../../services/support/support.service";
 import { readTechnicalDetails } from "../../support/technicalDetails";
 import { recentPlaybackIncidents } from "./playbackIncidents";
@@ -97,7 +98,7 @@ async function sendReport({
   lessonTitle,
 }: VideoProblemReportOptions): Promise<string> {
   const reportedAt = new Date();
-  const page = `${location.pathname}${location.search}`;
+  const page = currentAddressWithoutSearchText();
   // Read before the screenshot: taking it adds requests of its own.
   const requests = recentRequests();
   const marks = recentMarks();
