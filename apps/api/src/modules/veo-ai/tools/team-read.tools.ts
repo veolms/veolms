@@ -19,6 +19,7 @@ import {
   workshopKindSchema,
   workshopPublishCheckSchema,
   workshopRegistrantSourceSchema,
+  workshopResourceSchema,
   workshopSessionDeliverySchema,
   workshopSessionStateSchema,
   workshopStatusSchema,
@@ -42,6 +43,8 @@ import { AppError } from "../../../lib/errors.ts";
 import { maskEmail } from "../../team/invitations/invitation-token.ts";
 import type { AppReader } from "../actions/act-as.ts";
 import { byId, queryOf, readsBehind } from "./read-job.ts";
+import { lockedCursor, openCursor } from "./learner-codes.ts";
+import { messageKey } from "./staff-messages.repository.ts";
 import { staffRoom } from "./staff-rooms.ts";
 import type { ReadToolServices } from "./tool-services.ts";
 
@@ -59,11 +62,11 @@ const nextCursor = z.string().nullable();
 /**
  * Those of these tasks whose words an AI app may read. One made from a chat
  * message starts with that message as its title: a learner may have written
- * it, unless everyone in that chat is staff.
+ * it, unless everyone in that chat is staff and staff wrote the message.
  */
 export async function readableTasks(
   api: AppReader,
-  services: Pick<ReadToolServices, "learnersAmong">,
+  services: Pick<ReadToolServices, "learnersAmong" | "writtenByStaff">,
   tasks: readonly TaskSummary[],
 ): Promise<Set<string>> {
   const rooms = new Map<string, boolean>();
@@ -81,13 +84,18 @@ export async function readableTasks(
           },
         ),
       );
+  const from = ({ source: { roomId, seq } }: TaskSummary) =>
+    roomId && seq !== null && rooms.get(roomId) ? { roomId, seq } : null;
+  const byStaff = await services.writtenByStaff(
+    tasks.flatMap((task) => from(task) ?? []),
+  );
   return new Set(
     tasks
-      .filter(({ source }) =>
-        source.kind === "chat"
-          ? source.roomId !== null && rooms.get(source.roomId)
-          : true,
-      )
+      .filter((task) => {
+        if (task.source.kind !== "chat") return true;
+        const message = from(task);
+        return message && byStaff.has(messageKey(message));
+      })
       .map((task) => task.id),
   );
 }
@@ -367,13 +375,13 @@ export const TEAM_READS = [
     platformWide: true,
     read: async (api, input, { services }) => {
       const page = (await api.get(
-        `/team/members${queryOf({ ...input, limit: 50 })}`,
+        `/team/members${queryOf({ cursor: openCursor(input.cursor), limit: 50 })}`,
       )) as TeamMemberListResponse;
       const learners = await services.learnersAmong(
         page.members.flatMap((one) => one.userId ?? []),
       );
       return {
-        nextCursor: page.nextCursor,
+        nextCursor: lockedCursor(page.nextCursor),
         members: page.members.map((one) => {
           const isLearner = one.userId !== null && learners.has(one.userId);
           return {
@@ -504,7 +512,7 @@ export const TEAM_READS = [
       cancelReason: z.string().nullable(),
       registrationCount: z.number(),
       sessions: z.array(sessionRow),
-      resources: z.array(z.object({ title: z.string() })),
+      resources: z.array(workshopResourceSchema),
       publishedAt: time.nullable(),
     }),
     read: async (api, { workshopId }) => {

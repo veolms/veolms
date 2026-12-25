@@ -14,6 +14,8 @@ import {
   taskStatusSchema,
   taskCategorySchema,
   teamRoleUpsertRequestSchema,
+  withImpliedPermissions,
+  type CreateTeamInvitationsResponse,
   type TaskDetailResponse,
   type TeamInvitation,
   type TeamInvitationListResponse,
@@ -25,7 +27,8 @@ import {
 import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
 import { maskEmail } from "../../team/invitations/invitation-token.ts";
-import { queryOf } from "../tools/read-job.ts";
+import { findOnPages } from "../tools/read-job.ts";
+import { messageKey } from "../tools/staff-messages.repository.ts";
 import { staffRoom } from "../tools/staff-rooms.ts";
 import { readableTasks } from "../tools/team-read.tools.ts";
 import type { AppReader } from "./act-as.ts";
@@ -57,6 +60,14 @@ const madeTask = {
   output: z.object({ done: z.literal(true), taskId: z.string() }),
 };
 
+async function staffOnly(
+  { services }: LookContext,
+  assigneeId: string | null | undefined,
+) {
+  if (assigneeId && (await services.learnersAmong([assigneeId])).size > 0)
+    throw refuse("NOT_STAFF", "This person is not staff.");
+}
+
 const taskAdd = defineAction({
   ...now,
   ...madeTask,
@@ -64,7 +75,10 @@ const taskAdd = defineAction({
   does: "Make a task. Without assigneeId it is this person's own; null is nobody's.",
   example: { title: "Record lesson 4", dueOn: "2027-01-15" },
   input: taskCreateRequestSchema.omit({ attachmentIds: true }),
-  look: async () => ({ says: "Make a task" }),
+  look: async (context, { assigneeId }) => {
+    await staffOnly(context, assigneeId);
+    return { says: "Make a task" };
+  },
   calls: (body) => [{ method: "POST", path: "/tasks", body }],
 });
 
@@ -75,8 +89,16 @@ const taskFromMessage = defineAction({
   does: "Make a task of a message in a chat where everyone is staff.",
   example: { roomId: EXAMPLE, seq: 12 },
   input: taskFromMessageRequestSchema,
-  look: async ({ api, services }, { roomId }) => {
+  look: async (context, { roomId, seq, assigneeId }) => {
+    const { api, services } = context;
     await staffRoom(api, services, roomId);
+    await staffOnly(context, assigneeId);
+    const message = { roomId, seq };
+    if (!(await services.writtenByStaff([message])).has(messageKey(message)))
+      throw refuse(
+        "HAS_HIDDEN_DETAILS",
+        "Staff did not write this message themselves. The person makes a task of it in ProCodrr.",
+      );
     return { says: "Make a task of a message" };
   },
   calls: (body) => [{ method: "POST", path: "/tasks/from-message", body }],
@@ -101,7 +123,8 @@ const taskEdit = defineAction({
       (input) => Object.values(input).filter((v) => v !== undefined).length > 1,
       "Say what to change.",
     ),
-  look: async (context, { taskId, title, description }) => {
+  look: async (context, { taskId, title, description, assigneeId }) => {
+    await staffOnly(context, assigneeId);
     if (title !== undefined || description !== undefined) {
       const old = await taskNow(context, taskId);
       const { api, services } = context;
@@ -129,9 +152,10 @@ const taskForward = defineAction({
   does: "Pass a task on to another person of the team, with a line for them if you like.",
   example: { taskId: "42", assigneeId: EXAMPLE },
   input: ofTask.extend(taskForwardRequestSchema.shape),
-  look: async (_context, { taskId }) => ({
-    says: `Pass ${nameOf(taskId)} on`,
-  }),
+  look: async (context, { taskId, assigneeId }) => {
+    await staffOnly(context, assigneeId);
+    return { says: `Pass ${nameOf(taskId)} on` };
+  },
   calls: ({ taskId, ...body }) => [
     { method: "POST", path: `/tasks/${taskId}/forward`, body },
   ],
@@ -214,9 +238,10 @@ const taskDelete = defineAction({
       before: {
         text: old.description,
         comments: old.comments.length,
+        files: old.task.attachmentCount,
         lastActivityAt: old.task.lastActivityAt,
       },
-      after: { text: null, comments: 0 },
+      after: { text: null, comments: 0, files: 0 },
       warning: FOR_GOOD,
     };
   },
@@ -287,7 +312,8 @@ const roleAdd = defineAction({
     after: {
       name: input.roleName,
       description: input.description ?? null,
-      permissions: input.permissions.toSorted(),
+      // A right brings the ones it needs: the route adds them.
+      permissions: [...withImpliedPermissions(input.permissions)].toSorted(),
     },
   }),
   calls: ({ roleName: name, ...body }) => [
@@ -315,7 +341,11 @@ const roleEdit = defineAction({
   look: async (context, input) => {
     const [old] = await rolesOf(context, [input.roleId]);
     const has = old!.permissions.toSorted();
-    const next = input.permissions ?? has;
+    const next = [
+      ...withImpliedPermissions(input.permissions ?? old!.permissions),
+    ].toSorted();
+    if (old!.isSystem && input.roleName && input.roleName !== old!.name)
+      throw refuse("BUILT_IN_ROLE", "A built-in role keeps its name.");
     return {
       says: `Change the role "${old!.name}"`,
       before: {
@@ -374,25 +404,6 @@ const roleDelete = defineAction({
 
 /* ------------------------------------------------------------ members */
 
-async function findOnPages<Row>(
-  api: AppReader,
-  path: string,
-  query: Record<string, unknown>,
-  rowsOf: (page: unknown) => readonly Row[],
-  isIt: (row: Row) => boolean,
-): Promise<Row | undefined> {
-  let cursor: string | null = null;
-  do {
-    const page = (await api.get(
-      `${path}${queryOf({ ...query, limit: 100, cursor })}`,
-    )) as { nextCursor: string | null };
-    const found = rowsOf(page).find(isIt);
-    if (found) return found;
-    cursor = page.nextCursor;
-  } while (cursor);
-  return undefined;
-}
-
 /** Someone who is on the team now, and no learner's helper account: those
  * are changed through learners_change. */
 async function memberNow(
@@ -421,15 +432,20 @@ const roleIds = z.array(id).min(1).max(50);
 
 const memberTitle = defineAction({
   ...academy,
-  mode: "change",
+  mode: "confirm",
   permission: "team.read",
   action: "member_title",
   does: 'Give someone on the team their own badge, like "Lead Engineer"; empty text takes it away.',
   example: { staffId: EXAMPLE, title: "Coach" },
   input: ofMember.extend(setTeamMemberTitleRequestSchema.shape),
-  look: async (context, { staffId }) => {
-    await memberNow(context, staffId);
-    return { says: "Change a team member's badge" };
+  look: async (context, { staffId, title }) => {
+    const member = await memberNow(context, staffId);
+    return {
+      says: `Change the badge of ${member.name ?? "a team member"}`,
+      before: { badge: member.title },
+      after: { badge: title || null },
+      warning: "Learners see it beside the name in the course chats.",
+    };
   },
   calls: ({ staffId, title }) => [
     { method: "PUT", path: `/team/members/${staffId}/title`, body: { title } },
@@ -557,6 +573,17 @@ const invite = defineAction({
       body: { ...body, kind: kind ?? "invite" },
     },
   ],
+  failure: ([answer]) => {
+    const { results } = answer as CreateTeamInvitationsResponse;
+    const lost = results.flatMap(({ email, outcome, emailSent, error }) =>
+      outcome === "failed"
+        ? `${email}: ${error ?? "not invited"}`
+        : outcome === "invited" && !emailSent
+          ? `${email}: invited, but the email could not be sent`
+          : [],
+    );
+    return lost.length ? lost.join("; ") : undefined;
+  },
 });
 
 const inviteRoles = defineAction({
@@ -601,6 +628,8 @@ const inviteResend = defineAction({
     return {
       ...inviteOf(old, "Send the invite again to"),
       before: { roles: namesOf(old.roles), status: old.status },
+      after: { givesRoles: namesOf(old.roles) },
+      warning: "The old link stops working.",
     };
   },
   calls: ({ invitationId }) => [

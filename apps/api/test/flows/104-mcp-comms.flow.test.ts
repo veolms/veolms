@@ -202,6 +202,11 @@ await test("a forwarded message and an answer to another chat bring no learner w
   const forwarded = rows.find((one) => one.hidden === "forwarded");
   assert.ok(forwarded, JSON.stringify(rows));
   assert.equal(forwarded.text, null);
+  // Nor does a search say that a hidden text holds these words.
+  assert.deepEqual(
+    await messagesOf(boss, { roomId: staffRoomId, search: "pineapple" }),
+    [],
+  );
 });
 
 await test("the chat list names staff, codes learners and quotes nobody", async () => {
@@ -345,6 +350,16 @@ await test("a team group takes staff only", async () => {
   await change("team_group_members", { roomId, add: [teacher.userId] });
   await change("team_group_members", { roomId, remove: teacher.userId });
   await change("my_chat_state", { roomId, pinned: true });
+  await asks("my_chat_state", { roomId, clear: true });
+  const seq = await say(mate.browser, roomId, "The plan is ready");
+  const sentOn = await change("forward_team_message", {
+    roomId,
+    seqs: [seq],
+    toRoomIds: [staffRoomId],
+  });
+  assert.deepEqual(sentOn.results, [
+    { roomId: staffRoomId, sent: 1, error: null },
+  ]);
 });
 
 await test("learners get an announcement only after the click, word for word", async () => {
@@ -456,6 +471,12 @@ await test("looking at a ticket for the app does not mark it read for the team",
   for (const { ticketId } of tickets)
     await read(boss, "open_ticket", { ticketId });
   assert.equal(await unread(), before);
+  // Neither does changing it for the app.
+  await change("ticket_update", {
+    ticketId: tickets[0]!.ticketId,
+    priority: "high",
+  });
+  assert.equal(await unread(), before);
 });
 
 await test("reports, routing and the person's own settings are changed", async () => {
@@ -480,6 +501,14 @@ await test("reports, routing and the person's own settings are changed", async (
   const { quietHours } = await read(mate, "my_settings");
   assert.equal((quietHours as Input).startTime, "22:00");
   await change("notifications_read", {});
+  assert.match(
+    await cannot("moderation_report_status", {
+      courseId: course.id,
+      reportId: crypto.randomUUID(),
+      status: "dismissed",
+    }),
+    /NOT_FOUND/u,
+  );
   await cannot("support_routing", { category: "video", staffIds: [] }, teacher);
 });
 

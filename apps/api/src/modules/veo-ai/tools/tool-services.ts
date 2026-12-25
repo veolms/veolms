@@ -1,4 +1,5 @@
 import type { Permission } from "@veolms/contracts";
+import type { MessageAt } from "./staff-messages.repository.ts";
 import type { SupportTicketNow } from "./support-ticket.repository.ts";
 import type { AssignmentService } from "../../quizzes/assignments/assignment.service.ts";
 import type { AuthoringService as QuizAuthoringService } from "../../quizzes/authoring/authoring.service.ts";
@@ -86,6 +87,9 @@ export interface ToolServices extends LectureContextDeps {
   ) => Promise<Map<string, string>>;
   /** Those of these accounts that are learners, helper accounts too. */
   learnersAmong: (ids: readonly string[]) => Promise<Set<string>>;
+  /** Those of these chat messages that staff wrote themselves, by
+   * `messageKey`. */
+  writtenByStaff: (messages: readonly MessageAt[]) => Promise<Set<string>>;
   /** 409 when an AI app reads this text with something hidden: what it sends
    * back must not replace it. */
   assertShownWhole: (text: string | null | undefined) => Promise<void>;
@@ -134,6 +138,7 @@ export type ReadToolServices = Pick<
   | "runEstimate"
   | "learner"
   | "learnersAmong"
+  | "writtenByStaff"
   | "assertShownWhole"
 > & {
   courseService: Pick<

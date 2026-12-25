@@ -62,6 +62,14 @@ const stateOf = ({ status, updatedAt }: WorkshopAdmin) => ({
   updatedAt,
 });
 
+/** Who the workshop's own notices go to, by the rule of `audienceOf`. */
+const toldOf = (old: WorkshopAdmin): string =>
+  old.courseId
+    ? `every learner of "${old.courseTitle}"`
+    : old.priceMinor
+      ? "everyone registered"
+      : "every learner";
+
 /* ---------------------------------------------------------- workshops */
 
 /** A class as an app gives it: a field left out stays as it is stored. The
@@ -134,7 +142,7 @@ const workshopEdit = defineAction({
   ...common,
   mode: "live",
   action: "workshop_edit",
-  does: "Change a workshop. sessions is the whole new list of its classes: one left out is deleted, a field left out of a class stays as it is. A published workshop waits for a Confirm.",
+  does: "Change a workshop. sessions is the whole new list of its classes: one left out is deleted, a field left out of a class stays as it is. Only a draft changes at once.",
   example: { ...example, title: "Timers, all of it" },
   input: ofWorkshop
     .extend({
@@ -147,9 +155,12 @@ const workshopEdit = defineAction({
     ),
   look: async (context, { workshopId, sessions: given, ...fields }) => {
     const old = await workshopNow(context, workshopId);
-    for (const key of ["summary", "description"] as const)
+    for (const key of ["title", "summary", "description"] as const)
       if (fields[key] !== undefined)
         await context.services.assertShownWhole(old[key]);
+    if (fields.resources)
+      for (const { title, url } of old.resources)
+        await context.services.assertShownWhole(`${title} ${url}`);
     const classes = given && withStored(given, old.sessions);
     const dropped = classes
       ? old.sessions.filter(
@@ -158,7 +169,8 @@ const workshopEdit = defineAction({
       : 0;
     return {
       says: `Change the workshop "${old.title}"`,
-      live: old.status === "published" || dropped > 0,
+      // A cancelled one is still open to learners.
+      live: old.status !== "draft" || dropped > 0,
       before: {
         ...stateOf(old),
         title: old.title,
@@ -183,8 +195,12 @@ const workshopEdit = defineAction({
       },
       after: { ...fields, ...(classes ? { sessions: classes } : {}) },
       warning: [
+        old.status === "draft" ? "" : "Learners see it at once.",
         old.status === "published"
-          ? "Learners see it at once, and everyone registered is told when a class moves."
+          ? `When a class moves, ${toldOf(old)} is told by email.`
+          : "",
+        fields.courseId !== undefined && fields.courseId !== old.courseId
+          ? "Another course means other learners may join, and some no longer."
           : "",
         dropped ? `Classes that are deleted: ${dropped}.` : "",
       ]
@@ -220,6 +236,10 @@ const workshopPrice = defineAction({
         currency: old.currency,
       },
       after: { priceMinor, currency: currency ?? old.currency },
+      warning:
+        priceMinor && !old.priceMinor && !old.courseId
+          ? "Learners without a seat can no longer join without paying."
+          : undefined,
     };
   },
   calls: ({ workshopId, ...body }) => [
@@ -288,7 +308,7 @@ const workshopUnpublish = defineAction({
       says: `Take the workshop "${old.title}" offline`,
       before: stateOf(old),
       after: { status: "draft" },
-      warning: `${old.registrationCount} people are registered. They are not told, and no money goes back.`,
+      warning: `${old.registrationCount} people have a seat. Nobody is told, and no money goes back.`,
     };
   },
   calls: ({ workshopId }) => [
@@ -325,6 +345,10 @@ const workshopEmail = defineAction({
       body: { audience },
     },
   ],
+  failure: ([answer]) =>
+    (answer as { queued: boolean }).queued
+      ? undefined
+      : "Not sent: these learners were emailed about it a few minutes ago.",
 });
 
 /* -------------------------------------------------------- registrants */
@@ -374,11 +398,20 @@ const workshopCancel = defineAction({
         registered: people.length,
         refunds: refundPaid ? paid : 0,
       },
-      warning: `A cancelled workshop cannot be published again.${
+      warning: [
+        "A cancelled workshop cannot be published again.",
+        old.status === "published"
+          ? `The reason goes by email to ${toldOf(old)}.`
+          : "Nobody is told: it is not published.",
         paid && !refundPaid
-          ? ` ${paid} people paid, and no money goes back to them.`
-          : ""
-      }`,
+          ? `${paid} people paid, and no money goes back to them.`
+          : "",
+        paid && refundPaid
+          ? "A refund that fails is not shown here: look at the orders after."
+          : "",
+      ]
+        .join(" ")
+        .trim(),
     };
   },
   calls: ({ workshopId, ...body }) => [
@@ -400,11 +433,15 @@ const workshopDelete = defineAction({
         "WORKSHOP_PUBLISHED",
         "Take it offline or cancel it before deleting it.",
       );
+    const people = await registrantsOf(context, workshopId);
+    const paid = people.filter((one) => one.source === "order").length;
     return {
       says: `Delete the workshop "${old.title}"`,
-      before: { ...stateOf(old), registered: old.registrationCount },
-      after: { status: "deleted" },
-      warning: "This cannot be undone.",
+      before: { ...stateOf(old), registered: people.length, paidSeats: paid },
+      after: { status: "deleted", seatsLost: people.length },
+      warning: `This cannot be undone, and nobody is told.${
+        paid ? ` ${paid} people paid, and no money goes back to them.` : ""
+      }`,
     };
   },
   calls: ({ workshopId }) => [{ method: "DELETE", path: pathTo(workshopId) }],
@@ -442,9 +479,14 @@ const workshopRecording = defineAction({
         mediaId: held.recordingMediaId,
         recording: held.recordingMediaId ? "set" : null,
       },
-      after: { recording: file, ...(sectionId ? { sectionId } : {}) },
+      after: {
+        // Under another name than above, or the page would leave it out.
+        classOn: held.startsAt,
+        recording: file,
+        ...(sectionId ? { sectionId } : {}),
+      },
       warning: mediaId
-        ? "Learners who may watch it are told once it is ready."
+        ? `Learners who may watch it are told once it is ready.${old.courseId ? " It also becomes a lesson of the course." : ""}`
         : "A lesson made of it stays in the course.",
     };
   },
@@ -467,10 +509,13 @@ const registrantAdd = defineAction({
   example: { ...example, learner: CODE },
   input: ofRegistrant,
   look: async (context, { workshopId, learner: code }) => {
-    const [old, learner] = await Promise.all([
+    const [old, learner, people] = await Promise.all([
       workshopNow(context, workshopId),
       context.services.learner(context.actor.id, code),
+      registrantsOf(context, workshopId),
     ]);
+    if (people.some((one) => one.userId === learner.id))
+      throw refuse("ALREADY_REGISTERED", "This learner has a seat already.");
     if (!learner.email)
       throw refuse(
         "NO_EMAIL",
@@ -484,6 +529,7 @@ const registrantAdd = defineAction({
       subject: learner.email,
       before: { ...stateOf(old), priceMinor: old.priceMinor, seat: null },
       after: { seat: "added by staff" },
+      warning: "They are told by email and in ProCodrr.",
     };
   },
   calls: ({ workshopId }, { subject }) => [
@@ -610,7 +656,7 @@ const meetingInviteLearners = defineAction({
     learners: z.array(learnerCodeSchema).min(1).max(20),
     notify,
   }),
-  look: async (context, { meetingId, learners: codes }) => {
+  look: async (context, { meetingId, learners: codes, notify: how }) => {
     const { workshop } = await meetingNow(context, meetingId);
     const learners = await Promise.all(
       codes.map((code) => context.services.learner(context.actor.id, code)),
@@ -621,7 +667,16 @@ const meetingInviteLearners = defineAction({
       says: inviting(codes),
       page: inviting(learners.map(named)),
       before: { ids: learners.map((one) => one.id), when: whenOf(workshop) },
-      after: { invited: learners.length },
+      after: {
+        invited: learners.length,
+        starts: workshop.sessions[0]?.startsAt ?? null,
+      },
+      warning:
+        how === "app"
+          ? "They are told in ProCodrr."
+          : how === "email"
+            ? "They are told by email."
+            : "They are told by email with a calendar invitation.",
     };
   },
   calls: ({ meetingId, notify: how }, { before }) => [

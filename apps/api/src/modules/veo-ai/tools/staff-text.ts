@@ -5,6 +5,13 @@
  * them (chat-first design 3.9). A plain first name cannot be told from any
  * other word and stays.
  */
+/** What forwarding a task writes in the two people's chat (tasks.chat-sync.ts):
+ * its title can be a learner's words, so only this much of it is given. */
+const TASK_CARD = /^Task #\d+ forwarded to you/u;
+export const isTaskCard = (body: string) => TASK_CARD.test(body);
+export const withoutTaskTitle = (body: string) =>
+  TASK_CARD.exec(body)?.[0] ?? body;
+
 type CodesOf = (usernames: readonly string[]) => Promise<Map<string, string>>;
 
 // One pass, first match wins: ids and dates are named first so that their

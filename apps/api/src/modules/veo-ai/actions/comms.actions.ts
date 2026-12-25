@@ -5,6 +5,7 @@
  */
 import {
   chatEditMessageRequestSchema,
+  chatForwardResponseSchema,
   chatHandleReportRequestSchema,
   chatMemberStateRequestSchema,
   chatReactionRequestSchema,
@@ -19,12 +20,16 @@ import {
   type chatRoomListResponseSchema,
   type chatRoomResponseSchema,
   type chatSendMessageResponseSchema,
+  type ChatForwardResponse,
   type ChatMessageListResponse,
+  type CourseReportsListResponse,
   type SupportTicketDetail,
 } from "@veolms/contracts";
 import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
+import { findOnPages } from "../tools/read-job.ts";
 import { staffRoom } from "../tools/staff-rooms.ts";
+import { isTaskCard } from "../tools/staff-text.ts";
 import type { SupportTicketNow } from "../tools/support-ticket.repository.ts";
 import type { Call } from "./act-as.ts";
 import { defineAction, type LookContext } from "./action.ts";
@@ -120,6 +125,12 @@ const forwardTeamMessage = defineAction({
       body: { fromRoomId: roomId, seqs, toRoomIds },
     },
   ],
+  // Per chat, so that only what was not sent is tried again.
+  answer: ([answer]) => {
+    const { results } = answer as ChatForwardResponse;
+    return { done: results.every((one) => one.error === null), results };
+  },
+  output: chatForwardResponseSchema.extend({ done: z.boolean() }),
 });
 
 const editMyMessage = defineAction({
@@ -130,6 +141,8 @@ const editMyMessage = defineAction({
   input: ofMessage.extend({ text }),
   look: async (context, input) => {
     const { room, message } = await messageNow(context, input);
+    if (isTaskCard(message.body))
+      throw refuse("HAS_HIDDEN_DETAILS", "This is a task's card, not a text.");
     await context.services.assertShownWhole(message.body);
     return { says: `Change a message in ${nameOf(room)}` };
   },
@@ -192,9 +205,10 @@ const deleteMessage = defineAction({
 });
 
 const myChatState = defineAction({
-  ...now,
+  ...chat,
+  mode: "live",
   action: "my_chat_state",
-  does: "For this person only: mute, archive or pin a chat, clear it, or leave a team group.",
+  does: "For this person only: mute, archive or pin a chat, leave a team group, or clear it (waits for a Confirm).",
   example: { roomId: EXAMPLE, notifyLevel: "mentions" as const },
   input: inRoom
     .extend({
@@ -206,7 +220,13 @@ const myChatState = defineAction({
       (input) => Object.values(input).filter((v) => v !== undefined).length > 1,
       "Say what to change.",
     ),
-  look: async () => ({ says: "Change how a chat is for this person" }),
+  look: async (_context, { clear }) => ({
+    says: clear
+      ? "Clear a chat for this person"
+      : "Change how a chat is for this person",
+    live: clear ?? false,
+    warning: "The messages so far are gone for you, for good.",
+  }),
   calls: ({ roomId, clear, leave, ...state }) => {
     const path = `/chat/rooms/${roomId}`;
     const calls: Call[] = [];
@@ -758,11 +778,20 @@ const moderationReportStatus = defineAction({
     reportId: id,
     status: reportStatusSchema.exclude(["pending"]),
   }),
-  look: async (context, { courseId, status }) => {
+  look: async (context, { courseId, reportId, status }) => {
     const { course } = await readCourse(context, courseId);
+    const report = await findOnPages(
+      context.api,
+      `/courses/${courseId}/moderation/reports`,
+      {},
+      (page) => (page as CourseReportsListResponse).reports,
+      (one) => one.id === reportId,
+    );
+    if (!report)
+      throw refuse("NOT_FOUND", "This course has no such report.", 404);
     return {
       says: `Answer a report in the course "${course.title}" with "${status}"`,
-      before: {},
+      before: { status: report.status },
       after: { status },
       warning: "The learner who reported it is told.",
     };
