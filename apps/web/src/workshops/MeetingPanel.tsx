@@ -1,4 +1,5 @@
 import { CalendarPlusIcon as CalendarPlus } from "@phosphor-icons/react/CalendarPlus";
+import { CalendarXIcon as CalendarX } from "@phosphor-icons/react/CalendarX";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
@@ -6,7 +7,6 @@ import { GlobeHemisphereEastIcon as Globe } from "@phosphor-icons/react/GlobeHem
 import { LockSimpleIcon as Lock } from "@phosphor-icons/react/LockSimple";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import {
   MEETING_DEFAULT_SEATS,
   calendarEndsAt,
@@ -14,19 +14,19 @@ import {
   type Meeting,
   type MeetingLinkAccess,
   type MeetingNotify,
-  type MeetingPerson,
 } from "@veolms/contracts";
-import { useEffect, useId, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/Button";
+import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { ThemedSelect } from "../ThemedSelect";
 import { copyTextToClipboard } from "../lib/clipboard";
+import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 import { getApiError } from "../lib/api-error";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import {
+  useCancelMeeting,
   useCreateMeeting,
   useInviteToMeeting,
   useMeeting,
@@ -35,7 +35,10 @@ import {
 } from "../services/workshops";
 import { AddToCalendarButton } from "./AddToCalendarButton";
 import { absoluteClassUrl } from "./calendarLinks";
+import { MeetingChangeForm } from "./MeetingChangeForm";
+import { Avatar, PeopleChips, type Person } from "./MeetingPeopleChips";
 import {
+  dateFieldColours,
   DURATION_OPTIONS,
   browserTimeZone,
   fieldClass,
@@ -44,112 +47,54 @@ import {
   selectTriggerClass,
   wallValueToInstant,
 } from "./workshopHelpers";
-import { ModalOverlay } from "../components/layers/ModalOverlay";
-
-type Person = Pick<MeetingPerson, "userId" | "name" | "avatarUrl"> & {
-  email?: string | null;
-};
 
 /**
- * A meeting in two steps at most: who and when (both optional), then the
- * link to copy, Join, and Add to calendar. Opening an existing meeting
- * shows the second step, where more people can be added.
+ * A meeting in the Live page's side panel, in two steps at most: who and
+ * when (both optional), then the link to copy, Join, and Add to calendar.
+ * Opening an existing meeting shows the second step, where more people can
+ * be added, and where whoever made it changes or cancels it.
  */
-export function MeetingDialog({
-  open,
+export function MeetingPanel({
   meetingId,
-  onClose,
   onCreated,
+  onCancelled,
 }: {
-  open: boolean;
-  /** An existing meeting to show; null starts a new one. */
-  meetingId: string | null;
-  onClose: () => void;
-  onCreated?: (meeting: Meeting) => void;
+  /** The meeting to show; "new" starts one. */
+  meetingId: string;
+  onCreated: (meetingId: string) => void;
+  /** The meeting was cancelled: close the panel. */
+  onCancelled: () => void;
 }) {
-  const titleId = useId();
-  useBackDismiss({ open, onDismiss: onClose });
-  const [createdId, setCreatedId] = useState<string | null>(null);
-  const shownId = meetingId ?? createdId;
-  const existing = useMeeting(open ? shownId : null);
+  const isNew = meetingId === "new";
+  const existing = useMeeting(isNew ? null : meetingId);
 
-  useEffect(() => {
-    if (!open) {
-      setCreatedId(null);
-      return;
-    }
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, open]);
-
-  if (!open) return null;
-
-  return createPortal(
-    <ModalOverlay
-      tone="editor"
-      bottomBelow="480"
-      flushBelow="480"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-    >
-      <div
-        className="relative flex max-h-[min(680px,calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom))))] w-full max-w-[480px] flex-col rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)] max-[480px]:max-h-[90dvh] max-[480px]:rounded-b-none max-[480px]:pr-(--app-inset-right) max-[480px]:pb-(--app-inset-bottom) max-[480px]:pl-(--app-inset-left)"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-3 px-5 pt-5 pb-3">
-          <h3
-            id={titleId}
-            className="m-0 truncate text-[1.1rem] font-bold tracking-tight text-(--text)"
-          >
-            {shownId
-              ? (existing.data?.workshop.title ?? "Meeting")
-              : "New meeting"}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text)"
-          >
-            <X size={18} />
-          </button>
+  if (isNew) {
+    return (
+      <>
+        <SidePanelHeader title="New meeting" />
+        <MeetingForm onCreated={(meeting) => onCreated(meeting.workshop.id)} />
+      </>
+    );
+  }
+  return (
+    <>
+      <SidePanelHeader title="Meeting" />
+      {existing.data ? (
+        <MeetingReady meeting={existing.data} onCancelled={onCancelled} />
+      ) : existing.isError ? (
+        <div className="p-5 text-sm">
+          <p role="alert" className="m-0 mb-4 text-(--text)">
+            This meeting could not be opened.
+          </p>
+          <Button onClick={() => void existing.refetch()}>Try again</Button>
         </div>
-        {shownId ? (
-          existing.data ? (
-            <MeetingReady meeting={existing.data} />
-          ) : existing.isError ? (
-            <p className="m-0 px-5 pb-5 text-sm text-(--muted)">
-              Couldn&apos;t open this meeting.{" "}
-              <button
-                type="button"
-                onClick={() => void existing.refetch()}
-                className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent) hover:underline"
-              >
-                Try again
-              </button>
-            </p>
-          ) : (
-            <div className="grid gap-2 px-5 pb-5">
-              <span className="h-11 animate-pulse rounded-xl bg-(--surface-strong)" />
-              <span className="h-24 animate-pulse rounded-xl bg-(--surface-strong)" />
-            </div>
-          )
-        ) : (
-          <MeetingForm
-            onCreated={(meeting) => {
-              setCreatedId(meeting.workshop.id);
-              onCreated?.(meeting);
-            }}
-          />
-        )}
-      </div>
-    </ModalOverlay>,
-    document.body,
+      ) : (
+        <div className="grid gap-2 p-5">
+          <span className="h-11 animate-pulse rounded-xl bg-(--surface-strong)" />
+          <span className="h-24 animate-pulse rounded-xl bg-(--surface-strong)" />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -169,6 +114,21 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const create = useCreateMeeting();
+  // What was chosen, to tell a form that was used from one just opened.
+  const values = JSON.stringify([
+    title,
+    when,
+    startsAt,
+    duration,
+    access,
+    people,
+    seats,
+    customSeats,
+    notify,
+    typed,
+  ]);
+  const [initialValues] = useState(values);
+  const createdRef = useRef(false);
 
   const submit = () => {
     setError(null);
@@ -208,7 +168,10 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
         notify,
       },
       {
-        onSuccess: onCreated,
+        onSuccess: (meeting) => {
+          createdRef.current = true;
+          onCreated(meeting);
+        },
         onError: (failure) =>
           setError(getApiError(failure).message || "Couldn't create it."),
       },
@@ -217,7 +180,12 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
 
   return (
     <>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-4 overflow-x-hidden overflow-y-auto px-5 pb-4">
+      <UnsavedPanelGuard
+        unsaved={values !== initialValues}
+        allows={() => createdRef.current}
+        description="The meeting is not created yet. If you leave, what you filled in is lost."
+      />
+      <div className="@container grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-x-hidden overflow-y-auto p-5">
         <input
           className={fieldClass}
           value={title}
@@ -238,7 +206,7 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
           ]}
         />
         {when === "later" ? (
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
+          <div className="grid gap-3 @md:grid-cols-[minmax(0,1fr)_10rem]">
             <ThemedDateTimePicker
               id="meeting-starts-at"
               value={startsAt}
@@ -246,6 +214,7 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
               ariaLabel="Starts at"
               placeholder="Date and time"
               className="w-full"
+              triggerClassName={dateFieldColours}
             />
             <div className={`${fieldClass} flex w-full items-center`}>
               <ThemedSelect
@@ -295,7 +264,7 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
           </p>
         ) : null}
       </div>
-      <div className="flex justify-end gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5 py-4">
+      <div className="flex shrink-0 justify-end gap-2 border-t border-(--border) p-4">
         <Button onClick={submit} disabled={create.isPending}>
           <VideoCamera size={17} weight="bold" />
           {create.isPending
@@ -309,8 +278,17 @@ function MeetingForm({ onCreated }: { onCreated: (meeting: Meeting) => void }) {
   );
 }
 
+const textActionClass =
+  "-mx-1 inline-flex min-h-8 cursor-pointer items-center rounded-md border-0 bg-transparent px-1 text-[0.875rem]! font-semibold! hover:underline focus-visible:outline-2 focus-visible:outline-(--accent) pointer-coarse:min-h-11";
+
 /** The meeting's link, Join, Add to calendar, and more people. */
-function MeetingReady({ meeting }: { meeting: Meeting }) {
+function MeetingReady({
+  meeting,
+  onCancelled,
+}: {
+  meeting: Meeting;
+  onCancelled: () => void;
+}) {
   const zone = browserTimeZone();
   const session = meeting.workshop.sessions.find(
     (item) => item.id === meeting.sessionId,
@@ -321,19 +299,64 @@ function MeetingReady({ meeting }: { meeting: Meeting }) {
   const invite = useInviteToMeeting();
   const [notify, setNotify] = useState<MeetingNotify>("calendar");
   const [error, setError] = useState<string | null>(null);
-  const startsSoon = session
-    ? new Date(session.startsAt).getTime() - Date.now() < 15 * 60_000
-    : false;
+  const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const cancel = useCancelMeeting();
+  const { refetch } = useMeeting(meeting.workshop.id);
+  // Back from the form, the keyboard is where it left off.
+  const returnFocus = useRef(false);
+  // Over once its time has passed or the room was closed; a room still
+  // running past its end can be joined.
+  const over =
+    session &&
+    (session.liveState === "ended" ||
+      (session.liveState !== "live" &&
+        Date.parse(session.endsAt) <= Date.now()));
+  const startsSoon =
+    session && !over
+      ? Date.parse(session.startsAt) - Date.now() < 15 * 60_000
+      : false;
+  const told = meeting.invitees.filter((person) => !person.declined).length;
+  const running = session?.liveState === "live";
+
+  if (meeting.workshop.status === "cancelled") {
+    return (
+      <div className="p-5">
+        <h2 className="m-0 text-lg font-bold tracking-tight break-words text-(--text)">
+          {meeting.workshop.title}
+        </h2>
+        <p className="m-0 mt-1 text-[0.84rem] text-(--muted)">
+          This meeting was cancelled.
+        </p>
+      </div>
+    );
+  }
+  if (editing && session) {
+    return (
+      <MeetingChangeForm
+        meeting={meeting}
+        onDone={() => {
+          returnFocus.current = true;
+          setEditing(false);
+        }}
+      />
+    );
+  }
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] gap-4 overflow-x-hidden overflow-y-auto px-5 pb-5">
-      {session ? (
-        <p className="m-0 -mt-1 text-[0.84rem] text-(--muted)">
-          {startsSoon
-            ? "Ready now"
-            : formatSessionWhen(session.startsAt, session.endsAt, zone)}
-        </p>
-      ) : null}
+    <div className="@container grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-x-hidden overflow-y-auto p-5">
+      <div>
+        <h2 className="m-0 text-lg font-bold tracking-tight break-words text-(--text)">
+          {meeting.workshop.title}
+        </h2>
+        {session ? (
+          <p className="m-0 mt-1 text-[0.84rem] text-(--muted)">
+            {startsSoon
+              ? "Ready now"
+              : formatSessionWhen(session.startsAt, session.endsAt, zone)}
+          </p>
+        ) : null}
+      </div>
 
       <div className="flex items-center gap-2 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] py-1.5 pr-1.5 pl-3">
         <span className="min-w-0 flex-1 truncate text-[0.84rem] text-(--text-secondary,var(--muted))">
@@ -375,6 +398,78 @@ function MeetingReady({ meeting }: { meeting: Meeting }) {
           />
         ) : null}
       </div>
+
+      {meeting.canChange && session && !over ? (
+        <div className="flex flex-wrap gap-x-6">
+          <button
+            type="button"
+            ref={(button) => {
+              if (!button || !returnFocus.current) return;
+              returnFocus.current = false;
+              button.focus();
+            }}
+            className={`${textActionClass} text-(--text)`}
+            onClick={() => {
+              setError(null);
+              setEditing(true);
+            }}
+          >
+            Change meeting
+          </button>
+          <button
+            type="button"
+            className={`${textActionClass} text-(--danger)`}
+            disabled={cancel.isPending}
+            onClick={() => {
+              setError(null);
+              // The question says how many are told: ask again.
+              void refetch();
+              setConfirming(true);
+            }}
+          >
+            Cancel meeting
+          </button>
+        </div>
+      ) : null}
+      <ConfirmActionModal
+        id="cancel-meeting"
+        isOpen={confirming}
+        onClose={() => setConfirming(false)}
+        // Out of the way first: closing it and the panel at once would
+        // leave the panel open.
+        closeOnConfirm
+        onConfirm={() =>
+          cancel.mutate(meeting.workshop.id, {
+            onSuccess: onCancelled,
+            onError: (failure) =>
+              setError(getApiError(failure).message || "Couldn't cancel it."),
+          })
+        }
+        icon={CalendarX}
+        title={`Cancel ${meeting.workshop.title}?`}
+        description={[
+          told === 0
+            ? null
+            : `${
+                told < meeting.invitees.length
+                  ? `${told} ${told === 1 ? "guest is" : "guests are"}`
+                  : told === 1
+                    ? "The guest is"
+                    : `The ${told} guests are`
+              } told once, and it leaves their calendar.`,
+          running ? "The call ends for everyone on it." : null,
+          "The link stops working. This can't be undone.",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        cancelLabel="Keep meeting"
+        confirmLabel="Cancel meeting"
+        pendingLabel="Cancelling…"
+        tone="danger"
+        alert
+        emphasizedActions
+        overlayClassName="z-250"
+      />
 
       <AccessChoice
         value={meeting.workshop.linkAccess}
@@ -521,7 +616,7 @@ function NotifyChoice({
     disabled = false,
   ) => (
     <div className="flex items-center gap-3 px-3.5 py-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
@@ -585,7 +680,7 @@ function AccessChoice({
     <div
       role="radiogroup"
       aria-label="Who can join"
-      className="grid gap-2 sm:grid-cols-2"
+      className="grid gap-2 @md:grid-cols-2"
     >
       {choices.map(([id, text, Icon]) => (
         <button
@@ -606,20 +701,6 @@ function AccessChoice({
         </button>
       ))}
     </div>
-  );
-}
-
-function Avatar({ person }: { person: Person }) {
-  return person.avatarUrl ? (
-    <img
-      src={person.avatarUrl}
-      alt=""
-      className="size-7 shrink-0 rounded-full object-cover"
-    />
-  ) : (
-    <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-(--accent)/12 text-xs font-bold text-(--accent)">
-      {person.name.slice(0, 1).toUpperCase()}
-    </span>
   );
 }
 
@@ -721,29 +802,7 @@ function PeoplePicker({
         </div>
       ) : null}
 
-      {selected.length > 0 ? (
-        <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-          {selected.map((person) => (
-            <li
-              key={person.userId}
-              className="flex items-center gap-1.5 rounded-full bg-(--surface-strong) py-1 pr-1.5 pl-1 text-[0.8rem] font-medium text-(--text)"
-            >
-              <Avatar person={person} />
-              <span className="max-w-36 truncate">{person.name}</span>
-              {onRemove ? (
-                <button
-                  type="button"
-                  onClick={() => onRemove(person.userId)}
-                  aria-label={`Remove ${person.name}`}
-                  className="flex size-5 cursor-pointer items-center justify-center rounded-full text-(--muted) hover:bg-(--hover) hover:text-(--text)"
-                >
-                  <X size={12} weight="bold" />
-                </button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <PeopleChips people={selected} onRemove={onRemove} />
     </div>
   );
 }

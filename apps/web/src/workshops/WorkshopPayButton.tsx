@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { WorkshopPublic } from "@veolms/contracts";
 import { Button } from "../components/Button";
@@ -10,15 +10,22 @@ import { openGatewayCheckout } from "../services/payments/gateways/gatewayChecko
 import {
   useAwaitPaidOrder,
   useCreateCheckoutOrder,
-  useReleaseCheckoutOrder,
   useVerifyPayment,
 } from "../services/payments/payment.mutations";
+import { useClosedPaymentWindow } from "../services/payments/useClosedPaymentWindow";
 import {
   PAYMENT_BEING_CONFIRMED_MESSAGE,
+  PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE,
   paymentConfirmationDelayedMessage,
+  paymentWasRefunded,
+  unansweredCloseMessage,
 } from "../services/payments/paymentConfirmation";
 import { workshopPublicKeys } from "../services/workshops/workshops.keys";
 import { formatWorkshopPrice } from "./workshopHelpers";
+
+const PhoneVerificationDialog = lazy(
+  () => import("../auth/PhoneVerificationDialog"),
+);
 
 /**
  * Pay for a workshop seat: the same checkout as a quiz pass. The order is
@@ -35,7 +42,7 @@ export function WorkshopPayButton({
   const queryClient = useQueryClient();
   const { data: user } = useCurrentUser();
   const createOrder = useCreateCheckoutOrder();
-  const releaseOrder = useReleaseCheckoutOrder();
+  const closedWindow = useClosedPaymentWindow();
   const verify = useVerifyPayment();
   const awaitPaidOrder = useAwaitPaidOrder();
   const checkoutIntentRef = useRef<{ intent: string; key: string } | null>(
@@ -47,6 +54,7 @@ export function WorkshopPayButton({
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [needsPhone, setNeedsPhone] = useState(false);
 
   const finish = async (orderId: string) => {
     trackAnalyticsEvent("payment_confirmed", {
@@ -78,6 +86,17 @@ export function WorkshopPayButton({
     setErrorMessage(paymentConfirmationDelayedMessage("workshop"));
   };
 
+  /** A window that closed with a payment for it perhaps still on its way. */
+  const followUpUnansweredClose = async (orderId: string) => {
+    setIsProcessing(false);
+    setNotice(null);
+    setErrorMessage(unansweredCloseMessage("workshop"));
+    if (await closedWindow.watch(orderId)) {
+      setErrorMessage(null);
+      await finish(orderId);
+    }
+  };
+
   const pay = async () => {
     setIsProcessing(true);
     setErrorMessage(null);
@@ -102,14 +121,15 @@ export function WorkshopPayButton({
         await finish(order.order.id);
         return;
       }
-      const releaseThisOrder = () =>
-        void releaseOrder
-          .mutateAsync(order.order.id)
-          .then((result) => {
-            if (result.released) checkoutIntentRef.current = null;
-          })
-          .catch(() => undefined)
-          .finally(() => setIsProcessing(false));
+      // Set once a payment was taken and is being refunded (it arrived after
+      // the order had expired): no seat was bought.
+      let paymentRefunded = false;
+      const releaseThisOrder = async () => {
+        const result = await closedWindow.release(order.order.id);
+        if (result.released) checkoutIntentRef.current = null;
+        setIsProcessing(false);
+        return result.mayStillArrive;
+      };
 
       await openGatewayCheckout(
         {
@@ -123,8 +143,19 @@ export function WorkshopPayButton({
         },
         {
           onPaid: async (proof) => {
+            closedWindow.stopWatching();
             try {
-              await verify.mutateAsync({ orderId: order.order.id, ...proof });
+              const result = await verify.mutateAsync({
+                orderId: order.order.id,
+                ...proof,
+              });
+              if (paymentWasRefunded(result)) {
+                paymentRefunded = true;
+                checkoutIntentRef.current = null;
+                setIsProcessing(false);
+                setErrorMessage(PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE);
+                return;
+              }
               await finish(order.order.id);
             } catch {
               await confirmPaidOrder(order.order.id);
@@ -133,12 +164,15 @@ export function WorkshopPayButton({
           onDismissed: () => {
             const confirmation = paymentConfirmationRef.current;
             if (confirmation && !confirmation.signal.aborted) return;
+            if (paymentRefunded) return;
             trackAnalyticsEvent("payment_result", {
               orderId: order.order.id,
               outcome: "dismissed",
               props: { item: "workshop" },
             });
-            releaseThisOrder();
+            void releaseThisOrder().then((mayStillArrive) => {
+              if (mayStillArrive) void followUpUnansweredClose(order.order.id);
+            });
           },
           onBlocked: (message) => {
             trackAnalyticsEvent("payment_result", {
@@ -147,12 +181,23 @@ export function WorkshopPayButton({
               props: { item: "workshop" },
             });
             setErrorMessage(message);
-            releaseThisOrder();
+            void releaseThisOrder();
+          },
+          onClosedUnanswered: () => {
+            if (!paymentRefunded) void followUpUnansweredClose(order.order.id);
           },
         },
       );
     } catch (error: unknown) {
       setIsProcessing(false);
+      // The server asks for the number of a new account that has none.
+      if (
+        (error as { code?: string } | null)?.code ===
+        "PHONE_VERIFICATION_REQUIRED"
+      ) {
+        setNeedsPhone(true);
+        return;
+      }
       setErrorMessage(
         readCheckoutStartError(error, "The payment could not be started."),
       );
@@ -184,6 +229,19 @@ export function WorkshopPayButton({
         <p className="text-[13px] leading-5 text-rose-500" role="alert">
           {errorMessage}
         </p>
+      ) : null}
+      {needsPhone ? (
+        <Suspense fallback={null}>
+          <PhoneVerificationDialog
+            purpose="pay"
+            savedPhoneNo={user && !user.mobileVerified ? user.phoneNo : null}
+            onClose={() => setNeedsPhone(false)}
+            onVerified={() => {
+              setNeedsPhone(false);
+              void pay();
+            }}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

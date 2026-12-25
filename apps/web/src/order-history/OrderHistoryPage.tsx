@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { ReceiptIcon as Receipt } from "@phosphor-icons/react/Receipt";
@@ -6,7 +7,9 @@ import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/Warnin
 import type { NavigateTo } from "../routing/navigation";
 import { PageHeading } from "../components/PageHeading";
 import { OrderHistoryFiltersBar } from "./OrderHistoryFiltersBar";
-import { OrderHistoryInvoiceModal } from "./OrderHistoryInvoiceModal";
+import { SidePanel } from "../components/SidePanel";
+import { usePanelItem } from "../components/usePanelItem";
+import { OrderHistoryDetails } from "./OrderHistoryDetails";
 import { OrderHistoryPagination } from "./OrderHistoryPagination";
 import { OrderHistoryTable } from "./OrderHistoryTable";
 import { useOrderHistoryFilter } from "./useOrderHistoryFilter";
@@ -27,6 +30,7 @@ export function OrderHistoryPage({
   setNotice,
 }: OrderHistoryPageProps) {
   const {
+    orders,
     paginatedOrders,
     totalFilteredCount,
     totalLoadedCount,
@@ -44,11 +48,10 @@ export function OrderHistoryPage({
     totalPages,
     sortOrder,
     toggleSortOrder,
-    selectedReceiptOrder,
-    setSelectedReceiptOrder,
     resetFilters,
     isLoading,
     isError,
+    isFetchNextPageError,
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
@@ -57,6 +60,13 @@ export function OrderHistoryPage({
 
   usePageSearchShortcut("order-history-search-input");
 
+  const panel = usePanelItem(
+    "order",
+    paginatedOrders,
+    (order) => order.id,
+    // A link can name an order of a later page.
+    orders,
+  );
   const requestRefund = useRequestRefund();
   const [refundOrder, setRefundOrder] = useState<OrderHistoryItem | null>(null);
   const [refundError, setRefundError] = useState<string | null>(null);
@@ -123,7 +133,7 @@ export function OrderHistoryPage({
         />
 
         <span
-          className="inline-flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl bg-(--accent)/12 text-(--accent)"
+          className="inline-flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl bg-(--accent)/12 text-(--accent-ink,var(--accent))"
           aria-hidden="true"
         >
           <Receipt size={26} weight="duotone" />
@@ -150,7 +160,7 @@ export function OrderHistoryPage({
           <ElevatedCard as="div" className="grid min-h-72 place-items-center">
             <CircleNotch
               size={32}
-              className="animate-spin text-(--accent)"
+              className="animate-spin text-(--accent-ink,var(--accent))"
               aria-label="Loading"
             />
           </ElevatedCard>
@@ -177,13 +187,23 @@ export function OrderHistoryPage({
               orders={paginatedOrders}
               sortOrder={sortOrder}
               onToggleSortOrder={toggleSortOrder}
-              onViewInvoice={setSelectedReceiptOrder}
+              openOrderId={panel.item?.id ?? null}
+              onViewInvoice={(order) => panel.open(order.id)}
               onDownloadReceipt={handleDownloadReceipt}
               onRequestRefund={openRefund}
               onNavigatePage={onNavigatePage}
               setNotice={setNotice}
             />
-            {hasNextPage && (
+            {isFetchNextPageError && !isFetchingNextPage ? (
+              <InfiniteListEnd
+                hasNextPage={hasNextPage}
+                isFetchingNextPage={isFetchingNextPage}
+                isFetchNextPageError
+                fetchNextPage={() => fetchNextPage()}
+                label="purchases"
+              />
+            ) : null}
+            {hasNextPage && (!isFetchNextPageError || isFetchingNextPage) && (
               <div className="flex justify-center pt-4">
                 <button
                   type="button"
@@ -200,7 +220,7 @@ export function OrderHistoryPage({
                     <span className="inline-flex items-center">
                       <CircleNotch
                         size={15}
-                        className="animate-spin text-(--accent)"
+                        className="animate-spin text-(--accent-ink,var(--accent))"
                         aria-hidden="true"
                       />
                     </span>
@@ -235,7 +255,7 @@ export function OrderHistoryPage({
             }}
           >
             <div
-              className="mb-4 flex size-14 sm:size-16 items-center justify-center rounded-2xl sm:rounded-[20px] border border-[color-mix(in_srgb,var(--accent)_22%,transparent)] bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface-strong))] text-(--accent) shadow-[0_12px_24px_color-mix(in_srgb,var(--accent-shadow)_22%,transparent)]"
+              className="mb-4 flex size-14 sm:size-16 items-center justify-center rounded-2xl sm:rounded-[20px] border border-[color-mix(in_srgb,var(--accent)_22%,transparent)] bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface-strong))] text-(--accent-ink,var(--accent)) shadow-[0_12px_24px_color-mix(in_srgb,var(--accent-shadow)_22%,transparent)]"
               aria-hidden="true"
             >
               <Receipt size={30} weight="duotone" />
@@ -285,13 +305,19 @@ export function OrderHistoryPage({
         )}
       </section>
 
-      {/* Invoice Modal */}
-      <OrderHistoryInvoiceModal
-        order={selectedReceiptOrder}
-        isOpen={Boolean(selectedReceiptOrder)}
-        onClose={() => setSelectedReceiptOrder(null)}
-        onDownloadReceipt={handleDownloadReceipt}
-      />
+      <SidePanel
+        {...panel.props}
+        noun="purchase"
+        storageKey="veolms-purchase-panel-width"
+        wideList
+      >
+        {panel.item ? (
+          <OrderHistoryDetails
+            order={panel.item}
+            onDownloadReceipt={handleDownloadReceipt}
+          />
+        ) : null}
+      </SidePanel>
 
       <RefundRequestDialog
         key={refundOrder?.id ?? "closed"}

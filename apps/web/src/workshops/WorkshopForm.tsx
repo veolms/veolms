@@ -1,4 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   WORKSHOP_DEFAULT_CURRENCY,
   WORKSHOP_DEFAULT_TIME_ZONE,
@@ -7,21 +14,23 @@ import {
   type WorkshopAdmin,
   type WorkshopSessionInput,
 } from "@veolms/contracts";
-import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { Button } from "../components/Button";
+import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { ThemedSelect } from "../ThemedSelect";
 import { QuizRichTextField } from "../quizzes/QuizRichTextField";
 import { getApiError } from "../lib/api-error";
 import {
+  autosyncManager,
+  readAutosyncDraftSync,
   removeAutosyncDraft,
+  saveAutosyncDraft,
   useAutosync,
   type AutosyncKey,
 } from "../lib/autosync";
-import type { NavigateTo } from "../routing/navigation";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
 import { useMyCourses } from "../services/courses";
@@ -52,26 +61,37 @@ import {
 } from "./WorkshopSessionsField";
 import { WorkshopRecordingField } from "./WorkshopRecordingField";
 import { WorkshopRegistrantsSection } from "./WorkshopRegistrantsSection";
-import { WorkshopStateCard } from "./WorkshopStateCard";
 import { WorkshopSaveStatus } from "./WorkshopSaveStatus";
-import { WorkshopStatusPanel } from "./WorkshopStatusPanel";
-import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
-import { WORKSHOPS_ADMIN_PATH, workshopEditPath } from "./WorkshopsAdminPage";
+import { WorkshopWaitingFoot } from "./WorkshopWaitingFoot";
+import {
+  describeWaitingChange,
+  learnersStillSee,
+  sameSessions,
+  type WaitingParts,
+} from "./workshopWaitingChange";
+import {
+  WorkshopManageActions,
+  WorkshopPublish,
+  WorkshopStatusLine,
+} from "./WorkshopStatusPanel";
 import {
   browserTimeZone,
   fieldClass,
   selectTriggerClass,
-  surfaceClass,
 } from "./workshopHelpers";
 
-export interface WorkshopBuilderPageProps {
-  workshopId?: string | null;
-  onNavigatePage?: NavigateTo;
+export interface WorkshopFormProps {
+  /** The workshop to edit; "create" for a new one. */
+  workshopId: string;
+  /** The first save of a new workshop made it. The form stays as it is. */
+  onCreated: (workshopId: string) => void;
+  /** Deleted, or not found: the panel closes. */
+  onDone: () => void;
   setNotice?: (message: string) => void;
 }
 
 function RequiredMark() {
-  return <span className="text-(--accent)"> *</span>;
+  return <span className="text-(--accent-ink,var(--accent))"> *</span>;
 }
 
 function FieldLabel({
@@ -119,7 +139,7 @@ function EditorTabs({
     <div
       role="tablist"
       aria-label="Workshop editor"
-      className="-mx-1 flex gap-1 overflow-x-auto border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-1 pb-3"
+      className="flex shrink-0 gap-1 overflow-x-auto border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-2"
     >
       {EDITOR_TABS.map(([tab, label]) => (
         <button
@@ -128,7 +148,7 @@ function EditorTabs({
           role="tab"
           aria-selected={value === tab}
           onClick={() => onChange(tab)}
-          className={`shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-[13px] font-semibold ${
+          className={`shrink-0 cursor-pointer rounded-lg px-3 py-1.5 text-[13px] font-semibold pointer-coarse:min-h-11 ${
             value === tab
               ? "bg-(--surface-strong) text-(--text)"
               : "text-(--muted) hover:text-(--text)"
@@ -152,7 +172,7 @@ function slugFromTitle(title: string): string {
     .replace(/-+$/g, "");
 }
 
-interface FormState {
+interface FormState extends WaitingParts {
   title: string;
   slug: string;
   slugTouched: boolean;
@@ -162,12 +182,7 @@ interface FormState {
   hostUserId: string;
   access: "everyone" | "course";
   courseId: string;
-  isPaid: boolean;
-  priceRupees: string;
-  hasCapacity: boolean;
-  capacity: string;
   resources: ResourceDraft[];
-  sessions: SessionDraft[];
 }
 
 function emptyForm(timeZone: string): FormState {
@@ -217,6 +232,19 @@ function formFromWorkshop(workshop: WorkshopAdmin): FormState {
     })),
     sessions: workshop.sessions.map(sessionDraftFromAdmin),
   };
+}
+
+/**
+ * Whether two forms hold the same saved workshop. A session passing from
+ * upcoming to over is not a change someone made.
+ */
+function sameWorkshop(left: FormState, right: FormState): boolean {
+  const text = (form: FormState) =>
+    JSON.stringify({
+      ...form,
+      sessions: form.sessions.map(({ state: _state, ...session }) => session),
+    });
+  return text(left) === text(right);
 }
 
 function sessionsPayload(
@@ -317,15 +345,29 @@ const NEW_WORKSHOP_DRAFT: AutosyncKey = {
   scope: "editor",
 };
 
-export function WorkshopBuilderPage({
+/** Something under More options keeps the workshop from being saved. */
+function moreOptionsProblem(form: FormState): boolean {
+  return (
+    typeof buildPayload(form) === "string" &&
+    typeof buildPayload({ ...form, isPaid: false, resources: [] }) !== "string"
+  );
+}
+
+/**
+ * A workshop, new or existing, in the Live page's side panel. It saves as it
+ * is typed; once published, a new time, session or price waits for Save.
+ * What every workshop needs is in view; the rest waits under More
+ * options.
+ */
+export function WorkshopForm({
   workshopId,
-  onNavigatePage,
+  onCreated,
+  onDone,
   setNotice,
-}: WorkshopBuilderPageProps) {
-  const isEditMode = Boolean(workshopId && workshopId !== "create");
+}: WorkshopFormProps) {
+  const isEditMode = workshopId !== "create";
   const { data: authUser, isFetched: authUserFetched } = useCurrentUser();
   const storeUser = useAuthStore((state) => state.user);
-  const isAuthReady = Boolean(storeUser) || authUserFetched;
   const user = authUserFetched ? authUser : storeUser;
   const { can } = useCapabilities({ enabled: Boolean(user) });
   const canRead = Boolean(
@@ -333,16 +375,38 @@ export function WorkshopBuilderPage({
   );
   const canManage = Boolean(user && can("workshop.manage"));
 
+  // A change kept in this browser is only compared with a fresh read.
+  const [hadKeptCopy] = useState(
+    () =>
+      isEditMode &&
+      readAutosyncDraftSync({
+        entity: "workshop",
+        entityId: workshopId,
+        scope: "editor",
+      }) !== null,
+  );
   const {
     data: workshop,
     isLoading: isLoadingWorkshop,
+    isFetching: isFetchingWorkshop,
+    isFetchedAfterMount,
     error: loadError,
-  } = useWorkshopAdmin(isEditMode ? workshopId : null);
+    refetch: refetchWorkshop,
+  } = useWorkshopAdmin(isEditMode ? workshopId : null, {
+    refetchOnMount: "always",
+  });
+  const readingAgain =
+    hadKeptCopy && isFetchingWorkshop && !isFetchedAfterMount;
   const publishCheck = useWorkshopPublishCheck(isEditMode ? workshopId : null, {
     enabled: isEditMode && workshop?.status === "draft",
   });
   const { data: myCourses } = useMyCourses({ enabled: canRead });
   const team = useTeamMembers("", { enabled: canRead });
+  // The Host list searches what is loaded, so it needs the whole team.
+  const { hasNextPage, isFetchingNextPage, isError, fetchNextPage } = team;
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage();
+  }, [fetchNextPage, hasNextPage, isError, isFetchingNextPage]);
 
   const createMutation = useCreateWorkshop();
   const updateMutation = useUpdateWorkshop();
@@ -350,6 +414,9 @@ export function WorkshopBuilderPage({
   const unpublishMutation = useUnpublishWorkshop();
   const cancelMutation = useCancelWorkshop();
   const [editorTab, setEditorTab] = useState<EditorTab>("details");
+  const [recordingsOpened, setRecordingsOpened] = useState(false);
+  if (editorTab === "recordings" && !recordingsOpened)
+    setRecordingsOpened(true);
   const deleteMutation = useDeleteWorkshop();
 
   const defaultZone = useMemo(
@@ -366,7 +433,31 @@ export function WorkshopBuilderPage({
   );
   // A new workshop is created by its first save; later saves update it.
   const createdIdRef = useRef<string | null>(null);
+  const createdFromRef = useRef<{
+    draft: FormState;
+    created: WorkshopAdmin;
+  } | null>(null);
+  const formRef = useRef(initialForm);
+  // Nothing is left to save: the workshop was just made, or deleted.
+  const finishedRef = useRef(false);
+  const [uploads, setUploads] = useState<ReadonlySet<string>>(() => new Set());
+  const markUploading = useCallback(
+    (sessionId: string, uploading: boolean) =>
+      setUploads((current) => {
+        if (current.has(sessionId) === uploading) return current;
+        const next = new Set(current);
+        if (uploading) next.add(sessionId);
+        else next.delete(sessionId);
+        return next;
+      }),
+    [],
+  );
+  const [showMore, setShowMore] = useState<boolean | null>(null);
   const slugLocked = Boolean(workshop && workshop.status !== "draft");
+  const isPublished = workshop?.status === "published";
+  // Learners see a published workshop: its times and price wait for Save.
+  const [waitingParts, setWaitingParts] = useState<Partial<WaitingParts>>({});
+  const [isSavingWaiting, setSavingWaiting] = useState(false);
 
   // Every change is kept in this browser at once and sent to the server
   // after a short pause (at the latest within a minute of typing), like
@@ -377,7 +468,11 @@ export function WorkshopBuilderPage({
         ? { entity: "workshop", entityId: workshopId, scope: "editor" }
         : NEW_WORKSHOP_DRAFT,
     initialValue: initialForm,
-    enabled: canManage && (!isEditMode || Boolean(workshop)),
+    enabled: canManage && (!isEditMode || Boolean(workshop)) && !readingAgain,
+    // A new workshop has nothing on the server to be written over.
+    isKeptCopyStale: isEditMode
+      ? (base, server) => !base || !sameWorkshop(base, server)
+      : undefined,
     debounceMs: 1_500,
     maxWaitMs: 60_000,
     validate: (draft) => {
@@ -393,21 +488,141 @@ export function WorkshopBuilderPage({
         const update: UpdateWorkshopRequest = {
           ...payload,
           ...(slugLocked ? { slug: undefined } : {}),
+          // Learners hear of moved sessions: only Save sends those.
+          ...(isPublished ? { sessions: undefined } : {}),
         };
         return updateMutation.mutateAsync({ workshopId: id, payload: update });
       }
       const created = await createMutation.mutateAsync(payload);
       createdIdRef.current = created.id;
+      createdFromRef.current = { draft, created };
       removeAutosyncDraft(NEW_WORKSHOP_DRAFT);
-      onNavigatePage?.(workshopEditPath(created.id));
+      // Someone on their way out is not brought back to it.
+      if (
+        openRef.current &&
+        !leavingRef.current &&
+        !autosyncManager.isLeaving()
+      ) {
+        finishedRef.current = true;
+        onCreated(created.id);
+      }
       return created;
     },
     onSynced: (saved) => formFromWorkshop(saved),
   });
-  const form = autosync.value;
+  const saved = autosync.value;
+  const form: FormState = isPublished ? { ...saved, ...waitingParts } : saved;
+  formRef.current = form;
+  const waiting =
+    isPublished && workshop
+      ? describeWaitingChange({
+          saved,
+          now: form,
+          priceApplies: form.access === "everyone",
+          currency: workshop.currency,
+          invited: workshop.invitedCount,
+        })
+      : null;
+  // Changed and changed back: nothing waits, so nothing is held against a
+  // newer time someone else saves.
+  const holdsNothing =
+    isPublished && !waiting && Object.keys(waitingParts).length > 0;
+  useEffect(() => {
+    if (holdsNothing) setWaitingParts({});
+  }, [holdsNothing]);
+  // A save can end after the panel has closed: it must not open it again.
+  const openRef = useRef(true);
+  /** The panel was asked to close while that save still ran. */
+  const leavingRef = useRef(false);
+  useEffect(() => {
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    finishedRef.current = false;
+  }, [workshopId]);
+  // A workshop just made gets its own address, and with it its own draft.
+  // What was typed since its first save goes on there: put aside before
+  // useAutosync, whose effects run after this one, looks for it.
+  useLayoutEffect(() => {
+    const made = createdFromRef.current;
+    if (!made || made.created.id !== workshopId) return;
+    createdFromRef.current = null;
+    removeAutosyncDraft(NEW_WORKSHOP_DRAFT);
+    const typed = formRef.current;
+    if (typed === made.draft) return;
+    const saved = formFromWorkshop(made.created);
+    saveAutosyncDraft<FormState>(
+      { entity: "workshop", entityId: workshopId, scope: "editor" },
+      {
+        ...typed,
+        sessions:
+          typed.sessions === made.draft.sessions
+            ? saved.sessions
+            : typed.sessions,
+      },
+      saved,
+    );
+  }, [workshopId]);
+
+  const payload = buildPayload(form);
+  /** What is missing before it can be saved. */
+  const problem = typeof payload === "string" ? payload : null;
+  const savedPayload = waiting ? buildPayload(saved) : payload;
+  /** What the waiting change itself still lacks. */
+  const waitingProblem = typeof savedPayload === "string" ? null : problem;
+
+  // Asked as the panel is about to close or step on. What can be saved is
+  // sent at once and needs no question; the rest does.
+  const mayLeave = () => {
+    if (finishedRef.current) return true;
+    if (uploads.size > 0) return false;
+    // On its way: leaving does not stop it, and its end is told either way.
+    if (isSavingWaiting) return true;
+    // The kept copy stays in this browser and is asked about next time.
+    if (autosync.isCopyHeld) return true;
+    if (waiting) {
+      // The rest needs no question; what waits does.
+      void autosync.flush().catch(() => undefined);
+      return false;
+    }
+    if (problem || !navigator.onLine) return false;
+    leavingRef.current = true;
+    void autosync.flush().catch(() => {
+      setNotice?.(
+        "The last change to the workshop was not saved. Open it again to try once more.",
+      );
+    });
+    return true;
+  };
 
   const patch = (changes: Partial<FormState>) => {
-    autosync.update((current) => ({ ...current, ...changes }));
+    leavingRef.current = false;
+    if (!isPublished) {
+      autosync.update((current) => ({ ...current, ...changes }));
+      return;
+    }
+    const { sessions, isPaid, priceRupees, hasCapacity, capacity, ...rest } =
+      changes;
+    const seats = { hasCapacity, capacity };
+    const seatsWait = form.isPaid && !saved.isPaid;
+    const given = <T extends object>(parts: T) =>
+      Object.fromEntries(
+        Object.entries(parts).filter(([, value]) => value !== undefined),
+      ) as Partial<T>;
+    const waits = given({
+      sessions,
+      isPaid,
+      priceRupees,
+      ...(seatsWait ? seats : {}),
+    });
+    const goes = given({ ...rest, ...(seatsWait ? {} : seats) });
+    if (Object.keys(waits).length > 0)
+      setWaitingParts((current) => ({ ...current, ...waits }));
+    if (Object.keys(goes).length > 0)
+      autosync.update((current) => ({ ...current, ...goes }) as FormState);
   };
 
   const courses = useMemo(
@@ -438,7 +653,10 @@ export function WorkshopBuilderPage({
   }, [team.data?.pages, user, workshop]);
 
   // Autosaves are not "busy": the fields stay editable while one is sent.
+  // A held copy locks the form until one of the two is chosen.
   const isBusy =
+    autosync.isCopyHeld ||
+    isSavingWaiting ||
     publishMutation.isPending ||
     unpublishMutation.isPending ||
     cancelMutation.isPending ||
@@ -457,96 +675,157 @@ export function WorkshopBuilderPage({
       await action();
       setNotice?.(notice);
     } catch (caught) {
-      setErrorMessage(getApiError(caught).message);
+      const { message } = getApiError(caught);
+      if (openRef.current) setErrorMessage(message);
+      else setNotice?.(`The workshop was not changed. ${message}`);
     }
   };
 
-  if (!isAuthReady || (isEditMode && isLoadingWorkshop)) {
-    return (
-      <main className="mx-auto w-full max-w-[1320px]">
-        <CenteredLoadingSpinner
-          label="Loading workshop"
-          className="min-h-52 py-24"
-        />
-      </main>
+  const saveWaiting = async () => {
+    if (!workshop || !waiting || typeof payload === "string") return;
+    if (!navigator.onLine) {
+      setErrorMessage("You are offline. Save again once you are back online.");
+      return;
+    }
+    const sessionsWait = !sameSessions(saved.sessions, form.sessions);
+    const { tells } = waiting;
+    setSavingWaiting(true);
+    await run(
+      async () => {
+        // What saves by itself first: a save on its way holds the old times.
+        await autosync.flush();
+        const updated = formFromWorkshop(
+          await updateMutation.mutateAsync({
+            workshopId: workshop.id,
+            payload: {
+              ...(sessionsWait ? { sessions: payload.sessions } : {}),
+              ...(form.access === "everyone"
+                ? {
+                    priceMinor: payload.priceMinor,
+                    currency: payload.currency,
+                    capacity: payload.capacity,
+                  }
+                : {}),
+            },
+          }),
+        );
+        autosync.mergeFromServer({
+          sessions: updated.sessions,
+          isPaid: updated.isPaid,
+          priceRupees: updated.priceRupees,
+          hasCapacity: updated.hasCapacity,
+          capacity: updated.capacity,
+        });
+        setWaitingParts({});
+      },
+      tells > 0
+        ? `Saved. ${tells === 1 ? "1 learner is" : `${tells} learners are`} being told.`
+        : "Saved. Learners see it now.",
     );
-  }
-  if (!canRead || (!isEditMode && !canManage)) {
-    return <WorkshopsAccessDenied onNavigatePage={onNavigatePage} />;
-  }
-  if (isEditMode && !workshop) {
+    setSavingWaiting(false);
+  };
+
+  const header = (
+    <SidePanelHeader
+      title={
+        !isEditMode ? "New workshop" : canManage ? "Edit workshop" : "Workshop"
+      }
+    />
+  );
+
+  if (isEditMode && (!workshop || readingAgain)) {
     return (
-      <main className="mx-auto grid w-full max-w-[1320px] gap-4">
-        <WorkshopStateCard
-          icon={<WarningCircle size={26} weight="duotone" />}
-          title="Workshop not found"
-          message={loadError?.message || "It may have been deleted."}
-        >
-          <Button onClick={() => onNavigatePage?.(WORKSHOPS_ADMIN_PATH)}>
-            Back to workshops
-          </Button>
-        </WorkshopStateCard>
-      </main>
+      <>
+        {header}
+        {isLoadingWorkshop || readingAgain ? (
+          <CenteredLoadingSpinner label="Loading workshop" className="py-24" />
+        ) : (
+          <div className="p-5 text-sm">
+            <p role="alert" className="m-0 mb-4 text-(--text)">
+              {loadError?.message || "This workshop may have been deleted."}
+            </p>
+            <Button onClick={() => void refetchWorkshop()}>Try again</Button>
+          </div>
+        )}
+      </>
     );
   }
 
   const readOnly = !canManage || isBusy;
-  const firstSession = form.sessions
-    .map((session) => ({ session, instants: sessionDraftInstants(session) }))
-    .filter((item) => item.instants)
-    .sort(
-      (a, b) => a.instants!.startsAt.getTime() - b.instants!.startsAt.getTime(),
-    )[0];
-  const hasExtras = Boolean(
-    form.summary ||
-    form.description ||
-    form.cover.coverUrl ||
-    form.isPaid ||
-    form.resources.length > 0,
-  );
-  const previewPriceMinor = form.isPaid
-    ? Math.round((Number(form.priceRupees) || 0) * 100)
-    : null;
+  const moreOpen = showMore ?? moreOptionsProblem(form);
+  const hostName = hosts.find(([id]) => id === form.hostUserId)?.[1];
+  // What is set under More options shows while they are folded.
+  const moreSummary =
+    [
+      form.summary || form.description ? "Description" : null,
+      form.cover.coverUrl ? "Cover" : null,
+      hostName ? `Host: ${hostName}` : null,
+      form.isPaid && form.access === "everyone"
+        ? `₹${form.priceRupees || 0}`
+        : null,
+      form.resources.length > 0
+        ? `${form.resources.length} ${form.resources.length === 1 ? "link" : "links"}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(", ") || "Summary, cover, host, price";
 
   return (
-    <main className="mx-auto grid w-full max-w-[1800px] gap-6">
-      <header>
-        <button
-          type="button"
-          onClick={() => onNavigatePage?.(WORKSHOPS_ADMIN_PATH)}
-          className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-(--muted) hover:text-(--text) cursor-pointer"
-        >
-          <ArrowLeft size={16} weight="bold" />
-          Back to workshops
-        </button>
-        <h1 className="m-0 text-[clamp(1.8rem,2.4vw,2.15rem)] font-bold leading-tight tracking-[-0.035em] text-(--text)">
-          {isEditMode ? form.title || "Edit workshop" : "Create workshop"}
-        </h1>
-        <p className="mt-1.5 mb-0 text-[0.88rem] leading-6 text-(--muted)">
-          Name it, pick a time, publish. It saves as you type.
-        </p>
-      </header>
-
-      {errorMessage ? (
-        <div
-          role="alert"
-          className="flex items-center gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-500"
-        >
-          <WarningCircle size={18} weight="bold" className="shrink-0" />
-          <span>{errorMessage}</span>
-        </div>
+    <>
+      <UnsavedPanelGuard
+        unsaved={
+          (autosync.isDirty && !autosync.isCopyHeld) ||
+          uploads.size > 0 ||
+          waiting !== null
+        }
+        allows={mayLeave}
+        title={
+          uploads.size > 0
+            ? "Stop the upload?"
+            : waiting
+              ? "Leave without saving?"
+              : "Not saved yet"
+        }
+        description={
+          uploads.size > 0
+            ? "The recording is still uploading. If you leave, it stops and you have to start again."
+            : waiting
+              ? `${waiting.title}. If you leave, learners keep what they see now.`
+              : `${problem ?? "This workshop can't be saved right now."} If you leave, what you typed is kept on this device only, until you open it again.`
+        }
+      />
+      {header}
+      {workshop ? (
+        <EditorTabs value={editorTab} onChange={setEditorTab} />
       ) : null}
-
-      <div className="grid w-full min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,0.42fr)]">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void autosync.flush().catch(() => undefined);
-          }}
-          className={`${surfaceClass} flex min-w-0 flex-col gap-8 p-5 sm:p-6`}
-        >
-          {workshop ? (
-            <EditorTabs value={editorTab} onChange={setEditorTab} />
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void autosync.flush().catch(() => undefined);
+        }}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <div className="@container flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
+          <WorkshopStatusLine workshop={workshop ?? null} />
+          {autosync.isCopyHeld ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/12 px-3 py-2 text-sm text-(--text)"
+            >
+              <span>
+                This is a copy kept on this device that was never saved. The
+                workshop may have changed since. Saving your copy replaces what
+                is saved now, newer sessions included.
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="quiet" onClick={autosync.saveHeldCopy}>
+                  Save my copy
+                </Button>
+                <Button variant="quiet" onClick={autosync.discard}>
+                  Discard my copy
+                </Button>
+              </div>
+            </div>
           ) : null}
           {editorTab === "details" ? (
             <div className="grid gap-6">
@@ -575,6 +854,11 @@ export function WorkshopBuilderPage({
                   onChange={(sessions) => patch({ sessions })}
                   disabled={readOnly}
                   defaultTimeZone={defaultZone}
+                  stillSeen={
+                    isPublished
+                      ? (session) => learnersStillSee(saved.sessions, session)
+                      : undefined
+                  }
                 />
               </div>
 
@@ -582,7 +866,7 @@ export function WorkshopBuilderPage({
                 <FieldLabel htmlFor="workshop-access">
                   Who it&apos;s for
                 </FieldLabel>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-2 @md:grid-cols-2">
                   <div className={`${fieldClass} flex w-full items-center`}>
                     <ThemedSelect
                       id="workshop-access"
@@ -618,22 +902,32 @@ export function WorkshopBuilderPage({
                 </div>
               </div>
 
-              <details
-                className="group/more rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)]"
-                open={hasExtras || undefined}
-              >
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-(--text) [&::-webkit-details-marker]:hidden">
-                  <span>More options</span>
-                  <span className="flex items-center gap-1.5 text-[12px] font-normal text-(--muted)">
-                    Summary, cover, host, price
-                    <CaretRight
-                      size={13}
-                      weight="bold"
-                      className="transition-transform group-open/more:rotate-90"
-                    />
+              <div className="border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] pt-4">
+                <button
+                  type="button"
+                  aria-expanded={moreOpen}
+                  onClick={() => setShowMore(!moreOpen)}
+                  className="flex min-h-11 w-full cursor-pointer items-center gap-2 text-left"
+                >
+                  <CaretRight
+                    size={14}
+                    weight="bold"
+                    aria-hidden="true"
+                    className={`shrink-0 text-(--muted) transition-transform ${moreOpen ? "rotate-90" : ""}`}
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-(--text)">
+                      More options
+                    </span>
+                    {moreOpen ? null : (
+                      <span className="block truncate text-xs text-(--muted)">
+                        {moreSummary}
+                      </span>
+                    )}
                   </span>
-                </summary>
-                <div className="grid gap-5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] p-4">
+                </button>
+                {/* Kept while folded: a cover may still be uploading. */}
+                <div className="mt-4 grid gap-5" hidden={!moreOpen}>
                   <div className="min-w-0">
                     <FieldLabel
                       htmlFor="workshop-summary"
@@ -668,10 +962,11 @@ export function WorkshopBuilderPage({
                       documentId={`workshop-${workshopId ?? "new"}-description`}
                       placeholder="What you will cover and what to prepare."
                       minHeight="min-h-28"
+                      disabled={readOnly}
                     />
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid gap-4 @md:grid-cols-2">
                     <div className="min-w-0">
                       <FieldLabel>Cover image</FieldLabel>
                       <WorkshopCoverUpload
@@ -768,13 +1063,15 @@ export function WorkshopBuilderPage({
                     />
                   </div>
                 </div>
-              </details>
+              </div>
             </div>
           ) : null}
 
-          {editorTab === "recordings" && workshop ? (
+          {/* Stays while the other tabs are used: a recording may still be
+              uploading. */}
+          {recordingsOpened && workshop ? (
             workshop.sessions.length > 0 ? (
-              <div className="grid gap-3">
+              <div className="grid gap-3" hidden={editorTab !== "recordings"}>
                 {workshop.sessions.map((session, index) => (
                   <WorkshopRecordingField
                     key={session.id}
@@ -790,11 +1087,17 @@ export function WorkshopBuilderPage({
                     session={session}
                     index={index}
                     disabled={!canManage}
+                    onUploadingChange={markUploading}
                   />
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-(--muted)">No sessions yet.</p>
+              <p
+                className="text-sm text-(--muted)"
+                hidden={editorTab !== "recordings"}
+              >
+                No sessions yet.
+              </p>
             )
           ) : null}
 
@@ -805,96 +1108,142 @@ export function WorkshopBuilderPage({
             />
           ) : null}
 
-          {canManage ? (
-            <div className="relative flex min-h-10 items-center border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] pt-4">
-              <Button
-                type="button"
-                variant="quiet"
-                elevation="flat"
-                onClick={() => onNavigatePage?.(WORKSHOPS_ADMIN_PATH)}
+          {canManage && workshop && editorTab === "details" ? (
+            <WorkshopManageActions
+              workshop={workshop}
+              isBusy={isBusy}
+              onEmailLearners={(audience) =>
+                void (async () => {
+                  if (!workshop) return;
+                  setErrorMessage(null);
+                  if (waiting) {
+                    setErrorMessage(
+                      `${waiting.title}, so the email would say the old one. Save it or put it back first.`,
+                    );
+                    return;
+                  }
+                  try {
+                    const { queued } = await workshopsService.emailLearners(
+                      workshop.id,
+                      audience,
+                    );
+                    setNotice?.(
+                      queued
+                        ? "The details are being emailed."
+                        : "That email went out in the last 10 minutes. Try again later.",
+                    );
+                  } catch (caught) {
+                    setErrorMessage(getApiError(caught).message);
+                  }
+                })()
+              }
+              onUnpublish={() =>
+                void run(async () => {
+                  if (!workshop) return;
+                  await unpublishMutation.mutateAsync(workshop.id);
+                  // A draft again: nobody sees it, so what waited is saved.
+                  autosync.update((current) => ({
+                    ...current,
+                    ...waitingParts,
+                  }));
+                  setWaitingParts({});
+                }, "Workshop unpublished. It is a draft again.")
+              }
+              onCancel={(reason, refundPaid) =>
+                void run(
+                  async () => {
+                    if (!workshop) return;
+                    await cancelMutation.mutateAsync({
+                      workshopId: workshop.id,
+                      payload: { reason, refundPaid },
+                    });
+                  },
+                  refundPaid
+                    ? "Workshop cancelled. Refunds are on their way."
+                    : "Workshop cancelled.",
+                )
+              }
+              onDelete={() =>
+                void run(async () => {
+                  if (!workshop) return;
+                  await deleteMutation.mutateAsync(workshop.id);
+                  finishedRef.current = true;
+                  onDone();
+                }, "Workshop deleted.")
+              }
+            />
+          ) : null}
+        </div>
+
+        {canManage ? (
+          <div
+            className={`grid shrink-0 gap-3 ${
+              waiting
+                ? "border-0 border-t border-solid border-[color-mix(in_srgb,var(--text)_12%,transparent)] px-5 pt-3.5 pb-4"
+                : "border-t border-(--border) p-4"
+            }`}
+          >
+            {errorMessage ? (
+              <p
+                role="alert"
+                className="m-0 flex items-center gap-2 text-sm text-rose-500"
               >
-                Back
-              </Button>
-              <div className="pointer-events-none absolute inset-x-24 top-4 flex justify-center">
+                <WarningCircle size={18} weight="bold" className="shrink-0" />
+                {errorMessage}
+              </p>
+            ) : null}
+            {waiting ? (
+              <>
                 <WorkshopSaveStatus
                   status={autosync.status}
                   error={autosync.error}
                 />
-              </div>
-            </div>
-          ) : null}
-        </form>
-
-        <WorkshopStatusPanel
-          workshop={workshop ?? null}
-          publishCheck={publishCheck.data}
-          isBusy={isBusy}
-          canManage={canManage}
-          onPublish={(announce) =>
-            void run(
-              async () => {
-                if (!workshop) return;
-                await autosync.flush();
-                await publishMutation.mutateAsync({
-                  workshopId: workshop.id,
-                  announce,
-                });
-              },
-              !announce
-                ? "Workshop published. Learners can see it now."
-                : workshop?.courseId
-                  ? "Workshop published. The course's learners are being emailed."
-                  : "Workshop published. Every learner is being emailed.",
-            )
-          }
-          onEmailLearners={(audience) =>
-            void (async () => {
-              if (!workshop) return;
-              setErrorMessage(null);
-              try {
-                const { queued } = await workshopsService.emailLearners(
-                  workshop.id,
-                  audience,
-                );
-                setNotice?.(
-                  queued
-                    ? "The details are being emailed."
-                    : "That email went out in the last 10 minutes. Try again later.",
-                );
-              } catch (caught) {
-                setErrorMessage(getApiError(caught).message);
-              }
-            })()
-          }
-          onUnpublish={() =>
-            void run(async () => {
-              if (!workshop) return;
-              await unpublishMutation.mutateAsync(workshop.id);
-            }, "Workshop unpublished. It is a draft again.")
-          }
-          onCancel={(reason, refundPaid) =>
-            void run(
-              async () => {
-                if (!workshop) return;
-                await cancelMutation.mutateAsync({
-                  workshopId: workshop.id,
-                  payload: { reason, refundPaid },
-                });
-              },
-              refundPaid
-                ? "Workshop cancelled. Refunds are on their way."
-                : "Workshop cancelled.",
-            )
-          }
-          onDelete={() =>
-            void run(async () => {
-              if (!workshop) return;
-              await deleteMutation.mutateAsync(workshop.id);
-              onNavigatePage?.(WORKSHOPS_ADMIN_PATH);
-            }, "Workshop deleted.")
-          }
-        />
-      </div>
-    </main>
+                <WorkshopWaitingFoot
+                  change={waiting}
+                  problem={waitingProblem}
+                  canSave={problem === null}
+                  isBusy={isBusy}
+                  isSaving={isSavingWaiting}
+                  onSave={() => void saveWaiting()}
+                  onPutBack={() => {
+                    setErrorMessage(null);
+                    setWaitingParts({});
+                  }}
+                />
+              </>
+            ) : (
+              <WorkshopPublish
+                workshop={workshop ?? null}
+                publishCheck={publishCheck.data}
+                isBusy={isBusy}
+                saveStatus={
+                  <WorkshopSaveStatus
+                    status={autosync.status}
+                    error={autosync.error}
+                  />
+                }
+                onPublish={(announce) =>
+                  void run(
+                    async () => {
+                      if (!workshop) return;
+                      await autosync.flush();
+                      await publishMutation.mutateAsync({
+                        workshopId: workshop.id,
+                        announce,
+                      });
+                    },
+                    !announce
+                      ? "Workshop published. Learners can see it now."
+                      : workshop?.courseId
+                        ? "Workshop published. The course's learners are being emailed."
+                        : "Workshop published. Every learner is being emailed.",
+                  )
+                }
+              />
+            )}
+          </div>
+        ) : null}
+      </form>
+    </>
   );
 }

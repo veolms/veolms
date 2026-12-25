@@ -42,6 +42,7 @@ export function StorageFilePreview({
   onClose,
   onDelete,
   formatWhen,
+  paused = false,
 }: {
   files: StorageFile[];
   index: number;
@@ -49,6 +50,8 @@ export function StorageFilePreview({
   onClose: () => void;
   onDelete: (file: StorageFile) => void;
   formatWhen: (file: StorageFile) => string;
+  /** A question stands over the preview: the keys are its own. */
+  paused?: boolean;
 }) {
   useBackDismiss({ open: true, onDismiss: onClose });
   const file = files[index];
@@ -60,6 +63,7 @@ export function StorageFilePreview({
   }, []);
 
   useEffect(() => {
+    if (paused) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopImmediatePropagation();
@@ -72,7 +76,7 @@ export function StorageFilePreview({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [files.length, index, onClose, onIndex]);
+  }, [files.length, index, onClose, onIndex, paused]);
 
   if (!file) return null;
   const url = storageFileUrl(file);

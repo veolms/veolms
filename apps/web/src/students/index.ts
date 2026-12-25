@@ -1,4 +1,4 @@
 export * from "./StudentsPage";
-export * from "./StudentDetailsPage";
+export * from "./StudentDetails";
 export * from "./StudentFiltersBar";
 export * from "./StudentsTable";

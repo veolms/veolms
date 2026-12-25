@@ -3,7 +3,8 @@ import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/Ma
 import { XIcon as X } from "@phosphor-icons/react/X";
 import type { Icon } from "@phosphor-icons/react";
 import type { TeamMemberRole } from "@veolms/contracts";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { filterControlClasses } from "../components/FilterBar";
@@ -63,7 +64,8 @@ export function StatusChip({
 }) {
   const tones = {
     neutral: "border-(--border) bg-(--hover) text-(--muted)",
-    accent: "border-(--accent)/20 bg-(--accent)/10 text-(--accent)",
+    accent:
+      "border-(--accent)/20 bg-(--accent)/10 text-(--accent-ink,var(--accent))",
     success: "border-emerald-500/20 bg-emerald-500/10 text-emerald-400",
     warning: "border-amber-500/20 bg-amber-500/10 text-amber-500",
     danger: "border-rose-500/20 bg-rose-500/10 text-rose-500",
@@ -148,7 +150,7 @@ export function RowMenu({
       <PopoverTrigger
         aria-label={label}
         title="Actions"
-        className="flex size-8 cursor-pointer items-center justify-center rounded-lg border border-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) data-popup-open:border-(--border) data-popup-open:bg-(--hover) data-popup-open:text-(--text)"
+        className="relative tap-area flex size-8 cursor-pointer items-center justify-center rounded-lg border border-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) data-popup-open:border-(--border) data-popup-open:bg-(--hover) data-popup-open:text-(--text)"
       >
         <DotsThreeVertical size={18} weight="bold" />
       </PopoverTrigger>
@@ -330,7 +332,7 @@ export function ListSkeleton({ rows = 4 }: { rows?: number }) {
   );
 }
 
-/** A slide-over's scrolling body and its sticky footer. */
+/** A panel's scrolling body and its sticky footer. */
 export function PanelBody({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">{children}</div>

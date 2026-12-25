@@ -24,7 +24,7 @@ export function WorkshopHostAvatar({
     <span
       aria-hidden="true"
       style={style}
-      className="grid shrink-0 place-items-center rounded-full bg-(--accent)/15 text-[11px] font-bold text-(--accent)"
+      className="grid shrink-0 place-items-center rounded-full bg-(--accent)/15 text-[11px] font-bold text-(--accent-ink,var(--accent))"
     >
       {name.trim().charAt(0).toUpperCase() || "?"}
     </span>
