@@ -254,6 +254,67 @@ for (const [size, width] of [
   });
 }
 
+for (const [size, width] of [
+  ["a laptop", 1600],
+  ["a phone", 390],
+] as const)
+  for (const [name, second, text] of [
+    ["Support", "Category", "Payment or billing"],
+    ["Feedback", "Type", "Idea or suggestion"],
+  ] as const)
+    test(`one Back leaves ${name} on ${size} after two filters, and first closes what is open`, async ({
+      page,
+      academy,
+    }) => {
+      test.slow();
+      await page.setViewportSize({ width, height: 850 });
+      await openTheQueue(page, academy);
+      await page.goto("/students");
+      await title(page, "Students");
+      await menu(page, name);
+      await title(page, name);
+      await choose(page, "Status", [name === "Support" ? "Resolved" : "New"]);
+      await choose(page, second, [text]);
+      const address = () => new URL(page.url()).search;
+      const list = address();
+      expect(new URLSearchParams(list).size).toBe(2);
+      const isLeft = async () => {
+        await page.goBack();
+        await title(page, "Students");
+        await page.goForward();
+        await title(page, name);
+        await expect.poll(address).toBe(list);
+        await expect(
+          allFilters(page).or(filter(page, second)).first(),
+        ).toBeVisible();
+      };
+      await isLeft();
+
+      // The two reports sent by `openTheQueue`: one is a payment, one an idea.
+      const words =
+        name === "Support"
+          ? "Remember the double payment"
+          : "Remember the dark theme";
+      const report = page
+        .locator('[aria-label="Report details"]')
+        .getByRole("heading", { name: words });
+      const open = async () => {
+        await page
+          .getByRole("button", { name: new RegExp(words, "u") })
+          .first()
+          .click();
+        await expect(report).toBeVisible();
+        expect(new URLSearchParams(address()).get("ticket")).toHaveLength(22);
+      };
+      await open();
+      await page.goBack();
+      await expect(report).toHaveCount(0);
+      await expect.poll(address).toBe(list);
+      await title(page, name);
+      // Over a phone's page the closed report leaves one more step behind.
+      if (!isPhone(page)) await isLeft();
+    });
+
 test("the menu brings Support and Feedback back each as it was left", async ({
   page,
   academy,
