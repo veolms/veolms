@@ -1,24 +1,52 @@
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
+import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import type { ShortLink, ShortLinkMode } from "@veolms/contracts";
+import type {
+  OfferCelebration,
+  ShortLink,
+  ShortLinkMode,
+} from "@veolms/contracts";
+import { DEFAULT_OFFER_TITLE } from "@veolms/contracts";
 import { useState, type ComponentType, type FormEvent } from "react";
 
 import { Button } from "../../components/Button";
+import { Checkbox } from "../../components/Checkbox";
 import {
   filterControlClasses,
   filterSelectTriggerClasses,
 } from "../../components/FilterBar";
+import { filterChipClassName } from "../../components/FilterChips";
 import { useDebounce } from "../../hooks/useDebounce";
 import { getApiError } from "../../lib/api-error";
+import { useDeviceDraft } from "../../lib/autosync/useDeviceDraft";
+import { cn } from "../../lib/utils";
+import { RestoredNotice } from "../../marketing/marketingUi";
+import {
+  CHANNEL_LOOKS,
+  CHANNEL_MEDIUMS,
+  LINK_CHANNELS,
+  type LinkChannel,
+} from "../../marketing/sources/channels";
+import { OfferCodeField } from "../../marketing/whatsapp/messages/OfferCodeField";
+import { useCapabilities } from "../../services/authorization";
+import { useCouponById, useCouponsList } from "../../services/coupons";
+import { useCourses } from "../../services/courses";
 import {
   useCreateShortLink,
   useShortLinkPathCheck,
   useUpdateShortLink,
 } from "../../services/links";
 import { ThemedSelect } from "../../ThemedSelect";
-import { linkInputClass, siteHost } from "./linkStyles";
+import { copyWhenReady } from "./LinkBadges";
+import { LinkMessageFields } from "./LinkMessageFields";
+import {
+  linkAddress,
+  linkInputClass,
+  siteHost,
+  toSitePath,
+} from "./linkStyles";
 
 const MODES: readonly {
   value: ShortLinkMode;
@@ -29,13 +57,13 @@ const MODES: readonly {
   {
     value: "redirect",
     label: "Redirect",
-    note: "Visitors are sent on to the destination.",
+    note: "Visitors are sent on to the page.",
     Icon: ArrowSquareOut,
   },
   {
     value: "rewrite",
     label: "Show at this address",
-    note: "The destination's page is shown here, the address stays ours. For plain pages (syllabus, docs); pages that sign in or web apps need a redirect.",
+    note: "The page is shown here, the address stays ours. For plain pages (syllabus, docs); pages that sign in or web apps need a redirect.",
     Icon: Eye,
   },
 ];
@@ -46,11 +74,65 @@ const STATUS_OPTIONS = [
 ] as const;
 
 const fieldLabel = "mb-1.5 block text-xs font-semibold text-(--text-secondary)";
+const optional = <span className="font-normal text-(--muted)">• Optional</span>;
+
+/** A name as a UTM value, as the API writes it: "Diwali Offer!" is "diwali-offer". */
+const utmWord = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/gu, "");
+
+interface FormState {
+  path: string;
+  destination: string;
+  channel: LinkChannel | null;
+  /** Null until typed over: it follows the course and the channel. */
+  name: string | null;
+  couponCode: string;
+  /** A message was asked for, without a coupon. */
+  wantsMessage: boolean;
+  offerTitle: string;
+  offerMessage: string;
+  celebration: OfferCelebration;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  utmContent: string;
+  mode: ShortLinkMode;
+  status: "301" | "302";
+  keepStorage: boolean;
+}
+
+function stateOf(link: ShortLink | undefined): FormState {
+  return {
+    path: link?.path.slice(1) ?? "",
+    destination: link?.destination ?? "",
+    channel: link?.channel ?? null,
+    name: link ? (link.name ?? "") : null,
+    couponCode: link?.couponCode ?? "",
+    wantsMessage: Boolean(
+      link &&
+      (link.celebration || link.offerTitle || link.offerMessage) &&
+      !link.couponCode,
+    ),
+    offerTitle: link?.offerTitle ?? "",
+    offerMessage: link?.offerMessage ?? "",
+    celebration: link?.celebration ?? "poppers",
+    utmSource: link?.utmSource ?? "",
+    utmMedium: link?.utmMedium ?? "",
+    utmCampaign: link?.utmCampaign ?? "",
+    utmContent: link?.utmContent ?? "",
+    mode: link?.mode ?? "redirect",
+    status: link?.redirectStatus === 301 ? "301" : "302",
+    keepStorage: link?.keepStorage ?? false,
+  };
+}
 
 /**
- * Creates a link, or edits one (`link`), inside the Links drawer. The path
- * is checked as it is typed: a page of the app, a reserved address, a
- * profile or another link is refused, with a free path to use instead.
+ * Creates a link, or edits one (`link`), inside the Links drawer: the page it
+ * opens, where it will be shared, its coupon and message; the rest is under
+ * More options. A new link typed but not created is kept on the device.
  */
 export function LinkForm({
   link,
@@ -59,52 +141,128 @@ export function LinkForm({
 }: {
   link?: ShortLink;
   onCancel: () => void;
-  onSaved: (link: ShortLink) => void;
+  /** `copy`: a new link's address on its way to the clipboard. */
+  onSaved: (link: ShortLink, copy?: Promise<boolean>) => void;
 }) {
-  const [path, setPath] = useState(link?.path.slice(1) ?? "");
-  const [destination, setDestination] = useState(link?.destination ?? "");
-  const [mode, setMode] = useState<ShortLinkMode>(link?.mode ?? "redirect");
-  const [status, setStatus] = useState<"301" | "302">(
-    link?.redirectStatus === 301 ? "301" : "302",
-  );
-  const [keepStorage, setKeepStorage] = useState(link?.keepStorage ?? false);
+  const draft = useDeviceDraft<FormState>({
+    key: { entity: "new-link", entityId: "link", scope: "form" },
+    initialValue: stateOf(link),
+    enabled: !link,
+  });
+  const form = draft.value;
+  const patch = (changes: Partial<FormState>) =>
+    draft.setValue((current) => ({ ...current, ...changes }));
+  const [more, setMore] = useState(link?.mode === "rewrite");
   const [error, setError] = useState<string | null>(null);
   const create = useCreateShortLink();
   const update = useUpdateShortLink();
   const saving = create.isPending || update.isPending;
 
-  const debouncedPath = useDebounce(path.trim(), 300);
+  const debouncedPath = useDebounce(form.path.trim(), 300);
   const check = useShortLinkPathCheck(debouncedPath, { linkId: link?.id });
   const result = check.data;
-  const pathIsEmpty = path.trim() === "";
-  const checkIsCurrent = Boolean(result) && debouncedPath === path.trim();
+  const pathIsEmpty = form.path.trim() === "";
+  const checkIsCurrent = Boolean(result) && debouncedPath === form.path.trim();
   const pathRefused =
     !pathIsEmpty && checkIsCurrent && result?.available === false;
   const idSuffix = link?.id ?? "new";
-  // A page on this site (its path, such as /courses/…) can only be a
-  // redirect: showing our own page at another of our addresses would loop.
-  const toOwnPage = destination.trim().startsWith("/");
-  const effectiveMode: ShortLinkMode = toOwnPage ? "redirect" : mode;
+
+  // Only our own pages see a visit, take a coupon and show a message. They
+  // can only be redirects: showing our own page at another of our addresses
+  // would loop.
+  const destination = toSitePath(form.destination);
+  const toOwnPage = destination.startsWith("/");
+  const mode: ShortLinkMode = toOwnPage ? "redirect" : form.mode;
+  // Shown before a page is chosen too, so staff see what a link can do.
+  const takesCampaign = toOwnPage || destination === "";
+
+  const courses = useCourses().data?.courses ?? [];
+  const courseKey = /^\/courses\/([^/?#]+)/u.exec(destination)?.[1];
+  const course = courseKey
+    ? courses.find(({ id, slug }) => id === courseKey || slug === courseKey)
+    : undefined;
+
+  const autoName = [
+    course?.title,
+    form.channel && CHANNEL_LOOKS[form.channel].label,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const name = form.name ?? autoName;
+
+  const { can } = useCapabilities();
+  const mayUseCoupons = can("coupon.manage") && can("coupon.read");
+  const couponCode = takesCampaign ? form.couponCode.trim().toUpperCase() : "";
+  const coupons = useCouponsList({ limit: 100, enabled: mayUseCoupons });
+  const listed = coupons.data?.pages
+    .flatMap((page) => page.items)
+    .find((item) => item.code === couponCode);
+  const coupon = useCouponById(listed?.id).data;
+  const courseIds = coupon?.restrictedCourseIds?.length
+    ? coupon.restrictedCourseIds
+    : null;
+  const wrongCourse =
+    course &&
+    coupon &&
+    (courseIds
+      ? !courseIds.includes(course.id)
+      : Boolean(coupon.restrictedBundleIds?.length));
+
+  const wantsMessage =
+    takesCampaign && (couponCode !== "" || form.wantsMessage);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    const own = (value: string) => (takesCampaign && value.trim()) || null;
     const body = {
-      path: pathIsEmpty ? (result?.suggestion ?? "") : path,
+      path: pathIsEmpty ? (result?.suggestion ?? "") : form.path,
       destination,
-      mode: effectiveMode,
-      redirectStatus: status === "301" ? (301 as const) : (302 as const),
-      keepStorage: effectiveMode === "rewrite" && keepStorage,
+      mode,
+      redirectStatus: form.status === "301" ? (301 as const) : (302 as const),
+      keepStorage: mode === "rewrite" && form.keepStorage,
+      name: name.trim().slice(0, 120) || null,
+      channel: takesCampaign ? form.channel : null,
+      utmSource: own(form.utmSource),
+      utmMedium: own(form.utmMedium),
+      utmCampaign: own(form.utmCampaign),
+      utmContent: own(form.utmContent),
+      couponCode: couponCode || null,
+      celebration: wantsMessage ? form.celebration : null,
+      // With no coupon and no effect, the words are all there is to show.
+      offerTitle: wantsMessage
+        ? form.offerTitle.trim() ||
+          (!couponCode && form.celebration === "none"
+            ? DEFAULT_OFFER_TITLE
+            : null)
+        : null,
+      offerMessage: wantsMessage ? form.offerMessage.trim() || null : null,
     };
     try {
-      const saved = link
-        ? await update.mutateAsync({ id: link.id, body })
-        : await create.mutateAsync(body);
-      onSaved(saved);
+      if (link) {
+        onSaved(await update.mutateAsync({ id: link.id, body }));
+        return;
+      }
+      const made = create.mutateAsync(body);
+      const copy = copyWhenReady(made.then(linkAddress));
+      const saved = await made;
+      draft.forget();
+      onSaved(saved, copy);
     } catch (caught) {
       setError(getApiError(caught).message);
     }
   };
+
+  const utmFields = [
+    ["utmSource", "UTM source", form.channel],
+    ["utmMedium", "UTM medium", form.channel && CHANNEL_MEDIUMS[form.channel]],
+    [
+      "utmCampaign",
+      "UTM campaign",
+      form.channel && utmWord(name || result?.suggestion || form.path),
+    ],
+    ["utmContent", "UTM content", null],
+  ] as const;
 
   return (
     <form
@@ -113,182 +271,348 @@ export function LinkForm({
       aria-label={link ? `Edit ${link.path}` : "New link"}
     >
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5 sm:p-6">
-        <div>
-          <label htmlFor={`link-path-${idSuffix}`} className={fieldLabel}>
-            Short address
-          </label>
-          <div className="flex items-stretch">
-            <span className="flex items-center rounded-l-[10px] border border-r-0 border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface-strong) px-2.5 text-sm text-(--muted)">
-              {siteHost()}/
-            </span>
-            <input
-              id={`link-path-${idSuffix}`}
-              className={`${linkInputClass} rounded-l-none`}
-              value={path}
-              onChange={(event) =>
-                setPath(event.target.value.replace(/^\/+/u, ""))
-              }
-              placeholder={
-                pathIsEmpty && result?.suggestion
-                  ? `${result.suggestion.slice(1)} (suggested)`
-                  : "nodejs"
-              }
-              autoComplete="off"
-              spellCheck={false}
-              aria-invalid={pathRefused}
-              aria-describedby={`link-path-note-${idSuffix}`}
-            />
-          </div>
-          <p
-            id={`link-path-note-${idSuffix}`}
-            className="mt-1.5 min-h-5 text-xs text-(--muted)"
-            aria-live="polite"
-          >
-            {pathIsEmpty ? (
-              "Leave empty to use the suggested short path. Capitals don't matter."
-            ) : checkIsCurrent && result ? (
-              result.available ? (
-                <span className="inline-flex items-center gap-1 text-(--success)">
-                  <CheckCircle size={14} weight="fill" aria-hidden />
-                  {result.path} is free
-                </span>
-              ) : (
-                <span className="inline-flex flex-wrap items-center gap-1 text-rose-500">
-                  <WarningCircle size={14} weight="fill" aria-hidden />
-                  {result.reason}
-                  {result.suggestion && (
-                    <button
-                      type="button"
-                      className="font-semibold text-(--accent) underline-offset-2 hover:underline"
-                      onClick={() => setPath(result.suggestion!.slice(1))}
-                    >
-                      Use {result.suggestion}
-                    </button>
-                  )}
-                </span>
-              )
-            ) : (
-              "Checking…"
-            )}
-          </p>
-        </div>
+        {draft.restored && <RestoredNotice onStartOver={draft.startOver} />}
 
         <div>
           <label
             htmlFor={`link-destination-${idSuffix}`}
             className={fieldLabel}
           >
-            Destination
+            Page to open
           </label>
-          <input
-            id={`link-destination-${idSuffix}`}
-            className={linkInputClass}
-            type="text"
-            inputMode="url"
-            value={destination}
-            onChange={(event) => setDestination(event.target.value)}
-            placeholder="https://example.com/page or /courses/…"
-            required
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <p className="mt-1.5 text-xs text-(--muted)">
-            An https address on another site, or a page on this site by its
-            path, such as /courses/the-complete-javascript-course/overview.
-          </p>
-        </div>
-
-        <fieldset className="flex flex-col gap-2">
-          <legend className={fieldLabel}>When someone opens it</legend>
-          {MODES.map(({ value, label, note, Icon }) => {
-            const unavailable = toOwnPage && value === "rewrite";
-            return (
-              <label
-                key={value}
-                className={`flex items-start gap-3 rounded-xl border p-3 transition-colors ${
-                  unavailable
-                    ? "cursor-not-allowed border-[color-mix(in_srgb,var(--text)_12%,transparent)] opacity-50"
-                    : effectiveMode === value
-                      ? "cursor-pointer border-(--accent) bg-(--accent)/8"
-                      : "cursor-pointer border-[color-mix(in_srgb,var(--text)_12%,transparent)] hover:bg-(--hover)"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name={`link-mode-${idSuffix}`}
-                  value={value}
-                  checked={effectiveMode === value}
-                  disabled={unavailable}
-                  onChange={() => setMode(value)}
-                  aria-label={label}
-                  aria-describedby={`link-mode-note-${value}-${idSuffix}`}
-                  className="mt-1 accent-(--accent)"
-                />
-                <span className="min-w-0">
-                  <span className="flex items-center gap-1.5 text-sm font-semibold text-(--text)">
-                    <Icon size={16} weight="duotone" />
-                    {label}
-                  </span>
-                  <span
-                    id={`link-mode-note-${value}-${idSuffix}`}
-                    className="mt-0.5 block text-xs text-(--muted)"
-                  >
-                    {unavailable
-                      ? "Not for a page on this site: it is sent there instead."
-                      : note}
-                  </span>
-                </span>
-              </label>
-            );
-          })}
-        </fieldset>
-
-        {effectiveMode === "rewrite" && (
-          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] p-3 hover:bg-(--hover)">
-            <input
-              type="checkbox"
-              checked={keepStorage}
-              onChange={(event) => setKeepStorage(event.target.checked)}
-              aria-describedby={`link-keep-note-${idSuffix}`}
-              className="mt-1 accent-(--accent)"
-            />
-            <span className="min-w-0">
-              <span className="block text-sm font-semibold text-(--text)">
-                Keep the page&apos;s settings
-              </span>
-              <span
-                id={`link-keep-note-${idSuffix}`}
-                className="mt-0.5 block text-xs text-(--muted)"
-              >
-                Lets the page remember things like its theme and panel sizes
-                after a reload. It then shares this site&apos;s storage and
-                sign-in, so turn it on only for pages we wrote ourselves.
-              </span>
-            </span>
-          </label>
-        )}
-
-        {effectiveMode === "redirect" && (
-          <div>
-            <span className={fieldLabel} id={`link-status-${idSuffix}`}>
-              Redirect type
-            </span>
+          <div className="grid gap-2">
             <div className={filterControlClasses}>
               <ThemedSelect
-                value={status}
-                onValueChange={(value) => setStatus(value)}
-                options={STATUS_OPTIONS}
-                ariaLabel="Redirect type"
+                value={course?.id ?? ""}
+                onValueChange={(id) => {
+                  const picked = courses.find((item) => item.id === id);
+                  patch({
+                    destination: picked
+                      ? `/courses/${encodeURIComponent(picked.slug || picked.id)}/overview`
+                      : "",
+                  });
+                }}
+                options={[
+                  ["", "Choose a course"],
+                  ...courses.map(({ id, title }) => [id, title] as const),
+                ]}
+                searchable={courses.length > 8}
+                searchPlaceholder="Search courses"
+                ariaLabel="Course"
                 triggerClassName={`${filterSelectTriggerClasses} w-full`}
               />
             </div>
-            {status === "301" && (
-              <p className="mt-1.5 text-xs text-amber-500">
-                Browsers remember a 301 for good: a later edit or pause will not
-                reach people who already opened it.
+            <input
+              id={`link-destination-${idSuffix}`}
+              className={linkInputClass}
+              type="text"
+              inputMode="url"
+              value={form.destination}
+              onChange={(event) => patch({ destination: event.target.value })}
+              onBlur={() => patch({ destination })}
+              placeholder="Or paste an address or path"
+              required
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </div>
+        </div>
+
+        {takesCampaign && (
+          <fieldset>
+            <legend className={fieldLabel}>Where will you share it?</legend>
+            <div className="flex flex-wrap gap-2">
+              {LINK_CHANNELS.map((channel) => {
+                const chosen = form.channel === channel;
+                return (
+                  // Pressed again, it is let go: none is a fine answer.
+                  <button
+                    key={channel}
+                    type="button"
+                    aria-pressed={chosen}
+                    aria-selected={chosen}
+                    onClick={() => patch({ channel: chosen ? null : channel })}
+                    className={cn(filterChipClassName, "cursor-pointer")}
+                  >
+                    {CHANNEL_LOOKS[channel].label}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+
+        <div>
+          <label htmlFor={`link-name-${idSuffix}`} className={fieldLabel}>
+            Name {optional}
+          </label>
+          <input
+            id={`link-name-${idSuffix}`}
+            className={linkInputClass}
+            value={name}
+            maxLength={120}
+            onChange={(event) => patch({ name: event.target.value })}
+            autoComplete="off"
+          />
+        </div>
+
+        {takesCampaign && mayUseCoupons && (
+          <div>
+            <OfferCodeField
+              id={`link-coupon-${idSuffix}`}
+              label="Coupon"
+              noneLabel="No coupon"
+              className="grid-cols-1"
+              value={form.couponCode}
+              max={50}
+              required={false}
+              onChange={(code) => patch({ couponCode: code })}
+            />
+            {wrongCourse && (
+              <p className="mt-1 text-xs text-amber-500" role="status">
+                This coupon is not for {course.title}.
               </p>
             )}
           </div>
+        )}
+
+        {takesCampaign && (
+          <div className="flex flex-col gap-3">
+            {couponCode ? (
+              <span className="text-xs font-semibold text-(--text-secondary)">
+                Message when opened
+              </span>
+            ) : (
+              <Checkbox
+                checked={form.wantsMessage}
+                onCheckedChange={(checked) => patch({ wantsMessage: checked })}
+                label="Message when opened"
+              />
+            )}
+            {wantsMessage && (
+              <LinkMessageFields
+                idSuffix={idSuffix}
+                title={form.offerTitle}
+                message={form.offerMessage}
+                celebration={form.celebration}
+                coupon={
+                  listed
+                    ? {
+                        code: listed.code,
+                        discountType: listed.discountType,
+                        discountValue: listed.discountValue,
+                        expiresAt: new Date(listed.expiresAt).toISOString(),
+                        courseIds,
+                        state: "active",
+                      }
+                    : null
+                }
+                applied={Boolean(course) && !wrongCourse}
+                onChange={patch}
+              />
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          aria-expanded={more || pathRefused}
+          onClick={() => setMore((open) => !open)}
+          className="flex cursor-pointer items-center gap-1.5 self-start border-none bg-transparent p-0 text-sm font-semibold text-(--accent)"
+        >
+          More options
+          <CaretDown
+            size={14}
+            weight="bold"
+            aria-hidden
+            className={more || pathRefused ? "rotate-180" : undefined}
+          />
+        </button>
+
+        {(more || pathRefused) && (
+          <>
+            <div>
+              <label htmlFor={`link-path-${idSuffix}`} className={fieldLabel}>
+                Short address
+              </label>
+              <div className="flex items-stretch">
+                <span className="flex items-center rounded-l-[10px] border border-r-0 border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface-strong) px-2.5 text-sm text-(--muted)">
+                  {siteHost()}/
+                </span>
+                <input
+                  id={`link-path-${idSuffix}`}
+                  className={`${linkInputClass} rounded-l-none`}
+                  value={form.path}
+                  onChange={(event) =>
+                    patch({ path: event.target.value.replace(/^\/+/u, "") })
+                  }
+                  placeholder={
+                    pathIsEmpty && result?.suggestion
+                      ? `${result.suggestion.slice(1)} (suggested)`
+                      : "nodejs"
+                  }
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={pathRefused}
+                  aria-describedby={`link-path-note-${idSuffix}`}
+                />
+              </div>
+              <p
+                id={`link-path-note-${idSuffix}`}
+                className="mt-1.5 min-h-5 text-xs text-(--muted)"
+                aria-live="polite"
+              >
+                {pathIsEmpty ? (
+                  "Leave empty to use the suggested short path. Capitals don't matter."
+                ) : checkIsCurrent && result ? (
+                  result.available ? (
+                    <span className="inline-flex items-center gap-1 text-(--success)">
+                      <CheckCircle size={14} weight="fill" aria-hidden />
+                      {result.path} is free
+                    </span>
+                  ) : (
+                    <span className="inline-flex flex-wrap items-center gap-1 text-rose-500">
+                      <WarningCircle size={14} weight="fill" aria-hidden />
+                      {result.reason}
+                      {result.suggestion && (
+                        <button
+                          type="button"
+                          className="font-semibold text-(--accent) underline-offset-2 hover:underline"
+                          onClick={() =>
+                            patch({ path: result.suggestion!.slice(1) })
+                          }
+                        >
+                          Use {result.suggestion}
+                        </button>
+                      )}
+                    </span>
+                  )
+                ) : (
+                  "Checking…"
+                )}
+              </p>
+            </div>
+
+            {takesCampaign && (
+              <div className="grid grid-cols-2 gap-3">
+                {utmFields.map(([key, label, used]) => (
+                  <div key={key} className="min-w-0">
+                    <label
+                      htmlFor={`link-${key}-${idSuffix}`}
+                      className={fieldLabel}
+                    >
+                      {label}
+                    </label>
+                    <input
+                      id={`link-${key}-${idSuffix}`}
+                      className={linkInputClass}
+                      value={form[key]}
+                      maxLength={120}
+                      placeholder={used || "None"}
+                      onChange={(event) => patch({ [key]: event.target.value })}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <fieldset className="flex flex-col gap-2">
+              <legend className={fieldLabel}>When someone opens it</legend>
+              {MODES.map(({ value, label, note, Icon }) => {
+                const unavailable = toOwnPage && value === "rewrite";
+                return (
+                  <label
+                    key={value}
+                    className={`flex items-start gap-3 rounded-xl border p-3 transition-colors ${
+                      unavailable
+                        ? "cursor-not-allowed border-[color-mix(in_srgb,var(--text)_12%,transparent)] opacity-50"
+                        : mode === value
+                          ? "cursor-pointer border-(--accent) bg-(--accent)/8"
+                          : "cursor-pointer border-[color-mix(in_srgb,var(--text)_12%,transparent)] hover:bg-(--hover)"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`link-mode-${idSuffix}`}
+                      value={value}
+                      checked={mode === value}
+                      disabled={unavailable}
+                      onChange={() => patch({ mode: value })}
+                      aria-label={label}
+                      aria-describedby={`link-mode-note-${value}-${idSuffix}`}
+                      className="mt-1 accent-(--accent)"
+                    />
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5 text-sm font-semibold text-(--text)">
+                        <Icon size={16} weight="duotone" />
+                        {label}
+                      </span>
+                      <span
+                        id={`link-mode-note-${value}-${idSuffix}`}
+                        className="mt-0.5 block text-xs text-(--muted)"
+                      >
+                        {unavailable
+                          ? "Not for a page on this site: it is sent there instead."
+                          : note}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
+
+            {mode === "rewrite" && (
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] p-3 hover:bg-(--hover)">
+                <input
+                  type="checkbox"
+                  checked={form.keepStorage}
+                  onChange={(event) =>
+                    patch({ keepStorage: event.target.checked })
+                  }
+                  aria-describedby={`link-keep-note-${idSuffix}`}
+                  className="mt-1 accent-(--accent)"
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-(--text)">
+                    Keep the page&apos;s settings
+                  </span>
+                  <span
+                    id={`link-keep-note-${idSuffix}`}
+                    className="mt-0.5 block text-xs text-(--muted)"
+                  >
+                    Lets the page remember things like its theme and panel sizes
+                    after a reload. It then shares this site&apos;s storage and
+                    sign-in, so turn it on only for pages we wrote ourselves.
+                  </span>
+                </span>
+              </label>
+            )}
+
+            {mode === "redirect" && (
+              <div>
+                <span className={fieldLabel} id={`link-status-${idSuffix}`}>
+                  Redirect type
+                </span>
+                <div className={filterControlClasses}>
+                  <ThemedSelect
+                    value={form.status}
+                    onValueChange={(status) => patch({ status })}
+                    options={STATUS_OPTIONS}
+                    ariaLabel="Redirect type"
+                    triggerClassName={`${filterSelectTriggerClasses} w-full`}
+                  />
+                </div>
+                {form.status === "301" && (
+                  <p className="mt-1.5 text-xs text-amber-500">
+                    Browsers remember a 301 for good: a later edit or pause will
+                    not reach people who already opened it.
+                  </p>
+                )}
+              </div>
+            )}
+          </>
         )}
 
         {error && (
@@ -302,7 +626,10 @@ export function LinkForm({
         <Button
           variant="quiet"
           className="h-10 rounded-[10px] px-4 text-sm font-semibold"
-          onClick={onCancel}
+          onClick={() => {
+            draft.forget();
+            onCancel();
+          }}
         >
           Cancel
         </Button>

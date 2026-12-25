@@ -5,9 +5,11 @@ import { PauseIcon as Pause } from "@phosphor-icons/react/Pause";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
-import type { ShortLink } from "@veolms/contracts";
+import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
+import { DEFAULT_OFFER_TITLE, type ShortLink } from "@veolms/contracts";
 import { useState, type ReactNode } from "react";
 
+import { MfaQrCode } from "../../auth/MfaQrCode";
 import { Button } from "../../components/Button";
 import {
   SlideOverPanel,
@@ -16,6 +18,8 @@ import {
 import { TimeAgo } from "../../components/TimeAgo";
 import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
 import { getApiError } from "../../lib/api-error";
+import { CHANNEL_LOOKS } from "../../marketing/sources/channels";
+import { formatCurrency } from "../../orders/orderHelpers";
 import { useDeleteShortLink, useUpdateShortLink } from "../../services/links";
 import { LinkStatusBadge, LinkTypeBadge, useCopiedText } from "./LinkBadges";
 import { LinkForm } from "./LinkForm";
@@ -84,13 +88,81 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+const actionClass =
+  "inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] px-4 text-sm font-semibold";
+const quietActionClass = `${actionClass} border border-[color-mix(in_srgb,var(--text)_12%,transparent)] text-(--text) no-underline transition-colors hover:bg-(--hover)`;
+
+/** The address to give out, large, with the ways of passing it on. */
+function ShareAddress({
+  address,
+  copied,
+  onCopy,
+}: {
+  address: string;
+  copied: boolean;
+  onCopy: () => void;
+}) {
+  return (
+    <div className="grid gap-3">
+      <p className="m-0 font-mono text-xl font-bold break-all text-(--text)">
+        {address.replace(/^https?:\/\//u, "")}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button className={actionClass} onClick={onCopy}>
+          {copied ? (
+            <Check size={16} weight="bold" aria-hidden />
+          ) : (
+            <Copy size={16} weight="bold" aria-hidden />
+          )}
+          {copied ? "Copied" : "Copy"}
+        </Button>
+        <a
+          href={`https://wa.me/?text=${encodeURIComponent(address)}`}
+          target="_blank"
+          rel="noreferrer"
+          className={quietActionClass}
+        >
+          <WhatsappLogo size={16} weight="bold" aria-hidden />
+          Share on WhatsApp
+        </a>
+        <a
+          href={address}
+          target="_blank"
+          rel="noreferrer"
+          className={quietActionClass}
+        >
+          <ArrowSquareOut size={16} weight="bold" aria-hidden />
+          Open
+        </a>
+      </div>
+      {/* White around it, so a phone can scan it in a dark theme too. */}
+      <div className="w-fit rounded-xl bg-white p-3 leading-none">
+        <MfaQrCode value={address} size={128} />
+      </div>
+    </div>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex justify-between gap-4 py-2 text-sm">
+      <dt className="shrink-0 text-(--muted)">{label}</dt>
+      <dd className="m-0 min-w-0 text-right font-semibold break-words text-(--text)">
+        {children}
+      </dd>
+    </div>
+  );
+}
+
 /**
- * A link's details in the drawer, as a student's are: its addresses, visits
- * and who made it; pause or resume, edit (the form takes the drawer's
- * place) and delete. The previous and next buttons step through the table.
+ * A link's details in the drawer, as a student's are: the address to share,
+ * what it gives and what came of it; pause or resume, edit (the form takes
+ * the drawer's place) and delete. The previous and next buttons step through
+ * the table.
  */
 export function LinkDetailsPanel({
   link,
+  justCopied,
   editing,
   onEdit,
   onEditDone,
@@ -98,6 +170,8 @@ export function LinkDetailsPanel({
   step,
 }: {
   link: ShortLink;
+  /** It was just made, and its address copied. */
+  justCopied: boolean;
   editing: boolean;
   onEdit: () => void;
   onEditDone: () => void;
@@ -115,6 +189,13 @@ export function LinkDetailsPanel({
   const remove = useDeleteShortLink();
   const { copied, copy } = useCopiedText();
   const address = linkAddress(link);
+  const { results } = link;
+  const hasMessage = Boolean(
+    link.couponCode ||
+    link.offerTitle ||
+    link.offerMessage ||
+    (link.celebration && link.celebration !== "none"),
+  );
 
   const toggleActive = () => {
     setError(null);
@@ -127,7 +208,7 @@ export function LinkDetailsPanel({
   return (
     <SlideOverPanel
       label={`Link ${link.path}`}
-      title={<span className="font-mono">{link.path}</span>}
+      title={link.name ?? <span className="font-mono">{link.path}</span>}
       onClose={onClose}
       headerActions={
         editing ? null : <SlideOverStepButtons {...step} noun="link" />
@@ -149,52 +230,86 @@ export function LinkDetailsPanel({
       ) : (
         <>
           <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5 sm:p-6">
-            <AddressRow
-              label="Short address"
-              href={address}
-              copied={copied === "address"}
+            <ShareAddress
+              address={address}
+              copied={justCopied || copied === "address"}
               onCopy={() => void copy("address", address)}
             />
+
+            <div className="grid grid-cols-2 gap-3">
+              <Stat label="Clicks">
+                <span className="font-mono">
+                  {link.visitCount.toLocaleString()}
+                </span>
+              </Stat>
+              <Stat label="Visitors">
+                <span className="font-mono">
+                  {results.visitors.toLocaleString()}
+                </span>
+              </Stat>
+              <Stat label="Orders">
+                <span className="font-mono">
+                  {results.orders.toLocaleString()}
+                </span>
+                {results.freeOrders > 0 && (
+                  <span className="ml-1.5 text-xs font-normal text-(--muted)">
+                    +{results.freeOrders.toLocaleString()} free
+                  </span>
+                )}
+              </Stat>
+              {results.amount !== null && (
+                <Stat label="Sales">
+                  <span className="font-mono">
+                    {formatCurrency(results.amount, results.currency)}
+                  </span>
+                </Stat>
+              )}
+            </div>
+
             <AddressRow
-              label="Destination"
+              label="Opens"
               href={link.destination}
               copied={copied === "destination"}
               onCopy={() => void copy("destination", link.destination)}
             />
             {link.mode === "rewrite" && (
               <p className="-mt-2 text-xs text-(--muted)">
-                Visitors see the destination&apos;s page at the short address;
+                Visitors see that page at the short address;
                 {link.keepStorage
-                  ? "it keeps its own settings, so it shares this site's storage and sign-in."
-                  : "it runs sandboxed, apart from this site."}
+                  ? " it keeps its own settings, so it shares this site's storage and sign-in."
+                  : " it runs sandboxed, apart from this site."}
               </p>
             )}
 
-            <div className="grid grid-cols-2 gap-3">
-              <Stat label="Visits">
-                <span className="font-mono">
-                  {link.visitCount.toLocaleString()}
-                </span>
-              </Stat>
-              <Stat label="Last visit">
+            <dl className="m-0 divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)]">
+              {link.channel && (
+                <Fact label="Shared on">
+                  {CHANNEL_LOOKS[link.channel].label}
+                </Fact>
+              )}
+              {link.couponCode && <Fact label="Coupon">{link.couponCode}</Fact>}
+              {hasMessage && (
+                <Fact label="Message">
+                  {link.offerTitle ?? DEFAULT_OFFER_TITLE}
+                  {link.offerMessage && (
+                    <span className="block font-normal text-(--muted)">
+                      {link.offerMessage}
+                    </span>
+                  )}
+                </Fact>
+              )}
+              <Fact label="Last click">
                 {link.lastVisitedAt ? (
                   <TimeAgo value={link.lastVisitedAt} />
                 ) : (
-                  <span className="text-(--muted)">Never</span>
+                  "Never"
                 )}
-              </Stat>
-              <Stat label="Created">
+              </Fact>
+              <Fact label="Created">
                 {formatLinkDate(link.createdAt)}
-                {link.createdBy?.name && (
-                  <span className="block truncate text-xs font-normal text-(--muted)">
-                    by {link.createdBy.name}
-                  </span>
-                )}
-              </Stat>
-              <Stat label="Last changed">
-                <TimeAgo value={link.updatedAt} />
-              </Stat>
-            </div>
+                {link.createdBy?.name && ` by ${link.createdBy.name}`}
+              </Fact>
+            </dl>
 
             {error && (
               <p role="alert" className="text-sm font-semibold text-rose-500">

@@ -8,12 +8,14 @@ import {
   filterControlClasses,
   filterSelectTriggerClasses,
 } from "../../components/FilterBar";
+import { CHANNEL_LOOKS, LINK_CHANNELS } from "../../marketing/sources/channels";
 import {
   SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
   SearchShortcutHint,
 } from "../../searchShortcut";
 import { ThemedSelect } from "../../ThemedSelect";
 import {
+  DEFAULT_LINK_FILTERS,
   hasActiveLinkFilters,
   type LinkFilters,
   type LinkSort,
@@ -33,10 +35,17 @@ const statusOptions = [
   ["paused", "Paused"],
 ] as const;
 
+const channelOptions = [
+  ["all", "All channels"],
+  ...LINK_CHANNELS.map(
+    (channel) => [channel, CHANNEL_LOOKS[channel].label] as const,
+  ),
+] as const;
+
 const sortOptions = [
   ["newest", "Newest first"],
-  ["visits", "Most visits"],
-  ["recent-visit", "Recently visited"],
+  ["visits", "Most clicks"],
+  ["recent-visit", "Recently clicked"],
   ["path", "Address (A-Z)"],
 ] as const;
 
@@ -69,7 +78,7 @@ export function LinkFiltersBar({
             type="text"
             value={filters.search}
             onChange={(event) => set("search", event.target.value)}
-            placeholder="Search by address, destination or creator..."
+            placeholder="Search by name, address, page or creator..."
             aria-label="Search links"
             aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
             data-search-shortcut-target
@@ -87,6 +96,19 @@ export function LinkFiltersBar({
             </button>
           )}
         </label>
+
+        <div className={`${filterControlClasses} min-w-36`}>
+          <ThemedSelect
+            id="links-channel-filter"
+            value={filters.channel}
+            onValueChange={(value) =>
+              set("channel", value as LinkFilters["channel"])
+            }
+            options={channelOptions}
+            ariaLabel="Filter by channel"
+            triggerClassName={`${filterSelectTriggerClasses} w-full`}
+          />
+        </div>
 
         <div className={`${filterControlClasses} min-w-36`}>
           <ThemedSelect
@@ -124,14 +146,7 @@ export function LinkFiltersBar({
         {hasActiveLinkFilters(filters) && (
           <button
             type="button"
-            onClick={() =>
-              onChange({
-                search: "",
-                type: "all",
-                status: "all",
-                sort: "newest",
-              })
-            }
+            onClick={() => onChange(DEFAULT_LINK_FILTERS)}
             className={`${filterButtonSizeClasses} flex cursor-pointer items-center gap-1.5 border border-(--border) bg-(--card-surface) px-3 py-1.5 text-xs font-medium text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)`}
             title="Reset all filters"
           >

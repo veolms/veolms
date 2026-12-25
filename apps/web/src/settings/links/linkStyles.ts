@@ -41,3 +41,13 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, {
 export function formatLinkDate(value: string): string {
   return dateFormatter.format(new Date(value));
 }
+
+/** This site's own full address becomes its path, which a link takes. */
+export function toSitePath(value: string): string {
+  const text = value.trim();
+  if (!/^https?:\/\//iu.test(text) || !URL.canParse(text)) return text;
+  const url = new URL(text);
+  const bare = (host: string) => host.replace(/^www\./u, "");
+  if (bare(url.host) !== bare(window.location.host)) return text;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
