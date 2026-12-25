@@ -455,7 +455,7 @@ export function StudentDetails({
               ) : null}
             </div>
 
-            <div className="rounded-2xl bg-(--card-surface) px-3.5">
+            <div className="rounded-2xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3.5">
               {(
                 [
                   ["Email", "email", student.email],
@@ -569,7 +569,7 @@ export function StudentDetails({
                   ))}
                 </div>
               ) : (
-                <div className="grid justify-items-center gap-1 rounded-2xl bg-(--card-surface) px-4 py-7 text-center">
+                <div className="grid justify-items-center gap-1 rounded-2xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-4 py-7 text-center">
                   <strong className="text-sm text-(--text)">
                     No course yet
                   </strong>

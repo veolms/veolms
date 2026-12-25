@@ -29,9 +29,9 @@ import {
 /** In a narrow list each filter is a line of the window: its name, its choice, ›. */
 const lineClass =
   "h-14! w-full rounded-none! border-0! border-b! border-[color-mix(in_srgb,var(--text)_8%,transparent)]! bg-transparent! px-4! text-sm! hover:bg-(--hover)! focus-visible:-outline-offset-2! [&>span:last-of-type]:ml-auto [&>span:last-of-type]:font-medium [&>span:last-of-type]:text-(--muted) [&>svg:last-child]:ml-0! [&>svg:last-child]:-rotate-90";
-/** Equal shares of the row, so nothing moves when a choice changes. */
+/** A fixed width each, so nothing moves when a choice changes; search takes the rest. */
 const rowButton =
-  "min-w-0 flex-1 basis-0 text-sm! font-medium! not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]! not-data-open:not-hover:bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]! [&>svg:last-child]:hidden";
+  "w-43.5 min-w-0 text-sm! font-medium! not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]! not-data-open:not-hover:bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]! [&>svg:last-child]:hidden";
 
 const lead = (FilterIcon: Icon, name?: string) => (
   <>

@@ -176,7 +176,7 @@ export function StudentsPage({
 
   return (
     <div
-      className="@container/students-page flex w-full min-w-0 flex-col font-sans"
+      className="@container/students-page flex w-full min-w-0 flex-col"
       aria-labelledby="students-page-title"
     >
       <header className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5">
