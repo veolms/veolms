@@ -14,7 +14,7 @@ import { takeABreak } from "./setup/flow-tool-calls.ts";
 
 const flow = await startFlowApp();
 const { admin, connected, close } = await startMcp(flow);
-const boss = await connected("platformboss", "admin");
+let boss = await connected("platformboss", "admin");
 const teacher = await connected("platformteacher", "instructor");
 type Input = Record<string, unknown>;
 
@@ -234,6 +234,8 @@ await test("AI settings: lower at once, more money or a price only with a code, 
   assert.equal(await click(gone.id), "done");
 });
 
+// A person has ten codes, and twenty clicks a minute.
+boss = await connected("platformsecond", "admin");
 await test("comment summaries reach an AI app only while an admin shares them", async () => {
   await flow.database
     .insertInto("lesson_confusion_summaries")
