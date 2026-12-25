@@ -6,6 +6,7 @@ import {
   type LinkOffer,
 } from "@veolms/contracts";
 
+import { resolveMfaSetupView } from "../auth/mfaGate";
 import { isFinalRefusal, type ApiError } from "../lib/api-error";
 import { useCurrentUser } from "../services/auth";
 import { useClaimVisits, useRecordVisit } from "../services/visits";
@@ -140,7 +141,8 @@ export function VisitCapture() {
       document.removeEventListener("visibilitychange", reportWhenSeen);
   }, [user]);
 
-  const userId = user?.id ?? null;
+  // Claimed only once two-factor is done: the API refuses it before that.
+  const userId = user && resolveMfaSetupView(user) === "done" ? user.id : null;
   useEffect(() => {
     if (!userId || claimedForRef.current === userId) return;
     if (!readClaimPending()) return;
