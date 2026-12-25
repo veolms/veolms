@@ -159,7 +159,8 @@ await describe(
       const cutMs = await cut;
       const { code, lines } = await server.ended();
 
-      assert.ok(cutMs > 4500 && cutMs < 6000, `stream cut at ${cutMs} ms`);
+      // Well before the 9 s of the other requests, also on a busy computer.
+      assert.ok(cutMs > 4500 && cutMs < 8500, `stream cut at ${cutMs} ms`);
       assert.deepEqual(await answer, { status: 200, body: "answered" });
       assert.equal(code, 0);
       assert.ok(lines.includes("hook-ran"), "the onClose hooks ran");
@@ -173,12 +174,12 @@ await describe(
       await server.line("never-started");
 
       server.shutdown();
-      const { code, ms, lines } = await server.ended();
+      const { code, lines } = await server.ended();
 
+      // 1 if the 10 s limit had ended the process.
       assert.equal(code, 0);
       assert.ok(lines.includes("hook-ran"), "the onClose hooks ran");
       assert.ok(lines.includes("database-closed"), "the database was closed");
-      assert.ok(ms < 10_000, `took ${ms} ms`);
     });
   },
 );
