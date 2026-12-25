@@ -17,6 +17,7 @@ under our address (rewrite). They are managed in Settings > Links.
 Why 302 is the default: browsers keep a 301 for good, so a 301 link that is
 later edited or paused still sends returning visitors to the old address.
 The form says so when 301 is picked.
+A link to a page of our own always answers 302: 301 is for other sites only.
 
 ## Where a link is answered
 

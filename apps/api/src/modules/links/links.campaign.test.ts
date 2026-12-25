@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { campaignDestination, hasOffer } from "./links.campaign.ts";
+import { redirectStatusOf } from "./links.rules.ts";
 
 const plain = {
   id: "0f8b6f0e-1c57-4f3a-9d53-2b9a6f1d7c11",
@@ -80,6 +81,22 @@ void describe("campaign links", () => {
     assert.deepEqual(
       queryOf(campaignDestination({ ...plain, coupon_id: plain.id })),
       { vl: plain.id },
+    );
+  });
+
+  void it("only another site's link can be a permanent redirect", () => {
+    const permanent = { ...plain, redirect_status: 301 };
+    assert.equal(redirectStatusOf(permanent), 302);
+    assert.equal(
+      redirectStatusOf({ ...permanent, destination: "https://example.com" }),
+      301,
+    );
+    assert.equal(
+      redirectStatusOf({
+        destination: "https://example.com",
+        redirect_status: 302,
+      }),
+      302,
     );
   });
 

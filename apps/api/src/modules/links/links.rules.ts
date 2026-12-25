@@ -165,6 +165,19 @@ export function isPageDestination(value: string): boolean {
 }
 
 /**
+ * Browsers keep a 301 for good, so a later change or pause of a link to our
+ * own page would not reach them: only other sites get one.
+ */
+export function redirectStatusOf(link: {
+  destination: string;
+  redirect_status: number;
+}): 301 | 302 {
+  return link.redirect_status === 301 && !isPageDestination(link.destination)
+    ? 301
+    : 302;
+}
+
+/**
  * A page on this site as a link's destination (redirect only), given as its
  * path, such as `/courses/the-complete-javascript-course/overview`, with a
  * query or #part if wanted: old addresses (another platform's checkout

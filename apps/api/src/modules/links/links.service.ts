@@ -29,6 +29,7 @@ import {
   isPageDestination,
   isRudePath,
   randomShortPath,
+  redirectStatusOf,
   suggestAlternatives,
 } from "./links.rules.ts";
 
@@ -153,7 +154,7 @@ function presentLink(
     path: row.path,
     destination: row.destination,
     mode: row.mode,
-    redirectStatus: row.redirect_status === 301 ? 301 : 302,
+    redirectStatus: redirectStatusOf(row),
     keepStorage: row.keep_storage,
     isActive: row.is_active,
     visitCount: Number(row.visit_count),
@@ -525,7 +526,7 @@ export function createLinksService({
         destination:
           row.mode === "redirect" ? campaignDestination(row) : row.destination,
         mode: row.mode,
-        redirectStatus: row.redirect_status === 301 ? 301 : 302,
+        redirectStatus: redirectStatusOf(row),
         keepStorage: row.mode === "rewrite" && row.keep_storage,
       };
     },
