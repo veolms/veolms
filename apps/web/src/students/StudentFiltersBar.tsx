@@ -325,10 +325,7 @@ export function StudentFiltersBar({
             totalCount={totalCount}
           />
         ) : (
-          // Three times the search box's one share: all four are equal.
-          <div
-            className={`flex min-w-0 basis-0 gap-2.5 ${controls.showsType ? "flex-[3]" : "flex-[2]"}`}
-          >
+          <div className="flex min-w-0 gap-2.5">
             <StudentFilterControls {...controls} />
           </div>
         )}
