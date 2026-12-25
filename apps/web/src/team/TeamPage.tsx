@@ -4,6 +4,7 @@ import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/Shield
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
@@ -132,6 +133,7 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
 
   return (
     <div className="settings-page" aria-labelledby="team-page-title">
+      <StatusBarBand />
       {/* As on Platform, only the tabs stay pinned; the heading scrolls
           away, so the header takes no box of its own. */}
       <header className="settings-page__topbar contents!">

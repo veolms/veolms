@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { useLocation } from "react-router";
+import { StatusBarBand } from "./components/StatusBarBand";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { LearningSettings } from "./settings/LearningSettings";
 import { SidebarSettings } from "./settings/SidebarSettings";
@@ -388,6 +389,7 @@ export function SettingsPage({
       )}
       aria-labelledby="settings-page-title"
     >
+      <StatusBarBand />
       {/* Only the section tabs stay pinned while the page scrolls; the
           heading above them scrolls away. The header therefore takes no
           box of its own (`contents`), which lets the tabs stick against the

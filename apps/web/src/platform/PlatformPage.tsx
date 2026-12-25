@@ -1,6 +1,7 @@
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/SlidersHorizontal";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { Button } from "../components/Button";
 import { PageHeading } from "../components/PageHeading";
 import { AcademyBrandSection } from "../home-page-settings/AcademyBrandSection";
@@ -257,6 +258,7 @@ function PlatformSettings({
 
   return (
     <div className="settings-page" aria-labelledby="platform-page-title">
+      <StatusBarBand />
       {/* As in Settings, only the tabs stay pinned; the heading scrolls
           away, so the header takes no box of its own. */}
       <header className="settings-page__topbar contents!">
