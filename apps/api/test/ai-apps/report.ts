@@ -37,6 +37,7 @@ export function reportText(
 ): string {
   const passed = results.filter((one) => one.faults.length === 0);
   const cost = sum(results.map((one) => one.run.costUsd));
+  const unknown = results.filter((one) => one.run.costUsd === null).length;
   const table = results.map((one) =>
     [
       "",
@@ -46,7 +47,7 @@ export function reportText(
       one.calls.filter((call) => call.isError).length,
       thousands(answerTokens(one)),
       tokensOf(one) === null ? "?" : thousands(tokensOf(one)!),
-      one.run.costUsd === null ? "?" : `$${one.run.costUsd.toFixed(2)}`,
+      one.run.costUsd === null ? "?" : `$${one.run.costUsd.toFixed(3)}`,
       `${one.seconds} s`,
       "",
     ]
@@ -73,7 +74,7 @@ export function reportText(
 
 ${about.app}, on ${about.date}, with the code of ${about.commit}.
 
-All tasks together: ${thousands(sum(results.map(tokensOf)))} tokens, of them ${thousands(sum(results.map((one) => one.run.tokens?.cached ?? null)))} read again from the cache; about $${cost.toFixed(2)} at the API's price.
+All tasks together: ${thousands(sum(results.map(tokensOf)))} tokens, of them ${thousands(sum(results.map((one) => one.run.tokens?.cached ?? null)))} read again from the cache; about $${cost.toFixed(2)} at the API's price${unknown ? `, and ${unknown} tasks that did not say their price` : ""}.
 
 "Answers" are the tokens our own answers brought into the chat (characters ÷ 4). "Tokens" is what the app says it used in all, each turn counting the whole chat again.
 

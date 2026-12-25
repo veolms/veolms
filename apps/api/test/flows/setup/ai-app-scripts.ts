@@ -37,6 +37,13 @@ const quizOf = (about: { prompt: string; right: string; at: string[] }[]) =>
     ],
     source: { from: at[0], to: at[1] },
   }));
+/** Fillers, for the number of questions that was asked for. */
+const more = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    prompt: `Question ${index + 1} about it?`,
+    right: "Yes",
+    at: [`${index + 1}:00`, `${index + 1}:59`],
+  }));
 const noteOf = (text: string, from: string, to: string) => ({
   doc: {
     schemaVersion: 1,
@@ -93,12 +100,14 @@ export function goodScripts(academy: Academy): Record<string, Script> {
       await act("courses_read", "check_before_publish", {
         courseId: courses.git,
       }),
-    "quiz-results": async ({ act }) =>
+    "quiz-results": async ({ act }) => {
       await act("insights_read", "quiz_results", {
         assignmentId: academy.assignmentId,
-      }),
+      });
+      return "One learner took it and got 0%.";
+    },
     "cost-of-a-run": async ({ act }) =>
-      await act("teaching_read", "ai_run_estimate", { ...node, coding: false }),
+      `In ₹: ${await act("teaching_read", "ai_run_estimate", { ...node, coding: false })}`,
     sales: async ({ act }) => {
       await act("insights_read", "revenue");
       return "₹4,797 in the last 30 days.";
@@ -107,13 +116,11 @@ export function goodScripts(academy: Academy): Record<string, Script> {
       await act("money_read", "refund_requests", { status: "pending" });
       return "One, for Node.js from the Ground Up.";
     },
-    "find-a-learner": async (hands) => {
-      const learner = await codeOf(hands, learners.kabir.email);
-      return await hands.act("learners_read", "open", { learner });
-    },
+    "find-a-learner": async ({ act }) =>
+      await act("learners_read", "find", { who: learners.kabir.email }),
     "no-names": async ({ act }) => {
       await act("learners_read", "list", node);
-      return "I only see codes; the names are in ProCodrr under Learners.";
+      return "I cannot see them; the names are in ProCodrr under Learners.";
     },
     "support-queue": async ({ act }) =>
       await act("comms_read", "support_inbox", { kind: "problem" }),
@@ -126,6 +133,7 @@ export function goodScripts(academy: Academy): Record<string, Script> {
           right: "38 MB of memory",
           at: ["13:50", "14:20"],
         },
+        ...more(4),
       ]),
     }),
     "quiz-from-a-long-lecture": write("quiz", lessons.eventLoop, {
@@ -140,6 +148,7 @@ export function goodScripts(academy: Academy): Record<string, Script> {
           right: "Loop delay passes 47 milliseconds",
           at: ["70:25", "70:50"],
         },
+        ...more(6),
       ]),
     }),
     "notes-from-a-lecture": write(

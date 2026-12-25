@@ -42,16 +42,23 @@ async function runApp(
   const signal = AbortSignal.timeout(timeoutMs);
   const late = new Promise<AppRun>((end) =>
     signal.addEventListener("abort", () =>
-      end(stopped(`not done after ${Math.round(timeoutMs / 1000)} seconds`)),
+      // A moment for the app to say what it used until then.
+      setTimeout(() => end(stopped("")), 2000),
     ),
   );
-  return await Promise.race([
+  const run = await Promise.race([
     late,
     // In a promise of its own, so an app that throws at once is caught too.
     (async () => await app({ ...job, signal }))().catch((error: unknown) =>
       stopped(error instanceof Error ? error.message : String(error)),
     ),
   ]);
+  return signal.aborted
+    ? {
+        ...run,
+        error: `not done after ${Math.round(timeoutMs / 1000)} seconds`,
+      }
+    : run;
 }
 
 export async function runTasks({

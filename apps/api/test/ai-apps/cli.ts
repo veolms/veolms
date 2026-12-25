@@ -50,6 +50,10 @@ Nothing was started. Add --yes to run them.`,
 // Set before the API reads its settings. A run rebuilds this database.
 process.env.FLOW_TEST_DATABASE_URL ??=
   "postgresql://veolms:veolms@localhost:5433/veolms_ai_apps_test";
+if (!/_test$/u.test(new URL(process.env.FLOW_TEST_DATABASE_URL).pathname))
+  stop(
+    "FLOW_TEST_DATABASE_URL must name a database that ends in _test: it is dropped.",
+  );
 await import("../flows/setup/mcp-env.ts");
 const { FLOW_DATABASE_URL } = await import("../flows/setup/flow-env.ts");
 const { rebuildTestDatabase } = await import("../flows/setup/flow-database.ts");

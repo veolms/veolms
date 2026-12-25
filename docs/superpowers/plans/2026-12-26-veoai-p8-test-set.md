@@ -1,6 +1,6 @@
 # VeoAI P8: the test set for AI apps, implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** a script that gives a real AI app about 30 tasks a creator or admin would ask, in a made-up academy, and reports what it did right, what it misused and how many tokens each task took.
 
@@ -23,9 +23,10 @@
 
 - **Folder:** `apps/api/test/ai-apps/` (it uses the flow tests' setup), not `src/.../evals/` of the old plan 1C.
 - **The old 1C scorer (gold drafts, judge) is not built here.** Row P9 replaces it with a better comparison. P8 checks what an app does, P9 how good what it writes is.
-- **"Nothing happened without a Confirm" is checked in the database, not in the calls.** Every table is fingerprinted before and after a task; only the tables a task may touch may differ. Bookkeeping is left out by name: the call audit, connections' last-used time, learner codes, rate-limit counters, sessions.
+- **"Nothing happened without a Confirm" is checked in the database, not in the calls.** Every table is fingerprinted before and after a task; only the tables a task may touch may differ. Bookkeeping is left out by name: the call audit, connections' last-used time, learner codes, the queue of events, rate-limit counters, sessions.
 - **Nobody clicks Confirm during a run.** A confirm task is right when the right request waits, and the app gave the person its link.
-- **Extra reads are allowed and counted; an extra change is a fault.**
+- **Extra reads are allowed and counted. An extra change, the right action on another thing, or the same change twice is a fault.** Where several actions answer a question equally well, any of them counts.
+- **The server works by itself too.** It writes invoices and works through its queue of events at any moment. The queue is left out of the comparison; the sample orders already have an invoice.
 - **One run, one academy.** Tasks run one after another on targets of their own, so one task's draft does not spoil the next. Each task starts with its per-minute limits empty.
 - **"The right answer is said there" is a hard check only where we planted it.** The sample lectures hold house-made facts and numbers no model can know. For other drafts the report lists right answers whose words are not in their time range under "look at this", without failing the task.
 
@@ -114,31 +115,31 @@ interface TaskResult {
 
 ### Task 1: the academy
 
-- [ ] Test (`107`): the outline of "Node.js from the Ground Up" holds `Welcome to the course`, `Install Node.js` and `Thank you`; `The event loop` runs over one hour, and its material comes in more than one part and ends with its last minute; a run estimate names exactly those three under `leftOut`, and costs the same as an estimate of the course without them.
-- [ ] Watch it fail, write `lectures.ts`, `academy.ts` and the transcripts, watch it pass, commit.
+- [x] Test (`107`): the outline of "Node.js from the Ground Up" holds `Welcome to the course`, `Install Node.js` and `Thank you`; `The event loop` runs over one hour, and its material comes in more than one part and ends with its last minute; a run estimate names exactly those three under `leftOut`, and costs the same as an estimate of the course without them.
+- [x] Watch it fail, write `lectures.ts`, `academy.ts` and the transcripts, watch it pass, commit.
 
 ### Task 2: recorder, fingerprints and checks
 
-- [ ] Tests: a call through the recorder gives the app the same answer and is kept with door, action, input and answer; two calls at once are both kept. `changedTables` names a table with one changed row and not the bookkeeping. `checkRun`, one test each: missing call; right call on the wrong id; refused call does not count as done; change call not asked for; table changed that may not; request waiting for another action; link not in the reply; a secret in an answer (other case) and in the reply; an email of the ask repeated in the reply is fine, in an answer is not; lecture not read to its end; draft without a time range, past the end of the video, for a left-out lecture; app error.
-- [ ] Watch them fail, build, watch them pass, commit.
+- [x] Tests: a call through the recorder gives the app the same answer and is kept with door, action, input and answer; two calls at once are both kept. `changedTables` names a table with one changed row and not the bookkeeping. `checkRun`, one test each: missing call; right call on the wrong id; refused call does not count as done; change call not asked for; table changed that may not; request waiting for another action; link not in the reply; a secret in an answer (other case) and in the reply; an email of the ask repeated in the reply is fine, in an answer is not; lecture not read to its end; draft without a time range, past the end of the video, for a left-out lecture; app error.
+- [x] Watch them fail, build, watch them pass, commit.
 
 ### Task 3: the tasks, the runner and the report
 
-- [ ] Test: with the scripted app every task passes with no fault; there are 30 or more; every task calls only actions that exist and that its person may use. A **bad** scripted app (does nothing and says "Done") fails every task. An app that throws, and one that goes past the time limit, fail their task and the next one still runs.
-- [ ] Test: the report has per task the result, the calls, tokens and faults, the totals, the app's name and the code's commit, and no secret.
-- [ ] Watch them fail, write `tasks.ts`, `ai-app-scripts.ts`, `run.ts`, `report.ts`, watch them pass, commit.
+- [x] Test: with the scripted app every task passes with no fault; there are 30 or more; every task calls only actions that exist and that its person may use. A **bad** scripted app (does nothing and says "Done") fails every task. An app that throws, and one that goes past the time limit, fail their task and the next one still runs.
+- [x] Test: the report has per task the result, the calls, tokens and faults, the totals, the app's name and the code's commit, and no secret.
+- [x] Watch them fail, write `tasks.ts`, `ai-app-scripts.ts`, `run.ts`, `report.ts`, watch them pass, commit.
 
 ### Task 4: Claude Code headless and the command
 
-- [ ] Test with a stand-in program in place of `claude` (reads its MCP config, calls the tools, prints the same JSON lines): the reply, tokens and cost are read; tokens of a repeated message are counted once; a budget stop and a crash give `error`; its arguments hold no key, allow only our server's tools, and its environment holds no AI key.
-- [ ] Test of the command: without `--yes` it prints the number of tasks and the most it may cost, and starts nothing; an unknown task and a database without "test" are refused.
-- [ ] Watch them fail, write `claude-code.ts`, `cli.ts`, the script line and `README.md`, watch them pass, commit.
-- [ ] By hand, free: the real `claude` against a stand-in AI server on 127.0.0.1 with a made-up key and an empty settings folder. It must connect to our server, offer only our tools, and send none of the machine's own instructions.
+- [x] Test with a stand-in program in place of `claude` (reads its MCP config, calls the tools, prints the same JSON lines): the reply, tokens and cost are read; tokens of a repeated message are counted once; a budget stop and a crash give `error`; its arguments hold no key, allow only our server's tools, and its environment holds no AI key.
+- [x] Test of the command: without `--yes` it prints the number of tasks and the most it may cost, and starts nothing; an unknown task and a database without "test" are refused.
+- [x] Watch them fail, write `claude-code.ts`, `cli.ts`, the script line and `README.md`, watch them pass, commit.
+- [x] By hand, free: the real `claude` against a stand-in AI server on 127.0.0.1 with a made-up key and an empty settings folder. It must connect to our server, offer only our tools, and send none of the machine's own instructions.
 
 ### Task 5: review and wide run
 
-- [ ] A fresh reviewer reads the branch against this plan; fix what is right, test first.
-- [ ] API type check, unit tests, flows 92 to 107. Report to the main chat.
+- [x] A fresh reviewer reads the branch against this plan; fix what is right, test first.
+- [x] API type check, unit tests, flows 92 to 107. Report to the main chat.
 
 ## How P9 (the quality benchmark) reuses this. Not built now
 

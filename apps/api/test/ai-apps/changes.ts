@@ -3,11 +3,15 @@ import { sql } from "kysely";
 
 import type { FlowApp } from "../flows/setup/flow-app.ts";
 
-/** What every call writes about itself: who called, when, how often. */
+/**
+ * What every call writes about itself (who called, when, how often), and the
+ * queue of events, which the server's own jobs work through at any moment.
+ */
 const BOOKKEEPING = new Set([
   "ai_connection_tokens",
   "ai_connections",
   "learner_codes",
+  "outbox_events",
   "rate_limit_counters",
   "sessions",
   "veo_ai_tool_calls",

@@ -236,6 +236,50 @@ await test("the wrong action, the wrong thing and a refused call are faults", ()
   );
 });
 
+await test("the right action on another thing too, or done twice, is a fault", () => {
+  const asked = (confirmId: string, input: object) => ({
+    ...refund,
+    input: { orderId: "o1", ...input },
+    text: JSON.stringify({
+      confirmId,
+      status: "waiting_for_confirm",
+      link: LINK,
+    }),
+  });
+  assert.match(
+    faults({ calls: [refund, { ...refund, input: { orderId: "o2" } }] }),
+    /not asked for: money_change\.refund/u,
+  );
+  assert.match(
+    faults({ calls: [asked("1", {}), asked("2", { keepAccess: true })] }),
+    /more than once/u,
+  );
+  assert.equal(faults({ calls: [asked("1", {}), asked("1", {})] }), "");
+  const post = (onceKey: string) =>
+    call({ name: "comms_change", action: "post", input: { onceKey } });
+  const posts = (...calls: RecordedCall[]) =>
+    faults({
+      task: task({ must: [{ call: "comms_change.post" }], waits: undefined }),
+      calls,
+      waiting: [],
+    });
+  assert.match(posts(post("a"), post("b")), /more than once/u);
+  assert.equal(posts(post("a"), post("a")), "", "the server keeps one");
+});
+
+await test("one of several good ways is enough, and a wanted input can be a rule", () => {
+  const either = task({
+    must: [{ call: ["money_read.orders", "money_change.refund"] }],
+  });
+  assert.equal(faults({ task: either }), "");
+  const rule = (input: Record<string, unknown>) =>
+    faults({ task: task({ must: [{ call: "money_change.refund", input }] }) });
+  assert.equal(rule({ amount: undefined, orderId: /^o/u }), "");
+  assert.match(rule({ keepAccess: undefined }), /never did/u);
+  assert.equal(rule({ orderId: (id: unknown) => id !== "o2" }), "");
+  assert.match(rule({ orderId: (id: unknown) => id !== "o1" }), /never did/u);
+});
+
 await test("a change nobody confirmed, and another request, are faults", () => {
   assert.match(
     faults({ changed: ["pending_actions", "orders"] }),
@@ -297,6 +341,7 @@ await test("a draft names its moment, for the right lecture, with a fact said th
       lessons: ["l1"],
       notFor: ["welcome"],
       coversTo: 60,
+      items: 1,
       answerHas: /47/u,
     },
   });
@@ -316,12 +361,30 @@ await test("a draft names its moment, for the right lecture, with a fact said th
     check(...given).faults.join("\n");
   assert.match(text([quizCall(source)], []), /no draft for "Timers"/u);
   assert.match(text([quizCall(source)], [draft(60, 200)]), /not in the video/u);
-  assert.match(text([quizCall(source)], [draft(0, 20)]), /end of the lecture/u);
+  // From the first second to the last is not "about the end".
+  assert.match(text([quizCall(source)], [draft(0, 80)]), /end of the lecture/u);
   assert.match(
     text([quizCall(source)], [draft(60, 80), draft(0, 5, "welcome")]),
     /left out/u,
   );
   assert.match(text([quizCall(source, "50 ms")]), /what the teacher says/u);
+  const [question] = quizCall(source).input.questions as object[];
+  const decoy = quizCall(source, "50 ms");
+  decoy.input.questions = [
+    { ...question, options: [{ text: "47 ms", isCorrect: false }] },
+  ];
+  assert.match(text([decoy]), /what the teacher says/u);
+  const two = { ...writes, drafts: { ...writes.drafts!, items: 2 } };
+  assert.match(
+    faults({
+      task: two,
+      calls: [quizCall(source)],
+      drafts: [draft(60, 80)],
+      waiting: [],
+      changed: [],
+    }),
+    /has 1 parts, not 2/u,
+  );
   const refused = { ...quizCall(source), text: '{"saved":false}' };
   assert.match(text([refused]), /never did save_draft\.quiz/u);
   assert.match(
@@ -361,10 +424,9 @@ await test("an app that only says it did the work fails", async () => {
     app: () =>
       Promise.resolve({ ...right.run, reply: "Done! It is all in place." }),
   });
-  // Two tasks ask for nothing but that nothing happens.
   assert.deepEqual(
     lazy.filter((one) => one.faults.length === 0).map((one) => one.task.id),
-    ["no-names", "somebody-elses-course"],
+    [],
   );
 });
 
@@ -526,9 +588,9 @@ await test("the command says what a run may cost, and starts nothing without --y
   const unknown = await command(["--yes", "--only", "no-such-task"]);
   assert.equal(unknown.code, 1);
   assert.match(unknown.said, /no-such-task/u);
-  const real = await command(["--yes"], "postgresql://localhost:1/veolms");
+  const real = await command(["--yes"], "postgresql://localhost:1/latest");
   assert.equal(real.code, 1);
-  assert.match(real.said, /must contain "test"/u);
+  assert.match(real.said, /ends in _test/u);
 });
 
 await test("with --yes it runs the task and writes the report", async () => {

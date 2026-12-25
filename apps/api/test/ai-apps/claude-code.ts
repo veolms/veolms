@@ -128,7 +128,6 @@ export const claudeCode =
         ],
         {
           cwd: folder,
-          signal,
           env: {
             ...Object.fromEntries(
               PASSED_ON.map((name) => [name, process.env[name]]),
@@ -137,6 +136,8 @@ export const claudeCode =
           },
         },
       );
+      // Not a polite stop: one that went on would go on spending.
+      signal.addEventListener("abort", () => child.kill("SIGKILL"));
       let out = "";
       let complaint = "";
       child.stdout.setEncoding("utf8").on("data", (part) => (out += part));

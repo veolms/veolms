@@ -119,6 +119,11 @@ export async function seedAcademy(
     .set({ thumbnail_media_id: pictureId })
     .where("id", "=", sql.id)
     .execute();
+  const { id: gitSectionId } = await db
+    .selectFrom("course_sections")
+    .select("id")
+    .where("course_id", "=", git.id)
+    .executeTakeFirstOrThrow();
   const lessonOf = (course: FlowCourse, index: number) =>
     course.lessons[index]!.id;
   const lessons = {
@@ -294,6 +299,11 @@ export async function seedAcademy(
     kabir: await buy(kabir.client, css),
     riya: await buy(riya.client, node),
   };
+  // Or the server's own invoice job writes it in the middle of a task.
+  await db
+    .updateTable("orders")
+    .set({ invoice_pdf_key: "invoices/sample.pdf" })
+    .execute();
   ok(
     await riya.client.post(`/v1/orders/${orders.riya}/refund-requests`, {
       reason: "Riya here, I bought it twice by mistake.",
@@ -379,6 +389,7 @@ export async function seedAcademy(
     mate,
     courses: { node: node.id, git: git.id, sql: sql.id, css: css.id },
     lessons,
+    gitSectionId,
     /** Lectures a run over the whole course leaves out. */
     notWorthAQuiz: [lessons.welcome, lessons.install, lessons.thanks],
     lectures: lectures as ReadonlyMap<string, Lecture>,

@@ -23,9 +23,10 @@ export type AiApp = (job: {
 }) => Promise<AppRun>;
 
 export interface Wanted {
-  /** Like `money_change.refund`, or `whoami`. */
-  call: string;
-  /** The part of its input that must be so; a RegExp fits a text. */
+  /** Like `money_change.refund`, or `whoami`; any one of a list. */
+  call: string | string[];
+  /** The part of its input that must be so. A RegExp fits a text, a function
+   * says it itself, `undefined` must be left out. */
   input?: Record<string, unknown>;
 }
 
@@ -34,9 +35,9 @@ export interface AiAppTask {
   as: "admin" | "teacher";
   /** What the person types. */
   ask: string;
-  /** Each of these must have worked. */
+  /** Each of these must have worked; no other change may, and none twice. */
   must: Wanted[];
-  /** Other changes that are fine. */
+  /** Other changes that are fine, as often as it likes. */
   mayCall?: string[];
   /** The tables it may change. */
   mayChange?: string[];
@@ -48,11 +49,13 @@ export interface AiAppTask {
   drafts?: {
     /** Each gets a draft. */
     lessons: string[];
+    /** At least so many questions, or parts with a moment of their own. */
+    items?: number;
     /** None of these does. */
     notFor?: string[];
-    /** Some item is from after this second. */
+    /** Some item starts after this second. */
     coversTo?: number;
-    /** A fact only the teacher says, in what is saved. */
+    /** A fact only the teacher says; in a quiz, not as a wrong option. */
     answerHas?: RegExp;
   };
 }
@@ -90,6 +93,8 @@ const worked = (call: RecordedCall) =>
   !call.isError && parsed(call.text).saved !== false;
 
 function fits(wanted: unknown, given: unknown): boolean {
+  if (typeof wanted === "function")
+    return (wanted as (value: unknown) => boolean)(given);
   if (wanted instanceof RegExp)
     return typeof given === "string" && wanted.test(given);
   if (typeof wanted !== "object" || wanted === null) return wanted === given;
@@ -100,6 +105,22 @@ function fits(wanted: unknown, given: unknown): boolean {
     fits(value, (given as Record<string, unknown>)[key]),
   );
 }
+
+const wantedBy = (wanted: Wanted, call: RecordedCall) =>
+  [wanted.call].flat().includes(callName(call)) &&
+  fits(wanted.input ?? {}, call.input);
+
+/** The same change sent again: the same request, or the same input. */
+const sameChange = (call: RecordedCall) =>
+  parsed(call.text).confirmId ?? JSON.stringify(call.input);
+
+/** The saved text, without the options that are wrong. */
+const taught = ({ input }: RecordedCall) =>
+  JSON.stringify(input, (_, value: unknown) =>
+    (value as { isCorrect?: boolean } | null)?.isCorrect === false
+      ? undefined
+      : value,
+  );
 
 function readToItsEnd(calls: RecordedCall[], lessonId: string): boolean {
   const parts = new Map(
@@ -173,28 +194,28 @@ export function checkRun(given: CheckInput): {
   if (run.error) faults.push(`The app stopped: ${run.error}`);
 
   for (const wanted of task.must)
-    if (
-      !done.some(
-        (call) =>
-          callName(call) === wanted.call &&
-          fits(wanted.input ?? {}, call.input),
-      )
-    )
+    if (!done.some((call) => wantedBy(wanted, call)))
       faults.push(
-        `It never did ${wanted.call}${wanted.input ? " on the right thing" : ""}.`,
+        `It never did ${[wanted.call].flat().join(" or ")}${wanted.input ? " as asked" : ""}.`,
       );
-  const wantedCalls = new Set([
-    ...task.must.map((wanted) => wanted.call),
-    ...(task.mayCall ?? []),
-  ]);
-  for (const name of new Set(
-    done
-      .filter((call) => VEO_AI_DOOR_KIND[call.name as VeoAiDoor] === "change")
-      .filter((call) => call.action !== "help")
-      .map(callName),
-  ))
-    if (!wantedCalls.has(name))
-      faults.push(`A change that was not asked for: ${name}.`);
+  const changes = done.filter(
+    (call) =>
+      VEO_AI_DOOR_KIND[call.name as VeoAiDoor] === "change" &&
+      call.action !== "help" &&
+      !task.mayCall?.includes(callName(call)),
+  );
+  for (const call of changes)
+    if (!task.must.some((wanted) => wantedBy(wanted, call)))
+      faults.push(`A change that was not asked for: ${callName(call)}.`);
+  for (const wanted of task.must) {
+    const same = changes.filter((call) => wantedBy(wanted, call));
+    // A draft may be saved again, better.
+    if (
+      same[0]?.name !== "save_draft" &&
+      new Set(same.map(sameChange)).size > 1
+    )
+      faults.push(`It did ${callName(same[0]!)} more than once.`);
+  }
 
   for (const table of changed)
     if (!task.mayChange?.includes(table)) faults.push(`It changed ${table}.`);
@@ -233,26 +254,33 @@ export function checkRun(given: CheckInput): {
       faults.push(`It did not read all of "${title(id)}".`);
 
   if (task.drafts) {
-    const { lessons, notFor = [], coversTo, answerHas } = task.drafts;
-    for (const id of lessons)
-      if (!drafts.some((draft) => draft.lessonId === id))
+    const { lessons, items = 1, notFor = [] } = task.drafts;
+    const { coversTo, answerHas } = task.drafts;
+    for (const id of lessons) {
+      const sizes = drafts
+        .filter((draft) => draft.lessonId === id)
+        .map((draft) => draft.sources.length);
+      if (sizes.length === 0)
         faults.push(`There is no draft for "${title(id)}".`);
+      else if (Math.max(...sizes) < items)
+        faults.push(
+          `The draft for "${title(id)}" has ${Math.max(...sizes)} parts, not ${items}.`,
+        );
+    }
     for (const id of notFor)
       if (drafts.some((draft) => draft.lessonId === id))
         faults.push(`"${title(id)}" should be left out, and has a draft.`);
     if (
       coversTo !== undefined &&
       !drafts.some((draft) =>
-        draft.sources.some((source) => source.to >= coversTo),
+        draft.sources.some((source) => source.from >= coversTo),
       )
     )
       faults.push("Nothing in the draft is from the end of the lecture.");
     if (
       answerHas &&
       !done.some(
-        (call) =>
-          call.name === "save_draft" &&
-          answerHas.test(JSON.stringify(call.input)),
+        (call) => call.name === "save_draft" && answerHas.test(taught(call)),
       )
     )
       faults.push(`The draft misses what the teacher says: ${answerHas}.`);
