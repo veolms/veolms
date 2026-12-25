@@ -56,7 +56,10 @@ export function VisitCapture() {
   const { data: user } = useCurrentUser();
   const { mutateAsync: record } = useRecordVisit();
   const { mutateAsync: claim } = useClaimVisits();
-  const claimedForRef = useRef<string | null>(null);
+  // The claim sent last, to know whether a newer visit came while it ran.
+  const claimedForRef = useRef<{ userId: string } | null>(null);
+  // Counts visits answered as signed out, so the claim is looked at again.
+  const [signedOutVisits, setSignedOutVisits] = useState(0);
   const [shown, setShown] = useState<{
     offer: LinkOffer;
     pathname: string;
@@ -94,7 +97,12 @@ export function VisitCapture() {
     record(found.body)
       .then(({ offer }) => {
         setSettled(true);
-        if (signedOut) writeClaimPending(true);
+        if (signedOut) {
+          writeClaimPending(true);
+          // They may have signed in while the answer was on its way.
+          claimedForRef.current = null;
+          setSignedOutVisits((count) => count + 1);
+        }
         if (!offer) return;
         keepLinkOffer(offer);
         showOffer(offer);
@@ -144,13 +152,17 @@ export function VisitCapture() {
   // Claimed only once two-factor is done: the API refuses it before that.
   const userId = user && resolveMfaSetupView(user) === "done" ? user.id : null;
   useEffect(() => {
-    if (!userId || claimedForRef.current === userId) return;
+    if (!userId || claimedForRef.current?.userId === userId) return;
     if (!readClaimPending()) return;
-    claimedForRef.current = userId;
+    const sent = { userId };
+    claimedForRef.current = sent;
     claim()
-      .then(() => writeClaimPending(false))
+      .then(() => {
+        // A newer visit's mark is for its own claim to clear.
+        if (claimedForRef.current === sent) writeClaimPending(false);
+      })
       .catch(() => undefined);
-  }, [userId, claim]);
+  }, [userId, claim, signedOutVisits]);
 
   // Moving to another page puts the card away for good.
   useEffect(() => {
