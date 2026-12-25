@@ -369,19 +369,21 @@ test("a guest may apply the offered code again and again, but not guess others",
   ok(await preview(offerCoupon.code));
 });
 
-const journey = flow.visitor();
-let firstOrder = "";
-let journeyUser = "";
+/** A new buyer who came by the offer's link and bought with its coupon. */
+async function linkBuyer() {
+  const client = flow.visitor();
+  const course = await createCourse(flow, { price: 1_000 });
+  await followLink(client, offerLink);
+  const { userId } = await signUp(client);
+  const { orderId, amount } = await buy(client, course, offerCoupon.code);
+  return { client, userId, orderId, amount };
+}
 
 test("signing up, claiming and buying credits the order to the link", async () => {
-  const course = await createCourse(flow, { price: 1_000 });
-  await followLink(journey, offerLink);
-  journeyUser = (await signUp(journey)).userId;
-  const bought = await buy(journey, course, offerCoupon.code);
-  firstOrder = bought.orderId;
-  assert.equal(bought.amount, 90_000);
+  const { orderId, amount } = await linkBuyer();
+  assert.equal(amount, 90_000);
 
-  const source = await sourceOf(firstOrder);
+  const source = await sourceOf(orderId);
   assert.equal(source?.channel, "youtube");
   assert.equal(source?.short_link_id, offerLink.id);
   assert.equal(source?.utm_campaign, "diwali-offer");
@@ -389,18 +391,20 @@ test("signing up, claiming and buying credits the order to the link", async () =
 });
 
 test("coming back directly changes nothing", async () => {
+  const { client } = await linkBuyer();
   const course = await createCourse(flow, { price: 800 });
-  ok(await arrive(journey, "/courses"));
-  const { orderId } = await buy(journey, course);
+  ok(await arrive(client, "/courses"));
+  const { orderId } = await buy(client, course);
   assert.equal((await sourceOf(orderId))?.short_link_id, offerLink.id);
 });
 
 test("a later email click takes the next order", async () => {
-  const address = await open((await emailCopy(journeyUser)).path);
+  const { client, userId } = await linkBuyer();
+  const address = await open((await emailCopy(userId)).path);
   assert.match(address, /utm_source=email/u);
   assert.match(address, /[?&]vm=e\./u);
-  ok(await arrive(journey, address));
-  const { orderId } = await buy(journey, emailCourse);
+  ok(await arrive(client, address));
+  const { orderId } = await buy(client, emailCourse);
   const source = await sourceOf(orderId);
   assert.equal(source?.channel, "email");
   assert.equal(source?.marketing_email_id, emailId);
@@ -408,11 +412,12 @@ test("a later email click takes the next order", async () => {
 });
 
 test("a later WhatsApp campaign button takes the order after that, with its template", async () => {
-  const address = await open((await whatsappCopy(journeyUser)).path);
+  const { client, userId, orderId: firstOrder } = await linkBuyer();
+  const address = await open((await whatsappCopy(userId)).path);
   assert.match(address, /utm_campaign=winter-sale/u);
   assert.match(address, /[?&]vm=w\./u);
-  ok(await arrive(journey, address));
-  const { orderId } = await buy(journey, whatsappCourse);
+  ok(await arrive(client, address));
+  const { orderId } = await buy(client, whatsappCourse);
   const source = await sourceOf(orderId);
   assert.equal(source?.channel, "whatsapp");
   assert.equal(source?.whatsapp_campaign_id, campaignId);
@@ -650,6 +655,8 @@ test("sales are for marketers, and refunds are taken off them", async () => {
 });
 
 test("every order is in exactly one channel", async () => {
+  // Its own order, so that it has one to look at when run alone.
+  await linkBuyer();
   const unsourced = await flow.database
     .selectFrom("orders")
     .leftJoin("order_sources", "order_sources.order_id", "orders.id")
