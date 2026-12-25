@@ -2,6 +2,7 @@
  * A published workshop is seen by learners: a new time is emailed to them. It
  * waits for Save, while everything else saves by itself.
  */
+import type { Page } from "@playwright/test";
 import type { WorkshopAdmin } from "@veolms/contracts";
 import { PORTS } from "./support/ports";
 import { expect, test } from "./support/test";
@@ -304,4 +305,139 @@ test("a seat limit typed again while another admin sets a price is the one that 
       { timeout: 30_000 },
     )
     .toEqual({ capacity: 25, priceMinor: 49_900 });
+});
+
+/** A workshop at 499 rupees with 10 seats, as the server has it. */
+async function pricedWorkshop(page: Page, title: string, published: boolean) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const startsAt = new Date(Date.now() + 9 * 24 * 60 * 60_000);
+  startsAt.setUTCHours(10, 0, 0, 0);
+  const made = await page.request.post(API, {
+    data: {
+      title,
+      summary: "A live session.",
+      priceMinor: 49_900,
+      capacity: 10,
+      sessions: [
+        {
+          startsAt: startsAt.toISOString(),
+          endsAt: new Date(startsAt.getTime() + 60 * 60_000).toISOString(),
+          timeZone: "Asia/Kolkata",
+          delivery: "live",
+        },
+      ],
+    },
+  });
+  expect(made.ok(), await made.text()).toBe(true);
+  const { id } = (await made.json()).data as WorkshopAdmin;
+  const address = `${API}/${id}`;
+  const change = async (data: object) => {
+    const answer = await page.request.patch(address, { data });
+    expect(answer.ok(), await answer.text()).toBe(true);
+  };
+  const publish = async () => {
+    const answer = await page.request.post(`${address}/publish`, {
+      data: { announce: false },
+    });
+    expect(answer.ok(), await answer.text()).toBe(true);
+  };
+  if (published) await publish();
+  const onServer = async () => {
+    const workshop = (await (await page.request.get(address)).json())
+      .data as WorkshopAdmin;
+    const { title: name, priceMinor, capacity } = workshop;
+    const [session] = workshop.sessions;
+    const minutes =
+      (Date.parse(session!.endsAt) - Date.parse(session!.startsAt)) / 60_000;
+    return { title: name, priceMinor, capacity, minutes };
+  };
+  return { id, change, publish, onServer };
+}
+
+test("saving only a new time keeps the price and seats another admin set meanwhile", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { id, change, onServer } = await pricedWorkshop(
+    page,
+    "Priced elsewhere",
+    true,
+  );
+  await page.goto(`/workshops/${id}/edit`);
+  await page.getByRole("button", { name: /^Session 1 duration/u }).click();
+  await page.getByRole("option", { name: "2 hours", exact: true }).click();
+  await expect(page.getByText("The new time is not out yet")).toBeVisible();
+
+  await change({ priceMinor: 29_900, capacity: 30 });
+  await page.getByRole("button", { name: /^Save/u }).click();
+  await expect
+    .poll(async () => (await onServer()).minutes, { timeout: 30_000 })
+    .toBe(120);
+  expect(await onServer()).toMatchObject({ priceMinor: 29_900, capacity: 30 });
+});
+
+for (const published of [true, false])
+  test(`a new title of a ${published ? "published workshop" : "draft"} keeps the price another admin set meanwhile`, async ({
+    page,
+    academy,
+  }) => {
+    await academy.signInAsAdmin();
+    const { id, change, onServer } = await pricedWorkshop(
+      page,
+      "Titled here",
+      published,
+    );
+    await page.goto(`/workshops/${id}/edit`);
+    await expect(page.getByLabel(/^Title/u)).toHaveValue("Titled here");
+
+    await change({ priceMinor: 29_900, capacity: 30 });
+    await page.getByLabel(/^Title/u).fill("Titled here, again");
+    await expect
+      .poll(async () => (await onServer()).title, { timeout: 30_000 })
+      .toBe("Titled here, again");
+    expect(await onServer()).toMatchObject({
+      priceMinor: 29_900,
+      capacity: 30,
+    });
+  });
+
+test("a price typed before the workshop was published waits for Save", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { id, publish, onServer } = await pricedWorkshop(
+    page,
+    "Priced before publishing",
+    false,
+  );
+  // Typed while nothing reaches the server: kept in this browser only.
+  const saves = `**/v1/workshops/admin/${id}`;
+  await page.route(saves, (route) =>
+    route.request().method() === "PATCH" ? route.abort() : route.fallback(),
+  );
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto(`/workshops/${id}/edit`);
+  const price = page.getByRole("spinbutton", { name: "Price in rupees" });
+  const moreOptions = page.getByRole("button", { name: /^More options/u });
+  await moreOptions.click();
+  await price.fill("799");
+  await expect
+    .poll(() =>
+      page.evaluate(() => JSON.stringify(Object.entries(localStorage))),
+    )
+    .toContain("799");
+  await publish();
+  await page.unroute(saves);
+  await page.goto(`/workshops/${id}/edit`);
+
+  await page.getByRole("button", { name: "Save my copy" }).click();
+  await expect(page.getByText(/499.* becomes .*799/u)).toBeVisible();
+  expect((await onServer()).priceMinor).toBe(49_900);
+  await page.getByRole("button", { name: /^Save/u }).click();
+  await expect
+    .poll(async () => (await onServer()).priceMinor, { timeout: 30_000 })
+    .toBe(79_900);
+  expect((await onServer()).capacity).toBe(10);
 });
