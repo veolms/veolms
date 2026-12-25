@@ -988,6 +988,43 @@ test("a deleted link keeps the credit of its paid orders", async () => {
   });
 });
 
+test("analytics lists the top links of every channel", async () => {
+  // Fifty-one links of one channel, each with more visitors than another's one.
+  const links = await flow.database
+    .insertInto("short_links")
+    .values(
+      Array.from({ length: 52 }, (_, index) => ({
+        path: `/ct-${run}-top-${index}`,
+        destination: "/courses",
+        channel: index < 51 ? "x" : "linkedin",
+      })) as never,
+    )
+    .returning(["id", "channel"])
+    .execute();
+  await flow.database
+    .insertInto("site_visits")
+    .values(
+      links.flatMap((link) =>
+        Array.from({ length: link.channel === "x" ? 2 : 1 }, () => ({
+          visitor_id: randomUUID(),
+          channel: link.channel!,
+          landing_path: "/courses",
+          short_link_id: link.id,
+        })),
+      ),
+    )
+    .execute();
+
+  const listed = ok(
+    await admin.get<MarketingSources>("/v1/marketing/sources?days=30"),
+  ).links;
+  assert.equal(listed.filter((row) => row.channel === "x").length, 50);
+  assert.deepEqual(
+    listed.filter((row) => row.channel === "linkedin").map((row) => row.id),
+    links.filter((link) => link.channel === "linkedin").map((link) => link.id),
+  );
+});
+
 test("a paid order without a source is direct, unless made before counting", async () => {
   const direct = async () => {
     const { channels } = ok(
