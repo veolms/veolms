@@ -44,6 +44,9 @@ import {
   toCouponMoneyPayload,
   toLocalDateTimeValue,
 } from "./couponHelpers";
+import { couponLinkPath } from "./useCouponsFilter";
+import { CopyShortLinkButton } from "../page-links/CopyShortLinkButton";
+import { shortId } from "../components/addressIds";
 
 /** Everything typed in the form and not saved yet. */
 interface CouponDraft {
@@ -617,7 +620,18 @@ export function CouponForm({
   };
 
   const header = (
-    <SidePanelHeader title={isEditMode ? "Edit coupon" : "New coupon"} />
+    <SidePanelHeader
+      title={isEditMode ? "Edit coupon" : "New coupon"}
+      actions={
+        existingCoupon ? (
+          <CopyShortLinkButton
+            variant="panel"
+            path={() => couponLinkPath(`/coupons/${shortId(couponId)}`)}
+            setNotice={setNotice}
+          />
+        ) : null
+      }
+    />
   );
 
   if (isEditMode && !existingCoupon) {

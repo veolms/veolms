@@ -131,3 +131,19 @@ a celebration, a title and a message.
 The `link.manage` permission, given to admins and instructors (checked with
 the "platform" scope, so an instructor's role counts). Its migration gives it
 id 87: `feat/workshops` uses 85 and 86.
+
+## Short links to staff pages ("Copy short link")
+
+Not the links above, and never listed in Settings > Links. A button on a staff
+page (Coupons for now) copies `/s/<code>`: a five-character code for the page's
+address with its search and filters.
+
+- `POST /v1/short-links` `{ path }` makes the code; the same address gives the
+  same code. Only pages listed in
+  `apps/api/src/modules/page-links/page-links.service.ts` can be linked to, and
+  only by an account that may open that page.
+- `GET /v1/short-links/:code` needs the same permission and returns the address
+  only. The address can hold typed search words, so it is never logged.
+- `/s/:code` is a page of the app (`/s` is therefore taken from the links above):
+  signed out, it asks to sign in, then goes on and replaces its own history entry.
+- Table: `page_links`.
