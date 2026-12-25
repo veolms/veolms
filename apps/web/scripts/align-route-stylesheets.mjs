@@ -50,7 +50,12 @@ function stylesheetsLoadedWith(code) {
   return lists;
 }
 
-export async function alignRouteStylesheets(clientBuildDirectory) {
+/**
+ * What the built assets say about route stylesheets known by two names,
+ * or null when there are none. Plain data: it can be handed to another
+ * process, which aligns pages of its own with it.
+ */
+export async function readStylesheetAlignment(clientBuildDirectory) {
   const assets = path.join(clientBuildDirectory, "assets");
   const names = await readdir(assets);
   const stylesheets = names.filter(
@@ -86,44 +91,58 @@ export async function alignRouteStylesheets(clientBuildDirectory) {
     );
     if (a.equals(b)) sameAs.set(name, twin);
   }
-  if (sameAs.size === 0) return;
+  return sameAs.size === 0 ? null : { sameAs, urlConstants, loadedWith };
+}
 
+/** The page with those names aligned, or null when it links none of them. */
+export function alignPageStylesheets(
+  page,
+  { sameAs, urlConstants, loadedWith },
+) {
+  let html = page;
+  const renamed = [...html.matchAll(LINK)]
+    .map((match) => match[1])
+    .filter((name) => sameAs.has(name));
+  if (renamed.length === 0) return null;
+  for (const name of renamed) {
+    const twin = sameAs.get(name);
+    html = html.replaceAll(
+      `<link rel="stylesheet" href="/assets/${name}"`,
+      `<link rel="stylesheet" href="/assets/${twin}"`,
+    );
+    const linked = new Set([...html.matchAll(LINK)].map((m) => m[1]));
+    const missing = [
+      ...new Set(
+        loadedWith
+          .filter((list) => list.includes(twin))
+          .flat()
+          .filter((other) => other !== twin && !linked.has(other)),
+      ),
+    ];
+    if (missing.length === 0) continue;
+    // Before the first of the route's own stylesheets.
+    const group = urlConstants.find((urls) => urls.includes(twin)) ?? [twin];
+    const first = [...html.matchAll(LINK)].find((m) => group.includes(m[1]));
+    if (!first) continue;
+    const links = missing
+      .map((other) => `<link rel="stylesheet" href="/assets/${other}"/>`)
+      .join("");
+    html = html.slice(0, first.index) + links + html.slice(first.index);
+  }
+  return html;
+}
+
+export async function alignRouteStylesheets(clientBuildDirectory) {
+  const alignment = await readStylesheetAlignment(clientBuildDirectory);
+  if (!alignment) return;
   let pages = 0;
   for await (const file of htmlFiles(clientBuildDirectory)) {
-    let html = await readFile(file, "utf8");
-    const renamed = [...html.matchAll(LINK)]
-      .map((match) => match[1])
-      .filter((name) => sameAs.has(name));
-    if (renamed.length === 0) continue;
-    for (const name of renamed) {
-      const twin = sameAs.get(name);
-      html = html.replaceAll(
-        `<link rel="stylesheet" href="/assets/${name}"`,
-        `<link rel="stylesheet" href="/assets/${twin}"`,
-      );
-      const linked = new Set([...html.matchAll(LINK)].map((m) => m[1]));
-      const missing = [
-        ...new Set(
-          loadedWith
-            .filter((list) => list.includes(twin))
-            .flat()
-            .filter((other) => other !== twin && !linked.has(other)),
-        ),
-      ];
-      if (missing.length === 0) continue;
-      // Before the first of the route's own stylesheets.
-      const group = urlConstants.find((urls) => urls.includes(twin)) ?? [twin];
-      const first = [...html.matchAll(LINK)].find((m) => group.includes(m[1]));
-      if (!first) continue;
-      const links = missing
-        .map((other) => `<link rel="stylesheet" href="/assets/${other}"/>`)
-        .join("");
-      html = html.slice(0, first.index) + links + html.slice(first.index);
-    }
+    const html = alignPageStylesheets(await readFile(file, "utf8"), alignment);
+    if (html === null) continue;
     await writeFile(file, html);
     pages += 1;
   }
   console.log(
-    `Route stylesheets: ${[...sameAs].map(([a, b]) => `${a} -> ${b}`).join(", ")} in ${pages} pages.`,
+    `Route stylesheets: ${[...alignment.sameAs].map(([a, b]) => `${a} -> ${b}`).join(", ")} in ${pages} pages.`,
   );
 }
