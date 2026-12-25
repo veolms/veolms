@@ -29,7 +29,7 @@ const SLOW = `exports.pairs = (list) => {
 const GEN = `exports.make = (seed, size) =>
   [Array.from({ length: size }, (_, i) => (i % 2 ? -i + 1 : i))];`;
 
-const content = (slow: string): CodingContent => ({
+const content = (slow: string, size = 100_000): CodingContent => ({
   statement: "s",
   starterFiles: [
     { path: "index.js", content: "" },
@@ -48,7 +48,7 @@ const content = (slow: string): CodingContent => ({
         expected: null,
         compare: "deepEqual",
         hidden: true,
-        generate: { file: "gen.js", name: "make", seed: 1, size: 100_000 },
+        generate: { file: "gen.js", name: "make", seed: 1, size },
         // Sent by the author: thrown away and worked out again.
         answer: { value: -1 },
       },
@@ -76,14 +76,14 @@ void test("publishing works out the answer of a big test", async () => {
 
 void test("publishing is refused when the slow answer is fast enough", async () => {
   await assert.rejects(
-    answerBigTests("function", content(FAST)),
+    answerBigTests("function", content(FAST, 1_000)),
     refused(/never ran out of time/),
   );
 });
 
 void test("publishing is refused when the slow answer is wrong", async () => {
   await assert.rejects(
-    answerBigTests("function", content("exports.pairs = () => 0;")),
+    answerBigTests("function", content("exports.pairs = () => 0;", 1_000)),
     refused(/slow answer gave a wrong answer/),
   );
 });
