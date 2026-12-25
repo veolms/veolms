@@ -109,8 +109,10 @@ suggestion of a code.
 
 A link to the courses page (`/courses`) is one link for every course:
 
-- The offer stands above the list instead of on a floating card, with the
-  link's own title, message and effect. Staff managing courses get the card.
+- The offer stands in the bar a live class has at the top of a page, with the
+  link's own title, message and effect, instead of on a floating card. The
+  confetti bursts from the left and right of the courses. Closed, the bar stays
+  away for that visit; the prices stay. Staff managing courses get the card.
 - Each course the coupon covers shows its price with the coupon, how much that
   saves, and today's price struck through. Free courses and courses the coupon
   leaves out keep their usual price.

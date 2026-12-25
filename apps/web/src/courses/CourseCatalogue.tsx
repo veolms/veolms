@@ -118,7 +118,17 @@ export interface CourseCatalogueProps {
   deletingCourseIds?: ReadonlySet<string>;
 }
 
-export function CourseCatalogue({
+/** The course list, under the bar with the offer of a link that led here. */
+export function CourseCatalogue(props: CourseCatalogueProps) {
+  return (
+    <>
+      <OfferBanner managing={props.role !== "student"} />
+      <CourseList {...props} />
+    </>
+  );
+}
+
+function CourseList({
   activeSection,
   role,
   isAdmin = false,
@@ -372,7 +382,6 @@ export function CourseCatalogue({
           fetchPriority="high"
         />
       ) : null}
-      <OfferBanner managing={role !== "student"} />
       <header
         className={`relative flex ${desktopLayout ? "flex-row items-center gap-3" : "flex-col gap-4"} border-b border-(--border) ${mediumLayout ? "pb-4" : "pb-0"} max-[640px]:border-b-0 max-[640px]:px-(--application-page-inline-gutter) min-[640px]:pb-4 min-[900px]:flex-row min-[900px]:items-center min-[900px]:gap-3`}
       >
