@@ -1,4 +1,5 @@
 import React from "react";
+import type { Comment } from "../CommentCard";
 import type { InteractionCapabilities } from "../discussionFeed";
 import type {
   DiscussionDraft,
@@ -48,6 +49,8 @@ export interface EditingEntry {
   draft: DiscussionDraft;
   entryKind: DiscussionEntryKind;
   visibility: DiscussionVisibility;
+  /** The whole post before the edit, for a save that is refused. */
+  before?: Pick<Comment, "text" | "content" | "visibility">;
 }
 
 export interface OpenDiscussionThread {

@@ -370,6 +370,7 @@ export default function SettingsJsonEditor({
     const requestAccount = accountIdRef.current;
     const requestGeneration = draftGenerationRef.current;
     const shownError = actionError;
+    const startedOn = loadedKeyRef.current;
     setActionError(null);
     setNotice(null);
     // Counts as loaded: otherwise the answer moves the saved baseline under a
@@ -407,8 +408,10 @@ export default function SettingsJsonEditor({
       load();
       return;
     }
-    // Cancel leaves the page as it was, message and button included.
-    setActionError(shownError);
+    // Cancel leaves the page as it was, message and button included, unless a
+    // save answered meanwhile: its error is newer, its success ends the old one.
+    if (loadedKeyRef.current === startedOn)
+      setActionError((shown) => shown ?? shownError);
     askFirst(
       {
         title: "Load the latest version?",
@@ -567,6 +570,7 @@ export default function SettingsJsonEditor({
     const requestAccount = accountIdRef.current;
     const generation = (draftGenerationRef.current += 1);
     const shownError = actionError;
+    const startedOn = loadedKeyRef.current;
     setActionError(null);
     setNotice(null);
     if (file.size > SETTINGS_DOCUMENT_MAX_BYTES) {
@@ -622,8 +626,10 @@ export default function SettingsJsonEditor({
       load();
       return;
     }
-    // Cancel leaves the page as it was, message and button included.
-    setActionError(shownError);
+    // Cancel leaves the page as it was, message and button included, unless a
+    // save answered meanwhile: its error is newer, its success ends the old one.
+    if (loadedKeyRef.current === startedOn)
+      setActionError((shown) => shown ?? shownError);
     askFirst(
       {
         title: "Replace your unsaved changes?",

@@ -72,6 +72,11 @@ export const utmValueSchema = z.string().trim().toLowerCase().min(1).max(120);
 const looseUtm = utmValueSchema.nullable().catch(null).default(null);
 
 export const recordVisitRequestSchema = z.object({
+  /**
+   * Made by the page for this arrival, the same when it asks again, so a
+   * retried visit counts once. Pages opened before a release send none.
+   */
+  visitId: z.uuid().optional().catch(undefined),
   /** The page's path, without its query. */
   path: z.string().startsWith("/").max(500),
   /** Where it was opened from; only the host is sent. */

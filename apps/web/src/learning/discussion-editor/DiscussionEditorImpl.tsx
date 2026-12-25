@@ -167,6 +167,7 @@ export function DiscussionEditorImpl({
         } as CSSProperties);
   const atomicHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const goneWithFocusRef = useRef(false);
   const previousResetTokenRef = useRef(resetToken);
   const onChangeRef = useLatest(onChange);
   const onControllerChangeRef = useLatest(onControllerChange);
@@ -274,6 +275,7 @@ export function DiscussionEditorImpl({
           }
 
           destroy() {
+            goneWithFocusRef.current = viewRef.current?.hasFocus ?? false;
             viewRef.current = null;
             onControllerChangeRef.current?.(null);
           }
@@ -321,6 +323,16 @@ export function DiscussionEditorImpl({
     callback?.(controller);
     return () => callback?.(null);
   }, [controller, onControllerChangeRef]);
+
+  // Text put in from outside (a refused reply) comes as a new editor in the
+  // old one's place: whoever was writing in that one goes on in this one.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !goneWithFocusRef.current) return;
+    goneWithFocusRef.current = false;
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    view.focus();
+  }, [documentId]);
 
   useEffect(() => {
     if (!autoFocus) return undefined;

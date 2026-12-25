@@ -22,7 +22,6 @@ import {
 } from "./discussion-editor/DiscussionEditor";
 import {
   createDiscussionDraft,
-  createEmptyDiscussionDraft,
   hasDiscussionDraftContent,
   type DiscussionDraft,
 } from "./discussion-editor/types";
@@ -99,8 +98,15 @@ export function ThreadReplyComposer({
   const storageKey = `${keyBase}${entry.serverId ?? entryKey}`;
   // Where a reply waits that was written before the post had its server id.
   const earlyKey = `${keyBase}${entryKey}`;
+  // A refused reply waits here while another one is in the box.
+  const waitingKey = `${storageKey}-waiting`;
   const keptDraft = () =>
-    createDiscussionDraft(keptReply(storageKey) ?? keptReply(earlyKey) ?? "");
+    createDiscussionDraft(
+      keptReply(storageKey) ??
+        keptReply(earlyKey) ??
+        keptReply(waitingKey) ??
+        "",
+    );
   // One reply box: this post, for this account. The post's server id may
   // still arrive while a reply is being written.
   const draftOwner = useAccountKey(String(entryKey));
@@ -132,8 +138,8 @@ export function ThreadReplyComposer({
   // The editor is the heaviest part of the panel. Its place is held by a
   // look-alike until the panel has stopped sliding in, or until the reader
   // goes to write, whichever comes first. The look-alike takes the typing
-  // until the editor stands there and gets both the words and the focus.
-  const earlyWordsRef = useRef("");
+  // until the editor stands there; this is the look-alike once it was used.
+  const usedLookAlikeRef = useRef<HTMLTextAreaElement | null>(null);
   const [editorMounted, setEditorMounted] = useState(
     editorReady && !onGuestIntent,
   );
@@ -155,24 +161,32 @@ export function ThreadReplyComposer({
     draftRef.current = draft;
     writeKept(storageKey, draft.markdown || null);
     if (earlyKey !== storageKey) writeKept(earlyKey, null);
-  }, [storageKey, earlyKey, draft]);
+    // In the box now: it waits no more.
+    if (draft.markdown && draft.markdown === keptReply(waitingKey))
+      writeKept(waitingKey, null);
+  }, [storageKey, earlyKey, waitingKey, draft]);
 
   useEffect(() => {
     draftOwnerRef.current = draftOwner;
   }, [draftOwner]);
 
   // A reply refused after its box had gone comes back to this one while
-  // nothing is written here.
+  // nothing is written here and no file is chosen for another reply.
   useEffect(
     () =>
       subscribeKept(() => {
         const returned = keptReply(storageKey);
         if (!returned || hasDiscussionDraftContent(draftRef.current)) return;
+        if (replyAttachmentsRef.current.length > 0) {
+          writeKept(waitingKey, returned);
+          writeKept(storageKey, null);
+          return;
+        }
         draftRef.current = createDiscussionDraft(returned);
         setDraft(draftRef.current);
         setDraftRestoreToken((current) => current + 1);
       }),
-    [storageKey],
+    [storageKey, waitingKey],
   );
 
   useEffect(() => {
@@ -197,19 +211,22 @@ export function ThreadReplyComposer({
     setSubmitError("");
   }, [draftOwner]);
 
-  // In the same step that takes the look-alike away: left without a focused
-  // field for a moment, the sheet around it takes the focus for itself, and
-  // the next keys are lost.
+  // The editor gets the words, the cursor and the focus in the same step that
+  // takes the look-alike away: left without a focused field for a moment, the
+  // sheet around it takes the focus for itself, and the next keys are lost.
   useLayoutEffect(() => {
-    if (!editorController) return;
-    const earlyWords = earlyWordsRef.current;
-    earlyWordsRef.current = "";
-    if (earlyWords)
-      editorController.insertMarkdown(earlyWords, {
-        from: Infinity,
+    const lookAlike = usedLookAlikeRef.current;
+    if (!editorController || !lookAlike) return;
+    usedLookAlikeRef.current = null;
+    // Letters typed after the editor had read its text.
+    if (editorController.getMarkdown() !== draft.markdown)
+      editorController.insertMarkdown(draft.markdown, {
+        from: 0,
         to: Infinity,
       });
-  }, [editorController]);
+    const cursor = lookAlike.selectionEnd;
+    editorController.insertMarkdown("", { from: cursor, to: cursor });
+  }, [editorController, draft.markdown]);
   useLayoutEffect(() => {
     if (!editorController || focusRequest <= 0) return;
     editorController.focus();
@@ -228,8 +245,10 @@ export function ThreadReplyComposer({
     // A refused reply is kept again, unless something newer is.
     const keepAgain = (key = storageKey) => {
       sendingReplies.delete(storageKey);
-      if (readKept(key, isKeptText) === null)
-        writeKept(key, submittedDraft.markdown || null);
+      const newer = readKept(key, isKeptText);
+      if (newer === null) writeKept(key, submittedDraft.markdown || null);
+      else if (newer !== submittedDraft.markdown)
+        writeKept(`${key}-waiting`, submittedDraft.markdown);
     };
     const stillHere = () =>
       isMountedRef.current && draftOwnerRef.current === draftOwner;
@@ -284,9 +303,12 @@ export function ThreadReplyComposer({
       if (readKept(storageKey, isKeptText) === submittedDraft.markdown)
         writeKept(storageKey, null);
       if (stillHere()) {
-        setDraft(createEmptyDiscussionDraft());
+        // One refused while this one was written comes next.
+        const waiting = keptReply(waitingKey);
+        setDraft(createDiscussionDraft(waiting ?? ""));
         setReplyAttachments([]);
-        setComposerKey((k) => k + 1);
+        if (waiting) setDraftRestoreToken((current) => current + 1);
+        else setComposerKey((k) => k + 1);
         setSubmitError("");
       }
     } catch {
@@ -301,7 +323,9 @@ export function ThreadReplyComposer({
   const handleControllerChange = (
     controller: DiscussionEditorController | null,
   ) => {
-    setEditorController(controller);
+    // Not taken back while one editor makes way for another: the look-alike
+    // only stands in for the first.
+    if (controller) setEditorController(controller);
   };
 
   const composerAvatar = currentUser?.avatar || "";
@@ -317,12 +341,15 @@ export function ThreadReplyComposer({
       data-thread-reply-editor-placeholder
       aria-label={`Reply to ${entry.name}`}
       placeholder={REPLY_PLACEHOLDER_TEXT}
-      onChange={(event) => {
-        earlyWordsRef.current = event.target.value;
-      }}
+      value={draft.markdown}
+      onChange={(event) => setDraft(createDiscussionDraft(event.target.value))}
       onClick={openEditor}
-      onFocus={onGuestIntent ? undefined : openEditor}
-      className="block min-h-11 w-full resize-none border-0 bg-transparent px-4 py-2.5 font-(family-name:--app-font-family) text-[0.9375rem] leading-[1.6] text-(--text) outline-none field-sizing-content placeholder:text-(--muted) placeholder:opacity-100"
+      onFocus={(event) => {
+        if (onGuestIntent) return;
+        usedLookAlikeRef.current = event.currentTarget;
+        openEditor();
+      }}
+      className="block max-h-53 min-h-11 w-full resize-none border-0 bg-transparent px-4 py-2.5 font-(family-name:--app-font-family) text-[0.9375rem] leading-[1.6] text-(--text) outline-none [scrollbar-width:none] field-sizing-content placeholder:text-(--muted) placeholder:opacity-100"
     />
   );
 

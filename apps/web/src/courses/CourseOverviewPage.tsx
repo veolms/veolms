@@ -962,6 +962,27 @@ function CoursePurchaseSection({
         amount: voluntaryContributionAmount ?? 0,
         catalogPrice: baseNumericPrice,
       });
+      // A link's coupon taken as a guest may be used up on the account they
+      // signed in to: ask, so they are not charged full price unawares.
+      const carried = couponOverride?.trim().toUpperCase();
+      const carriedKey = `${carried}:${user.id}`;
+      if (
+        !isFree &&
+        carried &&
+        (carried === linkOfferCode ||
+          linkAttemptRef.current?.key === carriedKey)
+      ) {
+        const accepted = await applyLinkCoupon(carried);
+        // A refusal keeps the attempt; a lost connection drops it.
+        if (!accepted && linkAttemptRef.current?.key === carriedKey) {
+          setCouponError(
+            (message) =>
+              message ?? "This coupon can’t be used with your account.",
+          );
+          setIsPaymentBusy(false);
+          return;
+        }
+      }
       // A code still being asked about (the address's, say) is waited for.
       const typed = couponOverride ? undefined : await couponRequestRef.current;
       let coupon = couponOverride ?? typed ?? appliedCoupon?.code;
