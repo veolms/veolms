@@ -39,24 +39,29 @@ import {
 import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { inlineCriticalCss } from "./inline-critical-css.mjs";
 import { writeStaticCurricula } from "./write-static-curricula.mjs";
-import { freshStaticBuildUrl } from "./static-build-fresh-url.mjs";
+import {
+  apiBaseUrl,
+  clientPath,
+  fetchLessonCount,
+  fetchPublishedCourses,
+  loadPageHandler,
+  pageFiles,
+  renderStaticPage,
+  validateSlug,
+} from "./static-page-render.mjs";
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const appDirectory = path.resolve(scriptDirectory, "..");
 const buildDirectory = path.join(appDirectory, "build");
 const clientDirectory = path.join(buildDirectory, "client");
-const serverBuildPath = path.join(buildDirectory, "server", "index.js");
-const renderOrigin = "http://localhost";
 /** Pages rendered at once; each mostly waits on the API. */
 const RENDER_CONCURRENCY = Math.max(
   1,
   Number(process.env.VEO_PRERENDER_CONCURRENCY) || 6,
 );
-/** As `CURRICULUM_LECTURE_COUNT_MAX` in src/learning/curriculumSize.ts. */
-const LECTURE_COUNT_MAX = 1000;
 /** Pages every course appears on. */
 const SHARED_PAGES = ["/", "/courses"];
 
@@ -70,107 +75,6 @@ function readArguments(argv) {
     if (next && !next.startsWith("--")) index += 1;
   }
   return values;
-}
-
-function apiBaseUrl() {
-  const configured =
-    process.env.STATIC_BUILD_API_URL ||
-    process.env.VEO_PUBLIC_API_BASE_URL ||
-    process.env.VITE_API_BASE_URL;
-  if (!configured) {
-    throw new Error("Set STATIC_BUILD_API_URL to the public API, with /v1.");
-  }
-  const normalized = configured
-    .replace(/\/+$/u, "")
-    .replace(/\/api\/v1$/u, "/v1");
-  return normalized.endsWith("/v1") ? normalized : `${normalized}/v1`;
-}
-
-function unwrap(payload) {
-  return payload &&
-    typeof payload === "object" &&
-    "success" in payload &&
-    "data" in payload
-    ? payload.data
-    : payload;
-}
-
-async function fetchJson(url) {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      // The API's current answer, not the CDN's copy of days before.
-      const response = await fetch(freshStaticBuildUrl(url), {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (response.status === 404) return null;
-      if (response.ok) return unwrap(await response.json());
-      if (response.status < 500 || attempt >= 3) {
-        throw new Error(`${url} answered ${response.status}.`);
-      }
-    } catch (error) {
-      if (attempt >= 3) throw error;
-    }
-    await new Promise((resolve) => setTimeout(resolve, attempt * 2_000));
-  }
-}
-
-/** Every course in the public catalogue, as the full build finds them. */
-async function fetchPublishedCourses(base) {
-  const courses = [];
-  let cursor;
-  do {
-    const url = new URL(`${base}/courses`);
-    url.searchParams.set("limit", "60");
-    if (cursor) url.searchParams.set("cursor", cursor);
-    const page = await fetchJson(url);
-    if (!page || !Array.isArray(page.courses)) {
-      throw new Error("The public course catalogue response is invalid.");
-    }
-    courses.push(...page.courses);
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor);
-  return courses;
-}
-
-async function fetchLessonCount(base, slug) {
-  const curriculum = await fetchJson(
-    `${base}/courses/${encodeURIComponent(slug)}/curriculum`,
-  );
-  if (!curriculum) return 0;
-  const count = curriculum.sections.reduce(
-    (total, section) => total + (section.lessons?.length ?? 0),
-    0,
-  );
-  return Math.min(count, LECTURE_COUNT_MAX);
-}
-
-function validateSlug(slug) {
-  if (
-    typeof slug !== "string" ||
-    !/^[a-z0-9](?:[a-z0-9-]{0,158}[a-z0-9])?$/iu.test(slug)
-  ) {
-    throw new Error(`Invalid course slug: ${String(slug)}`);
-  }
-}
-
-/** A file under build/client, never outside it. */
-function clientPath(relativePath) {
-  const result = path.resolve(clientDirectory, relativePath);
-  const relative = path.relative(clientDirectory, result);
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error(`Refusing to write outside the static build: ${relative}`);
-  }
-  return result;
-}
-
-/** Where React Router's prerender writes a page and its data. */
-function pageFiles(pathname) {
-  const page = pathname === "/" ? "" : pathname.slice(1);
-  return {
-    html: clientPath(path.join(page, "index.html")),
-    data: clientPath(pathname === "/" ? "_.data" : `${page}.data`),
-  };
 }
 
 /**
@@ -241,12 +145,20 @@ async function mapWithConcurrency(items, concurrency, operation) {
  */
 async function builtCourseSlugs() {
   const slugs = new Set();
-  for (const name of await listDirectories(clientPath("courses"))) {
-    if (await readIfExists(clientPath(`courses/${name}/overview/index.html`))) {
+  for (const name of await listDirectories(
+    clientPath(clientDirectory, "courses"),
+  )) {
+    if (
+      await readIfExists(
+        clientPath(clientDirectory, `courses/${name}/overview/index.html`),
+      )
+    ) {
       slugs.add(decodeURIComponent(name));
     }
   }
-  for (const name of await listDirectories(clientPath("learn"))) {
+  for (const name of await listDirectories(
+    clientPath(clientDirectory, "learn"),
+  )) {
     slugs.add(decodeURIComponent(name));
   }
   return slugs;
@@ -286,15 +198,6 @@ async function main() {
     );
   }
 
-  // The server bundle reads its data only while building (see
-  // loadAcademyStaticPageData), and React Router hands a page's data to its
-  // HTML render only for build requests.
-  process.env.VEO_REACT_ROUTER_BUILD = "true";
-  process.env.IS_RR_BUILD_REQUEST = "yes";
-  const [build, { createRequestHandler }] = await Promise.all([
-    import(pathToFileURL(serverBuildPath).href),
-    import("react-router"),
-  ]);
   const base = apiBaseUrl();
   const published = await fetchPublishedCourses(base);
   const publishedSlugs = new Set(published.map(({ slug }) => slug));
@@ -308,10 +211,10 @@ async function main() {
     if (publishedSlugs.has(slug)) continue;
     const encoded = encodeURIComponent(slug);
     const removed = await Promise.all([
-      removeIfPresent(clientPath(`courses/${encoded}`)),
-      removeIfPresent(clientPath(`learn/${encoded}`)),
-      removeIfPresent(clientPath(`learn/${encoded}.data`)),
-      removeIfPresent(clientPath(`static/courses/${encoded}`)),
+      removeIfPresent(clientPath(clientDirectory, `courses/${encoded}`)),
+      removeIfPresent(clientPath(clientDirectory, `learn/${encoded}`)),
+      removeIfPresent(clientPath(clientDirectory, `learn/${encoded}.data`)),
+      removeIfPresent(clientPath(clientDirectory, `static/courses/${encoded}`)),
     ]);
     if (removed.some(Boolean)) {
       changed = true;
@@ -323,36 +226,40 @@ async function main() {
   // are built without them.
   const paths = requested.length > 0 || homePage ? [...SHARED_PAGES] : [];
   for (const page of requestedPages) {
-    // Only a page the site was built with: a refresh never adds one.
-    if (!build.prerender.includes(page)) {
-      throw new Error(`${page} is not one of the built pages.`);
-    }
     if (!paths.includes(page)) paths.push(page);
   }
   for (const { slug } of courses) {
     validateSlug(slug);
     const encoded = encodeURIComponent(slug);
-    const lessonCount = await fetchLessonCount(base, slug);
+    const lessonCount = (await fetchLessonCount(base, slug)) ?? 0;
     paths.push(`/courses/${encoded}/overview`);
     if (lessonCount > 0) paths.push(`/learn/${encoded}`);
     for (let lesson = 1; lesson <= lessonCount; lesson += 1) {
       paths.push(`/learn/${encoded}/lecture-${lesson}`);
     }
     // Lessons the course no longer has.
-    for (const name of await listDirectories(clientPath(`learn/${encoded}`))) {
+    for (const name of await listDirectories(
+      clientPath(clientDirectory, `learn/${encoded}`),
+    )) {
       const lesson = /^lecture-(\d+)$/u.exec(name)?.[1];
       if (!lesson || Number(lesson) <= lessonCount) continue;
-      await rm(clientPath(`learn/${encoded}/${name}`), {
+      await rm(clientPath(clientDirectory, `learn/${encoded}/${name}`), {
         recursive: true,
         force: true,
       });
-      await rm(clientPath(`learn/${encoded}/${name}.data`), { force: true });
+      await rm(clientPath(clientDirectory, `learn/${encoded}/${name}.data`), {
+        force: true,
+      });
       changed = true;
       console.log(`Removed /learn/${encoded}/${name}: past the last lesson`);
     }
     if (lessonCount === 0) {
-      if (await removeIfPresent(clientPath(`learn/${encoded}`))) {
-        await rm(clientPath(`learn/${encoded}.data`), { force: true });
+      if (
+        await removeIfPresent(clientPath(clientDirectory, `learn/${encoded}`))
+      ) {
+        await rm(clientPath(clientDirectory, `learn/${encoded}.data`), {
+          force: true,
+        });
         changed = true;
         console.log(`Removed /learn/${encoded}: no published lessons`);
       }
@@ -360,12 +267,13 @@ async function main() {
     console.log(`${slug}: course page and ${lessonCount} lesson pages`);
   }
 
-  // The server build answers only the paths it was built with; a new
-  // lesson or course is added to its list.
-  for (const pathname of paths) {
-    if (!build.prerender.includes(pathname)) build.prerender.push(pathname);
+  const { builtPaths, handler } = await loadPageHandler(buildDirectory, paths);
+  // Only a page the site was built with: a refresh never adds one.
+  for (const page of requestedPages) {
+    if (!builtPaths.includes(page)) {
+      throw new Error(`${page} is not one of the built pages.`);
+    }
   }
-  const handler = createRequestHandler(build, "production");
 
   // Each page is written over its old files as soon as it is rendered, so
   // only a few pages are in memory at a time; the old ones are remembered by
@@ -377,37 +285,8 @@ async function main() {
   );
   let keptCount = 0;
   await mapWithConcurrency(paths, RENDER_CONCURRENCY, async (pathname) => {
-    const dataUrl = new URL(
-      pathname === "/" ? "/_.data" : `${pathname}.data`,
-      renderOrigin,
-    );
-    const dataResponse = await handler(new Request(dataUrl));
-    if (dataResponse.status !== 200 && dataResponse.status !== 202) {
-      throw new Error(
-        `${pathname} data render failed (${dataResponse.status}).`,
-      );
-    }
-    const data = await dataResponse.text();
-    const headers = new Headers();
-    const encodedData = encodeURI(data);
-    if (encodedData.length < 8 * 1024) {
-      headers.set("X-React-Router-Prerender-Data", encodedData);
-    }
-    const htmlUrl = new URL(
-      `${pathname}/`.replace(/\/\/+/gu, "/"),
-      renderOrigin,
-    );
-    const htmlResponse = await handler(new Request(htmlUrl, { headers }));
-    const html = await htmlResponse.text();
-    if (htmlResponse.status !== 200) {
-      throw new Error(
-        `${pathname} HTML render failed (${htmlResponse.status}).`,
-      );
-    }
-    if (!html.includes("window.__reactRouterContext =")) {
-      throw new Error(`Rendered HTML for ${pathname} is missing router data.`);
-    }
-    const files = pageFiles(pathname);
+    const { data, html } = await renderStaticPage(handler, pathname);
+    const files = pageFiles(clientDirectory, pathname);
     const [htmlBefore, dataBefore] = await Promise.all([
       readIfExists(files.html),
       readIfExists(files.data),
@@ -448,7 +327,7 @@ async function main() {
   // of the course (1,371 files for one Node.js change that altered 13 pages).
   let updatedPages = 0;
   for (const [pathname, before] of previous) {
-    const files = pageFiles(pathname);
+    const files = pageFiles(clientDirectory, pathname);
     const [html, data] = await Promise.all([
       readIfExists(files.html),
       readIfExists(files.data),
