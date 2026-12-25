@@ -78,7 +78,11 @@ export function SupportComposer({
     >
       <div className="px-1 pt-1">
         <DiscussionEditor
-          documentId={documentId}
+          documentId={
+            state.restoreToken === 0
+              ? documentId
+              : `${documentId}-restored-${state.restoreToken}`
+          }
           resetToken={state.resetToken}
           value={state.draft}
           label={label}

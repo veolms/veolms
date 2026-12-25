@@ -7,7 +7,6 @@ import type {
   SupportMessage,
   SupportTicketDetail,
 } from "@veolms/contracts/support";
-import { useState } from "react";
 
 import { TimeAgo } from "../components/TimeAgo";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
@@ -164,13 +163,10 @@ const sendButtonClasses =
 const quietButtonClasses =
   "inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-(--surface) px-3.5 text-sm font-semibold text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] ring-inset transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-45";
 
-type ReplyMode = "reply" | "note";
-/** A private note put aside must not come back as a reply to the student. */
-const keptModes = new Map<string, ReplyMode>();
-
 /**
- * Where a reply is written (its `key` is the ticket): the learner answers the team; staff answer the
- * learner, or leave an internal note only staff see.
+ * Where a reply is written (its `key` is the account and the ticket): the
+ * learner answers the team; staff answer the learner, or leave an internal
+ * note only staff see.
  */
 export function SupportReplyBox({
   ticket,
@@ -184,11 +180,9 @@ export function SupportReplyBox({
   const keepAs = `${viewerId}:ticket:${ticket.id}`;
   const draft = useSupportDraft("", undefined, keepAs);
   const post = usePostSupportMessage(ticket.id, ticket.viewerIsStaff);
-  const [mode, setModeNow] = useState(keptModes.get(keepAs) ?? "reply");
-  const setMode = (next: ReplyMode) => {
-    keptModes.set(keepAs, next);
-    setModeNow(next);
-  };
+  // Kept with the text: a private note put aside or refused must not come
+  // back as a reply to the student.
+  const mode = draft.mode === "note" ? "note" : "reply";
   const staff = ticket.viewerIsStaff;
   const note = staff && mode === "note";
   const canSend =
@@ -250,7 +244,7 @@ export function SupportReplyBox({
               type="button"
               role="tab"
               aria-selected={mode === value}
-              onClick={() => setMode(value)}
+              onClick={() => draft.setMode(value)}
               className="h-8 rounded-md px-3 text-[0.8rem] font-semibold text-(--text-secondary) transition-colors hover:text-(--text) aria-selected:bg-(--surface) aria-selected:text-(--text) aria-selected:shadow-sm"
             >
               {label}

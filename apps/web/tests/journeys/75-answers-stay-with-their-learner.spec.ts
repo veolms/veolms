@@ -2,7 +2,7 @@
  * What a learner answered is theirs and is counted: a quiz whose own attempt
  * list does not load starts no new try, a quiz handed in without a connection
  * waits for the newest answers, and code typed on a shared computer is not
- * handed to the next learner.
+ * handed to the next learner, nor lost when its account is not known.
  */
 import type { Page } from "@playwright/test";
 
@@ -143,13 +143,8 @@ test("a quiz stays open when the connection drops while the page gets other part
   await expect(page.getByRole("menuitem", { name: "Logout" })).toBeVisible();
 });
 
-test("code typed on a shared computer is not shown to the next learner", async ({
-  page,
-  context,
-  academy,
-}) => {
-  // The lab's code editor is built on first use by the dev server.
-  test.setTimeout(300_000);
+/** A coding lab on a course's first lesson, and how its page is opened. */
+async function doubleItLab(page: Page, academy: Academy) {
   const course = await academy.createCourse({ pricing: "free" });
   const response = await fetch(`${CONTROL_URL}/note-labs`, {
     method: "POST",
@@ -175,6 +170,18 @@ test("code typed on a shared computer is not shown to the next learner", async (
     await page.getByRole("menuitem", { name: "Coding practice" }).click();
     await expect(code).toBeVisible({ timeout: 90_000 });
   };
+  const { assignmentId } = (await response.json()) as { assignmentId: string };
+  return { course, code, openLab, assignmentId };
+}
+
+test("code typed on a shared computer is not shown to the next learner", async ({
+  page,
+  context,
+  academy,
+}) => {
+  // The lab's code editor is built on first use by the dev server.
+  test.setTimeout(300_000);
+  const { course, code, openLab } = await doubleItLab(page, academy);
 
   const first = await academy.signedInLearner("labfirst");
   await academy.giveCourse(first, course);
@@ -200,4 +207,90 @@ test("code typed on a shared computer is not shown to the next learner", async (
   await academy.signInAs(first);
   await openLab();
   await expect(code).toContainText("written by the first learner");
+});
+
+test("code kept before drafts had an account is shown, and stays until it is kept again", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, code, openLab, assignmentId } = await doubleItLab(
+    page,
+    academy,
+  );
+  const learner = await academy.signedInLearner("labolder");
+  await academy.giveCourse(learner, course);
+  await openLab();
+  const saved = page.waitForResponse(
+    (reply) =>
+      reply.request().method() === "PUT" && /\/draft$/u.test(reply.url()),
+  );
+  await code.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText("// saved on the server\n");
+  const { data } = (await (await saved).json()) as {
+    data: { savedAt: string };
+  };
+
+  // As an older version left it: no account, and newer words than the
+  // server's, typed without a connection.
+  const oldKey = `veolms:coding-draft:${assignmentId}`;
+  await page.goto("/");
+  await page.evaluate(
+    ({ oldKey, assignmentId, serverAt }) => {
+      const index = "veolms:coding-drafts";
+      const own = Object.keys(localStorage).find(
+        (key) =>
+          key.startsWith("veolms:coding-draft:") &&
+          key !== oldKey &&
+          key.endsWith(`:${assignmentId}`),
+      )!;
+      const draft = JSON.parse(localStorage.getItem(own)!);
+      draft.files[0].content = "// typed on the train\n";
+      const text = JSON.stringify({ ...draft, serverAt });
+      localStorage.removeItem(own);
+      localStorage.setItem(oldKey, text);
+      localStorage.setItem(
+        index,
+        JSON.stringify([{ id: assignmentId, size: text.length }]),
+      );
+    },
+    { oldKey, assignmentId, serverAt: Date.parse(data.savedAt) },
+  );
+  const oldCopy = () =>
+    page.evaluate((key) => localStorage.getItem(key), oldKey);
+
+  // Shown, but nobody's word that it is theirs: the server is not told until
+  // the learner goes on with it.
+  const sent: string[] = [];
+  await page.route(/\/coding-assignments\/[^/]+\/draft$/u, (route) => {
+    if (route.request().method() === "GET") return route.fallback();
+    sent.push(route.request().method());
+    return route.abort();
+  });
+  await openLab();
+  await expect(code).toContainText("typed on the train");
+  await page.waitForTimeout(6_000);
+  expect(sent).toEqual([]);
+  expect(await oldCopy()).toContain("typed on the train");
+
+  // The device has no room for the new copy: the old one is still there.
+  await page.addInitScript((id) => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key.startsWith("veolms:coding-draft:") && key.endsWith(`:${id}`))
+        if (key !== `veolms:coding-draft:${id}`)
+          throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, key, value);
+    };
+  }, assignmentId);
+  await openLab();
+  await expect(code).toContainText("typed on the train");
+  await code.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText("// one more line\n");
+  await expect.poll(() => sent.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  expect(await oldCopy()).toContain("typed on the train");
+  await openLab();
+  await expect(code).toContainText("typed on the train");
 });
