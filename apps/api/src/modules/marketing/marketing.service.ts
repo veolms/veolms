@@ -39,6 +39,7 @@ import {
 import { decodeCursor, encodeCursor } from "../../lib/time-cursor.ts";
 import { findTemplate } from "./email-templates.repository.ts";
 import { marketingAnalytics } from "./marketing-analytics.ts";
+import { marketingSources } from "./marketing-sources.ts";
 import { EMAIL, previewAudience } from "./marketing-audience.ts";
 import { listLeads } from "./marketing-leads.ts";
 import { renderMarketingEmail, siteUrl } from "./marketing-render.ts";
@@ -697,6 +698,10 @@ export function createMarketingService({
 
     async analytics(query: MarketingAnalyticsQuery) {
       return await marketingAnalytics(database, query);
+    },
+
+    async sources(days: number) {
+      return await marketingSources(database, days);
     },
 
     async leads(query: MarketingLeadsQuery) {

@@ -18,8 +18,8 @@ export function createLinksController({
   visitKey?: string | undefined;
 }) {
   return {
-    async list() {
-      return { links: await service.list() };
+    async list(request: FastifyRequest) {
+      return { links: await service.list(request.user?.id ?? null) };
     },
 
     async check(
@@ -38,7 +38,11 @@ export function createLinksController({
         Body: UpdateShortLinkRequest;
       }>,
     ) {
-      return await service.update(request.params.linkId, request.body);
+      return await service.update(
+        request.params.linkId,
+        request.body,
+        request.user?.id ?? null,
+      );
     },
 
     async remove(request: FastifyRequest<{ Params: { linkId: string } }>) {

@@ -100,7 +100,7 @@ const linksRoutes: RoutePlugin = async (app, options) => {
         body: createShortLinkRequestSchema,
         response: {
           200: jsonResponse("The new link.", shortLinkSchema),
-          400: errorResponse("The destination is not allowed"),
+          400: errorResponse("The destination or coupon is not allowed"),
           401: errorResponse("Unauthorized"),
           403: errorResponse("Forbidden"),
           409: errorResponse(
@@ -124,7 +124,7 @@ const linksRoutes: RoutePlugin = async (app, options) => {
         body: updateShortLinkRequestSchema,
         response: {
           200: jsonResponse("The link as saved.", shortLinkSchema),
-          400: errorResponse("The destination is not allowed"),
+          400: errorResponse("The destination or coupon is not allowed"),
           401: errorResponse("Unauthorized"),
           403: errorResponse("Forbidden"),
           404: errorResponse("Link not found"),

@@ -318,7 +318,7 @@ export function findLinkCampaign(
   const query = database
     .selectFrom("whatsapp_campaigns as c")
     .innerJoin("whatsapp_templates as t", "t.id", "c.template_id")
-    .select(["c.variables", "t.draft"]);
+    .select(["c.variables", "c.name", "t.draft", "t.name as template_name"]);
   return (
     "campaignId" in by
       ? query.where("c.id", "=", by.campaignId)
@@ -330,6 +330,15 @@ export function findLinkCampaign(
           )
           .where("r.id", "=", by.recipientId)
   ).executeTakeFirst();
+}
+
+/** The template behind a button of one sent by itself. */
+export function findLinkTemplate(database: Executor, templateId: string) {
+  return database
+    .selectFrom("whatsapp_templates")
+    .select("name")
+    .where("id", "=", templateId)
+    .executeTakeFirst();
 }
 
 export async function recordTaps(
