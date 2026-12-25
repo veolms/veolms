@@ -61,6 +61,7 @@ const RESERVED_PROFILE_PATHS = new Set([
   "/platform",
   "/team",
   "/invite",
+  "/connect",
   "/logout",
   LOGIN_PATH,
   "/register",
