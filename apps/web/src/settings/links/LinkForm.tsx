@@ -248,23 +248,23 @@ export function LinkForm({
   const mayUseCoupons = can("coupon.manage") && can("coupon.read");
   const couponCode = takesCampaign ? form.couponCode.trim().toUpperCase() : "";
   const coupons = useCouponsList({ limit: 100, enabled: mayUseCoupons });
-  const newest = coupons.data?.pages
+  const listed = coupons.data?.pages
     .flatMap((page) => page.items)
     .find((item) => item.code === couponCode);
-  // An older coupon than the first page holds is looked up by its code.
+  // An older coupon than the first page holds: the next pages are loaded
+  // until it is found.
   const sought = useDebounce(couponCode, 300);
-  const searched = useCouponsList({
-    limit: 100,
-    filters: { search: sought },
-    enabled:
-      mayUseCoupons && sought !== "" && !newest && Boolean(coupons.hasNextPage),
-  });
-  // It keeps the last answer while loading: only the exact code counts.
-  const listed =
-    newest ??
-    searched.data?.pages
-      .flatMap((page) => page.items)
-      .find((item) => item.code === couponCode);
+  const { fetchNextPage } = coupons;
+  const lookFurther =
+    sought !== "" &&
+    sought === couponCode &&
+    !listed &&
+    coupons.hasNextPage &&
+    !coupons.isFetching &&
+    !coupons.isError;
+  useEffect(() => {
+    if (lookFurther) void fetchNextPage();
+  }, [lookFurther, fetchNextPage]);
   const coupon = useCouponById(listed?.id).data;
   const courseIds = coupon?.restrictedCourseIds?.length
     ? coupon.restrictedCourseIds

@@ -106,12 +106,15 @@ test("the preview shows the discount of a coupon outside the loaded list", async
     destination: "/courses",
     couponCode: coupon.code,
   });
-  // As with more than a hundred newer coupons: only a search finds this one.
+  // As with more than a hundred newer coupons: the first page lacks this one.
   await page.route(
-    (url) =>
-      url.pathname.endsWith("/v1/coupons") && !url.searchParams.get("search"),
+    (url) => url.pathname.endsWith("/v1/coupons"),
     async (route) => {
-      const response = await route.fetch();
+      const url = new URL(route.request().url());
+      const next = url.searchParams.has("cursor");
+      url.searchParams.delete("cursor");
+      const response = await route.fetch({ url: url.href });
+      if (next) return await route.fulfill({ response });
       const body = await response.json();
       body.data.items = body.data.items.filter(
         (item: { code: string }) => item.code !== coupon.code,
