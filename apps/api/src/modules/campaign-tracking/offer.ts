@@ -4,6 +4,7 @@ import type { Kysely } from "kysely";
 
 import * as couponRepo from "../commerce/coupons/coupon.repository.ts";
 import * as enrollmentRepo from "../commerce/enrollments/enrollment.repository.ts";
+import * as orderRepo from "../commerce/orders/order.repository.ts";
 import * as courseRepo from "../courses/course/course.repository.ts";
 import { hasOffer } from "../links/links.campaign.ts";
 import type { ActiveLink } from "./campaign-tracking.repository.ts";
@@ -12,6 +13,26 @@ type Coupon = NonNullable<
   Awaited<ReturnType<typeof couponRepo.findCouponById>>
 >;
 
+/** Uses of a coupon by unpaid orders of everyone but this person. */
+async function heldByOthers(
+  database: DatabaseExecutor,
+  couponId: string,
+  userId: string | null,
+  now: Date,
+): Promise<number> {
+  const [all, own] = await Promise.all([
+    orderRepo.countPendingOrdersUsingCoupon(database, { couponId, now }),
+    userId
+      ? orderRepo.countPendingOrdersUsingCoupon(database, {
+          couponId,
+          userId,
+          now,
+        })
+      : 0,
+  ]);
+  return all - own;
+}
+
 async function couponState(
   database: DatabaseExecutor,
   coupon: Coupon,
@@ -19,9 +40,12 @@ async function couponState(
   now: Date,
 ): Promise<NonNullable<LinkOffer["coupon"]>["state"]> {
   if (!coupon.is_active || coupon.expires_at <= now) return "ended";
+  // Checkout counts unpaid orders too. A person's own is not counted here or
+  // in the per-user limit: checkout takes them back to it, coupon and all.
   if (
     coupon.global_usage_limit !== null &&
-    (await couponRepo.countCouponRedemptionsGlobal(database, coupon.id)) >=
+    (await couponRepo.countCouponRedemptionsGlobal(database, coupon.id)) +
+      (await heldByOthers(database, coupon.id, userId, now)) >=
       coupon.global_usage_limit
   ) {
     return "ended";

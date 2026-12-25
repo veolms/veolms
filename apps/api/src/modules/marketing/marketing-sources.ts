@@ -158,17 +158,22 @@ export async function marketingSources(
         channel: VisitChannel | null;
       }
     >`
-      select r.*, l.channel, coalesce(l.path, '') as path,
-        case when l.id is null then gone.short_link_label else l.name end as name
-      from (${resultsBy("short_link_id", { days })}) r
-      left join short_links l on l.id = r.key
-      -- A deleted link is shown by the label its newest order kept.
-      left join lateral (
-        select s.short_link_label from order_sources s
-        where l.id is null and s.short_link_id = r.key
-        order by s.created_at desc limit 1
-      ) gone on true
-      ${mostSalesFirst} limit ${TOP_ROWS}
+      select * from (
+        select r.*, l.channel, coalesce(l.path, '') as path,
+          case when l.id is null then gone.short_link_label else l.name end as name,
+          row_number() over (partition by l.channel ${mostSalesFirst}) as place
+        from (${resultsBy("short_link_id", { days })}) r
+        left join short_links l on l.id = r.key
+        -- A deleted link is shown by the label its newest order kept.
+        left join lateral (
+          select s.short_link_label from order_sources s
+          where l.id is null and s.short_link_id = r.key
+          order by s.created_at desc limit 1
+        ) gone on true
+      ) r
+      -- The top of each channel: the page shows one channel's links at a time.
+      where r.place <= ${TOP_ROWS}
+      ${mostSalesFirst}
     `.execute(database),
   ]);
   const [templates, first] = await Promise.all([

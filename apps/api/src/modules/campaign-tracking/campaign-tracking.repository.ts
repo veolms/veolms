@@ -91,7 +91,11 @@ export async function insertVisits(
   database: DatabaseExecutor,
   visits: readonly VisitRow[],
 ): Promise<void> {
-  await database.insertInto("site_visits").values(visits).execute();
+  await database
+    .insertInto("site_visits")
+    .values(visits)
+    .onConflict((conflict) => conflict.column("id").doNothing())
+    .execute();
 }
 
 /** Gives this browser's recent visits to the person now signed in. */

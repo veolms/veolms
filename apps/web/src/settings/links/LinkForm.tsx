@@ -43,6 +43,7 @@ import {
   useUpdateShortLink,
 } from "../../services/links";
 import { ThemedSelect } from "../../ThemedSelect";
+import { changedFields } from "./changedFields";
 import { copyWhenReady } from "./LinkBadges";
 import { LinkMessageFields } from "./LinkMessageFields";
 import {
@@ -127,6 +128,52 @@ function stateOf(link: ShortLink | undefined): FormState {
   };
 }
 
+/** What the API is sent for a form as it stands. */
+function bodyOf(
+  state: FormState,
+  /** For a name never typed over. */
+  autoName: string,
+  /** For an address left empty. */
+  suggestedPath: string,
+) {
+  // Only our own pages see a visit, take a coupon and show a message. They
+  // can only be redirects: showing our own page at another of our addresses
+  // would loop.
+  const destination = toSitePath(state.destination);
+  const toOwnPage = destination.startsWith("/");
+  const takesCampaign = toOwnPage || destination === "";
+  const mode: ShortLinkMode = toOwnPage ? "redirect" : state.mode;
+  const couponCode = takesCampaign ? state.couponCode.trim().toUpperCase() : "";
+  const wantsMessage =
+    takesCampaign && (couponCode !== "" || state.wantsMessage);
+  const own = (value: string) => (takesCampaign && value.trim()) || null;
+  return {
+    path: state.path.trim() === "" ? suggestedPath : state.path,
+    destination,
+    mode,
+    // A permanent redirect is only offered for another site's address.
+    redirectStatus:
+      !toOwnPage && state.status === "301" ? (301 as const) : (302 as const),
+    keepStorage: mode === "rewrite" && state.keepStorage,
+    name: (state.name ?? autoName).trim().slice(0, 120) || null,
+    channel: takesCampaign ? state.channel : null,
+    utmSource: own(state.utmSource),
+    utmMedium: own(state.utmMedium),
+    utmCampaign: own(state.utmCampaign),
+    utmContent: own(state.utmContent),
+    couponCode: couponCode || null,
+    celebration: wantsMessage ? state.celebration : null,
+    // With no coupon and no effect, the words are all there is to show.
+    offerTitle: wantsMessage
+      ? state.offerTitle.trim() ||
+        (!couponCode && state.celebration === "none"
+          ? DEFAULT_OFFER_TITLE
+          : null)
+      : null,
+    offerMessage: wantsMessage ? state.offerMessage.trim() || null : null,
+  };
+}
+
 /**
  * Creates a link, or edits one (`link`), inside the Links drawer: the page it
  * opens, where it will be shared, its coupon and message; the rest is under
@@ -142,8 +189,9 @@ export function LinkForm({
   /** `copy`: a new link's address on its way to the clipboard. */
   onSaved: (link: ShortLink, copy?: Promise<boolean>) => void;
 }) {
-  // An edit remembers the link it started from. Saving sends every field, so
-  // an old draft must not overwrite a change someone else made since.
+  // An edit remembers the link it started from. Saving sends only what differs
+  // from it, so a change someone else made meanwhile stays; and an old draft
+  // is dropped once the link has changed.
   const base = link && JSON.stringify(stateOf(link));
   const draft = useDeviceDraft<FormState & { base?: string }>({
     key: link
@@ -176,9 +224,6 @@ export function LinkForm({
     !pathIsEmpty && checkIsCurrent && result?.available === false;
   const idSuffix = link?.id ?? "new";
 
-  // Only our own pages see a visit, take a coupon and show a message. They
-  // can only be redirects: showing our own page at another of our addresses
-  // would loop.
   const destination = toSitePath(form.destination);
   const toOwnPage = destination.startsWith("/");
   const mode: ShortLinkMode = toOwnPage ? "redirect" : form.mode;
@@ -203,9 +248,23 @@ export function LinkForm({
   const mayUseCoupons = can("coupon.manage") && can("coupon.read");
   const couponCode = takesCampaign ? form.couponCode.trim().toUpperCase() : "";
   const coupons = useCouponsList({ limit: 100, enabled: mayUseCoupons });
-  const listed = coupons.data?.pages
+  const newest = coupons.data?.pages
     .flatMap((page) => page.items)
     .find((item) => item.code === couponCode);
+  // An older coupon than the first page holds is looked up by its code.
+  const sought = useDebounce(couponCode, 300);
+  const searched = useCouponsList({
+    limit: 100,
+    filters: { search: sought },
+    enabled:
+      mayUseCoupons && sought !== "" && !newest && Boolean(coupons.hasNextPage),
+  });
+  // It keeps the last answer while loading: only the exact code counts.
+  const listed =
+    newest ??
+    searched.data?.pages
+      .flatMap((page) => page.items)
+      .find((item) => item.code === couponCode);
   const coupon = useCouponById(listed?.id).data;
   const courseIds = coupon?.restrictedCourseIds?.length
     ? coupon.restrictedCourseIds
@@ -224,35 +283,18 @@ export function LinkForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
-    const own = (value: string) => (takesCampaign && value.trim()) || null;
-    const body = {
-      path: pathIsEmpty ? (result?.suggestion ?? "") : form.path,
-      destination,
-      mode,
-      // A permanent redirect is only offered for another site's address.
-      redirectStatus:
-        !toOwnPage && form.status === "301" ? (301 as const) : (302 as const),
-      keepStorage: mode === "rewrite" && form.keepStorage,
-      name: name.trim().slice(0, 120) || null,
-      channel: takesCampaign ? form.channel : null,
-      utmSource: own(form.utmSource),
-      utmMedium: own(form.utmMedium),
-      utmCampaign: own(form.utmCampaign),
-      utmContent: own(form.utmContent),
-      couponCode: couponCode || null,
-      celebration: wantsMessage ? form.celebration : null,
-      // With no coupon and no effect, the words are all there is to show.
-      offerTitle: wantsMessage
-        ? form.offerTitle.trim() ||
-          (!couponCode && form.celebration === "none"
-            ? DEFAULT_OFFER_TITLE
-            : null)
-        : null,
-      offerMessage: wantsMessage ? form.offerMessage.trim() || null : null,
-    };
+    const suggested = result?.suggestion ?? "";
+    const body = bodyOf(form, autoName, suggested);
     try {
       if (link) {
-        const updated = await update.mutateAsync({ id: link.id, body });
+        const before = JSON.parse(form.base!) as FormState;
+        const changes = changedFields(
+          body,
+          bodyOf(before, autoName, suggested),
+        );
+        const updated = Object.keys(changes).length
+          ? await update.mutateAsync({ id: link.id, body: changes })
+          : link;
         draft.forget();
         onSaved(updated);
         return;

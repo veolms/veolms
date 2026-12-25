@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+
 import { siteSettings } from "@veolms/config";
 import type {
   LinkOffer,
@@ -110,6 +112,8 @@ export function createCampaignTrackingService({
         : null);
     try {
       await saveVisit({
+        // The page's own id for this arrival: asked again, it is not added.
+        id: visit.visitId ?? crypto.randomUUID(),
         visitor_id: visitorId,
         user_id: userId ?? message?.userId ?? null,
         channel: channelOf({

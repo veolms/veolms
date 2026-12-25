@@ -87,6 +87,19 @@ export async function findLinkById(
     .executeTakeFirst()) as ShortLinkRow | undefined;
 }
 
+/** Holds the link's row until the transaction ends. */
+export async function lockLink(
+  database: DatabaseExecutor,
+  id: string,
+): Promise<void> {
+  await database
+    .selectFrom("short_links")
+    .select("id")
+    .where("id", "=", id)
+    .forUpdate()
+    .execute();
+}
+
 /** The active link at a (normalised) path, for the website Worker. */
 export async function findActiveLinkByPath(
   database: DatabaseExecutor,

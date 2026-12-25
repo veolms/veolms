@@ -111,6 +111,11 @@ function summary(channels: readonly ChannelRow[], days: MarketingPeriod) {
   if (seller) {
     return `${CHANNEL_LOOKS[seller.channel].label} brought the most sales ${when}.`;
   }
+  // Sales add up rupees only: orders in another currency have no amount.
+  const ordered = best((row) => row.sales.orders);
+  if (ordered) {
+    return `${CHANNEL_LOOKS[ordered.channel].label} brought the most orders ${when}.`;
+  }
   const busiest = best((row) => row.visitors);
   return busiest
     ? `No sales from a link or channel ${when}. ${CHANNEL_LOOKS[busiest.channel].label} brought the most visitors.`
