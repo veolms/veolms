@@ -66,6 +66,7 @@ const SettingsJsonMonacoEditor = lazy(
 const SETTINGS_THEME_NAME = "My theme";
 
 /** Stable identity keeps the editor's marker effect from running needlessly. */
+const EXPORT_FAILED = "Could not export settings.json — ";
 const NO_ISSUES: readonly SettingsValidationIssue[] = [];
 
 function activeAccountId(): string | null {
@@ -536,12 +537,15 @@ export default function SettingsJsonEditor({
       setNotice(null);
       setActionError(
         first
-          ? `Could not export settings.json — ${first.path}: ${first.message}`
-          : "Could not export settings.json — it is not a valid theme document.",
+          ? `${EXPORT_FAILED}${first.path}: ${first.message}`
+          : `${EXPORT_FAILED}it is not a valid theme document.`,
       );
       return;
     }
-    setActionError(null);
+    // Only its own message: a refused save keeps "Load latest" beside it.
+    setActionError((shown) =>
+      shown?.startsWith(EXPORT_FAILED) ? null : shown,
+    );
     const url = URL.createObjectURL(
       new Blob([serializeSettingsDraft(latest.draft)], {
         type: "application/json",

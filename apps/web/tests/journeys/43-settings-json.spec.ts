@@ -382,6 +382,29 @@ test("'Load latest' that cannot reach the server says so and keeps the typed tex
   expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 });
 
+test("exporting leaves the failed save's message and 'Load latest'", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("export_first");
+  await page.goto("/settings/settings.json");
+  const editor = await expectSettingsJsonEditor(page);
+
+  await editor.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(JSON.stringify(journeySettings(), null, 2));
+  await page.route(
+    (url) =>
+      url.port === String(PORTS.api) && /\/settings$/u.test(url.pathname),
+    (route) => route.abort(),
+  );
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  const load = page.getByRole("button", { name: "Load latest" });
+  await expect(load).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+  await expect(load).toBeVisible();
+});
+
 test("cancelling an import leaves the failed save's message and 'Load latest'", async ({
   page,
   academy,

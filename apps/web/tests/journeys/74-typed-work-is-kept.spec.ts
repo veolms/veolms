@@ -2,7 +2,7 @@
  * Typed work is never lost without a word: a half-written internal note waits
  * with its own report and stays internal, also one the server refused, and
  * unsaved text of a legal page is asked about before another page takes its
- * place.
+ * place, and stays when it was typed while a save ran.
  */
 import type { BrowserContext, Page } from "@playwright/test";
 import type { CreateSupportTicketResponse } from "@veolms/contracts";
@@ -165,4 +165,48 @@ test("unsaved text of a legal page is asked about first", async ({
   await pick();
   await question.getByRole("button", { name: "Leave" }).click();
   await expect(heading).not.toHaveValue("A heading nobody saved");
+});
+
+test("legal page text typed while a save runs is kept, and a reset replaces it", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/platform/legal");
+  const title = page.getByRole("textbox", { name: "Page title" });
+  const heading = page.getByRole("textbox", { name: /^Heading/u });
+  const save = page.getByRole("button", { name: "Save and publish" });
+  await expect(title).toBeVisible({ timeout: 60_000 });
+  const builtIn = {
+    title: await title.inputValue(),
+    heading: await heading.inputValue(),
+  };
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/platform\/legal-pages\/policies$/u, async (route) => {
+    if (route.request().method() === "PUT") await held;
+    await route.continue();
+  });
+  await title.fill("Saved title");
+  await save.click();
+  await heading.fill("Typed meanwhile");
+  // The save under way has not been forgotten: no second one beside it.
+  await expect(save).toBeDisabled();
+  release();
+  await expect(page.getByText(/Showing the text saved here/u)).toBeVisible();
+  await expect(title).toHaveValue("Saved title");
+  await expect(heading).toHaveValue("Typed meanwhile");
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Discard" })).toHaveCount(0);
+
+  await title.fill("Not saved");
+  await page.getByRole("button", { name: "Use the built-in text" }).click();
+  await page
+    .getByRole("button", { name: "Confirm: use the built-in text" })
+    .click();
+  await expect(page.getByText(/Showing the built-in text/u)).toBeVisible();
+  await expect(title).toHaveValue(builtIn.title);
+  await expect(heading).toHaveValue(builtIn.heading);
 });
