@@ -24,6 +24,7 @@ const sourced = (item: string) =>
 const FROM_THE_LECTURE = [
   "Every fact, example and right answer is said in the lecture's transcript. Read all of it, to the end.",
   "The notes and files add what the video shows but does not say. Where they differ from the transcript, the transcript is right: tell the person.",
+  "Writing for a whole course: leave out lectures that teach nothing to test (welcome, overview, setup, thank-you, announcements) and tell the person which. A single one is written when the person asks for it.",
   "What confuses learners only chooses what to stress. It never adds a fact.",
 ];
 

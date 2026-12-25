@@ -28,6 +28,7 @@
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\"",
+    "ai-app:test-set": "node test/ai-apps/cli.ts",
     "test:flows": "node test/flows/setup/prepare-database.ts && node --test --test-concurrency=1 \"test/flows/*.flow.test.ts\""
   },
   "dependencies": {
