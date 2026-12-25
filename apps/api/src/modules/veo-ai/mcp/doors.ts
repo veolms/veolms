@@ -49,6 +49,8 @@ const DOOR_TEXT = {
   money_read: "Orders, refunds, coupons and bundles. Buyers are codes.",
   money_change:
     "Refunds, coupons and bundles. Every one waits for the person's Confirm with a fresh code.",
+  comms_read:
+    "Team chats, the support queue, reports and the person's own notices. What learners write is never here.",
   insights_read:
     "How the academy and its courses do: sales, enrolments, quiz and lab results, AI use.",
 } as const satisfies Partial<Record<VeoAiDoor, string>>;

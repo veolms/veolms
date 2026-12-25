@@ -57,6 +57,8 @@ import {
   usernamesLike,
 } from "./learner-codes.repository.ts";
 import { createPendingActionService } from "../confirm/pending-actions.service.ts";
+import { hidesNothing } from "./staff-text.ts";
+import { COMMS_READS } from "./comms-read.tools.ts";
 import { TEACHING_READS } from "./teaching-read.tools.ts";
 import { checkLab, saveLabDraft } from "./lab.tools.ts";
 import { checkNote, saveNoteDraft } from "./note.tools.ts";
@@ -120,6 +122,7 @@ export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
     ...LEARNERS_ACTIONS,
     ...MONEY_READS,
     ...MONEY_ACTIONS,
+    ...COMMS_READS,
     ...TEACHING_ACTIONS,
     checkNote,
     saveNoteDraft,
@@ -152,6 +155,8 @@ export function createToolRunnerDeps(
     | "learner"
     | "usernamesLike"
     | "idsOfUsernames"
+    | "learnersAmong"
+    | "assertShownWhole"
     | "transcript"
     | "keepDraft"
     | "dropDraft"
@@ -219,6 +224,23 @@ export function createToolRunnerDeps(
       const found = await learnerOf(database, staffId, code);
       if (!found) throw learnerNotFound();
       return found;
+    },
+    learnersAmong: async (ids) =>
+      new Set((await learnersAmong(database, { ids })).map((one) => one.id)),
+    assertShownWhole: async (text) => {
+      const codesOf = async (usernames: readonly string[]) =>
+        new Map(
+          (await learnersAmong(database, { usernames })).map((one) => [
+            one.username,
+            "hidden",
+          ]),
+        );
+      if (text && !(await hidesNothing(text, codesOf)))
+        throw new AppError(
+          409,
+          "HAS_HIDDEN_DETAILS",
+          "This text holds an email, phone number or learner that you see hidden. Changing it here would lose that: the person edits it in ProCodrr.",
+        );
     },
     usernamesLike: (term) => usernamesLike(database, term),
     idsOfUsernames: (usernames) => idsOfUsernames(database, usernames),

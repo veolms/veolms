@@ -75,7 +75,8 @@ export interface ActionSpec<In> {
   does: string;
   example: In;
   input: z.ZodType<In>;
-  permission: Permission;
+  /** Null: any staff person, the route itself decides. */
+  permission: Permission | null;
   platformWide?: boolean;
   mode: "change" | "confirm" | "live";
   /** Confirm asks again for proof of the person: money, access and what

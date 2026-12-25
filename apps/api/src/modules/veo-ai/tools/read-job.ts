@@ -19,7 +19,8 @@ export const readsBehind =
     example: NoInfer<In>;
     input: z.ZodType<In>;
     output: z.ZodType<Out>;
-    permission: Permission;
+    /** Null: any staff person, the route itself decides. */
+    permission: Permission | null;
     platformWide?: boolean;
     read: (api: AppReader, input: In, context: ReadContext) => Promise<unknown>;
   }) =>
@@ -42,7 +43,7 @@ export const readsBehind =
         // Some routes answer someone else's course with an empty list, which
         // an AI would read as "nobody is in it".
         const { courseId } = input as { courseId?: string };
-        if (courseId && !spec.platformWide)
+        if (courseId && spec.permission && !spec.platformWide)
           await services.assertCanManage(actor, courseId, spec.permission);
         return spec.output.parse(
           await spec.read(services.readAs(actor), input, { services, actor }),
