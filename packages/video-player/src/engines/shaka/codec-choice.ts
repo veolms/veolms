@@ -221,6 +221,9 @@ const OVERRIDE_KEY = "veolms.videoCodecOverride";
 const FAILED_LESSONS_KEY = "veolms.av1FailedLessons";
 const DECODE_FAILED_LESSONS_KEY = "veolms.av1DecodeFailedLessons";
 const DEVICE_OFF_KEY = "veolms.av1Off";
+/** Which one-time clean-up this device has had (`migrateVideoCodecStorage`). */
+const STORAGE_VERSION_KEY = "veolms.videoCodecStorageVersion";
+const STORAGE_VERSION = 1;
 /** How long a decision is trusted before it is checked again. */
 const DECISION_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 /** How long an AV1 failure is remembered. */
@@ -253,6 +256,14 @@ function writeJson(key: string, value: unknown): void {
     storage()?.setItem(key, JSON.stringify(value));
   } catch {
     // Private mode or full: kept for this page only.
+  }
+}
+
+function removeStored(key: string): void {
+  try {
+    storage()?.removeItem(key);
+  } catch {
+    // Storage is blocked: there is nothing kept to remove.
   }
 }
 
@@ -471,10 +482,25 @@ export function noteAv1Failure(
   return true;
 }
 
+/**
+ * Clears, once per device, what earlier versions stored by mistake
+ * (exported for tests). A later clean-up raises `STORAGE_VERSION`.
+ */
+export function migrateVideoCodecStorage(): void {
+  if ((readJson<number>(STORAGE_VERSION_KEY) ?? 0) >= STORAGE_VERSION) return;
+  // Lessons were marked after a pause that was taken for a slow picture.
+  // Decode errors, and AV1 turned off for them, are kept: those were real.
+  removeStored(FAILED_LESSONS_KEY);
+  // AV1 in software is no longer chosen.
+  if (!storedDecision()) removeStored(DECISION_KEY);
+  writeJson(STORAGE_VERSION_KEY, STORAGE_VERSION);
+}
+
 /** For tests: forget everything kept in memory. */
 export function resetVideoCodecChoiceForTests(): void {
   decision = null;
   checking = null;
 }
 
+if (typeof window !== "undefined") migrateVideoCodecStorage();
 readOverrideFromAddress();
