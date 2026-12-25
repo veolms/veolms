@@ -38,14 +38,19 @@ type TemplateRow = MarketingSources["templates"][number];
 const nameClass = "font-semibold break-words text-(--text)";
 const linkClass = `${nameClass} rounded no-underline hover:text-(--accent) focus-visible:outline-2 focus-visible:outline-(--accent)`;
 
-/** "3 of 41 · 7%"; only the count where the visitors don't cover the orders. */
+/**
+ * "3 · 7%" of the visitors beside it, or "3 of 41 · 7%" on a phone, which has
+ * no visitors column. Only the count where the visitors don't cover the orders.
+ */
 function ordersOf({ visitors, sales, freeOrders }: SourceResults) {
   const { orders } = sales;
   const covered = visitors > 0 && orders <= visitors;
   return (
     <>
       <span className="font-semibold text-(--text)">{formatCount(orders)}</span>
-      {covered && ` of ${formatCount(visitors)}`}
+      {covered && (
+        <span className="sm:hidden"> of {formatCount(visitors)}</span>
+      )}
       {covered &&
         visitors >= SHARE_FROM_VISITORS &&
         ` · ${percentOf(orders, visitors)}`}
@@ -108,7 +113,7 @@ function summary(channels: readonly ChannelRow[], days: MarketingPeriod) {
   }
   const busiest = best((row) => row.visitors);
   return busiest
-    ? `No sales yet from them. ${CHANNEL_LOOKS[busiest.channel].label} brought the most visitors ${when}.`
+    ? `No sales yet. ${CHANNEL_LOOKS[busiest.channel].label} brought the most visitors ${when}.`
     : `No visitors from a link or channel ${when}.`;
 }
 
@@ -154,7 +159,7 @@ function ChannelTable({
             type="button"
             aria-pressed={chosen === channel}
             onClick={() => onChannel(chosen === channel ? "" : channel)}
-            className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border-none bg-transparent px-2 text-left font-semibold text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) aria-pressed:bg-(--accent)/12 aria-pressed:text-(--accent)"
+            className="-mx-2 flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border-none bg-transparent px-2 text-left font-semibold! text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) aria-pressed:bg-(--accent)/12 aria-pressed:text-(--accent)"
           >
             {words}
           </button>
