@@ -166,8 +166,9 @@ export function CouponsPage({
         <div className="flex shrink-0 flex-wrap items-center gap-2.5">
           <CopyShortLinkButton
             variant="page"
-            // On a phone it follows the main button.
-            className="max-sm:order-last"
+            // Beside an open coupon the list can be too narrow for the title
+            // and the words: the tick alone says it there.
+            wordsClassName="sm:@max-[32rem]/coupons:sr-only"
             path={() => couponLinkPath("/coupons", searchQuery)}
             setNotice={setNotice}
           />

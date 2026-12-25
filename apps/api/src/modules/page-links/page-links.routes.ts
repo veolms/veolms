@@ -54,7 +54,7 @@ const pageLinksRoutes: RoutePlugin = async (app, options) => {
         operationId: "openPageLink",
         tags: ["Links"],
         summary: "Where a short link leads",
-        params: z.object({ code: z.string().max(32) }),
+        params: z.object({ code: z.string() }),
         response: {
           200: jsonResponse("The page's address.", pageLinkTargetSchema),
           401: errorResponse("Unauthorized"),

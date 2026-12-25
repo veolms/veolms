@@ -73,6 +73,8 @@ test("a short link opens the same coupons list and coupon for another admin, and
   await page.goto("/coupons");
   await expect(row(page, `${word}B`)).toBeVisible({ timeout: 60_000 });
   await search(page).pressSequentially(word, { delay: 40 });
+  // The word reaches the address after a pause; a filter before it would swap the order.
+  await expect.poll(() => addressOf(page)).toBe(`/coupons?q=${word}`);
   await page.getByRole("button", { name: /^Status filter/u }).click();
   await page.getByText("Active", { exact: true }).last().click();
   await page.getByRole("button", { name: "Done" }).click();
