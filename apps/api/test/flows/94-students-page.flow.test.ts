@@ -7,11 +7,13 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { test } from "node:test";
 
+import { grantPlatformRole } from "@veolms/database";
 import type {
   StudentDetailResponse,
   StudentListResponse,
 } from "@veolms/contracts";
 
+import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import {
   signedInAdmin,
   signedUpLearner,
@@ -57,6 +59,18 @@ await db
   })
   .execute();
 
+const quizPricingId = crypto.randomUUID();
+await db
+  .insertInto("course_quiz_pricing")
+  .values({
+    id: quizPricingId,
+    course_id: second.id,
+    pricing_type: "paid",
+    price: 100_00,
+    sale_price: null,
+  })
+  .execute();
+
 /** A student of this file, by name. */
 async function student(name: string) {
   const id = crypto.randomUUID();
@@ -85,7 +99,7 @@ async function student(name: string) {
 /** An order with one line per item, and the courses it opened. */
 async function order(
   userId: string,
-  items: (string | "workshop")[],
+  items: (string | "workshop" | "quiz")[],
   status: "paid" | "partially_refunded" | "refunded" = "paid",
   total = 100_00,
 ) {
@@ -106,15 +120,16 @@ async function order(
     .execute();
   for (const item of items) {
     const workshop = item === "workshop";
+    const quiz = item === "quiz";
     await db
       .insertInto("order_items")
       .values({
         id: crypto.randomUUID(),
         order_id: orderId,
-        item_type: workshop ? "workshop" : "course",
-        course_id: workshop ? null : item,
+        item_type: workshop ? "workshop" : quiz ? "quiz" : "course",
+        course_id: workshop || quiz ? null : item,
         bundle_id: null,
-        quiz_pricing_id: null,
+        quiz_pricing_id: quiz ? quizPricingId : null,
         workshop_id: workshop ? workshopId : null,
         title_snapshot: "Bought",
         unit_price: total,
@@ -198,6 +213,9 @@ await enrol(freeByCoupon.id, first.id, 7, zeroOrder);
 const workshopOnly = await student("workshop");
 await order(workshopOnly.id, ["workshop"]);
 
+const quizOnly = await student("quiz");
+await order(quizOnly.id, ["quiz"]);
+
 const nothing = await student("nothing");
 
 const everyone = [
@@ -207,6 +225,7 @@ const everyone = [
   given,
   freeByCoupon,
   workshopOnly,
+  quizOnly,
   nothing,
 ];
 const nameOf = new Map(
@@ -250,6 +269,7 @@ test("paid is who bought a course and was not refunded all of it", async () => {
     "coupon",
     "given",
     "nothing",
+    "quiz",
     "refunded",
     "workshop",
   ]);
@@ -270,7 +290,7 @@ test("several courses, and all except these", async () => {
   ]);
   assert.deepEqual(
     await sorted({ courseIds: second.id, courseMode: "exclude" }),
-    ["bought", "coupon", "nothing", "refunded", "workshop"],
+    ["bought", "coupon", "nothing", "quiz", "refunded", "workshop"],
   );
 });
 
@@ -308,6 +328,31 @@ test("the numbers above the list are of the academy, whatever is filtered", asyn
   assert.deepEqual(narrowed.totals, all);
   assert.ok(all.learnersCount >= everyone.length);
   assert.ok(all.paidLearnersCount! >= 2);
+});
+
+test("an instructor's numbers count only the students of their own courses", async () => {
+  const teacher = await signedUpLearner(flow, "studentsteacher");
+  await grantPlatformRole(db, {
+    userId: teacher.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const theirs = flow.visitor();
+  await theirs.signIn(teacher.learner.email);
+  const course = await createCourse(flow, { lessons: [{}] });
+  await db
+    .updateTable("courses")
+    .set({ creator_id: teacher.userId })
+    .where("id", "=", course.id)
+    .execute();
+  // One of the academy's students joins the teacher's course.
+  await enrol(nothing.id, course.id, 0);
+
+  const { totals, students } = await ask(theirs, { search: "" });
+  assert.equal(students.length, 1);
+  assert.equal(totals!.learnersCount, 1);
+  assert.equal(totals!.totalEnrollmentsCount, 1);
+  assert.ok(totals!.activeLearnersCount <= 1);
+  assert.equal(totals!.paidLearnersCount ?? 0, 0);
 });
 
 test("a course says whether it has an invoice and when it was refunded", async () => {
