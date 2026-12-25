@@ -22,6 +22,21 @@ import { takeHeadStarted } from "./currentUserHeadStart";
 import { sendPendingSignInFailures } from "./sign-in-failures";
 import { resetRegisteredInteractionState } from "../learning-interactions/interaction-reset-registry";
 
+/**
+ * What was cached for the previous account (enrolments, orders, code) must
+ * not be shown to another one while it is still considered fresh.
+ */
+export function forgetOtherAccount(
+  queryClient: QueryClient,
+  previousUserId: string | null,
+  userId: string,
+) {
+  if (!previousUserId || previousUserId === userId) return;
+  queryClient.removeQueries({
+    predicate: (query) => query.queryKey[0] !== authKeys.all[0],
+  });
+}
+
 export function currentUserQueryOptions(queryClient: QueryClient) {
   return {
     queryKey: authKeys.me(),
@@ -45,13 +60,22 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
         // A logout/login write happened while this request was in flight.
         // Never let the old response restore a signed-out (or previous)
         // account. The mutation that changed auth state owns the cache now.
-        return (
-          queryClient.getQueryData<CurrentUserResponse>(authKeys.me()) ?? null
-        );
+        const cached =
+          queryClient.getQueryData<CurrentUserResponse>(authKeys.me()) ?? null;
+        // Unless the write was a check like this one, cancelled after it found
+        // another account: then the cache still holds the previous one.
+        const current = authStore.getState().user?.id;
+        return profile?.id === current && cached?.id !== current
+          ? profile
+          : cached;
       }
 
       if (profile) {
+        const previousUserId = authStore.getLastSignedInUserId();
         authStore.setUser(profile, { refresh: true });
+        // Another account signed in from another tab. After `setUser`: a page
+        // this takes down must not save its work as the new account's.
+        forgetOtherAccount(queryClient, previousUserId, profile.id);
       } else {
         authStore.clearAuth();
         queryClient.removeQueries({ queryKey: authKeys.avatars() });

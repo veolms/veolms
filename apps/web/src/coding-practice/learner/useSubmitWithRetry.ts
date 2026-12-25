@@ -23,6 +23,7 @@ import {
   sameSubmit,
   writePendingSubmit,
 } from "./deviceStore";
+import { useDeviceAccount } from "./useDeviceKey";
 import {
   COULD_NOT_CHECK_TEXT,
   failedBigTests,
@@ -66,12 +67,14 @@ export function useSubmitWithRetry(
   onSolvedLate?: () => void,
 ) {
   const assignmentId = lesson.assignment.id;
-  const serverCases = lesson.exercise.serverCases;
+  const { serverCases, versionId } = lesson.exercise;
   const mutation = useSubmitCoding(lesson);
   // The saved submit belongs to the account that made it.
-  const userId = useCurrentUser().data?.id;
-  const userRef = useRef(userId);
-  userRef.current = userId;
+  const userId = useDeviceAccount();
+  // Null while the session is over: kept answers wait for the next sign-in.
+  const signedInId = useCurrentUser().data?.id;
+  const userRef = useRef(signedInId);
+  userRef.current = signedInId;
   const refreshAfterCheck = useRefreshAfterCodingCheck(lesson);
   const [outcome, setOutcome] = useState<SubmitOutcome | null>(null);
   // The submit whose server check is still running.
@@ -263,9 +266,11 @@ export function useSubmitWithRetry(
             waitingRun.current = null;
             if (current)
               setOutcome(
-                apiError.code === VERSION_CHANGED
-                  ? { kind: "updated" }
-                  : { kind: "error", message: apiError.message },
+                apiError.code !== VERSION_CHANGED
+                  ? { kind: "error", message: apiError.message }
+                  : payload.versionId === versionId
+                    ? { kind: "updated" }
+                    : { kind: "error", message: OUTDATED_TEXT },
               );
             return;
           }
@@ -295,28 +300,26 @@ export function useSubmitWithRetry(
         },
       });
     },
-    [assignmentId, userId, mutation, answered, refreshAfterCheck],
+    [assignmentId, versionId, userId, mutation, answered, refreshAfterCheck],
   );
   resend.current = send;
 
   // A submit this account left on the device by an earlier visit goes out now.
   // Only once the account is known, so it is never sent as someone else's.
   useEffect(() => {
-    if (!userId) return;
+    if (!signedInId) return;
     dropUnownedPendingSubmit(assignmentId);
-    const pending = readPendingSubmit(userId, assignmentId);
-    if (pending && pending.versionId === lesson.exercise.versionId) {
+    const pending = readPendingSubmit(signedInId, assignmentId);
+    // Also when the question has changed since: the server may have counted it.
+    if (pending) {
       // Its run is fixed now, so a back-online resend while it is still out keeps it.
       const restored = ++run.current;
       waitingRun.current = restored;
       send(pending, restored);
-    } else if (pending) {
-      writePendingSubmit(userId, assignmentId, null);
-      setOutcome({ kind: "error", message: OUTDATED_TEXT });
     }
-    // Once per opened exercise and account.
+    // Once per opened exercise and sign-in.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assignmentId, userId]);
+  }, [assignmentId, signedInId]);
   // This screen sends its own; `KeptSubmits` sends the rest from any page.
   useEffect(() => {
     openSubmitScreens.add(assignmentId);

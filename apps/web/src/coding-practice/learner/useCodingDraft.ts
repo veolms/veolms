@@ -5,10 +5,11 @@ import type {
   CodingLesson,
   CurrentUserResponse,
 } from "@veolms/contracts";
-import { useCurrentUser } from "../../services/auth";
 import { authKeys } from "../../services/auth/auth.keys";
 import { codingPracticeService } from "../../services/coding-practice";
+import { authStore } from "../../store/auth.store";
 import { deviceKey, readDeviceDraft, writeDeviceDraft } from "./deviceStore";
+import { useDeviceAccount } from "./useDeviceKey";
 import type { ActiveTime } from "./useActiveTime";
 import type { SaveStatus } from "./WorkspaceHeaderParts";
 
@@ -54,14 +55,16 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   const preview = lesson.preview === true;
   // Whose code this is: fixed, so it is never saved as another account's when
   // someone else signs in (in another tab) while it is open.
-  const userId = useCurrentUser().data?.id;
+  const userId = useDeviceAccount();
   const [owner] = useState(userId);
   const key = deviceKey(owner, assignmentId);
   const queryClient = useQueryClient();
   const isMine = useCallback(
     () =>
+      // The store hears of another account first, before the cached answer.
+      authStore.getLastSignedInUserId() === owner &&
       queryClient.getQueryData<CurrentUserResponse>(authKeys.me())?.id ===
-      owner,
+        owner,
     [queryClient, owner],
   );
 
@@ -172,6 +175,9 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   }, [assignmentId, versionId, files, keepOnDevice, preview, isMine]);
 
   const flushToServer = useCallback(() => {
+    // The last letters too, typed since the device last kept the code: a
+    // session that ends closes the page in the middle of a word.
+    keepOnDevice(filesRef.current);
     if (preview || !isMine()) return;
     const current = JSON.stringify(editableOnly(filesRef.current));
     if (current === serverSnapshot.current) return;
@@ -180,7 +186,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
       versionId,
       files: editableOnly(filesRef.current),
     });
-  }, [assignmentId, versionId, preview, isMine]);
+  }, [assignmentId, versionId, preview, isMine, keepOnDevice]);
 
   // Leaving the lesson, closing the tab, or switching apps on a phone.
   useEffect(() => {

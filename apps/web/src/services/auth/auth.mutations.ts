@@ -49,7 +49,10 @@ import { tellNativeSignedOut } from "../../native-bridge";
 import { unregisterThisPushDevice } from "../notifications";
 import { loadWebPush, readSavedWebPush } from "../webPush";
 import { authKeys } from "./auth.keys";
-import { updatePublicProfileCacheFromUser } from "./auth.queries";
+import {
+  forgetOtherAccount,
+  updatePublicProfileCacheFromUser,
+} from "./auth.queries";
 import { authService, type TotpSetupResponse } from "./auth.service";
 import {
   recordSignInFailure,
@@ -103,15 +106,12 @@ function persistAuthenticatedSession(
   // associated with the newly authenticated account.
   clearCoursePlayerSessions();
   // A different account than the one last signed in on this page — after
-  // a sign-out, or after its session simply expired. Whatever was cached
-  // for the previous account (enrolments, orders, notifications) must not
-  // be shown to this one while it is still considered fresh.
-  const previousUserId = authStore.getLastSignedInUserId();
-  if (previousUserId && previousUserId !== data.user.id) {
-    queryClient.removeQueries({
-      predicate: (query) => query.queryKey[0] !== authKeys.all[0],
-    });
-  }
+  // a sign-out, or after its session simply expired.
+  forgetOtherAccount(
+    queryClient,
+    authStore.getLastSignedInUserId(),
+    data.user.id,
+  );
   signedOutHere = false;
   notePendingMfaLogin(data.mfaRequired);
   authStore.setUser(data.user);
