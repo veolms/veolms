@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 import type {
   WorkshopAdminListItem,
   WorkshopAdminTab,
@@ -17,7 +18,6 @@ import { useWorkshopsAdminList } from "../services/workshops";
 import { useAuthStore } from "../store/auth.store";
 import type { NavigateTo } from "../routing/navigation";
 import { useReturnAddress } from "../routing/sectionReturn";
-import { withKeepScroll } from "../shell/applicationScroll";
 import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
 import { WorkshopsAdminList } from "./WorkshopsAdminList";
 import { MeetingPanel } from "./MeetingPanel";
@@ -72,8 +72,7 @@ export function WorkshopsAdminPage({
   const tab: WorkshopAdminTab = kind === "meetings" ? "meetings" : workshopTab;
   const [search, setSearch] = useState("");
   const list = useWorkshopsAdminList({ tab, search, enabled: canRead });
-  // Opening adds a step for Back; moving on and closing replace it.
-  const navigate = useNavigate();
+  const navigateItem = useItemNavigate();
   const [searchParams] = useSearchParams();
   // "new" for a new one; a workshop has an address of its own.
   const meeting = openWorkshop ? null : searchParams.get("meeting");
@@ -82,12 +81,13 @@ export function WorkshopsAdminPage({
     { meeting: meeting === "new" ? null : meeting },
     { path: workshopId ? workshopEditPath(workshopId) : "/workshops" },
   );
-  const show = (path: string) =>
-    void navigate(path, {
-      replace: Boolean(openWorkshop ?? meeting),
-      state: withKeepScroll(null),
+  const show = (path: string, closes = false) =>
+    navigateItem(path, {
+      open: Boolean(openWorkshop ?? meeting),
+      closes,
+      own: ["meeting"],
     });
-  const close = () => show("/workshops");
+  const close = () => show("/workshops", true);
   const showWorkshop = (id: string) =>
     show(id === "create" ? "/workshops/new" : workshopEditPath(id));
   const showMeeting = (id: string) =>

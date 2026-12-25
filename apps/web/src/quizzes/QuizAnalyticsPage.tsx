@@ -9,11 +9,10 @@ import {
   type ReactNode,
 } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 import { LoadError } from "../components/LoadError";
 import { PanelRowButton } from "../components/PanelRowButton";
 import { SidePanel } from "../components/SidePanel";
-import { withKeepScroll } from "../shell/applicationScroll";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ChartBarIcon as ChartBar } from "@phosphor-icons/react/ChartBar";
@@ -283,7 +282,7 @@ function InstructorQuizHub({
   openQuiz,
   onNavigatePage,
 }: Pick<Props, "onNavigatePage"> & { openQuiz: string | null }) {
-  const navigate = useNavigate();
+  const navigateItem = useItemNavigate();
   const [view, setView] = useState<InstructorView>("overview");
   const [isSelectCourseModalOpen, setSelectCourseModalOpen] = useState(false);
   const quizzes = useMyQuizzes();
@@ -308,11 +307,10 @@ function InstructorQuizHub({
       fuzzyMatches(debouncedSearch, quiz.title),
   );
 
-  // Opening adds a step for Back; moving on and closing replace it.
   const showQuiz = (id: string | null) =>
-    void navigate(id ? `/quizzes/${id}` : "/quizzes", {
-      replace: openQuiz !== null,
-      state: withKeepScroll(null),
+    navigateItem(id ? `/quizzes/${id}` : "/quizzes", {
+      open: openQuiz !== null,
+      closes: id === null,
     });
   // The panel's arrows follow the list in view.
   const listed = view === "library" ? visible : allQuizzes;
