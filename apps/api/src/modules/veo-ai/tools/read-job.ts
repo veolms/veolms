@@ -38,11 +38,23 @@ export const readsBehind =
       platformWide: spec.platformWide,
       courseOf: (input: In) =>
         (input as { courseId?: string }).courseId ?? null,
-      run: async (services: ToolServices, actor, input: In) =>
-        spec.output.parse(
+      run: async (services: ToolServices, actor, input: In) => {
+        // Some routes answer someone else's course with an empty list, which
+        // an AI would read as "nobody is in it".
+        const { courseId } = input as { courseId?: string };
+        if (courseId && !spec.platformWide)
+          await services.assertCanManage(actor, courseId, spec.permission);
+        return spec.output.parse(
           await spec.read(services.readAs(actor), input, { services, actor }),
-        ),
+        );
+      },
     });
+
+/** The same rows by their id, never by name: that order says who is who. */
+export const byId = <Row>(
+  rows: readonly Row[],
+  idOf: (row: Row) => string,
+): Row[] => rows.toSorted((a, b) => (idOf(a) < idOf(b) ? -1 : 1));
 
 /** `?a=1&b=2` of what was given; nothing for nothing. */
 export function queryOf(values: Record<string, unknown>): string {

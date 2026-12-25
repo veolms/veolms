@@ -41,6 +41,7 @@ await test("a confirm job's services hold no method that writes", () => {
     "deletedPart",
     "fileName",
     "justSent",
+    "learner",
     "lessonFlags",
     "lessonQuizId",
     "livePrompts",

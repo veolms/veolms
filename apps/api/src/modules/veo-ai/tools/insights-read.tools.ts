@@ -19,7 +19,7 @@ import {
 } from "@veolms/contracts";
 import { z } from "zod";
 import { learnerCodeSchema } from "./learner-codes.ts";
-import { queryOf, readsBehind } from "./read-job.ts";
+import { byId, queryOf, readsBehind } from "./read-job.ts";
 
 const defineRead = readsBehind("insights_read");
 
@@ -110,8 +110,15 @@ export const INSIGHTS_READS = [
       })
       .strip(),
     permission: "submission.read",
-    read: (api, { assignmentId }) =>
-      api.get(`/quiz-assignments/${assignmentId}/analytics`),
+    read: async (api, { assignmentId }) => {
+      const results = (await api.get(
+        `/quiz-assignments/${assignmentId}/analytics`,
+      )) as z.infer<typeof quizAnalyticsSchema>;
+      return {
+        ...results,
+        students: byId(results.students, (one) => one.studentId),
+      };
+    },
   }),
   defineRead({
     action: "quiz_answers",
@@ -195,10 +202,12 @@ export const INSIGHTS_READS = [
       return {
         ...results,
         tests: results.tests.map((test) => ({ ...test, title: test.name })),
-        learners: results.learners.map((learner) => ({
-          ...learner,
-          learnerId: learner.userId,
-        })),
+        learners: byId(results.learners, (one) => one.userId).map(
+          (learner) => ({
+            ...learner,
+            learnerId: learner.userId,
+          }),
+        ),
       };
     },
   }),

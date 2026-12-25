@@ -139,19 +139,34 @@ const labOfA = await admin.post<{ id: string }>(
   { lessonId: quizLesson, title: "A's lab", kind: "node" },
 );
 assert.equal(labOfA.status, 201, JSON.stringify(labOfA.body));
+const couponOfA = await admin.post<{ id: string }>("/v1/coupons", {
+  code: `OFA${process.pid}`,
+  discountType: "percentage",
+  discountValue: 10,
+  startsAt: new Date().toISOString(),
+  expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+  restrictedCourseIds: [courseA.id],
+});
+assert.equal(couponOfA.status, 200, JSON.stringify(couponOfA.body));
 const idsOfA = {
   courseId: courseA.id,
   lessonId: quizLesson,
   quizId: created.body.data!.id,
   labId: labOfA.body.data!.id,
+  couponId: couponOfA.body.data!.id,
 };
+const takes = (tool: (typeof VEO_AI_TOOLS)[number], key: string) =>
+  key in ((tool.input as unknown as { shape?: object }).shape ?? {});
 for (const tool of VEO_AI_TOOLS)
   if (tool.help && tool.name in onA === false) {
     const example = tool.help.example as object;
     onA[tool.name] = {
       ...example,
       ...Object.fromEntries(
-        Object.entries(idsOfA).filter(([key]) => key in example),
+        Object.entries(idsOfA).filter(
+          // A course to look in may be left out: here it is A's.
+          ([key]) => key in example || (key === "courseId" && takes(tool, key)),
+        ),
       ),
     };
   }
@@ -164,9 +179,7 @@ const ID_FIELDS = [
   "mediaId",
 ];
 const takesId = VEO_AI_TOOLS.filter((tool) =>
-  Object.keys((tool.input as unknown as { shape?: object }).shape ?? {}).some(
-    (key) => ID_FIELDS.includes(key),
-  ),
+  ID_FIELDS.some((key) => takes(tool, key)),
 );
 
 await test("every job that takes an id has a case here", () => {
@@ -278,7 +291,7 @@ await test("learner codes: one per staff person and learner, kept, and only thei
   assert.equal(again.get(learner.userId), code);
   assert.notEqual(other.get(learner.userId), code);
   assert.equal(
-    await learnerOf(flow.database, creatorA.userId, code),
+    (await learnerOf(flow.database, creatorA.userId, code))?.id,
     learner.userId,
   );
   assert.equal(await learnerOf(flow.database, creatorB.userId, code), null);

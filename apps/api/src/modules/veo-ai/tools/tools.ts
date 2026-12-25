@@ -10,6 +10,9 @@ import { MEDIA_ACTIONS } from "../actions/media.actions.ts";
 import { INSIGHTS_READS } from "./insights-read.tools.ts";
 import { LEARNERS_READS } from "./learners-read.tools.ts";
 import { learnerNotFound } from "./learner-codes.ts";
+import { MONEY_ACTIONS } from "../actions/money.actions.ts";
+import { MONEY_READS } from "./money-read.tools.ts";
+import { LEARNERS_ACTIONS } from "../actions/learners.actions.ts";
 import { TEACHING_ACTIONS } from "../actions/teaching.actions.ts";
 import { createAuthorizationService } from "../../authorization/authorization.service.ts";
 import { assertCanManageCourse } from "../../quizzes/shared/quiz.types.ts";
@@ -111,6 +114,9 @@ export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
     ...TEACHING_READS,
     ...LEARNERS_READS,
     ...INSIGHTS_READS,
+    ...LEARNERS_ACTIONS,
+    ...MONEY_READS,
+    ...MONEY_ACTIONS,
     ...TEACHING_ACTIONS,
     checkNote,
     saveNoteDraft,

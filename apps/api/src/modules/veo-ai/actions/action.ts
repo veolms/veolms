@@ -43,6 +43,11 @@ export interface Look {
   warning?: string;
   /** The version the calls must send back; not part of what was shown. */
   version?: number;
+  /** Our own id of the learner or thing the calls are about. Never shown: a
+   * code or a name stands for it. */
+  subject?: string;
+  /** A second one, like the learner a helper account goes to. */
+  object?: string;
   /** A lab whose tests the person's browser runs before the click counts. */
   runs?: { labId: string; suiteHash: string };
 }
@@ -116,10 +121,19 @@ function canonical(value: unknown): string {
 }
 
 /** The fingerprint a Confirm click compares: what the person was shown. */
-export const stampOf = ({ says, page, live, before }: Look): string =>
+export const stampOf = ({
+  says,
+  page,
+  live,
+  before,
+  subject,
+  object,
+}: Look): string =>
   crypto
     .createHash("sha256")
-    .update(canonical({ says, page, live: live ?? false, before }))
+    .update(
+      canonical({ says, page, live: live ?? false, before, subject, object }),
+    )
     .digest("hex");
 
 /** What our page shows line by line: each field that changes. */

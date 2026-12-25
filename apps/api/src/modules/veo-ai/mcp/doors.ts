@@ -44,6 +44,11 @@ const DOOR_TEXT = {
     "Read quizzes, labs, AI runs and certificates of courses, with their ids.",
   learners_read:
     "Learners as codes: find one by a whole email, phone or username, their courses, access and storage.",
+  learners_change:
+    "Change a learner's access, storage, certificate or helper account, by their code. Waits for the person's Confirm.",
+  money_read: "Orders, refunds, coupons and bundles. Buyers are codes.",
+  money_change:
+    "Refunds, coupons and bundles. Every one waits for the person's Confirm with a fresh code.",
   insights_read:
     "How the academy and its courses do: sales, enrolments, quiz and lab results, AI use.",
 } as const satisfies Partial<Record<VeoAiDoor, string>>;

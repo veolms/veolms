@@ -9,7 +9,11 @@ import { test } from "node:test";
 import { clearAllCaches } from "@veolms/api-core";
 
 import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
-import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
+import {
+  createCourse,
+  enrollForFree,
+  myCourseIds,
+} from "./setup/flow-courses.ts";
 import { createLab } from "./setup/flow-labs.ts";
 import { startMcp } from "./setup/flow-mcp.ts";
 import { takeABreak } from "./setup/flow-tool-calls.ts";
@@ -22,8 +26,14 @@ const teacher = await connected("learnteacher", "instructor");
 type Who = typeof boss;
 type Input = Record<string, unknown>;
 
-const course = await createCourse(flow, { title: "Open course" });
-const own = await createCourse(flow, { title: "Teacher's course" });
+const course = await createCourse(flow, {
+  title: "Open course",
+  pricing: "free",
+});
+const own = await createCourse(flow, {
+  title: "Teacher's course",
+  pricing: "free",
+});
 await flow.database
   .updateTable("courses")
   .set({ creator_id: teacher.userId })
@@ -114,7 +124,7 @@ await test("a part of it, a name, or someone the person may not see is not found
     riya.phone.slice(-8),
     riya.username.slice(0, -1),
     riya.userId,
-    "%",
+    "%%%",
   ])
     assert.equal(await refused(boss, "find", { who: term }), nobody, term);
   // Riya is not in the teacher's course, and phones are not for teachers.
@@ -252,6 +262,168 @@ await test("quiz and lab results name codes, and no written answer", async () =>
     assignmentId: lab.assignmentId,
   });
   assert.match(JSON.stringify(lab_results), /Add two numbers/u);
+});
+
+interface Page {
+  summary: string;
+  proofNeeded: boolean;
+  changes: { field: string; before: unknown; after: unknown }[];
+  warning: string | null;
+}
+/** Whose app asks: each person has ten backup codes. */
+let acting = boss;
+/** Asks, and gives the request's id and our own page of it. */
+const asks = async (action: string, input: Input) => {
+  const answer = await acting.act("learners_change", action, input);
+  assert.equal(answer.status, "waiting_for_confirm", JSON.stringify(answer));
+  noPerson(JSON.stringify(answer), action);
+  const id = answer.confirmId as string;
+  const page = await acting.browser.get<Page>(`/v1/ai-actions/${id}`);
+  assert.equal(page.status, 200, JSON.stringify(page.body));
+  return { id, page: page.body.data! };
+};
+const click = (id: string, body: Input = {}) =>
+  acting.browser.post<{ state: string; error: string | null }>(
+    `/v1/ai-actions/${id}/confirm`,
+    body,
+  );
+const code = () => ({
+  proof: { kind: "code", code: acting.backupCodes.shift()! },
+});
+const confirmed = async (action: string, input: Input) => {
+  const { id, page } = await asks(action, input);
+  const done = await click(id, page.proofNeeded ? code() : {});
+  assert.equal(
+    done.body.data?.state,
+    "done",
+    `${action}: ${JSON.stringify(done.body)}`,
+  );
+  return page;
+};
+const change = (action: string, input: Input) =>
+  refused(acting, action, input, "learners_change");
+const mayOpen = async () => (await myCourseIds(riya.client)).includes(own.id);
+
+await test("access is given only by the click with a code, and the page has the name", async () => {
+  const given = { learner: riyaCode, courseId: own.id };
+  const { id, page } = await asks("grant_access", given);
+  assert.match(page.summary, /Riya Zanzibar/u);
+  assert.equal(page.proofNeeded, true);
+  assert.ok((await click(id)).status >= 400, "no click without a code");
+  assert.equal(await mayOpen(), false);
+
+  // Given in our own app meanwhile: the click would not do what was shown.
+  await admin.post("/v1/access/grants", {
+    userId: riya.userId,
+    courseId: own.id,
+    validUntil: new Date(Date.now() + 86_400_000).toISOString(),
+  });
+  const late = await click(id, code());
+  assert.ok(late.body.data?.state !== "done", JSON.stringify(late.body));
+  assert.match(await change("grant_access", given), /ALREADY_HAS_ACCESS/u);
+
+  const longer = await confirmed("extend_access", {
+    ...given,
+    extension: { kind: "lifetime" },
+  });
+  assert.match(JSON.stringify(longer.changes), /no end/u);
+  assert.match(
+    await change("extend_access", {
+      ...given,
+      extension: { kind: "extend", amount: 1, unit: "months" },
+    }),
+    /LIFETIME/u,
+  );
+  const gone = await confirmed("revoke_access", given);
+  assert.match(gone.warning!, /No money goes back/u);
+  assert.equal(await mayOpen(), false);
+  await confirmed("restore_access", given);
+  assert.equal(await mayOpen(), true);
+});
+
+await test("a request for space is answered as shown, and uploads are stopped and allowed", async () => {
+  const learner = { learner: riyaCode };
+  const limitBytes = 5 * 1024 ** 3;
+  const { id, page } = await asks("approve_storage", {
+    ...learner,
+    limitBytes,
+  });
+  assert.match(JSON.stringify(page.changes), /5 GB/u);
+  // Withdrawn and asked again: another request than the one shown.
+  await riya.client.post("/v1/storage/me/requests/cancel");
+  await riya.client.post("/v1/storage/me/requests", { note: "Again" });
+  assert.ok((await click(id)).body.data?.state !== "done");
+  await confirmed("approve_storage", { ...learner, limitBytes });
+  assert.match(await change("decline_storage", learner), /NO_REQUEST/u);
+  await riya.client.post("/v1/storage/me/requests", {});
+  await confirmed("decline_storage", { ...learner, note: "Not now" });
+
+  await confirmed("block_uploads", { ...learner, reason: "Too many copies" });
+  assert.match(await change("block_uploads", learner), /BLOCKED/u);
+  await confirmed("unblock_uploads", learner);
+  await confirmed("storage_limit", { ...learner, limitBytes: null });
+  await confirmed("storage_default", { defaultLimitBytes: limitBytes });
+  const counted = await boss.act("learners_change", "storage_recount", learner);
+  assert.equal(counted.done, true);
+});
+
+await test("a certificate is given by hand, taken back and made valid again", async () => {
+  const page = await confirmed("issue_certificate", {
+    learner: riyaCode,
+    courseId: course.id,
+  });
+  assert.match(JSON.stringify(page.changes), /Riya Zanzibar/u);
+  const list = await read(
+    boss,
+    "certificates",
+    { courseId: course.id },
+    "teaching_read",
+  );
+  const { certificateId } = (list.items as { certificateId: string }[])[0]!;
+  const it = { courseId: course.id, certificateId };
+  await confirmed("revoke_certificate", { ...it, reason: "By mistake" });
+  await confirmed("restore_certificate", it);
+  assert.match(
+    await change("issue_certificate", {
+      learner: riyaCode,
+      courseId: course.id,
+    }),
+    /HAS_CERTIFICATE/u,
+  );
+});
+
+await test("a learner becomes a helper, whose account is paused, moved and closed", async () => {
+  acting = second;
+  const kabirCode = await codeFor(second, kabir.email);
+  const riyaCode = await codeFor(second, riya.email);
+  assert.match(
+    await change("make_helper", { learner: riyaCode }),
+    /ALREADY_HELPER/u,
+  );
+  const of = async (learnerCode: string) => {
+    const { helpers } = (await read(second, "helpers")) as {
+      helpers: {
+        account: { learnerCode: string };
+        of: { learnerCode: string } | null;
+        status: string;
+      }[];
+    };
+    return helpers.find((one) => one.of?.learnerCode === learnerCode);
+  };
+  const first = (await of(riyaCode))!.account.learnerCode;
+  await confirmed("edit_helper", { helper: first, status: "suspended" });
+  assert.equal((await of(riyaCode))!.status, "suspended");
+  await confirmed("edit_helper", { helper: first, belongsTo: kabirCode });
+  assert.equal((await of(kabirCode))!.account.learnerCode, first);
+  const made = await confirmed("make_helper", { learner: riyaCode });
+  assert.match(JSON.stringify(made.changes), /@/u, "the page has the email");
+  await confirmed("remove_helper", { helper: first });
+  assert.equal(await of(kabirCode), undefined);
+});
+
+await test("a new learner is added by the person, on our own page", async () => {
+  const answer = await second.act("learners_change", "add_learner", {});
+  assert.match(answer.openInBrowser as string, /\/students$/u);
 });
 
 await close();

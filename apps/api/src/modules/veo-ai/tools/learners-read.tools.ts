@@ -26,7 +26,7 @@ import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
 import { isWhole } from "./learner-codes.repository.ts";
 import { learnerCodeSchema, learnerNotFound } from "./learner-codes.ts";
-import { queryOf, readsBehind } from "./read-job.ts";
+import { byId, queryOf, readsBehind } from "./read-job.ts";
 
 const defineRead = readsBehind("learners_read");
 
@@ -324,7 +324,7 @@ export const LEARNERS_READS = [
   }),
   defineRead({
     action: "certificate_candidates",
-    does: "Learners of a course who could get its certificate by hand: how far they are, and who has one.",
+    does: "Learners of a course who could get its certificate by hand, at most 30: how far they are, and who has one.",
     example: { courseId: EXAMPLE },
     input: z.strictObject({ courseId: id }),
     output: z.object({
@@ -343,7 +343,7 @@ export const LEARNERS_READS = [
         `/certificates/admin/courses/${courseId}/candidates`,
       )) as CertificateCandidatesResponse;
       return {
-        candidates: items.map((item) => ({
+        candidates: byId(items, (item) => item.userId).map((item) => ({
           ...item,
           learnerId: item.userId,
           nameCannotBePrinted: item.nameProblem !== null,

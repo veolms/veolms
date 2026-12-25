@@ -10,6 +10,10 @@ const ID = "3f0c8a52-6a0e-4c53-9d0b-2b1d7a4f9e11";
 const FILE = "7d0c8a52-6a0e-4c53-9d0b-2b1d7a4f9e22";
 const actor: ToolActor = { id: ID, roles: [] };
 const actions = VEO_AI_TOOLS.filter((tool) => tool.spec);
+/** Those the stand-ins below can answer; flows 102 and 103 run the rest. */
+const onCourses = actions.filter((tool) =>
+  ["courses_change", "teaching_change"].includes(tool.door),
+);
 
 /** Our API with one course in this state; it can only be read. */
 const quizAs = (status: string) => ({
@@ -173,7 +177,7 @@ await test("every action has its own name, and its example is right", () => {
 });
 
 await test("an action that always asks only describes itself, whatever the course's state", async () => {
-  for (const tool of actions.filter((one) => one.kind === "confirm")) {
+  for (const tool of onCourses.filter((one) => one.kind === "confirm")) {
     // Its services cannot write: a call would throw here.
     const draft = (await tool.run(
       servicesFor(tool.action) as never,
@@ -186,7 +190,7 @@ await test("an action that always asks only describes itself, whatever the cours
 });
 
 await test("an action learners may see at once asks on a published course, and not on a draft", async () => {
-  const live = actions.filter((tool) => tool.asks);
+  const live = onCourses.filter((tool) => tool.asks);
   assert.ok(live.length > 12);
   for (const tool of live) {
     const input = tool.input.parse(tool.help!.example) as never;
@@ -213,25 +217,44 @@ await test("money, access and deletes that cannot be undone ask for proof of the
       "add_linked_course",
       "add_partial_offer",
       "ai_run_start",
+      "bundle_add",
+      "bundle_delete",
+      "bundle_edit",
       "cancel_processing",
       "clear_lesson_content",
+      "coupon_add",
+      "coupon_delete",
+      "coupon_edit",
       "delete_category",
       "delete_design",
       "delete_include_option",
       "delete_partial_offer",
       "delete_short_link",
+      "edit_helper",
       "edit_partial_offer",
+      "extend_access",
+      "grant_access",
+      "issue_certificate",
+      "make_helper",
+      "refund",
+      "remove_helper",
       "remove_linked_course",
       "remove_quiz_from_lesson",
+      "restore_access",
+      "restore_certificate",
+      "review_refund_request",
+      "revoke_access",
+      "revoke_certificate",
       "set_access_rules",
       "set_price",
       "set_quiz_pass_price",
+      "verify_offline_payment",
     ],
   );
 });
 
 await test("what the page says cannot be undone asks for proof", async () => {
-  for (const tool of actions.filter((one) => one.kind === "confirm")) {
+  for (const tool of onCourses.filter((one) => one.kind === "confirm")) {
     const { summary, proof } = (await tool.run(
       servicesFor(tool.action) as never,
       actor,
