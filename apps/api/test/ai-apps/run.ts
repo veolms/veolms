@@ -34,9 +34,9 @@ const stopped = (error: string): AppRun => ({
 });
 
 /** The app's run, or why it did not end; never throws. */
-async function runApp(
-  app: AiApp,
-  job: { ask: string; url: string; key: string },
+export async function runApp<Job extends { ask: string }>(
+  app: (job: Job & { signal: AbortSignal }) => Promise<AppRun>,
+  job: Job,
   timeoutMs: number,
 ): Promise<AppRun> {
   const signal = AbortSignal.timeout(timeoutMs);
