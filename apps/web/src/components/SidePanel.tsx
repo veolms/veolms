@@ -263,6 +263,18 @@ function revealOpenRow() {
 const WRITING_BOX =
   "input, textarea, select, [contenteditable=true], .cm-editor";
 
+/** Whether the field the key was pressed in has a use for it. An empty search
+ * box has nothing for Esc to clear, so there it closes the panel. */
+function fieldKeeps(target: Element | null, key: string) {
+  if (!target?.closest(WRITING_BOX)) return false;
+  return !(
+    key === "Escape" &&
+    target instanceof HTMLInputElement &&
+    target.type === "search" &&
+    !target.value
+  );
+}
+
 /**
  * What the panel holds, with its keys: Esc closes it, ← and → step through
  * the list. They are left to a field, a menu or a pop-up over the panel that
@@ -319,7 +331,10 @@ function PanelBody({
       )
         return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(`${WRITING_BOX}, [role=menu], [role=listbox]`))
+      if (
+        fieldKeeps(target, event.key) ||
+        target?.closest("[role=menu], [role=listbox]")
+      )
         return;
       const covered = [
         ...document.querySelectorAll(
@@ -352,7 +367,7 @@ function PanelBody({
           event.key === "Escape" &&
           variant !== "desktop" &&
           event.currentTarget.contains(target) &&
-          target.closest(WRITING_BOX)
+          fieldKeeps(target, event.key)
         )
           event.preventDefault();
       }}

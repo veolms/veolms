@@ -1120,7 +1120,7 @@ function InstructorAnalytics() {
           </div>
         </div>
       </section>
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 @max-3xl/quiz-hub:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 @max-3xl/quiz-hub:grid-cols-4 @max-lg/quiz-hub:grid-cols-2">
         <StatCard
           label="Assigned"
           value={assignmentAnalytics.data?.assignedStudents ?? "—"}
