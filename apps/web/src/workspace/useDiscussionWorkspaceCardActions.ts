@@ -333,7 +333,6 @@ export function useDiscussionWorkspaceCardActions({
       return;
     }
     setConfirmingDelete(false);
-    announceDiscussionPostDeleted(card.id);
 
     const itemType = isNote ? "note" : isReply ? "reply" : "thread";
     const snapshot = removeFromDiscussionsWorkspaceCache(queryClient, {
@@ -348,6 +347,7 @@ export function useDiscussionWorkspaceCardActions({
           : learningInteractionsService.deleteThread(card.id);
     void request
       .then(() => {
+        announceDiscussionPostDeleted(card.id);
         setNotice?.(
           `${deleteNoun === "Q&A" ? deleteNoun : deleteNoun[0]!.toUpperCase() + deleteNoun.slice(1)} deleted`,
         );

@@ -246,6 +246,11 @@ export function useVoiceRecorder({
         }
         // Nobody asked for it yet: kept, never dropped.
         if (atLimit && result && !resolveRef.current) {
+          // The box went away between the stop and now.
+          if (unmountedRef.current) {
+            onLeaveRef.current?.(result);
+            return;
+          }
           heldRef.current = result;
           setLimitReached(true);
           return;

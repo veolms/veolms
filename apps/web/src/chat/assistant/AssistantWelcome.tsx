@@ -46,7 +46,7 @@ export function AssistantWelcome({
                   {type.label}
                 </span>
                 <span className="block text-[0.78rem] text-(--muted)">
-                  {type.hint.replace("Claude", name)}
+                  {type.hint.replace("Claude", () => name)}
                 </span>
               </span>
             </button>
