@@ -90,6 +90,8 @@ export const studentListQuerySchema = z.object({
     .optional(),
 });
 export type StudentListQuery = z.infer<typeof studentListQuerySchema>;
+/** The same as a page asks it: the words of the address, before reading. */
+export type StudentListParams = z.input<typeof studentListQuerySchema>;
 
 /**
  * Response envelope for cursor-based student lists.

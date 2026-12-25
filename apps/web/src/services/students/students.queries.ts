@@ -5,7 +5,7 @@ import {
 } from "@tanstack/react-query";
 import type {
   StudentDetailResponse,
-  StudentListQuery,
+  StudentListParams,
   StudentListResponse,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
@@ -17,7 +17,7 @@ import { studentsService } from "./students.service";
  * Uses cursor-based pagination with a default of 50 lean items per page.
  */
 export function useStudents(
-  filter?: Omit<StudentListQuery, "cursor">,
+  filter?: Omit<StudentListParams, "cursor">,
   options?: { enabled?: boolean },
 ) {
   const limit = filter?.limit ?? 50;

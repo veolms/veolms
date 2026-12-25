@@ -5,13 +5,13 @@ import type {
   StudentCreateRequest,
   StudentCreateResponse,
   StudentDetailResponse,
-  StudentListQuery,
+  StudentListParams,
   StudentListResponse,
 } from "@veolms/contracts";
 
 export const studentsService = {
   listStudents: (
-    params?: StudentListQuery,
+    params?: StudentListParams,
     signal?: AbortSignal,
   ): Promise<StudentListResponse> => {
     return api.get<StudentListResponse>("/students", { params, signal });
