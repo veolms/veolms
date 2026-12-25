@@ -574,7 +574,9 @@ export function ErrorBoundary() {
   const message = isNotFound
     ? "The page you were looking for does not exist or has moved."
     : offline
-      ? "This page needs a connection to open. Reload once you're back online."
+      ? uploading
+        ? "This page needs a connection to open. Your video uploads are still running; this page reloads when they finish."
+        : "This page needs a connection to open. Reload once you're back online."
       : isStaleBuild
         ? uploading
           ? "This tab was open during an update. Your video uploads are still running; this page reloads when they finish."
