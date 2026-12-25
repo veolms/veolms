@@ -152,25 +152,30 @@ export function createMeetingsService({
     inviterName: string,
     notify: MeetingNotify,
   ): Promise<void> {
-    const row = await loadMeeting(meetingId);
-    if (row.status === "cancelled") {
-      throw new AppError(409, "MEETING_ENDED", "This meeting was cancelled.");
-    }
-    const sessions = await repository.listSessions(database, meetingId);
-    const session = sessions[0];
-    if (!session) return;
-    const now = new Date();
-    const startsNow = session.starts_at.getTime() <= now.getTime() + 60_000;
+    const { host_user_id: hostUserId, status } = await loadMeeting(meetingId);
+    const cancelled = () =>
+      new AppError(409, "MEETING_ENDED", "This meeting was cancelled.");
+    if (status === "cancelled") throw cancelled();
     const existing = await repository.listExistingUserIds(database, userIds);
     for (const userId of existing) {
-      if (userId === row.host_user_id) continue;
-      const current = await repository.findRegistration(
-        database,
-        meetingId,
-        userId,
-      );
-      if (current && !current.cancelled_at) continue;
+      if (userId === hostUserId) continue;
       await database.transaction().execute(async (trx) => {
+        // Cancelling and moving take the same lock: nobody is invited after
+        // the cancellation went out, or to a time that is no longer true.
+        if ((await repository.lockWorkshop(trx, meetingId)) === "cancelled") {
+          throw cancelled();
+        }
+        const row = await loadMeeting(meetingId, trx);
+        const [session] = await repository.listSessions(trx, meetingId);
+        if (!session) return;
+        const current = await repository.findRegistration(
+          trx,
+          meetingId,
+          userId,
+        );
+        if (current && !current.cancelled_at) return;
+        const now = new Date();
+        const startsNow = session.starts_at.getTime() <= now.getTime() + 60_000;
         await createRegistration(trx, {
           workshop: row,
           userId,
@@ -376,7 +381,8 @@ export function createMeetingsService({
       }
       return session?.id;
     });
-    // After the commit, so nobody can open it again in between.
+    // After the commit: whoever opens it from now on finds it cancelled. A
+    // room that can't be closed now is tried again by the reminder worker.
     if (sessionId) await closeRoom(sessionId);
     return await present(meetingId, actorUserId);
   }

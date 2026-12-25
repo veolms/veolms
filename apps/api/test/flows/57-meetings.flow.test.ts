@@ -19,6 +19,7 @@ import {
   signedUpLearner,
   startFlowApp,
 } from "./setup/flow-app.ts";
+import { whileWorkshopChanges } from "./setup/row-lock.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -163,7 +164,7 @@ const { createNotificationProcessor } =
   await import("../../src/modules/notifications/index.ts");
 const { createWorkshopInviteBuilder } =
   await import("../../src/modules/workshops/workshop-invites.ts");
-const { listWorkshopAudienceUserIds } =
+const { isWorkshopReminderCurrent, listWorkshopAudienceUserIds } =
   await import("../../src/modules/workshops/workshop-audience.ts");
 
 const quiet = {
@@ -194,6 +195,9 @@ const worker = createNotificationProcessor({
     listActiveCourseRecipientUserIds: async () => [],
     listWorkshopRegistrantUserIds: (workshopId: string) =>
       listWorkshopAudienceUserIds(flow.database, workshopId, async () => []),
+    isWorkshopReminderCurrent: (
+      reminder: Parameters<typeof isWorkshopReminderCurrent>[1],
+    ) => isWorkshopReminderCurrent(flow.database, reminder),
   },
   recipients: {
     findRecipient: async (id: string) => {
@@ -637,6 +641,123 @@ await test("cancelling tells the guests once, takes it from their calendar and s
     title: "Back again",
   });
   assert.equal(edit.status, 409, JSON.stringify(edit.body));
+});
+
+await test("a reminder still waiting when its meeting is moved or cancelled is not sent", async () => {
+  const { WorkshopReminderWorker } =
+    await import("../../src/modules/workshops/workshop-reminder.worker.ts");
+  const reminders = new WorkshopReminderWorker({ database: flow.database });
+  const guest = await signedUpLearner(flow, "meetstale");
+  const kept = await scheduled("Reminder kept", [guest.userId]);
+  const moved = await scheduled("Reminder moved", [guest.userId]);
+  const off = await scheduled("Reminder called off", [guest.userId]);
+  await reminders.publishDue(
+    new Date(laterToday(2).getTime() - 23 * 60 * 60_000),
+  );
+  const change = await admin.patch(`/v1/meetings/${moved.workshop.id}`, {
+    startsAt: laterToday(3).toISOString(),
+  });
+  assert.equal(change.status, 200, JSON.stringify(change.body));
+  const cancelled = await admin.post(`/v1/meetings/${off.workshop.id}/cancel`);
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  await runWorker();
+
+  const reminded = await flow.database
+    .selectFrom("notifications")
+    .select("deep_link")
+    .where("recipient_user_id", "=", guest.userId)
+    .where("type", "=", "workshop.reminder")
+    .execute();
+  assert.deepEqual(
+    reminded.map((notice) => notice.deep_link),
+    [`/workshops/${kept.workshop.slug}`],
+  );
+});
+
+await test("only a calendar entry that was really sent is moved or taken away", async () => {
+  // The invitation could not be delivered: there is nothing to move.
+  const bounced = await signedUpLearner(flow, "meetbounced");
+  const meeting = await scheduled("Never arrived", [bounced.userId]);
+  await flow.database
+    .updateTable("notification_deliveries")
+    .set({ status: "failed" })
+    .where("channel", "=", "email")
+    .where("destination", "=", bounced.learner.email.toLowerCase())
+    .execute();
+  await admin.patch(`/v1/meetings/${meeting.workshop.id}`, {
+    startsAt: laterToday(3).toISOString(),
+  });
+  await runWorker();
+  assert.deepEqual(
+    mailsFor(bounced.learner.email, "Never arrived now starts").map(methodOf),
+    [undefined],
+  );
+
+  // Cancelled before the invitation went out: no entry is made at all.
+  const early = await signedUpLearner(flow, "meetearly");
+  const created = await admin.post<Meeting>("/v1/meetings", {
+    title: "Off at once",
+    timeZone: "Asia/Kolkata",
+    startsAt: laterToday(2).toISOString(),
+    inviteeUserIds: [early.userId],
+    notify: "calendar",
+  });
+  await admin.post(`/v1/meetings/${created.body.data!.workshop.id}/cancel`);
+  await runWorker();
+  assert.deepEqual(mailsFor(early.learner.email, "Off at once").map(methodOf), [
+    undefined,
+    undefined,
+  ]);
+});
+
+await test("nobody is invited to a meeting that is cancelled in the same moment", async () => {
+  const late = await signedUpLearner(flow, "meetlate");
+  const ways = [
+    (id: string) =>
+      admin.post(`/v1/meetings/${id}/invite`, { userIds: [late.userId] }),
+    (id: string) =>
+      admin.post(`/v1/workshops/admin/${id}/registrants`, {
+        email: late.learner.email,
+      }),
+    (id: string) =>
+      admin.post(`/v1/workshops/admin/${id}/registrants/import`, {
+        rows: [{ email: late.learner.email }],
+      }),
+  ];
+  for (const [index, invite] of ways.entries()) {
+    const meeting = await scheduled(`Too late ${index}`, []);
+    const answer = await whileWorkshopChanges(
+      flow.database,
+      meeting.workshop.id,
+      (trx) =>
+        trx
+          .updateTable("workshops")
+          .set({ status: "cancelled", cancelled_at: new Date() })
+          .where("id", "=", meeting.workshop.id)
+          .execute(),
+      () => invite(meeting.workshop.id),
+    );
+    assert.equal(answer.status, 409, JSON.stringify(answer.body));
+    const registered = await flow.database
+      .selectFrom("workshop_registrations")
+      .select("id")
+      .where("workshop_id", "=", meeting.workshop.id)
+      .execute();
+    assert.equal(registered.length, 0);
+    const queued = await flow.database
+      .selectFrom("outbox_events")
+      .select("payload")
+      .where("event_type", "=", "workshop.registered")
+      .execute();
+    assert.ok(
+      !queued.some(
+        (event) =>
+          (event.payload as { workshopId: string }).workshopId ===
+          meeting.workshop.id,
+      ),
+      "no invitation queued",
+    );
+  }
 });
 
 await flow.close();

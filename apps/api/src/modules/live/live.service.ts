@@ -25,7 +25,10 @@ import { AccessToken } from "livekit-server-sdk";
 
 import { AppError } from "../../lib/errors.ts";
 import type { AuthorizationService } from "../authorization/authorization.service.ts";
-import type { WorkshopsService } from "../workshops/workshops.service.ts";
+import {
+  meetingCancelled,
+  type WorkshopsService,
+} from "../workshops/workshops.service.ts";
 import {
   liveIdentity,
   liveRoomName,
@@ -162,7 +165,10 @@ function iso(value: Date | null): string | null {
 export function createLiveService(dependencies: {
   database: Kysely<Database>;
   nodes: ReturnType<typeof createLiveNodes>;
-  workshops: Pick<WorkshopsService, "liveAccess">;
+  workshops: Pick<
+    WorkshopsService,
+    "liveAccess" | "isCancelledMeeting" | "listCancelledMeetingRooms"
+  >;
   authorization: AuthorizationService;
   storage: S3StorageService;
   config: LiveServiceConfig;
@@ -934,6 +940,26 @@ export function createLiveService(dependencies: {
     }
   }
 
+  /** Closes a cancelled meeting's room, whatever we last noted about it. */
+  async function closeRoom(sessionId: string): Promise<void> {
+    await finish(await reload(sessionId), { cancelled: true });
+  }
+
+  /**
+   * Refuses a join that was let in just before its meeting was cancelled,
+   * and closes the room it may have opened. Asked after the room is noted
+   * as live: then either this sees the cancellation, or the cancellation
+   * sees the room. Neither has to hold a lock while LiveKit answers.
+   */
+  async function stopIfCancelled(
+    workshopId: string,
+    sessionId: string,
+  ): Promise<void> {
+    if (!(await workshops.isCancelledMeeting(workshopId))) return;
+    await closeRoom(sessionId);
+    throw meetingCancelled();
+  }
+
   /** Opens the session's room and its stream. Idempotent while live. */
   async function openRoom(
     workshopId: string,
@@ -986,6 +1012,7 @@ export function createLiveService(dependencies: {
       })
       .where("id", "=", sessionId)
       .execute();
+    await stopIfCancelled(workshopId, sessionId);
     const egressId = session.live_record
       ? await startStream(node, room, prefix, session.live_stream_mode)
       : null;
@@ -1153,6 +1180,7 @@ export function createLiveService(dependencies: {
           rules.micBlocked.has(userId),
         ),
       ]);
+      if (meeting) await stopIfCancelled(workshopId, sessionId);
       // One line per join: with a full class, the log shows who got a
       // seat, who was sent to watch, and how long joining took.
       log.info(
@@ -1523,9 +1551,9 @@ export function createLiveService(dependencies: {
         userId,
       );
       requireHost(role);
-      await finish(session);
       // A meeting ended for everyone is over: its time ends now, so Join
-      // can't open it again and every page shows it as ended.
+      // can't open it again and every page shows it as ended. Before the
+      // room closes, or a Join in between would open a new one.
       if (workshop.kind === "meeting") {
         const now = new Date();
         await database
@@ -1535,12 +1563,18 @@ export function createLiveService(dependencies: {
           .where("ends_at", ">", now)
           .execute();
       }
+      await finish(session);
       return await status(await reload(sessionId));
     },
 
-    /** A cancelled meeting: its room is closed if one is running. */
-    async closeRoom(sessionId: string): Promise<void> {
-      await finish(await reload(sessionId));
+    closeRoom,
+
+    /** Cancelled meetings whose room could not be closed at the time. */
+    async closeCancelledRooms(): Promise<void> {
+      if (nodes.list().length === 0) return;
+      for (const sessionId of await workshops.listCancelledMeetingRooms()) {
+        await closeRoom(sessionId);
+      }
     },
 
     /** LiveKit webhooks: attendance, peak, and rooms that closed by themselves. */
@@ -1623,6 +1657,10 @@ export function createLiveService(dependencies: {
             .where("id", "=", session.id)
             .execute();
         }
+        // LiveKit opens a room again for anyone who still holds a token.
+        if (await workshops.isCancelledMeeting(session.workshop_id)) {
+          await closeRoom(session.id);
+        }
       } else if (
         event.event === "egress_ended" &&
         session.live_state === "live" &&
@@ -1673,9 +1711,15 @@ export function createLiveService(dependencies: {
 
   async function finish(
     session: Session,
-    options: { roomGone?: boolean } = {},
+    options: {
+      roomGone?: boolean;
+      /** The room must really be gone: tried again until LiveKit says so. */
+      cancelled?: boolean;
+    } = {},
   ): Promise<void> {
-    if (session.live_state !== "live") return;
+    // A cancelled meeting's room is closed again even when noted as ended.
+    const reopened = options.cancelled && session.live_room;
+    if (session.live_state !== "live" && !reopened) return;
     const node = nodes.get(session.live_node);
     if (node && session.live_egress_id) {
       await node.egress
@@ -1685,16 +1729,30 @@ export function createLiveService(dependencies: {
         );
     }
     if (node && session.live_room && !options.roomGone) {
-      await node.rooms
-        .deleteRoom(session.live_room)
-        .catch((error: unknown) =>
-          log.warn({ err: error }, "live: closing the room failed"),
-        );
+      const closed = await node.rooms.deleteRoom(session.live_room).then(
+        () => true,
+        (error: unknown) => {
+          // Everyone had left already.
+          if ((error as { status?: number }).status === 404) return true;
+          log.warn(
+            { err: error, sessionId: session.id },
+            "live: closing the room failed",
+          );
+          return false;
+        },
+      );
+      // Stays "live", so the next Cancel or the reminder worker closes it.
+      // An ordinary class is over for its teacher all the same.
+      if (!closed && options.cancelled) return;
     }
     const now = new Date();
     await database
       .updateTable("workshop_sessions")
-      .set({ live_state: "ended", live_ended_at: now, updated_at: now })
+      .set({
+        live_state: "ended",
+        live_ended_at: session.live_ended_at ?? now,
+        updated_at: now,
+      })
       .where("id", "=", session.id)
       .execute();
     await database

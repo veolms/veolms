@@ -56,7 +56,7 @@ import { createStudentCreationService } from "../students/student-creation.servi
 import { createWorkshopsController } from "./workshops.controller.ts";
 import { createWorkshopsService } from "./workshops.service.ts";
 import { createWorkshopCourseLessons } from "./workshop-course-lessons.ts";
-import { liveServiceFor } from "../live/live.routes.ts";
+import { liveServiceFor } from "../live/live.factory.ts";
 import { createMeetingsService } from "./meetings.service.ts";
 import { createMeetingsController } from "./meetings.controller.ts";
 
