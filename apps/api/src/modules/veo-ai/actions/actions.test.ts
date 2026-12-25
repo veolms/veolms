@@ -138,6 +138,7 @@ const services = (
     openImports: async () => [],
     justSent: async () => [],
     storedFiles: async () => ({}),
+    refundedSoFar: async () => 0,
     runEstimate: async () => ({
       lectures: 3,
       quizzes: 3,

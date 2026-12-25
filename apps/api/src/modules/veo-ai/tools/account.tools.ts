@@ -26,6 +26,9 @@ export const whoami = defineTool({
   }),
 });
 
+const WHY_ON_PAGE =
+  "It did not work, or not all of it. The reason is on the page in ProCodrr: ask the person, and read how things stand before you ask again.";
+
 /** How the person's waiting requests stand, in the chat's own words. */
 export const checkConfirm = defineTool({
   name: "check_confirm",
@@ -48,7 +51,8 @@ export const checkConfirm = defineTool({
         state: row.state,
         summary: row.chat_summary,
         id: row.result?.id,
-        error: row.result?.error,
+        // Its words can be the payment provider's or name a learner.
+        error: row.result?.error && WHY_ON_PAGE,
         createdAt: row.created_at.toISOString(),
         expiresAt: row.expires_at.toISOString(),
       })),

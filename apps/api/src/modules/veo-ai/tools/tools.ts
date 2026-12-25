@@ -10,6 +10,7 @@ import { LESSON_ACTIONS } from "../actions/lesson.actions.ts";
 import { MEDIA_ACTIONS } from "../actions/media.actions.ts";
 import { INSIGHTS_READS } from "./insights-read.tools.ts";
 import { LEARNERS_READS } from "./learners-read.tools.ts";
+import { sumOtherCountedRefunds } from "../../commerce/refunds/refund.repository.ts";
 import { learnerNotFound } from "./learner-codes.ts";
 import { MONEY_ACTIONS } from "../actions/money.actions.ts";
 import { MONEY_READS } from "./money-read.tools.ts";
@@ -148,6 +149,7 @@ export function createToolRunnerDeps(
     | "openImports"
     | "justSent"
     | "storedFiles"
+    | "refundedSoFar"
     | "learner"
     | "usernamesLike"
     | "idsOfUsernames"
@@ -200,6 +202,7 @@ export function createToolRunnerDeps(
       findFileName(database, courseId, mediaId, userId),
     openImports: (courseId) => listOpenImports(database, courseId),
     justSent: (mediaIds, userId) => listJustSent(database, mediaIds, userId),
+    refundedSoFar: (orderId) => sumOtherCountedRefunds(database, orderId),
     storedFiles: async (mediaIds) => {
       const { storage } = built;
       if (!storage) return {};
@@ -308,6 +311,7 @@ export function createToolRunnerDeps(
     openImports: services.openImports,
     justSent: services.justSent,
     storedFiles: services.storedFiles,
+    refundedSoFar: services.refundedSoFar,
     runEstimate: services.runEstimate,
     learner: services.learner,
   };

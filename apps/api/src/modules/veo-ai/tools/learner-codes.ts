@@ -5,8 +5,11 @@
  * `learner_codes`), and every personal field is dropped.
  */
 import { randomInt } from "node:crypto";
+import type { StudentDetailResponse } from "@veolms/contracts";
 import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
+import { decryptSecret, encryptSecret } from "../../../lib/secret-crypto.ts";
+import type { AppReader } from "../actions/act-as.ts";
 
 /** Keys that never leave in a VeoAI answer, wherever they sit. */
 export const PERSONAL_FIELDS: ReadonlySet<string> = new Set([
@@ -60,6 +63,38 @@ export const learnerCodeSchema = z
   .trim()
   .toUpperCase()
   .regex(/^L-[A-HJ-NP-Z2-9]{6}$/u, "A learner code looks like L-K7QF2M.");
+
+/** One learner as staff see them. The route says the username when it finds
+ * nobody: an app must not hear it. */
+export async function readStudent(
+  api: AppReader,
+  username: string,
+): Promise<StudentDetailResponse> {
+  try {
+    return (await api.get(
+      `/students/${encodeURIComponent(username)}`,
+    )) as StudentDetailResponse;
+  } catch (error) {
+    if (error instanceof AppError && error.statusCode === 404)
+      throw learnerNotFound();
+    throw error;
+  }
+}
+
+/** A next page's address holds the last learner's id: it goes out locked. */
+export const lockedCursor = (cursor: string | null) =>
+  cursor && encryptSecret(cursor);
+export function openCursor(locked: string | undefined): string | undefined {
+  try {
+    return locked && decryptSecret(locked);
+  } catch {
+    throw new AppError(
+      400,
+      "BAD_CURSOR",
+      "This cursor is not one of ours. Start again without it.",
+    );
+  }
+}
 
 export const learnerNotFound = () =>
   new AppError(

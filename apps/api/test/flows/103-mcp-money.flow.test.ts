@@ -7,6 +7,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
+import { sql } from "kysely";
+
+import { SURPLUS_CAPTURE_ERROR_CODE } from "../../src/modules/commerce/payments/surplus-payment.ts";
 
 import {
   signedUpLearner,
@@ -157,6 +160,13 @@ await test("orders are read with codes, and found only by a whole number or a co
   const opened = await read(boss, "open_order", { orderId });
   assert.equal(opened.totalAmount, 49_900);
   assert.equal(opened.leftToRefund, 49_900);
+  const today = new Date().toISOString().slice(0, 10);
+  assert.ok((await by({ from: today, to: today })) > 0, "the last day counts");
+  const overview = (await boss.act("insights_read", "overview", {
+    from: today,
+    to: today,
+  })) as unknown;
+  assert.match(JSON.stringify(overview), /49900/u);
 });
 
 await test("a teacher reads coupons, and no orders", async () => {
@@ -183,6 +193,41 @@ await test("a refund pays once, what the page said, and not after the order chan
   );
   assert.ok((await myCourseIds(made.client)).includes(course.id));
 
+  // Only the whole money back takes the course away.
+  assert.match(
+    await refused(boss, "refund", {
+      orderId,
+      amount: 10_000,
+      keepAccess: false,
+    }),
+    /ACCESS_STAYS/u,
+  );
+  // A second payment for the same order that went back is not this money.
+  const extra = crypto.randomUUID();
+  const { payment_id: paid } = await flow.database
+    .selectFrom("refunds")
+    .select("payment_id")
+    .where("order_id", "=", orderId)
+    .executeTakeFirstOrThrow();
+  await sql`
+    insert into payments
+    select (jsonb_populate_record(p, jsonb_build_object(
+      'id', ${extra}::text, 'gateway_payment_id', 'pay_extra',
+      'gateway_order_id', 'order_extra',
+      'error_code', ${SURPLUS_CAPTURE_ERROR_CODE}::text))).*
+    from payments p where id = ${paid}::uuid
+  `.execute(flow.database);
+  await sql`
+    insert into refunds
+    select (jsonb_populate_record(r, jsonb_build_object(
+      'id', gen_random_uuid(), 'payment_id', ${extra}::text, 'amount', 49900,
+      'gateway_refund_id', 'rfnd_extra', 'idempotency_key', 'extra'))).*
+    from refunds r where order_id = ${orderId}::uuid
+  `.execute(flow.database);
+  assert.equal(
+    (await read(boss, "open_order", { orderId })).leftToRefund,
+    39_900,
+  );
   assert.match(
     await refused(boss, "refund", {
       orderId,
@@ -192,7 +237,7 @@ await test("a refund pays once, what the page said, and not after the order chan
     /TOO_MUCH/u,
   );
   const rest = await confirmed(boss, "refund", { orderId, keepAccess: false });
-  assert.match(rest.summary, /₹399/u);
+  assert.match(rest.summary, /₹399.*paid ₹499.*₹100 went back before/u);
   assert.ok(!(await myCourseIds(made.client)).includes(course.id));
   assert.match(
     await refused(boss, "refund", { orderId, keepAccess: false }),
@@ -297,6 +342,11 @@ await test("coupons and bundles are shown as money and by title", async () => {
   });
   assert.match(JSON.stringify(added.changes), /₹200/u);
   assert.match(JSON.stringify(added.changes), /Paid course/u);
+  assert.match(JSON.stringify(added.changes), /no bundle/u);
+  assert.match(
+    JSON.stringify(added.changes.find((one) => one.field === "usesInAll")),
+    /no limit/u,
+  );
   const { coupons } = (await read(seller, "coupons")) as {
     coupons: { couponId: string; code: string }[];
   };
@@ -313,6 +363,7 @@ await test("coupons and bundles are shown as money and by title", async () => {
     restrictedCourseIds: null,
   });
   assert.match(JSON.stringify(wider.changes), /every course/u);
+  assert.match(JSON.stringify(wider.changes), /every bundle/u);
   await confirmed(seller, "coupon_delete", { couponId });
 
   const bundle = await confirmed(seller, "bundle_add", {

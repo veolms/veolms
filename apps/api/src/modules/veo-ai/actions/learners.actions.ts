@@ -14,14 +14,13 @@ import {
   type CourseCertificatesResponse,
   type StorageLearnerDetailResponse,
   type StorageSettings,
-  type StudentDetailResponse,
   type TaAccountOfMainResponse,
   type TaAccountResponse,
 } from "@veolms/contracts";
 import { z } from "zod";
 import { config } from "../../../config.ts";
 import { AppError } from "../../../lib/errors.ts";
-import { learnerCodeSchema } from "../tools/learner-codes.ts";
+import { learnerCodeSchema, readStudent } from "../tools/learner-codes.ts";
 import type { Learner } from "../tools/learner-codes.repository.ts";
 import { defineAction, type LookContext } from "./action.ts";
 import { EXAMPLE, id, readCourse } from "./course-looks.ts";
@@ -66,9 +65,7 @@ async function accessNow(
   const learner = await who(context, code);
   const [{ course }, detail] = await Promise.all([
     readCourse(context, courseId),
-    context.api.get(
-      `/students/${encodeURIComponent(learner.username)}`,
-    ) as Promise<StudentDetailResponse>,
+    readStudent(context.api, learner.username),
   ]);
   const held = detail.courses.find((one) => one.courseId === courseId);
   return {
@@ -114,6 +111,7 @@ const grantAccess = defineAction({
       ),
       before,
       after: { access: "active", until: input.validUntil ?? "no end" },
+      warning: LINKED,
     };
   },
   calls: ({ courseId, validUntil }, { subject }) => [
@@ -165,14 +163,20 @@ const restoreAccess = defineAction({
     const { learner, course, held, before } = await accessNow(context, input);
     if (held?.accessStatus !== "revoked")
       throw refuse("NOT_REVOKED", "This access was not taken away.");
+    const until = held.accessExpiresAt;
+    if (until && new Date(until) <= new Date())
+      throw refuse(
+        "ENDED",
+        "This access would have ended by now. Use grant_access.",
+      );
     return {
       ...say(
         learner,
         input.learner,
         (whom) => `Give ${whom} the course "${course.title}" back`,
       ),
-      before,
-      after: { access: "active" },
+      before: { ...before, until: null },
+      after: { access: "active", until: until ?? "no end" },
       warning: LINKED,
     };
   },
@@ -226,6 +230,7 @@ const extendAccess = defineAction({
                 .slice(0, 10),
         emailToLearner: extension.notify,
       },
+      warning: LINKED,
     };
   },
   calls: ({ courseId, extension }, { subject }) => [
@@ -386,7 +391,7 @@ const issueCertificate = defineAction({
     const [{ course }, { items }] = await Promise.all([
       readCourse(context, courseId),
       context.api.get(
-        `/certificates/admin/courses/${courseId}/candidates?q=${encodeURIComponent(learner.username)}`,
+        `/certificates/admin/courses/${courseId}/candidates?q=${encodeURIComponent(learner.email ?? learner.username)}`,
       ) as Promise<CertificateCandidatesResponse>,
     ]);
     const candidate = items.find((one) => one.userId === learner.id);
@@ -526,7 +531,10 @@ async function spaceNow(context: LookContext, code: string) {
     before: {
       limit: `${formatStorageBytes(now.limitBytes)}${now.customLimit ? "" : " (as everyone)"}`,
       uploads: now.blocked ? "blocked" : "allowed",
+      ...(now.pendingRequest ? { openRequest: "waiting" } : {}),
     },
+    /** The request that the page is about: a newer one is another ask. */
+    object: now.pendingRequest?.id,
   };
 }
 
@@ -540,13 +548,15 @@ const storageLimit = defineAction({
     limitBytes: setStorageLimitRequestSchema.shape.limitBytes,
   }),
   look: async (context, { learner: code, limitBytes }) => {
-    const { learner, before } = await spaceNow(context, code);
+    const { learner, before, object } = await spaceNow(context, code);
     return {
       ...say(learner, code, (whom) => `Change the storage limit of ${whom}`),
+      object,
       before,
       after: {
         limit:
           limitBytes === null ? "as everyone" : formatStorageBytes(limitBytes),
+        ...(object ? { openRequest: "approved, if this is more space" } : {}),
       },
     };
   },
@@ -633,12 +643,19 @@ const blockUploads = defineAction({
   input: z.strictObject({ ...ofLearner, reason: note }),
   removes: true,
   look: async (context, { learner: code, reason }) => {
-    const { learner, now, before } = await spaceNow(context, code);
+    const { learner, now, before, object } = await spaceNow(context, code);
     if (now.blocked) throw refuse("BLOCKED", "Their uploads are blocked.");
     return {
       ...say(learner, code, (whom) => `Stop ${whom} from sending files`),
+      object,
       before,
-      after: { uploads: "blocked", reason: reason ?? null },
+      after: {
+        uploads: "blocked",
+        reason: reason ?? null,
+        ...(object
+          ? { openRequest: "declined, the learner reads the reason" }
+          : {}),
+      },
     };
   },
   calls: ({ reason }, { subject }) => [

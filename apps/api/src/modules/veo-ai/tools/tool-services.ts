@@ -69,6 +69,9 @@ export interface ToolServices extends LectureContextDeps {
   openImports: (courseId: string) => Promise<string[]>;
   /** The names of those files that the person's AI app may still replace. */
   justSent: (mediaIds: readonly string[], userId: string) => Promise<string[]>;
+  /** What went back of the money an order was paid with, in paise; a refund
+   * on its way counts, a second payment sent back does not. */
+  refundedSoFar: (orderId: string) => Promise<number>;
   /** Size and mark of each of these files that lies in our own storage. */
   storedFiles: (mediaIds: readonly string[]) => Promise<Record<string, string>>;
   /** The learner behind this staff person's code; 404 for anyone else's. */
@@ -118,6 +121,7 @@ export type ReadToolServices = Pick<
   | "openImports"
   | "justSent"
   | "storedFiles"
+  | "refundedSoFar"
   | "runEstimate"
   | "learner"
 > & {
