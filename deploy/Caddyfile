@@ -82,6 +82,12 @@
 	handle {
 		root * /srv/web
 		header Cache-Control "no-cache"
+		# Allowing an AI app is never done inside a frame.
+		@consent path /connect /connect/
+		header @consent {
+			X-Frame-Options "DENY"
+			Content-Security-Policy "frame-ancestors 'none'"
+		}
 		try_files {path} {path}.html {path}/index.html /__spa-fallback.html
 		file_server
 	}
