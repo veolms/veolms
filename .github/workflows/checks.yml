@@ -44,7 +44,7 @@ jobs:
           - name: Typecheck
             command: pnpm typecheck
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       # There are no commits to guard here, so the git hooks are not installed.
       HUSKY: 0
