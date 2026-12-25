@@ -341,6 +341,7 @@ export function StudentsPage({
           <StudentDetails
             key={openUsername}
             username={openUsername}
+            outsideList={!isLoading && !hasNextPage && openIndex < 0}
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
           />

@@ -64,6 +64,19 @@ export function CourseAccessFields({
         : [...selectedIds, courseId],
     );
 
+  // Ticks or clears every course the search shows.
+  const shownIds = courses.map((course) => course.id);
+  const allTicked =
+    shownIds.length > 0 && shownIds.every((id) => selectedIds.includes(id));
+  const toggleAll = () =>
+    onSelectedIdsChange(
+      allTicked
+        ? selectedIds.filter((id) => !shownIds.includes(id))
+        : [...new Set([...selectedIds, ...shownIds])],
+    );
+  const [dated, setDated] = useState(false);
+  const lifetime = !dated && !accessEnd;
+
   const errorId = `${baseId}-error`;
 
   return (
@@ -86,6 +99,15 @@ export function CourseAccessFields({
           onChange={(event) => setSearch(event.target.value)}
           className={FIELD_CLASS}
         />
+        {courses.length > 1 ? (
+          <button
+            type="button"
+            onClick={toggleAll}
+            className="min-h-9 cursor-pointer self-start rounded-lg border-0 bg-transparent px-2.5 text-xs font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
+          >
+            {allTicked ? "Clear all" : "Select all"}
+          </button>
+        ) : null}
         <div
           className="max-h-52 overflow-y-auto overscroll-contain rounded-xl shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_10%,transparent)]"
           aria-invalid={error ? true : undefined}
@@ -130,21 +152,35 @@ export function CourseAccessFields({
       </fieldset>
 
       {selectedIds.length > 0 ? (
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-(--text-secondary)">
-            Access until{" "}
-            <span className="font-normal text-(--muted)">
-              (empty for lifetime)
-            </span>
-          </span>
-          <input
-            type="date"
-            min={tomorrowInputValue()}
-            value={accessEnd}
-            onChange={(event) => onAccessEndChange(event.target.value)}
-            className={FIELD_CLASS}
-          />
-        </label>
+        <>
+          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-medium text-(--text)">
+            Lifetime access
+            <input
+              type="checkbox"
+              role="switch"
+              checked={lifetime}
+              onChange={() => {
+                setDated(lifetime);
+                onAccessEndChange("");
+              }}
+              className="size-4 shrink-0 accent-(--accent)"
+            />
+          </label>
+          {lifetime ? null : (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold text-(--text-secondary)">
+                Access until
+              </span>
+              <input
+                type="date"
+                min={tomorrowInputValue()}
+                value={accessEnd}
+                onChange={(event) => onAccessEndChange(event.target.value)}
+                className={FIELD_CLASS}
+              />
+            </label>
+          )}
+        </>
       ) : null}
     </>
   );

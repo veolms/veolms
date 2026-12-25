@@ -26,4 +26,4 @@ export function listDate(value: string | Date | null | undefined): string {
 }
 
 /** "22 Dec 2026". */
-export const fullDate = (value: string) => full.format(new Date(value));
+export const fullDate = (value: string | Date) => full.format(new Date(value));
