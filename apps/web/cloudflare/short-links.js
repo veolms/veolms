@@ -163,9 +163,12 @@ export async function handleShortLink(request, env, ctx) {
   // A page of this site is stored as its path: sent to it on the address
   // the visitor came on (procodrr.com stays procodrr.com).
   const target = new URL(link.destination, url);
-  // The page counts the visitor for this link (docs/campaign-tracking.md);
-  // a campaign link's destination names it already.
-  if (link.destination.startsWith("/") && !target.searchParams.has("vl")) {
+  // The page counts the visitor for this link (docs/campaign-tracking.md): its
+  // id replaces any other. One that names it already is not rewritten.
+  if (
+    link.destination.startsWith("/") &&
+    target.searchParams.getAll("vl").join() !== link.id
+  ) {
     target.searchParams.set("vl", link.id);
   }
   return redirectTo(

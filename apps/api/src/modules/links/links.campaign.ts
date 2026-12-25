@@ -40,7 +40,8 @@ function isCampaign(link: CampaignColumns): boolean {
 /**
  * Where a redirect sends the visitor: a campaign link to a page of this site
  * carries its UTM tags and its own id. A parameter the destination already
- * has is left as written; other sites' addresses are never changed.
+ * has is left as written, except the id: the visit is the opened link's.
+ * Other sites' addresses are never changed.
  */
 export function campaignDestination(
   link: CampaignColumns & { id: string; path: string; destination: string },
@@ -64,6 +65,9 @@ export function campaignDestination(
   }
   added.set(VISIT_LINK_PARAM, link.id);
   // Appended as text, so what was already in the address is not rewritten.
-  const joint = url.search ? "&" : "?";
-  return `${url.pathname}${url.search}${joint}${added}${url.hash}`;
+  const kept = url.search
+    .slice(1)
+    .split("&")
+    .filter((part) => part && !new URLSearchParams(part).has(VISIT_LINK_PARAM));
+  return `${url.pathname}?${[...kept, added].join("&")}${url.hash}`;
 }
