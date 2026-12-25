@@ -63,6 +63,8 @@ import { supportTicketNow } from "./support-ticket.repository.ts";
 import { COMMS_ACTIONS } from "../actions/comms.actions.ts";
 import { TEAM_ACTIONS } from "../actions/team.actions.ts";
 import { WORKSHOP_ACTIONS } from "../actions/workshops.actions.ts";
+import { PLATFORM_ACTIONS } from "../actions/platform.actions.ts";
+import { PLATFORM_READS } from "./platform-read.tools.ts";
 import { TEAM_READS } from "./team-read.tools.ts";
 import { COMMS_READS } from "./comms-read.tools.ts";
 import { TEACHING_READS } from "./teaching-read.tools.ts";
@@ -133,6 +135,8 @@ export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
     ...TEAM_READS,
     ...TEAM_ACTIONS,
     ...WORKSHOP_ACTIONS,
+    ...PLATFORM_READS,
+    ...PLATFORM_ACTIONS,
     ...TEACHING_ACTIONS,
     checkNote,
     saveNoteDraft,

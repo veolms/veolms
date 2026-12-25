@@ -19,6 +19,8 @@ export interface AiSettingsTable {
   effort: Generated<string>;
   /** Learner comments (names removed) may be sent to the AI provider. */
   use_learner_comments: Generated<boolean>;
+  /** Confusion summaries may go to the AI apps staff connect. */
+  share_confusion_summaries: Generated<boolean>;
   updated_by: string | null;
   updated_at: Generated<Date>;
 }

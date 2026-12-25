@@ -48,7 +48,13 @@ const BUILD_TIME_LIMIT_MS = 30_000;
 
 export interface ConfusionServiceOptions {
   database: Kysely<Database>;
-  ai: Pick<AiService, "runJson" | "usesLearnerComments" | "featureCallsSince">;
+  ai: Pick<
+    AiService,
+    | "runJson"
+    | "usesLearnerComments"
+    | "sharesConfusionSummaries"
+    | "featureCallsSince"
+  >;
   authService: Pick<AuthService, "listUserNamesByIds">;
   now?: () => Date;
 }
@@ -222,7 +228,12 @@ export function createConfusionService(options: ConfusionServiceOptions) {
    * The summary as it was last saved: no AI call, never rebuilt. With the
    * platform's comments switch off, one made from comments is not shown.
    */
-  async function storedFor(lessonId: string): Promise<ConfusionSummary> {
+  async function storedFor(
+    lessonId: string,
+    { toAiApp }: { toAiApp: boolean },
+  ): Promise<ConfusionSummary> {
+    if (toAiApp && !(await ai.sharesConfusionSummaries()))
+      return EMPTY_CONFUSION;
     const [found, useComments] = await Promise.all([
       repo.findSummary(database, lessonId),
       ai.usesLearnerComments(),

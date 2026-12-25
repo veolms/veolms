@@ -55,6 +55,10 @@ const DOOR_TEXT = {
     "Read the team's tasks, its people and roles, workshops and meetings. Learners come as codes.",
   team_change:
     "Change tasks, workshop drafts and meetings. Roles, invites and what learners see or pay wait for the person's Confirm.",
+  platform_read:
+    "Read the academy's settings: look, brand, home page, legal pages, AI, chat. For admins; never a key.",
+  platform_change:
+    "Change the academy's settings, for admins. What the public sees, money and privacy wait for the person's Confirm.",
   comms_read:
     "Team chats, the support queue, reports and the person's own notices. What learners write is never here.",
   insights_read:

@@ -43,6 +43,18 @@ export const aiConnectionsResponseSchema = z.object({
 });
 export type AiConnectionsResponse = z.infer<typeof aiConnectionsResponseSchema>;
 
+/** Every live connection, for admins: whose it is, and what it may do. */
+export const allAiConnectionsResponseSchema = z.object({
+  connections: z.array(
+    aiConnectionSchema.extend({
+      staff: z.object({ id: z.uuid(), name: z.string() }),
+    }),
+  ),
+});
+export type AllAiConnectionsResponse = z.infer<
+  typeof allAiConnectionsResponseSchema
+>;
+
 export const aiConnectionParamsSchema = z.object({ id: z.uuid() });
 export type AiConnectionParams = z.infer<typeof aiConnectionParamsSchema>;
 

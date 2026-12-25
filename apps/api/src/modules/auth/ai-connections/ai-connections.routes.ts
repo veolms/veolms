@@ -4,6 +4,7 @@ import {
   aiConnectionRevokedResponseSchema,
   aiConnectionsResponseSchema,
   aiConsentPreviewRequestSchema,
+  allAiConnectionsResponseSchema,
   aiConsentPreviewResponseSchema,
   aiConsentRequestSchema,
   aiConsentResponseSchema,
@@ -17,6 +18,7 @@ import { jsonResponse } from "../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { mcpAddresses } from "../../veo-ai/mcp/address.ts";
 import { createOAuthService } from "../oauth-server/oauth-server.service.ts";
+import { createPermissionPreHandlers } from "../../authorization/index.ts";
 import { createAuthContext } from "../shared/auth.context.ts";
 import { createAiConnectionsController } from "./ai-connections.controller.ts";
 import { createAiConnectionService } from "./ai-connections.service.ts";
@@ -46,6 +48,7 @@ const aiConnectionsRoutes: RoutePlugin = async (app, options) => {
       platformSettings,
     }),
   });
+  const { requires } = createPermissionPreHandlers(database);
   const reading = { rateLimit: perAccount(60, "1 minute") };
   const changing = { rateLimit: perAccount(10, "1 minute") };
 
@@ -176,6 +179,54 @@ const aiConnectionsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.revoke,
+  );
+
+  // An admin's view of everyone's: the browser sign-in too, so no AI app
+  // can see or end another.
+  app.get(
+    "/platform/ai-connections",
+    {
+      config: reading,
+      preHandler: [
+        ...browserMfaVerified,
+        ...requires("platform.settings.read"),
+      ],
+      schema: {
+        operationId: "listAllAiConnections",
+        tags,
+        summary: "Everyone's connected AI apps and personal keys",
+        response: {
+          200: jsonResponse("The live ones", allAiConnectionsResponseSchema),
+          401: errorResponse("Sign in with a browser."),
+          403: errorResponse("Not an admin."),
+        },
+      },
+    },
+    controller.listAll,
+  );
+
+  app.delete(
+    "/platform/ai-connections/:id",
+    {
+      config: changing,
+      preHandler: [
+        ...browserMfaVerified,
+        ...requires("platform.settings.update"),
+      ],
+      schema: {
+        operationId: "revokeAnyAiConnection",
+        tags,
+        summary: "Disconnect someone's AI app or key",
+        params: aiConnectionParamsSchema,
+        response: {
+          200: jsonResponse("Ended", aiConnectionRevokedResponseSchema),
+          401: errorResponse("Sign in with a browser."),
+          403: errorResponse("Not an admin."),
+          404: errorResponse("No such live connection."),
+        },
+      },
+    },
+    controller.revokeAny,
   );
 };
 

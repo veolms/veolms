@@ -433,6 +433,11 @@ export const aiSettingsSchema = z.strictObject({
    * provider, to find what confuses learners.
    */
   useLearnerComments: z.boolean(),
+  /**
+   * What learners find hard may go to the AI apps staff connect, whatever
+   * company each belongs to. Needs `useLearnerComments` too.
+   */
+  shareConfusionSummaries: z.boolean(),
   updatedAt: z.string().nullable(),
 });
 
@@ -501,6 +506,7 @@ export const updateAiSettingsRequestSchema = z.strictObject({
     .optional(),
   monthlyBudgetUsd: z.number().min(0).max(100_000).nullable().optional(),
   useLearnerComments: z.boolean().optional(),
+  shareConfusionSummaries: z.boolean().optional(),
 });
 
 /** Test one provider (its key with one of its models), or the default model. */

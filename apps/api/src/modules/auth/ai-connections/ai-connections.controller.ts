@@ -55,5 +55,11 @@ export function createAiConnectionsController({
         throw connectionNotFound();
       return { revoked: true as const };
     },
+    listAll: async () => ({ connections: await connections.listAll() }),
+    revokeAny: async (request: ById) => {
+      if (!(await connections.revokeAny(request.params.id)))
+        throw connectionNotFound();
+      return { revoked: true as const };
+    },
   };
 }

@@ -10,7 +10,7 @@ const ID = "3f0c8a52-6a0e-4c53-9d0b-2b1d7a4f9e11";
 const FILE = "7d0c8a52-6a0e-4c53-9d0b-2b1d7a4f9e22";
 const actor: ToolActor = { id: ID, roles: [] };
 const actions = VEO_AI_TOOLS.filter((tool) => tool.spec);
-/** Those the stand-ins below can answer; flows 102 to 105 run the rest. */
+/** Those the stand-ins below can answer; flows 102 to 106 run the rest. */
 const onCourses = actions.filter((tool) =>
   ["courses_change", "teaching_change"].includes(tool.door),
 );
@@ -218,11 +218,16 @@ await test("money, access and deletes that cannot be undone ask for proof of the
     [
       "add_linked_course",
       "add_partial_offer",
+      "ai_budget_raise",
+      "ai_learner_comments_on",
+      "ai_model_add",
       "ai_run_start",
+      "ai_share_summaries_on",
       "bundle_add",
       "bundle_delete",
       "bundle_edit",
       "cancel_processing",
+      "chat_rules",
       "clear_lesson_content",
       "coupon_add",
       "coupon_delete",
@@ -240,7 +245,10 @@ await test("money, access and deletes that cannot be undone ask for proof of the
       "invite",
       "invite_revoke",
       "invite_roles",
+      "invoice_details",
       "issue_certificate",
+      "learner_security",
+      "legal_page_reset",
       "make_helper",
       "member_remove",
       "member_roles",

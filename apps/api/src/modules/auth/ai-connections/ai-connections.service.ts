@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import type {
   AiConnection,
   AiConnectionScope,
+  AllAiConnectionsResponse,
   VeoAiDoor,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
@@ -215,6 +216,23 @@ export function createAiConnectionService({
       .execute((trx) => repository.revokeConnections(trx, userId, now(), id));
   }
 
+  /** For admins: everyone's live connections. */
+  async function listAll(): Promise<AllAiConnectionsResponse["connections"]> {
+    const rows = await repository.listAllConnections(database);
+    return rows
+      .filter((row) => isLive(row, now()))
+      .map((row) => ({
+        ...presentConnection(row),
+        staff: { id: row.user_id, name: row.staff_name },
+      }));
+  }
+
+  /** For admins: ends anyone's. */
+  async function revokeAny(id: string): Promise<boolean> {
+    const found = await repository.findConnection(database, id);
+    return found ? await revoke(found.user_id, id) : false;
+  }
+
   async function listMine(userId: string): Promise<AiConnection[]> {
     const rows = await repository.listConnections(database, userId);
     return rows.filter((row) => isLive(row, now())).map(presentConnection);
@@ -241,6 +259,8 @@ export function createAiConnectionService({
     authenticate,
     revoke,
     listMine,
+    listAll,
+    revokeAny,
     recentCalls,
   };
 }

@@ -424,6 +424,7 @@ export function createAiService(options: AiServiceOptions) {
           ? null
           : Number(state.row.monthly_budget_usd),
       useLearnerComments: state.row?.use_learner_comments ?? true,
+      shareConfusionSummaries: state.row?.share_confusion_summaries ?? false,
       updatedAt: state.row?.updated_at
         ? new Date(state.row.updated_at).toISOString()
         : null,
@@ -538,6 +539,8 @@ export function createAiService(options: AiServiceOptions) {
           : request.monthlyBudgetUsd.toFixed(2);
     if (request.useLearnerComments !== undefined)
       values.use_learner_comments = request.useLearnerComments;
+    if (request.shareConfusionSummaries !== undefined)
+      values.share_confusion_summaries = request.shareConfusionSummaries;
     await repo.saveSettings(database, values);
     // The key and workspace fields are Anthropic's (pages from before
     // there were providers).
@@ -1188,6 +1191,13 @@ export function createAiService(options: AiServiceOptions) {
     return state.row?.use_learner_comments ?? true;
   }
 
+  /** Whether a confusion summary may go to a connected AI app. Read anew each
+   * time: switched off, the next call gets nothing. */
+  async function sharesConfusionSummaries(): Promise<boolean> {
+    const { row } = await readState(true);
+    return Boolean(row?.use_learner_comments && row.share_confusion_summaries);
+  }
+
   /** One person's calls of one feature since `since`: a feature's own cap. */
   async function featureCallsSince(
     userId: string,
@@ -1201,6 +1211,7 @@ export function createAiService(options: AiServiceOptions) {
     getSettings,
     updateSettings,
     usesLearnerComments,
+    sharesConfusionSummaries,
     featureCallsSince,
     saveProvider,
     addModel,

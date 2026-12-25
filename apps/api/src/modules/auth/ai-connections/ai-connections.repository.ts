@@ -141,6 +141,22 @@ export async function listConnections(
     .execute();
 }
 
+/** Everyone's that are not ended, with whose they are. */
+export async function listAllConnections(database: Executor) {
+  return await database
+    .selectFrom("ai_connections as c")
+    .innerJoin("users as u", "u.id", "c.user_id")
+    .selectAll("c")
+    .select((eb) =>
+      eb.fn
+        .coalesce("u.display_name", "u.username", eb.val("Staff"))
+        .as("staff_name"),
+    )
+    .where("c.revoked_at", "is", null)
+    .orderBy("c.created_at", "desc")
+    .execute();
+}
+
 export async function touchConnection(
   database: Executor,
   id: string,

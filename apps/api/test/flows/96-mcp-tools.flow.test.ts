@@ -83,6 +83,8 @@ const PLAIN = [
   "comms_change",
   "team_read",
   "team_change",
+  "platform_read",
+  "platform_change",
   "comms_read",
   "insights_read",
 ];
@@ -109,7 +111,9 @@ await test("whoami names the person, their roles and what they may use", async (
   assert.deepEqual(
     who.doors.map((item) => item.door),
     // Every change of learners' access is for the academy's own staff.
-    PLAIN.filter((door) => door !== "learners_change"),
+    PLAIN.filter(
+      (door) => door !== "learners_change" && !door.startsWith("platform_"),
+    ),
   );
 });
 
@@ -125,7 +129,7 @@ await test("the app offers ready-made requests to start from", async () => {
 });
 
 await test("a job that is not offered yet is refused by name", async () => {
-  for (const name of ["platform_change", "save_quiz_draft"]) {
+  for (const name of ["platform_everything", "save_quiz_draft"]) {
     const answer = await teacher.call(name, { action: "quiz", input: {} });
     assert.equal(answer.isError, true, name);
     assert.match(answer.text, /There is no tool/u);
