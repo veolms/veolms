@@ -998,7 +998,11 @@ await test("a tracked button opens the chosen page, and taps and sales are count
   assert.equal((await report()).campaign.counts.clicked, 0);
   assert.match(
     await tap(tokenOf(0)),
-    new RegExp(`/courses/${course.slug}/overview\\?checkout=1$`, "u"),
+    // Then where the visit came from (see 93-campaign-tracking).
+    new RegExp(
+      `/courses/${course.slug}/overview\\?checkout=1&utm_source=whatsapp&`,
+      "u",
+    ),
   );
   assert.equal(await tap(tokenOf(1)), "https://example.com/all");
   // A changed token opens the site and counts for nobody.

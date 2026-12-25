@@ -15,6 +15,7 @@ import type {
   MarketingRecipientFilter,
   MarketingRecipientsResponse,
   MarketingReport,
+  MarketingSources,
   MarketingTemplateKey,
   MarketingTemplateSort,
 } from "@veolms/contracts";
@@ -183,6 +184,15 @@ export function useMarketingAnalytics(days: number) {
   return useQuery<MarketingAnalytics, ApiError>({
     queryKey: marketingKeys.analytics(days, timeZone),
     queryFn: () => marketingService.analytics(days, timeZone),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Where visitors and orders came from. */
+export function useMarketingSources(days: number) {
+  return useQuery<MarketingSources, ApiError>({
+    queryKey: marketingKeys.sources(days),
+    queryFn: () => marketingService.sources(days),
     placeholderData: keepPreviousData,
   });
 }
