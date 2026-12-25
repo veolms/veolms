@@ -563,8 +563,8 @@ function PhonePanel({
         // The part of the sheet below the screen's edge is kept empty, so
         // what sits at the panel's foot (a reply box, its buttons) shows at
         // 70% too. Read here because the drawer's own variable is not
-        // inherited.
-        className="bg-(--surface) [--side-panel-below-edge:var(--drawer-snap-point-offset,0px)] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)] [&>[data-slot=drawer-content]]:pb-(--side-panel-below-edge)"
+        // inherited. Under it, room for the home bar (0 where there is none).
+        className="bg-(--surface) [--side-panel-below-edge:var(--drawer-snap-point-offset,0px)] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)] [&>[data-slot=drawer-content]]:pb-[calc(var(--side-panel-below-edge)+var(--app-inset-bottom))]"
         // Writing needs the room the keyboard takes.
         onFocus={(event) => {
           if (event.target.closest("textarea, input, [contenteditable=true]"))

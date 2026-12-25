@@ -562,6 +562,7 @@ export default function SettingsJsonEditor({
   const loadSettingsFile = async (file: File) => {
     const requestAccount = accountIdRef.current;
     const generation = (draftGenerationRef.current += 1);
+    const shownError = actionError;
     setActionError(null);
     setNotice(null);
     if (file.size > SETTINGS_DOCUMENT_MAX_BYTES) {
@@ -607,6 +608,7 @@ export default function SettingsJsonEditor({
     const next = serializeSettingsDraft(imported.draft);
     const load = () => {
       if (!isCurrentAccount(requestAccount)) return;
+      setActionError(null);
       textRef.current = next;
       replaceExternalText(next);
       setNotice("Loaded settings.json. Apply to save it.");
@@ -616,6 +618,8 @@ export default function SettingsJsonEditor({
       load();
       return;
     }
+    // Cancel leaves the page as it was, message and button included.
+    setActionError(shownError);
     askFirst(
       {
         title: "Replace your unsaved changes?",
