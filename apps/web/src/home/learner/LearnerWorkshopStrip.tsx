@@ -4,7 +4,7 @@ import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 
-import { LivePill, PageTopBar } from "../../components/PageTopBar";
+import { PageTopBar, PulsePill } from "../../components/PageTopBar";
 import { liveClassPath } from "../../live/liveClassLink";
 import type { NavigateTo } from "../../routing/navigation";
 import { useWorkshopHomeList } from "../../services/workshops";
@@ -61,7 +61,7 @@ function StatusPill({
   now: number;
 }) {
   if (card.state === "live") {
-    return <LivePill>Live</LivePill>;
+    return <PulsePill live>Live</PulsePill>;
   }
   const start = formatSessionTime(card.startsAt, timeZone);
   const today =

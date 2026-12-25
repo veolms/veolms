@@ -37,13 +37,23 @@ export function PageTopBar({
   );
 }
 
-/** The bar's red label with the beating dot. */
-export function LivePill({ children }: { children: ReactNode }) {
+/** The bar's label with the beating dot: red for live, else the accent. */
+export function PulsePill({
+  live,
+  children,
+}: {
+  live: boolean;
+  children: ReactNode;
+}) {
   return (
-    <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md bg-rose-600 px-2 text-[11px] font-bold tracking-wider whitespace-nowrap text-white uppercase">
+    <span
+      className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] font-bold tracking-wider whitespace-nowrap uppercase ${
+        live ? "bg-rose-600 text-white" : "bg-(--accent) text-(--on-accent)"
+      }`}
+    >
       <span className="relative inline-flex size-1.5">
-        <span className="absolute inset-0 animate-ping rounded-full bg-white opacity-70 motion-reduce:animate-none" />
-        <span className="relative size-1.5 rounded-full bg-white" />
+        <span className="absolute inset-0 animate-ping rounded-full bg-current opacity-70 motion-reduce:animate-none" />
+        <span className="relative size-1.5 rounded-full bg-current" />
       </span>
       {children}
     </span>

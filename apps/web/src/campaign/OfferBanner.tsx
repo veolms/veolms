@@ -2,7 +2,7 @@ import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircl
 import type { LinkOffer } from "@veolms/contracts";
 import { useEffect, useRef, useState } from "react";
 
-import { LivePill, PageTopBar } from "../components/PageTopBar";
+import { PageTopBar, PulsePill } from "../components/PageTopBar";
 import {
   couponCalendarDaysLeft,
   formatCouponDate,
@@ -37,8 +37,8 @@ export function OfferBannerView({
 }) {
   const { coupon } = offer;
   return (
-    <PageTopBar live onClose={onClose}>
-      <LivePill>{offerSaving(coupon)}</LivePill>
+    <PageTopBar live={false} onClose={onClose}>
+      <PulsePill live={false}>{offerSaving(coupon)}</PulsePill>
       <p className="flex min-w-0 flex-1 items-center gap-2.5">
         <span className="max-w-full shrink-0 truncate text-[15px] font-semibold text-(--text) sm:text-base">
           {offer.title}
