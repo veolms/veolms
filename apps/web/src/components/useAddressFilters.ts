@@ -34,6 +34,9 @@ export const ADDRESS_KEYS = {
   /** Who it is given to. */
   assignee: "assignee",
   exceptAssignee: "xa",
+  priority: "priority",
+  /** The page's tab, where it is not part of the path. */
+  view: "view",
   /** The order, with "-" before it when turned round (`-newest`). */
   sort: "sort",
 } as const;
