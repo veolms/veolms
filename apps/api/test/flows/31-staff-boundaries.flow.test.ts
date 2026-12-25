@@ -177,6 +177,20 @@ await test("a home page save from an out-of-date copy is refused", async (t) => 
   assert.equal(now.body.data!.settings.hero.headline, "Saved by the other tab");
 });
 
+await test("two home page saves within one millisecond are still two versions", async (t) => {
+  const settings = await homePageSettings(t);
+  const { saveHomePageSettings } =
+    await import("../../src/modules/home/home-page.repository.ts");
+  // One transaction has one time, so both saves are written at the same one.
+  const [first, second] = await flow.database
+    .transaction()
+    .execute(async (trx) => [
+      await saveHomePageSettings(trx, { settings, updatedBy: null }),
+      await saveHomePageSettings(trx, { settings, updatedBy: null }),
+    ]);
+  assert.ok(second!.updatedAt.getTime() > first!.updatedAt.getTime());
+});
+
 /**
  * Sends the requests in turn while the settings table takes no writes, so
  * each has arrived before the one ahead of it is saved.

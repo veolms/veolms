@@ -1,4 +1,5 @@
 import type { DatabaseExecutor } from "@veolms/database";
+import { sql } from "kysely";
 
 import { audienceOf } from "./workshop-links.ts";
 import * as repository from "./workshops.repository.ts";
@@ -56,6 +57,34 @@ export async function isWorkshopReminderCurrent(
     workshop?.status === "published" &&
     session?.starts_at.getTime() === Date.parse(reminder.startsAt)
   );
+}
+
+/**
+ * Takes a reminder nobody was told out of the queue, so its start time is
+ * reminded after all if it comes back. One that told someone stays.
+ */
+export async function forgetWorkshopReminder(
+  database: DatabaseExecutor,
+  reminder: { sessionId: string; startsAt: string; window: string },
+): Promise<void> {
+  await sql`
+    delete from outbox_events o
+    where o.event_type = 'workshop.reminder'
+      and o.payload->>'sessionId' = ${reminder.sessionId}
+      and o.payload->>'startsAt' = ${reminder.startsAt}
+      and o.payload->>'window' = ${reminder.window}
+      and not exists (
+        select 1 from notifications n where n.source_event_id = o.id
+      )
+  `.execute(database);
+}
+
+/** Whether this is a meeting that was called off. */
+export async function isCancelledMeeting(
+  database: DatabaseExecutor,
+  workshopId: string,
+): Promise<boolean> {
+  return await repository.isCancelledMeeting(database, workshopId);
 }
 
 /** Every learner on the platform (see `listAllLearnerUserIds`). */

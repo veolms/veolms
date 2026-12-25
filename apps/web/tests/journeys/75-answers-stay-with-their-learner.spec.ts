@@ -270,7 +270,9 @@ test("code kept before drafts had an account is shown, and stays until it is kep
   });
   await openLab();
   await expect(code).toContainText("typed on the train");
-  await page.waitForTimeout(6_000);
+  // Longer than the save to the server waits (4 seconds), by the page's own
+  // timers: a slow page is late with both.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 6_000)));
   expect(sent).toEqual([]);
   expect(await oldCopy()).toContain("typed on the train");
 

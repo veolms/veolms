@@ -328,6 +328,8 @@ export function createWorkshopsService({
     >[],
   ): Promise<number[]> {
     const audiences = rows.map((row) => audienceOf(row));
+    // One moment for both counts: nobody is a learner and a guest at once.
+    const now = new Date();
     const [learnerTotal, courseLearners, courseGuests] = await Promise.all([
       audiences.includes("everyone")
         ? repository.countAllLearners(database)
@@ -335,10 +337,12 @@ export function createWorkshopsService({
       repository.countCourseLearners(
         database,
         rows.flatMap((row) => (row.course_id ? [row.course_id] : [])),
+        now,
       ),
       repository.countGuestsOutsideCourse(
         database,
         rows.flatMap((row) => (row.course_id ? [row.id] : [])),
+        now,
       ),
     ]);
     return rows.map((row, index) => {

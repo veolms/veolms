@@ -181,8 +181,9 @@ test("while the server is still the older one, a submit is accepted and stored o
       .getByRole("heading", { name: "Accepted" }),
   ).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("2 / 2 tests passed")).toBeVisible();
-  // Longer than the first automatic resend (5 seconds).
-  await page.waitForTimeout(8_000);
+  // Longer than the first automatic resend (5 seconds), by the page's own
+  // timers: a slow page is late with both.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 8_000)));
   expect(stored).toBe(1);
 });
 

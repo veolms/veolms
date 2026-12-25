@@ -25,6 +25,8 @@ import { createMediaService } from "./modules/media/media.service.ts";
 import { createAuthorizationService } from "./modules/authorization/authorization.service.ts";
 import { createWorkshopInviteBuilder } from "./modules/workshops/workshop-invites.ts";
 import {
+  forgetWorkshopReminder,
+  isCancelledMeeting,
   listAllLearnerUserIds,
   isWorkshopReminderCurrent,
   listWorkshopAudienceUserIds,
@@ -972,6 +974,10 @@ function startInlineNotificationLoop(
         ),
       isWorkshopReminderCurrent: (reminder) =>
         isWorkshopReminderCurrent(database, reminder),
+      forgetWorkshopReminder: (reminder) =>
+        forgetWorkshopReminder(database, reminder),
+      isCancelledMeeting: (workshopId) =>
+        isCancelledMeeting(database, workshopId),
       listAllLearnerUserIds: () => listAllLearnerUserIds(database),
       listPermissionHolderUserIds: (permissionKey) =>
         listPlatformPermissionHolderIds(database, permissionKey),
