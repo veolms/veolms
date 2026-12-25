@@ -64,6 +64,9 @@ function PopBox({ title, anchor, onClose, children }: BoxProps) {
           align="end"
           sideOffset={6}
           collisionPadding={12}
+          // Short of room below, it slides up over its card as drawn, never
+          // jumps above it over the panel's top bar.
+          collisionAvoidance={{ side: "shift", align: "shift" }}
         >
           <PopoverPrimitive.Popup
             aria-labelledby={titleId}
