@@ -354,7 +354,15 @@ export function MarketingPage({
           tabs={[
             { value: "email", label: "Email", Icon: EnvelopeSimple },
             { value: "whatsapp", label: "WhatsApp", Icon: WhatsappLogo },
-            { value: "links", label: "Links", Icon: LinkSimple },
+            ...(can("link.manage")
+              ? [
+                  {
+                    value: "links" as const,
+                    label: "Links",
+                    Icon: LinkSimple,
+                  },
+                ]
+              : []),
           ]}
           onChange={(next) => onNavigatePage?.(TAB_PATHS[next])}
         />
