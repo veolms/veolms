@@ -52,7 +52,9 @@ export function useSettingsTabShortcuts<Id extends string>({
         !(
           event.target instanceof Element &&
           event.target.closest(ARROW_KEY_OWNER_SELECTOR)
-        )
+        ) &&
+        // A pop-up is over the page, wherever the focus is.
+        !document.querySelector("[aria-modal=true]:not(dialog), dialog[open]")
       ) {
         const offset = event.key === "ArrowRight" ? 1 : -1;
         const currentIndex = tabIds.indexOf(getCurrentTab());
