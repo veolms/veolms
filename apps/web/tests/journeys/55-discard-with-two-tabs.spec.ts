@@ -204,3 +204,77 @@ test("text discarded in one tab is not put back by another that was still readin
     .toContainEqual(expect.stringContaining(AFTER_RELOAD));
   expect(await storedDrafts(again, lessonId, DESCRIPTION)).toEqual([]);
 });
+
+test("discarded text does not come back from a closed tab's copy that could not be stored", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse();
+  await academy.signInAsAdmin();
+  const lessonId = course.lessons[0]!.id;
+  const context = page.context();
+  // While "disk-busy" is set, no tab can write its kept work.
+  await context.addInitScript(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (stores, mode, options) {
+      if (mode === "readwrite" && localStorage.getItem("disk-busy"))
+        throw new Error("The disk is busy.");
+      return transaction.call(this, stores, mode, options);
+    };
+  });
+  const lessonPage = `/courses/${course.id}/edit/lessons/${lessonId}?part=description`;
+
+  // ---- text in the database, and more of it only in the tab's own copy
+  await page.goto(lessonPage);
+  await expect(description(page)).toBeVisible({ timeout: 90_000 });
+  await description(page).click();
+  await page.keyboard.type(FIRST);
+  await expect
+    .poll(() => storedDrafts(page, lessonId, DESCRIPTION), STORED)
+    .toEqual([expect.stringContaining(FIRST)]);
+  await page.evaluate(() => localStorage.setItem("disk-busy", "yes"));
+  await page.keyboard.type(SECOND);
+  // Hidden, as a tab is on its way out (see 57-notes-typed-before-reload).
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          Object.defineProperty(document, "visibilityState", {
+            configurable: true,
+            get: () => "hidden",
+          });
+          document.dispatchEvent(new Event("visibilitychange"));
+          return JSON.stringify(Object.entries(localStorage));
+        }),
+      STORED,
+    )
+    .toContain(SECOND);
+  await page.close();
+
+  // ---- opened again while the copy still cannot be stored: Discard
+  const again = await context.newPage();
+  await again.goto(lessonPage);
+  await expect(restoredNotice(again)).toBeVisible({ timeout: 90_000 });
+  await expect(description(again)).toContainText(FIRST);
+  await again.evaluate(() => localStorage.removeItem("disk-busy"));
+  await again.getByRole("button", { name: "Discard", exact: true }).click();
+  await again
+    .getByRole("dialog", { name: "Discard your unsaved changes?" })
+    .getByRole("button", { name: "Discard", exact: true })
+    .click();
+  await expect
+    .poll(() => storedDrafts(again, lessonId, DESCRIPTION), STORED)
+    .toEqual([]);
+
+  // ---- the next visit can store it, and must not
+  await again.reload();
+  await expect(description(again)).toBeVisible({ timeout: 90_000 });
+  await description(again).click();
+  await again.keyboard.type(AFTER_RELOAD);
+  await expect
+    .poll(() => storedDrafts(again, lessonId, DESCRIPTION), STORED)
+    .toEqual([expect.stringContaining(AFTER_RELOAD)]);
+  await expect(restoredNotice(again)).toHaveCount(0);
+  await expect(description(again)).not.toContainText("Words typed");
+});

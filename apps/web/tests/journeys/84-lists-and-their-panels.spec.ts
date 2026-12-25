@@ -166,6 +166,55 @@ test("a file that could not be deleted says so over its preview", async ({
     .click({ trial: true, timeout: 3_000 });
 });
 
+test("files that could not all be selected are told in the window that is open", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("selects_all");
+  await page.route(/\/v1\/storage\/me\/files\?/u, (route) => {
+    const from = new URL(route.request().url()).searchParams.get("offset");
+    if (Number(from) > 0)
+      return route.fulfill({
+        status: 500,
+        json: { error: { code: "INTERNAL", message: "No more files." } },
+      });
+    return changed(route, (data) => {
+      data.files = [
+        {
+          source: "chat",
+          id: FAR_ID,
+          kind: "file",
+          name: "first.pdf",
+          mimeType: "application/pdf",
+          size: 1000,
+          createdAt: new Date().toISOString(),
+          place: null,
+          unsent: true,
+          url: null,
+          durationMs: null,
+        },
+      ];
+      data.total = 2;
+      data.totalBytes = 2000;
+    });
+  });
+
+  await page.goto("/settings/learning");
+  await page
+    .getByRole("button", { name: "Manage files" })
+    .click({ timeout: 60_000 });
+  const sheet = page.getByRole("dialog", { name: "Manage storage" });
+  await sheet.getByRole("button", { name: "Select", exact: true }).click();
+  await sheet.getByRole("button", { name: "Select all" }).click();
+  await expect(
+    page.getByText("Couldn't load all your files, so not all are selected."),
+  ).toBeVisible({ timeout: 15_000 });
+  // The keyboard stays in the open window: what it can reach is in there.
+  await expect(
+    sheet.getByRole("button", { name: "Dismiss notification" }),
+  ).toBeVisible({ timeout: 2_000 });
+});
+
 for (const closes of [true, false]) {
   test(
     closes

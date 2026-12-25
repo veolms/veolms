@@ -509,6 +509,71 @@ test("a waiting recording sent from two tabs at once goes once, and the other ta
   expect(await serverVoiceMessages(tabs[0]!, roomId)).toHaveLength(1);
 });
 
+test("a waiting recording whose Send is pressed twice is sent", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await holdKeptReads(context);
+  const roomId = await openGroupChat(page, academy);
+  await giveReads(page);
+  await leaveWhileRecording(page, 1.5);
+  await page.waitForTimeout(500);
+  await page.goto(`/chat/${roomId}`);
+  await giveReads(page);
+  await expect(waitingIn(page)).toBeVisible();
+  // The second press comes while the first still looks the recording up.
+  await page.evaluate(() =>
+    (window as unknown as { holdReads: () => void }).holdReads(),
+  );
+  await waitingIn(page)
+    .getByRole("button", { name: "Send voice message" })
+    .dblclick();
+  await page.waitForTimeout(500);
+  await giveReads(page);
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  await expect(waitingIn(page)).toHaveCount(0);
+});
+
+test("a waiting recording is sent though the browser refuses its lock", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await context.addInitScript(() => {
+    const request = LockManager.prototype.request as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    LockManager.prototype.request = function (
+      this: LockManager,
+      ...args: unknown[]
+    ) {
+      return String(args[0]).startsWith("veolms-chat-draft-voice:")
+        ? Promise.reject(new DOMException("Refused", "SecurityError"))
+        : request.apply(this, args);
+    } as typeof LockManager.prototype.request;
+  });
+  const roomId = await openGroupChat(page, academy);
+  await leaveWhileRecording(page, 1.5);
+  await page.waitForTimeout(500);
+  await page.goto(`/chat/${roomId}`);
+  await waitingIn(page)
+    .getByRole("button", { name: "Send voice message" })
+    .click();
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  await expect(waitingIn(page)).toHaveCount(0);
+});
+
 test("sending a recording does not delete a newer one another tab left in the chat", async ({
   page,
   context,
