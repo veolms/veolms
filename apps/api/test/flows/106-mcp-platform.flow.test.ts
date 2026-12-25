@@ -12,6 +12,9 @@ import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
 import { startMcp } from "./setup/flow-mcp.ts";
 import { takeABreak } from "./setup/flow-tool-calls.ts";
 
+// After the setup: it fills the environment first.
+const { config } = await import("../../src/config.ts");
+
 const flow = await startFlowApp();
 const { admin, connected, close } = await startMcp(flow);
 let boss = await connected("platformboss", "admin");
@@ -350,6 +353,13 @@ await test("names of the academy and its senders", async () => {
   });
   assert.equal(await click(notices.id), "done");
   assert.equal((await read("notices_sender")).senderName, "Example notices");
+  // Off: the click could never work, so the app hears it at once.
+  config.VEO_AGENT_ENABLED = false;
+  assert.match(
+    await cannot("veo_agent_name", { agentName: "Vee" }),
+    /AGENT_OFF/u,
+  );
+  config.VEO_AGENT_ENABLED = true;
   const veo = await asks("veo_agent_name", { agentName: "Vee" });
   assert.equal(await click(veo.id), "done");
   assert.equal((await read("veo_agent_profile")).agentName, "Vee");

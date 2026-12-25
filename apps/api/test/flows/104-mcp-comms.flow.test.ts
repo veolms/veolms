@@ -43,7 +43,7 @@ const zubin = await signedUpLearner(flow, "zubinchats");
 await enrollForFree(meera.client, course);
 await flow.database
   .updateTable("users")
-  .set({ display_name: "Meera Xylophone", phone_no: "+919812345672" })
+  .set({ display_name: "Meera Xylophone", phone_no: "+919812345674" })
   .where("id", "=", meera.userId)
   .execute();
 await flow.database
@@ -61,7 +61,7 @@ const LEARNER_WORDS = "pineapple volcano";
 const secrets = [
   "Xylophone",
   "Quicksand",
-  "9812345672",
+  "9812345674",
   LEARNER_WORDS,
   username,
   email!,

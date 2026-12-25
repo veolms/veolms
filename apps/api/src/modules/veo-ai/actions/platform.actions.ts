@@ -784,15 +784,16 @@ const veoAgentName = defineAction({
   input: z.strictObject({
     agentName: assistantProfileRequestSchema.shape.name,
   }),
-  look: async ({ api }, { agentName }) => ({
-    says: `Rename the in-app agent to "${agentName}"`,
-    before: {
-      agentName:
-        ((await api.get("/veo-agent")) as VeoAgentInfoResponse).agent?.name ??
-        null,
-    },
-    after: { agentName },
-  }),
+  look: async ({ api }, { agentName }) => {
+    const { agent } = (await api.get("/veo-agent")) as VeoAgentInfoResponse;
+    if (!agent)
+      throw refuse("AGENT_OFF", "The in-app agent is off, so it has no name.");
+    return {
+      says: `Rename the in-app agent to "${agentName}"`,
+      before: { agentName: agent.name },
+      after: { agentName },
+    };
+  },
   calls: ({ agentName: name }) => [
     { method: "PATCH", path: "/veo-agent/profile", body: { name } },
   ],
