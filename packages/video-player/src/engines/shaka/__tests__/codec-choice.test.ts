@@ -20,6 +20,7 @@ import {
   noteAv1Failure,
   preferredVideoCodecs,
   queryPlaybackCodecCapability,
+  readOverrideFromAddress,
   resetVideoCodecChoiceForTests,
   setVideoCodecOverride,
   type MediaCapabilityInfoLike,
@@ -30,14 +31,20 @@ import {
 } from "../shaka-internal";
 
 const store = new Map<string, string>();
-Object.defineProperty(globalThis, "localStorage", {
-  configurable: true,
-  value: {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => store.set(key, String(value)),
-    removeItem: (key: string) => store.delete(key),
-  },
-});
+const tabStore = new Map<string, string>();
+for (const [name, kept] of [
+  ["localStorage", store],
+  ["sessionStorage", tabStore],
+] as const) {
+  Object.defineProperty(globalThis, name, {
+    configurable: true,
+    value: {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, String(value)),
+      removeItem: (key: string) => kept.delete(key),
+    },
+  });
+}
 
 /** The device as if it had already been checked. */
 function deviceDecided(choice: "av1" | "h264") {
@@ -50,6 +57,7 @@ function deviceDecided(choice: "av1" | "h264") {
 
 beforeEach(() => {
   store.clear();
+  tabStore.clear();
   resetVideoCodecChoiceForTests();
 });
 
@@ -211,6 +219,52 @@ describe("a decision stored by an earlier version", () => {
       JSON.stringify({ choice: "av1", reason: "hardware", at: Date.now() }),
     );
     assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+});
+
+describe("?videoCodec= in the page address", () => {
+  /** A page opened at this address, in the same tab or a new one. */
+  function open(search: string, options: { newTab?: boolean } = {}) {
+    if (options.newTab) tabStore.clear();
+    Object.defineProperty(globalThis, "location", {
+      configurable: true,
+      value: { href: `https://lessons.test/watch${search}` },
+    });
+    readOverrideFromAddress();
+  }
+  afterEach(() => {
+    delete (globalThis as { location?: unknown }).location;
+  });
+
+  it("applies in this tab, and is gone in a new one", () => {
+    deviceDecided("h264");
+    open("?videoCodec=av1");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+    open("");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+    open("", { newTab: true });
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+  });
+
+  it("auto clears it", () => {
+    deviceDecided("h264");
+    open("?videoCodec=av1");
+    open("?videoCodec=auto");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+  });
+
+  it("an override set from code stays for new tabs", () => {
+    deviceDecided("h264");
+    setVideoCodecOverride("av1");
+    open("", { newTab: true });
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+
+  it("one that an earlier version stored for good is cleared once", () => {
+    store.set("veolms.videoCodecOverride", JSON.stringify("av1"));
+    deviceDecided("h264");
+    migrateVideoCodecStorage();
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
   });
 });
 
