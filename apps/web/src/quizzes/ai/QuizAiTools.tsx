@@ -74,16 +74,17 @@ export function QuizAiWriter({
   courseId,
   lessonId,
   questions,
-  staysOnLesson,
+  keepsQuestions,
   onResult,
 }: {
   courseId: string;
   lessonId: string;
   /** Questions the quiz has: not repeated. */
   questions: readonly WrittenQuestion[];
-  /** The quiz is on the lesson: what is added to it is kept at once. */
-  staysOnLesson: boolean;
-  onResult: (result: QuizAiResult) => void;
+  /** What the AI writes is kept by itself, as a draft. */
+  keepsQuestions: boolean;
+  /** Puts them into the quiz; true once they are kept. */
+  onResult: (result: QuizAiResult) => Promise<boolean>;
 }) {
   const ids = useId();
   const writer = useQuizAiWriter(courseId, lessonId);
@@ -126,19 +127,19 @@ export function QuizAiWriter({
       existingPrompts: questions.map((question) => question.prompt),
     });
     if (!result) return;
-    onResult(result);
+    setFlags((current) => [...current, ...flagsOf(result)]);
+    setOpen(false);
+    const kept = await onResult(result);
     setSummary(
       result.questions.length
         ? `${result.summary} Read them above and change what you like. ${
-            staysOnLesson
-              ? "Learners see them after you publish."
+            kept
+              ? "They are saved as a draft; learners see them after you publish."
               : "Press Save as draft to keep them."
           }`
         : result.summary ||
             "The AI found nothing to ask about in this lecture.",
     );
-    setFlags((current) => [...current, ...flagsOf(result)]);
-    setOpen(false);
   };
 
   if (!open)
@@ -195,8 +196,8 @@ export function QuizAiWriter({
           <p className="text-xs text-(--muted)">
             It reads this lecture (its notes and what the video says) and writes
             plain questions in the order the lecture teaches.{" "}
-            {staysOnLesson
-              ? "They go into the quiz at once; learners see them after you publish."
+            {keepsQuestions
+              ? "They are saved as a draft at once; learners see them after you publish."
               : "They stay on the lesson once you press Save as draft."}
           </p>
         </div>
