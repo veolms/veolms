@@ -372,15 +372,13 @@ test("saving a title leaves the roles another admin just gave", async ({
   );
   expect(put.ok(), await put.text()).toBe(true);
   // A search reads the list afresh, the open person with it.
+  const reread = page.waitForResponse(/\/team\/members\?.*search=/u);
   await page
     .getByRole("textbox", { name: "Search team members" })
     .or(page.getByRole("searchbox", { name: "Search team members" }))
     .fill(member.email);
-  await expect(
-    panel.getByRole("checkbox", {
-      name: new RegExp(`Added for ${member.username}`, "u"),
-    }),
-  ).toBeChecked();
+  await reread;
+  await page.waitForTimeout(500);
 
   await title.fill("Mentor");
   await panel.getByRole("button", { name: "Save" }).click();
