@@ -65,8 +65,8 @@ const SettingsJsonMonacoEditor = lazy(
 
 const SETTINGS_THEME_NAME = "My theme";
 
-/** Stable identity keeps the editor's marker effect from running needlessly. */
 const EXPORT_FAILED = "Could not export settings.json — ";
+/** Stable identity keeps the editor's marker effect from running needlessly. */
 const NO_ISSUES: readonly SettingsValidationIssue[] = [];
 
 function activeAccountId(): string | null {
