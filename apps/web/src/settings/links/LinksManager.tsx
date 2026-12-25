@@ -1,7 +1,13 @@
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import type { ShortLink } from "@veolms/contracts";
-import { useMemo, useState, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { Button } from "../../components/Button";
 import {
@@ -87,6 +93,11 @@ export function LinksManager({
   const links = useShortLinks({ enabled: allowed });
   const [filters, setFilters] = useState<LinkFilters>(DEFAULT_LINK_FILTERS);
   const [{ link: opened }, setAddress] = useAddressFilters(ADDRESS_KEYS);
+  /** The open link now, for what finishes after it was asked for. */
+  const openedRef = useRef(opened);
+  useLayoutEffect(() => {
+    openedRef.current = opened;
+  }, [opened]);
   const [editing, setEditing] = useState(false);
   /** The address of the link just made, now on the clipboard. */
   const [copied, setCopied] = useState<string | null>(null);
@@ -187,6 +198,10 @@ export function LinksManager({
               void copy?.then((done) => done && setCopied(linkAddress(saved)));
             })
           }
+          onDeleted={(id) => {
+            // Another link may have been opened meanwhile.
+            if (openedRef.current === id) close();
+          }}
           onClose={close}
           step={{
             hasPrev: openIndex > 0,

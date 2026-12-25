@@ -177,6 +177,7 @@ export function LinkDrawer({
   onEdit,
   onEditDone,
   onCreated,
+  onDeleted,
   onClose,
   step,
 }: {
@@ -188,6 +189,7 @@ export function LinkDrawer({
   onEdit: () => void;
   onEditDone: () => void;
   onCreated: (link: ShortLink, copy?: Promise<boolean>) => void;
+  onDeleted: (id: string) => void;
   onClose: () => void;
   step: {
     hasPrev: boolean;
@@ -210,6 +212,8 @@ export function LinkDrawer({
     )
       panelRef.current?.focus({ preventScroll: true });
   }, [link?.id, editing]);
+  // Here, not in the details: the previous and next buttons wait for it too.
+  const remove = useDeleteShortLink();
 
   return (
     <SlideOverPanel
@@ -223,7 +227,14 @@ export function LinkDrawer({
       }
       onClose={onClose}
       headerActions={
-        link && !editing ? <SlideOverStepButtons {...step} noun="link" /> : null
+        link && !editing ? (
+          <SlideOverStepButtons
+            {...step}
+            hasPrev={step.hasPrev && !remove.isPending}
+            hasNext={step.hasNext && !remove.isPending}
+            noun="link"
+          />
+        ) : null
       }
       headerContent={
         link && (
@@ -242,7 +253,8 @@ export function LinkDrawer({
           editing={editing}
           onEdit={onEdit}
           onEditDone={onEditDone}
-          onClose={onClose}
+          remove={remove}
+          onDeleted={onDeleted}
         />
       ) : (
         <LinkForm onCancel={onClose} onSaved={onCreated} />
@@ -262,19 +274,20 @@ function LinkDetails({
   editing,
   onEdit,
   onEditDone,
-  onClose,
+  remove,
+  onDeleted,
 }: {
   link: ShortLink;
   justCopied: boolean;
   editing: boolean;
   onEdit: () => void;
   onEditDone: () => void;
-  onClose: () => void;
+  remove: ReturnType<typeof useDeleteShortLink>;
+  onDeleted: (id: string) => void;
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const update = useUpdateShortLink();
-  const remove = useDeleteShortLink();
   const { copied, copy } = useCopiedText();
   const address = linkAddress(link);
   const { results } = link;
@@ -401,6 +414,7 @@ function LinkDetails({
             <Button
               variant="danger"
               className="h-10 gap-1.5 rounded-[10px] px-3 text-sm font-semibold"
+              disabled={remove.isPending}
               onClick={() => setConfirmingDelete(true)}
             >
               <Trash size={16} weight="bold" aria-hidden />
@@ -410,7 +424,7 @@ function LinkDetails({
             <Button
               variant="quiet"
               className="h-10 gap-1.5 rounded-[10px] px-3 text-sm font-semibold"
-              disabled={update.isPending}
+              disabled={update.isPending || remove.isPending}
               onClick={toggleActive}
             >
               {link.isActive ? (
@@ -422,6 +436,7 @@ function LinkDetails({
             </Button>
             <Button
               className="h-10 gap-1.5 rounded-[10px] px-4 text-sm font-semibold"
+              disabled={remove.isPending}
               onClick={onEdit}
             >
               <PencilSimple size={16} weight="bold" aria-hidden />
@@ -441,9 +456,10 @@ function LinkDetails({
           setConfirmingDelete(false);
           // Not `mutate`'s callbacks: the refreshed list removes these
           // details before they would run.
-          void remove
-            .mutateAsync(link.id)
-            .then(onClose, (caught) => setError(getApiError(caught).message));
+          void remove.mutateAsync(link.id).then(
+            () => onDeleted(link.id),
+            (caught) => setError(getApiError(caught).message),
+          );
         }}
       />
     </>
