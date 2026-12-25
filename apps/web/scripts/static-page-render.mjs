@@ -11,11 +11,11 @@ const renderOrigin = "http://localhost";
 /** As `CURRICULUM_LECTURE_COUNT_MAX` in src/learning/curriculumSize.ts. */
 const LECTURE_COUNT_MAX = 1000;
 
-export function apiBaseUrl() {
-  const configured =
-    process.env.STATIC_BUILD_API_URL ||
+export function apiBaseUrl(
+  configured = process.env.STATIC_BUILD_API_URL ||
     process.env.VEO_PUBLIC_API_BASE_URL ||
-    process.env.VITE_API_BASE_URL;
+    process.env.VITE_API_BASE_URL,
+) {
   if (!configured) {
     throw new Error("Set STATIC_BUILD_API_URL to the public API, with /v1.");
   }
