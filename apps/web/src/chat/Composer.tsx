@@ -63,17 +63,7 @@ import {
 import { formatDuration, plainPreview } from "./chatFormat";
 import { EmojiPanel } from "./EmojiPanel";
 import { EmojiSuggestions } from "./EmojiSuggestions";
-import {
-  findEmojiShortcode,
-  getEmojiSuggestions,
-  type EmojiShortcodeSpan,
-  type EmojiSuggestion,
-} from "./emojiShortcodeData";
-import {
-  findEmoticon,
-  getEmoticonSuggestions,
-  type EmoticonSpan,
-} from "./emoticonData";
+import { useEmojiAutocomplete } from "./useEmojiAutocomplete";
 import {
   continueList,
   shortcutFor,
@@ -121,30 +111,6 @@ const MENTION_QUERY_MAX_CHARS = 60;
 const MENTION_QUERY_CHARS = /^[\p{L}\p{M}\p{N}_.\- \t]*$/u;
 const MENTION_QUERY_END = /[\p{L}\p{M}\p{N}_.-]$/u;
 const NEW_MENTION = /(^|\s)@([\p{L}\p{M}\p{N}_.-]{0,30})$/u;
-
-type EmojiTrigger =
-  | (EmojiShortcodeSpan & { readonly kind: "shortcode" })
-  | (EmoticonSpan & { readonly kind: "emoticon" });
-
-function sameEmojiTrigger(
-  current: EmojiTrigger | null,
-  next: EmojiTrigger,
-): boolean {
-  if (
-    !current ||
-    current.kind !== next.kind ||
-    current.start !== next.start ||
-    current.end !== next.end
-  ) {
-    return false;
-  }
-  if (current.kind === "shortcode" && next.kind === "shortcode") {
-    return current.query === next.query;
-  }
-  return current.kind === "emoticon" && next.kind === "emoticon"
-    ? current.emoticon === next.emoticon
-    : false;
-}
 
 const CANNOT_POST_TEXT: Record<string, string> = {
   staff_only: "Only admins can send messages",
@@ -233,17 +199,19 @@ export const Composer = forwardRef<
   const [mentions, setMentions] = useState<Map<string, string>>(new Map());
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const mentionStartRef = useRef<number | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [emojiQuery, setEmojiQuery] = useState<EmojiTrigger | null>(null);
-  const emojiSpanRef = useRef<EmojiTrigger | null>(null);
-  const emojiRequestRef = useRef(0);
-  const [emojiSuggestions, setEmojiSuggestions] = useState<
-    readonly EmojiSuggestion[]
-  >([]);
-  const [emojiSuggestionIndex, setEmojiSuggestionIndex] = useState(0);
-  const [emojiKeyboardSelected, setEmojiKeyboardSelected] = useState(false);
-  const [emojiLoading, setEmojiLoading] = useState(false);
-  const emojiListboxId = useId();
+  const emoji = useEmojiAutocomplete({
+    textareaRef,
+    blocked: emojiOpen || mentionQuery !== null,
+    maxLength: CHAT_BODY_MAX_CHARS,
+    onInsert: updateText,
+    shouldSuppress: (area) =>
+      NEW_MENTION.test(area.value.slice(0, area.selectionStart)),
+    onLimit: () =>
+      onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`),
+  });
+  const clearEmojiQuery = emoji.clear;
   // The assistant's commands ("/", or the first word being typed).
   const commandListboxId = useId();
   const [commandIndex, setCommandIndex] = useState(0);
@@ -255,7 +223,6 @@ export const Composer = forwardRef<
   /** The draft chat's first message is on its way: one Send at a time. */
   const [sendingFirst, setSendingFirst] = useState(false);
   const [now, setNow] = useState(Date.now());
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const documentInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -289,50 +256,6 @@ export const Composer = forwardRef<
     return { start, end: caret };
   }
 
-  const clearEmojiQuery = useCallback(() => {
-    emojiRequestRef.current += 1;
-    emojiSpanRef.current = null;
-    setEmojiQuery(null);
-    setEmojiSuggestions((current) => (current.length === 0 ? current : []));
-    setEmojiSuggestionIndex(0);
-    setEmojiKeyboardSelected(false);
-    setEmojiLoading(false);
-  }, []);
-
-  function startEmoji(value: string, caret: number) {
-    let found: EmojiTrigger | null = null;
-    const emoticon = findEmoticon(value, caret);
-    if (emoticon) {
-      found = { kind: "emoticon", ...emoticon };
-    } else {
-      const shortcode = findEmojiShortcode(value, caret);
-      if (shortcode) found = { kind: "shortcode", ...shortcode };
-    }
-    if (!found) {
-      clearEmojiQuery();
-      return;
-    }
-    const next = found;
-    if (!sameEmojiTrigger(emojiSpanRef.current, next)) {
-      setEmojiKeyboardSelected(false);
-    }
-    emojiSpanRef.current = next;
-    setEmojiQuery((current) =>
-      sameEmojiTrigger(current, next) ? current : next,
-    );
-  }
-
-  function activeEmojiAt(value: string, caret: number) {
-    const trigger = emojiSpanRef.current;
-    if (!trigger || emojiOpen || mentionQuery !== null) return null;
-    if (caret !== trigger.end) return null;
-    const typed = value.slice(trigger.start, trigger.end);
-    if (trigger.kind === "shortcode") {
-      return typed === `:${trigger.query}` ? trigger : null;
-    }
-    return typed === trigger.emoticon ? trigger : null;
-  }
-
   function updateText(value: string, fromTyping = false) {
     setText(value);
     setCommandIndex(0);
@@ -363,11 +286,9 @@ export const Composer = forwardRef<
         startMention(value, caret);
       }
     }
-    if (!fromTyping || emojiOpen || NEW_MENTION.test(value.slice(0, caret))) {
-      clearEmojiQuery();
-    } else {
-      startEmoji(value, caret);
-    }
+    const area = textareaRef.current;
+    if (fromTyping && area) emoji.refresh(area);
+    else clearEmojiQuery();
     if (
       room.kind !== "course" &&
       !onSendFirst &&
@@ -479,35 +400,6 @@ export const Composer = forwardRef<
       textareaRef.current?.focus({ preventScroll: true });
     }
   }, [room.id, clearEmojiQuery]);
-
-  useEffect(() => {
-    if (!emojiQuery || emojiOpen || mentionQuery !== null) return;
-    const request = ++emojiRequestRef.current;
-    let live = true;
-    setEmojiSuggestions((current) => (current.length === 0 ? current : []));
-    setEmojiSuggestionIndex(0);
-    setEmojiKeyboardSelected(false);
-    setEmojiLoading(true);
-    if (emojiQuery.kind === "emoticon") {
-      setEmojiSuggestions(getEmoticonSuggestions(emojiQuery.emoticon));
-      setEmojiLoading(false);
-      return;
-    }
-    void getEmojiSuggestions(emojiQuery.query)
-      .then((results) => {
-        if (!live || request !== emojiRequestRef.current) return;
-        setEmojiSuggestions(results);
-        setEmojiLoading(false);
-      })
-      .catch(() => {
-        if (!live || request !== emojiRequestRef.current) return;
-        setEmojiSuggestions([]);
-        setEmojiLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [emojiQuery, emojiOpen, mentionQuery]);
 
   const lastEditedRef = useRef<ChatMessage | null>(null);
   useEffect(() => {
@@ -655,34 +547,6 @@ export const Composer = forwardRef<
     requestAnimationFrame(() => {
       area?.focus({ preventScroll: true });
       area?.setSelectionRange(afterMention, afterMention);
-    });
-  }
-
-  function insertEmoji(suggestion: EmojiSuggestion) {
-    const area = textareaRef.current;
-    const value = area?.value ?? text;
-    const caret = area?.selectionStart ?? value.length;
-    const active =
-      area && area.selectionStart !== area.selectionEnd
-        ? null
-        : activeEmojiAt(value, caret);
-    if (!active) {
-      clearEmojiQuery();
-      return;
-    }
-    const next =
-      value.slice(0, active.start) + suggestion.emoji + value.slice(active.end);
-    if (next.length > CHAT_BODY_MAX_CHARS) {
-      clearEmojiQuery();
-      onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`);
-      return;
-    }
-    const afterEmoji = active.start + suggestion.emoji.length;
-    clearEmojiQuery();
-    updateText(next);
-    requestAnimationFrame(() => {
-      area?.focus({ preventScroll: true });
-      area?.setSelectionRange(afterEmoji, afterEmoji);
     });
   }
 
@@ -896,19 +760,7 @@ export const Composer = forwardRef<
     !members.isLoading &&
     !showMentionEveryone &&
     mentionOptions.length === 0;
-  const showEmojiSuggestions =
-    emojiQuery !== null &&
-    emojiOpen === false &&
-    mentionQuery === null &&
-    (emojiSuggestions.length > 0 || emojiLoading);
-  const activeEmojiSuggestion = emojiSuggestions[emojiSuggestionIndex] ?? null;
-  const emojiOptionIds = emojiSuggestions.map(
-    (_, index) => `${emojiListboxId}-option-${index}`,
-  );
-  const activeEmojiOptionId =
-    showEmojiSuggestions && emojiKeyboardSelected && activeEmojiSuggestion
-      ? (emojiOptionIds[emojiSuggestionIndex] ?? null)
-      : null;
+  const showEmojiSuggestions = emoji.tray !== null;
 
   const commandOptions: readonly AssistantCommand[] =
     // Files wait in the box in Claude's chat, so "fix:" works with them.
@@ -1040,17 +892,7 @@ export const Composer = forwardRef<
         </div>
       ) : null}
 
-      {showEmojiSuggestions ? (
-        <EmojiSuggestions
-          listboxId={emojiListboxId}
-          optionIds={emojiOptionIds}
-          suggestions={emojiSuggestions}
-          activeIndex={emojiSuggestionIndex}
-          loading={emojiLoading}
-          onPick={insertEmoji}
-          onActiveChange={setEmojiSuggestionIndex}
-        />
-      ) : null}
+      {emoji.tray ? <EmojiSuggestions {...emoji.tray} /> : null}
 
       {hasSelection && !emojiOpen && !showEmojiSuggestions ? (
         <FormatBar onFormat={applyFormat} />
@@ -1105,8 +947,7 @@ export const Composer = forwardRef<
         rows={1}
         value={text}
         maxLength={CHAT_BODY_MAX_CHARS}
-        aria-controls={showEmojiSuggestions ? emojiListboxId : undefined}
-        aria-activedescendant={activeEmojiOptionId ?? undefined}
+        {...emoji.aria}
         placeholder={
           listening
             ? "Listening… speak now"
@@ -1132,14 +973,13 @@ export const Composer = forwardRef<
         onSelect={(event) => {
           const area = event.currentTarget;
           setHasSelection(area.selectionStart !== area.selectionEnd);
-          if (
-            emojiSpanRef.current &&
-            (area.selectionStart !== area.selectionEnd ||
-              !activeEmojiAt(area.value, area.selectionStart))
-          ) {
-            clearEmojiQuery();
-          }
+          emoji.refresh(area);
         }}
+        onClick={(event) => emoji.refresh(event.currentTarget)}
+        onCompositionStart={emoji.onCompositionStart}
+        onCompositionEnd={(event) =>
+          emoji.onCompositionEnd(event.currentTarget)
+        }
         onBlur={() => {
           setHasSelection(false);
           clearMentionQuery();
@@ -1179,57 +1019,7 @@ export const Composer = forwardRef<
             }
           }
           const area = event.currentTarget;
-          const emojiActive =
-            showEmojiSuggestions &&
-            activeEmojiAt(area.value, area.selectionStart);
-          if (!event.nativeEvent.isComposing && emojiActive) {
-            const plainKey =
-              !event.shiftKey &&
-              !event.ctrlKey &&
-              !event.metaKey &&
-              !event.altKey;
-            if (
-              plainKey &&
-              (event.key === "ArrowDown" || event.key === "ArrowUp")
-            ) {
-              event.preventDefault();
-              if (emojiSuggestions.length > 0) {
-                const direction = event.key === "ArrowDown" ? 1 : -1;
-                setEmojiSuggestionIndex(
-                  (current) =>
-                    (current + direction + emojiSuggestions.length) %
-                    emojiSuggestions.length,
-                );
-                setEmojiKeyboardSelected(true);
-              }
-              return;
-            }
-            if (
-              event.key === "Tab" &&
-              !event.shiftKey &&
-              activeEmojiSuggestion
-            ) {
-              event.preventDefault();
-              insertEmoji(activeEmojiSuggestion);
-              return;
-            }
-            if (
-              event.key === "Enter" &&
-              plainKey &&
-              emojiKeyboardSelected &&
-              activeEmojiSuggestion
-            ) {
-              event.preventDefault();
-              insertEmoji(activeEmojiSuggestion);
-              return;
-            }
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              clearEmojiQuery();
-              return;
-            }
-          }
+          if (emoji.onKeyDown(event)) return;
           const sending =
             event.key === "Enter" &&
             (enterToSend ? !event.shiftKey : event.ctrlKey || event.metaKey);
@@ -1507,10 +1297,7 @@ export const Composer = forwardRef<
           )}
         >
           <div
-            className={cn(
-              "flex items-end gap-1",
-              isLongText ? "order-2" : "",
-            )}
+            className={cn("flex items-end gap-1", isLongText ? "order-2" : "")}
           >
             {onSendFirst ? null : (
               <DropdownMenu
@@ -1518,10 +1305,7 @@ export const Composer = forwardRef<
                   if (open) void preloadMediaScreen().catch(() => {});
                 }}
               >
-                <DropdownMenuTrigger
-                  className={iconButton}
-                  aria-label="Attach"
-                >
+                <DropdownMenuTrigger className={iconButton} aria-label="Attach">
                   <Plus size={24} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -1537,12 +1321,7 @@ export const Composer = forwardRef<
                         "bg-[#007bfc]",
                         mediaInputRef,
                       ],
-                      [
-                        "Document",
-                        FileText,
-                        "bg-[#7f66ff]",
-                        documentInputRef,
-                      ],
+                      ["Document", FileText, "bg-[#7f66ff]", documentInputRef],
                       ["Camera", Camera, "bg-[#ff2e74]", cameraInputRef],
                       ["Audio", MusicNotes, "bg-[#ff7a1a]", audioInputRef],
                     ] as const
@@ -1570,7 +1349,9 @@ export const Composer = forwardRef<
             {emojiButton}
           </div>
           {messageBox}
-          <div className={cn("flex items-end", isLongText && "order-3 ml-auto")}>
+          <div
+            className={cn("flex items-end", isLongText && "order-3 ml-auto")}
+          >
             {canSend ||
             editing ||
             slowLeft > 0 ||

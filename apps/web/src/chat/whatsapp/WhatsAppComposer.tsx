@@ -8,6 +8,8 @@ import { useChatProfile } from "../../services/chat";
 import { isTouchOnlyDevice, useChatPrefs } from "../../store/chatPrefs.store";
 import { chatIconButton } from "../ChatControls";
 import { EmojiPanel } from "../EmojiPanel";
+import { EmojiSuggestions } from "../EmojiSuggestions";
+import { useEmojiAutocomplete } from "../useEmojiAutocomplete";
 
 export const WHATSAPP_COMPOSER_ID = "whatsapp-composer";
 const MAX_HEIGHT = 128;
@@ -26,6 +28,15 @@ export function WhatsAppComposer({
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const emojiRef = useRef<HTMLDivElement>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const autocomplete = useEmojiAutocomplete({
+    textareaRef: boxRef,
+    blocked: emojiOpen,
+    maxLength: WHATSAPP_CHAT_TEXT_MAX,
+    onInsert: setText,
+  });
+  const clearAutocomplete = autocomplete.clear;
+  useEffect(() => clearAutocomplete(), [chatId, clearAutocomplete]);
+
   // As Chat's own box: Settings › Chats › Enter is send.
   const prefs = useChatPrefs();
   const accountEnterToSend = useChatProfile().data?.enterToSend ?? true;
@@ -78,13 +89,15 @@ export function WhatsAppComposer({
     const words = text.trim();
     if (!words) return;
     onSend(words);
+    clearAutocomplete();
     setText("");
     setEmojiOpen(false);
     boxRef.current?.focus({ preventScroll: true });
   }
 
   return (
-    <div className="flex items-end gap-1.5 px-2 pt-2">
+    <div className="relative flex items-end gap-1.5 px-2 pt-2">
+      {autocomplete.tray ? <EmojiSuggestions {...autocomplete.tray} /> : null}
       <div ref={emojiRef} className="relative flex">
         {emojiOpen ? (
           <EmojiPanel
@@ -95,7 +108,10 @@ export function WhatsAppComposer({
         <button
           type="button"
           className={`${chatIconButton} size-11`}
-          onClick={() => setEmojiOpen((open) => !open)}
+          onClick={() => {
+            clearAutocomplete();
+            setEmojiOpen((open) => !open);
+          }}
           aria-label="Emoji"
           aria-expanded={emojiOpen}
         >
@@ -111,8 +127,20 @@ export function WhatsAppComposer({
           value={text}
           maxLength={WHATSAPP_CHAT_TEXT_MAX}
           placeholder="Type a message"
-          onChange={(event) => setText(event.target.value)}
+          {...autocomplete.aria}
+          onChange={(event) => {
+            setText(event.currentTarget.value);
+            autocomplete.refresh(event.currentTarget);
+          }}
+          onClick={(event) => autocomplete.refresh(event.currentTarget)}
+          onSelect={(event) => autocomplete.refresh(event.currentTarget)}
+          onBlur={clearAutocomplete}
+          onCompositionStart={autocomplete.onCompositionStart}
+          onCompositionEnd={(event) =>
+            autocomplete.onCompositionEnd(event.currentTarget)
+          }
           onKeyDown={(event) => {
+            if (autocomplete.onKeyDown(event)) return;
             if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
             const sends = enterToSend
               ? !event.shiftKey

@@ -163,7 +163,11 @@ test("arrow keys make selection explicit and Enter then inserts", async ({
   await expect(box).toHaveAttribute("aria-controls", listboxId!);
   await expect(box).not.toHaveAttribute("aria-activedescendant");
   await expect(options.nth(0)).toHaveAttribute("aria-selected", "true");
-  await box.press("ArrowDown");
+  await box.press("ArrowRight");
+  await expect(box).toHaveAttribute("aria-activedescendant", secondOptionId!);
+  await box.press("ArrowLeft");
+  await expect(box).toHaveAttribute("aria-activedescendant", firstOptionId!);
+  await box.press("ArrowRight");
   await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
   await expect(box).toHaveAttribute("aria-activedescendant", secondOptionId!);
   const highlighted = await optionEmoji(options.nth(1));
@@ -234,10 +238,7 @@ test("explicit selection resets when the query or caret changes", async ({
   await expect(box).toHaveValue(":funnyy");
 
   await box.fill("Hi :fir there");
-  await box.press("Home");
-  for (let position = 0; position < 7; position += 1) {
-    await box.press("ArrowRight");
-  }
+  await setCaret(box, "Hi :fir".length);
   await box.press("e");
   await expect(options.first()).toBeVisible();
   await box.press("ArrowDown");
@@ -246,9 +247,8 @@ test("explicit selection resets when the query or caret changes", async ({
     (await options.nth(1).getAttribute("id"))!,
   );
 
-  await box.press("ArrowLeft");
-  await expect(options).toHaveCount(0);
-  await expect(box).not.toHaveAttribute("aria-controls");
+  await setCaret(box, "Hi :fir".length);
+  await expect(options.first()).toBeVisible();
   await expect(box).not.toHaveAttribute("aria-activedescendant");
 });
 
@@ -418,4 +418,40 @@ test.describe("on a phone", () => {
     await options.first().tap();
     await expect(box).toHaveValue(emoji);
   });
+});
+
+test("a closing colon stays part of the shortcode replacement", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  await box.pressSequentially("Hi :smile:");
+  const option = emojiOptions(page).first();
+  await expect(option).toBeVisible();
+  const emoji = await optionEmoji(option);
+  await box.press("Tab");
+  await expect(box).toHaveValue(`Hi ${emoji}`);
+});
+
+test("returning to a shortcode after a space lets you replace the whole token", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  await box.pressSequentially(":party: ");
+  const options = emojiOptions(page);
+  await expect(options).toHaveCount(0);
+  await box.press("ArrowLeft");
+  await box.press("ArrowLeft");
+  await expect(options.first()).toBeVisible();
+  await box.press("Escape");
+  await expect(options).toHaveCount(0);
+  await box.press("End");
+  await setCaret(box, 2);
+  await expect(options.first()).toBeVisible();
+  const emoji = await optionEmoji(options.first());
+  await box.press("Tab");
+  await expect(box).toHaveValue(`${emoji} `);
+  await box.pressSequentially("!");
+  await expect(box).toHaveValue(`${emoji}! `);
 });
