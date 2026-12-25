@@ -106,3 +106,69 @@ test("a sign-out question goes away when another account signs in in another tab
   await otherTab.reload();
   await expect(question).toBeHidden();
 });
+
+test("a sign-out answered just before another account signs in is not done as that account", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const learner = await academy.signedInLearner("answered");
+  await academy.onAnotherDevice(learner);
+  await page.goto("/settings/security");
+  await page
+    .getByRole("button", { name: "Verify identity to view sessions" })
+    .click();
+  await expect(page.getByText("We sent a 6-digit code")).toBeVisible();
+  await page
+    .getByRole("dialog", { name: "Verify your identity" })
+    .getByRole("textbox", { name: "Verification code" })
+    .fill(await academy.emailedCode(learner.email));
+  await page
+    .getByRole("button", { name: "Sign out all other devices" })
+    .click();
+  const question = page.getByRole("dialog", {
+    name: "Sign out all other devices?",
+  });
+  const confirm = question.getByRole("button", { name: "Sign out all" });
+  await expect(confirm).toBeVisible();
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/auth/sessions/revoke-all"))
+      asked.push(request.method());
+  });
+
+  // A slow step back: what was confirmed runs only once it has arrived.
+  await page.evaluate(() => {
+    const back = history.back.bind(history);
+    const later = window.setTimeout.bind(window) as (
+      run: TimerHandler,
+      ms?: number,
+    ) => number;
+    history.back = () => {};
+    window.setTimeout = ((run: TimerHandler, ms?: number) =>
+      later(run, ms === 1_000 ? 600_000 : ms)) as typeof window.setTimeout;
+    Object.assign(window, { stepBack: back });
+  });
+  await confirm.click();
+  await expect(question).toBeHidden();
+
+  const otherTab = await context.newPage();
+  await context.clearCookies();
+  await otherTab.goto("/");
+  await otherTab.waitForFunction(
+    () => localStorage.getItem("veolms-session-present") === null,
+  );
+  const next = await academy.signedInLearner("not_asked");
+  await otherTab.reload();
+  // This tab has heard of the other account.
+  await page.waitForFunction(
+    (id) => sessionStorage.getItem("veolms-auth-identity")?.includes(id),
+    next.userId,
+    { timeout: 30_000 },
+  );
+  await page.evaluate(() =>
+    (window as unknown as { stepBack: () => void }).stepBack(),
+  );
+  await page.waitForTimeout(1_500);
+  expect(asked).toEqual([]);
+});
