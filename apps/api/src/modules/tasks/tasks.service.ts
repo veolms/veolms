@@ -340,25 +340,30 @@ export function createTasksService({
     const now = new Date();
     const offset = decodeOffset(query.cursor);
     const limit = query.limit ?? TASKS_PAGE_SIZE;
-    const rows = await repository.listTasks(
-      database,
-      {
-        viewerId: userId,
-        scope: query.scope,
-        status: query.status,
-        assignee: query.assignee === "me" ? userId : query.assignee,
-        creatorId: query.creator,
-        priority: query.priority,
-        category: query.category,
-        roomId: query.roomId,
-        overdueBefore: query.overdue ? indiaClock(now).date : undefined,
-        stuckBefore: query.stuck ? stuckBefore(now) : undefined,
-        search: query.search || undefined,
-      },
-      query.sort,
-      offset,
-      limit,
-    );
+    const today = indiaClock(now).date;
+    const filters: repository.TaskFilters = {
+      viewerId: userId,
+      scope: query.scope,
+      // The contract lets only these words through.
+      statuses: query.status?.split(",") as repository.TaskFilters["statuses"],
+      exceptStatuses: Boolean(query.exceptStatus),
+      assignee: query.assignee === "me" ? userId : query.assignee,
+      creatorId: query.creator,
+      priorities: query.priority?.split(",") as TaskPriority[] | undefined,
+      exceptPriorities: Boolean(query.exceptPriority),
+      category: query.category,
+      roomId: query.roomId,
+      today,
+      stuckSince: stuckBefore(now),
+      overdueBefore: query.overdue ? today : undefined,
+      stuckBefore: query.stuck ? stuckBefore(now) : undefined,
+      search: query.search || undefined,
+    };
+    const [rows, total, manage] = await Promise.all([
+      repository.listTasks(database, filters, query.sort, offset, limit),
+      repository.countMatching(database, filters),
+      access.canManage(userId),
+    ]);
     const page = rows.slice(0, limit);
     const [people, roomTitles] = await Promise.all([
       peopleFor(database, peopleIn(page)),
@@ -371,7 +376,12 @@ export function createTasksService({
       ]),
     ]);
     return {
-      items: page.map((row) => presentSummary(row, people, roomTitles, now)),
+      // The same rule as `powers`, with the right asked once for the page.
+      items: page.map((row) => ({
+        ...presentSummary(row, people, roomTitles, now),
+        canChange: manage || access.isOwner(userId, row),
+      })),
+      total,
       nextCursor: rows.length > limit ? String(offset + limit) : null,
     };
   }
@@ -380,6 +390,7 @@ export function createTasksService({
     userId: string,
     scope: TaskListQuery["scope"],
     roomId?: string,
+    assignee?: string,
   ): Promise<TaskStatsResponse> {
     if (scope === "team" && !(await access.canReadAll(userId))) {
       throw forbidden();
@@ -389,7 +400,13 @@ export function createTasksService({
     const stuck = stuckBefore(now);
     const counts = await repository.countTasks(
       database,
-      { viewerId: userId, scope, roomId },
+      // Only the team's counts narrow to a person: the others are your own.
+      {
+        viewerId: userId,
+        scope,
+        roomId,
+        assignee: scope === "team" ? assignee : undefined,
+      },
       today,
       stuck,
     );
@@ -403,8 +420,10 @@ export function createTasksService({
       database,
       perPerson.map((row) => row.assignee_id),
     );
+    const unowned = perPerson.find((row) => !row.assignee_id);
     return {
       ...counts,
+      nobody: (unowned?.todo ?? 0) + (unowned?.doing ?? 0),
       people: perPerson.flatMap((row) => {
         const person = row.assignee_id
           ? people.get(row.assignee_id)

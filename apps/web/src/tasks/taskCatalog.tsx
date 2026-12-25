@@ -1,8 +1,9 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { WarningIcon as Warning } from "@phosphor-icons/react/Warning";
 import type { Icon } from "@phosphor-icons/react";
-import type { TaskEvent, TaskStatus, TaskSummary } from "@veolms/contracts";
+import type { TaskEvent, TaskPriority, TaskStatus } from "@veolms/contracts";
 
 /** How a status is drawn: on a card, a chip, the picker and the timeline. */
 export interface TaskStatusInfo {
@@ -20,7 +21,7 @@ export const TASK_STATUSES: Record<TaskStatus, TaskStatusInfo> = {
     label: "To do",
     icon: Circle,
     weight: "bold",
-    tone: "text-(--accent-ink,var(--accent))",
+    tone: "text-(--text)",
     description: "Not started yet",
   },
   doing: {
@@ -85,27 +86,21 @@ export function describeTaskEvent(event: TaskEvent): string {
   const from = event.from ?? "";
   switch (event.kind) {
     case "created":
-      return "created the task";
+      return "made the task";
     case "assigned":
-      return from
-        ? `changed the assignee from ${from} to ${to || "nobody"}`
-        : to
-          ? `gave the task to ${to}`
-          : "left the task with nobody";
+      return to ? `gave it to ${to}` : `took it off ${from || "everybody"}`;
     case "forwarded":
-      return from
-        ? `forwarded the task from ${from} to ${to}`
-        : `forwarded the task to ${to}`;
+      return `forwarded it to ${to}`;
     case "status":
-      return `moved it from ${from} to ${to}`;
+      return `moved it to ${to}`;
     case "title":
-      return `renamed it from "${from}" to "${to}"`;
+      return `renamed it to “${to}”`;
     case "due":
       return to ? `set the due day to ${dueLabel(to)}` : "took off the due day";
     case "priority":
-      return `changed the priority from ${from} to ${to}`;
+      return `set the priority to ${to}`;
     case "description":
-      return "edited the description";
+      return "edited the details";
     case "comment":
       return to ? `commented: ${to}` : "commented";
     case "attachment":
@@ -113,9 +108,88 @@ export function describeTaskEvent(event: TaskEvent): string {
   }
 }
 
-/** Open and stuck for days, or late: what a card flags. */
-export function taskFlags(task: TaskSummary): string[] {
-  return [task.overdue ? "Overdue" : "", task.stuck ? "Stuck" : ""].filter(
-    Boolean,
+export const TASK_PRIORITIES: Record<
+  TaskPriority,
+  { label: string; tone: string; bars: number }
+> = {
+  urgent: {
+    label: "Urgent",
+    tone: "text-rose-600 [:root[data-theme=dark]_&]:text-rose-300",
+    bars: 0,
+  },
+  high: {
+    label: "High",
+    tone: "text-amber-600 [:root[data-theme=dark]_&]:text-amber-300",
+    bars: 3,
+  },
+  medium: {
+    label: "Medium",
+    tone: "text-blue-600 [:root[data-theme=dark]_&]:text-blue-300",
+    bars: 2,
+  },
+  low: { label: "Low", tone: "text-(--muted)", bars: 1 },
+};
+
+/** Three bars, the unused ones faint; a red triangle for urgent. */
+export function TaskPriorityIcon({
+  priority,
+  size = 17,
+}: {
+  priority: TaskPriority;
+  size?: number;
+}) {
+  const { tone, bars } = TASK_PRIORITIES[priority];
+  if (!bars)
+    return (
+      <Warning
+        size={size}
+        weight="fill"
+        aria-hidden="true"
+        className={`shrink-0 ${tone}`}
+      />
+    );
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      aria-hidden="true"
+      className={`shrink-0 ${tone}`}
+    >
+      {[
+        [1.5, 9, 5],
+        [6.5, 5.5, 8.5],
+        [11.5, 2, 12],
+      ].map(([x, y, height], index) => (
+        <rect
+          key={x}
+          x={x}
+          y={y}
+          width="3"
+          height={height}
+          rx="1"
+          opacity={index < bars ? 1 : 0.32}
+        />
+      ))}
+    </svg>
   );
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const days = (count: number) => `${count} day${count === 1 ? "" : "s"}`;
+
+export function lateBy(dueOn: string): string {
+  const late = Math.round(
+    (Date.parse(dayFromToday()) - Date.parse(dueOn)) / DAY_MS,
+  );
+  // The server's day is India's: late there can still be today here.
+  return late > 0 ? `${days(late)} late` : "Late";
+}
+
+export function stuckFor(statusChangedAt: string): string {
+  return `Stuck for ${days(Math.floor((Date.now() - Date.parse(statusChangedAt)) / DAY_MS))}`;
+}
+
+export const TASK_STUCK_TONE =
+  "text-orange-600 [:root[data-theme=dark]_&]:text-orange-300";

@@ -5,6 +5,7 @@ import type {
   TaskPriority,
   TaskStatus,
 } from "@veolms/database";
+import type { TaskStatusFilter } from "@veolms/contracts";
 import {
   sql,
   type Expression,
@@ -19,17 +20,24 @@ export type TaskScope = "mine" | "given" | "team";
 export interface TaskFilters {
   viewerId: string;
   scope: TaskScope;
-  status?: TaskStatus | "open";
+  /** Matches any of them; "open" is To do and Doing. */
+  statuses?: readonly (TaskStatusFilter | "open")[];
+  exceptStatuses?: boolean;
   /** A person's id, or "none" for unassigned. */
   assignee?: string;
   creatorId?: string;
-  priority?: TaskPriority;
+  priorities?: readonly TaskPriority[];
+  exceptPriorities?: boolean;
   category?: TaskCategory;
   roomId?: string;
+  /** India's today, for the Status filter's "overdue". */
+  today?: string;
   /** India's today: open tasks due before it are overdue. */
   overdueBefore?: string;
   /** Tasks that entered Doing before this are stuck. */
   stuckBefore?: Date;
+  /** The same moment, for the Status filter's "stuck". */
+  stuckSince?: Date;
   search?: string;
 }
 
@@ -63,12 +71,29 @@ function filterExpression(
       sql<SqlBool>`tasks.assignee_id is distinct from ${v}::uuid`,
     );
   }
-  if (f.status === "open") all.push(eb("tasks.status", "<>", "done"));
-  else if (f.status) all.push(eb("tasks.status", "=", f.status));
+  if (f.statuses?.length) {
+    const any = sql<SqlBool>`(${sql.join(
+      f.statuses.map((choice) =>
+        choice === "open"
+          ? sql`tasks.status <> 'done'`
+          : choice === "overdue"
+            ? sql`(tasks.status <> 'done' and coalesce(tasks.due_on < ${f.today}::date, false))`
+            : choice === "stuck"
+              ? sql`(tasks.status = 'doing' and tasks.status_changed_at < ${f.stuckSince})`
+              : sql`tasks.status = ${choice}`,
+      ),
+      sql` or `,
+    )})`;
+    all.push(f.exceptStatuses ? eb.not(any) : any);
+  }
   if (f.assignee === "none") all.push(eb("tasks.assignee_id", "is", null));
   else if (f.assignee) all.push(eb("tasks.assignee_id", "=", f.assignee));
   if (f.creatorId) all.push(eb("tasks.created_by", "=", f.creatorId));
-  if (f.priority) all.push(eb("tasks.priority", "=", f.priority));
+  if (f.priorities?.length) {
+    all.push(
+      eb("tasks.priority", f.exceptPriorities ? "not in" : "in", f.priorities),
+    );
+  }
   if (f.category) all.push(eb("tasks.category", "=", f.category));
   if (f.roomId) {
     all.push(
@@ -169,6 +194,19 @@ export async function listTasks(
     .execute();
 }
 
+/** How many tasks match, on every page. */
+export async function countMatching(
+  database: DatabaseExecutor,
+  filters: TaskFilters,
+): Promise<number> {
+  const row = await database
+    .selectFrom("tasks")
+    .where((eb) => filterExpression(eb, filters))
+    .select(sql<number>`count(*)::int`.as("total"))
+    .executeTakeFirstOrThrow();
+  return row.total;
+}
+
 /** Counts over a scope; `status` is left out of the filters so every chip has its number. */
 export async function countTasks(
   database: DatabaseExecutor,
@@ -207,9 +245,9 @@ export async function countOpenTasksByPerson(
   today: string,
   stuckBefore: Date,
 ) {
+  // The row without a person counts what nobody has.
   return await database
     .selectFrom("tasks")
-    .where("tasks.assignee_id", "is not", null)
     .where("tasks.status", "<>", "done")
     .select([
       "tasks.assignee_id",

@@ -1,0 +1,106 @@
+import type { Icon } from "@phosphor-icons/react";
+import { useState, type ReactElement, type ReactNode } from "react";
+
+import { Drawer, DrawerContent, DrawerTitle } from "../components/ui/drawer";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "../components/ui/popover";
+import { useSidePanelVariant } from "../components/useSidePanelVariant";
+
+/**
+ * A small window at its own button (Forward, Delete): a round icon, a title
+ * and one line, then the rest. A sheet from the bottom on a phone.
+ */
+export function SmallWindow({
+  trigger,
+  open: openProp,
+  onOpenChange,
+  icon: WindowIcon,
+  title,
+  line,
+  danger = false,
+  children,
+}: {
+  trigger: ReactElement;
+  /** Left out: the button opens it. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  icon: Icon;
+  title: string;
+  line: string;
+  danger?: boolean;
+  children: (close: () => void) => ReactNode;
+}) {
+  const phone = useSidePanelVariant() === "phone";
+  const [own, setOwn] = useState(false);
+  const open = openProp ?? own;
+  const setOpen = (next: boolean) => {
+    setOwn(next);
+    onOpenChange?.(next);
+  };
+  const body = (
+    // A press or a key in here is not one on the row behind.
+    <div
+      className="flex min-h-0 flex-col gap-3.5 overflow-y-auto overscroll-contain p-4"
+      onClick={(event) => event.stopPropagation()}
+    >
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className={`grid size-10 shrink-0 place-items-center rounded-full bg-(--surface-strong) ${danger ? "text-rose-500" : "text-(--muted)"}`}
+        >
+          <WindowIcon size={19} />
+        </span>
+        <span className="min-w-0">
+          <span className="block text-sm font-bold text-(--text)">{title}</span>
+          <span className="block text-xs/5 text-(--muted)">{line}</span>
+        </span>
+      </div>
+      {children(() => setOpen(false))}
+    </div>
+  );
+
+  if (phone)
+    return (
+      <>
+        <span
+          className="contents"
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpen(true);
+          }}
+        >
+          {trigger}
+        </span>
+        <Drawer open={open} onOpenChange={setOpen} showSwipeHandle>
+          <DrawerContent
+            aria-label={title}
+            className="bg-(--surface) data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)]"
+          >
+            <DrawerTitle className="sr-only">{title}</DrawerTitle>
+            <div className="flex min-h-0 flex-col pb-(--app-inset-bottom)">
+              {body}
+            </div>
+          </DrawerContent>
+        </Drawer>
+      </>
+    );
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={trigger}
+        onClick={(event) => event.stopPropagation()}
+      />
+      <PopoverContent
+        align="end"
+        aria-label={title}
+        className="flex w-88 max-w-[calc(100vw-1.5rem)]! flex-col overflow-hidden p-0"
+      >
+        {body}
+      </PopoverContent>
+    </Popover>
+  );
+}

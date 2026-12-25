@@ -56,14 +56,16 @@ export function useUpdateTask(taskId: string) {
   });
 }
 
-export function useForwardTask(taskId: string) {
+/** `taskId` is given here, or with each call (a list's rows). */
+export function useForwardTask(taskId?: string) {
   const storeTask = useStoreTask();
   return useMutation<
     TaskDetailResponse,
     ApiError,
-    { assigneeId: string; note?: string }
+    { assigneeId: string; note?: string; taskId?: string }
   >({
-    mutationFn: (body) => tasksService.forward(taskId, body),
+    mutationFn: ({ taskId: own = taskId!, ...body }) =>
+      tasksService.forward(own, body),
     onSuccess: storeTask,
   });
 }

@@ -50,6 +50,7 @@ export function SupportComposer({
   minHeightClassName = "min-h-36",
   actions,
   allowAttach = true,
+  allowFormatting = true,
   className = "",
 }: {
   state: SupportDraftState;
@@ -63,6 +64,8 @@ export function SupportComposer({
   actions?: ReactNode;
   /** False when only the text can change (editing a sent message). */
   allowAttach?: boolean;
+  /** False for a box with the paperclip alone (New task's details). */
+  allowFormatting?: boolean;
   className?: string;
 }) {
   const [editor, setEditor] = useState<DiscussionEditorController | null>(null);
@@ -117,7 +120,7 @@ export function SupportComposer({
       ) : null}
       {/* Formatting, files and the send button, all in the box. */}
       <div className="flex min-h-14 items-center gap-1 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-2">
-        {editor ? (
+        {editor && allowFormatting ? (
           <CommentFormattingToolbar
             editor={editor}
             formattingState={formatting}

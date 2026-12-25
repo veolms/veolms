@@ -4,6 +4,7 @@ import type {
   TaskForwardRequest,
   TaskFromMessageRequest,
   TaskListQuery,
+  TaskStatsQuery,
   TaskUpdateRequest,
 } from "@veolms/contracts";
 import { httpError } from "../../lib/errors.ts";
@@ -121,13 +122,14 @@ export function createTasksController({ service }: { service: TasksService }) {
 
   async function stats(
     request: FastifyRequest<{
-      Querystring: { scope: TaskListQuery["scope"]; roomId?: string };
+      Querystring: TaskStatsQuery;
     }>,
   ) {
     return await service.stats(
       request.user!.id,
       request.query.scope,
       request.query.roomId,
+      request.query.assignee,
     );
   }
 

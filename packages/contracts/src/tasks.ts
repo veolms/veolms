@@ -240,15 +240,36 @@ export const taskCommentEditRequestSchema = z.strictObject({
 export const taskScopeSchema = z.enum(["mine", "given", "team"]);
 export type TaskScope = z.infer<typeof taskScopeSchema>;
 
+/** What a list's Status filter can hold: the three states and the two flags. */
+export const taskStatusFilters = [...taskStatuses, "overdue", "stuck"] as const;
+export type TaskStatusFilter = (typeof taskStatusFilters)[number];
+
+/** Words with a comma between: "todo,doing". */
+const wordList = (words: readonly string[]) =>
+  z
+    .string()
+    .max(100)
+    .refine(
+      (value) => value.split(",").every((word) => words.includes(word)),
+      "Not a choice",
+    );
+
 export const taskListQuerySchema = z.strictObject({
   scope: taskScopeSchema.default("mine"),
-  /** Left out: every status. */
-  /** "open": To do and Doing together. */
-  status: z.union([taskStatusSchema, z.literal("open")]).optional(),
+  /**
+   * Left out: every status. Several choices show a task matching any of them.
+   * "open": To do and Doing together.
+   */
+  status: wordList([...taskStatusFilters, "open"]).optional(),
+  /** "1": all but the chosen statuses. */
+  exceptStatus: z.enum(["1"]).optional(),
   /** A person's id, "me" or "none" (unassigned). Team scope only. */
   assignee: z.union([z.literal("me"), z.literal("none"), z.uuid()]).optional(),
   creator: z.uuid().optional(),
-  priority: taskPrioritySchema.optional(),
+  /** One or several. */
+  priority: wordList(taskPriorities).optional(),
+  /** "1": all but the chosen priorities. */
+  exceptPriority: z.enum(["1"]).optional(),
   category: taskCategorySchema.optional(),
   /** Only tasks made from this chat. */
   roomId: z.uuid().optional(),
@@ -263,8 +284,15 @@ export const taskListQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(TASKS_PAGE_SIZE),
 });
 export type TaskListQuery = z.infer<typeof taskListQuerySchema>;
+export const taskListItemSchema = taskSummarySchema.extend({
+  /** As `canChange` of the detail answer: the row's fields can be changed. */
+  canChange: z.boolean(),
+});
+export type TaskListItem = z.infer<typeof taskListItemSchema>;
 export const taskListResponseSchema = z.object({
-  items: z.array(taskSummarySchema),
+  items: z.array(taskListItemSchema),
+  /** How many tasks match, on every page. */
+  total: z.number().int(),
   nextCursor: z.string().nullable(),
 });
 export type TaskListResponse = z.infer<typeof taskListResponseSchema>;
@@ -272,14 +300,19 @@ export type TaskListResponse = z.infer<typeof taskListResponseSchema>;
 /** The counts on the chips and the team overview. */
 export const taskStatsQuerySchema = z.strictObject({
   scope: taskScopeSchema.default("mine"),
+  /** Only the counts of this person ("none": nobody). Team scope only. */
+  assignee: z.union([z.literal("none"), z.uuid()]).optional(),
   roomId: z.uuid().optional(),
 });
+export type TaskStatsQuery = z.infer<typeof taskStatsQuerySchema>;
 export const taskStatsResponseSchema = z.object({
   todo: z.number().int(),
   doing: z.number().int(),
   done: z.number().int(),
   overdue: z.number().int(),
   stuck: z.number().int(),
+  /** Open tasks nobody has (team scope only). */
+  nobody: z.number().int().optional(),
   /** Per person, over their open tasks (team scope only). */
   people: z
     .array(

@@ -610,3 +610,84 @@ await test("the daily reminder tells each assignee their open tasks, once a day"
 });
 
 await flow.close();
+
+await test("the list says which rows may be changed, and counts all that match, with the rights of opening a task", async () => {
+  const made = await makeTask(ann.client, {
+    title: "rights-row for Bob",
+    assigneeId: eve.userId,
+  });
+  await ok(
+    await admin.post(`/v1/tasks/${made.task.id}/forward`, {
+      assigneeId: bob.userId,
+    }),
+  );
+  const row = async (who: typeof ann.client, query = "") =>
+    ok<TaskListResponse>(await who.get(`/v1/tasks?search=rights-row${query}`));
+  // Its maker and its assignee change it; who only had it does not.
+  assert.equal((await row(bob.client)).items[0]?.canChange, true);
+  assert.equal(
+    (await row(ann.client, "&scope=given")).items[0]?.canChange,
+    true,
+  );
+  assert.equal((await row(admin, "&scope=team")).items[0]?.canChange, true);
+  // Eve had it and passed it on by the manager's hand: no part now.
+  assert.equal((await row(eve.client)).total, 0);
+  assert.equal((await row(eve.client, "&scope=given")).total, 0);
+  const paged = await row(admin, "&scope=team&limit=1");
+  assert.equal(paged.total, 1);
+});
+
+await test("status and priority take several choices and all but them; the counts narrow to a person", async () => {
+  const mk = (title: string, body: Record<string, unknown> = {}) =>
+    makeTask(admin, {
+      title: `pick-${title}`,
+      assigneeId: eve.userId,
+      ...body,
+    });
+  await mk("low", { priority: "low" });
+  await mk("late", { priority: "urgent", dueOn: "2020-01-01" });
+  const doing = await mk("doing");
+  await ok(
+    await admin.patch(`/v1/tasks/${doing.task.id}`, { status: "doing" }),
+  );
+  const titles = async (query: string) =>
+    ok<TaskListResponse>(
+      await eve.client.get(`/v1/tasks?search=pick-&${query}`),
+    )
+      .items.map((task) => task.title)
+      .sort();
+  assert.deepEqual(await titles("status=overdue,doing"), [
+    "pick-doing",
+    "pick-late",
+  ]);
+  // A task without a day is not overdue, so it stays when overdue is left out.
+  assert.deepEqual(await titles("status=overdue&exceptStatus=1"), [
+    "pick-doing",
+    "pick-low",
+  ]);
+  assert.deepEqual(await titles("priority=low,urgent"), [
+    "pick-late",
+    "pick-low",
+  ]);
+  assert.deepEqual(await titles("priority=low&exceptPriority=1"), [
+    "pick-doing",
+    "pick-late",
+  ]);
+  // The words the page sent before still work.
+  assert.deepEqual(await titles("status=open"), [
+    "pick-doing",
+    "pick-late",
+    "pick-low",
+  ]);
+  assert.equal((await eve.client.get("/v1/tasks?status=nonsense")).status, 400);
+
+  const counts = ok<{ todo: number; doing: number; nobody: number }>(
+    await admin.get(`/v1/tasks/stats?scope=team&assignee=${eve.userId}`),
+  );
+  const all = ok<{ todo: number; doing: number }>(
+    await admin.get("/v1/tasks/stats?scope=team"),
+  );
+  assert.ok(counts.todo >= 2 && counts.todo < all.todo);
+  assert.ok(counts.doing >= 1);
+  assert.ok(counts.nobody >= 1);
+});

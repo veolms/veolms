@@ -889,6 +889,7 @@ export function useAcademyPageContent({
           context={
             {
               onNavigateBack: showPageBackButton ? onNavigateBack : undefined,
+              sidebarPreferences,
             } satisfies ExtensionPageOutletContext
           }
         />
