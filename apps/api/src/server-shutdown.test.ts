@@ -4,7 +4,7 @@ import { once } from "node:events";
 import http from "node:http";
 import net from "node:net";
 import { createInterface } from "node:readline";
-import { test, type TestContext } from "node:test";
+import { describe, test, type TestContext } from "node:test";
 
 async function startServer(t: TestContext) {
   const child = fork(new URL("./server-shutdown.fixture.ts", import.meta.url), {
@@ -130,6 +130,59 @@ await test("with no requests it closes at once", async (t) => {
   assert.ok(lines.includes("hook-ran"));
   assert.ok(ms < 2000, `took ${ms} ms`);
 });
+
+// Both wait for the shutdown's time limits, so they run side by side.
+await describe(
+  "requests that outlast the streams",
+  { concurrency: true },
+  () => {
+    void test("a slow request is answered after the streams are cut", async (t) => {
+      const server = await startServer(t);
+      const stream = await get(server.url("/stream"));
+      let from = 0;
+      const cut = new Promise<number>((resolve) => {
+        stream.on("error", () => {});
+        stream.once("close", () => resolve(Date.now() - from));
+      });
+      stream.resume();
+      const answer = get(server.url("/very-slow")).then(async (response) => {
+        let body = "";
+        for await (const chunk of response) body += chunk;
+        return { status: response.statusCode, body };
+      });
+      // Handled here as well, so a cut request fails only the assertion below.
+      answer.catch(() => {});
+      await server.line("very-slow-started");
+
+      from = Date.now();
+      server.shutdown();
+      const cutMs = await cut;
+      const { code, lines } = await server.ended();
+
+      // Well before the 9 s of the other requests, also on a busy computer.
+      assert.ok(cutMs > 4500 && cutMs < 8500, `stream cut at ${cutMs} ms`);
+      assert.deepEqual(await answer, { status: 200, body: "answered" });
+      assert.equal(code, 0);
+      assert.ok(lines.includes("hook-ran"), "the onClose hooks ran");
+      assert.ok(lines.includes("database-closed"), "the database was closed");
+    });
+
+    void test("a request that never ends does not keep the app from closing", async (t) => {
+      const server = await startServer(t);
+      // The server cuts it off.
+      get(server.url("/never")).catch(() => {});
+      await server.line("never-started");
+
+      server.shutdown();
+      const { code, lines } = await server.ended();
+
+      // 1 if the 10 s limit had ended the process.
+      assert.equal(code, 0);
+      assert.ok(lines.includes("hook-ran"), "the onClose hooks ran");
+      assert.ok(lines.includes("database-closed"), "the database was closed");
+    });
+  },
+);
 
 await test("an uncaught exception closes the app and exits 1", async (t) => {
   const server = await startServer(t);

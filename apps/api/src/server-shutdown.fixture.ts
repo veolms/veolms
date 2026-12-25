@@ -30,6 +30,18 @@ app.get("/slow", async () => {
   return "answered";
 });
 
+// Longer than event streams are left open, shorter than a shutdown waits.
+app.get("/very-slow", async () => {
+  report("very-slow-started");
+  await new Promise((resolve) => setTimeout(resolve, 6500));
+  return "answered";
+});
+
+app.get("/never", async () => {
+  report("never-started");
+  await new Promise(() => {});
+});
+
 app.get("/throw", async () => {
   setImmediate(() => {
     throw new Error("thrown on purpose");
