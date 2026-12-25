@@ -200,6 +200,16 @@ export function LinkDrawer({
   useModalLayer(panelRef, onClose);
   // The address changed under the drawer: its Back entry goes on top again.
   useEffect(scheduleActiveLayerRestoration, [link?.id]);
+  // The button pressed may be gone or disabled now: the focus stays in here.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (
+      !active ||
+      active === document.body ||
+      (active instanceof HTMLButtonElement && active.disabled)
+    )
+      panelRef.current?.focus({ preventScroll: true });
+  }, [link?.id, editing]);
 
   return (
     <SlideOverPanel
