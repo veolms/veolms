@@ -98,7 +98,11 @@ import { tidyDictation, useDictation } from "./useDictation";
 import { SpeakToTextBar } from "./SpeakToTextBar";
 import { fitSpeech, useSpeakToText } from "./useSpeakToText";
 import { quoteMediaOf, quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
-import { looksLikeAudioFile, useVoiceRecorder } from "./useVoiceRecorder";
+import {
+  looksLikeAudioFile,
+  useVoiceRecorder,
+  type VoiceRecording,
+} from "./useVoiceRecorder";
 import { WaitingVoice } from "./WaitingVoice";
 import { useAssistantName } from "../services/assistant";
 import {
@@ -861,8 +865,7 @@ export const Composer = forwardRef<
     }
   }
 
-  /** `waited`: it is the recording that waited in this chat. */
-  async function sendVoice(recording: DraftVoice | null, waited = false) {
+  async function sendVoice(recording: VoiceRecording | DraftVoice | null) {
     if (!recording) return;
     // A broken file is never sent as if it were fine: nobody could play it.
     if (!(await looksLikeAudioFile(recording.blob, recording.mimeType))) {
@@ -871,11 +874,13 @@ export const Composer = forwardRef<
       );
       return;
     }
-    if (waited && !(await chatDraftVoices.take(room.id, recording))) {
+    // One that waited in this chat, rather than one just recorded.
+    const waited = "clientId" in recording ? recording : null;
+    if (waited && !(await chatDraftVoices.take(waited))) {
       onError("That recording was already sent or deleted.");
       return;
     }
-    const clientId = recording.clientId ?? crypto.randomUUID();
+    const clientId = waited?.clientId ?? crypto.randomUUID();
     const message = {
       clientId,
       roomId: room.id,
@@ -912,7 +917,7 @@ export const Composer = forwardRef<
       client,
       viewerId,
       message,
-      waited ? () => chatDraftVoices.handedOver(room.id, recording) : undefined,
+      waited ? () => chatDraftVoices.handedOver(waited) : undefined,
     );
     onCancelReply();
   }
@@ -1578,8 +1583,8 @@ export const Composer = forwardRef<
         <WaitingVoice
           voice={waitingVoice}
           iconButton={iconButton}
-          onDelete={() => chatDraftVoices.delete(room.id)}
-          onSend={() => void sendVoice(waitingVoice, true)}
+          onDelete={() => chatDraftVoices.delete(waitingVoice)}
+          onSend={() => void sendVoice(waitingVoice)}
         />
       ) : staged ? (
         // Its place is kept, so the messages don't move under the screen.
