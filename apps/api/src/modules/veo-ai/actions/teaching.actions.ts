@@ -21,6 +21,7 @@ import {
 } from "@veolms/contracts";
 import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
+import { hasTests } from "../../coding-practice/shared/coding.suite.ts";
 import { defineAction, type LookContext } from "./action.ts";
 import {
   EXAMPLE,
@@ -65,6 +66,48 @@ const contentOf = (questions: readonly Question[] = []) =>
     })),
   }));
 const questionsOf = (quiz: Quiz) => contentOf(quiz.editableVersion?.questions);
+
+/** The newest version, which is the one we can read, must be what learners
+ * get: a quiz edited after it was published still gives its old questions. */
+function noNewerDraft(quiz: Quiz) {
+  if (
+    !quiz.editableVersion?.publishedAt &&
+    quiz.versions.some((one) => one.publishedAt)
+  )
+    throw refuse(
+      "UNPUBLISHED_CHANGES",
+      `The quiz "${quiz.title}" has changes that are not published: publish_quiz first, then swap_quiz_version on its lessons.`,
+    );
+}
+/** All that learners get when the quiz is shown on its lessons. */
+function learnersGet(quiz: Quiz) {
+  noNewerDraft(quiz);
+  const version = quiz.editableVersion;
+  if (quiz.assignments.some((one) => one.quizVersionId !== version?.id))
+    throw refuse(
+      "OLDER_VERSION_ON_LESSON",
+      `A lesson still has an older version of the quiz "${quiz.title}": swap_quiz_version first.`,
+    );
+  return {
+    description: quiz.description,
+    instructions: version?.instructions ?? null,
+    questions: questionsOf(quiz),
+    lessons: quiz.assignments.map((place) => ({
+      lessonId: place.lessonId,
+      required: place.required,
+      passPercentage: place.passPercentage,
+      maxAttempts: place.maxAttempts,
+      timeLimitSeconds: place.timeLimitSeconds,
+      shuffleQuestions: place.shuffleQuestions,
+      shuffleOptions: place.shuffleOptions,
+      feedbackMode: place.feedbackMode,
+      availableFrom: place.availableFrom,
+      availableUntil: place.availableUntil,
+    })),
+  };
+}
+const LESSON_LEFT_EMPTY =
+  "Open tries are closed without a score. A lesson that held only this quiz is hidden from learners.";
 
 const ofQuiz = { quizId: id };
 const exampleQuiz = { quizId: EXAMPLE };
@@ -207,6 +250,11 @@ const publishQuiz = defineAction({
     if (draft.questions.length === 0)
       throw refuse("QUIZ_NEEDS_QUESTION", "Add a question first.");
     const hides = !show && isShown(quiz);
+    if (show && !isShown(quiz) && quiz.assignments.length > 0)
+      throw refuse(
+        "OLDER_VERSION_ON_LESSON",
+        "Its lessons keep the version they have: publish with show false, then swap_quiz_version, then show_hide_quiz.",
+      );
     return {
       says: `Publish version ${quiz.versions.at(-1)?.versionNumber} of the quiz "${quiz.title}" with ${draft.questions.length} question(s), ${show ? "and show the quiz to learners" : "and keep the quiz hidden"}.`,
       live: isShown(quiz),
@@ -214,6 +262,7 @@ const publishQuiz = defineAction({
         status: quiz.status,
         draft: questionsOf(quiz),
         instructions: draft.instructions,
+        lessons: quiz.assignments.map((one) => one.lessonId),
       },
       after: {
         status: show ? "published" : "draft",
@@ -251,17 +300,16 @@ const showHideQuiz = defineAction({
     const quiz = await readQuiz(context, quizId);
     if (isShown(quiz) === show)
       throw refuse("ALREADY_SO", `The quiz is already ${quiz.status}.`);
-    const neverPublished = quiz.versions.every((one) => !one.publishedAt);
+    const shown = show ? learnersGet(quiz) : undefined;
     return {
       says: `${show ? "Show" : "Hide"} the quiz "${quiz.title}" ${show ? "to" : "from"} learners (on ${quiz.assignments.length} lesson(s)).`,
       live: isShown(quiz),
       before: {
         status: quiz.status,
         versions: quiz.versions.map((one) => one.id),
-        // Showing one that was never published freezes what it holds now.
-        ...(show && neverPublished ? { questions: questionsOf(quiz) } : {}),
+        ...(shown ? { hidden: shown } : {}),
       },
-      after: { status: show ? "published" : "draft" },
+      after: { status: show ? "published" : "draft", ...shown },
     };
   },
   calls: ({ quizId, show }) => [
@@ -291,11 +339,7 @@ const deleteQuiz = defineAction({
         title: quiz.title,
         lessons: quiz.assignments.map((one) => one.lessonId),
       },
-      ...(quiz.learnerAttemptCount
-        ? {
-            warning: `${quiz.learnerAttemptCount} learner(s) took this quiz. Open tries are closed without a score.`,
-          }
-        : {}),
+      warning: `${quiz.learnerAttemptCount} learner(s) took this quiz. ${LESSON_LEFT_EMPTY} Notes that use the quiz lose it.`,
     };
   },
   calls: ({ quizId }) => [{ method: "DELETE", path: `/quizzes/${quizId}` }],
@@ -322,6 +366,18 @@ const newestVersion = (quiz: Quiz) => {
     throw refuse("QUIZ_NOT_PUBLISHED", "Publish the quiz first: publish_quiz.");
   return version;
 };
+/** What the route fills in for a rule that is left out. */
+const RULES_LEFT_OUT = {
+  required: true,
+  passPercentage: 70,
+  maxAttempts: 1,
+  timeLimitSeconds: null,
+  shuffleQuestions: false,
+  shuffleOptions: true,
+  feedbackMode: "after_submit",
+  availableFrom: null,
+  availableUntil: null,
+};
 /** The calls read the version from the look, so it is the one shown. */
 const placing = (shown: boolean) =>
   ({
@@ -330,7 +386,7 @@ const placing = (shown: boolean) =>
     permission: "quiz.settings.update",
     look: async (
       context: LookContext,
-      { quizId, courseId, lessonId }: z.infer<typeof placeInput>,
+      { quizId, courseId, lessonId, ...given }: z.infer<typeof placeInput>,
     ) => {
       const [quiz, now, placed] = await Promise.all([
         readQuiz(context, quizId),
@@ -350,9 +406,16 @@ const placing = (shown: boolean) =>
       if (placed.some((one) => one.lessonId === lessonId))
         throw refuse("LESSON_HAS_QUIZ", "This lesson already has a quiz.");
       const version = newestVersion(quiz);
+      if (shown) noNewerDraft(quiz);
       return {
         says: `Put version ${version.versionNumber} of the quiz "${quiz.title}" on the ${named("lesson", lessons)} ${inCourse(now)}.${shown ? " Learners of the course are told." : ""}`,
         before: { quizVersionId: version.id },
+        after: {
+          ...RULES_LEFT_OUT,
+          ...(JSON.parse(JSON.stringify(given)) as Record<string, string>),
+          questions: questionsOf(quiz),
+        },
+        warning: "Notes that use this quiz stop showing it.",
       };
     },
     calls: (
@@ -427,7 +490,7 @@ const quizSettings = defineAction({
 const swapQuizVersion = defineAction({
   ...onPlace,
   action: "swap_quiz_version",
-  does: "Give a lesson another published version of the quiz it has.",
+  does: "Give a lesson the newest published version of the quiz it has. An older one is chosen in ProCodrr.",
   example: { ...examplePlaced, versionNumber: 1 },
   input: z.strictObject({ ...ofPlace, versionNumber: z.number().int().min(1) }),
   mode: "confirm",
@@ -440,16 +503,26 @@ const swapQuizVersion = defineAction({
       throw refuse("QUIZ_VERSION_NOT_FOUND", "No such published version.", 404);
     if (wanted.id === place.quizVersionId)
       throw refuse("ALREADY_SO", "The lesson already has this version.");
+    noNewerDraft(quiz);
+    if (wanted.id !== quiz.editableVersion?.id)
+      throw refuse(
+        "OLDER_VERSION",
+        "Only the newest version can be shown on the page to confirm. Choose an older one in ProCodrr.",
+      );
     const held = quiz.versions.find((one) => one.id === place.quizVersionId);
     return {
       says: `Give the lesson version ${wanted.versionNumber} of the quiz "${quiz.title}" (${wanted.questionCount ?? 0} question(s)) in place of version ${held?.versionNumber}.`,
       live: isShown(quiz),
       before: { quizVersionId: place.quizVersionId },
-      after: { quizVersionId: wanted.id },
+      after: { quizVersionId: wanted.id, questions: questionsOf(quiz) },
     };
   },
   calls: ({ assignmentId }, { after }) => [
-    { method: "PATCH", path: `/quiz-assignments/${assignmentId}`, body: after },
+    {
+      method: "PATCH",
+      path: `/quiz-assignments/${assignmentId}`,
+      body: { quizVersionId: after!.quizVersionId },
+    },
   ],
 });
 
@@ -468,8 +541,7 @@ const removeQuiz = defineAction({
       says: `Take the quiz "${quiz.title}" off its lesson. This cannot be undone here.`,
       live: isShown(quiz),
       before: { lessonId: place.lessonId, required: place.required },
-      warning:
-        "Open tries are closed without a score. A lesson that held only this quiz is hidden from learners.",
+      warning: LESSON_LEFT_EMPTY,
     };
   },
   calls: ({ assignmentId }) => [
@@ -619,6 +691,11 @@ const publishLab = defineAction({
         "NOTHING_TO_PUBLISH",
         "Nothing changed since the last version.",
       );
+    if (!hasTests(editable.tests))
+      throw refuse(
+        "LAB_HAS_NO_TESTS",
+        "A lab without tests is published in ProCodrr.",
+      );
     // Tests and settings may hold any JSON value: shown as text.
     const { statement, starterFiles, solutionFiles, tests, hints, editorial } =
       editable;
@@ -628,6 +705,10 @@ const publishLab = defineAction({
       before: {
         status: lab.status,
         draft: JSON.stringify(editable),
+        placed: JSON.stringify(lab.assignments),
+        // Changed and changed back is still changed: another answer may
+        // have been run in between.
+        updatedAt: lab.updatedAt,
       },
       after: {
         status: "published",
@@ -638,6 +719,15 @@ const publishLab = defineAction({
         settings: JSON.stringify(editable.settings),
         hints,
         editorial,
+        difficulty: lab.difficulty,
+        estimatedMinutes: lab.estimatedMinutes,
+        topics: lab.topics,
+        lessons: lab.assignments.map((place) => ({
+          lesson: place.lessonTitle,
+          onlyInNotes: place.noteOnly,
+          solutionPolicy: place.solutionPolicy,
+          solutionAfterFailedSubmits: place.solutionAfterFailedSubmits,
+        })),
       },
       runs: { labId, suiteHash: editable.suiteHash },
     };
@@ -700,7 +790,7 @@ const aiRunStart = defineAction({
       throw refuse("NO_LECTURES", "There are no lectures to write for.");
     if (estimate.blocked) throw refuse("AI_RUN_BLOCKED", estimate.blocked);
     return {
-      says: `Let ${estimate.model} write up to ${estimate.quizzes} quizzes and ${estimate.codingAtMost} labs for ${estimate.lectures} lessons ${inCourse(now)}: about ₹${estimate.lowInr} to ₹${estimate.highInr}. They are saved as drafts.${
+      says: `Let ${estimate.model} write up to ${estimate.quizzes} quizzes and ${estimate.codingAtMost} labs for ${estimate.lectures} lessons ${inCourse(now)}: about ₹${estimate.lowInr} to ₹${estimate.highInr}. They are saved as drafts.${settings.maxCostUsd ? "" : " There is no spending limit."}${
         estimate.leftOut.length > 0
           ? ` Left out, nothing to test: ${estimate.leftOut.map((lesson) => `"${lesson.title}"`).join(", ")}.`
           : ""
@@ -762,13 +852,13 @@ const aiRunShowQuizzes = defineAction({
         quizzes: quizzes.map((quiz) => ({
           title: quiz.title,
           versions: quiz.versions.map((one) => one.id),
-          questions: questionsOf(quiz),
+          ...learnersGet(quiz),
         })),
       },
       after: {
         shown: quizzes.map((quiz) => ({
           title: quiz.title,
-          questions: questionsOf(quiz),
+          ...learnersGet(quiz),
         })),
       },
     };

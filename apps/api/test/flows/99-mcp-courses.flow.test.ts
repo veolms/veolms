@@ -453,6 +453,15 @@ await test("a file goes to learners only once its upload address is dead", async
   );
   const { body } = await sender.browser.get(`/v1/ai-actions/${id}`);
   assert.match(JSON.stringify(body), /map\.png/u, "the page names the file");
+
+  // Still on its way, however long ago its address was asked for.
+  await flow.database
+    .updateTable("media_assets")
+    .set({ status: "uploading" })
+    .where("id", "=", mediaId)
+    .execute();
+  const unfinished = await direct("set_lesson_content", content);
+  assert.match(unfinished.text, /^FILE_JUST_SENT/u);
 });
 
 await test("a file too big, or a page stored in public, is refused before any address is given", async () => {

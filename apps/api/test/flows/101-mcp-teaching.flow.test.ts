@@ -149,8 +149,43 @@ await test("a quiz is written at once, and reaches learners only by clicks", asy
     assignmentId: placed!.id,
     passPercentage: 50,
   });
+  // The page holds the questions, and a rule changed after the ask counts.
+  const show = await asks(boss, "show_hide_quiz", { quizId, show: true });
+  const page = JSON.stringify(
+    (await boss.browser.get(`/v1/ai-actions/${show}`)).body,
+  );
+  assert.match(page, /wait at least that long/u);
+  assert.match(page, /passPercentage/u);
+  const rules = { quizId, assignmentId: placed!.id };
+  await now(boss, "quiz_settings", { ...rules, passPercentage: 100 });
+  assert.equal(codeOf(await click(boss, show)), "CONFIRM_CHANGED");
+  await now(boss, "quiz_settings", { ...rules, passPercentage: 50 });
   await confirmed(boss, "show_hide_quiz", { quizId, show: true });
   assert.equal((await quizNow(quizId)).status, "published");
+});
+
+await test("a corrected quiz is not shown with its old questions, and questions sent at once all arrive", async () => {
+  const id = await now(boss, "create_quiz", { title: "Corrected" });
+  await now(boss, "add_question", { quizId: id, ...question("Wrong?") });
+  await confirmed(boss, "publish_quiz", { quizId: id, show: false });
+  await takeABreak(flow, boss.userId);
+  const sent = await Promise.all(
+    ["One?", "Two?", "Three?"].map((prompt) =>
+      boss.call("teaching_change", {
+        action: "add_question",
+        input: { quizId: id, ...question(prompt) },
+      }),
+    ),
+  );
+  assert.ok(
+    sent.every((answer) => !answer.isError),
+    JSON.stringify(sent),
+  );
+  assert.equal((await quizNow(id)).editableVersion.questions.length, 4);
+  assert.match(
+    await refused(boss, "show_hide_quiz", { quizId: id, show: true }),
+    /publish_quiz/u,
+  );
 });
 
 await test("once learners see the quiz, its title, rules and version wait too", async () => {
@@ -202,11 +237,17 @@ await test("a deleted quiz comes back with an undo; taking it off a lesson asks 
   });
   assert.equal(codeOf(await click(boss, off)), "PROOF_NEEDED");
   assert.equal((await click(boss, off, code(boss))).body.data!.state, "done");
-  await confirmed(boss, "place_quiz", {
+  const place = await asks(boss, "place_quiz", {
     quizId,
     courseId: course.id,
     lessonId: second!.id,
+    availableFrom: "2027-01-01T00:00:00.000Z",
   });
+  const page = await boss.browser.get(`/v1/ai-actions/${place}`);
+  assert.equal(page.status, 200, JSON.stringify(page.body));
+  assert.match(JSON.stringify(page.body), /2027-01-01.*wait at least/su);
+  assert.match(JSON.stringify(page.body), /maxAttempts/u);
+  assert.equal((await click(boss, place)).body.data!.state, "done");
   assert.match(
     await refused(boss, "place_quiz", {
       quizId,
@@ -266,6 +307,9 @@ await test("a lab is published only with a run of its tests from the person's br
     noteOnly: false,
   });
 
+  const early = await asks(labber, "publish_lab", { labId });
+  await now(labber, "edit_lab", { labId, solutionPolicy: "always" });
+  assert.equal(codeOf(await click(labber, early)), "CONFIRM_CHANGED");
   const id = await asks(labber, "publish_lab", { labId });
   const page = await labber.browser.get<{ runsLab: string | null }>(
     `/v1/ai-actions/${id}`,

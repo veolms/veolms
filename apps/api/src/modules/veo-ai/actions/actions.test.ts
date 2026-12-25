@@ -12,6 +12,31 @@ const actor: ToolActor = { id: ID, roles: [] };
 const actions = VEO_AI_TOOLS.filter((tool) => tool.spec);
 
 /** Our API with one course in this state; it can only be read. */
+const quizAs = (status: string) => ({
+  id: ID,
+  title: "Timers",
+  status,
+  versions: [
+    { id: ID, versionNumber: 1, publishedAt: "2026-12-01", questionCount: 1 },
+    { id: FILE, versionNumber: 2, publishedAt: "2026-12-02", questionCount: 1 },
+  ],
+  editableVersion: {
+    id: ID,
+    instructions: null,
+    publishedAt: "2026-12-01" as string | null,
+    questions: [{ id: ID, prompt: "How long?", options: [] }],
+  },
+  assignments: [
+    {
+      id: ID,
+      quizVersionId: ID,
+      courseId: ID,
+      lessonId: ID,
+      required: true,
+    },
+  ],
+  learnerAttemptCount: 0,
+});
 const services = (
   status: string,
   over: Record<string, unknown> = {},
@@ -30,37 +55,18 @@ const services = (
     contents: [],
   };
   const course = { id: ID, title: "Node", status, version: 3 };
-  const quiz = {
-    id: ID,
-    title: "Timers",
-    status,
-    versions: [
-      { id: ID, versionNumber: 1, publishedAt: "2026-12-01", questionCount: 1 },
-      { id: FILE, versionNumber: 2, publishedAt: null, questionCount: null },
-    ],
-    editableVersion: {
-      id: FILE,
-      instructions: null,
-      publishedAt: null,
-      questions: [{ id: ID, prompt: "How long?", options: [] }],
-    },
-    assignments: [
-      {
-        id: ID,
-        quizVersionId: FILE,
-        courseId: ID,
-        lessonId: ID,
-        required: true,
-      },
-    ],
-    learnerAttemptCount: 0,
-  };
+  const quiz = quizAs(status);
   const lab = {
     id: ID,
     title: "Add",
     kind: "function",
     status,
-    editable: { suiteHash: "h", publishedAt: null, statement: "Add." },
+    editable: {
+      suiteHash: "h",
+      publishedAt: null,
+      statement: "Add.",
+      tests: { format: "script", source: "test()", tests: [] },
+    },
     assignments: [{ id: ID, courseId: ID, lessonId: ID, noteOnly: false }],
   };
   const answers: Record<string, unknown> = {
@@ -139,6 +145,18 @@ const services = (
     }),
   } as unknown as ReadToolServices;
 };
+/** `services`, with the quiz as the action needs it. */
+const servicesFor = (action: string | undefined) => {
+  const status = statusFor(action);
+  const quiz = quizAs(status);
+  if (action === "swap_quiz_version") quiz.assignments[0]!.quizVersionId = FILE;
+  if (action === "publish_quiz") {
+    quiz.versions = [];
+    quiz.assignments = [];
+    quiz.editableVersion.publishedAt = null;
+  }
+  return services(status, { quizzes: quiz });
+};
 const statusFor = (action: string | undefined) =>
   ["unpublish_course", "notify_learners", "place_quiz"].includes(action ?? "")
     ? "published"
@@ -158,7 +176,7 @@ await test("an action that always asks only describes itself, whatever the cours
   for (const tool of actions.filter((one) => one.kind === "confirm")) {
     // Its services cannot write: a call would throw here.
     const draft = (await tool.run(
-      services(statusFor(tool.action)) as never,
+      servicesFor(tool.action) as never,
       actor,
       tool.input.parse(tool.help!.example) as never,
       { via: "mcp" } as never,
@@ -215,7 +233,7 @@ await test("money, access and deletes that cannot be undone ask for proof of the
 await test("what the page says cannot be undone asks for proof", async () => {
   for (const tool of actions.filter((one) => one.kind === "confirm")) {
     const { summary, proof } = (await tool.run(
-      services(statusFor(tool.action)) as never,
+      servicesFor(tool.action) as never,
       actor,
       tool.input.parse(tool.help!.example) as never,
       { via: "mcp" } as never,
@@ -246,6 +264,19 @@ await test("a file that can still be swapped is not shown to learners, but can b
   };
   for (const name of ["set_lesson_content", "add_resource", "publish_lesson"])
     await assert.rejects(ask(name), { code: "FILE_JUST_SENT" }, name);
+  // An id in capitals is the same file.
+  const shouting = actions.find((one) => one.action === "set_lesson_content")!;
+  await assert.rejects(
+    shouting.asks!(
+      justSent,
+      actor,
+      shouting.input.parse({
+        ...(shouting.help!.example as object),
+        mediaId: FILE.toUpperCase(),
+      }) as never,
+    ),
+    { code: "FILE_JUST_SENT" },
+  );
   for (const name of [
     "hide_lesson",
     "delete_lesson",

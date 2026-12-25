@@ -171,10 +171,11 @@ function draftOf<In>(
   };
 }
 
-/** Every id in it, whatever its field is called. */
+/** Every id in it, whatever its field is called or its letters' case. */
 const idsIn = (value: unknown): string[] =>
-  JSON.stringify(value).match(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/giu) ??
-  [];
+  JSON.stringify(value)
+    .toLowerCase()
+    .match(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/gu) ?? [];
 
 /** Refused while the app could still send another file to the same address:
  * the person would confirm one file and learners would get the other. */
@@ -188,7 +189,7 @@ async function filesAreFinal(
     throw new AppError(
       409,
       "FILE_JUST_SENT",
-      `Sent only a moment ago: ${names.join(", ")}. Ask again in ${UPLOAD_ADDRESS_MINUTES} minutes; until then it could still be replaced.`,
+      `Still being sent, or sent only a moment ago: ${names.join(", ")}. Finish with upload_done and ask again in ${UPLOAD_ADDRESS_MINUTES} minutes; until then it could still be replaced.`,
     );
 }
 
