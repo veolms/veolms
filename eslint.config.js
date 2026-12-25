@@ -90,4 +90,25 @@ export default [
       "no-console": "error",
     },
   },
+  {
+    // node:test files. test() and its siblings return a promise that the
+    // runner itself waits for, so awaiting it is not asked for; any other
+    // promise left floating is still an error. A test may print what it saw.
+    files: ["apps/api/src/**/*.test.ts"],
+    rules: {
+      "@typescript-eslint/no-floating-promises": [
+        "error",
+        {
+          allowForKnownSafeCalls: [
+            {
+              from: "package",
+              package: "node:test",
+              name: ["test", "describe", "it", "suite"],
+            },
+          ],
+        },
+      ],
+      "no-console": "off",
+    },
+  },
 ];

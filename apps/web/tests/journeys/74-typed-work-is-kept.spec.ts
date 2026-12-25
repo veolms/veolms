@@ -366,3 +366,65 @@ test("a legal page another admin saved meanwhile is asked about before it is rep
     .click();
   await expect(page.getByText(/Showing the built-in text/u)).toBeVisible();
 });
+
+test("Discard after another admin's save starts from their text, and waits while a save looks it up", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await page.clock.install();
+  await academy.signInAsAdmin();
+  await page.goto("/platform/legal");
+  const title = page.getByRole("textbox", { name: "Page title" });
+  const save = page.getByRole("button", { name: "Save and publish" });
+  const discard = page.getByRole("button", { name: "Discard" });
+  await expect(title).toBeVisible({ timeout: 60_000 });
+  await title.fill("My title");
+  const theirs = await page.request.put(
+    `${API_URL}/platform/legal-pages/policies`,
+    {
+      headers: { origin: WEB_URL },
+      data: {
+        title: "Their title",
+        description: "Their description",
+        heading: "Their heading",
+        effective: "",
+        markdown: "Their text",
+      },
+    },
+  );
+  expect(theirs.ok(), await theirs.text()).toBe(true);
+
+  // The connection comes back a while later: the page reads their version.
+  await page.clock.fastForward(61_000);
+  const read = page.waitForResponse(/\/platform\/legal-pages$/u);
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await read;
+  await expect(title).toHaveValue("My title");
+  await discard.click();
+  await expect(title).toHaveValue("Their title");
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/platform\/legal-pages$/u, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await title.fill("Built on theirs");
+  await save.click();
+  await expect(discard).toBeDisabled();
+  release();
+  // Nothing of theirs is replaced: nothing to ask.
+  await expect(
+    page.getByText(/saved\. The public page shows it/u),
+  ).toBeVisible();
+  await expect(page.getByText("Replace their version?")).toHaveCount(0);
+  await expect(title).toHaveValue("Built on theirs");
+
+  await page.getByRole("button", { name: "Use the built-in text" }).click();
+  await page
+    .getByRole("button", { name: "Confirm: use the built-in text" })
+    .click();
+  await expect(page.getByText(/Showing the built-in text/u)).toBeVisible();
+});

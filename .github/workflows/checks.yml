@@ -1,0 +1,76 @@
+name: Checks
+
+# Formatting, lint and types for every change headed to dev or main, so a
+# broken one shows on the pull request instead of at deploy time.
+#
+# Forks send pull requests here and their code runs in these jobs (install
+# scripts, lint and build configs included). That decides three things:
+# - `pull_request`, never `pull_request_target`: a fork's run gets a read-only
+#   token and no secrets. No secret is used here, so keep it that way.
+# - GitHub's own runners only, never a self-hosted one: a public repository's
+#   pull requests must not run on our servers, where a stranger's code could
+#   reach whatever else those machines can reach. GitHub's are thrown away
+#   after each job, and are free (4 cores) for public repositories.
+# - the checkout does not keep the token on disk.
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the older run's answer useless, so it is cancelled. Each
+# pull request and branch has its own group and never cancels another's.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # Separate jobs, so they run side by side and one failure does not hide the
+    # other two results.
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Format
+            command: pnpm format:check
+          - name: Lint
+            command: pnpm lint
+          - name: Typecheck
+            command: pnpm typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # There are no commits to guard here, so the git hooks are not installed.
+      HUSKY: 0
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No version here or for Node: both come from package.json
+      # (packageManager and engines), so they cannot drift from it.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: ${{ matrix.name }}
+        run: ${{ matrix.command }}

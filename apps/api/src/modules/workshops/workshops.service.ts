@@ -144,6 +144,8 @@ export interface WorkshopsService {
   }>;
   /** Whether this is a meeting that was cancelled, read now. */
   isCancelledMeeting(workshopId: string): Promise<boolean>;
+  /** Refuses a guest who may not join this meeting (any more), read now. */
+  requireMeetingGuest(workshopId: string, userId: string): Promise<void>;
   /** Sessions of cancelled meetings whose room still runs. */
   listCancelledMeetingRooms(): Promise<string[]>;
   /** Attach (or clear) a session's recording; registrants are told once it is ready. */
@@ -1794,6 +1796,12 @@ export function createWorkshopsService({
     liveAccess,
     isCancelledMeeting: (workshopId) =>
       repository.isCancelledMeeting(database, workshopId),
+    async requireMeetingGuest(workshopId, userId) {
+      const row = await repository.findWorkshopById(database, workshopId);
+      if (!row || !(await attends(row, userId))) {
+        throw reasonError("invite_required");
+      }
+    },
     listCancelledMeetingRooms: () =>
       repository.listCancelledMeetingRooms(database),
     setRecording,

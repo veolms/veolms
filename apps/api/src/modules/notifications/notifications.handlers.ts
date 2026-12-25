@@ -857,8 +857,13 @@ const notificationHandlers: Record<string, NotificationHandler> = {
     const event = workshopReminderEventSchema.parse(payload);
     // It may have been moved or cancelled while the reminder waited.
     if ((await dependencies.isWorkshopReminderCurrent?.(event)) === false) {
-      await dependencies.forgetWorkshopReminder?.(event);
-      return [];
+      const dropped =
+        dependencies.claim &&
+        (await dependencies.forgetWorkshopReminder?.(dependencies.claim));
+      // Kept: its start time may have come back that moment. Then it is sent.
+      if (dropped || !(await dependencies.isWorkshopReminderCurrent?.(event))) {
+        return [];
+      }
     }
     const recipientUserIds =
       (await dependencies.listWorkshopRegistrantUserIds?.(event.workshopId)) ??

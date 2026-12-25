@@ -250,6 +250,10 @@ function sameWorkshop(left: FormState, right: FormState): boolean {
   return text(left) === text(right);
 }
 
+function samePrice(left: FormState, right: FormState): boolean {
+  return left.isPaid === right.isPaid && left.priceRupees === right.priceRupees;
+}
+
 function sessionsPayload(
   sessions: SessionDraft[],
 ): WorkshopSessionInput[] | string {
@@ -481,7 +485,8 @@ export function WorkshopForm({
           // Typed as a draft, published since: autosave no longer sends these.
           (isPublished &&
             keptCopy !== null &&
-            !sameSessions(keptCopy.value.sessions, server.sessions))
+            (!sameSessions(keptCopy.value.sessions, server.sessions) ||
+              !samePrice(keptCopy.value, server)))
       : undefined,
     debounceMs: 1_500,
     maxWaitMs: 60_000,
@@ -491,15 +496,27 @@ export function WorkshopForm({
         ? { valid: false, message: payload }
         : true;
     },
-    sync: async (draft) => {
+    sync: async (draft, { previousValue }) => {
       const payload = buildPayload(draft) as CreateWorkshopRequest;
       const id = workshop?.id ?? createdIdRef.current;
       if (id) {
+        // Only what was changed here: a price or seat limit someone else set
+        // meanwhile stays. A published one's price goes with Save, or with a
+        // change of whom the workshop is for.
+        const priceGoes =
+          draft.access !== previousValue.access ||
+          (!isPublished && !samePrice(draft, previousValue));
+        const seatsGo =
+          priceGoes ||
+          draft.hasCapacity !== previousValue.hasCapacity ||
+          draft.capacity !== previousValue.capacity;
         const update: UpdateWorkshopRequest = {
           ...payload,
           ...(slugLocked ? { slug: undefined } : {}),
           // Learners hear of moved sessions: only Save sends those.
           ...(isPublished ? { sessions: undefined } : {}),
+          ...(priceGoes ? {} : { priceMinor: undefined, currency: undefined }),
+          ...(seatsGo ? {} : { capacity: undefined }),
         };
         return updateMutation.mutateAsync({ workshopId: id, payload: update });
       }
@@ -577,12 +594,27 @@ export function WorkshopForm({
     );
   }, [workshopId]);
 
-  /** Its sessions wait for Save where learners would hear of them. */
+  /** Its sessions and price wait for Save where learners would see them. */
   const saveMyCopy = () => {
     autosync.saveHeldCopy();
     if (!isPublished) return;
-    setWaitingParts({ sessions: saved.sessions });
-    autosync.mergeFromServer({ sessions: initialForm.sessions });
+    const { sessions, isPaid, priceRupees, hasCapacity, capacity } = saved;
+    const priced = !samePrice(saved, initialForm);
+    setWaitingParts({
+      sessions,
+      ...(priced ? { isPaid, priceRupees, hasCapacity, capacity } : {}),
+    });
+    autosync.mergeFromServer({
+      sessions: initialForm.sessions,
+      ...(priced
+        ? {
+            isPaid: initialForm.isPaid,
+            priceRupees: initialForm.priceRupees,
+            hasCapacity: initialForm.hasCapacity,
+            capacity: initialForm.capacity,
+          }
+        : {}),
+    });
   };
 
   const payload = buildPayload(form);
@@ -708,7 +740,11 @@ export function WorkshopForm({
       return;
     }
     const sessionsWait = !sameSessions(saved.sessions, form.sessions);
-    const { tells } = waiting;
+    const { tells, priceWaits } = waiting;
+    const seatsWait =
+      (priceWaits && form.isPaid !== saved.isPaid) ||
+      waitingParts.hasCapacity !== undefined ||
+      waitingParts.capacity !== undefined;
     setSavingWaiting(true);
     await run(
       async () => {
@@ -719,12 +755,14 @@ export function WorkshopForm({
             workshopId: workshop.id,
             payload: {
               ...(sessionsWait ? { sessions: payload.sessions } : {}),
-              ...(form.access === "everyone"
+              ...(priceWaits
                 ? {
                     priceMinor: payload.priceMinor,
                     currency: payload.currency,
-                    capacity: payload.capacity,
                   }
+                : {}),
+              ...(form.access === "everyone" && seatsWait
+                ? { capacity: payload.capacity }
                 : {}),
             },
           }),

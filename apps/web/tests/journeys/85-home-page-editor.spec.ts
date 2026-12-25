@@ -143,3 +143,60 @@ test("a laptop video discarded before it was saved is not saved after all", asyn
   expect(saves).toBe(0);
   await expect(page.getByRole("button", { name: "Discard" })).toHaveCount(0);
 });
+
+test("a save under way cannot be discarded, and another laptop video waits for it", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await stubVideoUpload(context, crypto.randomUUID());
+  await page.goto("/platform/home");
+  await expect(headline(page)).toBeVisible({ timeout: 60_000 });
+
+  let release = () => {};
+  let held = new Promise<void>((resolve) => (release = resolve));
+  let saves = 0;
+  await page.route(SETTINGS, async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    saves += 1;
+    await held;
+    // The uploaded video exists only here, so its save is answered here too.
+    if (saves !== 2) return route.continue();
+    const { expectedUpdatedAt, ...settings } = route.request().postDataJSON();
+    await route.fulfill({
+      headers: {
+        "access-control-allow-origin": WEB_URL,
+        "access-control-allow-credentials": "true",
+      },
+      json: { success: true, data: { settings, updatedAt: expectedUpdatedAt } },
+    });
+  });
+  const discard = page.getByRole("button", { name: "Discard" });
+  const run = Date.now().toString(36);
+  await headline(page).fill(`Under way ${run}`);
+  await save(page).click();
+  await expect.poll(() => saves).toBe(1);
+  await expect(discard).toBeDisabled();
+  release();
+  await expect(discard).toHaveCount(0);
+  await expect(headline(page)).toHaveValue(`Under way ${run}`);
+
+  // An uploaded video saves itself. Another one is chosen once it is saved.
+  held = new Promise<void>((resolve) => (release = resolve));
+  await page.getByRole("radio", { name: /^Upload/u }).check();
+  await page
+    .locator('input[type="file"][accept*="video"]')
+    .setInputFiles(VIDEO_FILE);
+  await expect.poll(() => saves, { timeout: 30_000 }).toBe(2);
+  const lesson = page.getByRole("radio", { name: /^Default lesson/u });
+  await expect(lesson).toBeDisabled();
+  release();
+  await expect(page.getByText(/^Laptop video saved/u)).toBeVisible();
+  await lesson.check();
+  await save(page).click();
+  await expect(discard).toHaveCount(0);
+  expect((await savedPage(page)).settings.heroVideo).toEqual({
+    source: "default",
+  });
+});

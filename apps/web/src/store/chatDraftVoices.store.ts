@@ -136,7 +136,7 @@ function letGo(clientId: string) {
 
 /**
  * Takes a waiting recording off the screen to send it; false when another
- * tab sends it, or has sent or deleted it. The browser copy stays until
+ * tab sends it (it stays on this screen), or has sent or deleted it. The browser copy stays until
  * `handedOver`: a tab closed before that finds it waiting again.
  */
 async function take(voice: DraftVoice): Promise<boolean> {
@@ -144,20 +144,18 @@ async function take(voice: DraftVoice): Promise<boolean> {
   if (!account || voices.get(voice.roomId) !== voice) return false;
   await writing;
   const claimed = await claim(voice.clientId);
-  // Pressed twice: the first press is sending it, and takes it off the screen.
-  if (!claimed && claims.has(voice.clientId)) return false;
-  const kept =
-    claimed && stored.has(voice.clientId)
-      ? await chatCacheGetPrefixed<DraftVoice>(
-          storageKey(account, voice.roomId),
-        )
-      : undefined;
+  // Pressed twice (the first press takes it off the screen), or another tab is
+  // sending it: it stays here, as that tab may close before it is sent.
+  if (!claimed) return false;
+  const kept = stored.has(voice.clientId)
+    ? await chatCacheGetPrefixed<DraftVoice>(storageKey(account, voice.roomId))
+    : undefined;
   // One that another tab recorded over was not sent by that: it still goes,
   // and the newer one stays.
-  const available = claimed && (!kept || kept.length > 0);
+  const available = !kept || kept.length > 0;
   // Pressed twice, or another account by now.
   const taken = accountId() === account && hide(voice) && available;
-  if (claimed && !taken) letGo(voice.clientId);
+  if (!taken) letGo(voice.clientId);
   return taken;
 }
 

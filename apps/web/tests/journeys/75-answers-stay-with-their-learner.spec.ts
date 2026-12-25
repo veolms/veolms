@@ -319,14 +319,15 @@ test("code on screen is not kept once another account signed in beside it", asyn
   const first = await academy.signedInLearner("labopen");
   await academy.giveCourse(first, course);
   await openLab();
+  const saved = page.waitForResponse(
+    (reply) =>
+      reply.request().method() === "PUT" && /\/draft$/u.test(reply.url()),
+  );
   await code.click();
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.insertText("// by the first learner\n");
   await expect.poll(() => keptCode(page)).toContain("by the first learner");
-  await page.waitForResponse(
-    (reply) =>
-      reply.request().method() === "PUT" && /\/draft$/u.test(reply.url()),
-  );
+  await saved;
 
   // The next learner signs in in another tab; this one is told.
   await context.clearCookies();

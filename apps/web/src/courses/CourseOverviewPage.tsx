@@ -991,6 +991,11 @@ function CoursePurchaseSection({
       if (!coupon && linkOfferCode && mayUseLinkOffer()) {
         coupon = await applyLinkCoupon(linkOfferCode);
       }
+      // Someone else signed in while a coupon was asked about: not their press.
+      if (authStore.getState().user?.id !== user.id) {
+        setIsPaymentBusy(false);
+        return;
+      }
       coupon = coupon?.trim();
       const couponCode = !isFree && coupon ? coupon.toUpperCase() : undefined;
       // A late answer about another link's coupon must not change the card
@@ -1680,7 +1685,8 @@ function CoursePurchaseSection({
               applied: appliedCoupon ? { code: appliedCoupon.code } : null,
               isOpen: couponInputOpen,
               code: couponCodeInput,
-              busy: couponBusy,
+              // Not while paying: the order being made would not have it.
+              busy: couponBusy || isPaymentBusy,
               onOpen: () => {
                 // A link's answer landing late must not take the field away;
                 // it is asked for again once the field closes.
