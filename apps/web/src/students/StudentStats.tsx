@@ -55,7 +55,7 @@ export function StudentStats({
           >
             <StatIcon size={18} weight="fill" />
           </span>
-          <dt className="truncate text-xs/4 font-medium text-(--muted)">
+          <dt className="min-w-0 text-xs/4 font-medium text-(--muted)">
             {label}
           </dt>
           <dd className="col-span-2 m-0 mt-1 text-[1.35rem]/7 font-bold tracking-[-0.03em] text-(--text) @min-[640px]/students-page:col-span-1 @min-[640px]/students-page:mt-0">
