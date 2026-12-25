@@ -182,13 +182,13 @@ export function StudentsPage({
       <header className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5">
         <h1
           id="students-page-title"
-          className="m-0 flex min-w-0 items-center gap-3 text-[clamp(1.8rem,2.4vw,2.15rem)] leading-tight font-bold tracking-[-0.035em] text-(--text)"
+          className="m-0 flex min-w-0 items-center gap-3 text-[clamp(1.8rem,2.4vw,2.15rem)] leading-tight font-bold tracking-[-0.035em] text-(--text) @max-[340px]/students-page:gap-2 @max-[340px]/students-page:text-2xl"
         >
           <Users
             size={32}
             weight="fill"
             aria-hidden="true"
-            className="shrink-0"
+            className="shrink-0 @max-[340px]/students-page:size-6"
             style={{
               color: getNavigationIconColor("Students", sidebarPreferences),
             }}
@@ -199,7 +199,7 @@ export function StudentsPage({
           <button
             type="button"
             onClick={() => showAdding(true)}
-            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) @max-[340px]/students-page:gap-1.5 @max-[340px]/students-page:px-3"
           >
             <UserPlus size={18} weight="bold" className="shrink-0" />
             <span>Add student</span>
