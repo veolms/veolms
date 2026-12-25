@@ -29,6 +29,8 @@ import {
   marketingRecipientsQuerySchema,
   marketingRecipientsResponseSchema,
   marketingReportSchema,
+  marketingSourcesQuerySchema,
+  marketingSourcesSchema,
   resendMarketingEmailRequestSchema,
   scheduleMarketingEmailRequestSchema,
   setMarketingAutomationActiveRequestSchema,
@@ -37,6 +39,11 @@ import {
 import { z } from "zod";
 
 import { errorResponse } from "../../lib/errors.ts";
+import {
+  isPreviewBot,
+  utmWord,
+  withSource,
+} from "../campaign-tracking/index.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
@@ -441,6 +448,24 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.get(
+    "/marketing/sources",
+    {
+      preHandler: manage,
+      schema: {
+        operationId: "getMarketingSources",
+        tags,
+        summary: "Where visitors and orders come from",
+        querystring: marketingSourcesQuerySchema,
+        response: {
+          200: jsonResponse("The numbers.", marketingSourcesSchema),
+          ...denied,
+        },
+      },
+    },
+    async (request) => await service.sources(request.query.days),
+  );
+
+  app.get(
     "/marketing/leads",
     {
       preHandler: withLatest,
@@ -733,12 +758,26 @@ const marketingRoutes: RoutePlugin = async (app, options) => {
           )
         : null;
       if (!url) return reply.redirect(home, 302);
-      if (request.method === "GET") {
+      // A link preview is no click.
+      if (
+        request.method === "GET" &&
+        !isPreviewBot(request.headers["user-agent"])
+      ) {
         events.add({ kind: "click", at: new Date(), ref });
       }
+      const tracked = withSource(
+        url,
+        {
+          source: "email",
+          medium: "email",
+          campaign: utmWord(target!.email_name),
+          message: `e.${request.params.token}`,
+        },
+        home,
+      );
       return reply
         .header("Cache-Control", "no-store, private")
-        .redirect(url, 302);
+        .redirect(tracked, 302);
     },
   );
 };

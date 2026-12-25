@@ -179,6 +179,19 @@ const Figures = ({
   </div>
 );
 
+/** "Where buyers come from": its sentence and the channels. */
+export function SourcesSkeleton() {
+  return (
+    <div role="status" aria-label="Loading sources" className={cardClass}>
+      <div className="grid gap-2 px-4 py-3 sm:px-7 sm:py-5">
+        <Bone className="h-5 w-52 max-w-full" />
+        <Bone className="h-3 w-72 max-w-full" />
+      </div>
+      <Rows rows={3} />
+    </div>
+  );
+}
+
 function Numbers() {
   return (
     <>
@@ -286,7 +299,7 @@ export function EditorSkeleton({ label }: { label: string }) {
 }
 
 const LIST_PATH =
-  /^\/marketing(\/whatsapp)?(\/(templates|automations|leads))?\/?$/u;
+  /^\/marketing(\/whatsapp)?(\/(templates|automations|leads|links))?\/?$/u;
 
 /** The Marketing page by its address, while its own code loads. */
 export function MarketingPageSkeleton() {
@@ -312,11 +325,18 @@ export function MarketingPageSkeleton() {
         </div>
         <Bone
           className={
-            analytics ? "h-10 w-64 rounded-lg" : "h-11.5 w-57 rounded-xl"
+            analytics ? "h-10 w-64 rounded-lg" : "h-11.5 w-80 rounded-xl"
           }
         />
       </div>
-      {analytics ? <Numbers /> : <List results={!list?.[2]} />}
+      {analytics ? (
+        <>
+          <SourcesSkeleton />
+          <Numbers />
+        </>
+      ) : (
+        <List results={!list?.[2]} />
+      )}
     </div>
   );
 }

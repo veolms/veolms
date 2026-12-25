@@ -11,6 +11,7 @@ import { normalizeIP } from "@fastify/rate-limit";
 import { jsonResponse } from "../../../lib/responses.ts";
 import { errorResponse } from "../../../lib/errors.ts";
 import type { RoutePlugin } from "../../../lib/route-plugin.ts";
+import { readOfferCode } from "../../campaign-tracking/index.ts";
 import { createCommerceContext } from "../shared/commerce.context.ts";
 import { createCheckoutService } from "./checkout.service.ts";
 import { createCheckoutController } from "./checkout.controller.ts";
@@ -22,6 +23,7 @@ const checkoutRoutes: RoutePlugin = async (app, options) => {
   const service = createCheckoutService({
     database: options.database,
     paymentGateways: options.services.paymentGateways,
+    logger: app.log,
   });
   const controller = createCheckoutController({
     service,
@@ -48,8 +50,18 @@ const checkoutRoutes: RoutePlugin = async (app, options) => {
           // visitor's own range started a fresh allowance.
           keyGenerator: (request) =>
             request.user?.id ?? normalizeIP(request.ip),
-          allowList: (request) =>
-            !(request.body as { couponCode?: unknown } | undefined)?.couponCode,
+          // Nor is the code a link's offer gave this browser: we gave it
+          // out, so nothing is being guessed, and many phones share one
+          // address.
+          allowList: (request) => {
+            const code = (request.body as { couponCode?: unknown } | undefined)
+              ?.couponCode;
+            if (!code) return true;
+            return (
+              typeof code === "string" &&
+              code.trim().toUpperCase() === readOfferCode(request)
+            );
+          },
         },
       },
       preHandler: [

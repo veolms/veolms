@@ -7,6 +7,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import type { LinkOffer } from "@veolms/contracts";
+
 import {
   signedInAdmin,
   signedUpLearner,
@@ -160,6 +162,42 @@ await test("a percentage rate over 100% and two rates for one course are refused
     discountRules: [percentOff(node, 40), percentOff(node, 30)],
   });
   assert.equal(twice.status, 400);
+});
+
+await test("a link's offer promises only an amount the course really gets", async () => {
+  const node = await createCourse(flow, { price: 1_000 });
+  const created = await newCoupon({ discountRules: [percentOff(node, 40)] });
+  const couponCode = created.body.data!.code;
+  const offered = async (destination: string) => {
+    const link = await admin.post<{ id: string }>("/v1/links", {
+      path: `/rate-${process.pid}-${++couponCounter}`,
+      destination,
+      couponCode,
+    });
+    assert.equal(link.status, 200, JSON.stringify(link.body));
+    const visit = await flow
+      .visitor()
+      .post<{ offer: LinkOffer | null }>("/v1/visits", {
+        path: destination,
+        linkId: link.body.data!.id,
+      });
+    assert.equal(visit.status, 200, JSON.stringify(visit.body));
+    const coupon = visit.body.data!.offer!.coupon!;
+    return [coupon.discountType, coupon.discountValue];
+  };
+
+  const slug = (
+    await flow.database
+      .selectFrom("courses")
+      .select("slug")
+      .where("id", "=", node.id)
+      .executeTakeFirstOrThrow()
+  ).slug;
+  assert.deepEqual(await offered(`/courses/${slug}/overview`), [
+    "percentage",
+    40,
+  ]);
+  assert.deepEqual(await offered("/courses"), [null, null]);
 });
 
 await flow.close();
