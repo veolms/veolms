@@ -178,8 +178,9 @@ export function ThreadReplyComposer({
         const returned = keptReply(storageKey);
         if (!returned || hasDiscussionDraftContent(draftRef.current)) return;
         if (replyAttachmentsRef.current.length > 0) {
-          writeKept(waitingKey, returned);
+          // Taken from the box first: each write calls this listener again.
           writeKept(storageKey, null);
+          writeKept(waitingKey, returned);
           return;
         }
         draftRef.current = createDiscussionDraft(returned);
