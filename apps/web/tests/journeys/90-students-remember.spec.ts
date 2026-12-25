@@ -1,0 +1,183 @@
+/**
+ * The Students list keeps its search, course, status, order and open student:
+ * over a reload, Back and Forward, a visit to another section by the menu, and
+ * not for another account.
+ */
+import type { Page } from "@playwright/test";
+
+import { shortId } from "../../src/components/addressIds";
+import { API } from "./support/chatFiles";
+import { expect, test } from "./support/test";
+
+const search = (page: Page) =>
+  page.getByRole("textbox", { name: "Search students" });
+const course = (page: Page) =>
+  page.getByRole("button", { name: /^Filter by course/u });
+const status = (page: Page) =>
+  page.getByRole("button", { name: /^Filter by status/u });
+const sort = (page: Page) =>
+  page.getByRole("button", { name: /^Sort students/u });
+const menu = (page: Page, name: string) =>
+  page.getByRole("link", { name, exact: true }).first();
+const list = (page: Page) => page.getByRole("main", { name: "Students List" });
+const panel = (page: Page) => page.getByRole("button", { name: "Close panel" });
+const addressOf = (page: Page) => {
+  const { pathname, search: query } = new URL(page.url());
+  return `${pathname}${query}`;
+};
+
+async function choose(page: Page, filter: typeof status, option: string) {
+  await filter(page).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
+test("a search, filters, an order and an open student survive a reload, Back and Forward, and another section", async ({
+  page,
+  academy,
+}) => {
+  const label = `keep${Date.now().toString(36)}`;
+  const given = await academy.createCourse({ title: `Course ${label}` });
+  const first = await academy.createLearner(label);
+  const second = await academy.createLearner(label);
+  await academy.giveCourse(first, given);
+  await academy.giveCourse(second, given);
+  await academy.signInAsAdmin();
+  // Wide enough for the filters beside the open student.
+  await page.setViewportSize({ width: 1900, height: 1000 });
+  await page.goto("/team");
+  await menu(page, "Students").click();
+  await expect(search(page)).toBeVisible({ timeout: 60_000 });
+
+  await search(page).pressSequentially(label, { delay: 40 });
+  await expect.poll(() => addressOf(page)).toBe(`/students?q=${label}`);
+  await course(page).click();
+  await page.getByPlaceholder("Search courses...").fill(given.title);
+  await page.getByRole("option", { name: given.title }).click();
+  await choose(page, status, "Active Learners");
+  await choose(page, sort, "Name (A-Z)");
+  const filters = `?q=${label}&course=${shortId(given.id)}&status=active&sort=name`;
+  await expect.poll(() => addressOf(page)).toBe(`/students${filters}`);
+
+  await test.step("one Back leaves the list after choices from its menus", async () => {
+    await page.goBack();
+    await expect(page).toHaveURL(/\/team/u);
+    await page.goForward();
+    await expect.poll(() => addressOf(page)).toBe(`/students${filters}`);
+  });
+
+  await list(page).getByText(second.displayName, { exact: true }).click();
+  await expect(panel(page)).toBeVisible();
+  const left = `/students/${second.username}${filters}`;
+  await expect.poll(() => addressOf(page)).toBe(left);
+
+  const asLeft = async (open: boolean) => {
+    await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
+    await expect(course(page)).toHaveAccessibleName(
+      `Filter by course: ${given.title}`,
+    );
+    await expect(status(page)).toHaveAccessibleName(
+      "Filter by status: Active Learners",
+    );
+    await expect(sort(page)).toHaveAccessibleName("Sort students: Name (A-Z)");
+    await expect(
+      list(page).getByText(first.displayName, { exact: true }),
+    ).toBeVisible();
+    await expect(panel(page)).toHaveCount(open ? 1 : 0);
+  };
+
+  await test.step("a reload", async () => {
+    await page.reload();
+    await asLeft(true);
+  });
+
+  await test.step("Back and Forward", async () => {
+    await page.goBack();
+    await asLeft(false);
+    await page.goForward();
+    await asLeft(true);
+  });
+
+  await test.step("another section and back by the menu", async () => {
+    await menu(page, "Team").click();
+    await expect(page).toHaveURL(/\/team/u);
+    await menu(page, "Students").click();
+    await asLeft(true);
+    expect(addressOf(page)).toBe(left);
+  });
+
+  await test.step("pressing Students while there closes the student, not the filters", async () => {
+    await menu(page, "Students").click();
+    await asLeft(false);
+    expect(addressOf(page)).toBe(`/students${filters}`);
+  });
+
+  await test.step("Reset leaves a clean address", async () => {
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect.poll(() => addressOf(page)).toBe("/students");
+    await expect(search(page)).toHaveValue("");
+    await expect(course(page)).toHaveAccessibleName(
+      "Filter by course: All Courses",
+    );
+  });
+
+  await test.step("a long course id still works, and an unknown value is left out", async () => {
+    await page.goto(
+      `/students?course=${given.id}&status=nonsense&sort=nonsense&q=${label}`,
+    );
+    await expect(course(page)).toHaveAccessibleName(
+      `Filter by course: ${given.title}`,
+      { timeout: 60_000 },
+    );
+    await expect(status(page)).toHaveAccessibleName(
+      "Filter by status: All Statuses",
+    );
+    await expect(sort(page)).toHaveAccessibleName(
+      "Sort students: Recently Joined",
+    );
+    await expect(
+      list(page).getByText(first.displayName, { exact: true }),
+    ).toBeVisible();
+    await page.goto("/students?course=nonsense");
+    await expect(course(page)).toHaveAccessibleName(
+      "Filter by course: All Courses",
+      { timeout: 60_000 },
+    );
+  });
+});
+
+test("the next account in the tab does not get the last one's students search", async ({
+  page,
+  academy,
+}) => {
+  const next = await academy.createLearner("nextstaff");
+  await academy.signInAsAdmin();
+  const role = await page.request.post(`${API}/team/roles`, {
+    data: { name: `Role of ${next.username}`, permissions: ["student.read"] },
+  });
+  expect(role.ok(), await role.text()).toBe(true);
+  const given = await page.request.put(
+    `${API}/team/members/${next.userId}/roles`,
+    { data: { roleIds: [(await role.json()).data.id] } },
+  );
+  expect(given.ok(), await given.text()).toBe(true);
+  const left = "/students?q=private&status=inactive&sort=name";
+  await page.goto(left);
+  await expect(search(page)).toHaveValue("private", { timeout: 60_000 });
+  await menu(page, "Team").click();
+  await expect(menu(page, "Students")).toHaveAttribute("href", left);
+
+  await academy.signInAs(next);
+  await page.evaluate(
+    (id) => localStorage.setItem(`veolms-role-${id}`, "creator"),
+    next.userId,
+  );
+  await page.goto("/courses");
+  await expect(menu(page, "Students")).toHaveAttribute("href", "/students", {
+    timeout: 60_000,
+  });
+  await menu(page, "Students").click();
+  await expect(search(page)).toHaveValue("");
+  await expect(status(page)).toHaveAccessibleName(
+    "Filter by status: All Statuses",
+  );
+});

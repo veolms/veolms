@@ -10,11 +10,12 @@ import { TrendUpIcon as TrendUp } from "@phosphor-icons/react/TrendUp";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { NavigateTo } from "../routing/navigation";
-import { useReturnAddress } from "../routing/sectionReturn";
+import { fullId, isUuid, shortId } from "../components/addressIds";
 import {
-  DEFAULT_DEBOUNCE_DELAY_MS,
-  useDebounceValue,
-} from "../hooks/useDebounce";
+  ADDRESS_KEYS,
+  useAddressFilters,
+  useSearchBox,
+} from "../components/useAddressFilters";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { useCapabilities } from "../services/authorization";
@@ -38,6 +39,16 @@ const NEW = "new";
 /** No username has a colon. */
 const NEW_STUDENT_ID = "student:new";
 
+const ADDRESS_NAMES = [
+  ADDRESS_KEYS.search,
+  ADDRESS_KEYS.course,
+  ADDRESS_KEYS.status,
+  ADDRESS_KEYS.sort,
+] as const;
+/** The first of each is the default, which the address leaves out. */
+const STATUSES = ["all", "active", "completed", "inactive"] as const;
+const SORTS = ["recent", "name", "courses", "progress"] as const;
+
 export interface StudentsPageProps {
   /** The student open in the panel (`/students/<username>`). */
   openUsername?: string | null;
@@ -51,24 +62,20 @@ export function StudentsPage({
   setNotice,
 }: StudentsPageProps) {
   const navigate = useNavigate();
-  // The search is kept in the address (`?q=`): Back from a student, a
-  // reload or a shared link brings the same results back.
   const [searchParams, setSearchParams] = useSearchParams();
-  const [searchQuery, setSearchQuery] = useState(
-    () => searchParams.get("q") ?? "",
-  );
-  useReturnAddress({ q: searchParams.get("q") });
-  const [debouncedSearch, searchControls] = useDebounceValue(
-    searchQuery.trim(),
-    DEFAULT_DEBOUNCE_DELAY_MS,
-  );
-  const [courseFilter, setCourseFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState<
-    "all" | "active" | "completed" | "inactive"
-  >("all");
-  const [sortBy, setSortBy] = useState<
-    "recent" | "name" | "courses" | "progress"
-  >("recent");
+  // Search, course, status and order are kept in the address: Back, a reload,
+  // a shared link and the menu bring the same list back.
+  const [address, setAddress] = useAddressFilters(ADDRESS_NAMES, {
+    path: openUsername
+      ? `/students/${encodeURIComponent(openUsername)}`
+      : "/students",
+    list: "/students",
+  });
+  const search = address.q.trim();
+  const searchBox = useSearchBox(search, (q) => setAddress({ q }));
+  const statusFilter =
+    STATUSES.find((status) => status === address.status) ?? "all";
+  const sortBy = SORTS.find((sort) => sort === address.sort) ?? "recent";
   const [isCourseFilterOpen, setIsCourseFilterOpen] = useState(false);
   const { can } = useCapabilities();
   const canAddStudents = can("student.create");
@@ -95,55 +102,27 @@ export function StudentsPage({
     });
   };
 
-  // A course card's "Manage Students" link opens this page with ?course=<id>,
-  // which used to be ignored. It is read once and becomes the course filter
-  // only if it is one of the filter's own options.
-  const [requestedCourseId, setRequestedCourseId] = useState(
-    () => searchParams.get("course") || null,
-  );
-
-  // Load academy courses for the course filter dropdown
-  const { data: coursesData } = useCourseOptions({
-    enabled: isCourseFilterOpen || requestedCourseId !== null,
+  // Load academy courses for the course filter dropdown. A course card's
+  // "Manage Students" link arrives with ?course=<id>.
+  const { data: coursesData, isError: coursesFailed } = useCourseOptions({
+    enabled: isCourseFilterOpen || address.course !== "",
   });
   const courseRecords = coursesData?.courses;
-
-  useEffect(() => {
-    if (!requestedCourseId || !courseRecords) return;
-    setRequestedCourseId(null);
-    if (courseRecords.some((course) => course.id === requestedCourseId)) {
-      setCourseFilter(requestedCourseId);
-    }
-  }, [requestedCourseId, courseRecords]);
-
-  const changeCourseFilter = (course: string) => {
-    setRequestedCourseId(null);
-    setCourseFilter(course);
-  };
+  const requestedCourseId = fullId(address.course);
+  // An id that is none of the filter's own options filters nothing.
+  const courseFilter =
+    isUuid(requestedCourseId) &&
+    (courseRecords
+      ? courseRecords.some((course) => course.id === requestedCourseId)
+      : !coursesFailed)
+      ? requestedCourseId
+      : "all";
   const availableCourses = useMemo(() => {
     if (!courseRecords) return [];
     return courseRecords.map(({ id, title }) => ({ id, title }));
   }, [courseRecords]);
 
-  // Written once typing settles, in place of the current entry: Back leaves
-  // the list rather than stepping through every letter typed.
-  const addressQuery = searchParams.get("q") ?? "";
-  useEffect(() => {
-    if (addressQuery === debouncedSearch) return;
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (debouncedSearch) next.set("q", debouncedSearch);
-        else next.delete("q");
-        return next;
-      },
-      { replace: true, state: withKeepScroll(null) },
-    );
-    // Follows the typed search only; the address is what it writes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedSearch]);
-
-  const cleanSearch = debouncedSearch.replace(/^@+/, "").trim();
+  const cleanSearch = search.replace(/^@+/, "").trim();
 
   // Infinite query for students
   const queryFilter = useMemo(
@@ -183,12 +162,8 @@ export function StudentsPage({
   const totals = data?.pages[0]?.totals;
 
   const resetFilters = () => {
-    setSearchQuery("");
-    searchControls.setValueImmediately("");
-    setRequestedCourseId(null);
-    setCourseFilter("all");
-    setStatusFilter("all");
-    setSortBy("recent");
+    searchBox.empty();
+    setAddress({ q: "", course: "", status: "", sort: "" });
   };
 
   // Opening adds a step for Back; moving on and closing replace it. The search
@@ -198,7 +173,8 @@ export function StudentsPage({
     const query = new URLSearchParams(searchParams);
     // "Add student" gives way to the student opened.
     query.delete("student");
-    if (debouncedSearch) query.set("q", debouncedSearch);
+    const typed = searchBox.text.trim();
+    if (typed) query.set("q", typed);
     else query.delete("q");
     void navigate(
       {
@@ -363,14 +339,21 @@ export function StudentsPage({
       {/* Filter toolbar */}
       <div className="mb-6">
         <StudentFiltersBar
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          courseFilter={courseFilter}
-          onCourseFilterChange={changeCourseFilter}
+          searchQuery={searchBox.text}
+          onSearchChange={searchBox.type}
+          // Until the titles are here the bar would show the id itself.
+          courseFilter={courseRecords ? courseFilter : "all"}
+          onCourseFilterChange={(course) =>
+            setAddress({ course: course === "all" ? "" : shortId(course) })
+          }
           statusFilter={statusFilter}
-          onStatusFilterChange={setStatusFilter}
+          onStatusFilterChange={(status) =>
+            setAddress({ status: status === "all" ? "" : status })
+          }
           sortBy={sortBy}
-          onSortByChange={setSortBy}
+          onSortByChange={(sort) =>
+            setAddress({ sort: sort === "recent" ? "" : sort })
+          }
           availableCourses={availableCourses}
           onCourseFilterOpen={() => setIsCourseFilterOpen(true)}
           onCourseFilterClose={() => setIsCourseFilterOpen(false)}
@@ -436,11 +419,13 @@ export function StudentsPage({
               No students found
             </h3>
             <p className="mt-1 max-w-sm text-xs md:text-sm text-(--muted) leading-relaxed">
-              {searchQuery || courseFilter !== "all" || statusFilter !== "all"
+              {searchBox.text ||
+              courseFilter !== "all" ||
+              statusFilter !== "all"
                 ? "No learners match your current search query or active filters. Try adjusting your filters or search terms."
                 : "There are no students registered in your academy yet."}
             </p>
-            {(searchQuery ||
+            {(searchBox.text ||
               courseFilter !== "all" ||
               statusFilter !== "all") && (
               <button
