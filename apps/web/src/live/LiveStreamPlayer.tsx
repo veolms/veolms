@@ -86,6 +86,9 @@ export function LiveStreamPlayer({
         ms === undefined ? undefined : Math.min(600_000, Math.round(ms)),
       );
     const unsubscribe: (() => void)[] = [];
+    const stopListening = () => {
+      for (const stop of unsubscribe.splice(0)) stop();
+    };
     let stalledAt: number | null = null;
 
     const load = async () => {
@@ -95,7 +98,9 @@ export function LiveStreamPlayer({
           await loadLiveStreamPlayer();
         if (cancelled) return;
         const next = new ShakaVideoEngine();
+        engine = next;
         await next.attach(video);
+        if (cancelled) return;
         unsubscribe.push(
           next.on("error", ({ error }) => {
             if (error.fatal)
@@ -144,11 +149,7 @@ export function LiveStreamPlayer({
             },
           }),
         );
-        if (cancelled) {
-          await next.destroy().catch(() => undefined);
-          return;
-        }
-        engine = next;
+        if (cancelled) return;
         try {
           await video.play();
         } catch {
@@ -166,6 +167,12 @@ export function LiveStreamPlayer({
         // Buffering while the first pieces arrive is not a stall.
         stalledAt = null;
       } catch (error) {
+        if (cancelled) return;
+        // Gone before another one takes the same video element.
+        const failed = engine;
+        engine = null;
+        stopListening();
+        await failed?.destroy().catch(() => undefined);
         if (cancelled) return;
         // A release took the player's files, and without them there is no
         // class to see: reload into the new build. On the first try only: a
@@ -202,7 +209,7 @@ export function LiveStreamPlayer({
     return () => {
       cancelled = true;
       window.clearTimeout(retry);
-      for (const stop of unsubscribe) stop();
+      stopListening();
       void engine?.destroy().catch(() => undefined);
     };
   }, [stream.playlistUrl, stream.token, stream.expiresAt, live, run, attempt]);
