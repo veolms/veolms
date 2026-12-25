@@ -61,7 +61,9 @@ function read(): KeptLinkOffer | null {
   }
 }
 
-export function forgetLinkOffer(): void {
+/** With a `code`, only when that is the one kept. */
+export function forgetLinkOffer(code?: string): void {
+  if (code && read()?.code !== code) return;
   try {
     window.localStorage.removeItem(STORAGE_KEY);
   } catch {
