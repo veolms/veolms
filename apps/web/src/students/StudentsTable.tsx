@@ -288,7 +288,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
     >
       {compact ? (
         <>
-          <div role="cell" className="grid min-w-0">
+          <div role="cell" className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
             {profile}
           </div>
           <div
@@ -319,7 +319,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
         </>
       ) : (
         <>
-          <div role="cell" className="grid min-w-0">
+          <div role="cell" className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
             {profile}
           </div>
           <div
