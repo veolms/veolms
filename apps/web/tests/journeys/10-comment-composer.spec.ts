@@ -4,6 +4,7 @@
  * posted (Q&A, note) and who sees it; the button says what it will do.
  */
 import type { Page } from "@playwright/test";
+import type { LearningThread } from "@veolms/contracts";
 
 import { API } from "./support/chatFiles";
 import {
@@ -321,7 +322,7 @@ async function postComment(page: Page, course: TestCourse, content: string) {
     },
   );
   expect(reply.ok(), await reply.text()).toBe(true);
-  return ((await reply.json()) as { data: { id: string } }).data.id;
+  return ((await reply.json()) as { data: LearningThread }).data.id;
 }
 
 const commentWith = (page: Page, text: string) =>
