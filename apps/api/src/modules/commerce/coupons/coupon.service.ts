@@ -35,6 +35,33 @@ function isAdmin(actor: CouponActor): boolean {
   return actor.roles.some((role) => role.toLowerCase() === "admin");
 }
 
+/**
+ * A role that reaches every course covers every coupon; anyone else manages
+ * only the coupons they created.
+ */
+async function canManageCoupon(
+  database: Kysely<Database>,
+  actorId: string,
+  coupon: { created_by: string | null },
+): Promise<boolean> {
+  return (
+    (await hasAcademyPermission(database, actorId, "coupon.manage")) ||
+    coupon.created_by === actorId
+  );
+}
+
+/** The id of the coupon with this code, when this person may manage it. */
+export async function findManageableCouponId(
+  database: Kysely<Database>,
+  actorId: string,
+  code: string,
+): Promise<string | undefined> {
+  const coupon = await couponRepo.findCouponByCode(database, code);
+  return coupon && (await canManageCoupon(database, actorId, coupon))
+    ? coupon.id
+    : undefined;
+}
+
 export interface CouponService {
   listCoupons(
     actor: CouponActor,
@@ -196,8 +223,9 @@ export function createCouponService({
     actor: CouponActor,
     coupon: { id: string; created_by: string | null },
   ): Promise<void> {
-    if (await coversEveryCoupon(actor, "coupon.manage")) return;
-    if (coupon.created_by !== actor.id) throw couponNotFound(coupon.id);
+    if (!(await canManageCoupon(database, actor.id, coupon))) {
+      throw couponNotFound(coupon.id);
+    }
   }
 
   /**

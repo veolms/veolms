@@ -12,6 +12,13 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Kysely } from "kysely";
 
 import { httpError } from "../../lib/errors.ts";
+import { hasAcademyPermission } from "../authorization/index.ts";
+import { findManageableCouponId } from "../commerce/coupons/coupon.service.ts";
+import {
+  linkResults,
+  NO_LINK_RESULTS,
+} from "../marketing/marketing-sources.ts";
+import { campaignDestination, hasOffer } from "./links.campaign.ts";
 import * as repository from "./links.repository.ts";
 import {
   checkDestination,
@@ -20,6 +27,7 @@ import {
   describeClash,
   findStaticClash,
   isPageDestination,
+  isRudePath,
   randomShortPath,
   suggestAlternatives,
 } from "./links.rules.ts";
@@ -30,6 +38,8 @@ const PURGED_EDGE_SECONDS = 86_400;
 const UNPURGED_EDGE_SECONDS = 60;
 /** A second purge, for a visit read just before the change was saved. */
 const SECOND_PURGE_DELAY_MS = 5_000;
+/** Short enough to type from a video, long enough not to be walked through. */
+const RANDOM_PATH_LENGTH = 5;
 const DEPLOYED_PATHS_TTL_MS = 10 * 60_000;
 const DEPLOYED_PATHS_TIMEOUT_MS = 2_000;
 
@@ -90,9 +100,56 @@ async function readDeployedSegments(webUrl: string): Promise<Set<string>> {
   return segments;
 }
 
-function presentLink(row: repository.ShortLinkRow): ShortLink {
+/** The request's campaign fields as columns; undefined leaves one as it is. */
+function toCampaignColumns(
+  input: UpdateShortLinkRequest,
+  couponId: string | null | undefined,
+): Partial<repository.CampaignColumns> {
+  return {
+    name: input.name,
+    channel: input.channel,
+    utm_source: input.utmSource,
+    utm_medium: input.utmMedium,
+    utm_campaign: input.utmCampaign,
+    utm_content: input.utmContent,
+    coupon_id: couponId,
+    celebration: input.celebration,
+    offer_title: input.offerTitle,
+    offer_message: input.offerMessage,
+  };
+}
+
+/** An offer is shown and applied by our own pages only. */
+function requireOfferPage(
+  destination: string,
+  offer: Parameters<typeof hasOffer>[0],
+) {
+  if (hasOffer(offer) && !isPageDestination(destination)) {
+    throw httpError(
+      400,
+      "LINK_OFFER_NEEDS_PAGE",
+      "An offer needs a page on this site.",
+    );
+  }
+}
+
+function presentLink(
+  row: repository.ShortLinkRow,
+  results: ShortLink["results"],
+): ShortLink {
   return {
     id: row.id,
+    name: row.name,
+    channel: row.channel,
+    utmSource: row.utm_source,
+    utmMedium: row.utm_medium,
+    utmCampaign: row.utm_campaign,
+    utmContent: row.utm_content,
+    couponCode: row.coupon_code,
+    celebration: row.celebration,
+    offerTitle: row.offer_title,
+    offerMessage: row.offer_message,
+    results,
     path: row.path,
     destination: row.destination,
     mode: row.mode,
@@ -161,7 +218,9 @@ export function createLinksService({
   async function suggestRandom(): Promise<string> {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const [free] = await freePaths(
-        Array.from({ length: 5 }, () => randomShortPath()),
+        Array.from({ length: 5 }, () =>
+          randomShortPath(RANDOM_PATH_LENGTH),
+        ).filter((path) => !isRudePath(path)),
       );
       if (free) return free;
     }
@@ -302,17 +361,62 @@ export function createLinksService({
     setTimeout(() => void run(), SECOND_PURGE_DELAY_MS).unref();
   }
 
-  async function getLink(id: string): Promise<ShortLink> {
+  /** The links with what came of each; sales figures are for marketers. */
+  async function withResults(
+    rows: repository.ShortLinkRow[],
+    userId: string | null,
+  ): Promise<ShortLink[]> {
+    const [results, seesSales] = await Promise.all([
+      linkResults(
+        database,
+        rows.map((row) => row.id),
+      ),
+      hasAcademyPermission(database, userId, "marketing.manage"),
+    ]);
+    return rows.map((row) => {
+      const found = results.get(row.id) ?? NO_LINK_RESULTS;
+      return presentLink(row, {
+        ...found,
+        amount: seesSales ? found.amount : null,
+      });
+    });
+  }
+
+  async function getLink(id: string, userId: string | null) {
     const row = await repository.findLinkById(database, id);
     if (!row) throw httpError(404, "LINK_NOT_FOUND", "Link not found.");
-    return presentLink(row);
+    return (await withResults([row], userId))[0]!;
+  }
+
+  /**
+   * The coupon to store: null takes it off, undefined leaves it. Keeping the
+   * one already there needs no right over it.
+   */
+  async function requireCouponId(
+    code: string | null | undefined,
+    currentCode: string | null,
+    userId: string | null,
+  ): Promise<string | null | undefined> {
+    if (code === null) return null;
+    if (code === undefined || code === currentCode) return undefined;
+    const couponId = userId
+      ? await findManageableCouponId(database, userId, code)
+      : undefined;
+    if (!couponId) {
+      throw httpError(
+        400,
+        "LINK_COUPON_UNKNOWN",
+        `There is no coupon of yours with the code ${code}.`,
+      );
+    }
+    return couponId;
   }
 
   return {
     edgeCacheSeconds: canPurge ? PURGED_EDGE_SECONDS : UNPURGED_EDGE_SECONDS,
 
-    async list(): Promise<ShortLink[]> {
-      return (await repository.listLinks(database)).map(presentLink);
+    async list(userId: string | null): Promise<ShortLink[]> {
+      return await withResults(await repository.listLinks(database), userId);
     },
 
     check,
@@ -325,6 +429,9 @@ export function createLinksService({
         input.destination,
         input.mode ?? "redirect",
       );
+      const couponId = await requireCouponId(input.couponCode, null, userId);
+      const campaign = toCampaignColumns(input, couponId);
+      requireOfferPage(destination, campaign);
       const path =
         input.path && input.path.trim() !== "" && input.path.trim() !== "/"
           ? await requireFreePath(input.path)
@@ -338,14 +445,16 @@ export function createLinksService({
           (input.mode ?? "redirect") === "rewrite" &&
           (input.keepStorage ?? false),
         createdBy: userId,
+        campaign,
       });
       purgeEdge([path]);
-      return await getLink(id);
+      return await getLink(id, userId);
     },
 
     async update(
       id: string,
       input: UpdateShortLinkRequest,
+      userId: string | null,
     ): Promise<ShortLink> {
       const current = await repository.findLinkById(database, id);
       if (!current) throw httpError(404, "LINK_NOT_FOUND", "Link not found.");
@@ -362,7 +471,23 @@ export function createLinksService({
             ? // A new mode is checked against the destination it keeps.
               await requireDestination(current.destination, mode)
             : undefined;
+      const couponId = await requireCouponId(
+        input.couponCode,
+        current.coupon_code,
+        userId,
+      );
+      const campaign = toCampaignColumns(input, couponId);
+      // Checked on the link as it will be: either side may be changing.
+      const kept = <T>(next: T | undefined, now: T) =>
+        next === undefined ? now : next;
+      requireOfferPage(destination ?? current.destination, {
+        coupon_id: kept(campaign.coupon_id, current.coupon_id),
+        celebration: kept(campaign.celebration, current.celebration),
+        offer_title: kept(campaign.offer_title, current.offer_title),
+        offer_message: kept(campaign.offer_message, current.offer_message),
+      });
       await repository.updateLink(database, id, {
+        campaign,
         ...(path !== undefined ? { path } : {}),
         ...(destination !== undefined ? { destination } : {}),
         ...(input.mode !== undefined ? { mode: input.mode } : {}),
@@ -379,7 +504,7 @@ export function createLinksService({
         ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       });
       purgeEdge(path ? [current.path, path] : [current.path]);
-      return await getLink(id);
+      return await getLink(id, userId);
     },
 
     async remove(id: string): Promise<void> {
@@ -397,7 +522,8 @@ export function createLinksService({
       return {
         id: row.id,
         path: row.path,
-        destination: row.destination,
+        destination:
+          row.mode === "redirect" ? campaignDestination(row) : row.destination,
         mode: row.mode,
         redirectStatus: row.redirect_status === 301 ? 301 : 302,
         keepStorage: row.mode === "rewrite" && row.keep_storage,

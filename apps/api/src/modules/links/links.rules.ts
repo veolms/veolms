@@ -113,6 +113,15 @@ export function randomShortPath(length = 6): string {
   return path;
 }
 
+// Only what the alphabet can spell (it has no i, l or o).
+const RUDE_WORDS =
+  /fuc|fuk|fck|cum|cunt|cnt|sex|s3x|ass|a55|azz|fag|fgt|ngr|kkk|rape|wank|twat|dck|sht/u;
+
+/** Whether a made-up path reads as something rude. */
+export function isRudePath(path: string): boolean {
+  return RUDE_WORDS.test(path);
+}
+
 /**
  * Why a destination is refused, or null when it is fine: https only, a real
  * host name, no user name or password in it, and not this site or its API
