@@ -1,4 +1,8 @@
+import crypto from "node:crypto";
+
 import type { FastifyReply, FastifyRequest } from "fastify";
+
+import { config } from "../../config.ts";
 
 /** The visitor's random id. */
 const VISIT_COOKIE = "veo_visit";
@@ -39,6 +43,23 @@ function readSignedCookie(
   if (!raw) return null;
   const unsigned = request.unsignCookie(raw);
   return unsigned.valid ? unsigned.value || null : null;
+}
+
+/**
+ * The visitor id of a browser that has no cookie yet. A retry whose first
+ * answer was lost gets the same one. Keyed with the server secret, because
+ * the page knows the visit's id and must not learn the visitor's.
+ */
+export function visitorIdFor(
+  visitId: string,
+  secret: string = config.SESSION_SECRET,
+): string {
+  const hex = crypto
+    .createHmac("sha256", `visit-visitor:${secret}`)
+    .update(visitId.toLowerCase())
+    .digest("hex");
+  // Shaped as a version 4 UUID.
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 export function setVisitorId(reply: FastifyReply, visitorId: string): void {
