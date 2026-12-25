@@ -8,6 +8,7 @@ import { memo, useState, type ReactNode } from "react";
 
 import {
   openRowLineClasses,
+  PanelRowArrow,
   PanelRowButton,
 } from "../../components/PanelRowButton";
 import { TimeAgo } from "../../components/TimeAgo";
@@ -84,7 +85,7 @@ export const TicketRow = memo(function TicketRow({
     <li
       data-open={open ? "" : undefined}
       // `item-look` only marks the row for the panel; its line and tint are off.
-      className={`item-look bg-none! relative grid grid-cols-[44px_132px_minmax(0,1fr)_28px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 pt-4 pb-3 first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_28px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 group-data-narrow/support:grid-cols-[44px_minmax(0,1fr)_28px] group-data-narrow/support:px-4 group-data-narrow/support:pb-2.25 ${openRowLineClasses} ${open ? clearMutedClasses : ""}`}
+      className={`item-look bg-none! relative grid grid-cols-[44px_132px_minmax(0,1fr)_52px] gap-x-4.5 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5.5 pt-4 pb-3 first:border-t-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[860px]/support:grid-cols-[44px_104px_minmax(0,1fr)_52px] @max-[860px]/support:gap-x-3.5 @max-[860px]/support:px-4.5 group-data-narrow/support:grid-cols-[44px_minmax(0,1fr)_52px] group-data-narrow/support:px-4 group-data-narrow/support:pb-2.25 ${openRowLineClasses} ${open ? clearMutedClasses : ""}`}
     >
       {ticket.unread ? (
         <span
@@ -202,7 +203,7 @@ export const TicketRow = memo(function TicketRow({
           </div>
         </div>
       </div>
-      <div className="self-center group-data-narrow/support:col-start-3 group-data-narrow/support:row-start-1">
+      <div className="flex items-center justify-between self-center group-data-narrow/support:col-start-3 group-data-narrow/support:row-start-1">
         <RowField
           {...field}
           name="Assignee"
@@ -238,6 +239,7 @@ export const TicketRow = memo(function TicketRow({
             )}
           </span>
         </RowField>
+        <PanelRowArrow />
       </div>
     </li>
   );
