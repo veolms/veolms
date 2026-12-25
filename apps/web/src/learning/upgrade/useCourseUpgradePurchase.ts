@@ -60,6 +60,7 @@ export function useCourseUpgradePurchase({
 
   /** Waits for an order the gateway charged to be marked paid. */
   async function waitUntilPaid(orderId: string) {
+    closedWindow.stopWatching();
     confirmationRef.current?.abort();
     const confirmation = new AbortController();
     confirmationRef.current = confirmation;
@@ -84,6 +85,8 @@ export function useCourseUpgradePurchase({
 
   /** A window that closed with a payment for it perhaps still on its way. */
   async function followUpUnansweredClose(orderId: string) {
+    // One watcher for an order: two would both open what was bought.
+    confirmationRef.current?.abort();
     setBusy(false);
     setError(
       "The payment window closed before we heard back from it. If your payment went through, the course unlocks by itself within a few minutes, so please check Purchase History before paying again.",
