@@ -204,11 +204,15 @@ export function sanitizeNumberInput(
   options?: { max?: number; min?: number },
 ): number | "" {
   if (value === "" || value === null || value === undefined) return "";
-  // A decimal is kept as typed, and saving asks for a whole number: without
-  // its point 12.5 would become 125.
+  // A decimal is kept as typed, also over the most allowed, and saving asks
+  // for a whole number: without its point 12.5 would become 125.
   let num = Math.abs(Number(value));
   if (Number.isNaN(num)) return "";
-  if (options?.max !== undefined && num > options.max) {
+  if (
+    options?.max !== undefined &&
+    num > options.max &&
+    Number.isInteger(num)
+  ) {
     num = options.max;
   }
   if (options?.min !== undefined && num < options.min) {
