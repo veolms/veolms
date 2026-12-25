@@ -12,7 +12,6 @@ import {
   assistantProfileRequestSchema,
   chatUpdateSettingsRequestSchema,
   homePageFestiveSchema,
-  homePageHeroVideoSchema,
   homePageSettingsSchema,
   legalPageContentSchema,
   legalPageSlugSchema,
@@ -26,11 +25,15 @@ import {
   type AiSettingsResponse,
   type ChatSettingsResponse,
   type HomePageDiscussionListResponse,
+  type HomePageLessonVideoOptionsResponse,
   type HomePageSettingsResponse,
   type LegalPage,
   type LegalPagesResponse,
   type LearningThread,
+  type NoticesSender,
   type PlatformSettingsResponse,
+  type StaticSiteRebuildStatus,
+  type VeoAgentInfoResponse,
   type TestAiConnectionResponse,
 } from "@veolms/contracts";
 import { z } from "zod";
@@ -64,9 +67,10 @@ const SETTINGS = "/platform/settings";
 
 const look = updatePlatformSettingsRequestSchema.shape.appearance.unwrap();
 const lookAndStreak = defineAction({
-  ...now,
+  ...settings,
+  mode: "live",
   action: "look_and_streak",
-  does: "Change the look new visitors start with, or how much of the day's goal keeps a streak.",
+  does: "Change the look new visitors start with, or how much of the day's goal keeps a streak. The streak rule waits for a Confirm.",
   example: { streakThresholdPercent: 60 },
   input: z
     .strictObject({
@@ -77,7 +81,16 @@ const lookAndStreak = defineAction({
           .optional(),
     })
     .refine(something, NOTHING),
-  look: async () => ({ says: "Change the default look or the streak rule" }),
+  look: async (context, input) => {
+    const { appearance, learning } = (await platformNow(context)).settings;
+    return {
+      says: "Change the default look or the streak rule",
+      live: input.streakThresholdPercent !== undefined,
+      before: { ...appearance, ...learning },
+      after: given(input),
+      warning: "Learners' streaks are counted by the new rule from now on.",
+    };
+  },
   calls: ({ streakThresholdPercent, ...appearance }) => [
     {
       method: "PATCH",
@@ -180,9 +193,19 @@ const page = homePageSettingsSchema.shape;
 const festive = homePageFestiveSchema.shape;
 const homePageInput = z
   .strictObject({
-    hero: page.hero.partial(),
-    heroVideo: homePageHeroVideoSchema,
     // Without the defaults: a field left out must not go back to one.
+    hero: page.hero
+      .extend({ eyebrow: page.hero.shape.eyebrow.unwrap() })
+      .partial(),
+    // An uploaded video is chosen in ProCodrr, where the person sees it.
+    heroVideo: z.discriminatedUnion("source", [
+      z.strictObject({ source: z.literal("default") }),
+      z.strictObject({
+        source: z.literal("lesson"),
+        courseId: id,
+        lessonId: id,
+      }),
+    ]),
     festive: z
       .strictObject({
         ...festive,
@@ -223,8 +246,21 @@ const homePage = defineAction({
           : { ...saved[part as keyof typeof saved], ...given(fields) },
       ]),
     );
+    const says = `Change the home page: ${Object.keys(after).join(", ")}`;
+    let page = says;
+    if (input.heroVideo?.source === "lesson") {
+      const { courseId, lessonId } = input.heroVideo;
+      const { lessons } = (await api.get(
+        `/home/page-settings/options/courses/${courseId}/lessons`,
+      )) as HomePageLessonVideoOptionsResponse;
+      const lesson = lessons.find((one) => one.id === lessonId);
+      if (!lesson)
+        throw refuse("NOT_FOUND", "This course has no such video.", 404);
+      page = `${says}. Its video: lesson ${lesson.number}, "${lesson.title}"`;
+    }
     return {
-      says: `Change the home page: ${Object.keys(after).join(", ")}`,
+      says,
+      page,
       before: { ...saved, updatedAt },
       after: after as Record<string, never>,
       warning: "Everyone sees it once the page is built again.",
@@ -255,7 +291,18 @@ const homeDiscussion = defineAction({
   }),
   look: async ({ api }, { threadId, do: what }) => {
     const [thread, list] = await Promise.all([
-      api.get(`/threads/${threadId}`) as Promise<LearningThread>,
+      (api.get(`/threads/${threadId}`) as Promise<LearningThread>).catch(
+        (error: unknown) => {
+          // Deleted meanwhile: it can still be taken off the page.
+          if (
+            (what === "remove" || what === "hide") &&
+            error instanceof AppError &&
+            error.statusCode < 500
+          )
+            return null;
+          throw error;
+        },
+      ),
       api.get(
         "/home/page-settings/discussions",
       ) as Promise<HomePageDiscussionListResponse>,
@@ -266,10 +313,13 @@ const homeDiscussion = defineAction({
         listed: list.pinnedThreadIds.includes(threadId),
         hidden: list.hiddenThreadIds.includes(threadId),
         // Under another name than below, or the page would leave it out.
-        text: thread.content,
+        text: thread?.content ?? null,
       },
-      after: { comment: thread.content, do: what },
-      warning: "Everyone who opens the site can read it with their name.",
+      after: { comment: thread?.content ?? null, do: what },
+      warning:
+        what === "add" || what === "show"
+          ? "Everyone who opens the site can read it with their name."
+          : "It is no longer on the home page. The comment itself stays.",
     };
   },
   calls: ({ threadId, do: action }) => [
@@ -383,6 +433,11 @@ const siteRebuild = defineAction({
   input: z.strictObject({}),
   look: async () => ({ says: "Build the public pages again" }),
   calls: () => [{ method: "POST", path: "/platform/static-pages/rebuild" }],
+  answer: ([answer]) => ({
+    done: true as const,
+    status: (answer as StaticSiteRebuildStatus).status,
+  }),
+  output: z.object({ done: z.literal(true), status: z.string() }),
 });
 
 /* ----------------------------------------------------------------- AI */
@@ -395,21 +450,11 @@ const budget = z.number().min(0).max(100_000);
 const aiSettings = defineAction({
   ...now,
   action: "ai_settings",
-  does: "Change the academy's own AI: on or off, its models, its effort, a lower monthly budget. learnerComments and shareSummaries can only be switched off here.",
-  example: { effort: "low" as const },
+  does: "Make the academy's own AI do less: switch it off, lower its monthly budget, or stop it reading learners' comments or sharing summaries. ai_setup does the rest.",
+  example: { monthlyBudgetUsd: 20 },
   input: z
     .strictObject({
-      enabled: z.boolean().optional(),
-      model: aiModelIdSchema.optional(),
-      tierModels: z
-        .strictObject({
-          economy: aiModelIdSchema.optional(),
-          balanced: aiModelIdSchema.optional(),
-          best: aiModelIdSchema.optional(),
-        })
-        .optional(),
-      gradingModel: aiModelIdSchema.optional(),
-      effort: aiEffortSettingSchema.optional(),
+      enabled: z.literal(false).optional(),
       monthlyBudgetUsd: budget.optional(),
       learnerComments: z.literal(false).optional(),
       shareSummaries: z.literal(false).optional(),
@@ -437,6 +482,66 @@ const aiSettings = defineAction({
       },
     },
   ],
+});
+
+const aiSetup = defineAction({
+  ...proven,
+  action: "ai_setup",
+  does: "Turn the academy's own AI on, or change its models or how hard they think.",
+  example: { effort: "low" as const },
+  input: z
+    .strictObject({
+      enabled: z.literal(true).optional(),
+      model: aiModelIdSchema.optional(),
+      tierModels: z
+        .strictObject({
+          economy: aiModelIdSchema.optional(),
+          balanced: aiModelIdSchema.optional(),
+          best: aiModelIdSchema.optional(),
+        })
+        .optional(),
+      gradingModel: aiModelIdSchema.optional(),
+      effort: aiEffortSettingSchema.optional(),
+    })
+    .refine(something, NOTHING),
+  look: async (context, input) => {
+    const old = await aiNow(context);
+    const { tierModels } = input;
+    return {
+      says: input.enabled
+        ? "Turn the academy's AI on"
+        : "Change the models of the academy's AI",
+      before: {
+        enabled: old.enabled,
+        model: old.model,
+        tierModels: old.tierModels,
+        gradingModel: old.gradingModel,
+        effort: old.effort,
+        monthlyBudgetUsd: old.monthlyBudgetUsd,
+        learnersComments: old.useLearnerComments,
+      },
+      after: {
+        ...given(input),
+        ...(tierModels
+          ? { tierModels: { ...old.tierModels, ...given(tierModels) } }
+          : {}),
+      },
+      warning: [
+        old.monthlyBudgetUsd === null
+          ? "There is no monthly budget, so nothing stops the spending."
+          : `The monthly budget is $${old.monthlyBudgetUsd}.`,
+        input.enabled && old.useLearnerComments
+          ? "With it on, learners' comments also go to the academy's AI company."
+          : "",
+        tierModels?.balanced && !tierModels.economy
+          ? "The economy model changes with it, to the cheapest of the same company."
+          : "",
+      ]
+        .join(" ")
+        .trim(),
+    };
+  },
+  calls: (body) => [{ method: "PATCH", path: AI, body }],
 });
 
 const aiBudgetRaise = defineAction({
@@ -483,12 +588,19 @@ const aiModelAdd = defineAction({
     return {
       says: `Add the AI model "${input.label}"`,
       before: old ? { ...old } : {},
-      after: given(input),
+      // The route sets what is left out back to its defaults.
+      after: {
+        cacheReadUsdPerMillion: old?.cacheReadUsdPerMillion ?? 0,
+        effort: old?.effort ?? true,
+        ...given(input),
+      },
       warning:
         "The monthly budget is counted with these prices: a price that is too low lets more be spent.",
     };
   },
-  calls: (body) => [{ method: "POST", path: "/platform/ai-models", body }],
+  calls: (_input, { after }) => [
+    { method: "POST", path: "/platform/ai-models", body: after! },
+  ],
 });
 
 const aiModelRemove = defineAction({
@@ -508,6 +620,8 @@ const aiModelRemove = defineAction({
       says: `Take the AI model "${old.label}" away`,
       before: { ...old },
       after: { label: null },
+      warning:
+        "Where it is chosen, the usual model takes over. A built-in model gets its usual prices back.",
     };
   },
   calls: ({ modelId }) => [
@@ -529,12 +643,20 @@ const switchOn = (
     does: words.does,
     example: {},
     input: z.strictObject({}),
-    look: async (context) => ({
-      says: words.says,
-      before: { [field]: (await aiNow(context))[field] },
-      after: { [field]: true },
-      warning: words.warning,
-    }),
+    look: async (context) => {
+      const { useLearnerComments, shareConfusionSummaries } =
+        await aiNow(context);
+      return {
+        says: words.says,
+        before: { useLearnerComments, shareConfusionSummaries },
+        after: { [field]: true },
+        warning: `${words.warning}${
+          field === "useLearnerComments" && shareConfusionSummaries
+            ? " Sharing is on, so summaries of them go to staff's connected AI apps again too."
+            : ""
+        } A name that ProCodrr does not know can stay in the text.`,
+      };
+    },
     calls: () => [{ method: "PATCH", path: AI, body: { [field]: true } }],
   });
 
@@ -544,7 +666,8 @@ const learnerCommentsOn = switchOn(
   {
     does: "Let the academy's own AI read learners' comments, without names, to find what is hard.",
     says: "Let the academy's AI read learners' comments",
-    warning: "Their comments, without names, go to the academy's AI company.",
+    warning:
+      "Their comments go to the academy's AI company, without the names of learners.",
   },
 );
 const shareSummariesOn = switchOn(
@@ -554,7 +677,7 @@ const shareSummariesOn = switchOn(
     does: "Let staff's own AI apps read the summaries of what learners find hard.",
     says: "Share summaries of what learners find hard with connected AI apps",
     warning:
-      "The summaries go to the company of each AI app a staff person connects. They hold no names and no comment word for word.",
+      "The summaries go to the company of each AI app a staff person connects.",
   },
 );
 
@@ -586,16 +709,18 @@ const aiTest = defineAction({
 /* --------------------------------------------------------------- chat */
 
 const chat = { ...base, permission: "chat.manage" } as const;
-const { directPolicy, courseRetentionMonths, ...chatFields } =
+const { maxHelpersPerRoom, speechKeyterms, ...chatRuleFields } =
   chatUpdateSettingsRequestSchema.shape;
 
 const chatSettings = defineAction({
   ...chat,
   mode: "change",
   action: "chat_settings",
-  does: "Change the chat's limits: private chat requests a day, helpers in a group, and speaking a message as text.",
+  does: "Change how many helpers a group may have, or the words the speech service should spell right.",
   example: { maxHelpersPerRoom: 5 },
-  input: z.strictObject(chatFields).refine(something, NOTHING),
+  input: z
+    .strictObject({ maxHelpersPerRoom, speechKeyterms })
+    .refine(something, NOTHING),
   look: async () => ({ says: "Change the chat settings" }),
   calls: (body) => [{ method: "PATCH", path: "/chat/settings", body }],
 });
@@ -605,11 +730,9 @@ const chatRules = defineAction({
   mode: "confirm",
   proof: true,
   action: "chat_rules",
-  does: "Change who learners may write to in private, or how many months course messages are kept.",
+  does: "Change who learners may write to in private and how often a day, how many months course messages are kept, or the paid speech service for staff.",
   example: { directPolicy: "staff_only" as const },
-  input: z
-    .strictObject({ directPolicy, courseRetentionMonths })
-    .refine(something, NOTHING),
+  input: z.strictObject(chatRuleFields).refine(something, NOTHING),
   look: async ({ api }, input) => {
     const { settings: old } = (await api.get(
       "/chat/settings",
@@ -619,10 +742,7 @@ const chatRules = defineAction({
       input.courseRetentionMonths < old.courseRetentionMonths;
     return {
       says: "Change the chat rules for learners",
-      before: {
-        directPolicy: old.directPolicy,
-        courseRetentionMonths: old.courseRetentionMonths,
-      },
+      before: { ...old },
       after: given(input),
       warning: shorter
         ? `Course messages older than ${input.courseRetentionMonths} months are deleted. This cannot be undone.`
@@ -634,14 +754,21 @@ const chatRules = defineAction({
 
 const noticesSenderName = defineAction({
   ...chat,
-  mode: "change",
+  mode: "confirm",
   action: "notices_sender_name",
   does: "Change the name the academy's notices chat goes by.",
   example: { senderName: "Example Academy" },
   input: z.strictObject({
     senderName: updateNoticesSenderRequestSchema.shape.name.unwrap(),
   }),
-  look: async () => ({ says: "Rename the notices chat" }),
+  look: async ({ api }, { senderName }) => ({
+    says: `Rename the notices chat to "${senderName}"`,
+    before: {
+      senderName: ((await api.get("/chat/notices-sender")) as NoticesSender)
+        .name,
+    },
+    after: { senderName },
+  }),
   calls: ({ senderName: name }) => [
     { method: "PATCH", path: "/chat/notices-sender", body: { name } },
   ],
@@ -650,14 +777,22 @@ const noticesSenderName = defineAction({
 const veoAgentName = defineAction({
   ...base,
   permission: "platform.branding.update",
-  mode: "change",
+  mode: "confirm",
   action: "veo_agent_name",
   does: "Change the name of the in-app agent.",
   example: { agentName: "Veo" },
   input: z.strictObject({
     agentName: assistantProfileRequestSchema.shape.name,
   }),
-  look: async () => ({ says: "Rename the in-app agent" }),
+  look: async ({ api }, { agentName }) => ({
+    says: `Rename the in-app agent to "${agentName}"`,
+    before: {
+      agentName:
+        ((await api.get("/veo-agent")) as VeoAgentInfoResponse).agent?.name ??
+        null,
+    },
+    after: { agentName },
+  }),
   calls: ({ agentName: name }) => [
     { method: "PATCH", path: "/veo-agent/profile", body: { name } },
   ],
@@ -674,6 +809,7 @@ export const PLATFORM_ACTIONS = [
   legalPageReset,
   siteRebuild,
   aiSettings,
+  aiSetup,
   aiBudgetRaise,
   aiModelAdd,
   aiModelRemove,

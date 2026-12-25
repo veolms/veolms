@@ -189,7 +189,7 @@ const aiConnectionsRoutes: RoutePlugin = async (app, options) => {
       config: reading,
       preHandler: [
         ...browserMfaVerified,
-        ...requires("platform.settings.read"),
+        ...requires("platform.settings.update"),
       ],
       schema: {
         operationId: "listAllAiConnections",

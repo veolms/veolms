@@ -154,8 +154,10 @@ await test("the home page's comments come without a name or a word of the learne
   assert.doesNotMatch(text, /Pineapple|Xylophone|meerahome/iu);
 });
 
-await test("the streak changes at once; security, invoices and chat rules wait for a code", async () => {
-  await change("look_and_streak", { streakThresholdPercent: 60 });
+await test("the default look changes at once; the streak waits, and security, invoices and chat rules need a code", async () => {
+  await change("look_and_streak", { defaultDisplayMode: "dark" });
+  const streak = await asks("look_and_streak", { streakThresholdPercent: 60 });
+  assert.equal(await click(streak.id), "done");
   assert.equal(
     (await read("settings")).streakThresholdPercent,
     60,
@@ -172,6 +174,11 @@ await test("the streak changes at once; security, invoices and chat rules wait f
   assert.equal(settings.invoiceCompany, "Example Ltd");
   await clickWithProof(await asks("chat_rules", { courseRetentionMonths: 24 }));
   await change("chat_settings", { maxHelpersPerRoom: 5 });
+  // Nought would end learners' private chats at once.
+  assert.match(
+    await cannot("chat_settings", { maxDirectRequestsPerDay: 0 }),
+    /VALIDATION_ERROR/u,
+  );
   // The switch over all AI apps is the person's own.
   assert.match(
     await cannot("learner_security", { allowAiApps: false }),
@@ -191,6 +198,11 @@ await test("AI settings: lower at once, more money or a price only with a code, 
     await cannot("ai_settings", { apiKey: KEY.replace("0", "1") }),
     /VALIDATION_ERROR/u,
   );
+  for (const input of [{ enabled: true }, { effort: "high" }])
+    assert.match(await cannot("ai_settings", input), /VALIDATION_ERROR/u);
+  const on = await asks("ai_setup", { enabled: true, effort: "low" });
+  assert.match(JSON.stringify(on.page), /learners' comments/u);
+  await clickWithProof(on);
   const model = {
     id: "claude-test-model",
     provider: "anthropic",
@@ -199,6 +211,23 @@ await test("AI settings: lower at once, more money or a price only with a code, 
     outputUsdPerMillion: 5,
   };
   await clickWithProof(await asks("ai_model_add", model));
+  // What is not named stays: a cache price of nought would hide spending.
+  await clickWithProof(
+    await asks("ai_model_add", {
+      ...model,
+      cacheReadUsdPerMillion: 0.5,
+      effort: false,
+    }),
+  );
+  await clickWithProof(
+    await asks("ai_model_add", { ...model, outputUsdPerMillion: 6 }),
+  );
+  const { models } = (await read("ai_settings")) as { models: Input[] };
+  const kept = models.find((one) => one.id === model.id)!;
+  assert.deepEqual(
+    [kept.outputUsdPerMillion, kept.cacheReadUsdPerMillion, kept.effort],
+    [6, 0.5, false],
+  );
   const gone = await asks("ai_model_remove", { modelId: model.id });
   assert.equal(await click(gone.id), "done");
 });
@@ -240,7 +269,9 @@ await test("comment summaries reach an AI app only while an admin shares them", 
   assert.match(await concepts(), /Closures/u);
   await change("ai_settings", { learnerComments: false });
   assert.doesNotMatch(await concepts(), /Closures/u);
-  await clickWithProof(await asks("ai_learner_comments_on", {}));
+  const again = await asks("ai_learner_comments_on", {});
+  assert.match(JSON.stringify(again.page), /connected AI apps/u);
+  await clickWithProof(again);
   assert.match(await concepts(), /Closures/u);
   await change("ai_settings", { shareSummaries: false });
   assert.doesNotMatch(await concepts(), /Closures/u);
@@ -248,6 +279,15 @@ await test("comment summaries reach an AI app only while an admin shares them", 
 
 await test("the home page keeps what someone else saved meanwhile", async () => {
   const hero = { headline: "Learn it for real." };
+  const saved = ok<{ settings: { hero: Input } }>(
+    await admin.get("/v1/home/page-settings"),
+  ).settings;
+  ok(
+    await admin.put("/v1/home/page-settings", {
+      ...saved,
+      hero: { ...saved.hero, eyebrow: "Learn with us" },
+    }),
+  );
   const first = await asks("home_page", { hero });
   const page = ok<{ settings: { freeCourses: { title: string } } }>(
     await admin.get("/v1/home/page-settings"),
@@ -263,6 +303,7 @@ await test("the home page keeps what someone else saved meanwhile", async () => 
   assert.equal(await click(again.id), "done");
   const now = await read("home_page");
   assert.equal((now.hero as Input).headline, "Learn it for real.");
+  assert.equal((now.hero as Input).eyebrow, "Learn with us");
   assert.equal((now.freeCourses as Input).title, "Free for you");
 });
 
@@ -300,10 +341,20 @@ await test("names of the academy and its senders", async () => {
   const brand = await asks("brand", { academyName: "Example Academy" });
   assert.equal(await click(brand.id), "done");
   assert.equal((await read("brand")).academyName, "Example Academy");
-  await change("notices_sender_name", { senderName: "Example notices" });
+  const notices = await asks("notices_sender_name", {
+    senderName: "Example notices",
+  });
+  assert.equal(await click(notices.id), "done");
   assert.equal((await read("notices_sender")).senderName, "Example notices");
-  await change("veo_agent_name", { agentName: "Vee" });
+  const veo = await asks("veo_agent_name", { agentName: "Vee" });
+  assert.equal(await click(veo.id), "done");
   assert.equal((await read("veo_agent_profile")).agentName, "Vee");
+});
+
+await test("the public pages are built again at most twice a day, and the app hears how it went", async () => {
+  for (let time = 0; time < 2; time += 1)
+    assert.equal(typeof (await change("site_rebuild")).status, "string");
+  assert.match(await cannot("site_rebuild", {}), /LIMIT|day/iu);
 });
 
 await test("an admin sees every connected AI app and can end one", async () => {
@@ -315,6 +366,12 @@ await test("an admin sees every connected AI app and can end one", async () => {
   const theirs = connections.find((one) => one.staff.id === teacher.userId)!;
   assert.equal(theirs.id, teacher.connectionId);
   assert.equal((await teacher.browser.get(path)).status, 403);
+  // Nor an AI app itself, with its own key.
+  const withKey = await flow.app.inject({
+    url: path,
+    headers: { authorization: `Bearer ${boss.key}` },
+  });
+  assert.equal(withKey.statusCode, 401);
   assert.equal(
     (await teacher.browser.delete(`${path}/${boss.connectionId}`)).status,
     403,

@@ -222,6 +222,7 @@ await test("money, access and deletes that cannot be undone ask for proof of the
       "ai_learner_comments_on",
       "ai_model_add",
       "ai_run_start",
+      "ai_setup",
       "ai_share_summaries_on",
       "bundle_add",
       "bundle_delete",

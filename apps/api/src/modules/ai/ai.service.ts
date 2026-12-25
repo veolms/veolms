@@ -1195,7 +1195,9 @@ export function createAiService(options: AiServiceOptions) {
    * time: switched off, the next call gets nothing. */
   async function sharesConfusionSummaries(): Promise<boolean> {
     const { row } = await readState(true);
-    return Boolean(row?.use_learner_comments && row.share_confusion_summaries);
+    return Boolean(
+      row?.enabled && row.use_learner_comments && row.share_confusion_summaries,
+    );
   }
 
   /** One person's calls of one feature since `since`: a feature's own cap. */
