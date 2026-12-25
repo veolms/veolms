@@ -2,6 +2,7 @@ import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/Arro
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ListBulletsIcon as ListBullets } from "@phosphor-icons/react/ListBullets";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
+import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { Course } from "./catalogue";
 import type { CourseCardLearnerAction } from "./courseCardAction";
@@ -96,7 +97,7 @@ function CourseCardPriceLine({
 }: {
   line: Pick<
     NonNullable<Course["pricing"]>,
-    "price" | "originalPrice" | "discount"
+    "price" | "originalPrice" | "discount" | "coupon"
   >;
   showDiscountBadge?: boolean;
   studentHome: boolean;
@@ -107,7 +108,11 @@ function CourseCardPriceLine({
     <div
       className={`${display} ${priceLineClasses(studentHome)}`}
       data-course-card-pricing
-      aria-label={`Course price ${line.price}`}
+      aria-label={
+        line.coupon
+          ? `Course price ${line.price} with coupon ${line.coupon.code}, was ${line.originalPrice}`
+          : `Course price ${line.price}`
+      }
     >
       {Boolean(line.originalPrice) && (
         <span className={`inline ${originalPriceClasses(studentHome)}`}>
@@ -120,6 +125,19 @@ function CourseCardPriceLine({
       {showDiscountBadge && Boolean(line.discount) && (
         <span className={`inline-flex ${discountBadgeClasses}`}>
           {line.discount}
+        </span>
+      )}
+      {line.coupon && (
+        <span className="mt-0.5 flex basis-full items-center gap-1.5 text-[0.8125rem] leading-5 font-semibold text-[color-mix(in_srgb,var(--success)_72%,var(--text))]">
+          <Tag
+            size={15}
+            weight="fill"
+            aria-hidden="true"
+            className="shrink-0"
+          />
+          <span className="min-w-0 truncate">
+            You save {line.coupon.saving} with {line.coupon.code}
+          </span>
         </span>
       )}
     </div>
