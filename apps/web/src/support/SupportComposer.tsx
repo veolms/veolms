@@ -312,7 +312,7 @@ function AttachmentPreview({ item }: { item: SupportDraftAttachment }) {
     ? (item.fileName.split(".").pop() ?? "").slice(0, 5).toUpperCase()
     : "FILE";
   return (
-    <span className="flex size-full flex-col items-center justify-center gap-1 text-(--accent)">
+    <span className="flex size-full flex-col items-center justify-center gap-1 text-(--accent-ink,var(--accent))">
       <FileText size={24} weight="duotone" aria-hidden="true" />
       <span className="text-[0.62rem] font-bold tracking-wide text-(--muted)">
         {extension}

@@ -62,17 +62,48 @@ function writeIndex(index: IndexEntry[]) {
   }
 }
 
-export function readDeviceDraft(assignmentId: string): DeviceDraft | null {
-  const draft = readJson<DeviceDraft>(DRAFT_PREFIX + assignmentId);
+function readDraft(id: string): DeviceDraft | null {
+  const draft = readJson<DeviceDraft>(DRAFT_PREFIX + id);
   return draft && Array.isArray(draft.files) ? draft : null;
 }
 
-export function writeDeviceDraft(assignmentId: string, draft: DeviceDraft) {
+/** Drafts are kept per account; a shared computer has several learners. */
+const draftId = (userId: string, assignmentId: string) =>
+  `${userId}:${assignmentId}`;
+
+/**
+ * The account's own draft. A copy kept before drafts had an account is taken
+ * over only when the account's server copy vouches for it: the copy last saw
+ * exactly that save (`serverAt`, to the millisecond). Anything else is never
+ * shown to anyone; it stays until newer drafts push it out.
+ */
+export function readDeviceDraft(
+  userId: string | null | undefined,
+  assignmentId: string,
+  serverAt: number,
+): DeviceDraft | null {
+  if (!userId) return null;
+  const own = readDraft(draftId(userId, assignmentId));
+  if (own) return own;
+  const old = readDraft(assignmentId);
+  if (!old || !serverAt || old.serverAt !== serverAt) return null;
+  clearDeviceDraft(assignmentId);
+  writeDeviceDraft(userId, assignmentId, old);
+  return old;
+}
+
+export function writeDeviceDraft(
+  userId: string | null | undefined,
+  assignmentId: string,
+  draft: DeviceDraft,
+) {
+  if (!userId) return;
+  const id = draftId(userId, assignmentId);
   const store = storage();
   if (!store) return;
   const text = JSON.stringify(draft);
-  let index = readIndex().filter((entry) => entry.id !== assignmentId);
-  index.unshift({ id: assignmentId, size: text.length });
+  let index = readIndex().filter((entry) => entry.id !== id);
+  index.unshift({ id: id, size: text.length });
   // Oldest out first, by count and by size.
   let total = index.reduce((sum, entry) => sum + entry.size, 0);
   while (
@@ -85,7 +116,7 @@ export function writeDeviceDraft(assignmentId: string, draft: DeviceDraft) {
   }
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      store.setItem(DRAFT_PREFIX + assignmentId, text);
+      store.setItem(DRAFT_PREFIX + id, text);
       writeIndex(index);
       return;
     } catch {
@@ -97,7 +128,7 @@ export function writeDeviceDraft(assignmentId: string, draft: DeviceDraft) {
   }
 }
 
-export function clearDeviceDraft(assignmentId: string) {
+function clearDeviceDraft(assignmentId: string) {
   storage()?.removeItem(DRAFT_PREFIX + assignmentId);
   writeIndex(readIndex().filter((entry) => entry.id !== assignmentId));
 }

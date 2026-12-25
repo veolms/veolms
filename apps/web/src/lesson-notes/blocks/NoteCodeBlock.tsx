@@ -4,6 +4,7 @@ import type {
 } from "@veolms/contracts";
 import { HighlightedCodeBlock } from "../../components/code/HighlightedCodeBlock";
 import { useNoteIdeasLook } from "./NoteBlocksContext";
+import { NoteFormula } from "./NoteFormula";
 import { NoteInlineContent } from "./NoteInlineContent";
 import { NOTE_CAPTION_CLASS, NOTE_CARD_CLASS } from "./noteBlockStyles";
 
@@ -32,19 +33,18 @@ export function NoteCodeBlock({ block }: { block: NoteCodeBlockData }) {
   );
 }
 
-/**
- * An equation, shown as its LaTeX source in a code box until math is
- * rendered.
- */
+/** An equation, centred on its own line; its source while it is not drawn. */
 export function NoteMathBlock({ block }: { block: NoteMathBlockData }) {
   return (
-    <figure className={`my-1 min-w-0 px-4 py-3 ${NOTE_CARD_CLASS}`}>
-      <figcaption className="mb-1 font-mono text-[11px] tracking-wide text-(--muted) uppercase">
-        LaTeX
-      </figcaption>
-      <pre className="overflow-x-auto font-mono text-[13px] leading-6 [scrollbar-width:thin]">
-        <code>{block.latex}</code>
-      </pre>
-    </figure>
+    <NoteFormula latex={block.latex} display>
+      <figure className={`my-1 min-w-0 px-4 py-3 ${NOTE_CARD_CLASS}`}>
+        <figcaption className="mb-1 font-mono text-[11px] tracking-wide text-(--muted) uppercase">
+          LaTeX
+        </figcaption>
+        <pre className="overflow-x-auto font-mono text-[13px] leading-6 [scrollbar-width:thin]">
+          <code>{block.latex}</code>
+        </pre>
+      </figure>
+    </NoteFormula>
   );
 }

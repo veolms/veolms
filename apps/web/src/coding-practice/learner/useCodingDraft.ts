@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CodingFile, CodingLesson } from "@veolms/contracts";
+import { useCurrentUser } from "../../services/auth";
 import { codingPracticeService } from "../../services/coding-practice";
 import { readDeviceDraft, writeDeviceDraft } from "./deviceStore";
 import type { ActiveTime } from "./useActiveTime";
@@ -45,11 +46,18 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   const starter = lesson.exercise.starterFiles;
   /** Staff trying a question as a student: the code is kept nowhere. */
   const preview = lesson.preview === true;
+  // The device copy belongs to the account this screen was opened for.
+  const userId = useCurrentUser().data?.id;
+  const ownerRef = useRef(userId);
+  ownerRef.current ??= userId;
+  const owner = ownerRef.current;
 
   const initial = useMemo(() => {
-    const device = preview ? null : readDeviceDraft(assignmentId);
     const server = lesson.draft;
     const serverAt = server ? Date.parse(server.updatedAt) || 0 : 0;
+    const device = preview
+      ? null
+      : readDeviceDraft(owner, assignmentId, serverAt);
     const deviceWins =
       device !== null &&
       (!server ||
@@ -71,7 +79,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
     };
     // Read once when the lesson's exercise is opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assignmentId, versionId]);
+  }, [assignmentId, versionId, owner]);
 
   const [files, setFiles] = useState<CodingFile[]>(initial.files);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("saved");
@@ -86,16 +94,30 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   /** The server's copy as this device last had it (server clock). */
   const serverAt = useRef(initial.serverAt);
 
+  // The account was not known yet on the first render: its device copy is
+  // taken up now, unless the learner has typed meanwhile.
+  const shown = useRef(initial);
+  useEffect(() => {
+    if (shown.current === initial) return;
+    const untouched = filesRef.current === shown.current.files;
+    shown.current = initial;
+    if (!untouched) return;
+    filesRef.current = initial.files;
+    setFiles(initial.files);
+    setFromOlderVersion(initial.fromOlderVersion);
+    serverAt.current = initial.serverAt;
+  }, [initial]);
+
   const keepOnDevice = useCallback(
     (current: CodingFile[]) =>
       preview ||
-      writeDeviceDraft(assignmentId, {
+      writeDeviceDraft(owner, assignmentId, {
         versionId,
         files: editableOnly(current),
         savedAt: Date.now(),
         serverAt: serverAt.current || undefined,
       }),
-    [assignmentId, versionId, preview],
+    [owner, assignmentId, versionId, preview],
   );
 
   // Kept on the device a moment after every change.

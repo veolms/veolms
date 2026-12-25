@@ -1,0 +1,120 @@
+/*
+ * A drawn formula (MathML from temml).
+ *
+ * Plain CSS, loaded only with the formula renderer, because these style the
+ * MathML elements and the class names temml writes. It is the part of
+ * temml's `Temml-Local.css` that Chrome, Safari and Firefox need here: no
+ * web font, no equation numbering, and none of its rare marks (long
+ * division, phasor, circled).
+ */
+.note-formula math {
+  /* Centred when it fits, scrolled from its start when it does not. */
+  margin-inline: auto;
+  font-family:
+    "Cambria Math", "STIXTwoMath-Regular", "NotoSansMath-Regular", math;
+  font-style: normal;
+  font-weight: normal;
+  line-height: normal;
+  letter-spacing: normal;
+  text-indent: 0;
+  text-transform: none;
+  direction: ltr;
+}
+
+.note-formula .note-formula-letter {
+  font-family: "STIX Two Text", Cambria, "Times New Roman", serif;
+  font-style: italic;
+  text-transform: none;
+}
+
+.note-formula math * {
+  border-color: currentColor;
+}
+
+/* Tailwind's reset takes the browser's own cell padding off. */
+.note-formula mtd {
+  padding: 0.5ex 0.4em;
+}
+
+.note-formula mtable.tml-jot > mtr > mtd {
+  padding-block: 0.7ex;
+}
+
+.note-formula mtable.tml-small mtd {
+  padding-block: 0.35ex;
+}
+
+.note-formula .tml-right {
+  text-align: right;
+  text-align: -webkit-right;
+}
+
+.note-formula .tml-left {
+  text-align: left;
+  text-align: -webkit-left;
+}
+
+/* `\fbox`, `\cancel` and `\sout`: Chrome draws nothing for them by itself. */
+.note-formula .tml-fbox {
+  padding: 3pt;
+  border: 1px solid;
+}
+
+.note-formula menclose {
+  position: relative;
+  padding-block: 0.5ex;
+}
+
+.note-formula .tml-cancel {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: currentColor;
+}
+
+.note-formula .upstrike {
+  clip-path: polygon(
+    0.05em 100%,
+    0 calc(100% - 0.05em),
+    calc(100% - 0.05em) 0,
+    100% 0.05em
+  );
+}
+
+.note-formula .downstrike {
+  clip-path: polygon(
+    0 0.05em,
+    0.05em 0,
+    100% calc(100% - 0.05em),
+    calc(100% - 0.05em) 100%
+  );
+}
+
+.note-formula .sout {
+  clip-path: polygon(0 52%, 0 58%, 100% 58%, 100% 52%);
+}
+
+/* Wide hats and tildes, which MathML Core does not stretch. */
+.note-formula .tml-tilde-2 {
+  transform: scale(2, 1.1);
+}
+.note-formula .tml-tilde-3 {
+  transform: scale(3, 1.1);
+}
+.note-formula .tml-tilde-4 {
+  transform: scale(4, 1.1);
+}
+.note-formula .tml-hat-1 {
+  transform: scale(1.9, 1);
+}
+.note-formula .tml-hat-2 {
+  transform: scale(3.9, 1);
+}
+.note-formula .tml-hat-3 {
+  transform: scale(5.8, 1);
+}
+.note-formula .tml-hat-4 {
+  transform: scale(7.8, 1);
+}

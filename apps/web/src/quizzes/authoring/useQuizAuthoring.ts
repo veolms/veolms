@@ -68,6 +68,7 @@ import {
   browserDraftStorageKey,
   parseQuizBuilderBrowserDraft,
   quizQuestionProblem,
+  rememberStartedQuiz,
   toCreateQuizQuestionRequest,
   type QuizBuilderBrowserDraft,
   type QuizBuilderQuestionDraft,
@@ -101,6 +102,7 @@ import {
   quizErrorMessage,
   toDateTimeLocal,
 } from "./quizAuthoringModel";
+import { askFirst } from "../../shell/askFirst";
 
 export interface QuizAuthoringProps {
   courseId?: string;
@@ -109,6 +111,9 @@ export interface QuizAuthoringProps {
   initialQuizId?: string | null;
   onBack?: () => void;
   onQuizDeleted?: () => void;
+  /** The page opens the quiz picked in "Active quiz" (its address names the
+   * quiz); without it the builder changes quiz by itself. */
+  onSelectQuiz?: (quizId: string) => void;
   /**
    * A quiz made for a lesson's notes (the notes' builder panel): it stays
    * on no lesson, so the course assignment card is left out.
@@ -191,6 +196,7 @@ export function useQuizAuthoring({
   initialQuizId = null,
   onBack,
   onQuizDeleted,
+  onSelectQuiz,
   forNote = false,
   lessonPreviewElsewhere,
   lessonDetailsVersion,
@@ -791,6 +797,8 @@ export function useQuizAuthoring({
     void quizzesService
       .create({ title })
       .then((created) => {
+        if (draftAccountId)
+          rememberStartedQuiz(draftAccountId, created.id, lessonId);
         qc.setQueryData(quizKeys.detail(created.id), created);
         void qc.invalidateQueries({ queryKey: quizKeys.mine() });
         lastLoadedQuizIdRef.current = created.id;
@@ -854,6 +862,7 @@ export function useQuizAuthoring({
     assignments.isPending,
     courseId,
     deferNewQuiz,
+    draftAccountId,
     initialQuizId,
     isPageMode,
     lessonId,
@@ -3581,34 +3590,43 @@ export function useQuizAuthoring({
       return;
     }
     if (!isPageMode) {
-      if (editingQuestionId === question.id) {
-        setEditingQuestionId(null);
-      }
-      if (quizId) {
-        deleteQuestion.mutate(
-          { quizId, questionId: question.id },
-          // Its kept work is of a question that is gone now.
-          {
-            onSuccess: () => {
-              keptWorkRef.current?.forgetDeletedQuestion(question.id);
-              deletedQuestionIdsRef.current.add(question.id);
-              queuedQuestionSavesRef.current.delete(question.id);
-              // Only its own failed save goes; another question's stays.
-              failedQuestionSavesRef.current.delete(question.id);
-              if (!hasFailedSave(quizId)) {
-                setQuestionSaveStatus((curr) =>
-                  curr === "failed" ? null : curr,
-                );
-                // Clears the error shown for it (not while another save is
-                // on its way: resetting would cut it loose from its
-                // callbacks).
-                if (updateQuestion.error && !questionSaveInFlightRef.current)
-                  updateQuestion.reset();
-              }
+      if (!quizId) return;
+      askFirst(
+        {
+          title: "Delete this question?",
+          description:
+            "It is taken out of the quiz and cannot be brought back.",
+          confirmLabel: "Delete",
+        },
+        () => {
+          if (editingQuestionId === question.id) {
+            setEditingQuestionId(null);
+          }
+          deleteQuestion.mutate(
+            { quizId, questionId: question.id },
+            // Its kept work is of a question that is gone now.
+            {
+              onSuccess: () => {
+                keptWorkRef.current?.forgetDeletedQuestion(question.id);
+                deletedQuestionIdsRef.current.add(question.id);
+                queuedQuestionSavesRef.current.delete(question.id);
+                // Only its own failed save goes; another question's stays.
+                failedQuestionSavesRef.current.delete(question.id);
+                if (!hasFailedSave(quizId)) {
+                  setQuestionSaveStatus((curr) =>
+                    curr === "failed" ? null : curr,
+                  );
+                  // Clears the error shown for it (not while another save is
+                  // on its way: resetting would cut it loose from its
+                  // callbacks).
+                  if (updateQuestion.error && !questionSaveInFlightRef.current)
+                    updateQuestion.reset();
+                }
+              },
             },
-          },
-        );
-      }
+          );
+        },
+      );
       return;
     }
     if (!quizId) return;
@@ -4222,6 +4240,7 @@ export function useQuizAuthoring({
     initialQuizId,
     onBack,
     onQuizDeleted,
+    onSelectQuiz,
     forNote,
     lessonPreviewElsewhere,
     lessonDetailsVersion,

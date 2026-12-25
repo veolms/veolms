@@ -17,6 +17,7 @@ import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMark
 import { createDiscussionDraft } from "../learning/discussion-editor/types";
 import { supportFileUrl, usePostSupportMessage } from "../services/support";
 import { SupportComposer } from "./SupportComposer";
+import { useAuthStore } from "../store/auth.store";
 import { useSupportDraft } from "./useSupportDraft";
 
 export function toAttachmentItems(
@@ -100,7 +101,7 @@ function MessageItem({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-sm font-semibold text-(--text)">{name}</span>
           {fromTeam ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-(--accent)/14 px-2 py-0.5 text-[0.68rem] font-bold tracking-wide text-(--accent) uppercase">
+            <span className="inline-flex items-center gap-1 rounded-full bg-(--accent)/14 px-2 py-0.5 text-[0.68rem] font-bold tracking-wide text-(--accent-ink,var(--accent)) uppercase">
               <SealCheck size={12} weight="fill" aria-hidden="true" />
               ProCodrr team
             </span>
@@ -163,8 +164,12 @@ const sendButtonClasses =
 const quietButtonClasses =
   "inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-(--surface) px-3.5 text-sm font-semibold text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] ring-inset transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-45";
 
+type ReplyMode = "reply" | "note";
+/** A private note put aside must not come back as a reply to the student. */
+const keptModes = new Map<string, ReplyMode>();
+
 /**
- * Where a reply is written: the learner answers the team; staff answer the
+ * Where a reply is written (its `key` is the ticket): the learner answers the team; staff answer the
  * learner, or leave an internal note only staff see.
  */
 export function SupportReplyBox({
@@ -175,9 +180,15 @@ export function SupportReplyBox({
   /** False for staff who may read reports but not answer them. */
   canReply?: boolean;
 }) {
-  const draft = useSupportDraft();
+  const viewerId = useAuthStore((state) => state.user?.id);
+  const keepAs = `${viewerId}:ticket:${ticket.id}`;
+  const draft = useSupportDraft("", undefined, keepAs);
   const post = usePostSupportMessage(ticket.id, ticket.viewerIsStaff);
-  const [mode, setMode] = useState<"reply" | "note">("reply");
+  const [mode, setModeNow] = useState(keptModes.get(keepAs) ?? "reply");
+  const setMode = (next: ReplyMode) => {
+    keptModes.set(keepAs, next);
+    setModeNow(next);
+  };
   const staff = ticket.viewerIsStaff;
   const note = staff && mode === "note";
   const canSend =
@@ -196,14 +207,15 @@ export function SupportReplyBox({
 
   const send = (close = false) => {
     if (!canSend) return;
-    post.mutate(
-      {
+    // A promise, not `onSuccess`: that is not called once the panel moved
+    // on, and the sent message would wait here as if it were not sent.
+    draft.clearOnceSent(
+      post.mutateAsync({
         content: draft.draft.markdown,
         attachmentIds: draft.attachmentIds,
         internal: note,
         ...(close && closingStatus ? { status: closingStatus } : {}),
-      },
-      { onSuccess: () => draft.reset() },
+      }),
     );
   };
 

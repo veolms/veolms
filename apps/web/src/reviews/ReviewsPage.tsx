@@ -17,7 +17,6 @@ import type { ReviewTabId } from "./reviewsData";
 import { TopReviewersWidget } from "./TopReviewersWidget";
 import { useReviewsFilter } from "./useReviewsFilter";
 import { WriteReviewModal } from "./WriteReviewModal";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
 
@@ -71,11 +70,6 @@ export function ReviewsPage({ onNavigatePage, setNotice }: ReviewsPageProps) {
   const [mobileSummaryExpanded, setMobileSummaryExpanded] = useState(true);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  useBackDismiss({
-    open: isSupportModalOpen,
-    onDismiss: () => setIsSupportModalOpen(false),
-  });
-
   usePageSearchShortcut("reviews-search-input");
 
   // Keyboard shortcut listener (W to write review)
@@ -120,7 +114,7 @@ export function ReviewsPage({ onNavigatePage, setNotice }: ReviewsPageProps) {
           </p>
         </div>
         <span
-          className="inline-flex h-16 w-16 shrink-0 items-center justify-center rounded-[19px] text-(--accent) transition-transform hover:scale-105"
+          className="inline-flex h-16 w-16 shrink-0 items-center justify-center rounded-[19px] text-(--accent-ink,var(--accent)) transition-transform hover:scale-105"
           style={{
             background: "color-mix(in srgb, var(--accent) 16%, var(--surface))",
             boxShadow:
@@ -174,7 +168,11 @@ export function ReviewsPage({ onNavigatePage, setNotice }: ReviewsPageProps) {
               <Icon
                 size={18}
                 weight={isActive ? "fill" : "regular"}
-                className={isActive ? "text-(--accent)" : "text-(--muted)"}
+                className={
+                  isActive
+                    ? "text-(--accent-ink,var(--accent))"
+                    : "text-(--muted)"
+                }
               />
               <span>{tab.label}</span>
               {isActive && (
@@ -305,9 +303,14 @@ export function ReviewsPage({ onNavigatePage, setNotice }: ReviewsPageProps) {
 
       {/* Contact Support Dialog Modal */}
       {isSupportModalOpen && (
-        <ModalOverlay tone="page" role="dialog" aria-modal="true">
+        <ModalOverlay
+          tone="page"
+          role="dialog"
+          aria-modal="true"
+          onClose={() => setIsSupportModalOpen(false)}
+        >
           <div
-            className="w-full max-w-md rounded-[18px] border border-(--border) bg-(--card-surface) p-6 shadow-2xl animate-in zoom-in-95 duration-150"
+            className="max-h-full w-full max-w-md overflow-y-auto rounded-[18px] border border-(--border) bg-(--card-surface) p-6 shadow-2xl animate-in zoom-in-95 duration-150"
             style={{
               boxShadow: "var(--card-floating-shadow,var(--card-shadow))",
             }}

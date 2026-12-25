@@ -65,7 +65,7 @@ export function RatingSummaryWidget({
             </span>
             <div className="flex flex-col gap-0.5">
               <div
-                className="flex items-center gap-1 text-(--accent)"
+                className="flex items-center gap-1 text-(--accent-ink)"
                 aria-label={`Average rating ${summary.averageRating} out of 5 stars`}
               >
                 {Array.from({ length: 5 }).map((_, idx) => (
@@ -73,7 +73,7 @@ export function RatingSummaryWidget({
                     key={idx}
                     size={16}
                     weight="fill"
-                    className="text-(--accent)"
+                    className="text-(--accent-ink)"
                   />
                 ))}
               </div>
@@ -100,7 +100,7 @@ export function RatingSummaryWidget({
                   }
                   className={`group flex items-center gap-2 text-xs transition-colors rounded-lg px-2 py-1.5 text-left cursor-pointer ${
                     isSelected
-                      ? "bg-(--accent-soft) text-(--accent) font-semibold"
+                      ? "bg-(--accent-soft) text-(--accent-ink) font-semibold"
                       : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
                   }`}
                   title={`Filter by ${row.stars} star reviews`}

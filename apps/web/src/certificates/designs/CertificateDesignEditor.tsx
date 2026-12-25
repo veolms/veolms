@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  useEffect,
 } from "react";
 
 import { Button } from "../../components/Button";
@@ -30,6 +31,7 @@ import {
 } from "../../services/certificates";
 import { certificateInputClass } from "../certificateUi";
 import { useDesignImage } from "./useDesignImage";
+import { useUnsavedOnPage } from "../../editing/PageUnsaved";
 
 type TextKey = "name" | "course" | "date" | "code" | "verifyText";
 type FieldKey = TextKey | "qr" | "signature";
@@ -96,10 +98,12 @@ const round = (value: number) => Math.round(value * 10000) / 10000;
 export function CertificateDesignEditor({
   design,
   onClose,
+  onDirtyChange,
   setNotice,
 }: {
   design: CertificateDesign;
   onClose: () => void;
+  onDirtyChange: (dirty: boolean) => void;
   setNotice?: (message: string) => void;
 }) {
   const sheet = useDesignImage(design);
@@ -124,6 +128,14 @@ export function CertificateDesignEditor({
   } | null>(null);
   const dirty =
     JSON.stringify(layout) !== JSON.stringify(editable(design.layout));
+  useUnsavedOnPage(dirty);
+  useEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, onDirtyChange]);
+  // It opens above the designs, which can be far up the page.
+  const editorRef = useRef<HTMLElement>(null);
+  useEffect(() => editorRef.current?.scrollIntoView({ block: "start" }), []);
 
   const patch = (key: FieldKey, values: Record<string, unknown>) =>
     setLayout((current) => ({
@@ -205,6 +217,7 @@ export function CertificateDesignEditor({
 
   return (
     <section
+      ref={editorRef}
       className="flex flex-col gap-4 rounded-[14px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--surface) p-4 shadow-(--card-shadow) sm:p-5"
       aria-label={`Place details on ${design.name}`}
     >

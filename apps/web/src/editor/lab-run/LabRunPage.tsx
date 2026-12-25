@@ -4,7 +4,10 @@ import { useNativeBridge } from "@veolms/react-webview-bridge";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import type { CodingLesson, SubmitCodingResponse } from "@veolms/contracts";
 import { Button } from "../../components/Button";
-import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
+import {
+  CenteredLoadingSpinner,
+  LoadingSpinnerIcon,
+} from "../../components/LoadingSpinner";
 import { runLab, submissionBody } from "../../coding-practice/learner/labRun";
 import { withServerResults } from "../../coding-practice/learner/serverCheck";
 import { SubmitVerdict } from "../../coding-practice/learner/SubmitVerdict";
@@ -49,16 +52,22 @@ export function LabRunPage() {
     );
   if (practice.isPending)
     return (
-      <main className="flex min-h-dvh items-center justify-center">
-        <LoadingSpinnerIcon size={24} />
+      <main className="min-h-dvh">
+        <CenteredLoadingSpinner
+          className="min-h-dvh"
+          label="Loading the lab"
+          size={24}
+        />
       </main>
     );
-  if (practice.isError)
+  if (!practice.data)
     return (
       <EditorCard
         title="This lab did not open"
         note={getApiError(practice.error).message}
-      />
+      >
+        <Button onClick={() => void practice.refetch()}>Try again</Button>
+      </EditorCard>
     );
   return <LabRun lesson={practice.data} />;
 }
@@ -156,6 +165,16 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
     submitter,
   ]);
 
+  const [starting, setStarting] = useState(false);
+  const run = () => {
+    setStarting(true);
+    setNote(null);
+    void editor
+      .runLab(assignmentId)
+      .catch(() => setNote("The lab could not be run. Try again."))
+      .finally(() => setStarting(false));
+  };
+
   const outcome = submitter.outcome;
   const busy = checking;
 
@@ -184,8 +203,13 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
           }
           kind={exercise.kind}
           showHiddenDetails={exercise.settings.showHiddenInputs}
-          onGoToLine={() => {}}
           hideVerdict={report !== null}
+          // Outside the editor there is no button to press.
+          emptyText={
+            outsideEditor
+              ? "Results show here after “Check my answer”."
+              : "Press “Check my answer” to see your results."
+          }
         />
       </>
     );
@@ -216,7 +240,8 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
           <Button
             variant="quiet"
             elevation="flat"
-            onClick={() => void editor.runLab(assignmentId).catch(() => {})}
+            disabled={starting}
+            onClick={run}
           >
             <Play size={16} weight="fill" aria-hidden="true" />
             Run

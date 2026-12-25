@@ -22,6 +22,7 @@ import {
 import { CertificateDesignEditor } from "./CertificateDesignEditor";
 import { CertificateSettingsCard } from "./CertificateSettingsCard";
 import { useDesignImage } from "./useDesignImage";
+import { askFirst } from "../../shell/askFirst";
 
 const ACCEPTED = ["application/pdf", "image/png", "image/jpeg"];
 
@@ -48,18 +49,21 @@ function DesignCard({
   onActivate,
   onEdit,
   onDelete,
+  onPreviewFailed,
 }: {
   design: CertificateDesign;
   busy: boolean;
   onActivate: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onPreviewFailed: (message: string | null) => void;
 }) {
   const picture = useDesignImage(design, { withDetails: true });
   const [opening, setOpening] = useState(false);
   const openPreview = async () => {
     const tab = window.open("", "_blank");
     setOpening(true);
+    onPreviewFailed(null);
     try {
       const url = URL.createObjectURL(
         await certificateDesignsService.preview(design.id),
@@ -68,6 +72,9 @@ function DesignCard({
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch {
       tab?.close();
+      onPreviewFailed(
+        `Couldn't open the preview of ${design.name}. Try again.`,
+      );
     } finally {
       setOpening(false);
     }
@@ -176,6 +183,21 @@ export function PlatformCertificatesTab({
   const [progress, setProgress] = useState<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [layoutChanged, setLayoutChanged] = useState(false);
+  /** Opens another design's layout, or closes the open one. */
+  const openLayout = (id: string | null) => {
+    if (id === editingId) return;
+    if (!layoutChanged) setEditingId(id);
+    else
+      askFirst(
+        {
+          title: "Discard your layout changes?",
+          description: "What you changed on this design is not saved yet.",
+          confirmLabel: "Discard",
+        },
+        () => setEditingId(id),
+      );
+  };
   const [deleting, setDeleting] = useState<CertificateDesign | null>(null);
 
   const items = designs.data?.items ?? [];
@@ -275,7 +297,8 @@ export function PlatformCertificatesTab({
         <CertificateDesignEditor
           key={editing.id}
           design={editing}
-          onClose={() => setEditingId(null)}
+          onClose={() => openLayout(null)}
+          onDirtyChange={setLayoutChanged}
           setNotice={setNotice}
         />
       ) : null}
@@ -289,13 +312,13 @@ export function PlatformCertificatesTab({
             />
           ))}
         </div>
-      ) : designs.error ? (
+      ) : designs.error && !designs.data ? (
         <p className="m-0 text-sm text-(--muted)">
           We couldn&apos;t load the designs.{" "}
           <button
             type="button"
             onClick={() => void designs.refetch()}
-            className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent) hover:underline"
+            className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
           >
             Try again
           </button>
@@ -315,8 +338,9 @@ export function PlatformCertificatesTab({
                     ),
                 })
               }
-              onEdit={() => setEditingId(design.id)}
+              onEdit={() => openLayout(design.id)}
               onDelete={() => setDeleting(design)}
+              onPreviewFailed={setProblem}
             />
           ))}
         </ul>

@@ -41,19 +41,36 @@ export type DraftFileUploader = (
 ) => Promise<{ id: string }>;
 
 /**
+ * Messages half written in a panel that moved on to another ticket or task,
+ * by the one they belong to. Gone on a reload, as the box always was.
+ */
+const keptDrafts = new Map<
+  string,
+  { markdown: string; attachments: SupportDraftAttachment[] }
+>();
+
+/**
  * A message being written: its text and its files. Each file is uploaded
  * as soon as it is picked, so sending waits only for what is still going.
  * Tasks use the same draft with their own uploader.
+ *
+ * `keepAs` names whom it is for: the draft is put aside when its box goes
+ * and is there again when the box for the same one opens. The box must have
+ * that name as its `key`.
  */
 export function useSupportDraft(
   initialMarkdown = "",
   uploadFile: DraftFileUploader = supportService.uploadAttachment,
+  keepAs?: string,
 ) {
+  const [kept] = useState(() => (keepAs ? keptDrafts.get(keepAs) : undefined));
   const [draft, setDraft] = useState<DiscussionDraft>(() =>
-    createDiscussionDraft(initialMarkdown),
+    createDiscussionDraft(kept?.markdown ?? initialMarkdown),
   );
   const [resetToken, setResetToken] = useState(0);
-  const [attachments, setAttachments] = useState<SupportDraftAttachment[]>([]);
+  const [attachments, setAttachments] = useState<SupportDraftAttachment[]>(
+    kept?.attachments ?? [],
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const uploads = useRef(new Map<string, AbortController>());
 
@@ -97,6 +114,8 @@ export function useSupportDraft(
   // state update (React runs those later, and twice in development).
   const latest = useRef(attachments);
   latest.current = attachments;
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
 
   const addAttachment = useCallback(
     (local: LocalComposerAttachment) => {
@@ -150,6 +169,7 @@ export function useSupportDraft(
   }, []);
 
   const reset = useCallback(() => {
+    if (keepAs) keptDrafts.delete(keepAs);
     for (const controller of uploads.current.values()) controller.abort();
     uploads.current.clear();
     setAttachments((list) => {
@@ -159,15 +179,65 @@ export function useSupportDraft(
     setDraft(createEmptyDiscussionDraft());
     setResetToken((token) => token + 1);
     setNotice(null);
-  }, []);
+  }, [keepAs]);
 
-  // Leaving the page stops what is still uploading and frees the previews.
-  useEffect(
-    () => () => {
+  /** Puts the message aside for when its box opens again. */
+  const putAside = useCallback(() => {
+    if (!keepAs) return;
+    if (
+      hasDiscussionDraftContent(latestDraft.current) ||
+      latest.current.length > 0
+    ) {
+      keptDrafts.set(keepAs, {
+        markdown: latestDraft.current.markdown,
+        attachments: latest.current.map((item) =>
+          item.state === "uploading"
+            ? {
+                ...item,
+                state: "failed",
+                error: "The upload stopped when you left. Try again.",
+              }
+            : item,
+        ),
+      });
+    } else {
+      keptDrafts.delete(keepAs);
+    }
+  }, [keepAs]);
+
+  // Leaving the page stops what is still uploading and frees the previews,
+  // unless the message is put aside for later.
+  const goneRef = useRef(false);
+  const sendingRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
       for (const controller of uploads.current.values()) controller.abort();
-      latest.current.forEach(revokeLocalAttachmentPreview);
+      if (!keepAs) latest.current.forEach(revokeLocalAttachmentPreview);
+      // On its way: put aside only if it is refused, so it is not sent twice.
+      else if (sendingRef.current) keptDrafts.delete(keepAs);
+      else putAside();
+    };
+  }, [keepAs, putAside]);
+
+  /** Empties the box once the message is sent, also after the box has gone. */
+  const clearOnceSent = useCallback(
+    (request: Promise<unknown>) => {
+      sendingRef.current = true;
+      request.then(
+        () => {
+          sendingRef.current = false;
+          if (!goneRef.current) reset();
+          else latest.current.forEach(revokeLocalAttachmentPreview);
+        },
+        () => {
+          sendingRef.current = false;
+          if (goneRef.current && keepAs && !keptDrafts.has(keepAs)) putAside();
+        },
+      );
     },
-    [],
+    [keepAs, putAside, reset],
   );
 
   const uploading = attachments.some((item) => item.state === "uploading");
@@ -183,6 +253,7 @@ export function useSupportDraft(
     retryAttachment,
     removeAttachment,
     reset,
+    clearOnceSent,
     uploading,
     failed,
     hasText: hasDiscussionDraftContent(draft),

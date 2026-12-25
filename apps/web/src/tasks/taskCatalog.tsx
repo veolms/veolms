@@ -20,7 +20,7 @@ export const TASK_STATUSES: Record<TaskStatus, TaskStatusInfo> = {
     label: "To do",
     icon: Circle,
     weight: "bold",
-    tone: "text-(--accent)",
+    tone: "text-(--accent-ink,var(--accent))",
     description: "Not started yet",
   },
   doing: {

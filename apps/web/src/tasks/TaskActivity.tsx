@@ -22,6 +22,7 @@ import {
   useTaskCommentAction,
 } from "../services/tasks";
 import { SupportComposer } from "../support/SupportComposer";
+import { useAuthStore } from "../store/auth.store";
 import { useSupportDraft } from "../support/useSupportDraft";
 import { describeTaskEvent } from "./taskCatalog";
 import {
@@ -95,7 +96,7 @@ export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
           ),
         )}
       </ol>
-      <CommentBox taskId={task.id} />
+      <CommentBox key={task.id} taskId={task.id} />
     </section>
   );
 }
@@ -239,20 +240,25 @@ function CommentCard({
 }
 
 function CommentBox({ taskId }: { taskId: string }) {
-  const draft = useSupportDraft("", tasksService.uploadAttachment);
+  const viewerId = useAuthStore((state) => state.user?.id);
+  const draft = useSupportDraft(
+    "",
+    tasksService.uploadAttachment,
+    `${viewerId}:task:${taskId}`,
+  );
   const add = useAddTaskComment(taskId);
   const canSend =
     draft.hasText && !draft.uploading && !draft.failed && !add.isPending;
   const send = () => {
     if (!canSend) return;
-    add.mutate(
-      {
+    // A promise: `onSuccess` is not called once the panel moved on.
+    draft.clearOnceSent(
+      add.mutateAsync({
         content: draft.draft.markdown,
         ...(draft.attachmentIds.length
           ? { attachmentIds: draft.attachmentIds }
           : {}),
-      },
-      { onSuccess: () => draft.reset() },
+      }),
     );
   };
   return (
