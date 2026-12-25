@@ -167,7 +167,10 @@ export function createLiveService(dependencies: {
   nodes: ReturnType<typeof createLiveNodes>;
   workshops: Pick<
     WorkshopsService,
-    "liveAccess" | "isCancelledMeeting" | "listCancelledMeetingRooms"
+    | "liveAccess"
+    | "isCancelledMeeting"
+    | "requireMeetingGuest"
+    | "listCancelledMeetingRooms"
   >;
   authorization: AuthorizationService;
   storage: S3StorageService;
@@ -688,11 +691,9 @@ export function createLiveService(dependencies: {
     return await token.toJwt();
   }
 
-  async function openAttendance(
+  async function closeAttendance(
     sessionId: string,
     userId: string,
-    seat: LiveSeat,
-    role: LiveRole,
   ): Promise<void> {
     await database
       .updateTable("live_attendance")
@@ -701,6 +702,15 @@ export function createLiveService(dependencies: {
       .where("user_id", "=", userId)
       .where("left_at", "is", null)
       .execute();
+  }
+
+  async function openAttendance(
+    sessionId: string,
+    userId: string,
+    seat: LiveSeat,
+    role: LiveRole,
+  ): Promise<void> {
+    await closeAttendance(sessionId, userId);
     await database
       .insertInto("live_attendance")
       .values({
@@ -1181,6 +1191,15 @@ export function createLiveService(dependencies: {
         ),
       ]);
       if (meeting) await stopIfCancelled(workshopId, sessionId);
+      // Taken off the guest list while joining: no token either.
+      if (meeting && role === "participant") {
+        try {
+          await workshops.requireMeetingGuest(workshopId, userId);
+        } catch (error) {
+          await closeAttendance(sessionId, userId);
+          throw error;
+        }
+      }
       // One line per join: with a full class, the log shows who got a
       // seat, who was sent to watch, and how long joining took.
       log.info(

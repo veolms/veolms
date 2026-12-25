@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { MEETING_OPEN_ENDED_MINUTES } from "@veolms/contracts";
+import { sql } from "kysely";
 import type {
   CalendarConsent,
   Meeting,
@@ -185,6 +186,9 @@ const quiet = {
   },
 } as never;
 
+/** Runs once, right after the worker found a waiting reminder out of date. */
+let afterStaleReminder: (() => Promise<unknown>) | null = null;
+
 /** The notification worker, as it runs beside the API. */
 const worker = createNotificationProcessor({
   database: flow.database,
@@ -199,12 +203,20 @@ const worker = createNotificationProcessor({
     listActiveCourseRecipientUserIds: async () => [],
     listWorkshopRegistrantUserIds: (workshopId: string) =>
       listWorkshopAudienceUserIds(flow.database, workshopId, async () => []),
-    isWorkshopReminderCurrent: (
+    isWorkshopReminderCurrent: async (
       reminder: Parameters<typeof isWorkshopReminderCurrent>[1],
-    ) => isWorkshopReminderCurrent(flow.database, reminder),
+    ) => {
+      const current = await isWorkshopReminderCurrent(flow.database, reminder);
+      const then = afterStaleReminder;
+      if (!current && then) {
+        afterStaleReminder = null;
+        await then();
+      }
+      return current;
+    },
     forgetWorkshopReminder: (
-      reminder: Parameters<typeof forgetWorkshopReminder>[1],
-    ) => forgetWorkshopReminder(flow.database, reminder),
+      claim: Parameters<typeof forgetWorkshopReminder>[1],
+    ) => forgetWorkshopReminder(flow.database, claim),
     isCancelledMeeting: (workshopId: string) =>
       isCancelledMeeting(flow.database, workshopId),
   },
@@ -700,6 +712,69 @@ await test("a reminder still waiting when its meeting is moved or cancelled is n
     await reminded(),
     [keptLink, `/workshops/${moved.workshop.slug}`].sort(),
   );
+});
+
+/** A meeting whose reminder waits, and then moves an hour on. */
+async function reminderMovedAway(name: string) {
+  const { WorkshopReminderWorker } =
+    await import("../../src/modules/workshops/workshop-reminder.worker.ts");
+  const reminders = new WorkshopReminderWorker({ database: flow.database });
+  const guest = await signedUpLearner(flow, name);
+  const meeting = await scheduled(`Moved on ${name}`, [guest.userId]);
+  const { id, startsAt } = meeting.workshop.sessions[0]!;
+  await reminders.publishDue(
+    new Date(new Date(startsAt).getTime() - 23 * 60 * 60_000),
+  );
+  const moveTo = async (to: string) => {
+    const moved = await admin.patch(`/v1/meetings/${meeting.workshop.id}`, {
+      startsAt: to,
+    });
+    assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  };
+  await moveTo(laterToday(3).toISOString());
+  return {
+    moveBack: () => moveTo(startsAt),
+    waiting: () =>
+      flow.database
+        .selectFrom("outbox_events")
+        .select(["id", "status"])
+        .where("event_type", "=", "workshop.reminder")
+        .where(sql<string>`payload->>'sessionId'`, "=", id)
+        .execute(),
+    reminded: async () =>
+      (
+        await flow.database
+          .selectFrom("notifications")
+          .select("id")
+          .where("recipient_user_id", "=", guest.userId)
+          .where("type", "=", "workshop.reminder")
+          .where("deep_link", "=", `/workshops/${meeting.workshop.slug}`)
+          .execute()
+      ).length,
+  };
+}
+
+await test("a stale reminder another worker has taken over is left to that worker", async () => {
+  // This one took too long.
+  const taken = await reminderMovedAway("meetlease");
+  const [row] = await taken.waiting();
+  afterStaleReminder = () =>
+    flow.database
+      .updateTable("outbox_events")
+      .set({ locked_until: new Date(Date.now() + 60 * 60_000) })
+      .where("id", "=", row!.id)
+      .execute();
+  await runWorker();
+  assert.deepEqual(await taken.waiting(), [
+    { id: row!.id, status: "processing" },
+  ]);
+});
+
+await test("a reminder whose old time is back the moment it is dropped is sent, once", async () => {
+  const back = await reminderMovedAway("meetback");
+  afterStaleReminder = back.moveBack;
+  await runWorker();
+  assert.equal(await back.reminded(), 1);
 });
 
 await test("only a calendar entry that was really sent is moved or taken away", async () => {
