@@ -226,7 +226,8 @@ function PanelEditForm({
   const draft = createDiscussionDraft(text);
   const change = (next: string) => {
     setText(next);
-    writeKept(keptKey, next === initialContent ? null : next);
+    // Back to the first words while others are being saved is a change too.
+    writeKept(keptKey, next === initialContent && !saving ? null : next);
   };
   const save = () => {
     const content = draft.markdown.trim();
