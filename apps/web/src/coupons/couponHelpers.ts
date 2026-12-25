@@ -64,14 +64,26 @@ export function formatPaiseAsRupees(paise: number) {
   return formatMoney(paise);
 }
 
+/** "25% off", "₹750 off", or "Up to 55% off" when courses' rates differ. */
 export function formatCouponDiscount(coupon: {
   discountType: Coupon["discountType"];
   discountValue: number;
+  upToPercent?: number | null;
 }) {
+  if (coupon.upToPercent) return `Up to ${coupon.upToPercent}% off`;
   if (coupon.discountType === "percentage") {
     return `${coupon.discountValue}% off`;
   }
   return `${formatRupees(coupon.discountValue)} off`;
+}
+
+/** Whole days on the calendar from today to `value`: 0 is later today. */
+export function couponCalendarDaysLeft(value: string | Date) {
+  const midnight = (date: Date) =>
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.round(
+    (midnight(new Date(value)) - midnight(new Date())) / 86_400_000,
+  );
 }
 
 export function formatCouponDate(value: string | Date, includeTime = false) {
