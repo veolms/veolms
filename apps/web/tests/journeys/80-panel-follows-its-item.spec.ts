@@ -80,6 +80,84 @@ test("a link's panel leaves no handle on another settings tab", async ({
   await expect(handle).toHaveCount(0);
 });
 
+test("in Marketing a link opens beside the list, and typing left unsaved is asked about and kept", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await academy.signInAsAdmin();
+  const run = unique();
+  const one = `Beside one ${run}`;
+  const two = `Beside two ${run}`;
+  for (const [name, path] of [
+    [one, `beside-one-${run}`],
+    [two, `beside-two-${run}`],
+  ]) {
+    const made = await page.request.post(`${API}/links`, {
+      data: { name, path, destination: "https://example.com/a" },
+    });
+    expect(made.ok(), await made.text()).toBe(true);
+  }
+
+  await page.goto("/marketing/links");
+  const row = (name: string) =>
+    page.getByRole("row", { name: `Open details of ${name}` });
+  await row(one).click({ timeout: 60_000 });
+  const panel = page.getByRole("complementary", { name: "Link details" });
+  await expect(panel).toContainText(one);
+  await expect(page).toHaveURL(/\/marketing\/links\?link=/u);
+
+  await panel.getByRole("button", { name: "Edit" }).click();
+  const name = panel.getByRole("textbox", { name: /^Name/u });
+  await name.fill(`${one} renamed`);
+  const question = page.getByRole("dialog", { name: "Leave without saving?" });
+  await row(two).click();
+  await question.getByRole("button", { name: "Stay" }).click();
+  await expect(name).toHaveValue(`${one} renamed`);
+  // The closed question's own Back step goes a moment later.
+  await page.waitForTimeout(1_000);
+  await row(two).click();
+  await question.getByRole("button", { name: "Leave" }).click();
+  await expect(panel).toContainText(two);
+
+  await row(one).click();
+  await panel.getByRole("button", { name: "Edit" }).click();
+  await expect(panel).toContainText("Your unsaved changes are back.");
+  await expect(name).toHaveValue(`${one} renamed`);
+  await panel.getByRole("button", { name: "Save changes" }).click();
+  await expect(row(`${one} renamed`)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Edit" })).toBeVisible();
+});
+
+test("a new link's details open in its place, and deleting it closes them", async ({
+  page,
+  academy,
+}) => {
+  // Here the panel lies over the list and has a Back entry of its own.
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await academy.signInAsAdmin();
+  await page.goto("/marketing/links?link=new");
+  const panel = page.getByRole("dialog", { name: "Link details" });
+  const form = panel.getByRole("form", { name: "New link" });
+  const linkName = `Made here ${unique()}`;
+  await form
+    .getByRole("textbox", { name: "Page to open" })
+    .fill("https://example.com/b", { timeout: 60_000 });
+  await form.getByRole("textbox", { name: /^Name/u }).fill(linkName);
+  await form.getByRole("button", { name: "Create link" }).click();
+  await expect(panel.getByRole("button", { name: "Edit" })).toBeVisible();
+  await expect(panel).toContainText(linkName);
+
+  await panel.getByRole("button", { name: "Delete" }).click();
+  // Held down, as the button asks.
+  await page
+    .getByRole("button", { name: "Hold to Delete link" })
+    .click({ delay: 2_500 });
+  await expect(panel).toBeHidden();
+  await expect(page).toHaveURL(/\/marketing\/links$/u);
+  await expect(page.getByText(linkName)).toHaveCount(0);
+});
+
 test("Back asks again after keeping a new course order", async ({
   page,
   academy,

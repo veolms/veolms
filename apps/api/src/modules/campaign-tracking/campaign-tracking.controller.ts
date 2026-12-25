@@ -1,0 +1,40 @@
+import crypto from "node:crypto";
+
+import type { FastifyReply, FastifyRequest } from "fastify";
+
+import type {
+  CampaignTrackingService,
+  Visit,
+} from "./campaign-tracking.service.ts";
+import { isPreviewBot } from "./visit-channel.ts";
+import { readVisitorId, setOfferCode, setVisitorId } from "./visit-cookie.ts";
+
+export function createCampaignTrackingController(
+  service: CampaignTrackingService,
+) {
+  async function recordVisit(
+    request: FastifyRequest<{ Body: Visit }>,
+    reply: FastifyReply,
+  ) {
+    reply.header("Cache-Control", "private, no-store");
+    if (isPreviewBot(request.headers["user-agent"])) return { offer: null };
+    const visitorId = readVisitorId(request) ?? crypto.randomUUID();
+    const { offer, counted } = await service.recordVisit(request.body, {
+      userId: request.user?.id ?? null,
+      visitorId,
+    });
+    if (counted) setVisitorId(reply, visitorId);
+    if (offer?.coupon?.state === "active") {
+      setOfferCode(reply, offer.coupon.code);
+    }
+    return { offer };
+  }
+
+  async function claimVisits(request: FastifyRequest) {
+    const visitorId = readVisitorId(request);
+    if (visitorId) await service.claimVisits(visitorId, request.user!.id);
+    return { ok: true as const };
+  }
+
+  return { recordVisit, claimVisits };
+}
