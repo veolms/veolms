@@ -223,11 +223,19 @@ export const entryOfEdit = (
   | Pick<Comment, "id" | "serverId" | "text" | "content" | "visibility">
   | undefined => {
   if (!edit.serverId) return undefined;
-  const original: unknown = JSON.parse(edit.original);
+  const post = { id: edit.id, serverId: edit.serverId };
+  if (isDiscussionContent(edit.before?.content))
+    return { ...post, ...edit.before };
+  // Kept before `before` was: what can be told from the text it started from.
+  let original: unknown;
+  try {
+    original = JSON.parse(edit.original);
+  } catch {
+    return { ...post, text: edit.draft.markdown, content: edit.draft };
+  }
   const text = typeof original === "string" ? original : edit.draft.markdown;
   return {
-    id: edit.id,
-    serverId: edit.serverId,
+    ...post,
     text,
     content:
       typeof original === "string"
