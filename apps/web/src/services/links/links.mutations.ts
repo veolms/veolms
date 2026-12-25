@@ -6,12 +6,19 @@ import type {
 } from "@veolms/contracts";
 
 import type { ApiError } from "../../lib/api-error";
+import { marketingKeys } from "../marketing";
 import { linksKeys } from "./links.keys";
 import { linksService } from "./links.service";
 
 function useInvalidateLinks() {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: linksKeys.all });
+  return () => {
+    // Analytics shows links' names too; the forms don't wait for it.
+    void queryClient.invalidateQueries({
+      queryKey: marketingKeys.allSources(),
+    });
+    return queryClient.invalidateQueries({ queryKey: linksKeys.all });
+  };
 }
 
 export function useCreateShortLink() {
