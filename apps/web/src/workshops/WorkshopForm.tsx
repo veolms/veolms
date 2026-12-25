@@ -22,7 +22,7 @@ import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { ThemedSelect } from "../ThemedSelect";
 import { QuizRichTextField } from "../quizzes/QuizRichTextField";
-import { getApiError } from "../lib/api-error";
+import { getApiError, type ApiError } from "../lib/api-error";
 import {
   autosyncManager,
   readAutosyncDraftSync,
@@ -66,6 +66,7 @@ import { WorkshopWaitingFoot } from "./WorkshopWaitingFoot";
 import {
   describeWaitingChange,
   learnersStillSee,
+  rebaseSessions,
   sameSessions,
   type WaitingParts,
 } from "./workshopWaitingChange";
@@ -594,12 +595,28 @@ export function WorkshopForm({
     );
   }, [workshopId]);
 
+  // Someone else changed the sessions while some wait here: only the changes
+  // made here go on waiting.
+  const seenSessions = useRef(saved.sessions);
+  useEffect(() => {
+    const before = seenSessions.current;
+    seenSessions.current = saved.sessions;
+    if (sameSessions(before, saved.sessions)) return;
+    setWaitingParts((current) =>
+      current.sessions
+        ? {
+            ...current,
+            sessions: rebaseSessions(before, current.sessions, saved.sessions),
+          }
+        : current,
+    );
+  }, [saved.sessions]);
+
   /** Its sessions and price wait for Save where learners would see them. */
-  const saveMyCopy = () => {
-    autosync.saveHeldCopy();
-    if (!isPublished) return;
+  const letItWait = () => {
     const { sessions, isPaid, priceRupees, hasCapacity, capacity } = saved;
     const priced = !samePrice(saved, initialForm);
+    seenSessions.current = initialForm.sessions;
     setWaitingParts({
       sessions,
       ...(priced ? { isPaid, priceRupees, hasCapacity, capacity } : {}),
@@ -616,6 +633,27 @@ export function WorkshopForm({
         : {}),
     });
   };
+  const saveMyCopy = () => {
+    autosync.saveHeldCopy();
+    if (isPublished) letItWait();
+  };
+  // Published by someone else while a price or time typed here had not been
+  // saved: it waits like any other from now on.
+  const draftRef = useRef<{ id: string; form: FormState } | null>(null);
+  useEffect(() => {
+    const draft = draftRef.current;
+    draftRef.current =
+      workshop && !isPublished ? { id: workshop.id, form: initialForm } : null;
+    if (!isPublished || draft?.id !== workshop?.id || autosync.isCopyHeld)
+      return;
+    const typedHere = (same: (left: FormState, right: FormState) => boolean) =>
+      !same(saved, draft!.form) && !same(saved, initialForm);
+    if (
+      typedHere(samePrice) ||
+      typedHere((left, right) => sameSessions(left.sessions, right.sessions))
+    )
+      letItWait();
+  });
 
   const payload = buildPayload(form);
   /** What is missing before it can be saved. */
@@ -750,6 +788,23 @@ export function WorkshopForm({
       async () => {
         // What saves by itself first: a save on its way holds the old times.
         await autosync.flush();
+        // The whole list of sessions goes out, so it must hold what someone
+        // else added meanwhile.
+        if (sessionsWait) {
+          const { data: latest } = await refetchWorkshop({
+            throwOnError: true,
+          });
+          if (
+            latest &&
+            !sameSessions(formFromWorkshop(latest).sessions, saved.sessions)
+          )
+            throw {
+              status: 409,
+              code: "WORKSHOP_SESSIONS_CHANGED",
+              message:
+                "Someone else changed the sessions meanwhile. Check them, then save again.",
+            } satisfies ApiError;
+        }
         const updated = formFromWorkshop(
           await updateMutation.mutateAsync({
             workshopId: workshop.id,

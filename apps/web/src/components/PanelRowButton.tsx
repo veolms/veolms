@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 
-/** The line at the left edge of the row that is open, for a `relative` row. */
+/**
+ * The line at the left edge of the row that is open, for a `relative` row. It
+ * takes the place of the line and the fill `item-look` gives every row.
+ */
 export const openRowLineClasses =
-  "data-open:before:absolute data-open:before:inset-y-0 data-open:before:left-0 data-open:before:w-1 data-open:before:bg-(--accent)";
+  "bg-none! data-open:before:absolute data-open:before:inset-y-0 data-open:before:left-0 data-open:before:w-1 data-open:before:bg-(--accent)";
 
 /**
  * The name in a list row that opens the item in the `SidePanel`. Its press

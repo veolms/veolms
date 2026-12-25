@@ -58,6 +58,11 @@ export function MeetingChangeForm({
     session.liveState === "live" || Date.parse(session.startsAt) <= now;
   const [typed, setTyped] = useState<Partial<typeof initial>>({});
   const { title, startsAt, duration } = { ...initial, ...typed };
+  /** Put back to what the meeting has, it is no longer a change. */
+  const type = (part: keyof typeof initial, value: string) =>
+    setTyped(({ [part]: _before, ...others }) =>
+      value === initial[part] ? others : { ...others, [part]: value },
+    );
   const [removed, setRemoved] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const update = useUpdateMeeting();
@@ -179,10 +184,7 @@ export function MeetingChangeForm({
           <input
             className={`${fieldClass} w-full`}
             value={title}
-            onChange={(event) => {
-              const { value } = event.target;
-              setTyped((current) => ({ ...current, title: value }));
-            }}
+            onChange={(event) => type("title", event.target.value)}
             disabled={update.isPending}
             maxLength={160}
           />
@@ -196,9 +198,7 @@ export function MeetingChangeForm({
               <ThemedDateTimePicker
                 id="meeting-change-starts"
                 value={startsAt}
-                onChange={(value) =>
-                  setTyped((current) => ({ ...current, startsAt: value }))
-                }
+                onChange={(value) => type("startsAt", value)}
                 disabled={update.isPending}
                 ariaLabel="Starts"
                 placeholder="Date and time"
@@ -220,9 +220,7 @@ export function MeetingChangeForm({
                 <ThemedSelect
                   id="meeting-change-duration"
                   value={duration}
-                  onValueChange={(value) =>
-                    setTyped((current) => ({ ...current, duration: value }))
-                  }
+                  onValueChange={(value) => type("duration", value)}
                   disabled={update.isPending}
                   options={
                     DURATION_OPTIONS.some(

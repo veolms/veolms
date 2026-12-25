@@ -229,7 +229,8 @@ function PanelEditForm({
   const sent = useRef(false);
   const change = (next: string) => {
     setText(next);
-    writeKept(keptKey, next === initialContent && !sent.current ? null : next);
+    const unchanged = next === initialContent && !sent.current && !saving;
+    writeKept(keptKey, unchanged ? null : next);
   };
   const save = () => {
     const content = draft.markdown.trim();
