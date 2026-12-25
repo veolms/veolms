@@ -18,6 +18,7 @@ import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { getApiError } from "../../lib/api-error";
 import { useDocumentTitle } from "../../routing/useDocumentTitle";
+import { useCurrentUser } from "../../services/auth";
 import {
   useCodingPractice,
   useCoursePractice,
@@ -62,6 +63,8 @@ export function PracticeQuestionPage() {
   const practice = useCodingPractice(questionId, {
     preview: search.get("preview") === "1",
   });
+  // This device keeps the learner's code under their account.
+  const account = useCurrentUser();
   const courseId = practice.data?.assignment.courseId ?? null;
   const list = useCoursePractice(courseId);
   const [listOpen, setListOpen] = useState(false);
@@ -104,7 +107,8 @@ export function PracticeQuestionPage() {
     index >= 0 && index < items.length - 1 ? items[index + 1] : undefined;
 
   let body;
-  if (practice.isLoading) body = <Waiting label="Opening the question" />;
+  if (practice.isLoading || account.isPending)
+    body = <Waiting label="Opening the question" />;
   else if (practice.error || !practice.data) {
     const error = getApiError(practice.error);
     body = (
@@ -128,8 +132,8 @@ export function PracticeQuestionPage() {
     body = (
       <Suspense fallback={<Waiting label="Opening the editor" />}>
         <CodingWorkspace
-          // A new version (after "Reload") or another question starts fresh.
-          key={`${practice.data.assignment.id}:${practice.data.exercise.versionId}`}
+          // A new version (after "Reload"), question or account starts fresh.
+          key={`${account.data?.id ?? ""}:${practice.data.assignment.id}:${practice.data.exercise.versionId}`}
           lesson={practice.data}
           context={`Practice · ${practice.data.assignment.lessonTitle ?? "Course"}`}
           onPassed={() => {}}

@@ -6,7 +6,17 @@ import type { CodingFile, SubmitCodingRequest } from "@veolms/contracts";
  * could not reach the server, and which hints were opened. Capped so many
  * lessons never fill the browser's storage: the 30 most recent drafts and
  * about 1 MB in all, oldest dropped first.
+ *
+ * Everything is kept per account (`deviceKey`): on a shared computer the next
+ * learner never sees, saves or submits the last one's work. Entries from
+ * before that name no account: they are never read.
  */
+
+/** Null while no account is known: nothing is read or kept then. */
+export const deviceKey = (
+  userId: string | null | undefined,
+  assignmentId: string,
+) => (userId ? `${userId}:${assignmentId}` : null);
 
 const DRAFT_PREFIX = "veolms:coding-draft:";
 const DRAFT_INDEX = "veolms:coding-drafts";
@@ -62,17 +72,17 @@ function writeIndex(index: IndexEntry[]) {
   }
 }
 
-export function readDeviceDraft(assignmentId: string): DeviceDraft | null {
-  const draft = readJson<DeviceDraft>(DRAFT_PREFIX + assignmentId);
+export function readDeviceDraft(key: string | null): DeviceDraft | null {
+  const draft = key && readJson<DeviceDraft>(DRAFT_PREFIX + key);
   return draft && Array.isArray(draft.files) ? draft : null;
 }
 
-export function writeDeviceDraft(assignmentId: string, draft: DeviceDraft) {
+export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
   const store = storage();
-  if (!store) return;
+  if (!store || !key) return;
   const text = JSON.stringify(draft);
-  let index = readIndex().filter((entry) => entry.id !== assignmentId);
-  index.unshift({ id: assignmentId, size: text.length });
+  let index = readIndex().filter((entry) => entry.id !== key);
+  index.unshift({ id: key, size: text.length });
   // Oldest out first, by count and by size.
   let total = index.reduce((sum, entry) => sum + entry.size, 0);
   while (
@@ -85,7 +95,7 @@ export function writeDeviceDraft(assignmentId: string, draft: DeviceDraft) {
   }
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      store.setItem(DRAFT_PREFIX + assignmentId, text);
+      store.setItem(DRAFT_PREFIX + key, text);
       writeIndex(index);
       return;
     } catch {
@@ -95,11 +105,6 @@ export function writeDeviceDraft(assignmentId: string, draft: DeviceDraft) {
       store.removeItem(DRAFT_PREFIX + dropped.id);
     }
   }
-}
-
-export function clearDeviceDraft(assignmentId: string) {
-  storage()?.removeItem(DRAFT_PREFIX + assignmentId);
-  writeIndex(readIndex().filter((entry) => entry.id !== assignmentId));
 }
 
 /**
@@ -161,14 +166,15 @@ export function dropUnownedPendingSubmit(assignmentId: string) {
   }
 }
 
-export function readOpenedHints(assignmentId: string): string[] {
-  const hints = readJson<string[]>(HINTS_PREFIX + assignmentId);
+export function readOpenedHints(key: string | null): string[] {
+  const hints = key && readJson<string[]>(HINTS_PREFIX + key);
   return Array.isArray(hints) ? hints : [];
 }
 
-export function writeOpenedHints(assignmentId: string, hintIds: string[]) {
+export function writeOpenedHints(key: string | null, hintIds: string[]) {
+  if (!key) return;
   try {
-    storage()?.setItem(HINTS_PREFIX + assignmentId, JSON.stringify(hintIds));
+    storage()?.setItem(HINTS_PREFIX + key, JSON.stringify(hintIds));
   } catch {
     /* kept for this visit only */
   }
@@ -200,8 +206,8 @@ export interface DeviceTimer {
   again?: boolean;
 }
 
-export function readTimer(assignmentId: string): DeviceTimer | null {
-  const timer = readJson<DeviceTimer>(TIMER_PREFIX + assignmentId);
+export function readTimer(key: string | null): DeviceTimer | null {
+  const timer = key && readJson<DeviceTimer>(TIMER_PREFIX + key);
   return timer &&
     typeof timer.elapsed === "number" &&
     Number.isFinite(timer.elapsed) &&
@@ -210,11 +216,11 @@ export function readTimer(assignmentId: string): DeviceTimer | null {
     : null;
 }
 
-export function writeTimer(assignmentId: string, timer: DeviceTimer | null) {
+export function writeTimer(key: string | null, timer: DeviceTimer | null) {
+  if (!key) return;
   try {
-    if (timer)
-      storage()?.setItem(TIMER_PREFIX + assignmentId, JSON.stringify(timer));
-    else storage()?.removeItem(TIMER_PREFIX + assignmentId);
+    if (timer) storage()?.setItem(TIMER_PREFIX + key, JSON.stringify(timer));
+    else storage()?.removeItem(TIMER_PREFIX + key);
   } catch {
     /* kept for this visit only */
   }

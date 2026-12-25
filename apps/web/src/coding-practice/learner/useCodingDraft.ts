@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CodingFile, CodingLesson } from "@veolms/contracts";
+import { useQueryClient } from "@tanstack/react-query";
+import type {
+  CodingFile,
+  CodingLesson,
+  CurrentUserResponse,
+} from "@veolms/contracts";
+import { useCurrentUser } from "../../services/auth";
+import { authKeys } from "../../services/auth/auth.keys";
 import { codingPracticeService } from "../../services/coding-practice";
-import { readDeviceDraft, writeDeviceDraft } from "./deviceStore";
+import { deviceKey, readDeviceDraft, writeDeviceDraft } from "./deviceStore";
 import type { ActiveTime } from "./useActiveTime";
 import type { SaveStatus } from "./WorkspaceHeaderParts";
 
@@ -45,9 +52,21 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   const starter = lesson.exercise.starterFiles;
   /** Staff trying a question as a student: the code is kept nowhere. */
   const preview = lesson.preview === true;
+  // Whose code this is: fixed, so it is never saved as another account's when
+  // someone else signs in (in another tab) while it is open.
+  const userId = useCurrentUser().data?.id;
+  const [owner] = useState(userId);
+  const key = deviceKey(owner, assignmentId);
+  const queryClient = useQueryClient();
+  const isMine = useCallback(
+    () =>
+      queryClient.getQueryData<CurrentUserResponse>(authKeys.me())?.id ===
+      owner,
+    [queryClient, owner],
+  );
 
   const initial = useMemo(() => {
-    const device = preview ? null : readDeviceDraft(assignmentId);
+    const device = preview ? null : readDeviceDraft(key);
     const server = lesson.draft;
     const serverAt = server ? Date.parse(server.updatedAt) || 0 : 0;
     const deviceWins =
@@ -89,13 +108,13 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   const keepOnDevice = useCallback(
     (current: CodingFile[]) =>
       preview ||
-      writeDeviceDraft(assignmentId, {
+      writeDeviceDraft(key, {
         versionId,
         files: editableOnly(current),
         savedAt: Date.now(),
         serverAt: serverAt.current || undefined,
       }),
-    [assignmentId, versionId, preview],
+    [key, versionId, preview],
   );
 
   // Kept on the device a moment after every change.
@@ -115,7 +134,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
     const timer = window.setTimeout(() => {
       const current = editableOnly(filesRef.current);
       const text = JSON.stringify(current);
-      if (saving.current) return;
+      if (saving.current || !isMine()) return;
       if (text === serverSnapshot.current) {
         setSaveStatus((status) => (status === "unsaved" ? "saved" : status));
         return;
@@ -150,10 +169,10 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
         });
     }, SERVER_SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [assignmentId, versionId, files, keepOnDevice, preview]);
+  }, [assignmentId, versionId, files, keepOnDevice, preview, isMine]);
 
   const flushToServer = useCallback(() => {
-    if (preview) return;
+    if (preview || !isMine()) return;
     const current = JSON.stringify(editableOnly(filesRef.current));
     if (current === serverSnapshot.current) return;
     serverSnapshot.current = current;
@@ -161,7 +180,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
       versionId,
       files: editableOnly(filesRef.current),
     });
-  }, [assignmentId, versionId, preview]);
+  }, [assignmentId, versionId, preview, isMine]);
 
   // Leaving the lesson, closing the tab, or switching apps on a phone.
   useEffect(() => {
