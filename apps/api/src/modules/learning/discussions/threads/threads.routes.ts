@@ -99,6 +99,9 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
           403: errorResponse(
             "Forbidden - No course access or participation suspended",
           ),
+          409: errorResponse(
+            "An old extension on a challenge's course: the question goes to the problem",
+          ),
         },
       },
     },
@@ -134,7 +137,11 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
     "/coding-assignments/:assignmentId/threads",
     {
       config: { rateLimit: perAccount(20, "1 minute") },
-      preHandler: permissions.requireAuthenticated,
+      // The extension's "Ask about this check" posts here too.
+      preHandler: [
+        permissions.middleware.authenticate,
+        permissions.middleware.requireUserOrEditor,
+      ],
       schema: {
         operationId: "createCodingQuestionThread",
         tags: ["Learning Discussions"],

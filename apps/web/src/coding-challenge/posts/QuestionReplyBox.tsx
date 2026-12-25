@@ -45,7 +45,11 @@ export function QuestionReplyBox({
   const createReply = useCreateReply(
     thread.id,
     thread.lessonId
-      ? { courseId: thread.courseId, lessonId: thread.lessonId }
+      ? {
+          courseId: thread.courseId,
+          lessonId: thread.lessonId,
+          codingAssignmentId: assignmentId,
+        }
       : undefined,
   );
   const refetch = () =>

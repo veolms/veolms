@@ -83,6 +83,7 @@ export interface EngagementsService {
     input: {
       query?: string;
       courseId: string;
+      codingAssignmentId?: string;
       limit?: number;
     },
   ): Promise<UserAutocompleteItem[]>;
@@ -461,11 +462,20 @@ export function createEngagementsService({
 
       // Only someone who may post in the course may look its people up: the
       // list exists to mention them, and mentioning requires posting.
-      await courseAccess.assertCanParticipateInCourse(
-        db,
-        actor,
-        input.courseId,
-      );
+      const question = input.codingAssignmentId
+        ? await courseAccess.assertCanPostAboutQuestion(
+            db,
+            actor,
+            input.codingAssignmentId,
+          )
+        : null;
+      if (question?.courseId !== input.courseId) {
+        await courseAccess.assertCanParticipateInCourse(
+          db,
+          actor,
+          input.courseId,
+        );
+      }
 
       return engagementsRepo.searchUsersForMention(db, {
         query: needle,

@@ -163,22 +163,8 @@ export function QuestionPost({
               queryClient,
             })
           }
-          onToggleBookmark={(_id, bookmarked) => {
-            desiredStateCoordinator.setBookmarked({
-              threadId,
-              desiredBookmarked: bookmarked,
-              currentBaseline: !bookmarked,
-              queryClient,
-            });
-          }}
-          onToggleFollow={(_id, following) => {
-            desiredStateCoordinator.setFollowed({
-              threadId,
-              desiredFollowed: following,
-              currentBaseline: !following,
-              queryClient,
-            });
-          }}
+          // No bookmark and no follow: the lists of those cannot ask who solved
+          // what, so a post saved there would never be seen again.
           onToggleLockThread={(_id, locked) => {
             desiredStateCoordinator.setLocked({
               threadId,

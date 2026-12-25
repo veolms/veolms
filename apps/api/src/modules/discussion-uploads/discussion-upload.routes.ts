@@ -41,15 +41,16 @@ const discussionUploadRoutes: RoutePlugin = async (app, options) => {
   const permissions = createDiscussionPermissions(options);
   const store = createDiscussionUploadStore(options.services.storage);
   const attachmentsRepo = createAttachmentsRepository();
+  const discussionAccess = createRouteDiscussionAccess(options);
   const attachmentsService = createAttachmentsService(
     attachmentsRepo,
     store,
     options.services.storage,
+    discussionAccess,
   );
   const threadsRepo = createThreadsRepository();
   const repliesRepo = createRepliesRepository();
   const notesRepo = createNotesRepository();
-  const discussionAccess = createRouteDiscussionAccess(options);
 
   async function isAuthorizedToReadAttachment(
     db: DatabaseExecutor,

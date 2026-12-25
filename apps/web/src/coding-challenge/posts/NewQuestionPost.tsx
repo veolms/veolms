@@ -67,6 +67,7 @@ export function NewQuestionPost({
           ? {
               courseId: assignment.courseId,
               lessonId: assignment.lessonId,
+              codingAssignmentId: assignmentId,
             }
           : undefined,
       });

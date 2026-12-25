@@ -25,7 +25,7 @@ import {
 } from "./setup/flow-app.ts";
 import type { FlowClient, FlowResponse } from "./setup/flow-app.ts";
 import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
-import { createLab } from "./setup/flow-labs.ts";
+import { createLab, editorTokenFor } from "./setup/flow-labs.ts";
 import { createTestClock } from "./setup/test-clock.ts";
 
 const { setCodeCheckRunnerForTests } =
@@ -473,6 +473,145 @@ await test("a pass from before the check does not count, and a missed topic says
   } finally {
     ahead = 0;
   }
+});
+
+/** As staff deleting these labs, or bringing them back. */
+const setDeleted = (ids: string[], deleted: boolean) =>
+  flow.database
+    .updateTable("coding_exercises")
+    .set({ deleted_at: deleted ? new Date() : null })
+    .where("id", "in", (db) =>
+      db
+        .selectFrom("coding_assignments")
+        .select("exercise_id")
+        .where("id", "in", ids),
+    )
+    .execute();
+const askedNow = async (client: FlowClient) =>
+  (await quickCheck(client)).running!.questions.map((q) => q.assignmentId);
+
+await test("a question staff take away during a check is swapped, a topic with none left is left out, and an empty check costs no day", async () => {
+  const client = await newLearner();
+  const other = await newLearner();
+  await startCheck(other);
+  const [step, sum] = (await startCheck(client)).running!.questions.map(
+    (q) => q.assignmentId,
+  ) as [string, string];
+  try {
+    await setDeleted([step], true);
+    const [swapped, kept, ...more] = await askedNow(client);
+    assert.ok(stepLabs.includes(swapped!) && swapped !== step);
+    assert.deepEqual([kept, more], [sum, []]);
+    assert.deepEqual(await askedNow(client), [swapped, sum], "it stays");
+    assert.deepEqual(ok(await openLab(client, swapped!)).exercise.hints, []);
+
+    await setDeleted(stepLabs, true);
+    assert.deepEqual(await askedNow(client), [sum]);
+    await solve(client, sum);
+    assert.equal((await quickCheck(client)).status, "passed");
+    ok(await openLab(client, FIRST));
+
+    await setDeleted(sumLabs, true);
+    assert.equal((await quickCheck(other)).status, "unavailable");
+  } finally {
+    await setDeleted([...stepLabs, ...sumLabs], false);
+  }
+  assert.equal((await quickCheck(other)).status, "ready", "the day is theirs");
+});
+
+await test("the wait after a missed check cannot be skipped by choosing another time zone", async () => {
+  const { client, userId } = await signedUpLearner(flow);
+  ok(await enrollForFree(client, main));
+  // The day changes 25 hours sooner in the second zone than in the first.
+  const live = async (time_zone: string) => {
+    await flow.database
+      .deleteFrom("user_learning_settings")
+      .where("user_id", "=", userId)
+      .execute();
+    await flow.database
+      .insertInto("user_learning_settings")
+      .values({ user_id: userId, time_zone })
+      .execute();
+  };
+  await live("Pacific/Pago_Pago");
+  await startCheck(client);
+  const { status, nextTryOn } = await finishCheck(client);
+  assert.equal(status, "tomorrow");
+  await live("Pacific/Kiritimati");
+  const later = await quickCheck(client);
+  assert.deepEqual([later.status, later.nextTryOn], ["tomorrow", nextTryOn]);
+  refused(await client.post(checkUrl), 409, "CHALLENGE_QUICK_CHECK_CLOSED");
+});
+
+await test("the extension cannot ask about a question of a running check, on the lesson or on the question", async () => {
+  const client = await newLearner();
+  const [drawn] = (await startCheck(client)).running!.questions;
+  const { editor, token } = await editorTokenFor(flow, client);
+  const ask = (url: string, place: object = {}) =>
+    editor.request(
+      "POST",
+      url,
+      { kind: "question", content: RIGHT, visibility: "public", ...place },
+      { authorization: `Bearer ${token}` },
+    );
+  refused(
+    await ask(`${labUrl(drawn!.assignmentId)}/threads`),
+    409,
+    "DISCUSSION_CLOSED",
+  );
+  refused(
+    await ask(`/v1/courses/${before.id}/lessons/${steps}/threads`, {
+      courseId: before.id,
+      lessonId: steps,
+    }),
+    409,
+    "ASK_ABOUT_QUESTION",
+  );
+});
+
+await test("a problem or a quick check question with a second copy is refused at upload", async () => {
+  const copies = [
+    { of: FIRST, course: main.id, lesson: day2, path: "/items/0/" },
+    {
+      of: stepLabs[1]!,
+      course: before.id,
+      lesson: sums,
+      path: "/prerequisite/questions/1/",
+    },
+  ];
+  for (const copy of copies) {
+    const id = crypto.randomUUID();
+    const { exercise_id, exercise_version_id } = await flow.database
+      .selectFrom("coding_assignments")
+      .select(["exercise_id", "exercise_version_id"])
+      .where("id", "=", copy.of)
+      .executeTakeFirstOrThrow();
+    await flow.database
+      .insertInto("coding_assignments")
+      .values({
+        id,
+        exercise_id,
+        exercise_version_id,
+        course_id: copy.course,
+        lesson_id: copy.lesson,
+      })
+      .execute();
+    const { saved, report } = await upload(definition());
+    assert.equal(saved, false);
+    assert.deepEqual(
+      report.errors.map((error) => [
+        error.path,
+        /second place/.test(error.message),
+      ]),
+      [[`${copy.path}assignmentId`, true]],
+    );
+    await flow.database
+      .deleteFrom("coding_assignments")
+      .where("id", "=", id)
+      .execute();
+  }
+  const { saved, report } = await upload(definition());
+  assert.equal(saved, true, JSON.stringify(report));
 });
 
 await test("a check cannot be started from two windows at once", async () => {

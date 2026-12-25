@@ -134,7 +134,13 @@ describe("readDraft", () => {
 });
 
 describe("postQuestion", () => {
-  const at = { site: "https://s", courseId: "C", lessonId: "L", account: "A" };
+  const at = {
+    site: "https://s",
+    courseId: "C",
+    lessonId: "L",
+    assignmentId: "Q",
+    account: "A",
+  };
   const draft = { title: "T", content: "body" };
   function deps(post: () => Promise<unknown>, accounts: string[]) {
     const calls: unknown[][] = [];
@@ -167,6 +173,37 @@ describe("postQuestion", () => {
       visibility: "public",
     });
     assert.equal(t.calls[0]![4], "A");
+  });
+  it("asks about the problem itself where the lesson refuses it, and never as a lesson's post", async () => {
+    let sent = 0;
+    const refuse = () =>
+      new ApiError(409, "x", "ASK_ABOUT_QUESTION", "Please update.");
+    let t = deps(async () => {
+      if (sent++ === 0) throw refuse();
+      return { id: "th2" };
+    }, ["A"]);
+    assert.deepEqual(await postQuestion(t.deps, at, draft), {
+      threadId: "th2",
+      assignmentId: "Q",
+    });
+    assert.equal(t.calls[1]![1], "/coding-assignments/Q/threads");
+    assert.deepEqual(t.calls[1]![3], {
+      kind: "question",
+      title: "T",
+      content: "body",
+      visibility: "public",
+    });
+    assert.equal(t.calls[1]![4], "A");
+
+    // Posts are closed there: the reason is shown, and the draft stays.
+    sent = 0;
+    t = deps(async () => {
+      if (sent++ === 0) throw refuse();
+      throw new ApiError(409, "x", "DISCUSSION_CLOSED", "Not right now.");
+    }, ["A"]);
+    assert.deepEqual(await postQuestion(t.deps, at, draft), {
+      error: "Not right now.",
+    });
   });
   it("shows the server's words for a refusal", async () => {
     const t = deps(async () => {
@@ -203,7 +240,12 @@ describe("postQuestion", () => {
 });
 
 describe("createAskSession", () => {
-  const at = { site: "https://s", courseId: "C", lessonId: "L" };
+  const at = {
+    site: "https://s",
+    courseId: "C",
+    lessonId: "L",
+    assignmentId: "Q",
+  };
   const POST = "# T\n\nbody";
   function make(accounts: string[], post: () => Promise<unknown>) {
     let i = 0;
@@ -316,8 +358,15 @@ describe("createAskSession", () => {
 describe("askThreadUrl", () => {
   it("opens the thread and its comment, as the website does", () => {
     assert.equal(
-      askThreadUrl("https://s", "my-course", "3", "th 1"),
+      askThreadUrl("https://s", "my-course", "3", { threadId: "th 1" }),
       "https://s/learn/my-course/lecture-3?thread=th%201&focus=comment",
+    );
+    assert.equal(
+      askThreadUrl("https://s", "my-course", "3", {
+        threadId: "th1",
+        assignmentId: "Q",
+      }),
+      "https://s/practice/my-course/Q?panel=discussion&thread=th1",
     );
   });
 });

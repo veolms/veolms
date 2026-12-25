@@ -10,6 +10,8 @@ import type {
 import type { ThreadsService } from "./threads.service.ts";
 import { createStaffAudit } from "../../../ta-accounts/index.ts";
 import { discussionActor } from "../shared/discussion.access.ts";
+import { DiscussionErrors } from "../shared/discussion.errors.ts";
+import { isCourseOfChallenge } from "../../../coding-practice/challenge/challenge.repository.ts";
 import { httpError } from "../../../../lib/errors.ts";
 
 export interface ThreadsController {
@@ -102,17 +104,17 @@ export function createThreadsController({
       const body = request.body;
 
       // The extension's token asks questions only; comments and the rest need the website.
-      if (
-        request.editorBearer &&
-        !request.session &&
-        body.kind !== "question" &&
-        body.kind !== "qna"
-      )
-        throw httpError(
-          400,
-          "INVALID_THREAD_KIND",
-          "Only a question can be posted from the editor.",
-        );
+      if (request.editorBearer && !request.session) {
+        if (body.kind !== "question" && body.kind !== "qna")
+          throw httpError(
+            400,
+            "INVALID_THREAD_KIND",
+            "Only a question can be posted from the editor.",
+          );
+        // It sends the learner's code, which a lesson's post shows to everyone.
+        if (await isCourseOfChallenge(database, courseId))
+          throw DiscussionErrors.askAboutQuestionInstead();
+      }
 
       const thread = await service.createThread(database, {
         userId: user.id,

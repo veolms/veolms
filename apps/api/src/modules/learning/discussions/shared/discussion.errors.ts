@@ -11,6 +11,14 @@ export const DiscussionErrors = {
   threadNotFound() {
     return httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
   },
+  /** An extension from before posts could be about one coding question. */
+  askAboutQuestionInstead() {
+    return httpError(
+      409,
+      "ASK_ABOUT_QUESTION",
+      "Please update the extension in VS Code, then ask again. Your question was not sent.",
+    );
+  },
   questionDiscussionClosed() {
     return httpError(
       409,

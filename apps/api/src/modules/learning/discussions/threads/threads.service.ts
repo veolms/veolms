@@ -440,14 +440,11 @@ export function createThreadsService(
 
   const service: ThreadsService = {
     async createQuestionThread(db, actor, assignmentId, input) {
-      const question = await courseAccess.questionDiscussion(
+      const question = await courseAccess.assertCanPostAboutQuestion(
         db,
         actor,
         assignmentId,
       );
-      if (question.state === "closed") {
-        throw DiscussionErrors.questionDiscussionClosed();
-      }
       return service.createThread(db, {
         ...input,
         userId: actor.userId,

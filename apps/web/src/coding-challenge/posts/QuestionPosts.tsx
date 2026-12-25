@@ -5,6 +5,7 @@ import {
   CenteredLoadingSpinner,
   LoadingSpinnerIcon,
 } from "../../components/LoadingSpinner";
+import { CodingQuestionContext } from "../../learning/discussion-editor/codingQuestionContext";
 import { DiscussionLoadError } from "../../learning/DiscussionLoadError";
 import { useCurrentUser } from "../../services/auth";
 import { useQuestionThreads } from "../../services/coding-challenge";
@@ -37,7 +38,11 @@ const CLOSED_WORDS: Record<
 /** The posts about one coding question. */
 export function QuestionPosts(props: QuestionPostsProps) {
   // Another question starts clean: nothing typed for one is posted on another.
-  return <Posts key={props.assignmentId} {...props} />;
+  return (
+    <CodingQuestionContext value={props.assignmentId}>
+      <Posts key={props.assignmentId} {...props} />
+    </CodingQuestionContext>
+  );
 }
 
 function Posts({

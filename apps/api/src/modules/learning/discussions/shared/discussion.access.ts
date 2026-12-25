@@ -124,6 +124,12 @@ export interface DiscussionAccess {
     actor: DiscussionActor,
     assignmentId: string,
   ): Promise<QuestionPostsAccess>;
+  /** `questionDiscussion` for someone who posts there: refused while closed. */
+  assertCanPostAboutQuestion(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    assignmentId: string,
+  ): Promise<QuestionPostsAccess>;
   /** Whether a mention or a reply in this thread may still be sent to them. */
   canStillReach(
     db: DatabaseExecutor,
@@ -470,6 +476,14 @@ export function createDiscussionAccess(
         }
         throw error;
       }
+    },
+
+    async assertCanPostAboutQuestion(db, actor, assignmentId) {
+      const question = await this.questionDiscussion(db, actor, assignmentId);
+      if (question.state === "closed") {
+        throw DiscussionErrors.questionDiscussionClosed();
+      }
+      return question;
     },
 
     async canStillReach(db, userId, thread) {

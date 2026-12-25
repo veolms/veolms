@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { CreateQuestionThreadRequest } from "@veolms/contracts";
 import { getApiError } from "../../lib/api-error";
 import type { LocalComposerAttachment } from "../learning-interactions/attachment-model";
+import type { DiscussionAttachmentUploadContext } from "../learning-interactions/learning-interactions.service";
 import { uploadInteractionAttachments } from "../learning-interactions/interaction-attachment-upload";
 import { questionPostsKeys } from "./question-posts.keys";
 import { questionPostsService } from "./question-posts.service";
@@ -25,7 +26,7 @@ export function useCreateQuestionThread(assignmentId: string) {
       payload: CreateQuestionThreadRequest;
       attachments: readonly LocalComposerAttachment[];
       /** Where uploads belong: the question's course and lesson. */
-      context?: { courseId: string; lessonId: string };
+      context?: DiscussionAttachmentUploadContext;
     }) => {
       const uploaded = await uploadInteractionAttachments(
         attachments,

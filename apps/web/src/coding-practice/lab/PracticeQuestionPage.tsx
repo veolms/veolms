@@ -65,6 +65,12 @@ const PickScreen = lazy(() =>
   })),
 );
 
+const LinkedPostPage = lazy(() =>
+  import("./LinkedPostPage").then((module) => ({
+    default: module.LinkedPostPage,
+  })),
+);
+
 const CHALLENGE_DOORS: string[] = Object.values(CHALLENGE_ERROR_CODES);
 
 function Waiting({ label }: { label: string }) {
@@ -197,7 +203,24 @@ export function PracticeQuestionPage() {
       : null;
 
   let body;
-  if (choosing) body = <Waiting label="Opening the question" />;
+  if (choosing || (thread && practice.isLoading))
+    body = <Waiting label="Opening the question" />;
+  else if (thread && !(solving && practice.data))
+    // Only the calm screen shows posts beside the problem.
+    body = (
+      <Suspense fallback={<Waiting label="Opening the discussion" />}>
+        <LinkedPostPage
+          assignmentId={questionId}
+          title={practice.data?.exercise.title ?? pick?.title}
+          threadId={thread}
+          replyId={search.get("reply")}
+          problemPath={
+            practice.data ? practicePath(courseSlug, questionId) : null
+          }
+          onClose={close}
+        />
+      </Suspense>
+    );
   else if (pick && solving)
     body = (
       <Suspense fallback={<Waiting label="Opening the question" />}>

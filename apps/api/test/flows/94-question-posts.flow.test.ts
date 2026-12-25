@@ -25,7 +25,7 @@ import {
 } from "./setup/flow-app.ts";
 import type { FlowClient, FlowResponse } from "./setup/flow-app.ts";
 import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
-import { createLab } from "./setup/flow-labs.ts";
+import { createLab, editorTokenFor } from "./setup/flow-labs.ts";
 
 const { setCodeCheckRunnerForTests } =
   await import("../../src/modules/coding-practice/check/check-runner.ts");
@@ -519,6 +519,55 @@ await test("a learner's own post stays readable when the question closes, with o
   assert.ok(!JSON.stringify(searched.body).includes("Octopus"));
 });
 
+await test("whoever may post about a question may add a picture and mention people there, joined or not, and nobody while it is closed", async () => {
+  const visitor = (await signedUpLearner(flow, "notjoined")).client;
+  const picture = (client: FlowClient, about: object) =>
+    client.post("/v1/attachments/initiate", {
+      courseId: course.id,
+      lessonId: day1,
+      fileName: "screen.png",
+      mimeType: "image/png",
+      fileSize: 7,
+      width: 1,
+      height: 1,
+      ...about,
+    });
+  const mention = (client: FlowClient, about = "") =>
+    client.get<{ users: { username: string }[] }>(
+      `/v1/interactions/users/autocomplete?courseId=${course.id}&query=${reader.learner.username}${about}`,
+    );
+  ok(await picture(visitor, { codingAssignmentId: A }), 201);
+  assert.equal(
+    ok(await mention(visitor, `&codingAssignmentId=${A}`)).users[0]?.username,
+    reader.learner.username,
+  );
+  // On the lesson itself they still have to join first.
+  assert.equal((await picture(visitor, {})).status, 403);
+  assert.equal((await mention(visitor)).status, 403);
+  for (const client of [visitor, reader.client]) {
+    const closed = [
+      await picture(client, { lessonId: day2, codingAssignmentId: B }),
+      await mention(client, `&codingAssignmentId=${B}`),
+    ];
+    for (const { status, body } of closed)
+      assert.deepEqual([status, body.error?.code], [409, "DISCUSSION_CLOSED"]);
+  }
+});
+
+await test("a lab with a post about it cannot be deleted, and a challenge without a first course has an empty one", async () => {
+  const lab = await createLab(flow, admin, course, day1, "Only talked about");
+  ok(
+    await solver.client.post(threadsUrl(lab.assignmentId), { content: "Hm" }),
+    201,
+  );
+  const gone = await admin.delete(`/v1/coding-exercises/${lab.exerciseId}`);
+  assert.equal(gone.status, 409, JSON.stringify(gone.body));
+  const basics = await reader.client.get<{ course: null; groups: [] }>(
+    "/v1/challenges/question-posts/basics",
+  );
+  assert.deepEqual([ok(basics).course, ok(basics).groups], [null, []]);
+});
+
 await test("moderation, suspension and the course's switches work on these posts as on any other", async () => {
   const poster = await signedUpLearner(flow, "poster");
   const off = (body: object) =>
@@ -541,6 +590,48 @@ await test("moderation, suspension and the course's switches work on these posts
   assert.equal((await list(solver.client, A)).total, 0);
   const whole = ok(await admin.get<LearningThread>(`/v1/threads/${T}`));
   assert.ok(whole.content.includes(SECRET));
+});
+
+await test("a question asked from VS Code belongs to its problem, and a challenge's lessons refuse the old way", async () => {
+  const { editor, token } = await editorTokenFor(flow, reader.client);
+  const ask = (url: string, place: object = {}) =>
+    editor.request<LearningThread>(
+      "POST",
+      url,
+      {
+        kind: "question",
+        title: "Help with a check",
+        content: "Why?\n\n```js\nmyVsCodeAnswer()\n```",
+        visibility: "public",
+        ...place,
+      },
+      { authorization: `Bearer ${token}` },
+    );
+  const onLesson = (where: typeof course) =>
+    ask(`/v1/courses/${where.id}/lessons/${where.lessons[0]!.id}/threads`, {
+      courseId: where.id,
+      lessonId: where.lessons[0]!.id,
+    });
+
+  const old = await onLesson(course);
+  assert.equal(old.status, 409, JSON.stringify(old.body));
+  assert.equal(old.body.error?.code, "ASK_ABOUT_QUESTION");
+  assert.match(old.body.error?.message ?? "", /update the extension/);
+  const asked = ok(await ask(threadsUrl(A)), 201);
+
+  const other = (await signedUpLearner(flow, "nosolve")).client;
+  const seen = JSON.stringify(await list(other, A));
+  assert.ok(seen.includes(asked.id) && !seen.includes("myVsCodeAnswer"));
+  await notFound(flow.visitor(), `/v1/threads/${asked.id}`);
+
+  const hidden = await ask(threadsUrl(B));
+  assert.equal(hidden.status, 409, JSON.stringify(hidden.body));
+  assert.equal(hidden.body.error?.code, "DISCUSSION_CLOSED");
+
+  // Any other course keeps the question on its lesson.
+  const plain = await createCourse(flow, { pricing: "free", lessons: [{}] });
+  ok(await enrollForFree(reader.client, plain));
+  ok(await onLesson(plain), 201);
 });
 
 await flow.close();

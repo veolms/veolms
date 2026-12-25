@@ -414,15 +414,14 @@ export function createStripView(deps: StripDeps) {
           site: current.state.site,
           courseId: current.state.courseId,
           lessonId: current.state.lessonId,
+          assignmentId: current.state.assignmentId,
         });
     } else if (m.type === "askDiscard") {
       const me = await deps.api.account(current.state.site);
       if (me) asks.cancel(current.labKey, me);
     } else if (m.type === "askOpen") {
       const me = await deps.api.account(current.state.site);
-      const thread = me
-        ? asks.view(current.labKey, me)?.posted?.threadId
-        : undefined;
+      const thread = me ? asks.view(current.labKey, me)?.posted : undefined;
       const outline = await outlineOf(placeOf(current));
       const lesson = outline?.sections
         .flatMap((x) => x.lessons)
