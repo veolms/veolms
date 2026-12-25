@@ -30,6 +30,7 @@ export const marketingKeys = {
     [...marketingKeys.all, "overview", channel, days] as const,
   analytics: (days: number, timeZone: string) =>
     [...marketingKeys.all, "analytics", days, timeZone] as const,
+  sources: (days: number) => [...marketingKeys.all, "sources", days] as const,
   leads: (channel: string, days: number, search: string) =>
     [...marketingKeys.all, "leads", channel, days, search] as const,
   templates: () => [...marketingKeys.all, "templates"] as const,
