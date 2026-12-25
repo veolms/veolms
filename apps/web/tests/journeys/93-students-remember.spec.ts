@@ -1,5 +1,5 @@
 /**
- * The Students list keeps its search, course, status, order and open student:
+ * The Students list keeps its search, course, student type, order and open student:
  * over a reload, Back and Forward, a visit to another section by the menu, and
  * not for another account.
  */
@@ -12,9 +12,9 @@ import { expect, test } from "./support/test";
 const search = (page: Page) =>
   page.getByRole("textbox", { name: "Search students" });
 const course = (page: Page) =>
-  page.getByRole("button", { name: /^Filter by course/u });
-const status = (page: Page) =>
-  page.getByRole("button", { name: /^Filter by status/u });
+  page.getByRole("button", { name: /^Course filter/u });
+const type = (page: Page) =>
+  page.getByRole("button", { name: /^Student type/u });
 const sort = (page: Page) =>
   page.getByRole("button", { name: /^Sort students/u });
 const menu = (page: Page, name: string) =>
@@ -26,9 +26,11 @@ const addressOf = (page: Page) => {
   return `${pathname}${query}`;
 };
 
-async function choose(page: Page, filter: typeof status, option: string) {
+/** Student type and Sort: one tick of several, applied by Done. */
+async function choose(page: Page, filter: typeof type, option: string) {
   await filter(page).click();
-  await page.getByRole("option", { name: option, exact: true }).click();
+  await page.getByRole("radiogroup").getByText(option, { exact: true }).click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
 }
 
 test("a search, filters, an order and an open student survive a reload, Back and Forward, and another section", async ({
@@ -53,9 +55,9 @@ test("a search, filters, an order and an open student survive a reload, Back and
   await course(page).click();
   await page.getByPlaceholder("Search courses...").fill(given.title);
   await page.getByRole("option", { name: given.title }).click();
-  await choose(page, status, "Active Learners");
+  await choose(page, type, "Free");
   await choose(page, sort, "Name (A-Z)");
-  const filters = `?q=${label}&course=${shortId(given.id)}&status=active&sort=name`;
+  const filters = `?q=${label}&course=${shortId(given.id)}&type=free&sort=name`;
   await expect.poll(() => addressOf(page)).toBe(`/students${filters}`);
 
   await test.step("one Back leaves the list after choices from its menus", async () => {
@@ -73,11 +75,9 @@ test("a search, filters, an order and an open student survive a reload, Back and
   const asLeft = async (open: boolean) => {
     await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
     await expect(course(page)).toHaveAccessibleName(
-      `Filter by course: ${given.title}`,
+      `Course filter: ${given.title}`,
     );
-    await expect(status(page)).toHaveAccessibleName(
-      "Filter by status: Active Learners",
-    );
+    await expect(type(page)).toHaveAccessibleName("Student type: Free");
     await expect(sort(page)).toHaveAccessibleName("Sort students: Name (A-Z)");
     await expect(
       list(page).getByText(first.displayName, { exact: true }),
@@ -130,25 +130,23 @@ test("a search, filters, an order and an open student survive a reload, Back and
   });
 
   await test.step("Reset leaves a clean address", async () => {
-    await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Clear search and filters" })
+      .click();
     await expect.poll(() => addressOf(page)).toBe("/students");
     await expect(search(page)).toHaveValue("");
-    await expect(course(page)).toHaveAccessibleName(
-      "Filter by course: All Courses",
-    );
+    await expect(course(page)).toHaveAccessibleName("Course filter: Courses");
   });
 
   await test.step("a long course id still works, and an unknown value is left out", async () => {
     await page.goto(
-      `/students?course=${given.id}&status=nonsense&sort=nonsense&q=${label}`,
+      `/students?course=${given.id}&type=nonsense&sort=nonsense&q=${label}`,
     );
     await expect(course(page)).toHaveAccessibleName(
-      `Filter by course: ${given.title}`,
+      `Course filter: ${given.title}`,
       { timeout: 60_000 },
     );
-    await expect(status(page)).toHaveAccessibleName(
-      "Filter by status: All Statuses",
-    );
+    await expect(type(page)).toHaveAccessibleName("Student type: All students");
     await expect(sort(page)).toHaveAccessibleName(
       "Sort students: Recently Joined",
     );
@@ -156,10 +154,9 @@ test("a search, filters, an order and an open student survive a reload, Back and
       list(page).getByText(first.displayName, { exact: true }),
     ).toBeVisible();
     await page.goto("/students?course=nonsense");
-    await expect(course(page)).toHaveAccessibleName(
-      "Filter by course: All Courses",
-      { timeout: 60_000 },
-    );
+    await expect(course(page)).toHaveAccessibleName("Course filter: Courses", {
+      timeout: 60_000,
+    });
   });
 });
 
@@ -184,7 +181,7 @@ test("a course card's Manage Students opens the list of that course", async ({
     .poll(() => addressOf(page))
     .toBe(`/students?course=${shortId(given.id)}`);
   await expect(course(page)).toHaveAccessibleName(
-    `Filter by course: ${given.title}`,
+    `Course filter: ${given.title}`,
   );
   await expect(
     list(page).getByText(learner.displayName, { exact: true }),
@@ -200,11 +197,11 @@ test("filtering the list beside Add student does not ask to leave or lose what w
   await page.goto("/students?student=new");
   const email = page.getByRole("textbox", { name: "Email" });
   await email.fill("half@typed.test", { timeout: 60_000 });
-  await choose(page, status, "Inactive");
+  await choose(page, type, "Paid");
   await choose(page, sort, "Name (A-Z)");
   await expect
     .poll(() => addressOf(page))
-    .toBe("/students?student=new&status=inactive&sort=name");
+    .toBe("/students?student=new&type=paid&sort=name");
   await expect(email).toHaveValue("half@typed.test");
   // Leaving still asks.
   await menu(page, "Team").click();
@@ -237,17 +234,19 @@ test.describe("on a phone", () => {
     await go("Students");
     await search(page).fill(label);
     await expect.poll(() => addressOf(page)).toBe(`/students?q=${label}`);
-    await choose(page, status, "Active Learners");
+    const filtersButton = page.getByRole("button", { name: /^Filters/u });
+    await filtersButton.click();
+    await choose(page, type, "Free");
     await choose(page, sort, "Name (A-Z)");
-    const left = `/students?q=${label}&status=active&sort=name`;
+    const left = `/students?q=${label}&type=free&sort=name`;
     await expect.poll(() => addressOf(page)).toBe(left);
 
     await page.reload();
     await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
-    await expect(status(page)).toHaveAccessibleName(
-      "Filter by status: Active Learners",
-    );
+    await filtersButton.click();
+    await expect(type(page)).toHaveAccessibleName("Student type: Free");
     await expect(sort(page)).toHaveAccessibleName("Sort students: Name (A-Z)");
+    await page.keyboard.press("Escape");
 
     await list(page).getByText(learner.displayName, { exact: true }).click();
     await expect(panel(page)).toBeVisible();
@@ -278,7 +277,7 @@ test("the next account in the tab does not get the last one's students search", 
     { data: { roleIds: [(await role.json()).data.id] } },
   );
   expect(given.ok(), await given.text()).toBe(true);
-  const left = "/students?q=private&status=inactive&sort=name";
+  const left = "/students?q=private&type=paid&sort=name";
   await page.goto(left);
   await expect(search(page)).toHaveValue("private", { timeout: 60_000 });
   await menu(page, "Team").click();
@@ -295,7 +294,5 @@ test("the next account in the tab does not get the last one's students search", 
   });
   await menu(page, "Students").click();
   await expect(search(page)).toHaveValue("");
-  await expect(status(page)).toHaveAccessibleName(
-    "Filter by status: All Statuses",
-  );
+  await expect(type(page)).toHaveAccessibleName("Student type: All students");
 });

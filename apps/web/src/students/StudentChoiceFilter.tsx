@@ -56,7 +56,8 @@ export function StudentChoiceFilter<Id extends string>({
     <FilterDropdown
       open={open}
       onOpenChange={openChange}
-      label={`${name}: ${buttonText}`}
+      // The button may show the filter's own name or nothing: say the choice.
+      label={`${name}: ${buttonText && buttonText !== name ? buttonText : options.find((option) => option.id === value)?.label}`}
       trigger={
         <>
           {buttonLeading}
