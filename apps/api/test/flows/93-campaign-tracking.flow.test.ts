@@ -59,6 +59,7 @@ async function createCoupon(options: {
   startsAt?: Date;
   expiresAt?: Date;
   perUserLimit?: number;
+  globalUsageLimit?: number;
 }) {
   couponCount += 1;
   return ok(
@@ -67,6 +68,7 @@ async function createCoupon(options: {
       discountType: "percentage",
       discountValue: 10,
       perUserLimit: options.perUserLimit,
+      globalUsageLimit: options.globalUsageLimit,
       startsAt: (
         options.startsAt ?? new Date(Date.now() - 2 * DAY)
       ).toISOString(),
@@ -534,6 +536,24 @@ test("a coupon that has ended, not started, been used or been switched off says 
   }
   // Only a code that works is remembered for the limit's sake.
   assert.equal(user.cookies.has("veo_offer"), false);
+});
+
+test("an unpaid order holds a limited coupon against everyone else", async () => {
+  const coupon = await createCoupon({ globalUsageLimit: 1 });
+  const link = await createLink({ couponCode: coupon.code });
+  const holder = flow.visitor();
+  await signUp(holder);
+  const course = await createCourse(flow, { price: 400 });
+  ok(
+    await holder.post("/v1/checkout/orders", {
+      items: [{ itemType: "course", courseId: course.id }],
+      couponCode: coupon.code,
+    }),
+  );
+  const stateFor = async (client: FlowClient) =>
+    (await followLink(client, link))?.coupon?.state;
+  assert.equal(await stateFor(flow.visitor()), "ended");
+  assert.equal(await stateFor(holder), "active");
 });
 
 test("a coupon goes only on a link to this site, by someone who may manage it", async () => {
