@@ -60,7 +60,9 @@ export function LabRunPage() {
         />
       </main>
     );
-  if (!practice.data)
+  // A lost connection keeps the lab that is here; a refusal does not.
+  const refused = [401, 403, 404].includes(getApiError(practice.error).status);
+  if (!practice.data || refused)
     return (
       <EditorCard
         title="This lab did not open"
@@ -181,12 +183,11 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
   };
 
   const outcome = submitter.outcome;
-  const note = runNote ?? checkNote;
   const busy = checking;
 
   let results;
-  if (note) {
-    results = <p className="px-4 py-4 text-sm text-(--text)">{note}</p>;
+  if (checkNote) {
+    results = <p className="px-4 py-4 text-sm text-(--text)">{checkNote}</p>;
   } else if (checking || (report && !outcome)) {
     results = (
       <p
@@ -264,6 +265,9 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
         aria-label="Test results"
         role="region"
       >
+        {runNote ? (
+          <p className="px-4 pt-4 text-sm text-(--text)">{runNote}</p>
+        ) : null}
         {results}
       </div>
     </main>
