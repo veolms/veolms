@@ -36,6 +36,16 @@ async function choose(page: Page, filter: typeof status, option: string) {
           ?.__veolmsOverlayHistoryEntry ?? "",
     );
   const before = await step();
+  // A panel sliding in moves the filters. Pressed on its way, Playwright
+  // scrolls a box nobody can scroll by hand, and that closes the menu.
+  let place = "";
+  await expect
+    .poll(async () => {
+      const last = place;
+      place = JSON.stringify(await filter(page).boundingBox());
+      return place === last;
+    })
+    .toBe(true);
   await filter(page).click();
   await page.getByRole("option", { name: option, exact: true }).click();
   await expect.poll(step).toBe(before);
