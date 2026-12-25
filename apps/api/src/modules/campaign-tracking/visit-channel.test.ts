@@ -43,12 +43,22 @@ void test("referrers are matched by whole host or subdomain", () => {
     ["com.google.android.youtube", "youtube"],
     ["com.whatsapp.w4b", "whatsapp"],
     ["com.google.android.gm", "email"],
+    ["com.google.android.googlequicksearchbox", "search"],
+    ["com.linkedin.android", "linkedin"],
+    ["com.facebook.katana", "facebook"],
+    ["com.twitter.android", "x"],
     ["notyoutube.com", "other"],
     ["youtube.com.example.net", "other"],
     ["google.example.net", "other"],
   ] as const) {
     assert.equal(channelOf({ referrerHost: host }), channel, host);
   }
+});
+
+void test("a link or a tag with nothing to name it is other, not direct", () => {
+  assert.equal(channelOf({ tagged: true }), "other");
+  assert.equal(channelOf({ tagged: true, referrerHost: "t.me" }), "telegram");
+  assert.equal(channelOf({ tagged: false }), "direct");
 });
 
 void test("our own, payment and sign-in pages are no referrer", () => {

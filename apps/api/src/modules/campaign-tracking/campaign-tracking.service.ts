@@ -18,6 +18,8 @@ import { channelOf, outsideReferrer } from "./visit-channel.ts";
 
 export type Visit = z.output<typeof recordVisitRequestSchema>;
 
+const LANDING_PATH_MAX_LENGTH = 200;
+
 /** What the signed token of a message tells about a visit. */
 interface MessageSource {
   channel: VisitChannel;
@@ -25,6 +27,14 @@ interface MessageSource {
   emailId?: string;
   campaignId?: string;
   templateId?: string;
+}
+
+/** The page as it is kept: no query, and not the secret of a staff invitation. */
+function landingPath(address: string): string {
+  const path = address.split(/[?#]/u)[0]!;
+  return path.startsWith("/invite/")
+    ? "/invite"
+    : path.slice(0, LANDING_PATH_MAX_LENGTH);
 }
 
 /** Our website's host and its www twin, which are no referrer. */
@@ -106,6 +116,7 @@ export function createCampaignTrackingService({
           utmSource: utm?.source,
           utmMedium: utm?.medium,
           referrerHost,
+          tagged: Boolean(link || (utm && Object.values(utm).some(Boolean))),
         }),
         utm_source: utm?.source ?? null,
         utm_medium: utm?.medium ?? null,
@@ -113,7 +124,7 @@ export function createCampaignTrackingService({
         utm_content: utm?.content ?? null,
         utm_term: utm?.term ?? null,
         referrer_host: referrerHost,
-        landing_path: visit.path.split(/[?#]/u)[0]!,
+        landing_path: landingPath(visit.path),
         short_link_id: link?.id ?? null,
         whatsapp_template_id: templateId,
         whatsapp_campaign_id: message?.campaignId ?? null,

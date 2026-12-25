@@ -54,6 +54,10 @@ const APPS = new Map<string, VisitChannel>([
   ["com.google.android.gm", "email"],
   ["com.instagram.android", "instagram"],
   ["org.telegram.messenger", "telegram"],
+  ["com.google.android.googlequicksearchbox", "search"],
+  ["com.linkedin.android", "linkedin"],
+  ["com.facebook.katana", "facebook"],
+  ["com.twitter.android", "x"],
 ]);
 
 /** google.com, google.co.in, www.google.de and the like. */
@@ -91,7 +95,8 @@ function referrerChannel(host: string): VisitChannel {
 
 /**
  * The channel of a visit: what the signed message says, else the link's
- * channel, else the UTM tags, else the referring site, else direct.
+ * channel, else the UTM tags, else the referring site. With none of these, a
+ * visit through a link or with any tag is other, else direct.
  */
 export function channelOf({
   linkChannel,
@@ -99,12 +104,14 @@ export function channelOf({
   utmSource,
   utmMedium,
   referrerHost,
+  tagged,
 }: {
   linkChannel?: VisitChannel | null;
   messageChannel?: VisitChannel | null;
   utmSource?: string | null;
   utmMedium?: string | null;
   referrerHost?: string | null;
+  tagged?: boolean;
 }): VisitChannel {
   if (messageChannel) return messageChannel;
   if (linkChannel) return linkChannel;
@@ -115,7 +122,8 @@ export function channelOf({
     );
   }
   const host = outsideReferrer(referrerHost ?? null);
-  return host ? referrerChannel(host) : "direct";
+  if (host) return referrerChannel(host);
+  return tagged ? "other" : "direct";
 }
 
 /**
