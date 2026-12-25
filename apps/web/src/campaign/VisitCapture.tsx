@@ -6,7 +6,7 @@ import {
   type LinkOffer,
 } from "@veolms/contracts";
 
-import { isClientError, type ApiError } from "../lib/api-error";
+import { isFinalRefusal, type ApiError } from "../lib/api-error";
 import { useCurrentUser } from "../services/auth";
 import { useClaimVisits, useRecordVisit } from "../services/visits";
 import { authStore } from "../store/auth.store";
@@ -100,7 +100,8 @@ export function VisitCapture() {
       })
       .catch((error: ApiError) => {
         // After a lost connection they stay, so a reload tries again.
-        if (isClientError(error)) setSettled(true);
+        // Or after "not now" (401, 408, 429).
+        if (isFinalRefusal(error.status)) setSettled(true);
       });
   });
 
