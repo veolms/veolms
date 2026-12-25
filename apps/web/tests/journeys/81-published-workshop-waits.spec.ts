@@ -2,6 +2,7 @@
  * A published workshop is seen by learners: a new time is emailed to them. It
  * waits for Save, while everything else saves by itself.
  */
+import type { WorkshopAdmin } from "@veolms/contracts";
 import { PORTS } from "./support/ports";
 import { expect, test } from "./support/test";
 
@@ -30,18 +31,14 @@ test("a published workshop's new time goes out only with Save", async ({
     },
   });
   expect(made.ok(), await made.text()).toBe(true);
-  const { id } = (await made.json()).data as { id: string };
+  const { id } = (await made.json()).data as WorkshopAdmin;
   const address = `${API}/${id}`;
   const published = await page.request.post(`${address}/publish`, {
     data: { announce: false },
   });
   expect(published.ok(), await published.text()).toBe(true);
   const onServer = async () =>
-    (await (await page.request.get(address)).json()).data as {
-      title: string;
-      invitedCount: number;
-      sessions: { startsAt: string; endsAt: string }[];
-    };
+    (await (await page.request.get(address)).json()).data as WorkshopAdmin;
   const minutes = async () => {
     const [session] = (await onServer()).sessions;
     return (

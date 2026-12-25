@@ -7,6 +7,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
+import type {
+  AnalyticsRevenueResponse,
+  CreateCheckoutOrderResponse,
+  DashboardSummaryResponse,
+  OrderResponse,
+} from "@veolms/contracts";
 
 import {
   type FlowClient,
@@ -20,14 +26,13 @@ const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
 
 async function buy(client: FlowClient, ...courseIds: string[]) {
-  const started = await client.post<{
-    order: { id: string };
-    gateway: { gatewayOrderId: string; amount: number };
-  }>("/v1/checkout/orders", {
-    items: courseIds.map((courseId) => ({ itemType: "course", courseId })),
-  });
+  const started = await client.post<CreateCheckoutOrderResponse>(
+    "/v1/checkout/orders",
+    { items: courseIds.map((courseId) => ({ itemType: "course", courseId })) },
+  );
   assert.equal(started.status, 200, JSON.stringify(started.body));
-  const { order, gateway } = started.body.data!;
+  const { order } = started.body.data!;
+  const gateway = started.body.data!.gateway!;
   const confirmed = await client.post("/v1/payments/verify", {
     orderId: order.id,
     gatewayOrderId: gateway.gatewayOrderId,
@@ -52,26 +57,15 @@ async function read<T>(client: FlowClient, path: string): Promise<T> {
   return response.body.data!;
 }
 
-interface RevenueAnswer {
-  revenue: {
-    grossSales: { value: number };
-    netRevenue: { value: number };
-    refundedAmount: { value: number };
-    daily: { netRevenue: number; refundedAmount: number }[];
-    byProduct: { id: string; netRevenue: number }[];
-    topCourses: { courseId: string; netRevenue: number }[];
-  };
-}
-
 /** What staff read as kept and refunded, on Home and on Analytics. */
 async function totals() {
   // Analytics answers are kept for 30 seconds.
   clearAllCaches();
-  const home = await read<{ revenue: { value: number } }>(
+  const home = await read<DashboardSummaryResponse>(
     admin,
     "/v1/analytics/dashboard",
   );
-  const { revenue } = await read<RevenueAnswer>(
+  const { revenue } = await read<AnalyticsRevenueResponse>(
     admin,
     "/v1/analytics/admin/revenue",
   );
@@ -80,7 +74,7 @@ async function totals() {
   return {
     revenue,
     kept: {
-      home: home.revenue.value,
+      home: home.revenue!.value,
       analytics: revenue.netRevenue.value,
       daily: sum("netRevenue"),
     },
@@ -132,10 +126,7 @@ await test("a refund is taken off once on Home and Analytics, and named on the o
     [admin, `/v1/orders/${first.orderId}?view=admin`],
     [learner, `/v1/orders/${first.orderId}`],
   ] as const) {
-    const order = await read<{ status: string; refundedAmount: number }>(
-      who,
-      path,
-    );
+    const order = await read<OrderResponse>(who, path);
     assert.equal(order.status, "partially_refunded");
     assert.equal(order.refundedAmount, part);
   }
@@ -153,6 +144,42 @@ await test("a refund on an order of two courses is shared, not taken off each", 
     revenue.byProduct.find((row) => row.id === id)?.netRevenue;
   assert.equal(keptOf(dear.id), ((amount * 3) / 4) * 0.75);
   assert.equal(keptOf(cheap.id), (amount / 4) * 0.75);
+});
+
+await test("a refund on a whole order is shared in whole units that add up to it", async () => {
+  // Three equal lines and a free one: 100 does not divide into three.
+  const dear: string[] = [];
+  for (let index = 0; index < 3; index += 1) {
+    dear.push((await createCourse(flow, { price: 200_000 })).id);
+  }
+  const free = await createCourse(flow, { pricing: "free" });
+  const { client: learner } = await signedUpLearner(flow);
+  const { orderId, amount } = await buy(learner, ...dear, free.id);
+  await refund(orderId, 100);
+
+  const { revenue } = await totals();
+  const line = amount / 3;
+  for (const [name, keptOf] of [
+    [
+      "revenue by product",
+      (id: string) => revenue.byProduct.find((row) => row.id === id),
+    ],
+    [
+      "top courses",
+      (id: string) => revenue.topCourses.find((row) => row.courseId === id),
+    ],
+  ] as const) {
+    assert.deepEqual(
+      dear.map((id) => line - keptOf(id)!.netRevenue).sort(),
+      [33, 33, 34],
+      name,
+    );
+  }
+  assert.equal(
+    revenue.byProduct.find((row) => row.id === free.id)?.netRevenue ?? 0,
+    0,
+    "the free line takes none of it",
+  );
 });
 
 await flow.close();

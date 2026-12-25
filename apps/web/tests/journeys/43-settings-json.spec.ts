@@ -3,6 +3,7 @@
  * theme method with their own dark palette, applies it, and finds the same
  * theme again after the local copy is gone because the database still has it.
  */
+import type { SettingsResponse } from "@veolms/contracts";
 import { readFile } from "node:fs/promises";
 
 import { THEME_TOKEN_KEYS } from "@veolms/contracts/theme-tokens";
@@ -405,14 +406,14 @@ test("'Load latest' asks before it replaces typed text with a version saved some
   // The same learner saves another accent on a second device.
   const settingsUrl = `http://127.0.0.1:${PORTS.api}/v1/settings`;
   const saved = (await (await page.request.get(settingsUrl)).json()) as {
-    data: { settings: { revision: number; settings: unknown } };
+    data: SettingsResponse;
   };
   const elsewhere = await page.request.put(settingsUrl, {
     headers: { origin: `http://127.0.0.1:${PORTS.web}` },
     data: {
-      revision: saved.data.settings.revision,
+      revision: saved.data.settings!.revision,
       settings: JSON.parse(
-        JSON.stringify(saved.data.settings.settings).replaceAll(
+        JSON.stringify(saved.data.settings!.settings).replaceAll(
           ACCENT,
           "#445566",
         ),

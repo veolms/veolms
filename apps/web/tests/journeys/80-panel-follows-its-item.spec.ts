@@ -6,6 +6,9 @@
 import { API } from "./support/chatFiles";
 import { expect, test } from "./support/test";
 
+// Role names and link paths are unique: a server used again keeps the last ones.
+const RUN = Date.now().toString(36);
+
 test("a slow save of one role leaves the next role open", async ({
   page,
   academy,
@@ -13,7 +16,9 @@ test("a slow save of one role leaves the next role open", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await academy.signInAsAdmin();
   const ids: string[] = [];
-  for (const name of ["Slow save one", "Slow save two"]) {
+  const one = `Slow save one ${RUN}`;
+  const two = `Slow save two ${RUN}`;
+  for (const name of [one, two]) {
     const made = await page.request.post(`${API}/team/roles`, {
       data: { name, permissions: ["course.read"] },
     });
@@ -32,22 +37,19 @@ test("a slow save of one role leaves the next role open", async ({
   await page.goto(`/team/roles?role=${ids[0]}`);
   const panel = page.getByRole("complementary", { name: "Role details" });
   const name = panel.getByRole("textbox", { name: /name/iu }).first();
-  await expect(name).toHaveValue("Slow save one", { timeout: 60_000 });
-  await name.fill("Slow save one renamed");
+  await expect(name).toHaveValue(one, { timeout: 60_000 });
+  await name.fill(`${one} renamed`);
   await panel.getByRole("button", { name: "Save role" }).click();
-  await page
-    .getByRole("navigation", { name: "Roles" })
-    .getByText("Slow save two")
-    .click();
+  await page.getByRole("navigation", { name: "Roles" }).getByText(two).click();
   const question = page.getByRole("dialog", { name: /Leave|Discard/u });
   await question.getByRole("button", { name: /Leave|Discard/u }).click();
-  await expect(name).toHaveValue("Slow save two");
+  await expect(name).toHaveValue(two);
   expect(saved).toBe(false);
 
-  await expect(page.getByText("Slow save one renamed saved.")).toBeVisible({
+  await expect(page.getByText(`${one} renamed saved.`)).toBeVisible({
     timeout: 15_000,
   });
-  await expect(name).toHaveValue("Slow save two");
+  await expect(name).toHaveValue(two);
 });
 
 test("a link's panel leaves no handle on another settings tab", async ({
@@ -56,15 +58,16 @@ test("a link's panel leaves no handle on another settings tab", async ({
 }) => {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await academy.signInAsAdmin();
+  const path = `handle-stays-${RUN}`;
   const made = await page.request.post(`${API}/links`, {
-    data: { path: "handle-stays", destination: "https://example.com/a" },
+    data: { path, destination: "https://example.com/a" },
   });
   expect(made.ok(), await made.text()).toBe(true);
 
   await page.goto("/settings/links");
   await page
-    .getByRole("button", { name: "Open details of handle-stays" })
-    .or(page.getByLabel(/^Open details of .*handle-stays/u))
+    .getByRole("button", { name: `Open details of ${path}` })
+    .or(page.getByLabel(new RegExp(`^Open details of .*${path}`, "u")))
     .first()
     .click({ timeout: 60_000 });
   await page.getByRole("button", { name: "Close panel" }).click();
