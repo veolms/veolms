@@ -113,7 +113,7 @@ function summary(channels: readonly ChannelRow[], days: MarketingPeriod) {
   }
   const busiest = best((row) => row.visitors);
   return busiest
-    ? `No sales yet. ${CHANNEL_LOOKS[busiest.channel].label} brought the most visitors ${when}.`
+    ? `No sales from a link or channel ${when}. ${CHANNEL_LOOKS[busiest.channel].label} brought the most visitors.`
     : `No visitors from a link or channel ${when}.`;
 }
 
