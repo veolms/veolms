@@ -15,6 +15,7 @@ import {
   courseLessonPaths,
   lessonWorkerCount,
   readLessonScope,
+  renderConcurrencyShares,
   splitIntoShards,
 } from "./lesson-page-plan.mjs";
 
@@ -41,6 +42,18 @@ test("two processes by default, one on a one-core machine", () => {
   assert.equal(lessonWorkerCount("4", 2), 4);
   for (const value of ["0", "-1", "1.5", "two"]) {
     assert.throws(() => lessonWorkerCount(value, 2), /VEO_LESSON_WORKERS/u);
+  }
+});
+
+test("the render concurrency is the total over the processes", () => {
+  assert.deepEqual(renderConcurrencyShares(2, "6"), [3, 3]);
+  assert.deepEqual(renderConcurrencyShares(2, "5"), [3, 2]);
+  assert.deepEqual(renderConcurrencyShares(4, "6"), [2, 2, 1, 1]);
+  assert.deepEqual(renderConcurrencyShares(1, "6"), [6]);
+  // More processes than pages at once: one each, as none can do nothing.
+  assert.deepEqual(renderConcurrencyShares(3, "2"), [1, 1, 1]);
+  for (const unset of [undefined, "", "0"]) {
+    assert.deepEqual(renderConcurrencyShares(2, unset), [1, 1]);
   }
 });
 
