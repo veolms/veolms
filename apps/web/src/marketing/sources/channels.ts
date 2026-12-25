@@ -32,20 +32,6 @@ export const CHANNEL_LOOKS: Record<
 
 export type LinkChannel = NonNullable<ShortLink["channel"]>;
 
-/** The UTM medium a link gets when none is typed (the API's own words). */
-export const CHANNEL_MEDIUMS: Record<LinkChannel, string> = {
-  whatsapp: "message",
-  email: "email",
-  youtube: "video",
-  instagram: "social",
-  facebook: "social",
-  telegram: "social",
-  linkedin: "social",
-  x: "social",
-  search: "organic",
-  other: "referral",
-};
-
 /** Where a link can be shared, in the order the form offers them. */
 export const LINK_CHANNELS = [
   "youtube",

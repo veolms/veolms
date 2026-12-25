@@ -1,6 +1,5 @@
-import { VISIT_LINK_PARAM } from "@veolms/contracts";
+import { CHANNEL_MEDIUMS, utmWord, VISIT_LINK_PARAM } from "@veolms/contracts";
 
-import { utmWord } from "../campaign-tracking/index.ts";
 import type { CampaignColumns } from "./links.repository.ts";
 import { isPageDestination } from "./links.rules.ts";
 
@@ -8,19 +7,6 @@ import { isPageDestination } from "./links.rules.ts";
  * Pure rules for campaign links (docs/campaign-tracking.md): what a link to a
  * page of this site adds to its address.
  */
-
-const MEDIUMS: Record<NonNullable<CampaignColumns["channel"]>, string> = {
-  whatsapp: "message",
-  email: "email",
-  youtube: "video",
-  instagram: "social",
-  facebook: "social",
-  telegram: "social",
-  linkedin: "social",
-  x: "social",
-  search: "organic",
-  other: "referral",
-};
 
 /** Whether the link gives the visitor something: a coupon or a celebration. */
 export function hasOffer(
@@ -66,7 +52,7 @@ export function campaignDestination(
   const { channel } = link;
   const utm = {
     utm_source: link.utm_source ?? channel,
-    utm_medium: link.utm_medium ?? (channel ? MEDIUMS[channel] : null),
+    utm_medium: link.utm_medium ?? (channel ? CHANNEL_MEDIUMS[channel] : null),
     utm_campaign:
       link.utm_campaign ??
       (channel ? utmWord(link.name ?? "") || utmWord(link.path) : null),

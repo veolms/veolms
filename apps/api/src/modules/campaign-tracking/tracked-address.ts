@@ -1,18 +1,6 @@
-import { VISIT_MESSAGE_PARAM } from "@veolms/contracts";
+import { utmWord, VISIT_MESSAGE_PARAM } from "@veolms/contracts";
 
-/** A name as a tidy UTM value: "Diwali Offer!" is "diwali-offer". */
-export function utmWord(name: string): string {
-  return (
-    name
-      .toLowerCase()
-      // Marks are kept: in many scripts they are part of the letter.
-      .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
-      .replace(/^-+/u, "")
-      .slice(0, 120)
-      // A cut can leave a dash, or half of a letter.
-      .replace(/[-\uD800-\uDBFF]+$/u, "")
-  );
-}
+export { utmWord };
 
 const bareHost = (url: URL) => url.host.replace(/^www\./u, "");
 
