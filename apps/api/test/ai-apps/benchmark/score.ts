@@ -7,6 +7,7 @@ import { checkQuiz } from "../../../src/modules/veo-ai/tools/quiz.tools.ts";
 import { saidBetween, type Lecture } from "../lectures.ts";
 import type { Draft } from "./drafts.ts";
 import { answerOf, labWorks } from "./run-code.ts";
+import { QUESTIONS } from "./ways.ts";
 
 export const CHECK_SCORES = {
   passes: "Passes our checks",
@@ -22,6 +23,8 @@ const PARTS = 10;
 const MOST_WORDS = 20;
 /** Words shared by two items that say the same. */
 const ALIKE = 0.6;
+/** Fewer words than this are alike by chance. */
+const FEW_WORDS = 6;
 
 export const share = (values: readonly boolean[]) =>
   values.length > 0 ? values.filter(Boolean).length / values.length : null;
@@ -96,8 +99,10 @@ export async function checkScores(
 
   const rightMoment = items.map(({ name, text, from, to }) => {
     if (from === null || to === null) return false;
-    // The whole lecture is no moment.
-    const isMoment = to - from <= Math.max(600, lecture.seconds / 4);
+    // Most of the lecture is no moment; a part of a note may be a long one.
+    const quarter = Math.max(120, lecture.seconds / 4);
+    const isMoment =
+      to - from <= (draft.kind === "note" ? quarter : Math.min(600, quarter));
     const words = wordsOf(text);
     const here = wordsOf(saidBetween(lecture, from, to));
     const all = places.weigh(words);
@@ -132,14 +137,21 @@ export async function checkScores(
     passages.map(places.partOf).filter((part) => part !== null),
   );
 
+  const rightOf = (index: number) =>
+    draft.questions?.[index]!.options.filter((option) => option.isCorrect)
+      .map((option) => option.text.trim().toLowerCase())
+      .join("\n");
   const isNew = items.map(({ name, text }, index) => {
     const words = wordsOf(text);
-    const twin = items.slice(0, index).find((one) => {
+    const twin = items.slice(0, index).find((one, before) => {
       const others = wordsOf(one.text);
       const both = [...words].filter((word) => others.has(word)).length;
       return (
         samePrompt(one.text, text) ||
-        both / (words.size + others.size - both) >= ALIKE
+        (Math.min(words.size, others.size) >= FEW_WORDS &&
+          // The same words around other code are another question.
+          rightOf(index) === rightOf(before) &&
+          both / (words.size + others.size - both) >= ALIKE)
       );
     });
     if (twin) faults.push(`${name} says the same as ${twin.name}.`);
@@ -154,7 +166,14 @@ export async function checkScores(
       // A lab practises one thing: it need not cover the lecture.
       spread:
         passages.length > 0
-          ? touched.size / Math.min(PARTS, passages.length)
+          ? touched.size /
+            Math.min(
+              PARTS,
+              // One question is not spread over a lecture.
+              draft.questions
+                ? Math.max(QUESTIONS, passages.length)
+                : passages.length,
+            )
           : null,
       repeats: share(isNew),
       short: share(

@@ -4,7 +4,7 @@
  */
 import { randomInt } from "node:crypto";
 
-import { readDraft } from "./drafts.ts";
+import { readDraft, withoutTimes } from "./drafts.ts";
 import type { Entry } from "./run.ts";
 import type { Kind } from "./ways.ts";
 
@@ -18,6 +18,14 @@ export interface Paper {
   input: Record<string, unknown>;
 }
 
+export interface Sample {
+  /** Which page it is: another one may use the same codes. */
+  page: string;
+  papers: Paper[];
+}
+
+const LETTERS = [..."ABCDEFGHJKLMNPRSTUVWXYZ"];
+
 function mixed<Item>(items: readonly Item[]): Item[] {
   const left = [...items];
   return items.map(() => left.splice(randomInt(left.length), 1)[0]!);
@@ -27,10 +35,12 @@ function mixed<Item>(items: readonly Item[]): Item[] {
 export function samplePapers(
   entries: readonly Entry[],
   lecturesPerKind: number,
-): Paper[] {
-  const ways = new Set(entries.map((entry) => entry.way));
+): Sample {
   const kinds = [...new Set(entries.map((entry) => entry.kind))];
   const chosen = kinds.flatMap((kind) => {
+    const ways = new Set(
+      entries.filter((entry) => entry.kind === kind).map((entry) => entry.way),
+    );
     const drafts = entries.filter(
       (entry, index) =>
         entry.kind === kind &&
@@ -50,30 +60,43 @@ export function samplePapers(
     return mixed(lectures).slice(0, lecturesPerKind).flatMap(mixed);
   });
   const codes = mixed(
-    [..."ABCDEFGHJKLMNPRSTUVWXYZ"].flatMap((letter) =>
+    LETTERS.flatMap((letter) =>
       [2, 3, 4, 5, 6, 7, 8, 9].map((digit) => `${letter}${digit}`),
     ),
   );
-  return chosen.map(({ id, title, kind, input }, index) => ({
-    code: codes[index]!,
-    ...{ id, title, kind, input: input! },
-  }));
+  return {
+    page: mixed(LETTERS).slice(0, 4).join(""),
+    papers: chosen.map(({ id, title, kind, input }, index) => ({
+      code: codes[index]!,
+      ...{ id, title, kind, input: input! },
+    })),
+  };
 }
 
-/** The marks he sends back: a line for each draft, `K7 3 what he thinks`. */
+/** The marks that were sent back: `K7 3 what is wrong with it` on a line. */
 export function readMarks(
   text: string,
-  papers: readonly Paper[],
+  { page, papers }: Sample,
 ): Record<string, number> {
-  const marks = [...text.matchAll(/^\s*([A-Z]+\d+)\s+([1-4])(?!\S)/gmu)].map(
-    ([, code, mark]) => {
-      const paper = papers.find((one) => one.code === code);
-      if (!paper) throw new Error(`There is no draft ${code} on the page.`);
-      return [paper.id, Number(mark)] as const;
-    },
-  );
-  if (marks.length === 0) throw new Error("There are no marks in it.");
-  return Object.fromEntries(marks);
+  const name = /^\s*Page (\w+)/mu.exec(text)?.[1];
+  if (name !== page)
+    throw new Error(
+      `These marks are of another page (${name ?? "no name"}); this one is ${page}.`,
+    );
+  const marks: Record<string, number> = {};
+  for (const line of text.split("\n")) {
+    const found = /^\s*([a-z]\d+)\b[\s:]*(.*)$/iu.exec(line);
+    if (!found) continue;
+    const code = found[1]!.toUpperCase();
+    const paper = papers.find((one) => one.code === code);
+    if (!paper) throw new Error(`There is no draft ${code} on the page.`);
+    const mark = /^[1-4](?!\d)/u.exec(found[2]!)?.[0];
+    if (!mark) throw new Error(`There is no mark from 1 to 4 for ${code}.`);
+    marks[paper.id] = Number(mark);
+  }
+  if (Object.keys(marks).length === 0)
+    throw new Error("There are no marks in it.");
+  return marks;
 }
 
 const escaped = (text: string) =>
@@ -84,7 +107,8 @@ const escaped = (text: string) =>
     .replace(/"/gu, "&quot;");
 
 const inline = (text: string) =>
-  escaped(text)
+  // A time would give away who read the transcript.
+  escaped(withoutTimes(text))
     .split(/(`[^`]+`)/u)
     .map((part) =>
       part.startsWith("`") && part.length > 2
@@ -189,7 +213,7 @@ const SCRIPT = `
 const papers=[...document.querySelectorAll("article[data-code]")],bars=[...document.querySelectorAll("nav button")],
 end=document.querySelector("#end"),bar=document.querySelector(".bar"),word=document.querySelector("#word"),
 place=document.querySelector("#place"),sum=document.querySelector("#sum"),left=document.querySelector("#left"),
-key="marks-"+papers.map(p=>p.dataset.code).join("");
+page=document.querySelector("main").dataset.page,key="marks-"+page;
 let kept={};try{kept=JSON.parse(localStorage.getItem(key))||{}}catch{}
 let now=0;
 const keep=()=>{try{localStorage.setItem(key,JSON.stringify(kept))}catch{}};
@@ -198,7 +222,7 @@ papers.forEach((p,i)=>p.hidden=i!==to);end.hidden=!over;bar.hidden=over;
 bars.forEach((b,i)=>{const m=kept[papers[i].dataset.code]?.mark;b.dataset.mark=m||"";b.setAttribute("aria-label","Draft "+(i+1)+(m?", marked":", not marked yet"));i===to?b.setAttribute("aria-current","true"):b.removeAttribute("aria-current")});
 if(over){const open=papers.filter(p=>!kept[p.dataset.code]?.mark).length;place.textContent="All seen";
 left.textContent=open?(open===1?"1 draft has":open+" drafts have")+" no mark yet: the grey ones at the top.":"Every draft has a mark.";
-sum.value=papers.flatMap(p=>{const k=kept[p.dataset.code];return k?.mark?[(p.dataset.code+" "+k.mark+" "+(k.word||"")).trim()]:[]}).join("\\n")}
+sum.value="Page "+page+"\\n"+papers.flatMap(p=>{const k=kept[p.dataset.code];return k?.mark?[(p.dataset.code+" "+k.mark+" "+(k.word||"")).trim()]:[]}).join("\\n")}
 else{const k=kept[papers[to].dataset.code]||{};place.textContent="Draft "+(to+1)+" of "+papers.length;word.value=k.word||"";
 document.querySelectorAll(".marks button").forEach(b=>b.setAttribute("aria-pressed",String(Number(b.value)===k.mark)))}
 scrollTo(0,0)}
@@ -211,7 +235,7 @@ const first=papers.findIndex(p=>!kept[p.dataset.code]?.mark);show(first<0?papers
 `;
 
 /** One file that needs nothing else; marks stay in the browser until sent. */
-export const ratingPage = (papers: readonly Paper[]) => `<!doctype html>
+export const ratingPage = ({ page, papers }: Sample) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -225,7 +249,7 @@ export const ratingPage = (papers: readonly Paper[]) => `<!doctype html>
 <p>Would you give this to your learners? Drafts for one lecture follow each other, in mixed order.</p>
 <nav aria-label="Drafts">${papers.map(() => '<button type="button"><i></i></button>').join("")}</nav>
 </header>
-<main>
+<main data-page="${page}">
 ${papers
   .map(
     (

@@ -7,15 +7,27 @@ import "./env.ts";
 import "../../flows/setup/mcp-env.ts";
 import { FLOW_DATABASE_URL } from "../../flows/setup/flow-env.ts";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { ratingPage, readMarks, samplePapers, type Paper } from "./blind.ts";
+import { ratingPage, readMarks, samplePapers, type Sample } from "./blind.ts";
 import { readCases, sampleCases, seedCases } from "./cases.ts";
 import { RUBRIC_VERSION } from "./judge.ts";
 import { benchmarkReport, type About } from "./report.ts";
-import { plannedRuns, runBenchmark, type Entry } from "./run.ts";
+import {
+  NOT_YET,
+  isDone,
+  plannedRuns,
+  runBenchmark,
+  type Entry,
+} from "./run.ts";
 import { KINDS, WAYS, type Kind, type Way } from "./ways.ts";
 
 const { values } = parseArgs({
@@ -62,31 +74,50 @@ interface Kept {
   about: About;
   entries: Entry[];
 }
-const kept = existsSync(file("results.json"))
-  ? (JSON.parse(readFileSync(file("results.json"), "utf8")) as Kept)
-  : null;
+function read<Content>(name: string): Content | null {
+  if (!existsSync(file(name))) return null;
+  try {
+    return JSON.parse(readFileSync(file(name), "utf8")) as Content;
+  } catch {
+    return stop(`${file(name)} cannot be read: it is not whole.`);
+  }
+}
+/** Whole or not at all: these results were paid. */
+function write(name: string, text: string) {
+  writeFileSync(file(`${name}.new`), text);
+  renameSync(file(`${name}.new`), file(name));
+}
+const kept = read<Kept>("results.json");
 
 function writeReport({ about, entries }: Kept) {
-  const papers = existsSync(file("key.json"))
-    ? (JSON.parse(readFileSync(file("key.json"), "utf8")) as Paper[])
-    : [];
-  const marks = existsSync(file("marks.txt"))
-    ? readMarks(readFileSync(file("marks.txt"), "utf8"), papers)
-    : {};
-  writeFileSync(file("report.md"), benchmarkReport(entries, about, marks));
+  const sample = read<Sample>("key.json");
+  let marks: Record<string, number> = {};
+  if (sample && existsSync(file("marks.txt"))) {
+    try {
+      marks = readMarks(readFileSync(file("marks.txt"), "utf8"), sample);
+    } catch (error) {
+      stop(`${file("marks.txt")}: ${(error as Error).message}`);
+    }
+    const without = sample.papers.filter((paper) => !(paper.id in marks));
+    if (without.length > 0)
+      console.info(
+        `These drafts have no mark: ${without.map((paper) => paper.code).join(", ")}.`,
+      );
+  }
+  write("report.md", benchmarkReport(entries, about, marks));
 }
-/** Once: marks belong to the page they were given on. */
+/** Marks belong to the page they were given on: with marks it stays. */
 function writePage({ entries }: Kept) {
-  if (existsSync(file("key.json"))) return;
-  const papers = samplePapers(entries, Number(values.sample));
-  if (papers.length === 0) return;
-  writeFileSync(file("key.json"), JSON.stringify(papers));
-  writeFileSync(file("rate-these.html"), ratingPage(papers));
+  if (existsSync(file("marks.txt"))) return;
+  const sample = samplePapers(entries, Number(values.sample));
+  if (sample.papers.length === 0) return;
+  write("key.json", JSON.stringify(sample));
+  write("rate-these.html", ratingPage(sample));
 }
 
 if (values.report) {
   if (!kept) stop(`There are no results in ${values.out}.`);
-  writePage(kept);
+  if (!existsSync(file("key.json"))) writePage(kept);
   writeReport(kept);
   console.info(`The report: ${file("report.md")}`);
   process.exit(0);
@@ -123,15 +154,18 @@ if (
   );
 const done: Kept = { about, entries: kept?.entries ?? [] };
 const left = plannedRuns(cases, kinds, ways).filter(
-  (run) => !done.entries.some((entry) => entry.id === run.id),
+  (run) => !isDone(done.entries, run.id),
 );
 
 if (!values.yes) {
   // The judge is asked twice at most, and only about lectures worth it.
   const judged = left.filter((run) => run.worthADraft).length;
+  const drafts = left.filter(
+    (run) => !done.entries.some((entry) => entry.id === run.id && entry.input),
+  ).length;
   console.info(
-    `${left.length} drafts of ${cases.length} ${folder ? "real" : "made-up"} lectures by Claude Code (${values.model}), judged by ${values.judge}.
-At the API's price they cost at most $${((left.length + 2 * judged) * maxUsd).toFixed(2)}: each draft and each judgement is stopped at $${maxUsd.toFixed(2)}, and most need far less.
+    `${drafts} drafts of ${cases.length} ${folder ? "real" : "made-up"} lectures by Claude Code (${values.model}), judged by ${values.judge}.
+At the API's price they cost at most about $${((drafts + 2 * judged) * maxUsd).toFixed(2)}: each draft and each judgement is stopped at $${maxUsd.toFixed(2)}, and most need far less. The program itself watches that limit and may finish its last answer above it.
 On a Claude subscription they count towards its limits.
 Nothing was started. Add --yes to run them.`,
   );
@@ -151,7 +185,8 @@ const flow = await startFlowApp({ logErrors: true });
 const mcp = await startMcp(flow);
 await shareSummaries(flow, mcp.admin);
 const person = await mcp.connected("benchteacher", "instructor");
-const find = await seedCases(flow, person.userId, cases);
+// All of them, whatever is chosen: their places say what was taught before.
+const find = await seedCases(flow, person.userId, all);
 mkdirSync(values.out, { recursive: true });
 const app = (model: string) =>
   claudeCode({ model, maxUsd, program: values.claude });
@@ -162,10 +197,13 @@ await runBenchmark({
   judge: app(values.judge),
   have: done.entries,
   onDone: async (entry) => {
-    done.entries.push(entry);
-    // After each draft: a run that is stopped halfway was paid all the same.
-    writeFileSync(file("results.json"), JSON.stringify(done));
+    entry.commit ??= about.commit;
+    const at = done.entries.findIndex((one) => one.id === entry.id);
+    done.entries.splice(at < 0 ? done.entries.length : at, 1, entry);
+    // At once: a run that is stopped halfway was paid all the same.
+    write("results.json", JSON.stringify(done));
     writeReport(done);
+    if (entry.judgeError === NOT_YET) return;
     const trouble = entry.run.error ?? entry.judgeError;
     console.info(
       `${entry.id}: ${entry.input ? "a draft" : "no draft"}${trouble ? ` (${trouble})` : ""}`,
@@ -174,6 +212,10 @@ await runBenchmark({
 });
 writePage(done);
 writeReport(done);
+if (left.some((run) => !isDone(done.entries, run.id)))
+  console.info(
+    "Not all of it is done. Start it again with the same options: what is done is not paid again.",
+  );
 console.info(
   `The report: ${file("report.md")}. To rate drafts blind: ${file("rate-these.html")}`,
 );

@@ -36,9 +36,11 @@ pnpm --filter @veolms/api ai-app:benchmark --yes --only event-loop
 | `--out folder`          | where all of it goes (`apps/api/ai-benchmark` when left out)              |
 | `--report`              | only makes the report again from the kept results: free                   |
 
-A run that was stopped goes on where it was when it is started again with the same options. For a new run name another folder.
+A run that was stopped goes on where it was when it is started again with the same options: a draft that failed is written again, one that was not judged is only judged again, and what is done is not paid again. After two failures in a row (no money left, not signed in) it stops by itself. For a new run, or after a lecture was changed, name another folder.
 
-It needs the test Postgres. Its database is `veolms_ai_apps_test`, or the one in `FLOW_TEST_DATABASE_URL`; **it is dropped and built again at each start**. Code in drafts is run with `bwrap`, without network and without your files; where `bwrap` is missing it is not run, and that score stays empty.
+The price it names is a limit that the `claude` program keeps itself; it may finish its last answer a little above it.
+
+It needs the test Postgres. Its database is `veolms_ai_apps_test`, or the one in `FLOW_TEST_DATABASE_URL`; **it is dropped and built again at each start**. Code in drafts is run with `bwrap` and `systemd-run`, without network, without your files and with little memory; where one of them is missing it is not run, and that score stays empty.
 
 ## What comes out
 
@@ -47,7 +49,7 @@ It needs the test Postgres. Its database is `veolms_ai_apps_test`, or the one in
 - `key.json`: which draft is which. **Do not show it to the person who marks.**
 - `results.json`: all drafts and scores.
 
-The person who marked the drafts copies the marks from the page. Put them in `marks.txt` in the same folder and run `--report`: they become a row of the report.
+The person who marked the drafts copies the marks from the page. Put them in `marks.txt` in the same folder and run `--report`: they become a row of the report. Until there is a `marks.txt`, each run draws the page anew; marks from an older page are refused.
 
 ## Real lectures
 
@@ -62,6 +64,8 @@ event-loop/
 
 ```json
 {
+  "course": "Node.js from the Ground Up",
+  "position": 4,
   "title": "The event loop",
   "notes": "What the creator wrote about it.",
   "worthADraft": true,
@@ -74,7 +78,7 @@ event-loop/
 }
 ```
 
-A transcript's file name says where it comes from. With two of them, C and D are made from each and stand side by side. `worthADraft` is `false` for a welcome, a setup or a goodbye: leaving those out is right.
+`position` is the lecture's place in its course: an AI is told what was taught before it, and what comes later. A transcript's file name says where it comes from. With two of them, C and D are made from each and stand side by side. `worthADraft` is `false` for a welcome, a setup or a goodbye: leaving those out is right.
 
 Without that folder the made-up lectures are used. They prove that the benchmark works; they say little about real teaching.
 
@@ -87,4 +91,6 @@ Limits to know:
 - One draft for each lecture and way. An AI does not write the same twice, so with few lectures a small difference is chance.
 - The judge is an AI too. The marks of a person say whether to trust it.
 - "Names the right moment" and "Spread over the lecture" compare words. They cannot see a thing said in other words.
+- A question about printed code is only judged where the answer is sure: not when the order can change, an error is thrown, or two options read the same.
+- The words of a draft can still hint at how it was made ("as the teacher says"). Times are taken out.
 - Labs for the browser (React, web pages) are not run.

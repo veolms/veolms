@@ -6,14 +6,10 @@ import { z } from "zod";
 
 import { WRITING_STYLE } from "../../../src/modules/veo-ai/recipes/writing-style.ts";
 import type { AppRun } from "../check.ts";
-import { asVtt, type Lecture } from "../lectures.ts";
+import type { Lecture } from "../lectures.ts";
 import { runApp } from "../run.ts";
 import type { Confusing } from "../seed.ts";
-import {
-  vttToLines,
-  transcriptText,
-} from "../../../src/modules/veo-ai/context/transcript.ts";
-import type { Draft } from "./drafts.ts";
+import { withoutTimes, type Draft } from "./drafts.ts";
 import { share, type Scores } from "./score.ts";
 import { KINDS } from "./ways.ts";
 
@@ -37,21 +33,29 @@ export interface ToJudge {
 }
 
 const LEVELS = ["easy", "medium", "hard"] as const;
+const MOST_WHY = 2000;
+const mark = z.number().min(1).max(5);
 const answerSchema = z.object({
   items: z.array(
     z.object({
       item: z.int(),
       right: z.boolean(),
-      onlyOne: z.boolean().nullable(),
-      quote: z.string().nullable(),
-      level: z.enum(LEVELS),
+      onlyOne: z.boolean().nullish(),
+      quote: z.string().nullish(),
+      level: z.string().trim().toLowerCase().pipe(z.enum(LEVELS)),
     }),
   ),
-  ideas: z.int().min(1).max(5),
-  confusing: z.array(z.object({ point: z.int(), takenUp: z.boolean() })),
-  style: z.int().min(1).max(5),
-  why: z.string().max(2000),
+  ideas: mark,
+  confusing: z
+    .array(z.object({ point: z.int(), takenUp: z.boolean() }))
+    .default([]),
+  style: mark,
+  why: z.string().default(""),
 });
+
+/** Material stays in its place, whatever it says. */
+const inside = (text: string) =>
+  text.replace(/<(\/?)(lecture|draft)>/giu, "($1$2)");
 
 const list = (lines: readonly string[]) =>
   lines.map((line, index) => `${index + 1}. ${line}`).join("\n");
@@ -86,16 +90,18 @@ ${confusing.length > 0 ? list(confusing.map((one) => `${one.concept}: ${one.conf
 # The lecture: ${lecture.title}
 
 <lecture>
-${transcriptText(vttToLines(asVtt(lecture)))}
+${inside(lecture.lines.map((line) => line.text).join("\n"))}
 </lecture>
 
 # The draft
 
-Its ${items.length} items, in this order:
-${list(items.map((item) => item.name))}
+It has ${items.length} items${kind === "note" ? ": its parts under each heading" : ""}. Times are left out as [time].
 
 <draft>
-${draft.text}
+The items, in this order:
+${inside(list(items.map((item) => withoutTimes(item.name))))}
+
+${inside(withoutTimes(draft.text))}
 </draft>
 
 # Your answer
@@ -114,19 +120,30 @@ export interface Judgement {
 const spoken = (text: string) =>
   (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
 
+/** The JSON object with the items, whatever is said around it. */
+function jsonIn(reply: string): unknown {
+  const start = reply.search(/\{\s*"/u);
+  if (start < 0) return undefined;
+  for (
+    let end = reply.lastIndexOf("}");
+    end > start;
+    end = reply.lastIndexOf("}", end - 1)
+  )
+    try {
+      return JSON.parse(reply.slice(start, end + 1));
+    } catch {
+      // Words after it had a bracket too.
+    }
+  return undefined;
+}
+
 /** The judge's answer as scores, or what is wrong with it. */
 export function readJudgement(
   reply: string,
   { draft, lecture, confusing }: ToJudge,
 ): Judgement | string {
-  let json: unknown;
-  try {
-    json = JSON.parse(
-      reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1),
-    );
-  } catch {
-    return "there is no JSON in it";
-  }
+  const json = jsonIn(reply);
+  if (json === undefined) return "there is no JSON in it";
   const read = answerSchema.safeParse(json);
   if (!read.success) return z.prettifyError(read.error);
   const answer = read.data;
@@ -145,8 +162,15 @@ export function readJudgement(
   const all = spoken(lecture.lines.map((line) => line.text).join(" "));
   // A quote nobody said is worth nothing, and so are two or three words.
   const said = items.map((one) => {
-    const quote = spoken(one!.quote ?? "");
-    return quote.split(" ").length >= 4 && ` ${all} `.includes(` ${quote} `);
+    // Shortened with "…": each piece must be there.
+    const pieces = (one!.quote ?? "")
+      .split(/\.{3}|…/u)
+      .map(spoken)
+      .filter(Boolean);
+    return (
+      pieces.join(" ").split(" ").length >= 4 &&
+      pieces.every((piece) => ` ${all} `.includes(` ${piece} `))
+    );
   });
   const isQuiz = draft.kind === "quiz";
   const levels = new Set(items.map((one) => one!.level)).size;
@@ -164,16 +188,16 @@ export function readJudgement(
     scores: {
       right: share(items.map((one) => one!.right)),
       onlyOne: isQuiz
-        ? share(items.map((one) => one!.onlyOne !== false))
+        ? share(items.flatMap((one) => one!.onlyOne ?? []))
         : null,
       said: share(said),
       ideas: (answer.ideas - 1) / 4,
       confusing: share(points.map((one) => one!.takenUp)),
-      levels: isQuiz ? levels / Math.min(LEVELS.length, items.length) : null,
+      levels: isQuiz ? levels / LEVELS.length : null,
       style: (answer.style - 1) / 4,
     },
     faults,
-    why: answer.why,
+    why: answer.why.slice(0, MOST_WHY),
   };
 }
 

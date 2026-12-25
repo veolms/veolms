@@ -1,8 +1,8 @@
 /** A draft an app saved, as the scores, the judge and a person read it. */
 import {
-  saveLabDraftInputSchema,
+  checkLabInputSchema,
   checkNoteInputSchema,
-  saveQuizDraftInputSchema,
+  checkQuizInputSchema,
   type CheckLabInput,
   type CheckNoteInput,
   type CheckQuizInput,
@@ -12,10 +12,13 @@ import {
   inlineText,
   notePlainText,
   noteToMarkdown,
+  walkNoteBlocks,
 } from "@veolms/lesson-notes";
 
+import { WHOLE_NOTE } from "../../../src/modules/veo-ai/gates/note-gate.ts";
+
 import { secondsOf } from "../../../src/modules/veo-ai/context/transcript.ts";
-import type { Kind } from "./ways.ts";
+import { oursOnly, type Kind } from "./ways.ts";
 
 export type Question = CheckQuizInput["questions"][number];
 
@@ -35,7 +38,7 @@ export interface Draft {
   passages: string[];
   /** What a learner reads, for the length of its sentences. */
   prose: string[];
-  /** The whole draft to read, in Markdown, without its times. */
+  /** The whole draft to read, in Markdown. */
   text: string;
   questions?: Question[];
   note?: CheckNoteInput;
@@ -87,6 +90,7 @@ function readQuiz({ questions }: CheckQuizInput): Draft {
 
 function readNote(note: CheckNoteInput): Draft {
   const { blocks } = note.doc;
+  const opening: typeof blocks = [];
   const parts: { name: string; blocks: typeof blocks }[] = [];
   for (const block of blocks) {
     const heading =
@@ -97,8 +101,11 @@ function readNote(note: CheckNoteInput): Draft {
           : null;
     if (heading !== null) parts.push({ name: heading, blocks: [block] });
     else if (parts.length > 0) parts.at(-1)!.blocks.push(block);
-    else parts.push({ name: "The note", blocks: [block] });
+    else opening.push(block);
   }
+  // Words before the first heading belong to the first part.
+  if (parts.length > 0) parts[0]!.blocks.unshift(...opening);
+  else parts.push({ name: WHOLE_NOTE, blocks: opening });
   // Two parts of the same name take two sections, in order.
   const left = [...note.sections];
   const items = parts.map(({ name, blocks: own }) => {
@@ -110,11 +117,16 @@ function readNote(note: CheckNoteInput): Draft {
     };
   });
   const lines = notePlainText(note.doc).split("\n").filter(Boolean);
+  const code = new Set<string>();
+  walkNoteBlocks(blocks, (block) => {
+    if (block.type === "code")
+      for (const line of block.code.split("\n")) code.add(line);
+  });
   return {
     kind: "note",
     items,
     passages: lines,
-    prose: lines,
+    prose: lines.filter((line) => !code.has(line)),
     text: noteToMarkdown(note.doc, { tryIt: () => null, quiz: () => null }),
     note,
   };
@@ -161,9 +173,24 @@ function readLab(lab: CheckLabInput): Draft {
   };
 }
 
+/**
+ * Its text without times like 12:40: only who read the transcript knows
+ * them, and who scores the draft must not see how it was made. Code stays.
+ */
+export const withoutTimes = (text: string) =>
+  text
+    .split(/(```.*?```|`[^`]*`)/su)
+    .map((part) =>
+      part.startsWith("`")
+        ? part
+        : part.replace(/\b\d{1,2}:[0-5]\d(?::[0-5]\d)?\b/gu, "[time]"),
+    )
+    .join("");
+
 /** Throws when our server would not take it either. */
-export function readDraft(kind: Kind, input: Record<string, unknown>): Draft {
-  if (kind === "quiz") return readQuiz(saveQuizDraftInputSchema.parse(input));
+export function readDraft(kind: Kind, saved: Record<string, unknown>): Draft {
+  const input = oursOnly(kind, saved);
+  if (kind === "quiz") return readQuiz(checkQuizInputSchema.parse(input));
   if (kind === "note") return readNote(checkNoteInputSchema.parse(input));
-  return readLab(saveLabDraftInputSchema.parse(input));
+  return readLab(checkLabInputSchema.parse(input));
 }

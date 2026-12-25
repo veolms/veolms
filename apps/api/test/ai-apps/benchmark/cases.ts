@@ -14,6 +14,8 @@ import { addConfusion, addTranscript, type Confusing } from "../seed.ts";
 
 export interface BenchCase {
   id: string;
+  /** The title of its course. */
+  course: string;
   title: string;
   /** What the creator wrote about the lecture. */
   notes: string;
@@ -25,7 +27,9 @@ export interface BenchCase {
 }
 
 /** Made up, until there are real lectures. */
-export const sampleCases = (): BenchCase[] => [
+export const sampleCases = (): BenchCase[] =>
+  SAMPLES.map((one) => ({ course: "Node.js from the Ground Up", ...one }));
+const SAMPLES: Omit<BenchCase, "course">[] = [
   {
     id: "welcome",
     title: WELCOME.title,
@@ -94,6 +98,9 @@ export const sampleCases = (): BenchCase[] => [
 ];
 
 const lectureFileSchema = z.strictObject({
+  course: z.string().trim().min(1).max(255),
+  /** Its place in the course: what came before it has been taught. */
+  position: z.number(),
   title: z.string().trim().min(1).max(255),
   notes: z.string().default(""),
   worthADraft: z.boolean(),
@@ -148,7 +155,8 @@ export function readCases(folder: string): BenchCase[] {
         }),
       );
       return { id, ...read.data, transcripts };
-    });
+    })
+    .sort((left, right) => left.position - right.position);
   if (cases.length === 0) throw new Error(`${folder}: it holds no lectures.`);
   return cases;
 }
@@ -168,10 +176,16 @@ export async function seedCases(
 ): Promise<FindLecture> {
   const found = new Map<string, SeededLecture>();
   const sources = new Set(cases.flatMap((one) => Object.keys(one.transcripts)));
-  for (const source of sources) {
-    const here = cases.filter((one) => one.transcripts[source]);
+  const courses = new Set(cases.map((one) => one.course));
+  for (const [source, title] of [...sources].flatMap((one) =>
+    [...courses].map((course) => [one, course] as const),
+  )) {
+    const here = cases.filter(
+      (one) => one.course === title && one.transcripts[source],
+    );
+    if (here.length === 0) continue;
     const course = await createCourse(flow, {
-      title: "Node.js from the Ground Up",
+      title,
       lessons: here.map(({ title }) => ({ title })),
     });
     await flow.database

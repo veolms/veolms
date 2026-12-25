@@ -27,6 +27,7 @@
 - **The judge sees the lecture, never the way.** Times are taken out of the drafts, because only C and D can have true ones. It must quote the lecture for "said there"; a quote that is not in the transcript does not count.
 - **A score is a share from 0 to 100 %, or "does not apply".** The report shows the mean, how many drafts it rests on, and in how many lectures a way beat the one before. With few lectures a small difference is chance, and the report says so.
 - **Results are kept in a file after each draft.** The report and the rating page can be made again from it, with Adarsh's ratings, without paying again.
+- **After the review:** a print question with an unsure answer is "unclear", not wrong; a failure is tried again and never compared; a draft is kept before it is judged; a quiz saved in parts is one quiz; "Passes our checks" is shown but not counted in what a part adds, because D is told what the checks say; the judge and the rating page see no times.
 - **One draft per lecture, kind and way.** Repeats are not built; more lectures teach more than more tries.
 
 ## Scores
@@ -79,7 +80,7 @@ Also: `recorder.ts` gets an optional step that changes what passes; `claude-code
 
 ```
 event-loop/
-  lecture.json     { "title", "notes", "worthADraft", "confusing": [{ "concept", "confuses" }] }
+  lecture.json     { "course", "position", "title", "notes", "worthADraft", "confusing": [{ "concept", "confuses" }] }
   whisper.vtt      a transcript; the file's name is its source
   elevenlabs.vtt   a second one, when there is one
 ```
@@ -111,4 +112,4 @@ With two sources, C and D are made from each, side by side. Later his videos onl
 
 ### Task 5: review and wide run
 
-- [ ] A fresh reviewer; fix what is right, test first. Type check, lint, unit tests, flows 100 to 108. Report to the main chat.
+- [x] A fresh reviewer; fix what is right, test first. Type check, lint, unit tests, flows 100 to 108. Report to the main chat.

@@ -124,7 +124,7 @@ export const judge: Judge = async ({ ask }) => {
       /\(right\) (.+)|(?:port|for|needed|by) ([\w.]+ ?\w*)\.$/gmu,
     ),
   ].map((found) => found[1] ?? found[2]!);
-  const count = Number(/Its (\d+) items/u.exec(ask)![1]);
+  const count = Number(/It has (\d+) items/u.exec(ask)![1]);
   const points = Number(/each of the (\d+) points/u.exec(ask)![1]);
   return done(
     JSON.stringify({

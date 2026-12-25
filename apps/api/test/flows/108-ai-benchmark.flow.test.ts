@@ -25,16 +25,21 @@ import { sql } from "kysely";
 
 import { startFlowApp } from "./setup/flow-app.ts";
 import { startMcp } from "./setup/flow-mcp.ts";
+import { takeABreak } from "./setup/flow-tool-calls.ts";
+import { lab, question, type Input } from "./setup/benchmark-drafts.ts";
 import { done, judge, writer } from "./setup/benchmark-stand-ins.ts";
+import type { AiApp } from "../ai-apps/check.ts";
 import {
   ratingPage,
   readMarks,
   samplePapers,
+  type Sample,
 } from "../ai-apps/benchmark/blind.ts";
 import { benchmarkReport } from "../ai-apps/benchmark/report.ts";
 import {
   plannedRuns,
   runBenchmark,
+  isDone,
   type Entry,
 } from "../ai-apps/benchmark/run.ts";
 import { claudeCode } from "../ai-apps/claude-code.ts";
@@ -157,7 +162,8 @@ await test("each way shows the app what it should, and no more", async () => {
   assert.match(d.rules, /source of truth|transcript/u);
   assert.match(d.guide, /check_draft/u);
   assert.match(d.noTime, /"saved":false.*which part of the video/u);
-  assert.equal(d.tools.length, 5);
+  // Its guide begins with whoami.
+  assert.equal(d.tools.length, 6);
 
   for (const one of [a, b, c, d]) {
     assert.match(one.help, /questionType/u);
@@ -173,6 +179,27 @@ await test("the request is the same in every way", () => {
   assert.doesNotMatch(text, /transcript|notes|house|learners/iu);
 });
 
+await test("two transcripts of a lecture make two courses, in the order of the lectures", async () => {
+  const [one, two] = [cases[2]!, cases[0]!];
+  const twice = [one, two].map((lecture, index) => ({
+    ...lecture,
+    id: `twice-${index}`,
+    transcripts: {
+      elevenlabs: lecture.transcripts.sample!,
+      whisper: lecture.transcripts.sample!,
+    },
+  }));
+  const where = await seedCases(flow, teacher.userId, twice);
+  const [left, right] = ["elevenlabs", "whisper"].map((source) =>
+    where("twice-0", source),
+  );
+  assert.notEqual(left!.courseId, right!.courseId);
+  await takeABreak(flow, teacher.userId);
+  const { text } = await teacher.call("get_lecture_material", { ...right! });
+  assert.match(text, /number 1 of 2/u);
+  assert.match(text, /NOT taught yet[^#]*Welcome to the course/u);
+});
+
 await test("real lectures are read from a folder, and a broken one is named", () => {
   const folder = mkdtempSync(path.join(tmpdir(), "lectures-"));
   const put = (file: string, text: string) => {
@@ -184,7 +211,10 @@ await test("real lectures are read from a folder, and a broken one is named", ()
     assert.throws(() => readCases(folder), /no lectures/u);
     put(
       "timers/lecture.json",
-      JSON.stringify({ title: "Timers", notes: "n", worthADraft: true }),
+      JSON.stringify({
+        ...{ course: "Node", position: 2 },
+        ...{ title: "Timers", notes: "n", worthADraft: true },
+      }),
     );
     assert.throws(() => readCases(folder), /timers.*no transcript/u);
     put("timers/whisper.vtt", vtt);
@@ -196,6 +226,19 @@ await test("real lectures are read from a folder, and a broken one is named", ()
       lines: [{ at: 1, text: "A timer waits." }],
       seconds: 4,
     });
+    // In the order of the course, not of the names.
+    const first = {
+      course: "Node",
+      position: 1,
+      title: "Why",
+      worthADraft: true,
+    };
+    put("why/lecture.json", JSON.stringify(first));
+    put("why/whisper.vtt", vtt);
+    assert.deepEqual(
+      readCases(folder).map((lecture) => lecture.id),
+      ["why", "timers"],
+    );
     put("timers/whisper.vtt", "not a transcript");
     assert.throws(() => readCases(folder), /whisper\.vtt: nothing is said/u);
     put("timers/whisper.vtt", vtt);
@@ -249,31 +292,156 @@ await test("every lecture is written up in every way, and scored", async () => {
   assert.equal(entry("welcome", "quiz", "D").input, null);
 });
 
-await test("a writer or a judge that fails does not stop the run, and what is done is not done again", async () => {
-  const kept: Entry[] = [];
-  const again = await runBenchmark({
-    ...setup,
-    cases: few.filter((one) => one.id === "event-loop"),
-    kinds: ["quiz"],
+const loopOnly = {
+  ...setup,
+  cases: few.filter((one) => one.id === "event-loop"),
+  kinds: ["quiz"] as Kind[],
+};
+
+await test("a failure is kept, tried again on the next start, and two in a row stop the run", async () => {
+  const kept = new Map<string, Entry>();
+  const keep = async (one: Entry) =>
+    void kept.set(one.way, structuredClone(one));
+  let asked = 0;
+  await runBenchmark({
+    ...loopOnly,
     writer: async (job) => {
-      if (kept.length === 0) throw new Error("Not signed in.");
+      asked += 1;
+      if (asked === 1) return await writer(job);
+      throw new Error("Usage limit reached.");
+    },
+    judge,
+    onDone: keep,
+  });
+  // A is done; B and C failed, and D was not even tried.
+  assert.deepEqual([...kept.keys()], ["A", "B", "C"]);
+  assert.equal(asked, 3);
+  assert.deepEqual(
+    [kept.get("B")!.run.error, kept.get("B")!.scores],
+    ["Usage limit reached.", null],
+  );
+  assert.deepEqual(
+    plannedRuns(loopOnly.cases, ["quiz"], setup.ways)
+      .filter((one) => !isDone([...kept.values()], one.id))
+      .map((one) => one.way),
+    ["B", "C", "D"],
+  );
+
+  // Now the judge fails: its drafts are kept, and only judged again later.
+  asked = 0;
+  await runBenchmark({
+    ...loopOnly,
+    writer: async (job) => {
+      asked += 1;
       return await writer(job);
     },
     judge: async () => done("Hm.", 0.3),
-    have: [entry("event-loop", "quiz", "D")],
-    onDone: async (one) => void kept.push(one),
+    have: [...kept.values()],
+    onDone: keep,
   });
-  assert.deepEqual(
-    again.map((one) => one.way),
-    ["A", "B", "C"],
-  );
-  assert.deepEqual(kept, again);
-  const [a, b] = again;
-  assert.deepEqual([a!.run.error, a!.scores], ["Not signed in.", null]);
-  assert.match(b!.judgeError!, /no JSON/u);
-  assert.equal(b!.scores!.passes, 1);
-  assert.equal(b!.scores!.right, null);
-  assert.equal(b!.judgeCostUsd, 0.6);
+  assert.equal(asked, 2);
+  assert.match(kept.get("C")!.judgeError!, /no JSON/u);
+  assert.equal(kept.get("C")!.scores!.passes, 1);
+  assert.equal(kept.get("C")!.scores!.right, null);
+  assert.equal(kept.get("C")!.judgeCostUsd, 0.6);
+  await runBenchmark({
+    ...loopOnly,
+    ways: ["C"],
+    writer: async () => {
+      throw new Error("It must not write again.");
+    },
+    judge,
+    have: [...kept.values()],
+    onDone: keep,
+  });
+  assert.equal(kept.get("C")!.scores!.said, 1);
+  assert.equal(kept.get("C")!.judgeError, null);
+  assert.ok(Math.abs(kept.get("C")!.judgeCostUsd - 0.9) < 1e-9);
+});
+
+await test("a paid draft is kept before it is judged", async () => {
+  const seen: string[] = [];
+  await runBenchmark({
+    ...loopOnly,
+    ways: ["D"],
+    writer,
+    judge: async (job) => {
+      seen.push("judging");
+      return await judge(job);
+    },
+    onDone: async (one) =>
+      // Killed while it is judged, it is judged on the next start.
+      void seen.push(isDone([one], one.id) ? "done" : "kept"),
+  });
+  assert.deepEqual(seen, ["kept", "judging", "done"]);
+});
+
+/** Saves these one after another, with what is not ours to read as well. */
+const saves =
+  (kind: Kind, ...inputs: Input[]): AiApp =>
+  async ({ url, key }) => {
+    const client = new Client({ name: "saves", version: "1" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(url!), {
+        requestInit: { headers: { authorization: `Bearer ${key}` } },
+      }),
+    );
+    for (const input of inputs)
+      await client.callTool({
+        name: "save_draft",
+        arguments: { action: kind, input: { ...at, ...input } },
+      });
+    await client.close();
+    return done("Done.", 0.1);
+  };
+
+await test("a quiz saved in parts is one quiz, and one that never passes is still scored", async () => {
+  const about = (prompt: string, times?: string[]) => ({
+    title: "",
+    questions: [question(prompt, ["4173", "3000"], times)],
+  });
+  const [parts] = await runBenchmark({
+    ...loopOnly,
+    ways: ["C"],
+    writer: saves(
+      "quiz",
+      about("On which port does Teapot listen?"),
+      about("What number stands behind localhost for Teapot?"),
+      about("On which port does Teapot listen?"),
+    ),
+    judge,
+  });
+  const { questions } = parts!.input as { questions: { prompt: string }[] };
+  assert.equal(questions.length, 2);
+  assert.equal(parts!.scores!.choice, 1);
+
+  const [refused] = await runBenchmark({
+    ...loopOnly,
+    ways: ["D"],
+    writer: saves("quiz", {
+      questions: [
+        {
+          ...question("Is it 4173?", ["Yes", "No"], ["8:15", "8:40"]),
+          options: [
+            { text: "Yes", isCorrect: false },
+            { text: "No", isCorrect: false },
+          ],
+        },
+      ],
+    }),
+    judge,
+  });
+  assert.ok(refused!.input);
+  assert.deepEqual([refused!.scores!.passes, refused!.scores!.choice], [0, 1]);
+
+  const [made] = await runBenchmark({
+    ...loopOnly,
+    kinds: ["lab"],
+    ways: ["C"],
+    writer: saves("lab", { ...lab(), labId: null }),
+    judge: async () => done("Hm.", 0),
+  });
+  assert.equal(made!.scores!.code, 1);
 });
 
 await test("a lecture with two transcripts is written up from each", () => {
@@ -293,11 +461,12 @@ await test("a lecture with two transcripts is written up from each", () => {
 });
 
 await test("the rating page hides which way made a draft, and the ratings find it again", () => {
-  const papers = samplePapers(entries, 1);
+  const drawn = samplePapers(entries, 1);
+  const { papers } = drawn;
   // One lecture for each kind, in all four ways.
   assert.equal(papers.length, 8);
   assert.equal(new Set(papers.map((one) => one.code)).size, 8);
-  const page = ratingPage(papers);
+  const page = ratingPage(drawn);
   for (const { code } of papers) assert.ok(page.includes(code));
   assert.match(page, /Who made Node\.js\?/u);
   assert.doesNotMatch(
@@ -307,19 +476,35 @@ await test("the rating page hides which way made a draft, and the ratings find i
   // Sorted by nothing that tells: another draw has another order.
   const orders = Array.from({ length: 12 }, () =>
     samplePapers(entries, 1)
-      .map((one) => one.id)
+      .papers.map((one) => one.id)
       .join(),
   );
   assert.ok(new Set(orders).size > 1);
 
   const [first, second] = papers;
+  const { page: name } = drawn;
   const marks = readMarks(
-    `My marks\n${first!.code} 4 Good.\n${second!.code} 1\n`,
-    papers,
+    `Page ${name}\n${first!.code} 4 Good, 2 slips.\n${second!.code.toLowerCase()}: 1, no\n`,
+    drawn,
   );
   assert.deepEqual(marks, { [first!.id]: 4, [second!.id]: 1 });
-  assert.throws(() => readMarks("ZZ9 3", papers), /ZZ9/u);
-  assert.throws(() => readMarks("nothing", papers), /no marks/u);
+  const wrong = (text: string) => () =>
+    readMarks(`Page ${name}\n${text}`, drawn);
+  assert.throws(wrong("Z99 3"), /Z99/u);
+  assert.throws(wrong(`${first!.code} 5`), /mark/u);
+  assert.throws(wrong(`${first!.code} good`), /mark/u);
+  assert.throws(wrong("nothing"), /no marks/u);
+  // Another page may use the same codes for other drafts.
+  assert.throws(
+    () => readMarks(`Page XXXX\n${first!.code} 3`, drawn),
+    /another page/u,
+  );
+
+  // Not every kind was written up in every way.
+  const fewer = entries.filter(
+    (one) => one.kind === "quiz" || one.way === "A" || one.way === "D",
+  );
+  assert.equal(samplePapers(fewer, 1).papers.length, 6);
 });
 
 await test("what a draft says cannot run in the rating page", () => {
@@ -327,9 +512,15 @@ await test("what a draft says cannot run in the rating page", () => {
   const [one] = (evil.input as { questions: { prompt: string }[] }).questions;
   one!.prompt =
     "<script>alert(1)</script> `<img src=x>`\n```js\nif (a < b) {}\n```";
-  const page = ratingPage([
-    { code: "A1", id: evil.id, title: "<b>", kind: "quiz", input: evil.input! },
-  ]);
+  const page = ratingPage({
+    page: "ABCD",
+    papers: [
+      {
+        ...{ code: "A2", id: evil.id, title: "<b>" },
+        ...{ kind: "quiz", input: evil.input! },
+      },
+    ],
+  });
   assert.doesNotMatch(page, /<script>alert|<img|<b>/u);
   assert.match(page, /if \(a &lt; b\)/u);
 });
@@ -370,6 +561,31 @@ await test("the report puts the ways side by side and says what each part adds",
     one.way === "B" ? { ...one, input: null, scores: { choice: 0 } } : one,
   );
   assert.doesNotMatch(benchmarkReport(without, AI), /B over A|C over B|-100/u);
+  // Nor where the judge has not scored both, or the app failed.
+  const unjudged = entries.map((one) =>
+    one.way === "D"
+      ? {
+          ...one,
+          scores: { ...one.scores, right: null, said: null },
+          judgeError: "limit",
+        }
+      : one,
+  );
+  assert.doesNotMatch(benchmarkReport(unjudged, AI), /D over/u);
+  const failed = entries.map((one) =>
+    one.way === "D"
+      ? {
+          ...one,
+          input: null,
+          scores: null,
+          run: { ...one.run, costUsd: null, error: "limit" },
+        }
+      : one,
+  );
+  const said = benchmarkReport(failed, AI);
+  assert.match(said, /Price of a draft \|.*\| - \|/u);
+  assert.match(said, /6 runs did not say their price/u);
+  assert.match(text, /\| Questions or parts \| 1\.0 \(2\)/u);
 });
 
 const standIn = fileURLToPath(
@@ -401,7 +617,7 @@ await test("the command starts nothing without --yes, and makes a report again f
   assert.equal(plan.code, 0, plan.out);
   // 2 lectures × 4 ways × $0.50, and a judge for 4 drafts, twice at most.
   assert.match(plan.out, /8 drafts/u);
-  assert.match(plan.out, /at most \$8\.00/u);
+  assert.match(plan.out, /at most about \$8\.00/u);
   assert.match(plan.out, /Nothing was started/u);
   assert.match(
     (await command({}, "--only", "nope")).out,
@@ -422,13 +638,24 @@ await test("the command starts nothing without --yes, and makes a report again f
     const read = (name: string) =>
       readFileSync(path.join(folder, name), "utf8");
     const page = read("rate-these.html");
-    const [paper] = JSON.parse(read("key.json")) as { code: string }[];
-    writeFileSync(path.join(folder, "marks.txt"), `${paper!.code} 3`);
+    const key = JSON.parse(read("key.json")) as Sample;
+    const [paper] = key.papers;
+    writeFileSync(
+      path.join(folder, "marks.txt"),
+      `Page ${key.page}\n${paper!.code} 3`,
+    );
     const rated = await command({}, "--report", "--out", folder);
     assert.equal(rated.code, 0, rated.out);
+    assert.match(rated.out, /have no mark/u);
     // His marks belong to this page: it is not drawn again.
     assert.equal(read("rate-these.html"), page);
     assert.match(read("report.md"), /3\.0 \(1\)/u);
+
+    // Cut off in the middle: it says which file, and touches nothing.
+    writeFileSync(path.join(folder, "results.json"), '{"about":');
+    const broken = await command({}, "--report", "--out", folder);
+    assert.equal(broken.code, 1);
+    assert.match(broken.out, /results\.json cannot be read/u);
   } finally {
     rmSync(folder, { recursive: true });
   }

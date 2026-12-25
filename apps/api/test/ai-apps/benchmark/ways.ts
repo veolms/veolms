@@ -13,8 +13,10 @@ export const WAYS = {
 } as const;
 export type Way = keyof typeof WAYS;
 
+/** So many questions are asked for. */
+export const QUESTIONS = 5;
 export const KINDS = {
-  quiz: "a quiz of 5 questions",
+  quiz: `a quiz of ${QUESTIONS} questions`,
   note: "the lesson notes",
   lab: "a small coding lab",
 } as const;
@@ -34,12 +36,23 @@ Decide everything yourself: I cannot answer questions. Work from what you are gi
 const FEW_TOOLS = ["get_lecture_material", "save_draft"];
 const ALL_TOOLS = [
   ...FEW_TOOLS,
+  // The guide of our server begins with it.
+  "whoami",
   "get_confusion_summary",
   "get_house_standard",
   "check_draft",
 ];
 const GUIDE =
   "ProCodrr is an online course academy; you work for one of its staff. Read a lecture with get_lecture_material, save what you write with save_draft.";
+
+/** What is checked of a save: not where in the academy it would go. */
+export function oursOnly(kind: unknown, saved: unknown) {
+  const input = { ...(saved as Record<string, unknown> | undefined) };
+  // A lab has a title of its own; a quiz's names a new quiz.
+  if (kind === "quiz") delete input.title;
+  delete input.labId;
+  return input;
+}
 
 const said = (asked: Rpc, text: string, isError = false): Rpc => ({
   jsonrpc: "2.0",
@@ -90,9 +103,7 @@ export function shapeFor(
         return { answer: said(asked, args.from ? "[nothing more]" : short) };
       if (!isSave(asked)) return { pass: asked };
       // Only checked: a saved draft would stand in the way of the next one.
-      const input = { ...(args.input as Record<string, unknown> | undefined) };
-      if (args.action === "quiz") delete input.title;
-      delete input.labId;
+      const input = oursOnly(args.action, args.input);
       return {
         pass: {
           ...asked,

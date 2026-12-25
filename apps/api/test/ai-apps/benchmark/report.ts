@@ -53,7 +53,11 @@ const tokensOf = ({ run: { tokens } }: Entry) =>
 /** How much better the second is, over the scores that both drafts have. */
 function gain(before: Entry, after: Entry): number | null {
   // A lecture that was left out has no scores to compare: see `choice`.
-  const both = Object.keys({ ...CHECK_SCORES, ...JUDGE_SCORES }).filter(
+  if (![before, after].every((one) => one.input && !one.judgeError))
+    return null;
+  // D is told what our checks say, so it passes them: that is no surprise.
+  const { passes: _passes, ...compared } = { ...CHECK_SCORES, ...JUDGE_SCORES };
+  const both = Object.keys(compared).filter(
     (name) =>
       typeof before.scores?.[name] === "number" &&
       typeof after.scores?.[name] === "number",
@@ -181,13 +185,25 @@ export function benchmarkReport(
                 ),
               ]
             : []),
+          line(
+            "Questions or parts",
+            (entry) =>
+              entry.worthADraft && entry.input
+                ? readDraft(kind, entry.input).items.length
+                : null,
+            (value) => value.toFixed(1),
+          ),
           line("Tokens", tokensOf, (value) =>
             Math.round(value).toLocaleString("en-US"),
           ),
-          line("Price of a draft", (entry) => entry.run.costUsd, dollars),
+          line(
+            "Price of a draft",
+            (entry) => (entry.run.error ? null : entry.run.costUsd),
+            dollars,
+          ),
           line(
             "Seconds",
-            (entry) => entry.seconds,
+            (entry) => (entry.run.error ? null : entry.seconds),
             (value) => String(Math.round(value)),
           ),
         ],
@@ -216,6 +232,7 @@ export function benchmarkReport(
 
   const lectures = new Set(entries.map((entry) => entry.caseId)).size;
   const failed = entries.filter((entry) => entry.run.error);
+  const unknown = entries.filter((entry) => entry.run.costUsd === null).length;
   const notJudged = entries.filter((entry) => entry.judgeError);
   const paid = entries.reduce(
     (sum, entry) => sum + (entry.run.costUsd ?? 0) + entry.judgeCostUsd,
@@ -227,7 +244,7 @@ export function benchmarkReport(
   ];
   return `# How much our setup improves what an AI writes
 
-Lectures: ${lectures}. Drafts: ${entries.length}, written by ${about.writer} and judged by ${about.judge} (${about.rubric}), on ${about.date} with the code of ${about.commit}. All of it at the API's price: about ${dollars(paid)}, the judge with it.
+Lectures: ${lectures}. Drafts: ${entries.length}, written by ${about.writer} and judged by ${about.judge} (${about.rubric}), on ${about.date} with the code of ${[...new Set(entries.map((entry) => entry.commit ?? about.commit))].join(", ")}. All of it at the API's price: about ${dollars(paid)}, the judge with it${unknown ? `; ${unknown} runs did not say their price` : ""}.
 
 The same lectures were written up in these ways:
 
@@ -236,7 +253,7 @@ ${Object.entries(WAYS)
   .map(([way, what]) => `- **${way}**: ${what}`)
   .join("\n")}
 
-100% is best. The number behind it says how many drafts it rests on; "-" means that it does not apply. "Points better" is the mean over the scores that both ways have. With few lectures a small difference is chance: trust one that shows in nearly every lecture, or that Adarsh's own marks show too.
+100% is best. The number behind it says how many drafts it rests on; "-" means that it does not apply. "Points better" is the mean over the scores that both ways have, without "Passes our checks": D is told what they say. With few lectures a small difference is chance: trust one that shows in nearly every lecture, or that Adarsh's own marks show too.
 
 ${[...new Set(entries.map((entry) => entry.kind))].map(partOf).join("\n\n")}
 ${trouble.length > 0 ? `\n## What did not work\n\n${trouble.join("\n")}\n` : ""}`;

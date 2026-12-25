@@ -6,6 +6,7 @@ import { takeABreak } from "../../flows/setup/flow-tool-calls.ts";
 import type { AiApp, AppRun } from "../check.ts";
 import { startRecorder, type RecordedCall } from "../recorder.ts";
 import { runApp } from "../run.ts";
+import type { Lecture } from "../lectures.ts";
 import type { BenchCase, FindLecture } from "./cases.ts";
 import { readDraft } from "./drafts.ts";
 import { JUDGE_SCORES, judgeDraft, type Judge } from "./judge.ts";
@@ -25,6 +26,8 @@ export interface PlannedRun {
 
 /** All that is kept of one draft; the report is made from these. */
 export interface Entry extends PlannedRun {
+  /** The code it was made with. */
+  commit?: string;
   /** What was saved; null when nothing was. */
   input: Record<string, unknown> | null;
   run: AppRun;
@@ -57,17 +60,39 @@ export const plannedRuns = (
     ),
   );
 
-/** What the app saved last for this lecture. */
-function lastDraft(calls: RecordedCall[], kind: Kind, lessonId: string) {
-  const saved = calls.findLast(
+/** Kept so until its scores are there. */
+export const NOT_YET = "it is not judged yet";
+
+/** Not one that failed: that one is worth another try. */
+export const isDone = (have: readonly Entry[], id: string) =>
+  have.some(
+    (one) => one.id === id && !one.judgeError && (one.input || !one.run.error),
+  );
+
+/**
+ * What the app made of this lecture. Where our checks refused all it tried,
+ * the last try: a person would have to mend that one.
+ */
+function draftIn(calls: RecordedCall[], kind: Kind, lessonId: string) {
+  const tries = calls.filter(
     (call) =>
       call.name === "save_draft" &&
       call.action === kind &&
       call.input.lessonId === lessonId &&
-      !call.isError &&
-      (JSON.parse(call.text) as { saved?: boolean }).saved,
+      !call.isError,
   );
-  return saved?.input ?? null;
+  const saved = tries.filter(
+    (call) => (JSON.parse(call.text) as { saved?: boolean }).saved,
+  );
+  const last = (saved.at(-1) ?? tries.at(-1))?.input ?? null;
+  if (kind !== "quiz" || saved.length < 2) return last;
+  // Each save adds its questions to the quiz of the lesson.
+  const all = new Map(
+    saved
+      .flatMap((call) => call.input.questions as { prompt: string }[])
+      .map((question) => [question.prompt, question]),
+  );
+  return { ...last, questions: [...all.values()] };
 }
 
 export async function runBenchmark({
@@ -102,17 +127,33 @@ export async function runBenchmark({
   writer: AiApp;
   judge: Judge;
   timeoutMs?: number;
-  /** Of a run that was stopped: these are not paid again. */
+  /** Of a run that was stopped: what is there is not paid again. */
   have?: readonly Entry[];
+  /** Twice for a draft that is judged: when it is made, and when it is scored. */
   onDone?: (entry: Entry) => Promise<void>;
 }): Promise<Entry[]> {
-  const known = new Set(have.map((entry) => entry.id));
   const entries: Entry[] = [];
+  let failures = 0;
   for (const planned of plannedRuns(cases, kinds, ways)) {
-    if (known.has(planned.id)) continue;
-    const { caseId, kind, way, source, title, worthADraft } = planned;
+    if (isDone(have, planned.id)) continue;
+    // Out of money, or not signed in: the rest would fail as well.
+    if (failures === 2) break;
+    const { caseId, source, worthADraft } = planned;
     const one = cases.find((lecture) => lecture.id === caseId)!;
-    const lecture = one.transcripts[source]!;
+    const kept = have.find((entry) => entry.id === planned.id && entry.input);
+    const entry = kept ? structuredClone(kept) : await write(planned);
+    entries.push(entry);
+    await onDone?.(entry);
+    if (entry.input && worthADraft) {
+      await score(entry, one, one.transcripts[source]!);
+      await onDone?.(entry);
+    }
+    failures = isDone([entry], entry.id) ? 0 : failures + 1;
+  }
+  return entries;
+
+  async function write(planned: PlannedRun): Promise<Entry> {
+    const { caseId, kind, way, source, title, worthADraft } = planned;
     const at = find(caseId, source);
     await takeABreak(flow, person.userId);
     await sql`delete from rate_limit_counters`.execute(flow.database);
@@ -135,38 +176,42 @@ export async function runBenchmark({
     );
     const seconds = Math.round((Date.now() - start) / 1000);
     await recorder.close();
-
-    const input = lastDraft(recorder.take(), kind, at.lessonId);
-    const entry: Entry = {
+    const input = draftIn(recorder.take(), kind, at.lessonId);
+    return {
       ...planned,
-      ...{ input, run, seconds, scores: null, faults: [], why: null },
-      ...{ judgeError: null, judgeCostUsd: 0 },
+      ...{ input, run, seconds, faults: [], why: null },
+      judgeError: input && worthADraft ? NOT_YET : null,
+      judgeCostUsd: 0,
+      // An app that failed did not choose to leave the lecture out.
+      scores:
+        input || !run.error
+          ? { choice: (input !== null) === worthADraft ? 1 : 0 }
+          : null,
     };
-    // An app that failed did not choose to leave the lecture out.
-    if (input || !run.error)
-      entry.scores = { choice: (input !== null) === worthADraft ? 1 : 0 };
-    if (input && worthADraft) {
-      const draft = readDraft(kind, input);
+  }
+
+  /** Never throws: the draft is paid. */
+  async function score(entry: Entry, one: BenchCase, lecture: Lecture) {
+    try {
+      const draft = readDraft(entry.kind, entry.input!);
       const checks = await checkScores(draft, lecture, {
-        timesShown: way === "C" || way === "D",
+        timesShown: entry.way === "C" || entry.way === "D",
       });
-      const about = { draft, lecture, confusing: one.confusing };
       const { judgement, error, costUsd } = await judgeDraft(
         judge,
-        about,
+        { draft, lecture, confusing: one.confusing },
         timeoutMs,
       );
-      Object.assign(entry.scores!, checks.scores);
+      entry.scores = { ...entry.scores, ...checks.scores };
       for (const name of Object.keys(JUDGE_SCORES))
-        entry.scores![name] =
+        entry.scores[name] =
           judgement?.scores[name as keyof typeof JUDGE_SCORES] ?? null;
       entry.faults = [...checks.faults, ...(judgement?.faults ?? [])];
       entry.why = judgement?.why ?? null;
       entry.judgeError = error;
-      entry.judgeCostUsd = costUsd;
+      entry.judgeCostUsd += costUsd;
+    } catch (error) {
+      entry.judgeError = `It could not be scored: ${error instanceof Error ? error.message : String(error)}`;
     }
-    entries.push(entry);
-    await onDone?.(entry);
   }
-  return entries;
 }
