@@ -79,6 +79,29 @@ export async function lockSettings(
   return row ?? null;
 }
 
+/**
+ * Whether an immutable revision already holds this effective theme palette.
+ * Tokens are stored as JSONB, whose equality ignores key order and only the
+ * modes in `tokens` affect the theme, so this matches the service's effective
+ * theme comparison without loading every historical document.
+ */
+export async function hasSettingsRevisionWithThemeTokens(
+  database: DatabaseExecutor,
+  ownerId: string,
+  tokens: unknown,
+): Promise<boolean> {
+  const value = JSON.stringify(tokens);
+  const row = await database
+    .selectFrom("user_settings_revisions")
+    .select("id")
+    .where("owner_id", "=", ownerId)
+    .where(
+      sql<boolean>`settings -> 'methods' -> 'theme' -> 'tokens' = ${value}::jsonb`,
+    )
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 export async function listSettingsRevisions(
   database: DatabaseExecutor,
   ownerId: string,

@@ -331,7 +331,14 @@ export function createSettingsService({ database }: SettingsServiceOptions) {
           throw revisionConflict();
         }
 
-        if (effectiveChanged) {
+        if (
+          effectiveChanged &&
+          !(await repository.hasSettingsRevisionWithThemeTokens(
+            trx,
+            ownerId,
+            settings.methods.theme.tokens,
+          ))
+        ) {
           const sequence = await repository.findNextSettingsRevisionSequence(
             trx,
             ownerId,

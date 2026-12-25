@@ -12,7 +12,11 @@ import {
   normalizeCustomThemeSnapshotCore,
   type CustomThemeSnapshot,
 } from "./customThemeStorage";
-import { setActiveCustomThemeSnapshot } from "./customThemeStore";
+import { clearCustomThemeFromRoot } from "./customThemeRoot";
+import {
+  invalidateActiveCustomThemeSnapshot,
+  setActiveCustomThemeSnapshot,
+} from "./customThemeStore";
 import { parseThemeColor, parseThemeColorCore } from "./themeColors";
 import { isThemeDocumentShapedCore } from "./themeSnapshot";
 
@@ -42,10 +46,10 @@ interface CustomThemeBootstrapScriptConfig {
  * arguments or browser globals.
  *
  * It reads only the same-tab identity hint's account snapshot, validates the
- * whole document (every required token in each supplied mode) before touching
- * the root, and then paints the tokens and the resolved mode. A missing or
- * damaged snapshot leaves the built-in look alone and is handed to the shell
- * for cleanup after hydration.
+ * whole document (every required token in each supplied mode) before painting
+ * the tokens and resolved mode. A missing or damaged snapshot leaves the
+ * built-in look alone, removes any stale custom-theme marker and token
+ * properties, and is handed to the shell for cleanup after hydration.
  */
 function applyCustomThemeBootstrap(
   config: CustomThemeBootstrapScriptConfig,
@@ -70,6 +74,7 @@ function applyCustomThemeBootstrap(
   ) => boolean,
 ): void {
   const state: CustomThemeBootstrapState = { accountId: null, snapshot: null };
+  let applied = false;
   try {
     let userId: string | null = null;
     try {
@@ -145,9 +150,19 @@ function applyCustomThemeBootstrap(
     }
     root.dataset.theme = mode;
     state.snapshot = snapshot;
+    applied = true;
   } catch {
     // Storage or the DOM is unavailable: leave the built-in appearance.
   } finally {
+    if (!applied) {
+      try {
+        const root = document.documentElement;
+        delete root.dataset.customTheme;
+        for (const key of config.tokenKeys) root.style.removeProperty(key);
+      } catch {
+        // A missing root means there is nothing stale to clear.
+      }
+    }
     try {
       window.__VEO_BOOTSTRAP__ = {
         ...window.__VEO_BOOTSTRAP__,
@@ -188,6 +203,10 @@ export function getCustomThemeBootstrapScript(): string {
  */
 export function seedCustomThemeFromBootstrap(): void {
   if (typeof window === "undefined") return;
+  const rejectHandoff = () => {
+    invalidateActiveCustomThemeSnapshot();
+    clearCustomThemeFromRoot();
+  };
   const handoff = window.__VEO_BOOTSTRAP__?.customTheme;
   if (
     !handoff ||
@@ -195,7 +214,7 @@ export function seedCustomThemeFromBootstrap(): void {
     handoff.accountId.length === 0 ||
     !handoff.snapshot
   ) {
-    setActiveCustomThemeSnapshot(null);
+    rejectHandoff();
     return;
   }
   const snapshot = normalizeCustomThemeSnapshotCore(
@@ -209,8 +228,8 @@ export function seedCustomThemeFromBootstrap(): void {
     !snapshot ||
     document.documentElement.dataset.customTheme !== snapshot.id
   ) {
-    setActiveCustomThemeSnapshot(null);
+    rejectHandoff();
     return;
   }
-  setActiveCustomThemeSnapshot(snapshot);
+  setActiveCustomThemeSnapshot(handoff.accountId, snapshot);
 }

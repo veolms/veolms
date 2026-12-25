@@ -529,6 +529,18 @@ export function CoursesPage({
     shortcutPlatform,
   });
 
+  // The visual theme belongs to the confirmed account once `/auth/me`
+  // answers; until then (or when the session check cannot reach the API) the
+  // tab's identity hint keeps the cached theme on screen. A real sign-out
+  // clears the hint, and a different account signing in replaces it. Read the
+  // hint synchronously as well: the hook's hydration snapshot is null until
+  // React checks the store, and reading it at boot would look signed out for
+  // a frame and clear the theme the head just painted.
+  const hintedAccountId =
+    authIdentityHint?.userId ?? authStore.getIdentityHint()?.userId ?? null;
+  const customThemeAccountId = authUserConfirmed
+    ? (activeUser?.id ?? null)
+    : hintedAccountId;
   useShellLayoutEffects({
     setRole,
     setHydratedWorkspaceRoleKey,
@@ -559,6 +571,7 @@ export function CoursesPage({
     setMobileMenuSnapPoint,
     authUserFetched,
     activeUser,
+    customThemeAccountId,
     userRoles,
     appliedThemeRef,
     appliedPaletteRef,
@@ -835,18 +848,6 @@ export function CoursesPage({
     dockLongPressConsumedUntilRef,
     appearanceControlsHorizontal,
   });
-  // The visual theme belongs to the confirmed account once `/auth/me`
-  // answers; until then (or when the session check cannot reach the API) the
-  // tab's identity hint keeps the cached theme on screen. A real sign-out
-  // clears the hint, and a different account signing in replaces it. Read the
-  // hint synchronously as well: the hook's hydration snapshot is null until
-  // React checks the store, and reading it at boot would look signed out for
-  // a frame and clear the theme the head just painted.
-  const hintedAccountId =
-    authIdentityHint?.userId ?? authStore.getIdentityHint()?.userId ?? null;
-  const customThemeAccountId = authUserConfirmed
-    ? (activeUser?.id ?? null)
-    : hintedAccountId;
   useCustomThemeControls({
     accountId: customThemeAccountId,
     storedPreferencesReady,

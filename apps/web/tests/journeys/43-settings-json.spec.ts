@@ -467,6 +467,31 @@ test("one account's applied theme is not restored for another account in the sam
   expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 });
 
+test("a stale identity hint cannot supply another account's applied theme", async ({
+  page,
+  academy,
+}) => {
+  const first = await academy.signedInLearner("theme_hint_first");
+  await applyJourneySettings(page);
+
+  // The tab still remembers the first account's hint and local snapshot,
+  // while the session cookie now belongs to a second account with no file.
+  const second = await academy.createLearner("theme_hint_second");
+  await academy.signInAs(second);
+  await page.goto("/settings/settings.json");
+  await expectSettingsJsonEditor(page);
+  await expect(appliedBadge(page)).toHaveCount(0);
+  expect(darkTokens(await exportedSettings(page))["accent"]).not.toBe(ACCENT);
+
+  // The first account's own copy is still theirs when they return.
+  const firstAgain = await academy.onAnotherDevice(first);
+  await academy.signInAs(firstAgain);
+  await page.goto("/settings/settings.json");
+  await expectSettingsJsonEditor(page);
+  await expect(appliedBadge(page)).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+});
+
 test("choosing a built-in palette takes over from the applied theme and stays selected after reload", async ({
   page,
   academy,
@@ -503,4 +528,64 @@ test("choosing a built-in palette takes over from the applied theme and stays se
   expect(darkTokens(await exportedSettings(page))["accent"]).toBe(
     MIDNIGHT_DARK_ACCENT,
   );
+});
+
+test("clicking outside the theme history panel closes it", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("history_outside");
+  await page.goto("/settings/settings.json");
+  await expectSettingsJsonEditor(page);
+
+  const historyPanel = page.getByRole("complementary", {
+    name: "Theme revision history",
+  });
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(historyPanel).toBeVisible();
+
+  // Clicking inside the panel keeps it open.
+  await page
+    .getByRole("heading", { name: "Theme history", exact: true })
+    .click();
+  await expect(historyPanel).toBeVisible();
+
+  // Clicking the backdrop outside the panel closes it.
+  await page.mouse.click(20, 300);
+  await expect(historyPanel).toHaveCount(0);
+});
+
+test("reverting from history applies the theme immediately and does not duplicate the revision", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("history_revert");
+  await applyJourneySettings(page, ACCENT);
+  await applyJourneySettings(page, "#654321");
+  await expect(page.getByText(/Synced · revision 2/u)).toBeVisible();
+
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  const historyPanel = page.getByRole("complementary", {
+    name: "Theme revision history",
+  });
+  await expect(historyPanel).toBeVisible();
+  const revisions = historyPanel.getByRole("listitem");
+  await expect(revisions).toHaveCount(2);
+
+  // Reverting is the restore action: no second Apply click is needed, and the
+  // already-recorded theme is not added to history again.
+  await revisions
+    .filter({ hasText: "Revision 1" })
+    .getByRole("button", { name: "Revert", exact: true })
+    .click();
+  await expect(page.getByRole("status")).toContainText(
+    "Reverted to revision 1.",
+  );
+  await expect(page.getByText(/Synced · revision 3/u)).toBeVisible();
+  await expect(revisions).toHaveCount(2);
+
+  await historyPanel.getByRole("button", { name: "Close" }).click();
+  await expect(historyPanel).toHaveCount(0);
+  await expect(appliedBadge(page)).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 });

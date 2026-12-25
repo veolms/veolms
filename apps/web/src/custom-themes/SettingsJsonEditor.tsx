@@ -21,6 +21,7 @@ import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/Warnin
 import type {
   SettingsRecord,
   SettingsResponse,
+  SettingsRevisionRecord,
   ThemeDocument,
 } from "@veolms/contracts";
 import { SETTINGS_DOCUMENT_MAX_BYTES } from "@veolms/contracts/settings";
@@ -40,11 +41,16 @@ import {
   useSettingsRevision,
   useSettingsRevisions,
 } from "../services/settings";
-import { themeRevealOriginFromClick } from "../shell/themeViewTransition";
+import {
+  themeRevealOriginFromClick,
+  type ThemeRevealOrigin,
+} from "../shell/themeViewTransition";
 import { authStore } from "../store/auth.store";
 import {
   activateCustomTheme,
+  getCustomThemeAccountGeneration,
   invalidateThemeActions,
+  isCustomThemeAccountCurrent,
 } from "./customThemeRuntime";
 import {
   getActiveCustomThemeSnapshot,
@@ -77,6 +83,7 @@ const NO_ISSUES: readonly SettingsValidationIssue[] = [];
 interface RevertRequest {
   id: number;
   accountId: string | null;
+  accountGeneration: number;
   revisionId: string;
   draftGeneration: number;
 }
@@ -84,6 +91,7 @@ interface RevertRequest {
 interface RenameEdit {
   id: number;
   accountId: string | null;
+  accountGeneration: number;
 }
 
 function activeAccountId(): string | null {
@@ -127,7 +135,7 @@ export default function SettingsJsonEditor({
   const settingsQuery = useSettings();
   const accountId = useSettingsAccountId();
   const accountScopeToken = accountScope(accountId);
-  const activeTheme = useActiveCustomTheme();
+  const activeTheme = useActiveCustomTheme(accountId);
   const queryClient = useQueryClient();
   const record = settingsQuery.data?.settings ?? null;
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -203,12 +211,26 @@ export default function SettingsJsonEditor({
   savedTextRef.current = savedText;
   const loadedKeyRef = useRef(loadedKey);
   loadedKeyRef.current = loadedKey;
+  const recordRef = useRef(record);
+  recordRef.current = record;
+  const baseRevisionRef = useRef(baseRevision);
+  baseRevisionRef.current = baseRevision;
 
-  const isCurrentAccount = useCallback((forAccount: string | null) => {
-    return (
-      activeAccountId() === forAccount && accountIdRef.current === forAccount
-    );
-  }, []);
+  const isCurrentAccount = useCallback(
+    (forAccount: string | null, forAccountGeneration?: number) => {
+      if (
+        activeAccountId() !== forAccount ||
+        accountIdRef.current !== forAccount
+      ) {
+        return false;
+      }
+      return (
+        forAccountGeneration === undefined ||
+        isCustomThemeAccountCurrent(forAccount, forAccountGeneration)
+      );
+    },
+    [],
+  );
 
   const clearRevertRequest = useCallback((request?: RevertRequest) => {
     if (request && revertRequestRef.current?.id !== request.id) return;
@@ -234,6 +256,12 @@ export default function SettingsJsonEditor({
     setEditingName("");
     setRenameError(null);
   }, []);
+
+  const closeHistory = useCallback(() => {
+    setHistoryOpen(false);
+    invalidateRevertRequest();
+    clearRenameEdit();
+  }, [clearRenameEdit, invalidateRevertRequest]);
 
   const loadThemeDocument = useCallback(
     (document: ThemeDocument, key: string, revision: number | null) => {
@@ -387,7 +415,7 @@ export default function SettingsJsonEditor({
     // palette; toggling baseLoading must not trigger an endless retry loop.
     if (baseFailedForRef.current === academyTheme) return;
 
-    const snapshot = getActiveCustomThemeSnapshot();
+    const snapshot = getActiveCustomThemeSnapshot(accountId);
     if (snapshot) {
       loadThemeDocument(
         snapshot.document,
@@ -398,6 +426,7 @@ export default function SettingsJsonEditor({
     }
 
     const requestAccount = accountIdRef.current;
+    const requestAccountGeneration = getCustomThemeAccountGeneration();
     const requestId = ++baseRequestRef.current;
     // A saved document may arrive while extraction is pending. Loading it
     // bumps the draft generation; that must reject this older palette result
@@ -408,7 +437,7 @@ export default function SettingsJsonEditor({
     void extractPaletteTokens(academyTheme)
       .then((tokens) => {
         if (baseRequestRef.current !== requestId) return;
-        if (!isCurrentAccount(requestAccount)) return;
+        if (!isCurrentAccount(requestAccount, requestAccountGeneration)) return;
         if (draftGenerationRef.current !== requestGeneration) return;
         loadThemeDocument(
           createThemeFromPalette(SETTINGS_THEME_NAME, academyTheme, tokens),
@@ -418,13 +447,13 @@ export default function SettingsJsonEditor({
       })
       .catch((error: unknown) => {
         if (baseRequestRef.current !== requestId) return;
-        if (!isCurrentAccount(requestAccount)) return;
+        if (!isCurrentAccount(requestAccount, requestAccountGeneration)) return;
         baseFailedForRef.current = academyTheme;
         setBaseError(getApiError(error).message);
       })
       .finally(() => {
         if (baseRequestRef.current !== requestId) return;
-        if (!isCurrentAccount(requestAccount)) return;
+        if (!isCurrentAccount(requestAccount, requestAccountGeneration)) return;
         setBaseLoading(false);
       });
   }, [
@@ -450,18 +479,132 @@ export default function SettingsJsonEditor({
   const isActive = Boolean(record && activeTheme);
   const isSaving = createSettings.isPending || applySettings.isPending;
 
-  const loadHistoricalRevision = useCallback(
-    (document: ThemeDocument, sequence: number) => {
-      const next = serializeSettingsDraft(themeToDraft(document));
-      draftGenerationRef.current += 1;
-      textRef.current = next;
-      replaceExternalText(next);
-      setNotice(
-        `Revision ${sequence} loaded. Review the theme and click Apply to restore it.`,
+  const commitSavedRecord = useCallback(
+    ({
+      saved,
+      initiatingAccount,
+      initiatingAccountGeneration,
+      submittedText,
+      applyThemeGeneration,
+      origin,
+      notice,
+    }: {
+      saved: SettingsRecord;
+      initiatingAccount: string;
+      initiatingAccountGeneration: number;
+      submittedText: string | null;
+      applyThemeGeneration: number;
+      origin?: ThemeRevealOrigin;
+      notice: (applied: boolean) => string;
+    }): boolean => {
+      if (!isCurrentAccount(initiatingAccount, initiatingAccountGeneration)) {
+        return false;
+      }
+      const latestCached =
+        queryClient.getQueryData<SettingsResponse>(
+          settingsKeys.account(initiatingAccount),
+        )?.settings ?? null;
+      // A newer revision was published by another flow (for example a
+      // palette sync) while this save was in flight. Do not replace it with
+      // the stale response.
+      if (!shouldPublishSettingsRecord(latestCached, saved)) return false;
+      loadedOnceRef.current = accountScope(initiatingAccount);
+      const savedTheme = saved.settings.methods.theme;
+      markSettingsDocumentSaved(initiatingAccount);
+      const savedDraft = serializeSettingsDraft(themeToDraft(savedTheme));
+      // The learner may have kept typing while the save was in flight. Keep
+      // that newer text; only the saved baseline moves forward.
+      const keepNewerText =
+        submittedText !== null && textRef.current !== submittedText;
+      savedTextRef.current = savedDraft;
+      const nextLoadedKey = scopedLoadedKey(
+        initiatingAccount,
+        `settings:${saved.revision}`,
       );
+      loadedKeyRef.current = nextLoadedKey;
+      setSavedText(savedDraft);
+      setLoadedKey(nextLoadedKey);
+      setBaseRevision(saved.revision);
+      setNotice(null);
       setActionError(null);
+      setBaseError(null);
+      if (!keepNewerText) {
+        draftGenerationRef.current += 1;
+        textRef.current = savedDraft;
+        replaceExternalText(savedDraft);
+      }
+      const applied = activateCustomTheme(
+        snapshotFromRecord(saved, savedTheme),
+        {
+          animate: true,
+          origin,
+          expectedGeneration: applyThemeGeneration,
+        },
+      );
+      setNotice(notice(applied));
+      return true;
     },
-    [replaceExternalText],
+    [isCurrentAccount, queryClient, replaceExternalText],
+  );
+
+  const revertToRevision = useCallback(
+    (
+      detail: SettingsRevisionRecord,
+      requestAccount: string,
+      requestAccountGeneration: number,
+    ) => {
+      const targetRecord = recordRef.current;
+      const expectedRevision =
+        baseRevisionRef.current ?? targetRecord?.revision ?? null;
+      if (expectedRevision === null) {
+        setRevertingRevisionId(null);
+        setActionError("Reload settings.json and try reverting again.");
+        return;
+      }
+      // Reverting is an Apply of the historical snapshot, not a draft load:
+      // it saves immediately and paints the restored theme once accepted.
+      claimSettingsWriteIntent();
+      const applyThemeGeneration = invalidateThemeActions();
+      const submittedText = textRef.current;
+      const sequence = detail.sequence;
+      setActionError(null);
+      setNotice(null);
+      setRevertingRevisionId(detail.id);
+      applySettings.mutate(
+        {
+          accountId: requestAccount,
+          revision: expectedRevision,
+          settings: detail.settings,
+        },
+        {
+          onSuccess: (saved) => {
+            if (!isCurrentAccount(requestAccount, requestAccountGeneration)) {
+              return;
+            }
+            setRevertingRevisionId(null);
+            commitSavedRecord({
+              saved,
+              initiatingAccount: requestAccount,
+              initiatingAccountGeneration: requestAccountGeneration,
+              submittedText,
+              applyThemeGeneration,
+              notice: (applied) =>
+                applied
+                  ? `Reverted to revision ${sequence}.`
+                  : `Revision ${sequence} saved as the applied theme.`,
+            });
+          },
+          onError: (error) => {
+            if (!isCurrentAccount(requestAccount, requestAccountGeneration)) {
+              return;
+            }
+            setRevertingRevisionId(null);
+            setActionError(error.message);
+          },
+        },
+      );
+    },
+    [applySettings, commitSavedRecord, isCurrentAccount],
   );
 
   useEffect(() => {
@@ -472,15 +615,15 @@ export default function SettingsJsonEditor({
     if (!detail || detail.id !== request.revisionId) return;
     const sameRequest =
       revertRequestRef.current?.id === request.id &&
-      isCurrentAccount(request.accountId) &&
+      isCurrentAccount(request.accountId, request.accountGeneration) &&
       draftGenerationRef.current === request.draftGeneration;
     clearRevertRequest(request);
-    if (!sameRequest) return;
-    loadHistoricalRevision(detail.settings.methods.theme, detail.sequence);
+    if (!sameRequest || !request.accountId) return;
+    revertToRevision(detail, request.accountId, request.accountGeneration);
   }, [
     clearRevertRequest,
     isCurrentAccount,
-    loadHistoricalRevision,
+    revertToRevision,
     revisionDetailQuery.data,
     selectedRevisionId,
   ]);
@@ -497,7 +640,7 @@ export default function SettingsJsonEditor({
     if (!request || request.revisionId !== selectedRevisionId) return;
     const sameRequest =
       revertRequestRef.current?.id === request.id &&
-      isCurrentAccount(request.accountId) &&
+      isCurrentAccount(request.accountId, request.accountGeneration) &&
       draftGenerationRef.current === request.draftGeneration;
     if (sameRequest) {
       setActionError(
@@ -518,13 +661,14 @@ export default function SettingsJsonEditor({
 
   const reloadLatest = async () => {
     const requestAccount = accountIdRef.current;
+    const requestAccountGeneration = getCustomThemeAccountGeneration();
     const requestScope = accountScope(requestAccount);
     const requestGeneration = draftGenerationRef.current;
     setActionError(null);
     setNotice(null);
     loadedOnceRef.current = null;
     const result = await settingsQuery.refetch();
-    if (!isCurrentAccount(requestAccount)) return;
+    if (!isCurrentAccount(requestAccount, requestAccountGeneration)) return;
     const saved = result.data?.settings;
     loadedOnceRef.current = requestScope;
     // Typing or importing while the reload was waiting makes this draft newer
@@ -559,7 +703,10 @@ export default function SettingsJsonEditor({
     const latest = loadedForAccount ? parseSettingsDraft(text) : null;
     if (latest?.status !== "valid") return;
     const initiatingAccount = accountIdRef.current;
-    if (!isCurrentAccount(initiatingAccount)) return;
+    const initiatingAccountGeneration = getCustomThemeAccountGeneration();
+    if (!isCurrentAccount(initiatingAccount, initiatingAccountGeneration)) {
+      return;
+    }
     // Applying the saved custom document, or saving this one, is newer
     // settings intent than any palette sync still in flight, and it makes a
     // pending palette transition stale.
@@ -576,57 +723,33 @@ export default function SettingsJsonEditor({
       activateCustomTheme(snapshotFromRecord(record, theme), {
         animate: true,
         origin,
+        expectedGeneration: applyThemeGeneration,
       });
       setNotice("Applied.");
       return;
     }
 
     const onSuccess = (saved: SettingsRecord) => {
-      if (!isCurrentAccount(initiatingAccount)) return;
-      const latestCached =
-        queryClient.getQueryData<SettingsResponse>(
-          settingsKeys.account(initiatingAccount),
-        )?.settings ?? null;
-      // A newer revision was published by another flow (for example a
-      // palette sync) while this save was in flight. Do not replace it with
-      // the stale response.
-      if (!shouldPublishSettingsRecord(latestCached, saved)) return;
-      loadedOnceRef.current = accountScope(initiatingAccount);
-      const savedTheme = saved.settings.methods.theme;
-      markSettingsDocumentSaved(initiatingAccount);
-      const savedDraft = serializeSettingsDraft(themeToDraft(savedTheme));
-      // The learner may have kept typing while the save was in flight. Keep
-      // that newer text; only the saved baseline moves forward.
-      const keepNewerText = textRef.current !== submittedText;
-      savedTextRef.current = savedDraft;
-      const nextLoadedKey = scopedLoadedKey(
-        initiatingAccount,
-        `settings:${saved.revision}`,
-      );
-      loadedKeyRef.current = nextLoadedKey;
-      setSavedText(savedDraft);
-      setLoadedKey(nextLoadedKey);
-      setBaseRevision(saved.revision);
-      setNotice(null);
-      setActionError(null);
-      setBaseError(null);
-      if (!keepNewerText) {
-        draftGenerationRef.current += 1;
-        textRef.current = savedDraft;
-        replaceExternalText(savedDraft);
+      if (
+        !initiatingAccount ||
+        !isCurrentAccount(initiatingAccount, initiatingAccountGeneration)
+      ) {
+        return;
       }
-      const applied = activateCustomTheme(
-        snapshotFromRecord(saved, savedTheme),
-        {
-          animate: true,
-          origin,
-          expectedGeneration: applyThemeGeneration,
-        },
-      );
-      setNotice(applied ? "Saved and applied." : "Saved.");
+      commitSavedRecord({
+        saved,
+        initiatingAccount,
+        initiatingAccountGeneration,
+        submittedText,
+        applyThemeGeneration,
+        origin,
+        notice: (applied) => (applied ? "Saved and applied." : "Saved."),
+      });
     };
     const onError = (error: { message: string }) => {
-      if (!isCurrentAccount(initiatingAccount)) return;
+      if (!isCurrentAccount(initiatingAccount, initiatingAccountGeneration)) {
+        return;
+      }
       setActionError(error.message);
     };
 
@@ -684,6 +807,7 @@ export default function SettingsJsonEditor({
   // saving. A valid file still needs Apply, as any other edit does.
   const loadSettingsFile = async (file: File) => {
     const requestAccount = accountIdRef.current;
+    const requestAccountGeneration = getCustomThemeAccountGeneration();
     const generation = (draftGenerationRef.current += 1);
     setActionError(null);
     setNotice(null);
@@ -701,7 +825,7 @@ export default function SettingsJsonEditor({
     } catch {
       if (
         draftGenerationRef.current !== generation ||
-        !isCurrentAccount(requestAccount)
+        !isCurrentAccount(requestAccount, requestAccountGeneration)
       ) {
         return;
       }
@@ -711,7 +835,7 @@ export default function SettingsJsonEditor({
     // A newer edit, import or document load supersedes this file read.
     if (
       draftGenerationRef.current !== generation ||
-      !isCurrentAccount(requestAccount)
+      !isCurrentAccount(requestAccount, requestAccountGeneration)
     ) {
       return;
     }
@@ -790,6 +914,7 @@ export default function SettingsJsonEditor({
     renameEditRef.current = {
       id: renameEditIdRef.current,
       accountId: accountIdRef.current,
+      accountGeneration: getCustomThemeAccountGeneration(),
     };
     setEditingRevisionId(revisionId);
     setEditingName(displayName ?? `Revision ${sequence}`);
@@ -803,6 +928,7 @@ export default function SettingsJsonEditor({
     if (
       !edit ||
       edit.accountId !== requestAccount ||
+      !isCurrentAccount(edit.accountId, edit.accountGeneration) ||
       editingRevisionId !== revisionId
     ) {
       return;
@@ -813,12 +939,12 @@ export default function SettingsJsonEditor({
       {
         onSuccess: () => {
           if (renameEditRef.current?.id !== edit.id) return;
-          if (!isCurrentAccount(edit.accountId)) return;
+          if (!isCurrentAccount(edit.accountId, edit.accountGeneration)) return;
           clearRenameEdit();
         },
         onError: (error) => {
           if (renameEditRef.current?.id !== edit.id) return;
-          if (!isCurrentAccount(edit.accountId)) return;
+          if (!isCurrentAccount(edit.accountId, edit.accountGeneration)) return;
           setRenameError(error.message);
         },
       },
@@ -869,7 +995,7 @@ export default function SettingsJsonEditor({
         onDragLeave={onDragLeave}
         onDropCapture={onDrop}
       >
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-(--border) bg-(--surface-strong) px-3 py-2.5 sm:px-4">
+        <header className="flex min-w-0 flex-col gap-2.5 border-b border-(--border) bg-(--surface-strong) px-3 py-2.5 sm:flex-row sm:items-center sm:gap-x-4 sm:gap-y-2 sm:px-4">
           <div className="min-w-0 flex-1">
             <h2 className="m-0 flex items-center gap-2 text-[0.95rem] font-bold tracking-[-0.01em] text-(--text)">
               <span
@@ -880,7 +1006,7 @@ export default function SettingsJsonEditor({
               </span>
               <span className="truncate">settings.json</span>
             </h2>
-            <p className="m-0 mt-1 flex flex-wrap items-center gap-2 text-[0.7rem] text-(--muted)">
+            <p className="m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.7rem] text-(--muted)">
               <span>
                 {dirty
                   ? "Unsaved changes"
@@ -914,7 +1040,7 @@ export default function SettingsJsonEditor({
               ) : null}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="grid w-full grid-cols-2 items-center gap-1.5 sm:flex sm:w-auto sm:flex-wrap">
             <input
               ref={fileInputRef}
               type="file"
@@ -924,7 +1050,7 @@ export default function SettingsJsonEditor({
             />
             <Button
               variant="quiet"
-              className="h-8! gap-1.5! px-2.5! text-[0.7rem]!"
+              className="h-8! w-full gap-1.5! px-2.5! text-[0.7rem]! sm:w-auto"
               onClick={() => fileInputRef.current?.click()}
             >
               <UploadSimple size={13} weight="bold" aria-hidden="true" />
@@ -932,7 +1058,7 @@ export default function SettingsJsonEditor({
             </Button>
             <Button
               variant="quiet"
-              className="h-8! gap-1.5! px-2.5! text-[0.7rem]!"
+              className="h-8! w-full gap-1.5! px-2.5! text-[0.7rem]! sm:w-auto"
               onClick={exportSettings}
             >
               <DownloadSimple size={13} weight="bold" aria-hidden="true" />
@@ -940,7 +1066,7 @@ export default function SettingsJsonEditor({
             </Button>
             <Button
               variant="quiet"
-              className="h-8! gap-1.5! px-2.5! text-[0.7rem]!"
+              className="h-8! w-full gap-1.5! px-2.5! text-[0.7rem]! sm:w-auto"
               onClick={() => setHistoryOpen(true)}
             >
               <HistoryIcon size={13} weight="bold" aria-hidden="true" />
@@ -948,7 +1074,7 @@ export default function SettingsJsonEditor({
             </Button>
             <Button
               variant="primary"
-              className="h-8! px-3! text-[0.72rem]!"
+              className="h-8! w-full px-3! text-[0.72rem]! sm:w-auto"
               disabled={!isValid || isSaving}
               onClick={apply}
             >
@@ -1020,141 +1146,151 @@ export default function SettingsJsonEditor({
         </div>
       </section>
       {historyOpen ? (
-        <aside
-          aria-label="Theme revision history"
-          className="fixed right-4 top-20 z-30 w-full max-w-md rounded-2xl border border-(--border-strong) bg-(--card-surface) p-4 shadow-(--card-shadow)"
+        <div
+          className="fixed inset-0 z-30 flex justify-center overflow-y-auto bg-black/25 p-3 pt-14 sm:justify-end sm:p-4 sm:pt-20"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeHistory();
+          }}
         >
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h3 className="m-0 text-sm font-bold text-(--text)">
-              Theme history
-            </h3>
-            <Button
-              variant="quiet"
-              className="h-7! px-2! text-[0.66rem]!"
-              onClick={() => {
-                setHistoryOpen(false);
-                invalidateRevertRequest();
-                clearRenameEdit();
-              }}
-            >
-              Close
-            </Button>
-          </div>
-          {revisionsQuery.isPending ? (
-            <p className="text-sm text-(--muted)">Loading history…</p>
-          ) : null}
-          {revisionsQuery.isError ? (
-            <p className="text-sm text-(--danger)">
-              {revisionsQuery.error.message}
-            </p>
-          ) : null}
-          {revisionsQuery.data?.revisions.length === 0 ? (
-            <p className="text-sm text-(--muted)">No revisions yet.</p>
-          ) : null}
-          <ul className="m-0 flex max-h-96 flex-col gap-2 overflow-auto p-0">
-            {(revisionsQuery.data?.revisions ?? []).map((revision) => (
-              <li key={revision.id} className="list-none">
-                <div className="rounded-xl border border-(--border) bg-(--surface-strong) p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    {editingRevisionId === revision.id ? (
-                      <input
-                        autoFocus
-                        value={editingName}
-                        onChange={(event) => setEditingName(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") {
-                            event.preventDefault();
+          <aside
+            aria-label="Theme revision history"
+            className="h-fit w-full max-w-md rounded-2xl border border-(--border-strong) bg-(--card-surface) p-3 shadow-(--card-shadow) sm:p-4"
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h3 className="m-0 text-sm font-bold text-(--text)">
+                Theme history
+              </h3>
+              <Button
+                variant="quiet"
+                className="h-7! px-2! text-[0.66rem]!"
+                onClick={closeHistory}
+              >
+                Close
+              </Button>
+            </div>
+            {revisionsQuery.isPending ? (
+              <p className="text-sm text-(--muted)">Loading history…</p>
+            ) : null}
+            {revisionsQuery.isError ? (
+              <p className="text-sm text-(--danger)">
+                {revisionsQuery.error.message}
+              </p>
+            ) : null}
+            {revisionsQuery.data?.revisions.length === 0 ? (
+              <p className="text-sm text-(--muted)">No revisions yet.</p>
+            ) : null}
+            <ul className="m-0 flex max-h-[calc(100dvh-10rem)] min-h-0 flex-col gap-2 overflow-y-auto p-0 sm:max-h-96">
+              {(revisionsQuery.data?.revisions ?? []).map((revision) => (
+                <li key={revision.id} className="list-none">
+                  <div className="rounded-xl border border-(--border) bg-(--surface-strong) p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      {editingRevisionId === revision.id ? (
+                        <input
+                          autoFocus
+                          value={editingName}
+                          onChange={(event) =>
+                            setEditingName(event.target.value)
+                          }
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              submitRevisionRename(revision.id);
+                            }
+                            if (event.key === "Escape") {
+                              event.preventDefault();
+                              clearRenameEdit();
+                            }
+                          }}
+                          onBlur={() => {
+                            if (editingRevisionId !== revision.id) return;
                             submitRevisionRename(revision.id);
+                          }}
+                          className="min-w-0 flex-1 rounded border border-(--border) bg-(--surface) px-2 py-1 text-sm font-bold text-(--text)"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 text-left text-sm font-bold break-words text-(--text)"
+                          onClick={(event) => {
+                            if (event.detail !== 0) return;
+                            beginRevisionRename(
+                              revision.id,
+                              revision.displayName,
+                              revision.sequence,
+                            );
+                          }}
+                          onDoubleClick={() =>
+                            beginRevisionRename(
+                              revision.id,
+                              revision.displayName,
+                              revision.sequence,
+                            )
                           }
-                          if (event.key === "Escape") {
-                            event.preventDefault();
-                            clearRenameEdit();
-                          }
-                        }}
-                        onBlur={() => {
-                          if (editingRevisionId !== revision.id) return;
-                          submitRevisionRename(revision.id);
-                        }}
-                        className="min-w-0 flex-1 rounded border border-(--border) bg-(--surface) px-2 py-1 text-sm font-bold text-(--text)"
-                      />
-                    ) : (
-                      <button
-                        type="button"
-                        className="min-w-0 flex-1 text-left text-sm font-bold text-(--text)"
-                        onClick={(event) => {
-                          if (event.detail !== 0) return;
-                          beginRevisionRename(
-                            revision.id,
-                            revision.displayName,
-                            revision.sequence,
-                          );
-                        }}
-                        onDoubleClick={() =>
-                          beginRevisionRename(
-                            revision.id,
-                            revision.displayName,
-                            revision.sequence,
-                          )
-                        }
+                        >
+                          {revision.displayName ??
+                            `Revision ${revision.sequence}`}
+                        </button>
+                      )}
+                      <span className="shrink-0 text-xs text-(--muted)">
+                        {revision.availableModes.join(", ")}
+                      </span>
+                    </div>
+                    {editingRevisionId === revision.id && renameError ? (
+                      <p
+                        role="alert"
+                        className="m-0 mt-2 text-xs font-semibold text-(--danger)"
                       >
-                        {revision.displayName ??
-                          `Revision ${revision.sequence}`}
-                      </button>
-                    )}
-                    <span className="text-xs text-(--muted)">
-                      {revision.availableModes.join(", ")}
-                    </span>
-                  </div>
-                  {editingRevisionId === revision.id && renameError ? (
-                    <p
-                      role="alert"
-                      className="m-0 mt-2 text-xs font-semibold text-(--danger)"
-                    >
-                      {renameError}
+                        {renameError}
+                      </p>
+                    ) : null}
+                    <p className="m-0 mt-1 text-xs break-words text-(--muted)">
+                      {revision.themeName} ·{" "}
+                      {formatExactTime(revision.createdAt)}
                     </p>
-                  ) : null}
-                  <p className="m-0 mt-1 text-xs text-(--muted)">
-                    {revision.themeName} · {formatExactTime(revision.createdAt)}
-                  </p>
-                  <div className="mt-3 flex justify-end">
-                    <Button
-                      variant="quiet"
-                      className="h-7! px-2! text-[0.66rem]!"
-                      disabled={revertingRevisionId === revision.id}
-                      onClick={() => {
-                        const requestAccount = accountIdRef.current;
-                        if (!requestAccount) return;
-                        if (
-                          dirty &&
-                          !window.confirm("Replace unsaved changes?")
-                        ) {
-                          return;
-                        }
-                        const request: RevertRequest = {
-                          id: ++revertRequestIdRef.current,
-                          accountId: requestAccount,
-                          revisionId: revision.id,
-                          draftGeneration: draftGenerationRef.current,
-                        };
-                        revertRequestRef.current = request;
-                        setActionError(null);
-                        setRevertingRevisionId(revision.id);
-                        setSelectedRevisionId(revision.id);
-                      }}
-                    >
-                      Revert
-                    </Button>
+                    <div className="mt-3 flex justify-end">
+                      <Button
+                        variant="primary"
+                        className="h-8! w-full px-3! text-[0.7rem]! sm:w-auto"
+                        disabled={revertingRevisionId !== null || isSaving}
+                        onClick={() => {
+                          const requestAccount = accountIdRef.current;
+                          if (!requestAccount) return;
+                          if (
+                            dirty &&
+                            !window.confirm("Replace unsaved changes?")
+                          ) {
+                            return;
+                          }
+                          const request: RevertRequest = {
+                            id: ++revertRequestIdRef.current,
+                            accountId: requestAccount,
+                            accountGeneration:
+                              getCustomThemeAccountGeneration(),
+                            revisionId: revision.id,
+                            draftGeneration: draftGenerationRef.current,
+                          };
+                          revertRequestRef.current = request;
+                          setActionError(null);
+                          setRevertingRevisionId(revision.id);
+                          setSelectedRevisionId(revision.id);
+                        }}
+                      >
+                        {revertingRevisionId === revision.id
+                          ? "Reverting…"
+                          : "Revert"}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-          {selectedRevisionId && revisionDetailQuery.isFetching ? (
-            <p className="mt-3 text-xs text-(--muted)">
-              Loading selected revision…
-            </p>
-          ) : null}
-        </aside>
+                </li>
+              ))}
+            </ul>
+            {selectedRevisionId && revisionDetailQuery.isFetching ? (
+              <p className="mt-3 text-xs text-(--muted)">
+                Loading selected revision…
+              </p>
+            ) : null}
+          </aside>
+        </div>
       ) : null}
     </div>
   );
