@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate, useNavigation } from "react-router";
 import {
   VISIT_LINK_PARAM,
   VISIT_MESSAGE_PARAM,
@@ -51,6 +51,7 @@ let reported = false;
 export function VisitCapture() {
   const { pathname, search, state } = useLocation();
   const navigate = useNavigate();
+  const navigation = useNavigation();
   const { data: user } = useCurrentUser();
   const { mutateAsync: record } = useRecordVisit();
   const { mutateAsync: claim } = useClaimVisits();
@@ -104,10 +105,11 @@ export function VisitCapture() {
   });
 
   // On every change of the address: a page that tidies its own parameters
-  // at the same moment can put these back.
+  // at the same moment can put these back. Not while the visitor is on the
+  // way to another page: replacing the address would cancel that.
   useEffect(() => {
-    if (settled) removeVisitParams();
-  }, [settled, search]);
+    if (settled && navigation.state === "idle") removeVisitParams();
+  }, [settled, search, navigation.state]);
 
   useEffect(() => {
     if (reported) return undefined;
