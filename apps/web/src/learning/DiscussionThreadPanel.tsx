@@ -1802,8 +1802,16 @@ function ThreadReplyEntry({
   const [updateError, setUpdateError] = useState("");
   const replyClientId = getClientEntityId(reply);
   const replyServerId = getServerEntityId(reply);
-  const { editing, editDraft, editUnsaved, setEditText, putEditBack } =
-    useKeptReplyEdit(reply);
+  const {
+    editing,
+    editDraft,
+    editUnsaved,
+    editorRound,
+    editorFocus,
+    setEditText,
+    typeEdit,
+    putEditBack,
+  } = useKeptReplyEdit(reply);
   const [whoReactedOpen, setWhoReactedOpen] = useState(false);
   const deletion = useOptimisticDeletion("reply", replyClientId, replyServerId);
   const isEditing = optimisticEditCoordinator.isEditing("reply", replyClientId);
@@ -1936,12 +1944,13 @@ function ThreadReplyEntry({
               {editing && canParticipate ? (
                 <div data-unsaved-writing={editUnsaved || undefined}>
                   <InlineEditForm
-                    documentId={`thread-reply-edit-${reply.id}`}
+                    documentId={`thread-reply-edit-${reply.id}-${editorRound}`}
+                    autoFocus={editorFocus}
                     label={`Edit reply by ${reply.name}`}
                     value={editDraft}
                     courseId={courseId}
                     mentionsEnabled={true}
-                    onChange={(value) => setEditText(value.markdown)}
+                    onChange={(value) => typeEdit(value.markdown)}
                     onCancel={() => {
                       setEditText(null);
                       setUpdateError("");
