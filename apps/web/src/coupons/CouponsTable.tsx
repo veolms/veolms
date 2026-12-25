@@ -139,8 +139,10 @@ export function CouponsTable({
               className={`item-look relative flex items-center gap-4.5 px-5.5 py-3.5 transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[750px]/coupons:gap-3.5 @max-[750px]/coupons:px-4.5 group-data-compact/coupons:gap-3 group-data-compact/coupons:px-3.5 @max-[370px]/coupons:gap-2.5! @max-[370px]/coupons:p-3! @max-[310px]/coupons:gap-1.75! @max-[310px]/coupons:px-2.25! ${openRowLineClasses}`}
             >
               <CouponTicketStub
-                discountType={coupon.discountType}
-                discountValue={coupon.discountValue}
+                discountType={
+                  coupon.upToPercent ? "percentage" : coupon.discountType
+                }
+                discountValue={coupon.upToPercent ?? coupon.discountValue}
                 status={status}
               />
               <div className="min-w-0 flex-1">
