@@ -10,6 +10,7 @@ import type {
   NotificationDeliveryLane,
   NotificationDeliveryTable,
 } from "@veolms/database";
+import { QUIET_HOURS_URGENT_TYPES } from "@veolms/contracts";
 import { sql, type Kysely, type Selectable } from "kysely";
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
 import { escapeLikePattern } from "../../lib/like-pattern.ts";
@@ -197,6 +198,24 @@ export async function markUnread(
     .executeTakeFirst();
 }
 
+/** One thing was dealt with for all of these people: its notices are read. */
+export async function markLinkRead(
+  database: DatabaseExecutor,
+  userIds: readonly string[],
+  type: string,
+  deepLink: string,
+): Promise<void> {
+  if (!userIds.length) return;
+  await database
+    .updateTable("notifications")
+    .set({ read_at: new Date() })
+    .where("recipient_user_id", "in", userIds)
+    .where("type", "=", type)
+    .where("deep_link", "=", deepLink)
+    .where("read_at", "is", null)
+    .execute();
+}
+
 export async function markAllRead(
   database: DatabaseExecutor,
   userId: string,
@@ -334,6 +353,7 @@ export async function createNotification(
       title: input.title,
       body: input.body,
       deep_link: input.deepLink,
+      breaks_quiet_hours: QUIET_HOURS_URGENT_TYPES.includes(input.type),
       read_at: null,
       archived_at: null,
     })
@@ -462,6 +482,7 @@ export async function claimEmailDeliveries(
               select 1
               from notifications n
               where n.id = notification_deliveries.notification_id
+                and not n.breaks_quiet_hours
                 and (
                   exists (
                     select 1

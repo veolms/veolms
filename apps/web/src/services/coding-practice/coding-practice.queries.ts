@@ -1,5 +1,5 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import { getApiError } from "../../lib/api-error";
+import { getApiError, isFinalRefusal } from "../../lib/api-error";
 import { codingKeys } from "./coding-practice.keys";
 import { codingPracticeService } from "./coding-practice.service";
 
@@ -100,22 +100,64 @@ export function prefetchCodingPractice(
 
 /** How often a submit still being checked is looked at, when no stream says so. */
 const CHECK_POLL_MS = 10_000;
+/** After this long, a check is looked at only once a minute. */
+const CHECK_FAST_POLL_FOR_MS = 2 * 60_000;
+const CHECK_SLOW_POLL_MS = 60_000;
+
+/** How often a watched check is read: fast at first, then once a minute. */
+function checkPollInterval(pollSince: number | null | undefined) {
+  return !pollSince
+    ? false
+    : Date.now() - pollSince < CHECK_FAST_POLL_FOR_MS
+      ? CHECK_POLL_MS
+      : CHECK_SLOW_POLL_MS;
+}
+
+/**
+ * One submit of mine, read by the attempt id it was sent with: how a watched
+ * check ends, even when newer submits have pushed it out of the history list.
+ * A 404 means the submit is gone, so the watcher stops.
+ */
+export function useCodingAttempt(
+  assignmentId: string | null | undefined,
+  attemptId: string | null | undefined,
+  options?: { pollSince?: number | null },
+) {
+  const pollSince = options?.pollSince;
+  return useQuery({
+    queryKey: codingKeys.attempt(assignmentId ?? "none", attemptId ?? "none"),
+    queryFn: () => codingPracticeService.getAttempt(assignmentId!, attemptId!),
+    enabled: Boolean(assignmentId && attemptId),
+    staleTime: 0,
+    retry: (count, error) =>
+      count < 2 && !isFinalRefusal(getApiError(error).status),
+    refetchIntervalInBackground: true,
+    // A final refusal (gone, no access) will not change by asking again; a
+    // signed-out session or "too many requests" will, so those go on.
+    refetchInterval: (query) =>
+      query.state.error && isFinalRefusal(getApiError(query.state.error).status)
+        ? false
+        : checkPollInterval(pollSince),
+  });
+}
 
 export function useCodingSubmissions(
   assignmentId: string | null | undefined,
-  /** `pollUntil`: read again every 10 s until this time (ms since 1970). */
-  options?: { enabled?: boolean; pollUntil?: number | null },
+  /**
+   * `pollSince`: a check began being watched at this time (ms since 1970);
+   * read again every 10 s, then every minute, until it is left out.
+   */
+  options?: { enabled?: boolean; pollSince?: number | null },
 ) {
-  const pollUntil = options?.pollUntil;
+  const pollSince = options?.pollSince;
   return useQuery({
     queryKey: codingKeys.submissions(assignmentId ?? "none"),
     queryFn: () => codingPracticeService.listSubmissions(assignmentId!),
     enabled: Boolean(assignmentId) && (options?.enabled ?? true),
     staleTime: 15_000,
-    // A tab in the background still gives up on time, so it must look too.
+    // A check can end while the tab is in the background.
     refetchIntervalInBackground: true,
-    refetchInterval: () =>
-      pollUntil && Date.now() < pollUntil ? CHECK_POLL_MS : false,
+    refetchInterval: () => checkPollInterval(pollSince),
   });
 }
 

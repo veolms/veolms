@@ -24,6 +24,11 @@ import type {
 } from "@veolms/contracts";
 import { SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
 import { AppError } from "../../lib/errors.ts";
+import {
+  IMAGE_SIZE_HEAD_BYTES,
+  readImageSize,
+  type ImageSize,
+} from "../../lib/image-size.ts";
 import type { AppServices } from "../../services/index.ts";
 import { ADMIN_ROLE } from "../auth/index.ts";
 import {
@@ -555,6 +560,9 @@ export interface VideoAssetForPlayback {
   storageKey: string | null;
   durationSeconds: number | string | null;
 }
+
+/** How far into a JPEG its size is looked for, behind its metadata. */
+const JPEG_SIZE_SEARCH_BYTES = 1024 * 1024;
 
 export function createMediaService({
   database,
@@ -1239,6 +1247,42 @@ export function createMediaService({
       if (await hasAcademyPermission(database, userId, key)) return true;
     }
     return false;
+  }
+
+  /**
+   * The width and height of an uploaded PNG, JPEG or WebP, read from the
+   * file itself; null when the file is missing or is not such a picture.
+   */
+  async function readPictureSize(media: {
+    mime_type: string;
+    storage_key: string;
+  }): Promise<ImageSize | null> {
+    const type = baseMimeType(media.mime_type);
+    if (
+      type !== "image/png" &&
+      type !== "image/jpeg" &&
+      type !== "image/webp"
+    ) {
+      return null;
+    }
+    // The start is nearly always enough. A JPEG's size can stand behind more
+    // metadata than that, so one not found there is looked for further on.
+    for (const limit of [IMAGE_SIZE_HEAD_BYTES, JPEG_SIZE_SEARCH_BYTES]) {
+      const file = await services.storage.getObject(media.storage_key, {
+        range: `bytes=0-${limit - 1}`,
+      });
+      if (!file) return null;
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      for await (const chunk of file.body) {
+        chunks.push(Buffer.from(chunk));
+        bytes += chunk.length;
+        if (bytes >= limit) break;
+      }
+      const size = readImageSize(Buffer.concat(chunks), type);
+      if (size || type !== "image/jpeg" || bytes < limit) return size;
+    }
+    return null;
   }
 
   /**
@@ -3430,7 +3474,7 @@ export function createMediaService({
     rawBody?: Buffer;
     body: VeoMediaWebhookPayload;
     logger?: FastifyBaseLogger;
-  }): Promise<{ success: boolean; status: string }> {
+  }): Promise<{ success: boolean; status: string; keyCheck?: string }> {
     const secret = services.config?.VEO_MEDIA_WEBHOOK_SECRET;
     const signature = headers["veolms-signature"];
     if (
@@ -3457,7 +3501,17 @@ export function createMediaService({
         { type: body.type, veoMediaVideoId: video?.id },
         "[veo-media-webhook] Ignoring an event for no video of ours",
       );
-      return { success: true, status: "ignored" };
+      const { VEO_MEDIA_API_KEY, STORAGE_ACCESS_KEY_ID } = services.config;
+      return {
+        success: true,
+        status: "ignored",
+        // Tells `pnpm connect:media` which video and storage keys this process
+        // runs with: the webhook secret can stay the same, so it proves nothing.
+        keyCheck: crypto
+          .createHmac("sha256", secret)
+          .update(`${VEO_MEDIA_API_KEY ?? ""}:${STORAGE_ACCESS_KEY_ID ?? ""}`)
+          .digest("hex"),
+      };
     }
 
     const result = await database.transaction().execute(async (trx) => {
@@ -3654,6 +3708,7 @@ export function createMediaService({
     cancelTranscodeJob,
     getMediaAsset,
     getMediaAssets,
+    readPictureSize,
     getImageVariantManifest,
     getMediaSource,
     getVideoJobProgress,

@@ -3,13 +3,15 @@ import { useCallback, useId, useLayoutEffect, useRef } from "react";
 const OVERLAY_HISTORY_STATE_KEY = "__veolmsOverlayHistoryEntry";
 
 interface BackDismissLayer {
-  dismiss: () => void;
+  /** `false`: it stays open (it asks first), and keeps its Back entry. */
+  dismiss: () => unknown;
 }
 
 interface UseBackDismissOptions {
   enabled?: boolean;
   open: boolean;
-  onDismiss: () => void;
+  /** `false`: it stays open (it asks first), and keeps its Back entry. */
+  onDismiss: () => unknown;
 }
 
 const activeLayers = new Map<string, BackDismissLayer>();
@@ -17,6 +19,8 @@ let currentHistoryEntryId: string | null = null;
 let historyListenerAttached = false;
 let staleEntryCleanupFrame: number | null = null;
 let activeLayerRestorationFrame: number | null = null;
+/** `beneathBackEntry` is stepping off the top entry; nothing closes. */
+let steppingBeneath = false;
 
 const getOverlayHistoryEntryId = (state: unknown) => {
   if (typeof state !== "object" || state === null) return null;
@@ -57,7 +61,8 @@ const layerHistoryState = (historyState: object, entryId: string) => {
   };
 };
 
-const scheduleActiveLayerRestoration = () => {
+/** Gives the topmost open layer its Back entry again, if it lost it. */
+export const scheduleActiveLayerRestoration = () => {
   if (activeLayerRestorationFrame !== null) return;
 
   activeLayerRestorationFrame = window.requestAnimationFrame(() => {
@@ -88,6 +93,7 @@ const handlePopState = (event: PopStateEvent) => {
   const leavingEntryId = currentHistoryEntryId;
   const nextEntryId = getOverlayHistoryEntryId(event.state);
   currentHistoryEntryId = nextEntryId;
+  if (steppingBeneath) return;
 
   if (leavingEntryId !== null) {
     const leavingLayer = activeLayers.get(leavingEntryId);
@@ -99,8 +105,7 @@ const handlePopState = (event: PopStateEvent) => {
         leavingEntryId,
         leavingLayer,
       ];
-      activeLayers.delete(topmostEntryId);
-      topmostLayer.dismiss();
+      if (topmostLayer.dismiss() !== false) activeLayers.delete(topmostEntryId);
     }
   }
 
@@ -152,6 +157,37 @@ const unregisterBackDismissLayer = (entryId: string) => {
       window.history.back();
   });
 };
+
+/**
+ * Changes the address under an open panel (the next item, the list without
+ * it). Made on top of the panel's own Back entry, the change would overwrite
+ * that entry and leave the old address under it as one more stop for Back.
+ * So the entry goes first; the panel, if still open, asks for it again with
+ * `scheduleActiveLayerRestoration` once the address has changed.
+ */
+export function beneathBackEntry(navigate: () => void): void {
+  if (steppingBeneath) return;
+  const entryId = getOverlayHistoryEntryId(window.history.state);
+  if (entryId === null || !activeLayers.has(entryId)) {
+    // Not inside a Back that is just arriving: the router would drop this.
+    window.setTimeout(navigate, 0);
+    return;
+  }
+  steppingBeneath = true;
+  const finish = () => {
+    if (!steppingBeneath) return;
+    steppingBeneath = false;
+    window.removeEventListener("popstate", onPopState);
+    window.clearTimeout(fallbackTimer);
+    window.setTimeout(navigate, 0);
+  };
+  const onPopState = () => finish();
+  // After the module's own listener, which reads `steppingBeneath`.
+  ensureHistoryListener();
+  window.addEventListener("popstate", onPopState);
+  const fallbackTimer = window.setTimeout(finish, 1000);
+  window.history.back();
+}
 
 /**
  * Adds a same-URL history layer while a transient surface is open. Browser or

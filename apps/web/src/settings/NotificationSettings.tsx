@@ -8,6 +8,7 @@ import { BellRingingIcon as BellRinging } from "@phosphor-icons/react/BellRingin
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { ChatCircleDotsIcon as ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
+import { MegaphoneIcon as Megaphone } from "@phosphor-icons/react/Megaphone";
 import { MoonStarsIcon as MoonStars } from "@phosphor-icons/react/MoonStars";
 import { ReceiptIcon as Receipt } from "@phosphor-icons/react/Receipt";
 import { TrophyIcon as Trophy } from "@phosphor-icons/react/Trophy";
@@ -25,6 +26,7 @@ import {
 import { SettingRow, SettingsToggle } from "./SettingsControls";
 import { ChatChannelRow } from "./ChatChannelRow";
 import { CalendarInvitesRow } from "./CalendarInvitesRow";
+import { WhatsAppOffersRow } from "./WhatsAppOffersRow";
 import DailyQuietHoursCard from "./DailyQuietHoursCard";
 import { useQuietHoursSettings } from "./useQuietHoursSettings";
 
@@ -36,6 +38,8 @@ const discussionTypes = OPTIONAL_NOTIFICATION_GROUPS.discussions;
 const reminderTypes = OPTIONAL_NOTIFICATION_GROUPS.reminders;
 const achievementTypes = OPTIONAL_NOTIFICATION_GROUPS.achievements;
 const purchaseTypes = OPTIONAL_NOTIFICATION_GROUPS.purchases;
+// The academy's own emails (offers, launches): email only.
+const marketingTypes = OPTIONAL_NOTIFICATION_GROUPS.marketing;
 const channels = ["in_app", "email"] as const;
 
 function preferenceKey(type: string, channel: NotificationChannel): string {
@@ -133,54 +137,6 @@ export function NotificationSettings({
                     : "Saved automatically"}
         </span>
       </header>
-      <section className="settings-section" aria-labelledby="quiet-heading">
-        <header className="settings-section__heading">
-          <MoonStars size={20} weight="duotone" />
-          <div>
-            <h3 id="quiet-heading">Daily quiet hours</h3>
-            <p>Set it once. Quiet hours repeat automatically every day.</p>
-          </div>
-          {quietHours.isLoading ? (
-            <span
-              className="ml-auto inline-block h-7 w-12 shrink-0 motion-safe:animate-pulse rounded-full bg-[color-mix(in_srgb,var(--text)_8%,transparent)]"
-              aria-hidden="true"
-            />
-          ) : (
-            <SettingsToggle
-              className="ml-auto align-middle"
-              checked={quietHours.schedule.enabled}
-              onChange={(enabled) =>
-                quietHours.setSchedule({ ...quietHours.schedule, enabled })
-              }
-              label="Daily quiet hours"
-              disabled={quietHoursDisabled}
-            />
-          )}
-        </header>
-        <DailyQuietHoursCard
-          schedule={quietHours.schedule}
-          override={quietHours.override}
-          timeZone={quietHours.timeZone}
-          active={quietHours.active}
-          windowEndsAt={quietHours.windowEndsAt}
-          hasSavedSchedule={quietHours.hasSavedSchedule}
-          saveStatus={quietHours.saveStatus}
-          saveError={quietHours.saveError}
-          loading={quietHours.isLoading}
-          loadError={quietHours.isError}
-          onRetryLoad={quietHours.retry}
-          disabled={quietHoursDisabled}
-          onScheduleChange={quietHours.setSchedule}
-          onSetOverride={quietHours.setOverride}
-          onRemoveOverride={quietHours.removeOverride}
-          onOverrideExpired={quietHours.overrideExpired}
-          onRetrySave={() => {
-            void quietHours.retrySave().catch(() => undefined);
-          }}
-          onRefreshState={quietHours.refresh}
-          onValidationChange={setQuietHoursInvalid}
-        />
-      </section>
 
       <section className="settings-section" aria-labelledby="delivery-heading">
         <header className="settings-section__heading">
@@ -221,6 +177,7 @@ export function NotificationSettings({
           </SettingRow>
           {isAuthenticated ? <ChatChannelRow /> : null}
           {isAuthenticated ? <CalendarInvitesRow /> : null}
+          {isAuthenticated ? <WhatsAppOffersRow /> : null}
         </div>
       </section>
 
@@ -295,7 +252,66 @@ export function NotificationSettings({
               disabled={!isAuthenticated || query.isPending || update.isPending}
             />
           </SettingRow>
+          <SettingRow
+            icon={Megaphone}
+            label="Offers and announcements"
+            note="Emails from the academy about new courses, workshops and offers. Receipts and sign-in codes always arrive."
+          >
+            <SettingsToggle
+              checked={marketingTypes.every((type) => isEnabled(type, "email"))}
+              onChange={(enabled) => save(marketingTypes, ["email"], enabled)}
+              label="Offers and announcements"
+              disabled={!isAuthenticated || query.isPending || update.isPending}
+            />
+          </SettingRow>
         </div>
+      </section>
+      <section className="settings-section" aria-labelledby="quiet-heading">
+        <header className="settings-section__heading">
+          <MoonStars size={20} weight="duotone" />
+          <div>
+            <h3 id="quiet-heading">Daily quiet hours</h3>
+            <p>Set it once. Quiet hours repeat automatically every day.</p>
+          </div>
+          {quietHours.isLoading ? (
+            <span
+              className="ml-auto inline-block h-7 w-12 shrink-0 motion-safe:animate-pulse rounded-full bg-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+              aria-hidden="true"
+            />
+          ) : (
+            <SettingsToggle
+              className="ml-auto align-middle"
+              checked={quietHours.schedule.enabled}
+              onChange={(enabled) =>
+                quietHours.setSchedule({ ...quietHours.schedule, enabled })
+              }
+              label="Daily quiet hours"
+              disabled={quietHoursDisabled}
+            />
+          )}
+        </header>
+        <DailyQuietHoursCard
+          schedule={quietHours.schedule}
+          override={quietHours.override}
+          timeZone={quietHours.timeZone}
+          active={quietHours.active}
+          windowEndsAt={quietHours.windowEndsAt}
+          hasSavedSchedule={quietHours.hasSavedSchedule}
+          saveStatus={quietHours.saveStatus}
+          saveError={quietHours.saveError}
+          loading={quietHours.isLoading}
+          loadError={quietHours.isError}
+          disabled={quietHoursDisabled}
+          onScheduleChange={quietHours.setSchedule}
+          onSetOverride={quietHours.setOverride}
+          onRemoveOverride={quietHours.removeOverride}
+          onOverrideExpired={quietHours.overrideExpired}
+          onRetrySave={() => {
+            void quietHours.retrySave().catch(() => undefined);
+          }}
+          onRefreshState={quietHours.refresh}
+          onValidationChange={setQuietHoursInvalid}
+        />
       </section>
     </div>
   );

@@ -13,7 +13,6 @@ import type { ReactNode } from "react";
 import { Outlet, useLocation } from "react-router";
 import type { GuestHomePageResponse, CourseSummary } from "@veolms/contracts";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
-import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import type { ToastMessage } from "../../ToastNotification";
 import type { LearningCourse } from "../../StudentPages";
 import type { CourseQuickFilterCounts } from "../../courses/catalogue";
@@ -70,8 +69,7 @@ import {
   PlatformPage,
   TeamPage,
   InvitePage,
-  CouponBuilderPage,
-  CouponsAccessDenied,
+  MarketingPage,
   WorkshopBuilderPage,
   WorkshopsAccessDenied,
   WorkshopsHome,
@@ -625,37 +623,6 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "coupon-builder") {
-      if (!isAuthReady) {
-        return (
-          <main
-            data-coupon-surface=""
-            className="mx-auto w-full max-w-[1320px]"
-          >
-            <CenteredLoadingSpinner
-              label="Loading coupon builder"
-              className="min-h-52 py-24"
-            />
-          </main>
-        );
-      }
-      if (!activeUser || !isStaffRole(userRoles)) {
-        return (
-          <Suspense fallback={<AcademyPageFallback />}>
-            <CouponsAccessDenied onNavigatePage={onNavigatePage} />
-          </Suspense>
-        );
-      }
-      return (
-        <Suspense fallback={<AcademyPageFallback />}>
-          <CouponBuilderPage
-            couponId={couponId}
-            onNavigatePage={onNavigatePage}
-            setNotice={setNotice}
-          />
-        </Suspense>
-      );
-    }
     if (surfacePage === "home-page-settings") {
       // The Home Page screen moved into the Platform page. Only the route
       // itself leads on: a lesson opened from the old address shows no
@@ -738,10 +705,32 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "coupons" || isSectionPage("Coupons")) {
+    if (surfacePage === "marketing" || isSectionPage("Marketing")) {
+      if (!isAuthReady) return <AcademyRouteSkeleton page="marketing" />;
+      return (
+        <Suspense fallback={<AcademyRouteSkeleton page="marketing" />}>
+          <MarketingPage
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
+        </Suspense>
+      );
+    }
+    if (
+      surfacePage === "coupons" ||
+      // One coupon, or a new one: the same page with its panel open.
+      surfacePage === "coupon-builder" ||
+      isSectionPage("Coupons")
+    ) {
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="coupons" />}>
-          <CouponsPage onNavigatePage={onNavigatePage} setNotice={setNotice} />
+          <CouponsPage
+            openCoupon={
+              surfacePage === "coupon-builder" ? (couponId ?? "create") : null
+            }
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
         </Suspense>
       );
     }

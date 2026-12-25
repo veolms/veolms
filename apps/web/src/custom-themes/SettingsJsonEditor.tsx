@@ -27,6 +27,7 @@ import type {
 import { SETTINGS_DOCUMENT_MAX_BYTES } from "@veolms/contracts/settings";
 
 import { Button } from "../components/Button";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 import { getApiError } from "../lib/api-error";
 import { formatExactTime } from "../lib/timeAgo";
 import {
@@ -48,8 +49,8 @@ import {
 import { authStore } from "../store/auth.store";
 import {
   activateCustomTheme,
+  claimThemeChoice,
   getCustomThemeAccountGeneration,
-  invalidateThemeActions,
   isCustomThemeAccountCurrent,
 } from "./customThemeRuntime";
 import {
@@ -70,12 +71,16 @@ import {
 } from "./SettingsJsonEditorSkeleton";
 import { snapshotFromRecord } from "./settingsJsonRouting";
 import { createThemeFromPalette, type ThemeMode } from "./themeKit";
+import { UnsavedSettingsGuard } from "./UnsavedSettingsGuard";
 
 const SettingsJsonMonacoEditor = lazy(
   () => import("./monaco/SettingsJsonMonacoEditor"),
 );
 
 const SETTINGS_THEME_NAME = "My theme";
+
+const FOCUSABLE =
+  "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [contenteditable=true], [tabindex]:not([tabindex='-1'])";
 
 /** Stable identity keeps the editor's marker effect from running needlessly. */
 const NO_ISSUES: readonly SettingsValidationIssue[] = [];
@@ -199,6 +204,8 @@ export default function SettingsJsonEditor({
   // Bumped by every draft change (typing, import, load) so an async file read
   // that finishes later cannot replace a newer document.
   const draftGenerationRef = useRef(0);
+  const historyTriggerRef = useRef<HTMLButtonElement>(null);
+  const historyPanelRef = useRef<HTMLElement>(null);
   const revertRequestRef = useRef<RevertRequest | null>(null);
   const revertRequestIdRef = useRef(0);
   const renameEditRef = useRef<RenameEdit | null>(null);
@@ -262,6 +269,52 @@ export default function SettingsJsonEditor({
     invalidateRevertRequest();
     clearRenameEdit();
   }, [clearRenameEdit, invalidateRevertRequest]);
+
+  // The history panel behaves like a dialog: focus moves in when it opens,
+  // Tab stays inside it, and closing puts focus back on the History button.
+  useEffect(() => {
+    if (!historyOpen) return;
+    const panel = historyPanelRef.current;
+    if (!panel) return;
+    const trigger = historyTriggerRef.current;
+    panel.focus({ preventScroll: true });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeHistory();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+        (item) => item.getClientRects().length > 0,
+      );
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first || !last) {
+        event.preventDefault();
+        panel.focus({ preventScroll: true });
+        return;
+      }
+      const active = document.activeElement;
+      const outside = !panel.contains(active);
+      if (event.shiftKey) {
+        if (outside || active === first || active === panel) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (outside || active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, [closeHistory, historyOpen]);
 
   const loadThemeDocument = useCallback(
     (document: ThemeDocument, key: string, revision: number | null) => {
@@ -564,7 +617,7 @@ export default function SettingsJsonEditor({
       // Reverting is an Apply of the historical snapshot, not a draft load:
       // it saves immediately and paints the restored theme once accepted.
       claimSettingsWriteIntent();
-      const applyThemeGeneration = invalidateThemeActions();
+      const applyThemeGeneration = claimThemeChoice();
       const submittedText = textRef.current;
       const sequence = detail.sequence;
       setActionError(null);
@@ -669,8 +722,13 @@ export default function SettingsJsonEditor({
     loadedOnceRef.current = null;
     const result = await settingsQuery.refetch();
     if (!isCurrentAccount(requestAccount, requestAccountGeneration)) return;
-    const saved = result.data?.settings;
     loadedOnceRef.current = requestScope;
+    // A failed read still carries the older data; it must not replace the draft.
+    if (result.isError) {
+      setActionError(result.error.message);
+      return;
+    }
+    const saved = result.data?.settings;
     // Typing or importing while the reload was waiting makes this draft newer
     // than the server answer; keep it instead of replacing it.
     if (draftGenerationRef.current !== requestGeneration) return;
@@ -711,7 +769,7 @@ export default function SettingsJsonEditor({
     // settings intent than any palette sync still in flight, and it makes a
     // pending palette transition stale.
     claimSettingsWriteIntent();
-    const applyThemeGeneration = invalidateThemeActions();
+    const applyThemeGeneration = claimThemeChoice();
     const origin = themeRevealOriginFromClick(event) ?? undefined;
     setActionError(null);
     setNotice(null);
@@ -753,22 +811,22 @@ export default function SettingsJsonEditor({
       setActionError(error.message);
     };
 
+    // Awaited, not passed to `mutate`: its callbacks are dropped once the
+    // editor unmounts, and a theme saved while leaving must still be applied.
     if (record) {
-      applySettings.mutate(
-        {
+      void applySettings
+        .mutateAsync({
           accountId: initiatingAccount,
           revision: baseRevision ?? record.revision,
           settings: document,
-        },
-        { onSuccess, onError },
-      );
+        })
+        .then(onSuccess, onError);
       return;
     }
 
-    createSettings.mutate(
-      { accountId: initiatingAccount, settings: document },
-      { onSuccess, onError },
-    );
+    void createSettings
+      .mutateAsync({ accountId: initiatingAccount, settings: document })
+      .then(onSuccess, onError);
   };
 
   // The file stays plain JSON, so a learner can keep it in a repository or
@@ -955,7 +1013,8 @@ export default function SettingsJsonEditor({
     return <SettingsJsonEditorSkeleton status="Loading your settings…" />;
   }
 
-  if (settingsQuery.isError) {
+  // A failed background refresh must not take away a file already open.
+  if (settingsQuery.isError && !loadedForAccount) {
     return (
       <ErrorState
         title="Could not load your settings"
@@ -987,6 +1046,7 @@ export default function SettingsJsonEditor({
 
   return (
     <div className="settings-content flex min-h-0 flex-1 flex-col">
+      <UnsavedSettingsGuard dirty={dirty} />
       <section
         aria-label="settings.json editor"
         className="flex min-h-96 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-(--border-strong) bg-(--card-surface) shadow-(--card-shadow)"
@@ -1065,6 +1125,7 @@ export default function SettingsJsonEditor({
               Export
             </Button>
             <Button
+              ref={historyTriggerRef}
               variant="quiet"
               className="h-8! w-full gap-1.5! px-2.5! text-[0.7rem]! sm:w-auto"
               onClick={() => setHistoryOpen(true)}
@@ -1146,15 +1207,19 @@ export default function SettingsJsonEditor({
         </div>
       </section>
       {historyOpen ? (
-        <div
-          className="fixed inset-0 z-30 flex justify-center overflow-y-auto bg-black/25 p-3 pt-14 sm:justify-end sm:p-4 sm:pt-20"
+        <ModalOverlay
+          className="z-30 items-start! justify-center overflow-y-auto bg-black/25 sm:justify-end"
           onClick={(event) => {
             if (event.target === event.currentTarget) closeHistory();
           }}
         >
           <aside
+            ref={historyPanelRef}
+            role="dialog"
+            aria-modal="true"
             aria-label="Theme revision history"
-            className="h-fit w-full max-w-md rounded-2xl border border-(--border-strong) bg-(--card-surface) p-3 shadow-(--card-shadow) sm:p-4"
+            tabIndex={-1}
+            className="mt-10 h-fit w-full max-w-md rounded-2xl border border-(--border-strong) bg-(--card-surface) p-3 shadow-(--card-shadow) focus:outline-none sm:mt-16 sm:p-4"
           >
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="m-0 text-sm font-bold text-(--text)">
@@ -1290,7 +1355,7 @@ export default function SettingsJsonEditor({
               </p>
             ) : null}
           </aside>
-        </div>
+        </ModalOverlay>
       ) : null}
     </div>
   );

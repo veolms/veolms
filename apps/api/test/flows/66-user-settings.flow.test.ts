@@ -17,6 +17,7 @@ import {
   type SettingsDocument,
   type SettingsRecord,
   type SettingsResponse,
+  type SettingsRevisionListResponse,
   type ThemeDocument,
   type ThemeTokenSet,
   type ThemeTokens,
@@ -456,10 +457,7 @@ await test("applying a palette already in history updates settings without dupli
   );
   assert.equal(coolApplied.revision, 2);
 
-  type Revisions = {
-    revisions: Array<{ sequence: number; themeName: string }>;
-  };
-  const before = ok<Revisions>(
+  const before = ok<SettingsRevisionListResponse>(
     await learner.client.get("/v1/settings/revisions"),
   );
   assert.deepEqual(
@@ -477,7 +475,7 @@ await test("applying a palette already in history updates settings without dupli
   );
   assert.equal(reverted.revision, 3);
   assert.deepEqual(reverted.settings.methods.theme.tokens, warm);
-  const afterRevert = ok<Revisions>(
+  const afterRevert = ok<SettingsRevisionListResponse>(
     await learner.client.get("/v1/settings/revisions"),
   );
   assert.deepEqual(
@@ -495,7 +493,7 @@ await test("applying a palette already in history updates settings without dupli
     }),
   );
   assert.equal(coolAgain.revision, 4);
-  const afterSecondReturn = ok<Revisions>(
+  const afterSecondReturn = ok<SettingsRevisionListResponse>(
     await learner.client.get("/v1/settings/revisions"),
   );
   assert.deepEqual(

@@ -17,11 +17,13 @@ import {
 } from "../themeViewTransition";
 import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
 import {
+  claimThemeChoice,
   deactivateCustomTheme,
   getCustomThemeAccountGeneration,
-  getThemeActionGeneration,
+  getCustomThemeAccountId,
   isCustomThemeAccountCurrent,
-  isCustomThemeActionCurrent,
+  isCustomThemeSuspended,
+  isThemeChoiceCurrent,
 } from "../../custom-themes/customThemeRuntime";
 import { queueSettingsPaletteSync } from "../../custom-themes/settingsSync";
 import { authStore } from "../../store/auth.store";
@@ -455,11 +457,11 @@ export function useAppearanceControls({
     // A pending palette belongs to the account that chose it. Signing in as
     // someone else before the stylesheet arrives must neither paint nor save
     // it for the new account.
+    const runtimeAccountId = getCustomThemeAccountId();
     const accountId = authStore.getState().user?.id ?? null;
     const accountGeneration = getCustomThemeAccountGeneration();
     const isInitiatingAccountCurrent = () =>
-      (authStore.getState().user?.id ?? null) === accountId &&
-      isCustomThemeAccountCurrent(accountId, accountGeneration);
+      isCustomThemeAccountCurrent(runtimeAccountId, accountGeneration);
     // Choosing a built-in palette is choosing to leave a custom theme, but
     // only once its stylesheet is actually ready: a failed or superseded load
     // must leave the current custom theme in place.
@@ -471,9 +473,10 @@ export function useAppearanceControls({
     paletteSelectionPendingRef.current = true;
     // A preview still loading behind this choice must not paint over it later.
     paletteStyleRequestRef.current += 1;
-    // Shared theme-action identity: a later custom-theme Apply changes it and
-    // invalidates this palette choice. Closing the menu does not.
-    const actionGeneration = getThemeActionGeneration();
+    // Shared theme-choice identity: this choice makes an older Apply still
+    // saving stale, and a later Apply makes this choice stale. Previews and
+    // closing the menu change nothing.
+    const choiceGeneration = claimThemeChoice();
     // Only the newest confirmed choice may clear the pending marker, so
     // closing the menu may revert previews again once it has settled.
     const releaseSelection = () => {
@@ -485,7 +488,7 @@ export function useAppearanceControls({
     // updates keep the committed selection and preview in sync.
     if (nextTheme === displayedAcademyTheme) {
       releaseSelection();
-      deactivateCustomTheme({ expectedGeneration: actionGeneration });
+      deactivateCustomTheme();
       setAcademyTheme(nextTheme);
       setPalettePreviewTheme(null);
       const writeIntent = claimSettingsWriteIntent();
@@ -499,12 +502,12 @@ export function useAppearanceControls({
           releaseSelection();
           return;
         }
-        if (!isCustomThemeActionCurrent(actionGeneration)) {
+        if (!isThemeChoiceCurrent(choiceGeneration)) {
           releaseSelection();
+          // Closing the menu left the preview for this choice to settle.
+          if (isCustomThemeSuspended()) revertPalettePreviewRef.current?.();
           return;
         }
-        deactivateCustomTheme({ expectedGeneration: actionGeneration });
-        const commitGeneration = getThemeActionGeneration();
         applyWithThemeViewTransition(
           () => {
             if (paletteSelectionRequestRef.current !== requestId) return;
@@ -512,7 +515,7 @@ export function useAppearanceControls({
               releaseSelection();
               return;
             }
-            if (!isCustomThemeActionCurrent(commitGeneration)) {
+            if (!isThemeChoiceCurrent(choiceGeneration)) {
               releaseSelection();
               return;
             }
@@ -521,6 +524,9 @@ export function useAppearanceControls({
             // an earlier save or palette sync.
             const writeIntent = claimSettingsWriteIntent();
             flushSync(() => {
+              // Only now: a choice that is superseded before it commits must
+              // leave the custom theme selected and saved.
+              deactivateCustomTheme();
               setAcademyTheme(nextTheme);
               setPalettePreviewTheme(null);
               commitPalette(nextTheme);
@@ -546,7 +552,12 @@ export function useAppearanceControls({
         if (paletteSelectionRequestRef.current !== requestId) return;
         releaseSelection();
         if (!isInitiatingAccountCurrent()) return;
-        if (!isCustomThemeActionCurrent(actionGeneration)) return;
+        if (
+          !isThemeChoiceCurrent(choiceGeneration) &&
+          !isCustomThemeSuspended()
+        ) {
+          return;
+        }
         revertPalettePreviewRef.current?.();
       });
   };

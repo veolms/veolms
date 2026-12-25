@@ -24,6 +24,8 @@ export interface NotificationTable {
   deep_link: string | null;
   read_at: Date | null;
   archived_at: Date | null;
+  /** Sent at once even in quiet hours (security, account suspended). */
+  breaks_quiet_hours: Generated<boolean>;
   created_at: Generated<Date>;
 }
 

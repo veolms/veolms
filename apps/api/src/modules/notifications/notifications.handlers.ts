@@ -24,6 +24,7 @@ import {
   supportAssignedEventSchema,
   supportReplyPostedEventSchema,
   supportTicketCreatedEventSchema,
+  whatsAppMessageReceivedEventSchema,
   accessValidityExtendedEventSchema,
   drmWatchWarningEventSchema,
   moderationUserSuspendedEventSchema,
@@ -652,6 +653,23 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         event.ticketKind === "feedback"
           ? "/support-inbox/feedback?ticket=" + event.ticketId
           : "/support-inbox?ticket=" + event.ticketId,
+    }));
+  },
+  "whatsapp.message_received": async (payload, dependencies) => {
+    const event = whatsAppMessageReceivedEventSchema.parse(payload);
+    // Somebody had the chat open and has seen it already.
+    if ((await dependencies.isWhatsAppChatUnread?.(event.chatId)) === false)
+      return [];
+    return event.recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "whatsapp.message_received",
+      category: "transactional",
+      templateKey: "whatsapp.message_received",
+      templateData: { name: event.name, preview: event.preview },
+      // Never email; the phone push follows by itself.
+      channels: ["in_app"] as const,
+      mandatory: true,
+      deepLink: `/chat/whatsapp/${event.chatId}`,
     }));
   },
   "access.validity_extended": async (payload) => {

@@ -7,14 +7,10 @@ import { CalendarXIcon as CalendarX } from "@phosphor-icons/react/CalendarX";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { GlobeHemisphereWestIcon as Globe } from "@phosphor-icons/react/GlobeHemisphereWest";
-import { InfoIcon as Info } from "@phosphor-icons/react/Info";
-import { MinusIcon as Minus } from "@phosphor-icons/react/Minus";
 import { MoonIcon as Moon } from "@phosphor-icons/react/Moon";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
-import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { PowerIcon as Power } from "@phosphor-icons/react/Power";
 import { QuestionIcon as Question } from "@phosphor-icons/react/Question";
-import { SpinnerIcon as Spinner } from "@phosphor-icons/react/Spinner";
 import { SunHorizonIcon as SunHorizontal } from "@phosphor-icons/react/SunHorizon";
 import { TimerIcon as Timer } from "@phosphor-icons/react/Timer";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
@@ -43,6 +39,11 @@ import { RadioGroup } from "./SettingsControls";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { getApiError } from "../lib/api-error";
+import {
+  isQuietAt,
+  nowMinutes,
+  type QuietHoursSchedule,
+} from "../lib/quiet-hours";
 import { cn } from "../lib/utils";
 import { useAuthStore } from "../store/auth.store";
 import { ToastNotification } from "../ToastNotification";
@@ -50,10 +51,10 @@ import "../styles/features/settings/quiet-hours.css";
 
 /** Minutes in a day. */
 const DAY = 1440;
+/** Arrow keys nudge a time by this many minutes (matching the timeline snap). */
+const TIME_ARROW_STEP_MINUTES = 15;
 /** The durations the API accepts for a timed override. */
 const OVERRIDE_PRESETS = NOTIFICATION_QUIET_HOURS_DURATION_MINUTES;
-/** Quick schedule lengths, counted from the start time. */
-const SCHEDULE_PRESETS = [30, 60, 120] as const;
 /** A daily window at least this long covers most of the day (2/3), which a
  *  subtle warning explains. It never changes the saved schedule. */
 const LONG_SCHEDULE_MINUTES = 16 * 60;
@@ -67,13 +68,6 @@ const LONG_SCHEDULE_MINUTES = 16 * 60;
  */
 const QHT_SHIMMER =
   "motion-safe:animate-pulse rounded-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)]";
-
-/** The recurring schedule shown in the card (minutes-of-day). */
-export interface QuietHoursSchedule {
-  start: number;
-  end: number;
-  enabled: boolean;
-}
 
 export type QuietHoursOverride =
   | { type: "timed"; startedAt: number; endsAt: number }
@@ -94,7 +88,6 @@ export interface DailyQuietHoursCardProps {
   saveError: string | null;
   loading?: boolean;
   loadError?: boolean;
-  onRetryLoad?: () => void;
   disabled?: boolean;
   onScheduleChange: (schedule: QuietHoursSchedule) => void;
   onSetOverride: (
@@ -107,31 +100,6 @@ export interface DailyQuietHoursCardProps {
   onRetrySave?: () => void;
   onRefreshState?: () => void;
   onValidationChange?: (invalid: boolean) => void;
-}
-
-/** Minutes since midnight in a wall-clock time zone. */
-function nowMinutes(date: Date, timeZone?: string): number {
-  if (timeZone) {
-    try {
-      const parts = new Intl.DateTimeFormat("en-GB", {
-        timeZone,
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-      }).formatToParts(date);
-      const read = (type: Intl.DateTimeFormatPartTypes) =>
-        Number(parts.find((part) => part.type === type)?.value ?? 0);
-      return (
-        read("hour") * 60 +
-        read("minute") +
-        (read("second") + date.getMilliseconds() / 1000) / 60
-      );
-    } catch {
-      // Invalid zone from an API edge case: fall back to device time.
-    }
-  }
-  return date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
 }
 
 /**
@@ -204,21 +172,6 @@ function formatDuration(minutes: number, short = false): string {
   if (h) parts.push(`${h} ${h === 1 ? "hour" : "hours"}`);
   if (m || !h) parts.push(`${m} ${m === 1 ? "minute" : "minutes"}`);
   return parts.join(" ");
-}
-
-/** Whether `date` falls inside the quiet window (crossing midnight ok). */
-function isQuietAt(
-  date: Date,
-  schedule: QuietHoursSchedule,
-  timeZone?: string,
-): boolean {
-  if (!schedule.enabled) return false;
-  const minutes = nowMinutes(date, timeZone);
-  const { start, end } = schedule;
-  if (start === end) return false;
-  return start < end
-    ? minutes >= start && minutes < end
-    : minutes >= start || minutes < end;
 }
 
 function formatCountdown(ms: number): string {
@@ -653,7 +606,6 @@ export default function DailyQuietHoursCard({
   saveError,
   loading = false,
   loadError = false,
-  onRetryLoad,
   disabled = false,
   onScheduleChange,
   onSetOverride,
@@ -695,6 +647,7 @@ export default function DailyQuietHoursCard({
   const startErrorId = useId();
   const endErrorId = useId();
   const durationErrorId = useId();
+  const editHeadingId = useId();
   const expiryTimerRef = useRef<number | null>(null);
   const expiryInFlightRef = useRef(false);
   const expiryAttemptRef = useRef(0);
@@ -793,14 +746,6 @@ export default function DailyQuietHoursCard({
       .join(" ") || undefined;
   const overnight = schedule.start > schedule.end;
   const duration = durationBetween(schedule.start, schedule.end);
-  const draftStartMinutes = startEdited ? startDraftMinutes : schedule.start;
-  const draftEndMinutes = endEdited ? endDraftMinutes : schedule.end;
-  const draftDuration =
-    draftStartMinutes !== null && draftEndMinutes !== null
-      ? durationBetween(draftStartMinutes, draftEndMinutes)
-      : duration;
-  const customHours = Math.floor(draftDuration / 60);
-  const customMinutes = draftDuration % 60;
 
   useEffect(() => {
     onValidationChange?.(hasInvalidDraft);
@@ -1077,28 +1022,78 @@ export default function DailyQuietHoursCard({
     }
   }
 
-  function applyScheduleDuration(totalMinutes: number) {
-    const parsedStart = parseEditedTime(startDraft, timeFormat);
-    const start = startEdited
-      ? Number.isNaN(parsedStart)
-        ? startDraftMinutes
-        : parsedStart
-      : schedule.start;
-    if (start === null) return;
-    // A real quiet window is at least 10 minutes; equal start/end (an empty
-    // interval) is set by typing the same time in both fields, never here.
-    const clamped = Math.min(Math.max(Math.round(totalMinutes), 10), DAY - 1);
-    const end = (((start + clamped) % DAY) + DAY) % DAY;
+  /** Nudges the focused time field with the up/down arrow keys. */
+  function stepDraftTime(field: "start" | "end", deltaMinutes: number) {
+    if (disabled) return;
+    const isStart = field === "start";
+    const parsed = parseEditedTime(isStart ? startDraft : endDraft, timeFormat);
+    const fallback = isStart
+      ? (startDraftMinutes ?? schedule.start)
+      : (endDraftMinutes ?? schedule.end);
+    const current = Number.isNaN(parsed) ? fallback : parsed;
+    const next = (((current + deltaMinutes) % DAY) + DAY) % DAY;
+
+    const other = isStart ? schedule.end : schedule.start;
+    const otherEdited = isStart ? endEdited : startEdited;
+    const parsedOther = otherEdited
+      ? parseEditedTime(isStart ? endDraft : startDraft, timeFormat)
+      : other;
+    if (otherEdited && Number.isNaN(parsedOther)) {
+      // Leave the other field's invalid text and error alone; only the
+      // focused field steps, and the schedule waits until both are valid.
+      if (isStart) {
+        setStartDraft(formatTime(next, timeFormat));
+        setStartDraftMinutes(next);
+        setStartInvalid(false);
+        setStartEdited(true);
+      } else {
+        setEndDraft(formatTime(next, timeFormat));
+        setEndDraftMinutes(next);
+        setEndInvalid(false);
+        setEndEdited(true);
+      }
+      setDurationInvalid(false);
+      return;
+    }
+    const otherMinutes = otherEdited ? parsedOther : other;
+
+    const start = isStart ? next : otherMinutes;
+    const end = isStart ? otherMinutes : next;
+    const valid = validDraftPair(start, end);
+
     setStartDraft(formatTime(start, timeFormat));
     setEndDraft(formatTime(end, timeFormat));
     setStartDraftMinutes(start);
     setEndDraftMinutes(end);
-    setStartEdited(false);
-    setEndEdited(false);
     setStartInvalid(false);
     setEndInvalid(false);
-    setDurationInvalid(false);
-    commitSchedule(start, end);
+    setDurationInvalid(!valid);
+    if (valid) {
+      setStartEdited(false);
+      setEndEdited(false);
+      commitSchedule(start, end);
+    } else if (isStart) {
+      setStartEdited(true);
+    } else {
+      setEndEdited(true);
+    }
+  }
+
+  function handleTimeKeyDown(
+    field: "start" | "end",
+    event: ReactKeyboardEvent<HTMLInputElement>,
+  ) {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      const step = event.shiftKey ? 1 : TIME_ARROW_STEP_MINUTES;
+      stepDraftTime(field, event.key === "ArrowUp" ? step : -step);
+      return;
+    }
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (field === "start") normalizeStartDraft();
+    else normalizeEndDraft();
   }
 
   async function startTimedOverride(
@@ -1317,42 +1312,9 @@ export default function DailyQuietHoursCard({
     );
   }
 
-  if (loadError) {
-    return (
-      <div
-        role="alert"
-        className="flex flex-wrap items-center gap-3 rounded-xl bg-(--surface-soft) p-4 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--surface-strong)_70%,transparent)]"
-      >
-        <WarningCircle
-          size={18}
-          weight="bold"
-          className="size-4.5 shrink-0 text-red-400"
-          aria-hidden="true"
-        />
-        <div className="min-w-0 flex-1">
-          <strong className="block text-(--text) text-[0.84rem] font-bold">
-            Couldn’t load quiet hours
-          </strong>
-          <p className="mt-0.5 text-(--muted) text-[0.76rem]">
-            Check your connection and try again.
-          </p>
-        </div>
-        {onRetryLoad ? (
-          <button
-            type="button"
-            className="settings-action"
-            onClick={onRetryLoad}
-          >
-            Try again
-          </button>
-        ) : null}
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-4">
-      {!schedule.enabled ? (
+      {loadError || !schedule.enabled ? (
         <div className="flex items-center gap-3 rounded-xl bg-(--surface-soft) p-3.5 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--surface-strong)_70%,transparent)]">
           <BellSlash
             size={18}
@@ -1510,8 +1472,8 @@ export default function DailyQuietHoursCard({
               : hasOverride
                 ? "Updates follow your normal delivery preferences during this temporary override. Your recurring schedule is unchanged."
                 : quietNow
-                  ? "Optional notifications are quiet right now. They return automatically at the end of this window."
-                  : "Optional notifications stay quiet during this window. Your saved schedule repeats automatically every day."}
+                  ? "Nothing buzzes right now. Emails, app alerts and chat messages wait until quiet hours end; only urgent security and account alerts come through."
+                  : "Emails, app alerts and chat messages wait until quiet hours end; only urgent security and account alerts come through. This repeats every day."}
           </p>
 
           {!editing ? (
@@ -1591,228 +1553,123 @@ export default function DailyQuietHoursCard({
       </div>
 
       {editing ? (
-        <div className="space-y-3.5 border-t border-[color-mix(in_srgb,var(--surface-strong)_50%,transparent)] pt-3.5">
-          <div>
-            <h4 className="text-[0.9rem] font-bold text-(--text)">
-              Edit daily schedule
-            </h4>
-            <p className="mt-0.5 text-(--muted) text-[0.76rem]">
-              Adjust either time, or choose a duration to calculate the end
-              time.
-            </p>
-          </div>
-          <div className="grid gap-x-6 gap-y-4 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="grid gap-1.5">
-                <label htmlFor={startInputId} className="w-fit cursor-pointer">
-                  <Caption>
-                    <Moon size={13} aria-hidden="true" /> Start time
-                  </Caption>
-                </label>
-                <input
-                  id={startInputId}
-                  className={cn(
-                    "h-11 w-full rounded-[10px] border border-[color-mix(in_srgb,var(--surface-strong)_72%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_42%,transparent)] px-3 text-(--text) text-[0.95rem] font-bold [color-scheme:dark] transition-[border-color,background-color] hover:border-(--surface-strong) focus:border-(--accent-border) focus:bg-(--surface) focus:outline-none",
-                    startInvalid && "border-red-400!",
-                  )}
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={timeFormat === "24h" ? "22:00" : "10:00 PM"}
-                  value={startDraft}
-                  disabled={disabled}
-                  aria-invalid={startInvalid || durationInvalid}
-                  aria-describedby={startDescribedBy}
-                  onChange={(event) => updateStart(event.target.value)}
-                  onBlur={normalizeStartDraft}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter") return;
-                    event.preventDefault();
-                    normalizeStartDraft();
-                  }}
-                />
-                {startInvalid ? (
-                  <p
-                    id={startErrorId}
-                    role="alert"
-                    className="text-red-400 text-[0.7rem]"
-                  >
-                    Enter a valid start time, like{" "}
-                    {timeFormat === "24h" ? "22:00" : "10:00 PM"}.
-                  </p>
-                ) : null}
-              </div>
-              <div className="grid gap-1.5">
-                <label htmlFor={endInputId} className="w-fit cursor-pointer">
-                  <Caption>
-                    <SunHorizontal size={13} aria-hidden="true" /> End time
-                  </Caption>
-                </label>
-                <input
-                  id={endInputId}
-                  className={cn(
-                    "h-11 w-full rounded-[10px] border border-[color-mix(in_srgb,var(--surface-strong)_72%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_42%,transparent)] px-3 text-(--text) text-[0.95rem] font-bold [color-scheme:dark] transition-[border-color,background-color] hover:border-(--surface-strong) focus:border-(--accent-border) focus:bg-(--surface) focus:outline-none",
-                    endInvalid && "border-red-400!",
-                  )}
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={timeFormat === "24h" ? "07:00" : "7:00 AM"}
-                  value={endDraft}
-                  disabled={disabled}
-                  aria-invalid={endInvalid || durationInvalid}
-                  aria-describedby={endDescribedBy}
-                  onChange={(event) => updateEnd(event.target.value)}
-                  onBlur={normalizeEndDraft}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter") return;
-                    event.preventDefault();
-                    normalizeEndDraft();
-                  }}
-                />
-                {endInvalid ? (
-                  <p
-                    id={endErrorId}
-                    role="alert"
-                    className="text-red-400 text-[0.7rem]"
-                  >
-                    Enter a valid end time, like{" "}
-                    {timeFormat === "24h" ? "07:00" : "7:00 AM"}.
-                  </p>
-                ) : null}
-              </div>
-              {durationInvalid ? (
-                <p
-                  id={durationErrorId}
-                  role="alert"
-                  className="text-red-400 text-[0.7rem] sm:col-span-2"
-                >
-                  Quiet hours must last at least 10 minutes, or start and end at
-                  the same time.
-                </p>
-              ) : null}
+        <section
+          id="quiet-hours-editor"
+          aria-labelledby={editHeadingId}
+          className="rounded-2xl border border-[color-mix(in_srgb,var(--surface-strong)_58%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_26%,transparent)] p-4 shadow-[inset_0_1px_0_rgb(255_255_255/3%)] sm:p-5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h4
+                id={editHeadingId}
+                className="flex items-center gap-2 text-[0.9rem] font-bold text-(--text)"
+              >
+                <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-(--accent-soft) text-(--accent-ink)">
+                  <PencilSimple size={14} aria-hidden="true" />
+                </span>
+                Edit daily schedule
+              </h4>
+              <p className="mt-1.5 text-(--muted) text-[0.76rem] leading-5">
+                Adjust your start and end times. Use ↑/↓ to change them by 15
+                minutes, or Shift+↑/↓ for 1 minute.
+              </p>
             </div>
-            <div className="grid gap-2.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <Caption>Duration</Caption>
-                <div
-                  className="flex flex-wrap gap-2"
-                  aria-label="Quick schedule durations"
-                >
-                  {SCHEDULE_PRESETS.map((minutes) => (
-                    <button
-                      key={minutes}
-                      type="button"
-                      className={cn(filterChipClassName, "cursor-pointer")}
-                      disabled={disabled}
-                      onClick={() => applyScheduleDuration(minutes)}
-                    >
-                      {formatDuration(minutes, true)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Caption>Custom duration</Caption>
-                <DurationStepper
-                  label="Hours"
-                  value={customHours}
-                  min={0}
-                  max={23}
-                  step={1}
-                  disabled={disabled}
-                  onChange={(value) =>
-                    applyScheduleDuration(value * 60 + customMinutes)
-                  }
-                />
-                <DurationStepper
-                  label="Minutes"
-                  value={customMinutes}
-                  min={0}
-                  max={59}
-                  step={5}
-                  disabled={disabled}
-                  onChange={(value) =>
-                    applyScheduleDuration(customHours * 60 + value)
-                  }
-                />
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 border-t border-[color-mix(in_srgb,var(--surface-strong)_50%,transparent)] pt-3.5">
-            <span className="mr-auto inline-flex items-center gap-1.5 text-(--muted) text-[0.72rem]">
-              <Info size={13} aria-hidden="true" /> Your temporary override, if
-              active, is not changed.
-            </span>
-            <span
-              className="inline-flex items-center gap-1.5 text-[0.72rem] font-semibold"
-              role="status"
-              aria-live="polite"
-            >
-              {hasInvalidDraft ? (
-                <>
-                  <WarningCircle
-                    size={14}
-                    weight="bold"
-                    className="text-red-400"
-                    aria-hidden="true"
-                  />
-                  <span className="text-red-400">Check the times</span>
-                </>
-              ) : saveStatus === "saving" ? (
-                <>
-                  <Spinner
-                    size={14}
-                    weight="bold"
-                    className="animate-spin text-(--accent-ink)"
-                    aria-hidden="true"
-                  />
-                  Saving…
-                </>
-              ) : saveStatus === "error" ? (
-                <>
-                  <WarningCircle
-                    size={14}
-                    weight="bold"
-                    className="text-red-400"
-                    aria-hidden="true"
-                  />
-                  <span className="text-red-400" title={saveError ?? undefined}>
-                    Not saved
-                  </span>
-                  {onRetrySave ? (
-                    <button
-                      type="button"
-                      className="cursor-pointer font-semibold text-(--accent-ink) underline underline-offset-2"
-                      onClick={onRetrySave}
-                    >
-                      Retry
-                    </button>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <Check
-                    size={14}
-                    weight="bold"
-                    className="text-(--success)"
-                    aria-hidden="true"
-                  />
-                  <span className="text-(--text-secondary)">Saved</span>
-                </>
-              )}
-            </span>
             <button
               type="button"
               className="settings-action settings-action--quiet"
-              onClick={() => setEditing(false)}
+              disabled={hasInvalidDraft}
+              onClick={() => {
+                if (!hasInvalidDraft) setEditing(false);
+              }}
             >
-              Done
+              <Check size={15} aria-hidden="true" /> Done
             </button>
           </div>
-        </div>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 md:gap-5">
+            <div className="grid min-w-0 gap-1.5">
+              <label htmlFor={startInputId} className="w-fit cursor-pointer">
+                <Caption>
+                  <Moon size={13} aria-hidden="true" /> Start time
+                </Caption>
+              </label>
+              <input
+                id={startInputId}
+                className={cn(
+                  "h-11 w-full rounded-[10px] border border-[color-mix(in_srgb,var(--surface-strong)_72%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_42%,transparent)] px-3 text-(--text) text-[0.95rem] font-bold [color-scheme:dark] transition-[border-color,background-color] hover:border-(--surface-strong) focus:border-(--accent-border) focus:bg-(--surface) focus:outline-none",
+                  startInvalid && "border-red-400!",
+                )}
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={timeFormat === "24h" ? "22:00" : "10:00 PM"}
+                value={startDraft}
+                disabled={disabled}
+                aria-invalid={startInvalid || durationInvalid}
+                aria-describedby={startDescribedBy}
+                onChange={(event) => updateStart(event.target.value)}
+                onBlur={normalizeStartDraft}
+                onKeyDown={(event) => handleTimeKeyDown("start", event)}
+              />
+              {startInvalid ? (
+                <p
+                  id={startErrorId}
+                  role="alert"
+                  className="text-red-400 text-[0.7rem]"
+                >
+                  Enter a valid start time, like{" "}
+                  {timeFormat === "24h" ? "22:00" : "10:00 PM"}.
+                </p>
+              ) : null}
+            </div>
+            <div className="grid min-w-0 gap-1.5">
+              <label htmlFor={endInputId} className="w-fit cursor-pointer">
+                <Caption>
+                  <SunHorizontal size={13} aria-hidden="true" /> End time
+                </Caption>
+              </label>
+              <input
+                id={endInputId}
+                className={cn(
+                  "h-11 w-full rounded-[10px] border border-[color-mix(in_srgb,var(--surface-strong)_72%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_42%,transparent)] px-3 text-(--text) text-[0.95rem] font-bold [color-scheme:dark] transition-[border-color,background-color] hover:border-(--surface-strong) focus:border-(--accent-border) focus:bg-(--surface) focus:outline-none",
+                  endInvalid && "border-red-400!",
+                )}
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={timeFormat === "24h" ? "07:00" : "7:00 AM"}
+                value={endDraft}
+                disabled={disabled}
+                aria-invalid={endInvalid || durationInvalid}
+                aria-describedby={endDescribedBy}
+                onChange={(event) => updateEnd(event.target.value)}
+                onBlur={normalizeEndDraft}
+                onKeyDown={(event) => handleTimeKeyDown("end", event)}
+              />
+              {endInvalid ? (
+                <p
+                  id={endErrorId}
+                  role="alert"
+                  className="text-red-400 text-[0.7rem]"
+                >
+                  Enter a valid end time, like{" "}
+                  {timeFormat === "24h" ? "07:00" : "7:00 AM"}.
+                </p>
+              ) : null}
+            </div>
+            {durationInvalid ? (
+              <p
+                id={durationErrorId}
+                role="alert"
+                className="text-red-400 text-[0.7rem] sm:col-span-2"
+              >
+                Quiet hours must last at least 10 minutes, or start and end at
+                the same time.
+              </p>
+            ) : null}
+          </div>
+        </section>
       ) : null}
 
       <div className="border-t border-[color-mix(in_srgb,var(--surface-strong)_50%,transparent)] pt-3.5">
@@ -1987,60 +1844,6 @@ export default function DailyQuietHoursCard({
   );
 }
 
-/** A small -/N/+ control for hours or minutes of a custom duration. */
-function DurationStepper({
-  label,
-  value,
-  min,
-  max,
-  step,
-  disabled = false,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  disabled?: boolean;
-  onChange: (value: number) => void;
-}) {
-  const clamp = (next: number) => Math.min(max, Math.max(min, next));
-  return (
-    <div className="grid gap-1">
-      <span className="flex items-center gap-1.5 text-(--text-secondary) text-[0.68rem] font-semibold">
-        {label}
-      </span>
-      <div className="grid h-9 grid-cols-[30px_minmax(0,1fr)_30px] items-center overflow-hidden rounded-lg border border-[color-mix(in_srgb,var(--surface-strong)_72%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_42%,transparent)]">
-        <button
-          type="button"
-          aria-label={`Decrease ${label.toLowerCase()}`}
-          disabled={disabled}
-          className="grid h-full place-items-center text-(--muted) hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-40"
-          onClick={() => onChange(clamp(value - step))}
-        >
-          <Minus size={13} aria-hidden="true" />
-        </button>
-        <span
-          className="border-x border-[color-mix(in_srgb,var(--surface-strong)_70%,transparent)] text-center text-(--text) text-[0.78rem] font-bold tabular-nums"
-          aria-live="polite"
-        >
-          {value}
-        </span>
-        <button
-          type="button"
-          aria-label={`Increase ${label.toLowerCase()}`}
-          disabled={disabled}
-          className="grid h-full place-items-center text-(--muted) hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-40"
-          onClick={() => onChange(clamp(value + step))}
-        >
-          <Plus size={13} aria-hidden="true" />
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /** The 24-hour bar with the quiet segment drawn from the schedule. */
 function QuietHoursTimeline({
   enabled,
@@ -2113,10 +1916,10 @@ function QuietHoursTimeline({
       ? `${String(hour).padStart(2, "0")}:00`
       : `${hour % 12 || 12} ${hour % 24 >= 12 ? "PM" : "AM"}`;
 
-  // Drag-to-resize: the edge being dragged and the live preview times.
+  // Drag-to-resize the edges and drag-to-move the whole quiet window.
   const trackRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
-    edge: "start" | "end";
+    edge: "start" | "end" | "move";
     pointerId: number;
     /** Minute-of-day the pointer was at when the grab started. */
     grabMinutes: number;
@@ -2125,7 +1928,7 @@ function QuietHoursTimeline({
   } | null>(null);
   const previewRef = useRef({ start, end });
   const [drag, setDrag] = useState<{
-    edge: "start" | "end";
+    edge: "start" | "end" | "move";
     start: number;
     end: number;
   } | null>(null);
@@ -2145,12 +1948,60 @@ function QuietHoursTimeline({
       ? { left: 0, width: preview.end }
       : null;
 
-  const pointerToMinutes = (clientX: number) => {
+  const pointerToMinutes = (clientX: number, clampToTrack = true) => {
     const track = trackRef.current;
     if (!track) return NaN;
     const rect = track.getBoundingClientRect();
-    const ratio = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
+    const rawRatio = (clientX - rect.left) / rect.width;
+    const ratio = clampToTrack ? Math.min(Math.max(rawRatio, 0), 1) : rawRatio;
     return ratio * DAY;
+  };
+
+  const isPointerOutsideTrack = (clientX: number, clientY: number) => {
+    const track = trackRef.current;
+    if (!track) return true;
+    const rect = track.getBoundingClientRect();
+    return (
+      clientX < rect.left ||
+      clientX > rect.right ||
+      clientY < rect.top ||
+      clientY > rect.bottom
+    );
+  };
+
+  const stopActiveDrag = (pointerId: number) => {
+    dragRef.current = null;
+    setDrag(null);
+    const track = trackRef.current;
+    if (track?.hasPointerCapture?.(pointerId)) {
+      track.releasePointerCapture(pointerId);
+    }
+  };
+
+  const settleActiveDrag = (
+    pointerId: number,
+    edge: "start" | "end" | "move",
+  ) => {
+    // Commit the live preview before clearing the drag, so leaving the track
+    // keeps the latest dragged position instead of snapping back to the old
+    // schedule.
+    const latest = previewRef.current;
+    const committed =
+      edge === "start"
+        ? { start: latest.start, end }
+        : edge === "end"
+          ? { start, end: latest.end }
+          : { start: latest.start, end: latest.end };
+    stopActiveDrag(pointerId);
+    // Validate the full pair against the refreshed props edge before commit;
+    // reject an invalid window and keep the refreshed schedule.
+    if (
+      committed.start === committed.end ||
+      durationBetween(committed.start, committed.end) < 10
+    ) {
+      return;
+    }
+    onResize?.(committed.start, committed.end);
   };
 
   const beginDrag =
@@ -2168,27 +2019,62 @@ function QuietHoursTimeline({
       setDrag({ edge, start, end });
     };
 
+  const beginMoveDrag = (event: ReactPointerEvent<HTMLSpanElement>) => {
+    if (!enabled || !onResize || duration === 0) return;
+    event.preventDefault();
+    trackRef.current?.setPointerCapture?.(event.pointerId);
+    dragRef.current = {
+      edge: "move",
+      pointerId: event.pointerId,
+      grabMinutes: pointerToMinutes(event.clientX),
+      startMinutes: start,
+      endMinutes: end,
+    };
+    setDrag({ edge: "move", start, end });
+  };
+
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const active = dragRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    // The edge follows the pointer 1:1 in minutes: the delta is measured in
-    // the same unit as the grab position (both minutes-of-day), so a small
-    // mouse move shifts the window by a small amount.
-    const deltaMinutes = pointerToMinutes(event.clientX) - active.grabMinutes;
+    // Leaving the timeline box ends the gesture: the cursor returns to its
+    // normal state while the box settles at the latest in-bounds preview.
+    if (isPointerOutsideTrack(event.clientX, event.clientY)) {
+      settleActiveDrag(event.pointerId, active.edge);
+      return;
+    }
+    // The window follows the pointer 1:1 in minutes: the delta is measured
+    // in the same unit as the grab position (both minutes-of-day), so a
+    // small mouse move shifts the window by a small amount.
+    const deltaMinutes =
+      pointerToMinutes(event.clientX, active.edge !== "move") -
+      active.grabMinutes;
     // 15-minute snapping keeps the numbers friendly while dragging. Clamp
     // to the day (0..1440) BEFORE rounding, so a position at the very end
     // of the day rounds to 1440 and is then wrapped to midnight minute 0 —
     // never submitted as 1440.
     const clamp = (minutes: number) => Math.min(Math.max(minutes, 0), DAY);
-    const snap = (minutes: number) =>
+    const snapEdge = (minutes: number) =>
       (((Math.round(clamp(minutes) / 15) * 15) % DAY) + DAY) % DAY;
+    if (active.edge === "move") {
+      const length = durationBetween(active.startMinutes, active.endMinutes);
+      const nextStart =
+        (((Math.round((active.startMinutes + deltaMinutes) / 15) * 15) % DAY) +
+          DAY) %
+        DAY;
+      setDrag({
+        edge: "move",
+        start: nextStart,
+        end: (nextStart + length) % DAY,
+      });
+      return;
+    }
     if (active.edge === "start") {
-      const nextStart = snap(active.startMinutes + deltaMinutes);
+      const nextStart = snapEdge(active.startMinutes + deltaMinutes);
       // Keep the window at least 10 minutes long, against the latest end.
       if (durationBetween(nextStart, end) < 10) return;
       setDrag({ edge: "start", start: nextStart, end });
     } else {
-      const nextEnd = snap(active.endMinutes + deltaMinutes);
+      const nextEnd = snapEdge(active.endMinutes + deltaMinutes);
       if (durationBetween(start, nextEnd) < 10) return;
       setDrag({ edge: "end", start, end: nextEnd });
     }
@@ -2197,31 +2083,13 @@ function QuietHoursTimeline({
   const endDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const active = dragRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    // Commit the dragged edge from the live preview and the untouched edge
-    // from its latest prop value, so both edges are current.
-    const latest = previewRef.current;
-    const committed =
-      active.edge === "start"
-        ? { start: latest.start, end }
-        : { start, end: latest.end };
-    setDrag(null);
-    // Validate the full pair against the refreshed props edge before commit;
-    // reject an invalid window and keep the refreshed schedule.
-    if (
-      committed.start === committed.end ||
-      durationBetween(committed.start, committed.end) < 10
-    ) {
-      return;
-    }
-    onResize?.(committed.start, committed.end);
+    settleActiveDrag(event.pointerId, active.edge);
   };
 
   const cancelDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const active = dragRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    dragRef.current = null;
-    setDrag(null);
+    stopActiveDrag(event.pointerId);
   };
 
   return (
@@ -2241,6 +2109,12 @@ function QuietHoursTimeline({
           onPointerUp={endDrag}
           onPointerCancel={cancelDrag}
           onLostPointerCapture={cancelDrag}
+          onPointerLeave={(event) => {
+            const active = dragRef.current;
+            if (active?.pointerId === event.pointerId) {
+              settleActiveDrag(event.pointerId, active.edge);
+            }
+          }}
         >
           {Array.from({ length: 24 }, (_, hour) => (
             <span
@@ -2255,11 +2129,17 @@ function QuietHoursTimeline({
               "qht-segment",
               drag && "is-dragging",
               previewOvernight ? "qht-segment--start" : "qht-segment--only",
+              enabled &&
+                onResize &&
+                duration > 0 &&
+                "cursor-grab touch-none select-none",
+              drag && "cursor-grabbing",
             )}
             style={{
               left: `${(previewA.left / DAY) * 100}%`,
               width: `${(previewA.width / DAY) * 100}%`,
             }}
+            onPointerDown={beginMoveDrag}
             aria-hidden="true"
           />
           {previewB ? (
@@ -2267,11 +2147,17 @@ function QuietHoursTimeline({
               className={cn(
                 "qht-segment qht-segment--end",
                 drag && "is-dragging",
+                enabled &&
+                  onResize &&
+                  duration > 0 &&
+                  "cursor-grab touch-none select-none",
+                drag && "cursor-grabbing",
               )}
               style={{
                 left: `${(previewB.left / DAY) * 100}%`,
                 width: `${(previewB.width / DAY) * 100}%`,
               }}
+              onPointerDown={beginMoveDrag}
               aria-hidden="true"
             />
           ) : null}
@@ -2301,6 +2187,7 @@ function QuietHoursTimeline({
           aria-hidden="true"
         />
         <span
+          ref={tipRef}
           className="qht-now__tip"
           id={nowTipId}
           data-discontinuity={discontinuous ? "true" : undefined}
@@ -2463,7 +2350,7 @@ function ConfirmTodayDialog({
               </strong>{" "}
               occurrence will be skipped, including any time that continues
               after midnight. Your saved schedule stays unchanged and returns
-              for the next applicable day.
+              for the next quiet hours.
             </p>
           </div>
           <button

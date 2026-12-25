@@ -16,7 +16,12 @@ export interface StoredToken {
 /** Who a token belongs to: the account id, or the name for a token stored without one. */
 export const accountOf = (t: StoredToken) => t.userId ?? `name:${t.userName}`;
 
-const keyFor = (origin: string) => `veolms.token:${origin}`;
+const KEY_PREFIX = "veolms.token:";
+const keyFor = (origin: string) => `${KEY_PREFIX}${origin}`;
+
+/** The site a SecretStorage key belongs to, or undefined for any other key. */
+export const originOfKey = (key: string): string | undefined =>
+  key.startsWith(KEY_PREFIX) ? key.slice(KEY_PREFIX.length) : undefined;
 
 /** One editor token per site, kept only in SecretStorage. Never log or show these values. */
 export function createTokenStore(secrets: SecretStore) {

@@ -146,3 +146,15 @@ export async function updateManualPaymentRequestStatus(
 
   return await query.returningAll().executeTakeFirst();
 }
+
+/** Which of these files were sent as proof of a transfer, and by whom. */
+export async function findPaymentProofs(
+  database: Executor,
+  mediaIds: string[],
+) {
+  return await database
+    .selectFrom("manual_payment_requests")
+    .select(["proof_media_id", "user_id"])
+    .where("proof_media_id", "in", mediaIds)
+    .execute();
+}

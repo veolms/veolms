@@ -77,7 +77,7 @@ export function decideSync(input: {
 }
 
 export interface LabSyncDeps {
-  api: Pick<Api, "get" | "put">;
+  api: Pick<Api, "get" | "put"> & Partial<Pick<Api, "account">>;
   now(): number;
   timers: {
     setTimeout(fn: () => void, ms: number): unknown;
@@ -89,6 +89,12 @@ export interface LabSyncDeps {
     pairs: { path: string; online: string }[],
   ): Promise<void>;
   showError(message: string): void;
+  /** Time spent coding: goes up with the code, and `credited` says the site has counted some. */
+  active?: {
+    take(folder: string, most: number): number;
+    giveBack(folder: string, seconds: number): void;
+    credited(site: string): void;
+  };
 }
 
 type Outcome = "none" | "pulled" | "pushed" | "recorded" | "resolved";
@@ -284,13 +290,26 @@ export function createLabSync(deps: LabSyncDeps) {
     } else if (!note) reported.delete(folder);
     if (files.length === 0) return "none";
     lastUpload = deps.now();
+    const activeSeconds =
+      deps.active?.take(folder, CODING_LIMITS.maxActiveSecondsPerSave) ?? 0;
     try {
-      const saved = await api.put(
-        state.site,
-        `/coding-assignments/${enc(state.assignmentId)}/draft`,
-        { versionId: state.versionId, files },
-        saveCodingDraftResponseSchema,
-      );
+      const saved = await api
+        .put(
+          state.site,
+          `/coding-assignments/${enc(state.assignmentId)}/draft`,
+          {
+            versionId: state.versionId,
+            files,
+            ...(activeSeconds > 0 && { activeSeconds }),
+          },
+          saveCodingDraftResponseSchema,
+          state.account,
+        )
+        .catch((error: unknown) => {
+          deps.active?.giveBack(folder, activeSeconds);
+          throw error;
+        });
+      if (activeSeconds > 0) deps.active?.credited(state.site);
       // What was sent, not what the file says now: a change made during the upload is still to go.
       const hashes: Record<string, string> = {};
       for (const path of Object.keys(texts)) {
@@ -365,17 +384,28 @@ export function createLabSync(deps: LabSyncDeps) {
     return raw ? { raw, ...(await load(folder, raw, editable)) } : undefined;
   }
 
-  async function reconcile(folder: string): Promise<Result | Question> {
+  async function reconcile(
+    folder: string,
+    timeOnly = false,
+    asked?: string,
+  ): Promise<Result | Question> {
     const open = questions.get(folder);
     if (open) return { pending: open };
-    const raw = await readLabState(folder);
-    if (!raw) return "none";
+    const stored = await readLabState(folder);
+    if (!stored) return "none";
     try {
+      // The folder's owner, not whoever is signed in: another account's call is refused before it is sent.
+      const account =
+        stored.account ?? asked ?? (await api.account?.(stored.site));
+      const raw = { ...stored, account };
       const data = await api.get(
         raw.site,
         `/editor/labs/${enc(raw.assignmentId)}/files`,
         editorLabFilesSchema,
+        account,
       );
+      // A folder from an older version belongs to the first account that syncs it.
+      if (account !== stored.account) await writeLabState(folder, raw);
       const editable = data.editable.filter((f) => safe(f.path));
       const editablePaths = editable.map((f) => f.path);
       // The web's rule: a draft counts for editable paths only.
@@ -395,6 +425,11 @@ export function createLabSync(deps: LabSyncDeps) {
         disk,
         online: { versionId: data.versionId, editable: editablePaths, draft },
       });
+      // The learner is typing: nothing is asked and no file is replaced now.
+      if (timeOnly)
+        return decision.action === "none" || decision.action === "push"
+          ? push(folder, state, texts)
+          : "none";
       switch (decision.action) {
         case "none":
           return "none";
@@ -419,6 +454,7 @@ export function createLabSync(deps: LabSyncDeps) {
           return startQuestion(folder, () => askNewVersion(folder, data));
       }
     } catch (error) {
+      if (timeOnly) return "none"; // The time stays gathered for the next one.
       return failed(folder, error);
     }
   }
@@ -487,14 +523,23 @@ export function createLabSync(deps: LabSyncDeps) {
   }
 
   /** One round for a folder: read, decide, act. A question is returned, not waited on. */
-  const run = (folder: string): Promise<Result | Question> =>
-    locked(folder, () => reconcile(folder));
+  const run = (folder: string, asked?: string): Promise<Result | Question> =>
+    locked(folder, () => reconcile(folder, false, asked));
 
   return {
+    /** Sends the coding time while the learner types: the site counts at most two minutes for a first save, and later only the time since the last one. */
+    async sendTime(folder: string): Promise<void> {
+      if (dismissed.has(folder) || questions.has(folder)) return;
+      await locked(folder, () => reconcile(folder, true));
+    },
     /** "blocked": a question is open. "offline": the site could not be reached. "signed-out": a 401. "failed": the site refused. "error": this computer's files. */
-    async check(folder: string, opts: { wait: boolean }): Promise<Result> {
+    async check(
+      folder: string,
+      /** `account`: who asked; a folder that names no owner is synced as them, not as whoever is signed in by now. */
+      opts: { wait: boolean; account?: string },
+    ): Promise<Result> {
       dismissed.delete(folder);
-      const result = await run(folder);
+      const result = await run(folder, opts.account);
       return typeof result === "string"
         ? result
         : opts.wait

@@ -30,6 +30,8 @@ x-api-env: &api-env
   TRUST_PROXY: "1"
   # PUBLIC_URL is only needed when the site is not on port 443.
   WEB_URL: ${PUBLIC_URL:-https://${VEOLMS_DOMAIN}}
+  # Caddy serves the API on the site's own address (/v1), not under /api.
+  API_PUBLIC_URL: ${PUBLIC_URL:-https://${VEOLMS_DOMAIN}}
   RP_ID: ${VEOLMS_DOMAIN}
   WEBAUTHN_ORIGINS: ${PUBLIC_URL:-https://${VEOLMS_DOMAIN}}
   CORS_ORIGINS: ${PUBLIC_URL:-https://${VEOLMS_DOMAIN}}
@@ -64,7 +66,16 @@ x-api-env: &api-env
   STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:-}
   STORAGE_FORCE_PATH_STYLE: ${STORAGE_FORCE_PATH_STYLE:-false}
   CDN_URL: ${CDN_URL:-/cdn}
-  # Video processing: VeoLMS Media speaks the MediaConvert API.
+  # VeoLMS Media (./veolms settings storage fills in those of what is connected). No value here means:
+  # taken from .env, and left out when it is not there. The API refuses empty ones.
+  CDN_PUBLIC_FOLDERS:
+  VEO_MEDIA_API_URL:
+  VEO_MEDIA_API_KEY:
+  VEO_MEDIA_WEBHOOK_SECRET:
+  VEO_MEDIA_DELIVERY_URL:
+  VEO_MEDIA_PLAYBACK_KEY_ID:
+  VEO_MEDIA_PLAYBACK_KEY_SECRET:
+  # Video processing by a service that speaks the MediaConvert API.
   MEDIACONVERT_ENDPOINT: ${MEDIACONVERT_ENDPOINT:-}
 
 services:
@@ -128,21 +139,32 @@ services:
       VITE_API_BASE_URL: /v1
       VITE_CDN_URL: ${CDN_URL:-/cdn}
       VITE_SITE_URL: ${PUBLIC_URL:-https://${VEOLMS_DOMAIN}}
-    # Builds only when the site is missing or older than this release, so a
-    # restart takes seconds. ./veolms rebuild-web forces a fresh build.
+    # Builds only when the site is missing, older than this release or made for
+    # another media address (CDN_URL), so a restart takes seconds. When a build
+    # fails, the website that is already there stays (caddy waits for this). ./veolms rebuild-web forces a fresh build.
     command:
       - sh
       - -c
       - |
         set -e
-        stamp="$$(cat /app/.release 2>/dev/null || echo dev)-${VEOLMS_DOMAIN}"
+        stamp="$$(cat /app/.release 2>/dev/null || echo dev)-${VEOLMS_DOMAIN}-$$VITE_CDN_URL"
         if [ -f /web-out/index.html ] && [ "$$(cat /web-out/.built-for 2>/dev/null)" = "$$stamp" ] && [ "$${FORCE_WEB_BUILD:-}" != "1" ]; then
           echo "Website is up to date."; exit 0
         fi
         echo "Building the website for https://${VEOLMS_DOMAIN} (a few minutes)..."
-        pnpm build:web
-        find /web-out -mindepth 1 -delete
-        cp -a apps/web/build/client/. /web-out/
+        if ! pnpm build:web; then
+          echo "The website build failed. Try again with: ./veolms rebuild-web" >&2
+          if [ -f /web-out/index.html ] && [ "$${FORCE_WEB_BUILD:-}" != "1" ]; then
+            echo "Keeping the website that is already there." >&2; exit 0
+          fi
+          exit 1
+        fi
+        # Copied in full first, so a full disk cannot leave half a website.
+        rm -rf /web-out/.new
+        cp -a apps/web/build/client /web-out/.new
+        find /web-out -mindepth 1 -maxdepth 1 ! -name .new -exec rm -rf {} +
+        find /web-out/.new -mindepth 1 -maxdepth 1 -exec mv -t /web-out {} +
+        rmdir /web-out/.new
         echo "$$stamp" > /web-out/.built-for
         echo "Website built."
     volumes:

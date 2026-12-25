@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { takeReopenNotificationsOnBack } from "./notifications/reopenOnBack";
-import { PrefetchPageLinks, useLocation } from "react-router";
+import { useLocation } from "react-router";
 import { isCourseLessonEditPath } from "./courses/courseEditorRouting";
 import {
   AppMenuOpenContext,
@@ -35,6 +35,7 @@ import { ShellDragSurface } from "./shell/ShellDragSurface";
 
 import { academyThemes } from "./themes";
 import type { NavigateTo } from "./routing/navigation";
+import { PrefetchRoute } from "./routing/PrefetchRoute";
 import {
   LogoutConfirmModal,
   NotificationsDrawer,
@@ -44,6 +45,7 @@ import {
   DrawerDescription,
   ReadingModeQuickMenu,
   SettingsQuickMenu,
+  loadMobileSheetModules,
 } from "./shell/academyLazyPages";
 import { SIDEBAR_COLLAPSED_WIDTH } from "./shell/academyShellConstants";
 import type { CoursesPageRenderContext } from "./shell/academyShellTypes";
@@ -52,8 +54,8 @@ import { SidebarTooltipSurface } from "./shell/SidebarTooltipSurface";
 import { SidebarResizeHandle } from "./shell/SidebarResizeHandle";
 import { SidebarBrand } from "./shell/SidebarBrand";
 import { SidebarNavigation } from "./shell/SidebarNavigation";
-import { DiwaliMenuOffer } from "./festive/DiwaliMenuOffer";
-import { DiwaliSidebarOffer } from "./festive/DiwaliSidebarOffer";
+import { FestiveMenuOffer } from "./festive/FestiveMenuOffer";
+import { FestiveSidebarOffer } from "./festive/FestiveSidebarOffer";
 import { SidebarProfileMenuLayer } from "./shell/SidebarProfileMenuLayer";
 import { SidebarProfileButton } from "./shell/SidebarProfileButton";
 import { SidebarAppearanceDock } from "./shell/SidebarAppearanceDock";
@@ -1212,7 +1214,12 @@ export function CoursesPage({
     compactNavigation && !mobileSidebarNavigationActive,
   );
   useEffect(() => {
-    if (keepMobileSheetBuilt) setMobileNavigationSheetMounted(true);
+    if (!keepMobileSheetBuilt) return;
+    // Without its files it stays unbuilt; a tap on "You" still asks for them.
+    void loadMobileSheetModules().then(
+      () => setMobileNavigationSheetMounted(true),
+      () => undefined,
+    );
   }, [keepMobileSheetBuilt, setMobileNavigationSheetMounted]);
 
   // In the VS Code panel the page shows without the sidebar and bottom bar.
@@ -1366,7 +1373,7 @@ export function CoursesPage({
             />
             {/* The festive offer, when an admin has it on; otherwise only
                 the room under the menu. */}
-            <DiwaliSidebarOffer />
+            <FestiveSidebarOffer />
 
             <div className="courses-profile" ref={profileRef}>
               <SidebarProfileMenuLayer
@@ -1693,7 +1700,7 @@ export function CoursesPage({
                 {/* Measured with the rest by useMobileProfileDrawerSize, so
                     the drawer opens tall enough for it and the dock. */}
                 <div className="mobile-menu-sheet__extra">
-                  <DiwaliMenuOffer />
+                  <FestiveMenuOffer />
                 </div>
                 <MobileSheetAppearance
                   mobilePaletteMenu={mobilePaletteMenu}
@@ -1774,7 +1781,9 @@ export function CoursesPage({
       {/* The Settings route's own module and the stylesheets it links,
           asked for ahead of the visit (see the warm-up effect). React puts
           these in the document's head. */}
-      {settingsWarmed ? <PrefetchPageLinks page="/settings" /> : null}
+      {settingsWarmed ? (
+        <PrefetchRoute page="/settings" routeId="settings" />
+      ) : null}
 
       {/* Last, where the shell's `::after` overlay draws it on mouse
           devices: above everything else that shares its level. */}

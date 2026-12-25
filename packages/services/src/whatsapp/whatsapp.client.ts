@@ -50,16 +50,40 @@ export type WhatsAppSendResult =
       metaCode?: number | undefined;
     };
 
+/** One value of a template's send; which fields it has follows `type`. */
 export interface WhatsAppTemplateParameter {
-  type: "text";
-  text: string;
+  type:
+    | "text"
+    | "image"
+    | "video"
+    | "document"
+    | "location"
+    | "payload"
+    | "coupon_code"
+    | "limited_time_offer";
+  text?: string | undefined;
+  /** For a named variable. */
+  parameter_name?: string | undefined;
+  image?: { link: string } | undefined;
+  video?: { link: string } | undefined;
+  document?: { link: string; filename?: string | undefined } | undefined;
+  location?:
+    | { latitude: number; longitude: number; name: string; address: string }
+    | undefined;
+  payload?: string | undefined;
+  coupon_code?: string | undefined;
+  limited_time_offer?: { expiration_time_ms: number } | undefined;
 }
 
 export interface WhatsAppTemplateComponent {
-  type: "header" | "body" | "button";
+  type: "header" | "body" | "button" | "limited_time_offer" | "carousel";
   sub_type?: "url" | "quick_reply" | "copy_code" | undefined;
   index?: string | undefined;
+  /** Empty for the carousel, whose values are in its cards. */
   parameters: WhatsAppTemplateParameter[];
+  cards?:
+    | { card_index: number; components: WhatsAppTemplateComponent[] }[]
+    | undefined;
 }
 
 export interface WhatsAppTemplate {
@@ -75,9 +99,17 @@ export interface WhatsAppClient {
   sendTemplate(
     to: string,
     template: WhatsAppTemplate,
+    options?: {
+      /** Comes back with every status Meta reports about this message. */
+      reference?: string | undefined;
+    },
   ): Promise<WhatsAppSendResult>;
   /** Free-form text; Meta accepts it only inside the 24-hour window. */
-  sendText(to: string, body: string): Promise<WhatsAppSendResult>;
+  sendText(
+    to: string,
+    body: string,
+    options?: { reference?: string | undefined },
+  ): Promise<WhatsAppSendResult>;
   /** Shows the learner's message as read (blue ticks). */
   markRead(messageId: string): Promise<boolean>;
 }
@@ -157,6 +189,7 @@ export function mapWhatsAppError(
     case 131047: // More than 24 hours since the learner last wrote.
       return "WINDOW_CLOSED";
     case 131031: // Account locked.
+    case 131050: // The person turned marketing messages off.
     case 131049: // Meta chose not to deliver (marketing limits).
     case 368: // Temporarily blocked for policy reasons.
     case 130472: // Number is part of an experiment.
@@ -172,6 +205,10 @@ export function mapWhatsAppError(
 export function toWhatsAppNumber(phoneNo: string): string {
   return phoneNo.replace(/\D/gu, "");
 }
+
+/** Meta hands this back with every status of the message. */
+const referenceOf = (options?: { reference?: string | undefined }) =>
+  options?.reference ? { biz_opaque_callback_data: options.reference } : {};
 
 interface GraphErrorBody {
   error?: {
@@ -285,25 +322,38 @@ export function createWhatsAppClient({
 
   return {
     mode: "cloud",
-    sendTemplate: async (to, template) =>
+    sendTemplate: async (to, template, options) =>
       await send(
         to,
         {
+          ...referenceOf(options),
           type: "template",
           template: {
             name: template.name,
             language: { code: template.language },
             ...(template.components?.length
-              ? { components: template.components }
+              ? {
+                  // The carousel has cards and no parameters of its own.
+                  components: template.components.map(
+                    ({ parameters, ...component }) => ({
+                      ...component,
+                      ...(component.type === "carousel" ? {} : { parameters }),
+                    }),
+                  ),
+                }
               : {}),
           },
         },
         `template ${template.name}`,
       ),
-    sendText: async (to, body) =>
+    sendText: async (to, body, options) =>
       await send(
         to,
-        { type: "text", text: { preview_url: false, body } },
+        {
+          ...referenceOf(options),
+          type: "text",
+          text: { preview_url: false, body },
+        },
         "text",
       ),
     async markRead(messageId) {

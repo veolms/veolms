@@ -9,7 +9,7 @@ import type {
   DatabaseExecutor as Executor,
 } from "@veolms/database";
 import { ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID } from "@veolms/database";
-import { sql, type Selectable } from "kysely";
+import { sql, type RawBuilder, type Selectable } from "kysely";
 
 import {
   fuzzyMatchesAny,
@@ -155,6 +155,53 @@ export interface SendResult {
 /** Chat writes don't wait for the synchronous copy (plan decision 8). */
 async function localCommit(trx: Executor): Promise<void> {
   await sql`set local synchronous_commit = local`.execute(trx);
+}
+
+/**
+ * Who hears about a chat message, for member `cm` and message `m`. One set
+ * of rules for a push sent now and one held through quiet hours.
+ */
+function mayHearOf(senderId: RawBuilder<unknown>) {
+  return sql`(
+    m.deleted_at is null
+    and cm.state = 'active'
+    and (cm.muted_until is null or cm.muted_until <= now())
+    -- Not from before they cleared or deleted the chat.
+    and m.seq > coalesce(cm.cleared_seq, 0)
+    and not exists (
+      select 1 from chat_hidden_messages hidden
+      where hidden.user_id = cm.user_id
+        and hidden.room_id = m.room_id and hidden.seq = m.seq
+    )
+    and not exists (
+      select 1 from chat_user_blocks b
+      where b.blocker_id = cm.user_id and b.blocked_id = ${senderId}
+    )
+  )`;
+}
+
+function hearsMessage(mentionsOnly: boolean) {
+  return sql`(
+    cm.last_read_seq < m.seq
+    and (
+      (cm.notify_level = 'all' and ${!mentionsOnly})
+      or (
+        cm.notify_level in ('all', 'mentions')
+        and (m.mention_all or cm.user_id = any (m.mentions))
+      )
+    )
+  )`;
+}
+
+function hearsReaction(reactorId: RawBuilder<unknown>) {
+  return sql`(
+    cm.notify_level <> 'none'
+    and exists (
+      select 1 from chat_reactions r
+      where r.room_id = m.room_id and r.seq = m.seq
+        and r.user_id = ${reactorId}
+    )
+  )`;
 }
 
 export function createChatRepository() {
@@ -1223,21 +1270,10 @@ export function createChatRepository() {
         join users u on u.id = cm.user_id
         where m.room_id = ${input.roomId}
           and m.seq = ${String(input.seq)}
-          and m.deleted_at is null
           and cm.user_id <> ${input.reactorId}
-          and cm.state = 'active'
           and u.is_deleted = false
-          and (cm.muted_until is null or cm.muted_until <= now())
-          and cm.notify_level <> 'none'
-          and exists (
-            select 1 from chat_reactions r
-            where r.room_id = m.room_id and r.seq = m.seq
-              and r.user_id = ${input.reactorId}
-          )
-          and not exists (
-            select 1 from chat_user_blocks b
-            where b.blocker_id = cm.user_id and b.blocked_id = ${input.reactorId}
-          )
+          and ${mayHearOf(sql`${input.reactorId}::uuid`)}
+          and ${hearsReaction(sql`${input.reactorId}::uuid`)}
       `.execute(db);
       return result.rows.map((row) => ({
         userId: row.user_id,
@@ -1253,6 +1289,8 @@ export function createChatRepository() {
         seq: number;
         senderId: string;
         mentionsOnly: boolean;
+        /** Asks about this person alone. */
+        onlyUserId?: string | undefined;
       },
     ) {
       const result = await sql<{
@@ -1280,33 +1318,109 @@ export function createChatRepository() {
         join users u on u.id = cm.user_id
         where m.room_id = ${input.roomId}
           and m.seq = ${String(input.seq)}
-          and cm.state = 'active'
           and cm.user_id <> ${input.senderId}
-          and cm.last_read_seq < m.seq
+          and (
+            ${input.onlyUserId ?? null}::uuid is null
+            or cm.user_id = ${input.onlyUserId ?? null}::uuid
+          )
           and u.is_deleted = false
-          and (cm.muted_until is null or cm.muted_until <= now())
-          and (
-            cm.notify_level = 'all'
-            or (
-              cm.notify_level = 'mentions'
-              and (m.mention_all or cm.user_id = any (m.mentions))
-            )
-          )
-          and (
-            ${!input.mentionsOnly}
-            or m.mention_all
-            or cm.user_id = any (m.mentions)
-          )
-          and not exists (
-            select 1 from chat_user_blocks b
-            where b.blocker_id = cm.user_id and b.blocked_id = ${input.senderId}
-          )
+          and ${mayHearOf(sql`${input.senderId}::uuid`)}
+          and ${hearsMessage(input.mentionsOnly)}
       `.execute(db);
       return result.rows.map((row) => ({
         userId: row.user_id,
         isMention: row.is_mention,
         unreadCount: Number(row.unread),
       }));
+    },
+
+    /**
+     * Of pushes held through someone's quiet hours, the newest one the same
+     * rules would still push now (a message before a reaction).
+     */
+    async newestHeldPush(
+      db: Executor,
+      input: {
+        userId: string;
+        roomId: string;
+        pushes: readonly {
+          deliveryId: string;
+          messageId: string;
+          senderId: string;
+        }[];
+        /** A large group: only @mentions are pushed. */
+        mentionsOnly: boolean;
+      },
+    ) {
+      const result = await sql<{
+        delivery_id: string;
+        message_id: string;
+        sender_id: string;
+        seq: string;
+        /** Set when the push is a reaction to this person's own message. */
+        emoji: string | null;
+      }>`
+        select
+          h."deliveryId" as delivery_id,
+          m.id as message_id,
+          coalesce(cr.user_id, h."senderId") as sender_id,
+          m.seq,
+          cr.emoji
+        from jsonb_to_recordset(${JSON.stringify(input.pushes)}::jsonb)
+          as h("deliveryId" uuid, "messageId" uuid, "senderId" uuid)
+        join chat_messages m
+          on m.id = h."messageId" and m.room_id = ${input.roomId}
+        join chat_members cm
+          on cm.room_id = m.room_id and cm.user_id = ${input.userId}
+        join push_deliveries held on held.id = h."deliveryId"
+        -- One push is held per message, so it also stands for whoever else
+        -- reacted since; the person it was held for comes first.
+        left join lateral (
+          select r.user_id, r.emoji from chat_reactions r
+          where m.sender_id = cm.user_id
+            and r.room_id = m.room_id and r.seq = m.seq
+            and r.user_id <> cm.user_id
+            and (
+              r.user_id = h."senderId" or r.created_at >= held.created_at
+            )
+            and exists (
+              select 1 from users u
+              where u.id = r.user_id and u.is_deleted = false
+            )
+            and not exists (
+              select 1 from chat_user_blocks b
+              where b.blocker_id = cm.user_id and b.blocked_id = r.user_id
+            )
+          order by r.user_id = h."senderId" desc, r.created_at desc
+          limit 1
+        ) cr on true
+        where ${mayHearOf(sql`coalesce(cr.user_id, h."senderId")`)}
+          and case
+            -- Someone reacted to this person's own message.
+            when m.sender_id = cm.user_id then
+              ${hearsReaction(sql`cr.user_id`)}
+            else
+              ${hearsMessage(input.mentionsOnly)}
+              -- A newer one already rang (quiet hours skipped for a while).
+              -- Asks nothing of m, so it is worked out once for the chat.
+              and m.seq >= coalesce((
+                select max(newer.seq) from chat_messages newer
+                join push_deliveries p
+                  on p.dedupe_key =
+                    'chat:' || newer.id || ':' || ${input.userId}::text
+                  and p.status = 'sent'
+                where newer.room_id = ${input.roomId}
+                  and newer.seq > (
+                    select min(oldest.seq) from chat_messages oldest
+                    where oldest.id =
+                      any(${input.pushes.map((push) => push.messageId)}::uuid[])
+                  )
+              ), 0)
+          end
+        order by cr.emoji is not null, m.seq desc
+        limit 1
+      `.execute(db);
+      return result.rows[0] ?? null;
     },
 
     async countPinnedChats(db: Executor, userId: string) {
@@ -1733,11 +1847,13 @@ export function createChatRepository() {
       return rows.map((row) => row.sender_id!);
     },
 
+    /** Newest first; `firstUserId`'s own comes before them, inside the limit. */
     async listReactions(
       db: Executor,
       roomId: string,
       seq: number,
       limit: number,
+      firstUserId: string,
     ) {
       return db
         .selectFrom("chat_reactions as r")
@@ -1752,6 +1868,7 @@ export function createChatRepository() {
         ])
         .where("r.room_id", "=", roomId)
         .where("r.seq", "=", String(seq))
+        .orderBy((eb) => eb("r.user_id", "=", firstUserId), "desc")
         .orderBy("r.created_at", "desc")
         .limit(limit)
         .execute();

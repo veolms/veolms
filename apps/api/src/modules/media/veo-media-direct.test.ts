@@ -210,7 +210,7 @@ void test("an unsigned or tampered event is refused, and an unknown video is ans
   );
   assert.equal(state.job.status, "processing");
 
-  const unknown = serviceFor({
+  const noVideo = {
     ...fakeDatabase(state),
     selectFrom: () => {
       const query = {
@@ -220,11 +220,23 @@ void test("an unsigned or tampered event is refused, and an unknown video is ans
       };
       return query;
     },
-  });
-  assert.deepEqual(await unknown.handleVeoMediaWebhook(event), {
-    success: true,
-    status: "ignored",
-  });
+  };
+  // `pnpm connect:media` reads which video and storage keys are in use from
+  // this, also when only one service is connected.
+  for (const [config, keys] of [
+    [{ VEO_MEDIA_API_KEY: "key", STORAGE_ACCESS_KEY_ID: "id" }, "key:id"],
+    [{ VEO_MEDIA_API_KEY: "key" }, "key:"],
+    [{ STORAGE_ACCESS_KEY_ID: "id" }, ":id"],
+    [{}, ":"],
+  ] as const)
+    assert.deepEqual(
+      await serviceFor(noVideo, config).handleVeoMediaWebhook(event),
+      {
+        success: true,
+        status: "ignored",
+        keyCheck: createHmac("sha256", SECRET).update(keys).digest("hex"),
+      },
+    );
 });
 
 const FOLDER = "o/org_1/v/vid_abc/";

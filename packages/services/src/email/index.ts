@@ -30,3 +30,9 @@ export {
   type DiscussionMentionEmailInput,
   type DiscussionReplyEmailInput,
 } from "./discussion-email.templates.ts";
+export {
+  marketingBlockLink,
+  marketingEmail,
+  marketingLinkAt,
+  type MarketingEmailInput,
+} from "./marketing-email.templates.ts";

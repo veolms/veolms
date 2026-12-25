@@ -172,6 +172,90 @@ export function exampleSources(
 
 const markerSchema = z.object({ files: z.record(z.string(), z.string()) });
 
+/** The names and text of the first examples of `blocks`, each name unique in the folder. */
+export function exampleFiles(
+  blocks: CodeBlock[],
+): { name: string; content: string }[] {
+  const taken = new Set<string>();
+  return blocks.slice(0, MAX_EXAMPLES).map((block, i) => ({
+    name: exampleFileName(i + 1, block, taken),
+    content: exampleContent(block),
+  }));
+}
+
+/** The marker's text as it is on disk, and the hash it holds for each file the extension wrote. */
+async function readMarker(markerFile: string) {
+  const before = await readIfExists(markerFile);
+  let recorded = new Map<string, string>();
+  try {
+    const parsed = markerSchema.safeParse(JSON.parse(before ?? ""));
+    if (parsed.success) recorded = new Map(Object.entries(parsed.data.files));
+  } catch {
+    // A missing or broken marker records nothing.
+  }
+  return { before, recorded };
+}
+
+async function writeMarker(
+  markerFile: string,
+  before: string | undefined,
+  files: Record<string, string>,
+): Promise<void> {
+  const text = `${JSON.stringify({ files }, null, 2)}\n`;
+  if (text !== before) await writeFile(markerFile, text, "utf8");
+}
+
+/**
+ * Write one example unless the learner changed it. `record` is the hash to
+ * keep in the marker: what was written, or the old one for a file the learner
+ * changed (none if the extension never wrote it).
+ */
+async function putExample(
+  file: string,
+  content: string,
+  recordedHash: string | undefined,
+): Promise<{ written: boolean; record: string | undefined }> {
+  const current = await readIfExists(file);
+  if (current === undefined) {
+    // wx: never written through a link that points elsewhere.
+    await writeFile(file, content, { encoding: "utf8", flag: "wx" });
+    return { written: true, record: sha256(content) };
+  }
+  if (current === content) return { written: false, record: sha256(content) };
+  if (recordedHash === sha256(current)) {
+    // Still as the extension wrote it: the notes changed, so follow them.
+    await writeFile(file, content, "utf8");
+    return { written: true, record: sha256(content) };
+  }
+  return { written: false, record: recordedHash };
+}
+
+/**
+ * One example (a note's "Try it") in `<base>/<folder segments>`, under the
+ * same marker rules as `ensureExamples`: a file the learner changed is kept as
+ * it is, and the marker keeps what it knew of the folder's other files.
+ */
+export async function placeExample(
+  base: string,
+  folderSegments: string[],
+  name: string,
+  content: string,
+): Promise<{ file: string; folder: string }> {
+  const markerFile = await placeFile(base, [
+    ...folderSegments,
+    META_DIR,
+    EXAMPLES_MARKER,
+  ]);
+  const folder = dirname(dirname(markerFile));
+  const { before, recorded } = await readMarker(markerFile);
+  const file = await placeFile(folder, [name]);
+  const put = await putExample(file, content, recorded.get(name));
+  const next = Object.fromEntries(recorded);
+  if (put.record !== undefined) next[name] = put.record;
+  await writeMarker(markerFile, before, next);
+  return { file, folder };
+}
+
 /** Write a quiz lesson's code examples as files; learner-edited files are left alone. */
 export function createExamples({ api }: { api: Pick<Api, "get"> }) {
   return async function ensureExamples(
@@ -205,11 +289,7 @@ export function createExamples({ api }: { api: Pick<Api, "get"> }) {
     }
     if (blocks.length === 0) return undefined;
 
-    const taken = new Set<string>();
-    const files = blocks.slice(0, MAX_EXAMPLES).map((block, i) => ({
-      name: exampleFileName(i + 1, block, taken),
-      content: exampleContent(block),
-    }));
+    const files = exampleFiles(blocks);
     // Makes the folders; the marker's path is never taken from disk.
     const markerFile = await placeFile(root, [
       courseFolder(course),
@@ -219,35 +299,20 @@ export function createExamples({ api }: { api: Pick<Api, "get"> }) {
       EXAMPLES_MARKER,
     ]);
     const folder = dirname(dirname(markerFile));
-    const before = await readIfExists(markerFile);
-    let recorded = new Map<string, string>();
-    try {
-      const parsed = markerSchema.safeParse(JSON.parse(before ?? ""));
-      if (parsed.success) recorded = new Map(Object.entries(parsed.data.files));
-    } catch {
-      // A missing or broken marker records nothing.
-    }
+    const { before, recorded } = await readMarker(markerFile);
 
     const next: Record<string, string> = {};
     let written = 0;
     for (const { name, content } of files) {
-      const file = await placeFile(folder, [name]);
-      const current = await readIfExists(file);
-      if (current === undefined) {
-        // wx: never written through a link that points elsewhere.
-        await writeFile(file, content, { encoding: "utf8", flag: "wx" });
-        written++;
-        next[name] = sha256(content);
-      } else if (current === content) next[name] = sha256(content);
-      else if (recorded.get(name) === sha256(current)) {
-        // Still as the extension wrote it: the notes changed, so follow them.
-        await writeFile(file, content, "utf8");
-        written++;
-        next[name] = sha256(content);
-      } else if (recorded.has(name)) next[name] = recorded.get(name)!;
+      const put = await putExample(
+        await placeFile(folder, [name]),
+        content,
+        recorded.get(name),
+      );
+      if (put.written) written++;
+      if (put.record !== undefined) next[name] = put.record;
     }
-    const text = `${JSON.stringify({ files: next }, null, 2)}\n`;
-    if (text !== before) await writeFile(markerFile, text, "utf8");
+    await writeMarker(markerFile, before, next);
     return { folder, written };
   };
 }

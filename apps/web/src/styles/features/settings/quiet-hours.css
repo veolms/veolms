@@ -180,6 +180,8 @@
 .qht-timeline {
   position: relative;
   min-width: 0;
+  /* Room for the floating time label, so it never covers the controls above. */
+  margin-top: 36px;
 }
 
 /* The current-time line: a thin accent hairline at the exact minute, from

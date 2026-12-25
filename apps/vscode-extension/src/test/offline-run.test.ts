@@ -122,6 +122,7 @@ async function wire(down: ApiError, as: string | null = "u1") {
       runProgram: async () => {},
     } as never,
     harness: "/h/check-harness.js",
+    reveal: async () => {},
     nodePath: async () => "node",
     saveFiles: async () => {},
     // The same line labs-commands.ts gives createRunCheck.
@@ -160,7 +161,7 @@ describe("Run & check with the site unreachable", () => {
       assert.equal(await runCheckNow.pending(), 1);
       assert.ok(
         written.includes(
-          "Waiting to send. It is sent when you are back online.",
+          "Passed on your computer. It is sent to ProCodrr when you are back online.",
         ),
         written.join("\n"),
       );

@@ -26,6 +26,7 @@ export type NotificationTemplateKey =
   | "moderation.report_resolved"
   | "support.reply_posted"
   | "support.ticket_created"
+  | "whatsapp.message_received"
   | "access.validity_extended"
   | "support.assigned"
   | "chat.mentioned"
@@ -140,6 +141,8 @@ export interface NotificationHandlerDependencies {
   listAllLearnerUserIds?(): Promise<string[]>;
   /** Team members whose roles grant this permission across the platform. */
   listPermissionHolderUserIds?(permissionKey: string): Promise<string[]>;
+  /** False once the team has read a WhatsApp chat: no notice is needed. */
+  isWhatsAppChatUnread?(chatId: string): Promise<boolean>;
 }
 
 /** A chat message to push, with who should get it (from the chat module). */
@@ -179,6 +182,25 @@ export interface ChatMessagePush {
  */
 export interface ChatPushSource {
   resolveMessagePush(payload: unknown): Promise<ChatMessagePush | null>;
+  /**
+   * Of one chat's pushes held through a person's quiet hours, the one still
+   * worth sending: the newest they have not read and may still see, or null.
+   */
+  pickHeldPush(input: {
+    userId: string;
+    roomId: string;
+    pushes: readonly {
+      deliveryId: string;
+      messageId: string;
+      senderId: string;
+    }[];
+  }): Promise<HeldChatPick | null>;
+}
+
+export interface HeldChatPick {
+  deliveryId: string;
+  /** The message as it is now, for this one person. */
+  message: ChatMessagePush;
 }
 
 export const CHAT_MESSAGE_SENT_EVENT = "chat.message_sent";

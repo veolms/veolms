@@ -94,8 +94,72 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "chat",
       caseSensitive: true,
     }),
+    // WhatsApp conversations, for the staff who answer them.
+    route("chat/whatsapp/:chatId?", "routes/chat/whatsapp.tsx", {
+      id: "chat-whatsapp",
+      caseSensitive: true,
+    }),
     route("tasks/:taskId?", "routes/tasks/tasks.tsx", {
       id: "tasks",
+      caseSensitive: true,
+    }),
+    // Marketing: emails and automations, then WhatsApp messages and their
+    // templates.
+    route("marketing", marker, { id: "marketing", caseSensitive: true }),
+    route("marketing/leads", marker, {
+      id: "marketing-leads",
+      caseSensitive: true,
+    }),
+    route("marketing/new", marker, {
+      id: "marketing-new",
+      caseSensitive: true,
+    }),
+    route("marketing/analytics", marker, {
+      id: "marketing-analytics",
+      caseSensitive: true,
+    }),
+    route("marketing/templates", marker, {
+      id: "marketing-templates",
+      caseSensitive: true,
+    }),
+    route("marketing/templates/:templateId", marker, {
+      id: "marketing-template",
+      caseSensitive: true,
+    }),
+    route("marketing/automations", marker, {
+      id: "marketing-automations",
+      caseSensitive: true,
+    }),
+    route("marketing/emails/:emailId", marker, {
+      id: "marketing-email",
+      caseSensitive: true,
+    }),
+    route("marketing/automations/:automationKey", marker, {
+      id: "marketing-automation",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp", marker, {
+      id: "marketing-whatsapp",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/leads", marker, {
+      id: "marketing-whatsapp-leads",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/messages/:campaignId", marker, {
+      id: "marketing-whatsapp-message",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/templates", marker, {
+      id: "marketing-whatsapp-templates",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/templates/new", marker, {
+      id: "marketing-whatsapp-template-new",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/templates/:templateId", marker, {
+      id: "marketing-whatsapp-template",
       caseSensitive: true,
     }),
     route("support-inbox/:inboxTab?", "routes/support/inbox.tsx", {
