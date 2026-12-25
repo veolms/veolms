@@ -226,7 +226,8 @@ function PanelEditForm({
   const draft = createDiscussionDraft(text);
   const change = (next: string) => {
     setText(next);
-    writeKept(keptKey, next === initialContent ? null : next);
+    // Back to the first words while others are being saved is a change too.
+    writeKept(keptKey, next === initialContent && !saving ? null : next);
   };
   const save = () => {
     const content = draft.markdown.trim();
@@ -1371,7 +1372,9 @@ export function DiscussionPanelContent({
               onRequestFocus={() =>
                 setComposerFocusRequest((request) => request + 1)
               }
-              onFocusHandled={() => undefined}
+              // Once only: asked for again at each drawing of the panel, the
+              // focus would leave an edit being typed.
+              onFocusHandled={() => setComposerFocusRequest(0)}
               onSubmit={submitReply}
               courseId={card.courseId || undefined}
               className="grid grid-rows-[auto_auto] overflow-hidden bg-(--surface) transition-colors duration-150 focus-within:bg-[color-mix(in_srgb,var(--surface)_92%,var(--canvas))]"
