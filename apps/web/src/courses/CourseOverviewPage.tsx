@@ -446,6 +446,9 @@ function CoursePurchaseSection({
   } | null>(null);
   // The applied coupon, when the page applied it for a link.
   const linkAppliedRef = useRef<string | null>(null);
+  // The typed, pasted or addressed code being asked about: a press on Pay
+  // waits for it.
+  const couponRequestRef = useRef<Promise<string | undefined> | null>(null);
   useEffect(() => {
     if (!appliedCouponCode || !couponTotalIsStale) return;
 
@@ -674,10 +677,11 @@ function CoursePurchaseSection({
     );
   };
 
-  const applyCouponCode = async (rawCode: string) => {
+  /** Resolves to the code once it is applied; undefined when it is not. */
+  const applyCouponCode = (rawCode: string): Promise<string | undefined> => {
     const code = rawCode.trim().toUpperCase();
     // A coupon's total is worked out from the price.
-    if (!code || pricePending) return;
+    if (!code || pricePending) return Promise.resolve(undefined);
     setCouponBusy(true);
     setCouponError(null);
     // A code tried while another is applied (it was pasted on the page)
@@ -687,17 +691,23 @@ function CoursePurchaseSection({
       ? ` ${appliedCoupon.code} is still applied.`
       : "";
 
-    const answer = await askAboutCoupon(code);
-    setCouponBusy(false);
-    if (!("coupon" in answer)) {
-      setCouponError(answer.message + stillApplied);
-      return;
-    }
-    settleCouponChoice(code);
-    setAppliedCoupon(answer.coupon);
-    trackAnalyticsEvent("coupon_applied", { courseId: course.id });
-    setCouponInputOpen(false);
-    setCouponCodeInput("");
+    const request = askAboutCoupon(code).then((answer) => {
+      // A newer code may be on its way by now; its request stays.
+      if (couponRequestRef.current === request) couponRequestRef.current = null;
+      setCouponBusy(false);
+      if (!("coupon" in answer)) {
+        setCouponError(answer.message + stillApplied);
+        return undefined;
+      }
+      settleCouponChoice(code);
+      setAppliedCoupon(answer.coupon);
+      trackAnalyticsEvent("coupon_applied", { courseId: course.id });
+      setCouponInputOpen(false);
+      setCouponCodeInput("");
+      return code;
+    });
+    couponRequestRef.current = request;
+    return request;
   };
 
   // The coupon of the link that brought the visitor (see linkOfferStore.ts),
@@ -921,18 +931,21 @@ function CoursePurchaseSection({
         amount: voluntaryContributionAmount ?? 0,
         catalogPrice: baseNumericPrice,
       });
-      // A link's coupon still on its way is waited for: its card has already
+      // A code still being asked about (the address's, say) is waited for.
+      const typed = couponOverride ? undefined : await couponRequestRef.current;
+      let coupon = couponOverride ?? typed ?? appliedCoupon?.code;
+      // So is a link's coupon, when there is no other: its card has already
       // promised the lower price.
-      const fromLink =
-        !couponOverride && linkOfferCode && mayUseLinkOffer()
-          ? await applyLinkCoupon(linkOfferCode)
-          : undefined;
-      const coupon = (
-        couponOverride ??
-        fromLink ??
-        appliedCoupon?.code
-      )?.trim();
+      if (!coupon && linkOfferCode && mayUseLinkOffer()) {
+        coupon = await applyLinkCoupon(linkOfferCode);
+      }
+      coupon = coupon?.trim();
       const couponCode = !isFree && coupon ? coupon.toUpperCase() : undefined;
+      // A late answer about another link's coupon must not change the card
+      // from what is being charged.
+      if (linkAttemptRef.current?.key !== `${couponCode}:${user.id}`) {
+        linkAttemptRef.current = null;
+      }
       // The key identifies this purchase, not this click: a second click on
       // the same course, amount and coupon must reach the same order. A new
       // key per click made the server see every retry as a new purchase.
