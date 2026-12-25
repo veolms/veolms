@@ -16,6 +16,7 @@ import {
   deviceVideoCodec,
   evaluateCodecSpeedCapability,
   isHandheldDevice,
+  migrateVideoCodecStorage,
   noteAv1Failure,
   preferredVideoCodecs,
   queryPlaybackCodecCapability,
@@ -210,6 +211,46 @@ describe("a decision stored by an earlier version", () => {
       JSON.stringify({ choice: "av1", reason: "hardware", at: Date.now() }),
     );
     assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+});
+
+describe("the one-time clean-up of what earlier versions stored", () => {
+  const stored = (key: string) => store.get(`veolms.${key}`) ?? null;
+
+  it("forgets lessons marked after a pause, and AV1 chosen in software", () => {
+    const now = Date.now();
+    const software = { choice: "av1", reason: "software-computer", at: now };
+    store.set("veolms.av1FailedLessons", JSON.stringify({ "lesson-1": now }));
+    store.set("veolms.videoCodec", JSON.stringify(software));
+    migrateVideoCodecStorage();
+    assert.equal(stored("av1FailedLessons"), null);
+    assert.equal(stored("videoCodec"), null);
+  });
+
+  it("keeps decode errors, AV1 turned off, and other decisions", () => {
+    const now = Date.now();
+    const kept = {
+      "veolms.av1DecodeFailedLessons": JSON.stringify({ "lesson-1": now }),
+      "veolms.av1Off": JSON.stringify({ at: now }),
+      "veolms.videoCodec": JSON.stringify({
+        choice: "av1",
+        reason: "hardware",
+        at: now,
+      }),
+    };
+    for (const [key, value] of Object.entries(kept)) store.set(key, value);
+    migrateVideoCodecStorage();
+    for (const [key, value] of Object.entries(kept)) {
+      assert.equal(store.get(key), value);
+    }
+  });
+
+  it("runs once: a lesson that fails later stays marked", () => {
+    migrateVideoCodecStorage();
+    deviceDecided("av1");
+    noteAv1Failure("lesson-1");
+    migrateVideoCodecStorage();
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
   });
 });
 
