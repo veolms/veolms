@@ -104,6 +104,7 @@ function arrive(
   client: FlowClient,
   address: string,
   headers: Record<string, string> = {},
+  visitId?: string,
 ) {
   const url = new URL(address, "https://site.invalid");
   const get = (name: string) => url.searchParams.get(name);
@@ -111,6 +112,7 @@ function arrive(
     "POST",
     "/v1/visits",
     {
+      visitId,
       path: url.pathname,
       utm: {
         source: get("utm_source"),
@@ -439,6 +441,35 @@ test("a template sent by itself is credited to the template", async () => {
   assert.equal(source?.channel, "whatsapp");
   assert.equal(source?.whatsapp_template_id, templateId);
   assert.equal(source?.whatsapp_campaign_id, null);
+});
+
+test("a visit asked again after its answer was lost counts once", async () => {
+  const address = await destinationOf(offerLink);
+  const visitId = randomUUID();
+  const before = await visitCount();
+  // The first answer never arrives, so the retry has no cookie either.
+  const lost = flow.visitor();
+  ok(await arrive(lost, address, {}, visitId));
+  const buyer = flow.visitor();
+  ok(await arrive(buyer, address, {}, visitId));
+  assert.equal(await visitCount(), before + 1);
+  assert.equal(buyer.cookies.get("veo_visit"), lost.cookies.get("veo_visit"));
+  assert.doesNotMatch(
+    buyer.cookies.get("veo_visit")!,
+    new RegExp(visitId, "u"),
+  );
+
+  await signUp(buyer);
+  const { orderId } = await buy(
+    buyer,
+    await createCourse(flow, { price: 300 }),
+    offerCoupon.code,
+  );
+  assert.equal((await sourceOf(orderId))?.short_link_id, offerLink.id);
+
+  // A page opened before the release sends no id.
+  ok(await arrive(flow.visitor(), address));
+  assert.equal(await visitCount(), before + 2);
 });
 
 test("a link preview counts nowhere", async () => {

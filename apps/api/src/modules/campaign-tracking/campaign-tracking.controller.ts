@@ -7,7 +7,12 @@ import type {
   Visit,
 } from "./campaign-tracking.service.ts";
 import { isPreviewBot } from "./visit-channel.ts";
-import { readVisitorId, setOfferCode, setVisitorId } from "./visit-cookie.ts";
+import {
+  readVisitorId,
+  setOfferCode,
+  setVisitorId,
+  visitorIdFor,
+} from "./visit-cookie.ts";
 
 export function createCampaignTrackingController(
   service: CampaignTrackingService,
@@ -18,7 +23,10 @@ export function createCampaignTrackingController(
   ) {
     reply.header("Cache-Control", "private, no-store");
     if (isPreviewBot(request.headers["user-agent"])) return { offer: null };
-    const visitorId = readVisitorId(request) ?? crypto.randomUUID();
+    const { visitId } = request.body;
+    const visitorId =
+      readVisitorId(request) ??
+      (visitId ? visitorIdFor(visitId) : crypto.randomUUID());
     const { offer, counted } = await service.recordVisit(request.body, {
       userId: request.user?.id ?? null,
       visitorId,
