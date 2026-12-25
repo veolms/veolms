@@ -279,9 +279,10 @@ export function createMeetingsService({
     const makersOnly = Boolean(
       title || startsAt || durationMinutes || removeUserIds.length,
     );
-    const now = new Date();
     await database.transaction().execute(async (trx) => {
       await repository.lockWorkshop(trx, meetingId);
+      // After the wait for the lock: it may have started meanwhile.
+      const now = new Date();
       const row = await loadMeeting(meetingId, trx);
       if (makersOnly) assertMaker(row, actorUserId);
       if (row.status === "cancelled") {
