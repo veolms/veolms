@@ -15,6 +15,8 @@ export interface WorkshopReminderWorkerOptions {
   database: Kysely<Database>;
   /** Marks recordings the media pipeline has finished; see the service. */
   markReadyRecordings?: (now: Date) => Promise<number>;
+  /** Closes rooms of cancelled meetings that would not close at the time. */
+  closeCancelledRooms?: () => Promise<void>;
   logger?: FastifyBaseLogger;
   /** Interval between scans. Default: one minute. */
   intervalMs?: number;
@@ -49,6 +51,7 @@ export class WorkshopReminderWorker {
   private readonly logger?: FastifyBaseLogger;
   private readonly intervalMs: number;
   private readonly markReadyRecordings?: (now: Date) => Promise<number>;
+  private readonly closeCancelledRooms?: () => Promise<void>;
   private readonly outbox = createOutboxService();
   private timer: NodeJS.Timeout | null = null;
   private initialTimer: NodeJS.Timeout | null = null;
@@ -60,6 +63,7 @@ export class WorkshopReminderWorker {
     this.logger = options.logger;
     this.intervalMs = options.intervalMs ?? 60_000;
     this.markReadyRecordings = options.markReadyRecordings;
+    this.closeCancelledRooms = options.closeCancelledRooms;
   }
 
   start(): void {
@@ -123,6 +127,7 @@ export class WorkshopReminderWorker {
             "Workshop reminders published",
           );
         }
+        await this.closeCancelledRooms?.();
         const recordings = (await this.markReadyRecordings?.(now)) ?? 0;
         if (recordings > 0) {
           this.logger?.info(

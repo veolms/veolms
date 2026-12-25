@@ -428,17 +428,17 @@ const listAggregates = (now: Date) => [
   sql<string | null>`(
     select s.id from workshop_sessions s
     where s.workshop_id = workshops.id and s.ends_at > ${now}
-    order by s.starts_at asc limit 1
+    order by s.starts_at asc, s.id asc limit 1
   )`.as("next_session_id"),
   sql<Date | null>`(
     select s.ends_at from workshop_sessions s
     where s.workshop_id = workshops.id and s.ends_at > ${now}
-    order by s.starts_at asc limit 1
+    order by s.starts_at asc, s.id asc limit 1
   )`.as("next_session_ends_at"),
   sql<WorkshopSessionDelivery | null>`(
     select s.delivery from workshop_sessions s
     where s.workshop_id = workshops.id and s.ends_at > ${now}
-    order by s.starts_at asc limit 1
+    order by s.starts_at asc, s.id asc limit 1
   )`.as("next_session_delivery"),
   sql<number>`(
     select count(*)::int from workshop_sessions s where s.workshop_id = workshops.id
@@ -542,17 +542,47 @@ export async function findRegistration(
     .executeTakeFirst();
 }
 
-/** Locks the workshop row for the rest of the transaction. */
+/** Locks the workshop row for the rest of the transaction; its status now. */
 export async function lockWorkshop(
   database: DatabaseExecutor,
   workshopId: string,
-): Promise<void> {
-  await database
+): Promise<WorkshopRow["status"] | undefined> {
+  const row = await database
+    .selectFrom("workshops")
+    .select("status")
+    .where("id", "=", workshopId)
+    .forUpdate()
+    .executeTakeFirst();
+  return row?.status;
+}
+
+export async function isCancelledMeeting(
+  database: DatabaseExecutor,
+  workshopId: string,
+): Promise<boolean> {
+  const row = await database
     .selectFrom("workshops")
     .select("id")
     .where("id", "=", workshopId)
-    .forUpdate()
+    .where("kind", "=", "meeting")
+    .where("status", "=", "cancelled")
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/** Sessions of cancelled meetings whose room still runs. */
+export async function listCancelledMeetingRooms(
+  database: DatabaseExecutor,
+): Promise<string[]> {
+  const rows = await database
+    .selectFrom("workshop_sessions as s")
+    .innerJoin("workshops as w", "w.id", "s.workshop_id")
+    .select("s.id")
+    .where("s.live_state", "=", "live")
+    .where("w.kind", "=", "meeting")
+    .where("w.status", "=", "cancelled")
     .execute();
+  return rows.map((row) => row.id);
 }
 
 export async function countActiveRegistrations(
@@ -842,38 +872,6 @@ export async function listRegistrants(
     .where("r.cancelled_at", "is", null)
     .orderBy("r.registered_at", "desc")
     .execute()) as WorkshopRegistrantRow[];
-}
-
-/** The accounts behind these addresses, deleted ones too (any case). */
-export async function listAccountsByEmails(
-  database: DatabaseExecutor,
-  emails: readonly string[],
-): Promise<
-  Map<string, { id: string; displayName: string; isDeleted: boolean }>
-> {
-  if (emails.length === 0) return new Map();
-  const rows = await database
-    .selectFrom("users")
-    .select([
-      "id",
-      "display_name",
-      "is_deleted",
-      sql<string>`lower(email)`.as("email"),
-    ])
-    .where(sql`lower(email)`, "in", emails)
-    // A live account wins over a deleted one in the map below.
-    .orderBy("is_deleted", "desc")
-    .execute();
-  return new Map(
-    rows.map((row) => [
-      row.email,
-      {
-        id: row.id,
-        displayName: row.display_name,
-        isDeleted: row.is_deleted,
-      },
-    ]),
-  );
 }
 
 export async function findUserIdByEmail(

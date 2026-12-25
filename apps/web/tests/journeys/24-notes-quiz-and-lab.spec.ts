@@ -460,3 +460,49 @@ test("staff make a note's quiz and lab with New quiz and New lab", async ({
   await publishNoteButton(page).click();
   await expect(saveStatus(page, "Published")).toBeVisible();
 });
+
+test("a note's quiz that did not load keeps its card while it is tried again", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("noteretry");
+  await academy.giveCourse(learner, course);
+  const { quizId } = await noteQuiz("Retried quiz");
+  await writeNotes(course, [{ type: "quiz", quizId }]);
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let broken = true;
+  await page.route(`**/quizzes/${quizId}`, async (route) => {
+    if (broken) {
+      await route.fulfill({
+        status: 500,
+        json: {
+          success: false,
+          error: { code: "INTERNAL", message: "Something went wrong." },
+        },
+      });
+      return;
+    }
+    await gate;
+    await route.fallback();
+  });
+
+  await openLesson(page, course, 1);
+  await openNotesFromMenu(page);
+  const card = page.getByRole("region", { name: "Quiz", exact: true });
+  const again = card.getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible({ timeout: 60_000 });
+
+  broken = false;
+  await again.click();
+  await expect(
+    card.getByRole("button", { name: "Trying again…" }),
+  ).toBeDisabled();
+
+  release();
+  await expect(
+    page.getByRole("region", { name: "Quiz: Retried quiz" }),
+  ).toBeVisible();
+});

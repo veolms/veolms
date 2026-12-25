@@ -1,27 +1,34 @@
 /**
  * Typed work is never lost without a word: a half-written internal note waits
- * with its own report and stays internal, and unsaved text of a legal page is
- * asked about before another page takes its place.
+ * with its own report and stays internal, also one the server refused, and
+ * unsaved text of a legal page is asked about before another page takes its
+ * place, and stays when it was typed while a save ran.
  */
+import type { BrowserContext, Page } from "@playwright/test";
+import type { CreateSupportTicketResponse } from "@veolms/contracts";
 import { PORTS } from "./support/ports";
-import { expect, test } from "./support/test";
+import { expect, test, type Academy } from "./support/test";
 
 const API_URL = `http://127.0.0.1:${PORTS.api}/v1`;
 const NOTE = "Only the team should read this";
 
-test("a half-written note waits with its own report", async ({
-  page,
-  context,
-  academy,
-}) => {
-  await academy.signedInLearner("two_reports");
+/** Two reports of one learner, with the first open for the team. */
+async function openTwoReports(
+  page: Page,
+  context: BrowserContext,
+  academy: Academy,
+  learner: string,
+) {
+  await academy.signedInLearner(learner);
   const tickets: { id: string; content: string }[] = [];
   for (const content of ["The first lesson is silent", "My name is wrong"]) {
     const reported = await context.request.post(`${API_URL}/support/tickets`, {
       data: { kind: "problem", category: "bug", content },
     });
     expect(reported.status()).toBe(201);
-    const { data } = (await reported.json()) as { data: { id: string } };
+    const { data } = (await reported.json()) as {
+      data: CreateSupportTicketResponse;
+    };
     tickets.push({ id: data.id, content });
   }
   const [first, second] = tickets as [
@@ -42,6 +49,20 @@ test("a half-written note waits with its own report", async ({
       .click();
 
   await expect(heading(first.content)).toBeVisible();
+  return { panel, heading, note, open, first, second };
+}
+
+test("a half-written note waits with its own report", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { panel, heading, note, open, first, second } = await openTwoReports(
+    page,
+    context,
+    academy,
+    "two_reports",
+  );
   await panel.getByRole("tab", { name: "Internal note" }).click();
   await note.click();
   await page.keyboard.type(NOTE);
@@ -69,6 +90,46 @@ test("a half-written note waits with its own report", async ({
   await open(first.content);
   await expect(heading(first.content)).toBeVisible();
   await expect(note).not.toContainText(NOTE);
+});
+
+test("a note refused after its report was opened again comes back as a note", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { panel, heading, note, open, first, second } = await openTwoReports(
+    page,
+    context,
+    academy,
+    "refused_note",
+  );
+  let refuse: (() => void) | undefined;
+  await page.route(
+    /\/support\/tickets\/[^/]+\/messages(?:\?|$)/u,
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await new Promise<void>((answer) => (refuse = answer));
+      return route.abort();
+    },
+  );
+  await panel.getByRole("tab", { name: "Internal note" }).click();
+  await note.click();
+  await page.keyboard.type(NOTE);
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await expect.poll(() => Boolean(refuse)).toBe(true);
+  await open(second.content);
+  await expect(heading(second.content)).toBeVisible();
+  await open(first.content);
+  await expect(heading(first.content)).toBeVisible();
+
+  // The box stands ready for an answer to the student when the note returns.
+  await panel.getByRole("tab", { name: "Reply to student" }).click();
+  await expect(
+    panel.getByRole("textbox", { name: "Your reply" }),
+  ).not.toContainText(NOTE);
+  refuse!();
+  await expect(note).toContainText(NOTE);
+  await expect(panel.getByRole("button", { name: "Add note" })).toBeEnabled();
 });
 
 test("unsaved text of a legal page is asked about first", async ({
@@ -104,4 +165,48 @@ test("unsaved text of a legal page is asked about first", async ({
   await pick();
   await question.getByRole("button", { name: "Leave" }).click();
   await expect(heading).not.toHaveValue("A heading nobody saved");
+});
+
+test("legal page text typed while a save runs is kept, and a reset replaces it", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/platform/legal");
+  const title = page.getByRole("textbox", { name: "Page title" });
+  const heading = page.getByRole("textbox", { name: /^Heading/u });
+  const save = page.getByRole("button", { name: "Save and publish" });
+  await expect(title).toBeVisible({ timeout: 60_000 });
+  const builtIn = {
+    title: await title.inputValue(),
+    heading: await heading.inputValue(),
+  };
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/platform\/legal-pages\/policies$/u, async (route) => {
+    if (route.request().method() === "PUT") await held;
+    await route.continue();
+  });
+  await title.fill("Saved title");
+  await save.click();
+  await heading.fill("Typed meanwhile");
+  // The save under way has not been forgotten: no second one beside it.
+  await expect(save).toBeDisabled();
+  release();
+  await expect(page.getByText(/Showing the text saved here/u)).toBeVisible();
+  await expect(title).toHaveValue("Saved title");
+  await expect(heading).toHaveValue("Typed meanwhile");
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Discard" })).toHaveCount(0);
+
+  await title.fill("Not saved");
+  await page.getByRole("button", { name: "Use the built-in text" }).click();
+  await page
+    .getByRole("button", { name: "Confirm: use the built-in text" })
+    .click();
+  await expect(page.getByText(/Showing the built-in text/u)).toBeVisible();
+  await expect(title).toHaveValue(builtIn.title);
+  await expect(heading).toHaveValue(builtIn.heading);
 });

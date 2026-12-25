@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 
 import {
   API,
@@ -208,6 +208,372 @@ test("a recording left behind waits in its chat, can be heard, sent or deleted",
   ).toBeVisible();
   await expect(waiting).toBeHidden();
   expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
+});
+
+const waitingIn = (page: Page) =>
+  page.getByRole("group", { name: "Voice message not sent yet" });
+
+/** Records, and leaves the chat for Home while it records. */
+async function leaveWhileRecording(page: Page, seconds: number) {
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toBeVisible();
+  await page.waitForTimeout(seconds * 1000);
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toHaveCount(0);
+}
+
+test("a recording that met the limit as the chat was left waits in its chat", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await page.clock.install();
+  // The browser hands a stopped recording over a moment after the stop.
+  await context.addInitScript(() => {
+    const Recorder = window.MediaRecorder;
+    window.MediaRecorder = class extends Recorder {
+      override set onstop(handler: ((event: Event) => void) | null) {
+        super.onstop = (event) => {
+          (window as unknown as { handOver: () => void }).handOver = () =>
+            handler?.(event);
+        };
+      }
+    };
+  });
+  const roomId = await openGroupChat(page, academy);
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toBeVisible();
+  await page.waitForTimeout(1_500);
+  await page.clock.fastForward("01:05:00");
+  await page.waitForFunction(() => "handOver" in window);
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toHaveCount(0);
+  await page.evaluate(() =>
+    (window as unknown as { handOver: () => void }).handOver(),
+  );
+
+  await page.getByRole("link", { name: "Chats", exact: true }).click();
+  await expect(page.getByText(/^Draft:\s*Voice message/u)).toBeVisible();
+  await page.goto(`/chat/${roomId}`);
+  await expect(waitingIn(page)).toBeVisible();
+});
+
+test("playing a waiting recording takes over from a sent voice message", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await page.setViewportSize({ width: 1280, height: 560 });
+  const roomId = await openGroupChat(page, academy);
+  await recordAndSend(page, 3);
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  for (let index = 0; index < 8; index += 1) {
+    const sent = await page.request.post(
+      `${API}/chat/rooms/${roomId}/messages`,
+      {
+        data: {
+          clientId: crypto.randomUUID(),
+          body: `Line ${index}\n.\n.\n.\n.`,
+        },
+      },
+    );
+    expect(sent.ok(), await sent.text()).toBe(true);
+  }
+  await leaveWhileRecording(page, 2);
+  await page.goto(`/chat/${roomId}`);
+  await expect(waitingIn(page)).toBeVisible();
+
+  const log = page.getByRole("log", { name: "Messages" });
+  const sentVoice = log.getByRole("button", { name: "Play voice message" });
+  await sentVoice.scrollIntoViewIfNeeded();
+  await sentVoice.click();
+  await log.getByRole("button", { name: "Pause voice message" }).click();
+  await log.hover();
+  await page.mouse.wheel(0, 5_000);
+  const bar = page.getByRole("region", { name: "Voice message playing" });
+  await expect(bar).toBeVisible();
+
+  // Else the bar could play the sent one over the waiting one.
+  await waitingIn(page).getByRole("button", { name: "Play recording" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(
+    waitingIn(page).getByRole("button", { name: "Pause recording" }),
+  ).toBeVisible();
+});
+
+test("a waiting recording this device cannot queue stays until it is delivered, and goes once", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const store = await keepChatFiles(context);
+  // The queue of messages on their way cannot be written.
+  await context.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, version) {
+      if (name === "veolms-chat-outbox") throw new Error("No space");
+      return open.call(this, name, version);
+    };
+  });
+  const roomId = await openGroupChat(page, academy);
+  await leaveWhileRecording(page, 2);
+  await page.goto(`/chat/${roomId}`);
+  store.holdUploads = true;
+  const uploading = page.waitForRequest(
+    (request) =>
+      request.method() === "PUT" &&
+      request.url().startsWith("http://127.0.0.1:9/"),
+  );
+  await waitingIn(page)
+    .getByRole("button", { name: "Send voice message" })
+    .click();
+  await uploading;
+  await expect(waitingIn(page)).toBeHidden();
+  await page.close();
+
+  // Not delivered: it waits in its chat again.
+  store.holdUploads = false;
+  const again = await context.newPage();
+  await again.goto(`/chat/${roomId}`);
+  await expect(waitingIn(again)).toBeVisible();
+  expect(await serverVoiceMessages(again, roomId)).toHaveLength(0);
+
+  // A second tab that shows it too, and sends it at the same time.
+  const other = await context.newPage();
+  await other.goto(`/chat/${roomId}`);
+  await expect(waitingIn(other)).toBeVisible();
+  await Promise.all(
+    [again, other].map((tab) =>
+      waitingIn(tab)
+        .getByRole("button", { name: "Send voice message" })
+        .click(),
+    ),
+  );
+  await expect
+    .poll(async () => (await serverVoiceMessages(again, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  await again.waitForTimeout(3_000);
+  expect(await serverVoiceMessages(again, roomId)).toHaveLength(1);
+
+  // Delivered: it waits no more.
+  await again.reload();
+  await expect(
+    again.getByRole("textbox", { name: "Type a message" }),
+  ).toBeVisible();
+  await expect(waitingIn(again)).toHaveCount(0);
+});
+
+/**
+ * What a tab reads of the kept recordings is as old as the reading, and
+ * reaches the page only at `giveReads`: two tabs, or a slow browser store,
+ * with the timing fixed.
+ */
+async function holdKeptReads(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const waiting: (() => void)[] = [];
+    let held = true;
+    Object.assign(window, {
+      holdReads: () => (held = true),
+      giveReads: () => {
+        held = false;
+        waiting.splice(0).forEach((give) => give());
+      },
+    });
+    const hold = (request: IDBRequest) =>
+      Object.defineProperty(request, "onsuccess", {
+        set: (handler: () => void) =>
+          request.addEventListener("success", () =>
+            held ? waiting.push(handler) : handler(),
+          ),
+      });
+    const { get, getAll } = IDBObjectStore.prototype;
+    const isKept = (query: unknown) =>
+      String((query as IDBKeyRange)?.lower ?? query).includes("draft-voice");
+    IDBObjectStore.prototype.get = function (query) {
+      const request = get.call(this, query);
+      return this.transaction.mode === "readonly" && isKept(query)
+        ? hold(request)
+        : request;
+    };
+    IDBObjectStore.prototype.getAll = function (query, count) {
+      const request = getAll.call(this, query as IDBKeyRange, count);
+      return isKept(query) ? hold(request) : request;
+    };
+  });
+}
+const giveReads = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { giveReads: () => void }).giveReads(),
+  );
+
+/** A second course's group chat, as the admin signed in already. */
+async function anotherGroupChat(page: Page, academy: Academy) {
+  const course = await academy.createCourse({
+    title: "Second Voice Course",
+    pricing: "free",
+  });
+  const created = await page.request.post(
+    `${API}/chat/courses/${course.id}/room`,
+  );
+  const body = await created.text();
+  expect(created.ok(), body).toBe(true);
+  return (JSON.parse(body) as { data: { room: { id: string } } }).data.room.id;
+}
+
+test("recordings left in two chats from two tabs at once both wait", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await holdKeptReads(context);
+  const first = await openGroupChat(page, academy);
+  const second = await anotherGroupChat(page, academy);
+  const other = await context.newPage();
+  await other.goto(`/chat/${second}`);
+  await leaveWhileRecording(page, 1.5);
+  await leaveWhileRecording(other, 1.5);
+  await page.waitForTimeout(500);
+  await giveReads(page);
+  await giveReads(other);
+  await page.waitForTimeout(1_000);
+  await other.close();
+
+  for (const roomId of [first, second]) {
+    await page.goto(`/chat/${roomId}`);
+    await giveReads(page);
+    await expect(waitingIn(page)).toBeVisible();
+  }
+});
+
+test("a waiting recording sent from two tabs at once goes once, and the other tab says so", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  const roomId = await openGroupChat(page, academy);
+  await leaveWhileRecording(page, 1.5);
+  await page.waitForTimeout(500);
+  await page.close();
+  await holdKeptReads(context);
+  const tabs = [await context.newPage(), await context.newPage()];
+  for (const tab of tabs) {
+    await tab.goto(`/chat/${roomId}`);
+    await giveReads(tab);
+    await expect(waitingIn(tab)).toBeVisible();
+    await tab.evaluate(() =>
+      (window as unknown as { holdReads: () => void }).holdReads(),
+    );
+  }
+  await Promise.all(
+    tabs.map((tab) =>
+      waitingIn(tab)
+        .getByRole("button", { name: "Send voice message" })
+        .click(),
+    ),
+  );
+  await tabs[0]!.waitForTimeout(500);
+  for (const tab of tabs) await giveReads(tab);
+  const refusals = async () =>
+    (
+      await Promise.all(
+        tabs.map((tab) =>
+          tab.getByText("That recording was already sent or deleted.").count(),
+        ),
+      )
+    ).filter(Boolean).length;
+  await expect.poll(refusals).toBe(1);
+  await expect
+    .poll(async () => (await serverVoiceMessages(tabs[0]!, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  await tabs[0]!.waitForTimeout(3_000);
+  expect(await serverVoiceMessages(tabs[0]!, roomId)).toHaveLength(1);
+});
+
+test("sending a recording does not delete a newer one another tab left in the chat", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  const roomId = await openGroupChat(page, academy);
+  // Open before the first recording waits: it does not know of it.
+  const other = await context.newPage();
+  await other.goto(`/chat/${roomId}`);
+  await expect(
+    other.getByRole("button", { name: "Record voice message" }),
+  ).toBeVisible();
+  await leaveWhileRecording(page, 1.5);
+  await page.goto(`/chat/${roomId}`);
+  await expect(waitingIn(page)).toBeVisible();
+  await leaveWhileRecording(other, 1.5);
+  await other.waitForTimeout(500);
+
+  await waitingIn(page)
+    .getByRole("button", { name: "Send voice message" })
+    .click();
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  await page.reload();
+  await expect(waitingIn(page)).toBeVisible();
+  await waitingIn(page)
+    .getByRole("button", { name: "Send voice message" })
+    .click();
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(2);
+});
+
+test("a recording deleted while the kept ones are still being read stays deleted", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  const roomId = await openGroupChat(page, academy);
+  await leaveWhileRecording(page, 1.5);
+  await page.waitForTimeout(500);
+  await holdKeptReads(context);
+  await page.goto(`/chat/${roomId}`);
+  // The kept one is not here yet: a newer one takes its place, and goes.
+  await leaveWhileRecording(page, 1.5);
+  await page.getByRole("link", { name: "Chats", exact: true }).click();
+  await page.getByText(/^Draft:\s*Voice message/u).click();
+  await waitingIn(page)
+    .getByRole("button", { name: "Delete recording" })
+    .click();
+  await expect(waitingIn(page)).toHaveCount(0);
+  await giveReads(page);
+  await page.waitForTimeout(1_000);
+  await expect(waitingIn(page)).toHaveCount(0);
+  await page.reload();
+  await giveReads(page);
+  await page.waitForTimeout(1_000);
+  await expect(waitingIn(page)).toHaveCount(0);
 });
 
 /**

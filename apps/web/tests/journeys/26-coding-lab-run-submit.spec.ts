@@ -6,15 +6,18 @@
  *
  * The lab is an ordinary function lab on the lesson.
  */
+import type { Page } from "@playwright/test";
 import { CONTROL_URL } from "./support/ports";
-import { expect, lessonInList, openLesson, test } from "./support/test";
+import {
+  type Academy,
+  expect,
+  lessonInList,
+  openLesson,
+  test,
+} from "./support/test";
 
-test("a learner runs a coding lab, fixes it, and submits it as solved", async ({
-  page,
-  academy,
-}) => {
-  // The lab's code editor and runner are built on first use by the dev server.
-  test.setTimeout(300_000);
+/** A learner with a free course opens the lab of its first lesson. */
+async function openLab(page: Page, academy: Academy) {
   const course = await academy.createCourse({ pricing: "free" });
   const learner = await academy.signedInLearner("labrunner");
   await academy.giveCourse(learner, course);
@@ -42,6 +45,15 @@ test("a learner runs a coding lab, fixes it, and submits it as solved", async ({
     new RegExp(`/practice/${course.slug}/[^/]+`, "u"),
     { timeout: 60_000 },
   );
+}
+
+test("a learner runs a coding lab, fixes it, and submits it as solved", async ({
+  page,
+  academy,
+}) => {
+  // The lab's code editor and runner are built on first use by the dev server.
+  test.setTimeout(300_000);
+  await openLab(page, academy);
 
   // The starter code is wrong: Run says so, case by case.
   const results = page.getByRole("tabpanel", { name: /^Test Result/u });
@@ -119,4 +131,76 @@ test("a learner runs a coding lab, fixes it, and submits it as solved", async ({
       .getByRole("heading", { name: "Accepted" }),
   ).toBeVisible();
   await expect(page.getByText("Solved", { exact: true }).first()).toBeVisible();
+});
+
+test("while the server is still the older one, a submit is accepted and stored once", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  await openLab(page, academy);
+  // During a release the new page can reach a server from before attempt ids:
+  // it refuses the id, and answers a submit without one in its old form.
+  const submitUrl = /\/coding-assignments\/[^/]+\/submissions$/u;
+  let stored = 0;
+  await page.route(submitUrl, async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fallback();
+    if ((request.postDataJSON() as { attemptId?: string }).attemptId) {
+      return route.fulfill({
+        status: 400,
+        headers: {
+          "access-control-allow-origin": new URL(page.url()).origin,
+          "access-control-allow-credentials": "true",
+        },
+        json: {
+          success: false,
+          error: {
+            code: "REQUEST_VALIDATION_FAILED",
+            message: "The request does not match the documented schema.",
+          },
+        },
+      });
+    }
+    stored += 1;
+    return route.continue();
+  });
+
+  const code = page.getByRole("textbox", { name: "Code editor, index.js" });
+  await expect(
+    page.getByRole("button", { name: "Run", exact: true }),
+  ).toBeEnabled({ timeout: 60_000 });
+  await code.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText("function double(n) {\n  return n * 2;\n}\n");
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+
+  await expect(
+    page
+      .getByRole("tabpanel", { name: "Result", exact: true })
+      .getByRole("heading", { name: "Accepted" }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("2 / 2 tests passed")).toBeVisible();
+  // Longer than the first automatic resend (5 seconds).
+  await page.waitForTimeout(8_000);
+  expect(stored).toBe(1);
+});
+
+test("the number keys and Ctrl+arrows still change the page from the coding lab", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  await openLab(page, academy);
+  const lab = page.url();
+  const run = page.getByRole("button", { name: "Run", exact: true });
+
+  for (const keys of ["Control+ArrowDown", "1"]) {
+    await page.goto(lab);
+    await expect(run).toBeEnabled({ timeout: 60_000 });
+    // Not in the code: there the keys are typed.
+    await run.focus();
+    await page.keyboard.press(keys);
+    await expect(page, keys).not.toHaveURL(/\/practice\//u);
+  }
 });

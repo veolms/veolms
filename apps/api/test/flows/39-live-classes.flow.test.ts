@@ -793,5 +793,142 @@ await test("cancelling a meeting closes its running room", async () => {
   assert.equal(cancelled.body.data?.workshop.sessions[0]?.liveState, "ended");
 });
 
+let guests = 0;
+/** A meeting anyone may join, and a guest for it (joins are rate limited). */
+async function openMeeting(title: string) {
+  guests += 1;
+  const guest = await signedUpLearner(flow, `liveguest${guests}`);
+  const created = await admin.post<Meeting>("/v1/meetings", {
+    title,
+    timeZone: "Asia/Kolkata",
+    linkAccess: "anyone",
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const { sessionId, workshop } = created.body.data!;
+  const base = `/v1/workshops/${workshop.id}/sessions/${sessionId}/live`;
+  return {
+    sessionId,
+    room: `ws-${sessionId}`,
+    guest,
+    join: () => guest.client.post<LiveJoinResponse>(`${base}/join`),
+    end: () => admin.post<LiveRoomStatus>(`${base}/end`),
+    cancel: () => admin.post<Meeting>(`/v1/meetings/${workshop.id}/cancel`),
+    state: async () =>
+      (
+        await flow.database
+          .selectFrom("workshop_sessions")
+          .select("live_state")
+          .where("id", "=", sessionId)
+          .executeTakeFirstOrThrow()
+      ).live_state,
+  };
+}
+
+await test("a room the live server would not close is closed by the next Cancel, or by the reminder worker", async () => {
+  const again = await openMeeting("Cancelled twice");
+  const left = await openMeeting("Cancelled once");
+  for (const meeting of [again, left]) {
+    assert.equal((await meeting.join()).status, 200);
+  }
+  livekit.failing.add("RoomService/DeleteRoom");
+  for (const meeting of [again, left]) {
+    // Called off and told, whether or not the live server answers.
+    const cancelled = await meeting.cancel();
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+    assert.equal(cancelled.body.data?.workshop.status, "cancelled");
+    assert.ok(livekit.rooms.has(meeting.room));
+  }
+  livekit.failing.clear();
+
+  assert.equal((await again.cancel()).status, 200);
+  assert.ok(!livekit.rooms.has(again.room), "closed by the second Cancel");
+  assert.equal(await again.state(), "ended");
+
+  assert.ok(livekit.rooms.has(left.room));
+  const { liveServiceFor } =
+    await import("../../src/modules/live/live.factory.ts");
+  const { WorkshopReminderWorker } =
+    await import("../../src/modules/workshops/workshop-reminder.worker.ts");
+  const service = liveServiceFor(flow.app, flow);
+  await new WorkshopReminderWorker({
+    database: flow.database,
+    closeCancelledRooms: () => service.closeCancelledRooms(),
+  }).runCycle();
+  assert.ok(!livekit.rooms.has(left.room), "closed by the worker");
+  assert.equal(await left.state(), "ended");
+});
+
+await test("ending a class works for the teacher while the live server is away", async () => {
+  const meeting = await openMeeting("Ended while away");
+  assert.equal((await meeting.join()).status, 200);
+  livekit.failing.add("RoomService/DeleteRoom");
+  const ended = await meeting.end();
+  livekit.failing.clear();
+  assert.equal(ended.status, 200, JSON.stringify(ended.body));
+  assert.equal(ended.body.data?.state, "ended");
+});
+
+await test("a meeting cancelled while someone joins ends with no room and no token", async () => {
+  // In the middle of opening the room, and once the room is already open.
+  for (const call of [
+    "RoomService/CreateRoom",
+    "RoomService/ListParticipants",
+  ]) {
+    const meeting = await openMeeting(`Cancelled during ${call}`);
+    livekit.before = async (current) => {
+      if (current !== call) return;
+      livekit.before = null;
+      assert.equal((await meeting.cancel()).status, 200);
+    };
+    const joined = await meeting.join();
+    livekit.before = null;
+    assert.equal(joined.status, 409, `${call}: ${JSON.stringify(joined.body)}`);
+    assert.equal(joined.body.error?.code, "WORKSHOP_CANCELLED");
+    assert.ok(!livekit.rooms.has(meeting.room), `${call}: no room`);
+    assert.equal(await meeting.state(), "ended");
+    const inside = await flow.database
+      .selectFrom("live_attendance")
+      .select("id")
+      .where("session_id", "=", meeting.sessionId)
+      .where("left_at", "is", null)
+      .execute();
+    assert.equal(inside.length, 0, `${call}: nobody noted as inside`);
+  }
+});
+
+await test("a token from before the cancellation doesn't bring the room back", async () => {
+  const meeting = await openMeeting("Old token");
+  assert.equal((await meeting.join()).status, 200);
+  assert.equal((await meeting.cancel()).status, 200);
+  // The live server opens a room by itself for a token that is still valid.
+  livekit.rooms.set(meeting.room, new Map());
+  livekit.connect(meeting.room, meeting.guest.userId, "live");
+  const told = await liveWebhook({
+    event: "participant_joined",
+    room: { name: meeting.room, numParticipants: 1 },
+    participant: { identity: meeting.guest.userId },
+  });
+  assert.equal(told.status, 200, JSON.stringify(told.body));
+  assert.ok(!livekit.rooms.has(meeting.room));
+});
+
+await test("Join doesn't open a new room while a meeting is being ended", async () => {
+  const meeting = await openMeeting("Ending");
+  assert.equal((await meeting.join()).status, 200);
+  const { storage } = flow.services;
+  const remove = storage.deletePrefix;
+  let during: Awaited<ReturnType<typeof meeting.join>> | undefined;
+  storage.deletePrefix = async () => {
+    during = await meeting.join();
+  };
+  try {
+    assert.equal((await meeting.end()).status, 200);
+  } finally {
+    storage.deletePrefix = remove;
+  }
+  assert.equal(during?.status, 409, JSON.stringify(during?.body));
+  assert.ok(!livekit.rooms.has(meeting.room));
+});
+
 await flow.close();
 await livekit.stop();

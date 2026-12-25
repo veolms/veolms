@@ -5,6 +5,7 @@
  */
 import type { Page } from "@playwright/test";
 
+import { PORTS } from "./support/ports";
 import { expect, openSecondBrowser, test } from "./support/test";
 
 const MONTHS = [
@@ -112,4 +113,88 @@ test("a moved and then cancelled meeting tells its guest once each time", async 
     guestPage.getByText("This meeting was cancelled."),
   ).toBeVisible();
   await theirs.context.close();
+});
+
+/** Plans a meeting and opens it in the panel, on its change form. */
+async function openChangeForm(page: Page, title: string, startsAt: Date) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const made = await page.request.post(
+    `http://127.0.0.1:${PORTS.api}/v1/meetings`,
+    {
+      data: {
+        title,
+        startsAt: startsAt.toISOString(),
+        timeZone: "Asia/Kolkata",
+      },
+    },
+  );
+  expect(made.ok(), await made.text()).toBe(true);
+  await page.goto("/workshops");
+  await page.getByRole("tab", { name: /^Meetings/u }).click();
+  await page.getByRole("button", { name: title }).first().click();
+  await page.getByRole("button", { name: "Change meeting" }).click();
+}
+
+test("Cancel asks before changes to a meeting are lost, and a save locks the form", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await openChangeForm(
+    page,
+    "Asks first",
+    new Date(Date.now() + 2 * 24 * 60 * 60_000),
+  );
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+  const change = page.getByRole("button", { name: "Change meeting" });
+  const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+  const question = page.getByRole("dialog", { name: "Leave without saving?" });
+
+  // Nothing changed: nothing to ask.
+  await cancel.click();
+  await change.click();
+
+  await name.fill("Asks first, renamed");
+  await cancel.click();
+  await question.getByRole("button", { name: "Stay" }).click();
+  await expect(question).toBeHidden();
+  await expect(name).toHaveValue("Asks first, renamed");
+  await cancel.click();
+  await question.getByRole("button", { name: "Leave" }).click();
+  await change.click();
+  await expect(name).toHaveValue("Asks first");
+
+  // While it is saved nothing can be typed that would be thrown away.
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  await page.route(/\/v1\/meetings\/[^/]+$/u, async (route) => {
+    if (route.request().method() === "PATCH") await held;
+    await route.fallback();
+  });
+  await name.fill("Saved name");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(name).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Starts:/u })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Duration/u })).toBeDisabled();
+  letGo();
+  await expect(change).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Saved name", level: 2 }),
+  ).toBeVisible();
+});
+
+test("a meeting that starts while its form is open has no time to change", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await openChangeForm(page, "Starts soon", new Date(Date.now() + 25_000));
+  const starts = page.getByRole("button", { name: /^Starts:/u });
+  await expect(starts).toBeVisible();
+  await expect(starts).toBeHidden({ timeout: 45_000 });
+  await expect(
+    page.getByRole("textbox", { name: "Name", exact: true }),
+  ).toBeVisible();
 });

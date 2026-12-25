@@ -68,8 +68,24 @@ async function installFakeBridge(page: Page, files: unknown) {
               capabilities: [
                 { path: "editor", kind: "namespace" },
                 { path: "editor:readLabFiles", kind: "function" },
+                { path: "editor:runLab", kind: "function" },
               ],
             },
+          });
+        } else if (operation === "invoke" && payload.path === "editor:runLab") {
+          w["__runs"] = Number(w["__runs"] ?? 0) + 1;
+          reply({ type: "reply", operation, id, status: "success" });
+        } else if (
+          operation === "invoke" &&
+          payload.path === "editor:readLabFiles" &&
+          w["__readFails"]
+        ) {
+          reply({
+            type: "reply",
+            operation,
+            id,
+            status: "error",
+            error: { code: "FAILED", message: w["__readFails"] },
           });
         } else if (
           operation === "invoke" &&
@@ -155,6 +171,46 @@ test("a learner checks a lab's answer on the editor's page, fixes it, and it is 
       return body.data?.state?.passed;
     })
     .toBe(true);
+});
+
+test("Run after a check that could not read the files keeps saying why", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { assignmentId } = await setUpLab(academy, "labrun_readfails");
+  await installFakeBridge(page, [{ path: "index.js", content: WRONG }]);
+
+  await page.goto(`/editor/lab-run?assignment=${assignmentId}`);
+  const results = page.getByRole("region", { name: "Test results" });
+  const check = page.getByRole("button", {
+    name: "Check my answer",
+    exact: true,
+  });
+  await expect(check).toBeEnabled({ timeout: 60_000 });
+  await check.click();
+  await expect(page.getByRole("heading", { name: "Wrong Answer" })).toBeVisible(
+    { timeout: 60_000 },
+  );
+
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>)["__readFails"] =
+      "The lab folder is gone";
+  });
+  await check.click();
+  await expect(results).toContainText("The lab folder is gone");
+
+  // Run only opens the terminal: nothing is being sent.
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as Record<string, unknown>)["__runs"],
+      ),
+    )
+    .toBe(1);
+  await expect(results).toContainText("The lab folder is gone");
+  await expect(results).not.toContainText("Sending your result…");
 });
 
 test("edits to read-only or extra files are reported in one line", async ({

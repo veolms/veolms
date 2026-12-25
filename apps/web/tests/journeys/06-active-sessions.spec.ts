@@ -69,3 +69,40 @@ test("active sessions require email OTP verification", async ({
   }, PORTS.api);
   expect(sessionsAfterOtp).toBe(200);
 });
+
+test("a sign-out question goes away when another account signs in in another tab", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const learner = await academy.signedInLearner("asked");
+  await academy.onAnotherDevice(learner);
+  await page.goto("/settings/security");
+  await page
+    .getByRole("button", { name: "Verify identity to view sessions" })
+    .click();
+  const otpDialog = page.getByRole("dialog", { name: "Verify your identity" });
+  const sent = page.getByText("We sent a 6-digit code");
+  await expect(sent).toBeVisible();
+  await otpDialog
+    .getByRole("textbox", { name: "Verification code" })
+    .fill(await academy.emailedCode(learner.email));
+  await page
+    .getByRole("button", { name: "Sign out all other devices" })
+    .click();
+  const question = page.getByRole("dialog", {
+    name: "Sign out all other devices?",
+  });
+  await expect(question).toBeVisible();
+
+  const otherTab = await context.newPage();
+  await context.clearCookies();
+  await otherTab.goto("/");
+  // Signed out there first, as anyone changing accounts is.
+  await otherTab.waitForFunction(
+    () => localStorage.getItem("veolms-session-present") === null,
+  );
+  await academy.signedInLearner("someone_else");
+  await otherTab.reload();
+  await expect(question).toBeHidden();
+});

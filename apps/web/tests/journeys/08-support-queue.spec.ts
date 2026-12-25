@@ -2,7 +2,9 @@
  * Support as the team's queue, in the browser: a learner's report is
  * assigned with the Assignee picker, its status changed with the keyboard
  * (S, then a number), and an internal note edited, pinned and deleted from
- * its own actions. The API's side is in apps/api/test/flows.
+ * its own actions. A refresh that fails says so rather than "nothing here",
+ * and a report that is gone says so rather than showing what was read before.
+ * The API's side is in apps/api/test/flows.
  */
 import type { Page } from "@playwright/test";
 
@@ -121,4 +123,70 @@ test("staff assign a report, change its status and work its notes", async ({
     page.getByRole("button", { name: /The video lags/u }).first(),
   ).toBeVisible();
   await snap(page, "list");
+});
+
+/** What coming back to the tab does: the page asks for its lists again. */
+function comeBack(page: Page) {
+  return page.evaluate(() => {
+    window.dispatchEvent(new Event("visibilitychange"));
+  });
+}
+
+const failed = (status: number, message: string) => ({
+  status,
+  json: { success: false, error: { code: "FAILED", message } },
+});
+
+test("an inbox with nothing to show says when its refresh failed", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/support-inbox");
+  await page
+    .getByRole("searchbox", { name: "Search reports" })
+    .fill("nothing-is-called-this");
+  const nothing = page.getByText("Nothing matches these filters.");
+  await expect(nothing).toBeVisible({ timeout: 60_000 });
+
+  const list = /\/v1\/support\/admin\/tickets\?/u;
+  await page.route(list, (route) =>
+    route.fulfill(failed(500, "The list could not be refreshed.")),
+  );
+  await comeBack(page);
+  const again = page.getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible();
+  await expect(nothing).toBeHidden();
+
+  await page.unroute(list);
+  await again.click();
+  await expect(nothing).toBeVisible();
+});
+
+test("a learner's report that has been removed is not shown from before", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await academy.signedInLearner("removed");
+  const reported = await context.request.post(`${API_URL}/support/tickets`, {
+    data: {
+      kind: "problem",
+      category: "video",
+      content: "The sound is missing",
+      pageLabel: "Settings",
+    },
+  });
+  expect(reported.status()).toBe(201);
+  const { data: ticket } = (await reported.json()) as { data: { id: string } };
+  await page.goto(`/support/${ticket.id}`);
+  const heading = page.getByRole("heading", { name: "The sound is missing" });
+  await expect(heading).toBeVisible({ timeout: 60_000 });
+
+  await page.route(`**/v1/support/tickets/${ticket.id}`, (route) =>
+    route.fulfill(failed(404, "Not found.")),
+  );
+  await comeBack(page);
+  await expect(page.getByText("We couldn’t find this")).toBeVisible();
+  await expect(heading).toBeHidden();
 });

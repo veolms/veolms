@@ -9,7 +9,7 @@ export interface WorkshopInviteBuilder {
   /**
    * The invitation for one learner, built when the email goes out (so a
    * retried email carries the workshop as it is then). Null when the
-   * workshop or its sessions are gone.
+   * workshop or its sessions are gone, or it was cancelled meanwhile.
    */
   build(input: {
     workshopId: string;
@@ -30,6 +30,8 @@ export function createWorkshopInviteBuilder({
     async build({ workshopId, method, attendeeEmail }) {
       const workshop = await repository.findWorkshopById(database, workshopId);
       if (!workshop) return null;
+      // Called off while the email waited: nothing to put in a calendar.
+      if (method === "REQUEST" && workshop.status === "cancelled") return null;
       const sessions = await repository.listSessions(database, workshopId);
       if (sessions.length === 0) return null;
       const pageUrl = new URL(
