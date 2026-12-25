@@ -37,6 +37,11 @@ export type SubmitOutcome =
   | { kind: "updated" }
   | { kind: "error"; message: string };
 
+const savingOutcome = ({ results }: SubmitCodingRequest): SubmitOutcome => ({
+  kind: "saving",
+  passed: results.length > 0 && results.every((result) => result.passed),
+});
+
 const RETRY_DELAYS_MS = [5_000, 15_000, 45_000, 120_000];
 
 /**
@@ -258,13 +263,7 @@ export function useSubmitWithRetry(
           // many requests": keep it and try again later.
           writePendingSubmit(owner, assignmentId, payload);
           waitingRun.current = sentIn;
-          if (current)
-            setOutcome({
-              kind: "saving",
-              passed:
-                payload.results.length > 0 &&
-                payload.results.every((result) => result.passed),
-            });
+          if (current) setOutcome(savingOutcome(payload));
           // "Too many requests" waits the longest (the route allows 30 an hour).
           const delay =
             status === 429
@@ -316,8 +315,13 @@ export function useSubmitWithRetry(
 
   return {
     submit: (payload: SubmitCodingRequest) => send(payload),
-    sending: mutation.isPending,
-    outcome,
+    sending: mutation.isPending && !mutation.isPaused,
+    // Offline the request is held, and goes out from any page once back online:
+    // nothing has answered yet, so say that it waits.
+    outcome:
+      mutation.isPaused && mutation.variables
+        ? savingOutcome(mutation.variables)
+        : outcome,
     clearOutcome: () => {
       run.current += 1;
       setOutcome(null);

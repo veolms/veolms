@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { Button } from "../../components/Button";
 import { getApiError } from "../../lib/api-error";
-import { formatDay } from "../../progress/progressDates";
+import { deviceToday, formatDay } from "../../progress/progressDates";
 import {
   useFinishQuickCheck,
   useQuickCheck,
@@ -28,6 +28,10 @@ import { basicsLessons, type Stage } from "./challengeModel";
 import { ItemList, ItemRow } from "./ItemRow";
 import { BELOW } from "./ProblemView";
 import { Watch, WATCH_META, WATCH_TITLE } from "./Watch";
+
+/** When a new try opens. Its day may have begun: a try also rests 8 hours. */
+export const nextTryText = (day: string) =>
+  day <= deviceToday() ? "later today" : `on ${formatDay(day)}`;
 
 const COUNT = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven"];
 export const countWord = (count: number) => COUNT[count] ?? String(count);
@@ -134,7 +138,7 @@ export function QuickCheckView({
           />
         ) : status === "tomorrow" && nextTryOn ? (
           <p className={WATCH_META}>
-            New questions are ready on {formatDay(nextTryOn)}
+            New questions are ready {nextTryText(nextTryOn)}
           </p>
         ) : null}
         <div className="mt-2">{action}</div>

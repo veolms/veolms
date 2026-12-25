@@ -50,7 +50,7 @@ import { PatternGrid } from "./PatternGrid";
 import { PatternView } from "./PatternView";
 import { ProblemList, type Reveal } from "./ProblemList";
 import { BELOW, ProblemView } from "./ProblemView";
-import { countWord, QuickCheckView } from "./QuickCheckView";
+import { countWord, nextTryText, QuickCheckView } from "./QuickCheckView";
 import { NoticeBox, UpNextLesson, UpNextProblem } from "./UpNext";
 import { ProblemsButton } from "./Watch";
 import { WeekCards } from "./WeekCards";
@@ -648,7 +648,7 @@ function QuickCheckBox({ slug, opens }: { slug: string; opens: string }) {
       {data.running
         ? `Solve them all and ${opens} open.`
         : data.status === "tomorrow"
-          ? `Your last try missed some topics. A new one opens on ${formatDay(data.nextTryOn!)}.`
+          ? `Your last try missed some topics. A new one opens ${nextTryText(data.nextTryOn!)}.`
           : `${countWord(data.topics.length)} questions, about ${data.minutes} min. Get them all right and ${opens} open now.`}
     </NoticeBox>
   );
