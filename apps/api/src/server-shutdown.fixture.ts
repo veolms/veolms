@@ -22,6 +22,8 @@ app.get("/stream", (_request, reply) => {
   reply.raw.write(": open\n\n");
 });
 
+app.get("/quick", async () => "answered");
+
 app.get("/slow", async () => {
   report("slow-started");
   await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -34,6 +36,9 @@ app.get("/throw", async () => {
   });
   return "ok";
 });
+
+let connections = 0;
+app.server.on("connection", () => report(`connection ${++connections}`));
 
 app.addHook("onListen", async () => {
   const address = app.server.address();
