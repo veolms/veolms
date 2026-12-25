@@ -1,7 +1,7 @@
 /**
  * Answers that arrive late, or never.
  *
- * A lesson's description full of unfinished links still opens at once. A
+ * A lesson's description full of unfinished links still opens. A
  * delete that ends late closes its own lesson's editor only. A quiz opened
  * for a lesson gives way to the one the lesson then turns out to have, and
  * stays beside it with what was typed. A picture refused before signing in is
@@ -27,7 +27,7 @@ function held() {
   return { gate, release };
 }
 
-test("a description full of unfinished links opens at once, its real link read as words", async ({
+test("a description full of unfinished links still opens, its real link read as words", async ({
   page,
   academy,
 }) => {
