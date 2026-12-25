@@ -76,6 +76,11 @@ export async function startApiServer({
         "Shutting down with requests still open (long-lived streams).",
       );
     }
+    // http.Server#close, inside app.close(), waits for every connection. An
+    // event stream never ends by itself, so what is still open is cut off
+    // here: otherwise the onClose hooks (which write out buffered work) and
+    // the database close are never reached.
+    app.server.closeAllConnections();
   }
 
   let shuttingDown = false;
