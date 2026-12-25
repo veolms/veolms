@@ -29,6 +29,13 @@ const addressOf = (page: Page) => {
   return `${pathname}${query}`;
 };
 
+/** The path and the names in the address, whatever their order. */
+const sortedAddress = (page: Page) => {
+  const { pathname, searchParams } = new URL(page.url());
+  searchParams.sort();
+  return `${pathname}?${searchParams}`;
+};
+
 async function create(page: Page, path: string, data: object) {
   const response = await page.request.post(`${API}${path}`, { data });
   expect(response.ok(), await response.text()).toBe(true);
@@ -114,6 +121,23 @@ test("Workshops, a tab, a search and an open workshop with its tab survive a rel
     await expect.poll(() => addressOf(page)).toBe(`/workshops${filters}`);
   });
 
+  await test.step("a tab chosen beside the open workshop stays after closing, without the workshop's own tab, and one Back leaves", async () => {
+    await menu(page, "Team").click();
+    await menu(page, "Live").click();
+    await row(page, `${label} one`).click();
+    await part(page, "Recordings").click();
+    await status(page, "Past").click();
+    await panel(page).click();
+    await expect(panel(page)).toHaveCount(0);
+    const changed = `/workshops?kind=workshops&q=${label}&status=past`;
+    await expect.poll(() => sortedAddress(page)).toBe(changed);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/team/u);
+    await page.goForward();
+    await expect.poll(() => sortedAddress(page)).toBe(changed);
+    await status(page, "Drafts").click();
+  });
+
   await test.step("another workshop opens on Setup, and closing keeps the list", async () => {
     await row(page, `${label} one`).click();
     await expect(part(page, "Setup")).toHaveAttribute("aria-selected", "true");
@@ -166,8 +190,75 @@ test("an open meeting and the meetings search come back, by a long link too", as
   await menu(page, "Live").click();
   await expect(panel(page)).toHaveCount(0);
 
+  await test.step("a search typed beside the open meeting stays after closing, and one Back leaves", async () => {
+    await menu(page, "Team").click();
+    await menu(page, "Live").click();
+    await row(page, label).click();
+    await search(page, "meetings").fill(label.slice(0, -1));
+    const typed = `/workshops?q=${label.slice(0, -1)}`;
+    // The meeting was opened before the search was typed: the names stand in
+    // the order they were chosen.
+    await expect
+      .poll(() => sortedAddress(page))
+      .toBe(`/workshops?meeting=${shortId(id)}&q=${label.slice(0, -1)}`);
+    await panel(page).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(() => addressOf(page)).toBe(typed);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/team/u);
+  });
+
   await page.goto(`/workshops?meeting=${id}`);
   await expect(panel(page)).toBeVisible({ timeout: 60_000 });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("filters survive a reload, Back closes the workshop then leaves, and the menu comes back to them", async ({
+    page,
+    academy,
+  }) => {
+    const label = `phone${Date.now().toString(36)}`;
+    await academy.signInAsAdmin();
+    const id = await draft(page, label);
+    const go = async (name: string) => {
+      const bar = page.getByRole("navigation", { name: /mobile navigation/u });
+      await expect(bar).toBeVisible({ timeout: 60_000 });
+      const inBar = bar.getByRole("link", { name, exact: true });
+      if (await inBar.count()) return inBar.click();
+      await page.getByRole("button", { name: /^You/u }).click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    };
+    await page.goto("/team");
+    await go("Live");
+    await kind(page, "Workshops").click({ timeout: 60_000 });
+    await status(page, "Drafts").click();
+    await search(page).fill(label);
+    const left = `/workshops?kind=workshops&status=drafts&q=${label}`;
+    await expect.poll(() => addressOf(page)).toBe(left);
+
+    await page.reload();
+    await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
+    await expect(status(page, "Drafts")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    await row(page, label).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/workshops/${id}/edit\\?`, "u"));
+    await part(page, "Recordings").click();
+    await page.goBack();
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(() => addressOf(page)).toBe(left);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/team/u);
+
+    await go("Live");
+    await expect(search(page)).toHaveValue(label);
+    await expect.poll(() => addressOf(page)).toBe(left);
+  });
 });
 
 test("the next account in the tab does not get the last one's Live filters", async ({

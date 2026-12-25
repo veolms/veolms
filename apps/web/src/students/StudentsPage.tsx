@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
@@ -36,6 +37,8 @@ const AddStudentPanel = lazy(() =>
 );
 
 const NEW = "new";
+/** What the panel has in the address beside the path. */
+const OWN = ["student"];
 /** No username has a colon. */
 const NEW_STUDENT_ID = "student:new";
 
@@ -61,7 +64,7 @@ export function StudentsPage({
   onNavigatePage,
   setNotice,
 }: StudentsPageProps) {
-  const navigate = useNavigate();
+  const navigateItem = useItemNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // Search, course, status and order are kept in the address: Back, a reload,
   // a shared link and the menu bring the same list back.
@@ -82,24 +85,18 @@ export function StudentsPage({
   // In the query, as any word after /students/ can be a username.
   const addingStudent =
     canAddStudents && !openUsername && searchParams.get("student") === NEW;
-  const showAdding = (adding: boolean) =>
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (adding) next.set("student", NEW);
-        else next.delete("student");
-        return next;
+  const showAdding = (adding: boolean) => {
+    const query = new URLSearchParams(window.location.search);
+    if (adding) query.set("student", NEW);
+    else query.delete("student");
+    navigateItem(
+      { pathname: "/students", search: query.toString() },
+      {
+        open: openUsername !== null || addingStudent,
+        closes: !adding,
+        own: OWN,
       },
-      { replace: !adding, state: withKeepScroll(null) },
     );
-  const startAdding = () => {
-    if (!openUsername) return showAdding(true);
-    const query = new URLSearchParams(searchParams);
-    query.set("student", NEW);
-    void navigate(`/students?${query}`, {
-      replace: true,
-      state: withKeepScroll(null),
-    });
   };
 
   // Load academy courses for the course filter dropdown. A course card's
@@ -166,9 +163,8 @@ export function StudentsPage({
     setAddress({ q: "", course: "", status: "", sort: "" });
   };
 
-  // Opening adds a step for Back; moving on and closing replace it. The search
-  // stays in the address throughout: taken from what was typed, as a press
-  // right after typing comes before `searchParams` has the new one.
+  // The search stays in the address throughout: taken from what was typed, as
+  // a press right after typing comes before `searchParams` has the new one.
   const showStudent = (username: string | null) => {
     const query = new URLSearchParams(searchParams);
     // "Add student" gives way to the student opened.
@@ -176,14 +172,14 @@ export function StudentsPage({
     const typed = searchBox.text.trim();
     if (typed) query.set("q", typed);
     else query.delete("q");
-    void navigate(
+    navigateItem(
       {
         pathname: username
           ? `/students/${encodeURIComponent(username)}`
           : "/students",
         search: query.toString(),
       },
-      { replace: openUsername !== null, state: withKeepScroll(null) },
+      { open: openUsername !== null, closes: username === null, own: OWN },
     );
   };
   const openIndex = students.findIndex(
@@ -241,7 +237,7 @@ export function StudentsPage({
           {canAddStudents ? (
             <button
               type="button"
-              onClick={startAdding}
+              onClick={() => showAdding(true)}
               className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
             >
               <UserPlus size={18} weight="bold" className="shrink-0" />

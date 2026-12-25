@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { useNavigate } from "react-router";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import type { CouponListItem } from "@veolms/contracts";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
@@ -18,7 +18,6 @@ import { CouponsTable } from "./CouponsTable";
 import { CouponsAccessDenied } from "./CouponsAccessDenied";
 import { SidePanel } from "../components/SidePanel";
 import { shortId } from "../components/addressIds";
-import { withKeepScroll } from "../shell/applicationScroll";
 import { CouponForm, couponOpening } from "./CouponForm";
 import { useCompactList } from "./useCompactList";
 import { useCouponsFilter } from "./useCouponsFilter";
@@ -35,7 +34,7 @@ export function CouponsPage({
   onNavigatePage,
   setNotice,
 }: CouponsPageProps) {
-  const navigate = useNavigate();
+  const navigateItem = useItemNavigate();
   const { data: authUser, isFetched: authUserFetched } = useCurrentUser();
   const storeUser = useAuthStore((s) => s.user);
   const isAuthReady = Boolean(storeUser) || authUserFetched;
@@ -69,17 +68,16 @@ export function CouponsPage({
 
   usePageSearchShortcut("coupons-search-input");
 
-  // Opening adds a step for Back; moving on and closing replace it.
   const showCoupon = (id: string | null) => {
     const search = new URLSearchParams(window.location.search);
     // It was for the new coupon's form only.
     search.delete("courseId");
-    void navigate(
+    navigateItem(
       {
         pathname: id ? `/coupons/${shortId(id)}` : "/coupons",
         search: search.toString(),
       },
-      { replace: openCoupon !== null, state: withKeepScroll(null) },
+      { open: openCoupon !== null, closes: id === null },
     );
   };
   const handleOpenCreate = () => showCoupon("create");

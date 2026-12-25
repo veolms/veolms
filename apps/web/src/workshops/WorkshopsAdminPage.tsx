@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 import type {
   WorkshopAdminListItem,
   WorkshopAdminTab,
@@ -23,7 +24,6 @@ import { useWorkshopsAdminList } from "../services/workshops";
 import { useAuthStore } from "../store/auth.store";
 import type { NavigateTo } from "../routing/navigation";
 import { useReturnAddress } from "../routing/sectionReturn";
-import { withKeepScroll } from "../shell/applicationScroll";
 import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
 import { WorkshopsAdminList } from "./WorkshopsAdminList";
 import { MeetingPanel } from "./MeetingPanel";
@@ -81,7 +81,7 @@ export function WorkshopsAdminPage({
   const canManage = Boolean(user && can("workshop.manage"));
 
   // Opening adds a step for Back; moving on and closing replace it.
-  const navigate = useNavigate();
+  const navigateItem = useItemNavigate();
   const [searchParams] = useSearchParams();
   // "new" for a new one; a workshop has an address of its own.
   const named = openWorkshop ? null : searchParams.get("meeting");
@@ -136,7 +136,13 @@ export function WorkshopsAdminPage({
       view = kind,
       status,
       meetingId,
-    }: { view?: LiveKind; status?: string; meetingId?: string } = {},
+      closes = false,
+    }: {
+      view?: LiveKind;
+      status?: string;
+      meetingId?: string;
+      closes?: boolean;
+    } = {},
   ) => {
     const query = new URLSearchParams(window.location.search);
     query.delete("meeting");
@@ -147,12 +153,14 @@ export function WorkshopsAdminPage({
     else query.set("kind", view);
     if (status) query.set("status", status);
     if (meetingId) query.set("meeting", shortId(meetingId));
-    void navigate(`${to}${query.size ? `?${query}` : ""}`, {
-      replace: Boolean(openWorkshop ?? meeting),
-      state: withKeepScroll(null),
+    navigateItem(`${to}${query.size ? `?${query}` : ""}`, {
+      open: Boolean(openWorkshop ?? meeting),
+      closes,
+      // These go with the item; the rest of the address stays on the list.
+      own: ["meeting", "tab"],
     });
   };
-  const close = () => show("/workshops");
+  const close = () => show("/workshops", { closes: true });
   const showWorkshop = (id: string, status?: string) =>
     show(id === "create" ? "/workshops/new" : workshopEditPath(id), {
       view: "workshops",

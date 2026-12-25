@@ -1,0 +1,325 @@
+/**
+ * An item opened from a list and closed again, however it was closed, leaves
+ * the history as it was: one Back leaves the list, which keeps its filters
+ * and its place. An item opened by a link closes to its list.
+ */
+import type { Locator, Page } from "@playwright/test";
+
+import { API } from "./support/chatFiles";
+import { expect, test } from "./support/test";
+
+const DAY = 24 * 60 * 60 * 1000;
+const addressOf = (page: Page) => {
+  const { pathname, search } = new URL(page.url());
+  return `${pathname}${search}`;
+};
+const steps = (page: Page) => page.evaluate(() => history.state.idx as number);
+const panel = (page: Page) =>
+  page.getByRole("button", { name: "Close panel", exact: true });
+const codeField = (page: Page) =>
+  page.getByRole("textbox", { name: /Coupon Code/u });
+const row = (page: Page, code: string) =>
+  page.getByRole("button", { name: code, exact: true });
+
+/** Coupons that one search finds, the newest first. */
+async function coupons(page: Page, count: number) {
+  const word = `B${Date.now().toString(36)}`.toUpperCase();
+  const made: { code: string; id: string }[] = [];
+  for (let n = 0; n < count; n++) {
+    const code = `${word}${String.fromCharCode(65 + n)}`;
+    const response = await page.request.post(`${API}/coupons`, {
+      data: {
+        code,
+        discountType: "percentage",
+        discountValue: 20,
+        startsAt: new Date(Date.now() - DAY).toISOString(),
+        expiresAt: new Date(Date.now() + 30 * DAY).toISOString(),
+      },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    made.unshift({ code, id: (await response.json()).data.id });
+  }
+  return { word, made };
+}
+
+/** A page with another one before it, both in the app. */
+async function openPage(
+  page: Page,
+  address: string,
+  ready: Locator,
+  before = "/students",
+) {
+  await page.goto(before);
+  await expect(
+    page.getByRole("textbox", { name: /search/iu }).first(),
+  ).toBeVisible({ timeout: 60_000 });
+  await page.evaluate((to) => {
+    // As a link in the app: a step above this page.
+    const idx = (history.state as { idx: number }).idx + 1;
+    history.pushState({ idx, key: "list" }, "", to);
+  }, address);
+  await page.reload();
+  await expect(ready).toBeVisible({ timeout: 60_000 });
+}
+
+/** Closed: the list as it was, one step from the page before it. */
+async function closedToList(page: Page, list: string, at: number) {
+  await expect(panel(page)).toHaveCount(0);
+  await expect.poll(() => addressOf(page)).toBe(list);
+  await expect.poll(() => steps(page)).toBe(at);
+}
+
+async function oneBackLeaves(page: Page) {
+  await page.goBack();
+  await expect(page).toHaveURL(/\/students$/u);
+}
+
+for (const [device, viewport] of [
+  ["a laptop", { width: 1440, height: 900 }],
+  ["a phone", { width: 390, height: 844 }],
+] as const) {
+  test.describe(`on ${device}`, () => {
+    const phone = viewport.width < 600;
+    test.use({ viewport, hasTouch: phone });
+
+    test("closing a coupon in any way leaves one Back to the page before the list", async ({
+      page,
+      academy,
+    }) => {
+      await academy.signInAsAdmin();
+      const { word, made } = await coupons(page, 2);
+      const [first, second] = made;
+      const list = `/coupons?q=${word}`;
+      await openPage(page, list, row(page, first!.code));
+      const at = await steps(page);
+      const ways: [string, () => Promise<unknown>][] = [
+        ["Back", () => page.goBack()],
+        ["Escape", () => page.keyboard.press("Escape")],
+        ["the cross", () => panel(page).click()],
+        [
+          "the cross, twice at once",
+          () =>
+            panel(page).evaluate((cross: HTMLElement) => {
+              cross.click();
+              cross.click();
+            }),
+        ],
+        ...(phone
+          ? ([["a tap beside the sheet", () => page.mouse.click(195, 40)]] as [
+              string,
+              () => Promise<unknown>,
+            ][])
+          : []),
+      ];
+      for (const [way, close] of ways)
+        await test.step(way, async () => {
+          await row(page, first!.code).click();
+          await expect(codeField(page)).toHaveValue(first!.code);
+          await page.waitForTimeout(500);
+          await close();
+          await closedToList(page, list, at);
+        });
+
+      await test.step("after stepping to the next one and a reload", async () => {
+        await row(page, first!.code).click();
+        await expect(codeField(page)).toHaveValue(first!.code);
+        await page.getByRole("button", { name: "Next coupon" }).click();
+        await expect(codeField(page)).toHaveValue(second!.code);
+        await page.reload();
+        await expect(codeField(page)).toHaveValue(second!.code, {
+          timeout: 60_000,
+        });
+        await page.waitForTimeout(500);
+        await panel(page).click();
+        await closedToList(page, list, at);
+      });
+
+      await test.step("Forward may open it again, and it closes as before", async () => {
+        // As a person would: once the list is drawn again.
+        await page.waitForTimeout(500);
+        await page.goForward();
+        await expect(codeField(page)).toHaveValue(second!.code);
+        await page.waitForTimeout(500);
+        await panel(page).click();
+        await closedToList(page, list, at);
+      });
+
+      await test.step("unsaved typing is asked about first", async () => {
+        await row(page, first!.code).click();
+        const value = page.getByRole("spinbutton", { name: /Discount Value/u });
+        await value.fill("33");
+        const question = page.getByRole("dialog", {
+          name: "Leave without saving?",
+        });
+        await panel(page).click();
+        await question.getByRole("button", { name: "Stay" }).click();
+        await expect(question).toBeHidden();
+        await expect(value).toHaveValue("33");
+        await page.waitForTimeout(500);
+        await panel(page).click();
+        await question.getByRole("button", { name: "Leave" }).click();
+        await closedToList(page, list, at);
+      });
+      await oneBackLeaves(page);
+    });
+
+    test("a coupon opened by a link closes to its list, and does not go back", async ({
+      page,
+      academy,
+    }) => {
+      await academy.signInAsAdmin();
+      const { made } = await coupons(page, 1);
+      await page.goto("/students");
+      await page.goto(`/coupons/${made[0]!.id}`);
+      await expect(codeField(page)).toHaveValue(made[0]!.code, {
+        timeout: 60_000,
+      });
+      await page.waitForTimeout(500);
+      await panel(page).click();
+      await expect(panel(page)).toHaveCount(0);
+      await expect.poll(() => addressOf(page)).toBe("/coupons");
+      await oneBackLeaves(page);
+    });
+
+    test("a form for a new member, and a deleted role, close the same way", async ({
+      page,
+      academy,
+    }) => {
+      await academy.signInAsAdmin();
+      const add = page.getByRole("button", { name: "Add member" });
+      await openPage(page, "/team/members", add);
+      const at = await steps(page);
+      await add.click();
+      await expect(panel(page)).toBeVisible();
+      await page.waitForTimeout(500);
+      await panel(page).click();
+      await closedToList(page, "/team/members", at);
+      await oneBackLeaves(page);
+
+      const name = `Role ${Date.now().toString(36)}`;
+      const made = await page.request.post(`${API}/team/roles`, {
+        data: { name, permissions: ["course.read"] },
+      });
+      expect(made.ok(), await made.text()).toBe(true);
+      const role = page.getByRole("button", { name }).first();
+      await openPage(page, "/team/roles", role);
+      const from = await steps(page);
+      await role.click();
+      await page.getByRole("button", { name: "Edit permissions" }).click();
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      await page
+        .getByRole("dialog", { name: `Delete ${name}?` })
+        .getByRole("button", { name: "Delete" })
+        .click();
+      await closedToList(page, "/team/roles", from);
+      await oneBackLeaves(page);
+    });
+
+    test("a quiz, a new task and a new meeting close the same way", async ({
+      page,
+      academy,
+    }) => {
+      const title = `Quiz ${Date.now().toString(36)}`;
+      const course = await academy.createCourse();
+      await academy.createQuiz(course, 1, {
+        title,
+        questions: [
+          {
+            questionType: "single_choice",
+            prompt: "Which keyword declares a constant?",
+            points: 1,
+            options: [
+              { text: "var", isCorrect: false },
+              { text: "const", isCorrect: true },
+            ],
+          },
+        ],
+      });
+      await academy.signInAsAdmin();
+      for (const [address, opener] of [
+        ["/quizzes", page.getByRole("button", { name: title }).first()],
+        ["/tasks", page.getByRole("button", { name: "New task" }).first()],
+        [
+          "/workshops",
+          page.getByRole("button", { name: "New meeting" }).first(),
+        ],
+      ] as [string, Locator][])
+        await test.step(address, async () => {
+          await openPage(page, address, opener);
+          const at = await steps(page);
+          await opener.click();
+          await expect(panel(page)).toBeVisible();
+          expect(await steps(page)).toBeGreaterThan(at);
+          await page.waitForTimeout(500);
+          await panel(page).click();
+          await closedToList(page, address, at);
+          await oneBackLeaves(page);
+        });
+    });
+
+    test("a student closes to the searched list, one Back from the page before", async ({
+      page,
+      academy,
+    }) => {
+      const learner = await academy.createLearner("oneback");
+      await academy.signInAsAdmin();
+      const list = `/students?q=${learner.username}`;
+      const student = page.getByRole("row", {
+        name: `View profile of ${learner.displayName}`,
+      });
+      await openPage(page, list, student, "/coupons");
+      const at = await steps(page);
+      for (const close of [
+        () => panel(page).click(),
+        () => page.keyboard.press("Escape"),
+        () => page.goBack(),
+      ]) {
+        await student.click();
+        await expect(page).toHaveURL(
+          new RegExp(`/students/${learner.username}\\?`, "u"),
+        );
+        await expect(panel(page)).toBeVisible();
+        await page.waitForTimeout(500);
+        await close();
+        await closedToList(page, list, at);
+      }
+      await page.goBack();
+      await expect(page).toHaveURL(/\/coupons$/u);
+    });
+  });
+}
+
+test("filters changed beside an open coupon, and the list's place, stay after closing", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { word, made } = await coupons(page, 10);
+  await page.setViewportSize({ width: 1900, height: 600 });
+  await openPage(page, `/coupons?q=${word}`, row(page, made[0]!.code));
+  const at = await steps(page);
+  const list = `/coupons?q=${word}&status=active`;
+  const target = row(page, made[7]!.code);
+  for (const close of [() => panel(page).click(), () => page.goBack()]) {
+    await target.scrollIntoViewIfNeeded();
+    await target.click();
+    await expect(codeField(page)).toHaveValue(made[7]!.code);
+    await page.getByRole("button", { name: /^Status filter/u }).click();
+    await page.getByText("Active", { exact: true }).last().click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect.poll(() => addressOf(page)).toContain("status=active");
+    await target.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
+    const before = (await target.boundingBox())!.y;
+    await close();
+    await closedToList(page, list, at);
+    await page.waitForTimeout(300);
+    expect(Math.abs((await target.boundingBox())!.y - before)).toBeLessThan(5);
+    // Back to the first state for the other way.
+    await page.getByRole("button", { name: /^Status filter/u }).click();
+    await page.getByText("Active", { exact: true }).last().click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect.poll(() => addressOf(page)).toBe(`/coupons?q=${word}`);
+  }
+  await oneBackLeaves(page);
+});

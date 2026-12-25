@@ -115,6 +115,22 @@ test("a tab, a search, filters, an order and an open task survive a reload, Back
     expect(addressOf(page)).toBe(`/tasks${filters}`);
   });
 
+  await test.step("a choice made beside the open task stays after closing, and one Back leaves", async () => {
+    await menu(page, "Team").click();
+    await menu(page, "Tasks").click();
+    await card(page, `${label} one`).click();
+    await choose(page, sort, "Due soonest");
+    await panel(page).click();
+    await expect(panel(page)).toHaveCount(0);
+    const changed = `/tasks${filters.replace("sort=oldest", "sort=due")}`;
+    await expect.poll(() => addressOf(page)).toBe(changed);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/team/u);
+    await page.goForward();
+    await expect.poll(() => addressOf(page)).toBe(changed);
+    await choose(page, sort, "Oldest activity");
+  });
+
   await test.step("another tab keeps search and order, not status and priority, and Back has them all", async () => {
     await view(page, "Given by me").click();
     await expect
@@ -162,6 +178,55 @@ test("a tab, a search, filters, an order and an open task survive a reload, Back
         return query.toString();
       })
       .toBe(`priority=low&q=${label}&sort=oldest&view=team`);
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("filters survive a reload, Back closes the task then leaves, and the menu comes back to them", async ({
+    page,
+    academy,
+  }) => {
+    const label = `phone${Date.now().toString(36)}`;
+    await academy.signInAsAdmin();
+    const id = await createTask(page, { title: label, priority: "high" });
+    const go = async (name: string) => {
+      const bar = page.getByRole("navigation", { name: /mobile navigation/u });
+      await expect(bar).toBeVisible({ timeout: 60_000 });
+      const inBar = bar.getByRole("link", { name, exact: true });
+      if (await inBar.count()) return inBar.click();
+      await page.getByRole("button", { name: /^You/u }).click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    };
+    await page.goto("/team");
+    await go("Tasks");
+    await search(page).fill(label, { timeout: 60_000 });
+    await expect.poll(() => addressOf(page)).toBe(`/tasks?q=${label}`);
+    await chip(page, "To do").click();
+    await choose(page, priority, "High");
+    await choose(page, sort, "Oldest activity");
+    const left = `/tasks?q=${label}&status=todo&priority=high&sort=oldest`;
+    await expect.poll(() => addressOf(page)).toBe(left);
+
+    await page.reload();
+    await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
+    await expect(chip(page, "To do")).toHaveAttribute("aria-selected", "true");
+    await expect(priority(page)).toHaveAccessibleName("Priority: High");
+    await expect(sort(page)).toHaveAccessibleName("Sort: Oldest activity");
+
+    await card(page, label).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/tasks/${id}\\?`, "u"));
+    await page.goBack();
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(() => addressOf(page)).toBe(left);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/team/u);
+
+    await go("Tasks");
+    await expect(search(page)).toHaveValue(label);
+    await expect.poll(() => addressOf(page)).toBe(left);
   });
 });
 

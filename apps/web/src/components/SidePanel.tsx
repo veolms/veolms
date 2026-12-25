@@ -1,4 +1,5 @@
 import {
+  afterItemClosed,
   beneathBackEntry,
   scheduleActiveLayerRestoration,
 } from "../navigation/useBackDismiss";
@@ -523,10 +524,24 @@ function PhonePanel({
 }) {
   const [open, setOpen] = useState(true);
   const [stop, setStop] = useState<number | null>(PHONE_REST);
+  // A deleted item can leave the list, and take the sheet with it, before
+  // the sheet has slid away: the address still has to let go of the item.
+  const closingAt = useRef<string | null>(null);
   const close = useCallback(() => {
     if (unsavedRef.current) onClose();
-    else setOpen(false);
+    else {
+      closingAt.current = window.location.href;
+      setOpen(false);
+    }
   }, [onClose, unsavedRef]);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(
+    () => () => {
+      if (closingAt.current === window.location.href) onCloseRef.current();
+    },
+    [],
+  );
   useImperativeHandle(closeRef, () => close, [close]);
   const swipe = useSidePanelSwipe(step);
   const [openedFrom] = useState(() => document.activeElement);
@@ -540,7 +555,9 @@ function PhonePanel({
         close();
       }}
       onOpenChangeComplete={(nextOpen) => {
-        if (!nextOpen) onClose();
+        if (nextOpen) return;
+        closingAt.current = null;
+        onClose();
       }}
       snapPoints={PHONE_STOPS}
       snapPoint={stop}
@@ -594,7 +611,8 @@ function useLeave(
 ): DrawerDismissThen {
   return useCallback(
     (then) => {
-      if (ref.current && !unsavedRef.current) ref.current(then);
+      if (ref.current && !unsavedRef.current)
+        ref.current(() => afterItemClosed(() => then()));
       else then();
     },
     [ref, unsavedRef],

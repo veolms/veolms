@@ -3,7 +3,8 @@ import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/Shield
 import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
 import type { TaskPriority } from "@veolms/contracts";
 import { useEffect, useMemo, useRef } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 
 import { fullId, isUuid, shortId } from "../components/addressIds";
 import { Button } from "../components/Button";
@@ -26,7 +27,6 @@ import {
 import {
   getApplicationScrollElement,
   scrollApplicationTo,
-  withKeepScroll,
 } from "../shell/applicationScroll";
 import { QUEUE_PRIORITIES } from "../support/inbox/supportQueueCatalog";
 import { SupportSelect } from "../support/SupportSelect";
@@ -79,7 +79,7 @@ export function TasksPage() {
 
 function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const { taskId } = useParams();
-  const navigate = useNavigate();
+  const navigateItem = useItemNavigate();
   // The tab, search, filters and order are kept in the address: Back, a
   // reload, a shared link and the menu bring the same list back.
   const [address, setAddress] = useAddressFilters(ADDRESS_NAMES, {
@@ -146,11 +146,10 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const tasks = list.data?.pages.flatMap((page) => page.items) ?? [];
 
   // The open task is kept in the address, so it can be shared and reloaded.
-  // Stepping to the next one replaces the entry rather than adding to it.
   const select = (nextId: string | null) => {
-    void navigate(
+    navigateItem(
       `/tasks${nextId ? `/${nextId}` : ""}${window.location.search}`,
-      { replace: Boolean(taskId), state: withKeepScroll(null) },
+      { open: Boolean(taskId), closes: nextId === null },
     );
   };
   const selectedIndex = tasks.findIndex((task) => task.id === taskId);

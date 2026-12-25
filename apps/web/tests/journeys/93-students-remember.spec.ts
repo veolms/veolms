@@ -111,6 +111,24 @@ test("a search, filters, an order and an open student survive a reload, Back and
     expect(addressOf(page)).toBe(`/students${filters}`);
   });
 
+  await test.step("a choice made beside the open student stays after closing, and one Back leaves", async () => {
+    await menu(page, "Team").click();
+    await menu(page, "Students").click();
+    await list(page).getByText(second.displayName, { exact: true }).click();
+    await choose(page, sort, "Most Courses");
+    await panel(page).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect
+      .poll(() => addressOf(page))
+      .toBe(`/students${filters.replace("sort=name", "sort=courses")}`);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/team/u);
+    await page.goForward();
+    await expect(sort(page)).toHaveAccessibleName(
+      "Sort students: Most Courses",
+    );
+  });
+
   await test.step("Reset leaves a clean address", async () => {
     await page.getByRole("button", { name: "Reset", exact: true }).click();
     await expect.poll(() => addressOf(page)).toBe("/students");
@@ -198,7 +216,7 @@ test("filtering the list beside Add student does not ask to leave or lose what w
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
-  test("filters survive a reload, Back closes the student, and the menu comes back to them", async ({
+  test("filters survive a reload, Back closes the student then leaves, and the menu comes back to them", async ({
     page,
     academy,
   }) => {
@@ -237,7 +255,7 @@ test.describe("on a phone", () => {
     await page.goBack();
     await expect(panel(page)).toHaveCount(0);
     await expect.poll(() => addressOf(page)).toBe(left);
-    await go("Team");
+    await page.goBack();
     await expect(page).toHaveURL(/\/team/u);
     await go("Students");
     await expect(search(page)).toHaveValue(label);
