@@ -236,7 +236,7 @@ await test("a lab is saved as a draft whose tests were not run; the next save ch
   });
   assert.equal(again.labId, made.labId);
   assert.match(
-    JSON.stringify((await kept("lab"))[0]!.previous),
+    JSON.stringify((await kept("lab")).at(-1)!.previous),
     /Say whether the wait/u,
   );
   // Sent twice by an app that did not hear the answer: no second lab.
@@ -274,7 +274,7 @@ await test("a draft goes only to one's own course, and a lab only to its own les
     const answer = await teacher.call("save_draft", { action, input });
     assert.equal(answer.isError, true, action);
   }
-  const own = await save("lab", lab);
+  const own = await save("lab", { ...lab, title: "Another lab" });
   const moved = await teacher.call("save_draft", {
     action: "lab",
     input: {
