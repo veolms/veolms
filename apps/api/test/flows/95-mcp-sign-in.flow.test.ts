@@ -260,6 +260,7 @@ await test("signing in with the browser: allowed with a fresh code, tokens given
     appName: "Gemini CLI MCP Client",
     returnHost: "localhost",
     checked: false,
+    checkedFrom: null,
     onThisComputer: true,
     scopes: SCOPES,
     eligibility: "ok",
@@ -386,6 +387,7 @@ await test("an app known by its own website shows as checked; its saved file is 
   const preview = await person.client.post<{
     appName: string;
     checked: boolean;
+    checkedFrom: string | null;
     returnHost: string;
     onThisComputer: boolean;
   }>("/v1/ai-connections/consent/preview", {
@@ -403,6 +405,39 @@ await test("an app known by its own website shows as checked; its saved file is 
       returnHost: "claude.ai",
       onThisComputer: false,
     },
+  );
+  assert.equal(preview.body.data!.checkedFrom, "claude.ai");
+
+  // Allowed, it stands in Connected apps with the same website.
+  const known = {
+    ...attempt,
+    clientId,
+    request: { ...attempt.request, clientId, redirectUri },
+  };
+  const allowed = await allow(person.client, known, person.codes[0]);
+  const tokens = await swapCode(
+    flow,
+    known,
+    codeIn(allowed.body.data!.redirectTo),
+    { redirect_uri: redirectUri },
+  );
+  assert.equal(tokens.status, 200, JSON.stringify(tokens.body));
+  const key = await person.client.post("/v1/ai-connections/keys", {
+    name: "My key",
+    proof: { kind: "code", code: person.codes[1] },
+  });
+  assert.equal(key.status, 201, JSON.stringify(key.body));
+  const mine = await person.client.get<{
+    connections: { id: string; appName: string; checkedFrom: string | null }[];
+  }>("/v1/ai-connections");
+  assert.deepEqual(
+    Object.fromEntries(
+      mine.body.data!.connections.map((item) => [
+        item.appName,
+        item.checkedFrom,
+      ]),
+    ),
+    { Claude: "claude.ai", "My key": null },
   );
 });
 

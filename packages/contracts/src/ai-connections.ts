@@ -26,6 +26,8 @@ export const aiConnectionSchema = z.object({
   kind: z.enum(["oauth", "key"]),
   /** Known by its own website; anything else is shown as "Unverified". */
   checked: z.boolean(),
+  /** The website it is known by, when checked ("Checked: from claude.ai"). */
+  checkedFrom: z.string().nullable(),
   /** Where the sign-in went back to; none for a key. */
   returnHost: z.string().nullable(),
   scopes: z.array(aiConnectionScopeSchema),
@@ -109,6 +111,8 @@ export const aiConsentPreviewResponseSchema = z.object({
   appName: z.string(),
   returnHost: z.string(),
   checked: z.boolean(),
+  /** The website it is known by, when checked. */
+  checkedFrom: z.string().nullable(),
   /** It goes back to an app on this computer, not to a website. */
   onThisComputer: z.boolean(),
   scopes: z.array(aiConnectionScopeSchema),

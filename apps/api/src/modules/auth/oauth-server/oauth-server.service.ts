@@ -115,10 +115,12 @@ export function createOAuthService({
     )
       throw invalidRequest("The app did not register this return address.");
     const url = new URL(ask.redirectUri);
+    const label = appLabel({ ...client, redirectUri: ask.redirectUri });
     return {
       appName: client.name,
       returnHost: url.hostname,
-      checked: appLabel({ ...client, redirectUri: ask.redirectUri }).checked,
+      checked: label.checked,
+      checkedFrom: label.checked ? label.host : null,
       onThisComputer: isLoopback(url),
     };
   }
