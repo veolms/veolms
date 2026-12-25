@@ -34,7 +34,11 @@ import {
 } from "../../legal/legalMarkdown";
 import { LegalArticle } from "../../legal/LegalPageLayout";
 import { getApiError } from "../../lib/api-error";
-import { useSaveLegalPage } from "../../services/legal-pages";
+import {
+  legalPagesService,
+  useSaveLegalPage,
+} from "../../services/legal-pages";
+import { askFirst } from "../../shell/askFirst";
 import { builtInLegalMarkdown } from "./builtInLegalMarkdown";
 
 type Draft = LegalPageContent;
@@ -199,9 +203,17 @@ function LegalPageDraftForm({
   // A save moves the starting point: what was typed while it ran stays, as
   // unsaved text on top of it. A reset replaces everything.
   const [draftStart, setDraftStart] = useState(start);
+  // When the text this draft was written on was saved: only a save from here
+  // moves it on, another admin's does not.
+  const [basedOn, setBasedOn] = useState(saved?.updatedAt ?? null);
+  const [checking, setChecking] = useState(false);
+  const saving = checking || save.isPending;
   if (draftStart !== start) {
     setDraftStart(start);
-    if (!saved || sameDraft(draft, draftStart)) setDraft(start);
+    if (!saved || sameDraft(draft, draftStart)) {
+      setDraft(start);
+      setBasedOn(saved?.updatedAt ?? null);
+    }
   }
 
   // Only a refusal is cleared: resetting a save still running would lose its
@@ -211,7 +223,14 @@ function LegalPageDraftForm({
   };
 
   const isDirty = !sameDraft(draft, start);
-  useUnsavedOnPage(isDirty || save.isPending);
+  useUnsavedOnPage(isDirty || saving);
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   useEffect(() => {
     unsavedRef.current = isDirty;
     return () => {
@@ -241,17 +260,43 @@ function LegalPageDraftForm({
     setDraft((current) => ({ ...current, [field]: value }));
   };
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (problem || !isDirty || save.isPending) return;
+  const publish = () =>
     save.mutate(
       { slug, content: draft },
       {
-        onSuccess: () =>
+        onSuccess: ({ page }) => {
+          setBasedOn(page?.updatedAt ?? null);
           setNotice?.(
             `${name} saved. The public page shows it once the rebuild below finishes.`,
-          ),
+          );
+        },
       },
+    );
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (problem || !isDirty || saving) return;
+    clearSaveError();
+    setChecking(true);
+    // Only compared, not shown: the typed text stays as it is.
+    const latest = await legalPagesService.listPages().then(
+      ({ pages }) => pages.find((page) => page.slug === slug) ?? null,
+      () => saved,
+    );
+    if (!mountedRef.current) return;
+    setChecking(false);
+    if ((latest?.updatedAt ?? null) === basedOn) {
+      publish();
+      return;
+    }
+    askFirst(
+      {
+        title: "Replace their version?",
+        description:
+          "Someone else changed this page since you opened it. Saving replaces their version with yours.",
+        confirmLabel: "Save mine",
+      },
+      publish,
     );
   };
 
@@ -291,7 +336,11 @@ function LegalPageDraftForm({
     }`;
 
   return (
-    <form onSubmit={submit} className="grid gap-4" noValidate>
+    <form
+      onSubmit={(event) => void submit(event)}
+      className="grid gap-4"
+      noValidate
+    >
       <p className="text-sm text-(--muted)">
         {saved ? (
           <>
@@ -450,7 +499,7 @@ function LegalPageDraftForm({
             variant="danger"
             motion="static"
             className="mr-auto"
-            disabled={save.isPending}
+            disabled={saving}
             onClick={reset}
           >
             <ArrowCounterClockwise size={16} weight="bold" />
@@ -483,11 +532,9 @@ function LegalPageDraftForm({
         <Button
           type="submit"
           motion="static"
-          disabled={!isDirty || Boolean(problem) || save.isPending}
+          disabled={!isDirty || Boolean(problem) || saving}
         >
-          {save.isPending ? (
-            <CircleNotch size={16} className="animate-spin" />
-          ) : null}
+          {saving ? <CircleNotch size={16} className="animate-spin" /> : null}
           Save and publish
         </Button>
       </div>
