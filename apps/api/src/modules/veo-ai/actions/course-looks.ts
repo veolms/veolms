@@ -86,6 +86,79 @@ export const named = (
 export const inCourse = ({ course }: CourseNow): string =>
   `in the course "${course.title}"`;
 
+/** All that learners meet in a lesson: a click shows only what was asked. */
+const contentOfLesson = (lesson: Lesson) => ({
+  title: lesson.title,
+  description: lesson.description,
+  contentType: lesson.contentType,
+  mediaId: lesson.contentMediaId,
+  thumbnailMediaId: lesson.thumbnailMediaId,
+  isPublished: lesson.isPublished,
+  isPreview: lesson.isPreview,
+  contents: (lesson.contents ?? []).map(({ contentType, mediaId, body }) => ({
+    contentType,
+    mediaId,
+    body,
+  })),
+  files: (lesson.resources ?? []).map(({ title, mediaAssetId }) => ({
+    title,
+    mediaAssetId,
+  })),
+});
+export const contentOfLessons = (lessons: readonly Lesson[]) =>
+  lessons.map(contentOfLesson);
+export const contentOfCourse = ({ course, sections, includes }: CourseNow) => ({
+  title: course.title,
+  shortDescription: course.shortDescription,
+  description: course.description,
+  difficulty: course.difficulty,
+  categoryId: course.categoryId,
+  instructorAlias: course.instructorAlias,
+  thumbnailMediaId: course.thumbnailMediaId,
+  trailerMediaId: course.trailerMediaId,
+  bannerMediaId: course.bannerMediaId,
+  coverArtMediaId: course.coverArtMediaId,
+  includes: (includes ?? []).map(({ text, detail }) => ({ text, detail })),
+  sections: sections.map((section) => ({
+    title: section.title,
+    lessons: contentOfLessons(section.lessons ?? []),
+  })),
+});
+
+/** Refused while a YouTube video is on its way into one of these lessons:
+ * nobody could say what the click would show. */
+export async function noImportRunning(
+  { services }: Pick<LookContext, "services">,
+  courseId: string,
+  lessons: readonly Lesson[],
+): Promise<void> {
+  const open = await services.openImports(courseId);
+  const waiting = lessons.filter((lesson) => open.includes(lesson.id));
+  if (waiting.length)
+    throw new AppError(
+      409,
+      "IMPORT_RUNNING",
+      `A YouTube video is still on its way into the ${named("lesson", waiting)}. Ask again when it is there.`,
+    );
+}
+
+/** The same fields, with the name of each file next to its id. */
+export async function withFileNames(
+  { services, actor }: Pick<LookContext, "services" | "actor">,
+  courseId: string,
+  fields: Record<string, unknown>,
+) {
+  const named = await Promise.all(
+    Object.entries(fields).map(async ([key, value]) => {
+      if (!/mediaId$|MediaId$|mediaAssetId$/u.test(key)) return [key, value];
+      if (typeof value !== "string") return [key, value ?? null];
+      const name = await services.fileName(courseId, value, actor.id);
+      return [key, `${name ?? "a file somebody else sent"} (${value})`];
+    }),
+  );
+  return Object.fromEntries(named) as Record<string, string | null>;
+}
+
 /** The fields of `now` that `change` also has. */
 export const sameFields = (
   now: Record<string, unknown>,

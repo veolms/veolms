@@ -50,7 +50,7 @@ const { pricingType: _derived, ...priceFields } =
 const setPrice = defineAction({
   ...priced,
   action: "set_price",
-  does: "Set a course's price: salePrice is what a learner pays (0 is free), price the marked price it is struck from. Whole rupees.",
+  does: "Set a course's price: salePrice is what a learner pays (0 is free), price the marked price it is struck from. Whole rupees. What is left out stays as it is.",
   example: { courseId: EXAMPLE, price: 1999, salePrice: 999, currency: "INR" },
   input: z
     .strictObject({ ...ofCourse, ...priceFields })
@@ -60,14 +60,44 @@ const setPrice = defineAction({
     }),
   look: async (context, { courseId, ...price }) => {
     const now = await readCourse(context, courseId);
+    const was = now.pricing;
+    // What the route makes of it: the page must say what really happens.
+    const linkedOnly = price.linkedOnly ?? was?.linkedOnly ?? false;
+    const after = {
+      ...price,
+      linkedOnly,
+      ...(linkedOnly ? { price: 0, salePrice: 0 } : {}),
+      showDiscountBadge:
+        !linkedOnly &&
+        price.price > price.salePrice &&
+        (price.showDiscountBadge ?? was?.showDiscountBadge ?? false),
+    };
+    const warnings = [
+      linkedOnly && !was?.linkedOnly
+        ? "It is no longer sold on its own: only who has a course it comes with gets it."
+        : null,
+      !linkedOnly && was?.linkedOnly
+        ? "Everyone may join it again, not only through another course."
+        : null,
+      after.salePrice > 0 &&
+      price.currency === "INR" &&
+      (price.internationalAuto ??
+        (price.international === undefined && (was?.internationalAuto ?? true)))
+        ? "The price for buyers outside India follows this one at the day's rate."
+        : null,
+    ].filter((line) => line !== null);
     return {
-      says: `Sell the course "${now.course.title}" for ${price.currency} ${price.salePrice} (marked price ${price.price}).`,
+      says: linkedOnly
+        ? `Give the course "${now.course.title}" only together with other courses, with no price of its own.`
+        : `Sell the course "${now.course.title}" for ${price.currency} ${price.salePrice} (marked price ${price.price}).`,
       live: isOpen(now),
-      before: sameFields(now.pricing ?? {}, price),
+      before: sameFields(was ?? {}, after),
+      after,
+      ...(warnings.length ? { warning: warnings.join(" ") } : {}),
     };
   },
-  calls: ({ courseId, ...price }) => [
-    { method: "PUT", path: `/courses/${courseId}/pricing`, body: price },
+  calls: ({ courseId }, { after }) => [
+    { method: "PUT", path: `/courses/${courseId}/pricing`, body: after! },
   ],
 });
 
@@ -193,6 +223,12 @@ const deletePartialOffer = defineAction({
   look: async (context, input) => {
     const now = await readCourse(context, input.courseId);
     const part = await partNow(context, input);
+    if (part.learnerCount > 0 || part.orderCount > 0)
+      throw new AppError(
+        409,
+        "PARTIAL_ACCESS_IN_USE",
+        "Learners have this part or ordered it, so it cannot be deleted. Take it off sale with edit_partial_offer.",
+      );
     return {
       says: `Delete "${part.title}", a part sold of the course "${now.course.title}". This cannot be undone here.`,
       live: part.onSale,
@@ -300,13 +336,13 @@ const deleteCategory = defineAction({
 const setCourseOrder = defineAction({
   door,
   action: "set_course_order",
-  does: "Put courses in a new order on the pages that list them.",
+  does: "Put courses in a new order on the pages that list them; list every course once.",
   example: { orderedCourseIds: [EXAMPLE] },
   input: z.strictObject({
     orderedCourseIds: z
       .array(id)
       .min(1)
-      .max(200)
+      .max(1000)
       .refine((ids) => new Set(ids).size === ids.length, "The same id twice."),
   }),
   permission: "course.details.update",
@@ -316,6 +352,12 @@ const setCourseOrder = defineAction({
     const { courses } = (await api.get(
       "/courses/mine",
     )) as MyCoursesListResponse;
+    if (orderedCourseIds.length !== courses.length)
+      throw new AppError(
+        400,
+        "LIST_EVERY_COURSE",
+        `List every course once: there are ${courses.length}.`,
+      );
     const wanted = orderedCourseIds.map((one) => {
       const course = courses.find((item) => item.id === one);
       if (!course) throw notFound("course");
@@ -325,9 +367,7 @@ const setCourseOrder = defineAction({
       says: "Change the order courses are listed in.",
       live: true,
       before: {
-        order: titles(
-          courses.filter((course) => orderedCourseIds.includes(course.id)),
-        ),
+        order: titles(courses),
       },
       after: { order: titles(wanted) },
     };

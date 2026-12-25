@@ -1,4 +1,5 @@
 /** A course's notes, "This course includes" card and settings. */
+import crypto from "node:crypto";
 import {
   createCourseIncludeOptionRequestSchema,
   createCourseIncludeRequestSchema,
@@ -11,9 +12,10 @@ import {
   type CourseForensicWatermark,
   type CourseIncludeOptionsListResponse,
   type LearnerLessonNote,
+  type LessonNoteDoc,
   type LessonNoteDraftResponse,
 } from "@veolms/contracts";
-import { notePlainText } from "@veolms/lesson-notes";
+import { noteMediaIds, notePlainText } from "@veolms/lesson-notes";
 import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
 import { orNull } from "../tools/course-read.tools.ts";
@@ -37,6 +39,32 @@ const exampleLesson = { courseId: EXAMPLE, lessonId: EXAMPLE };
 type OfLesson = { courseId: string; lessonId: string };
 const notesPath = ({ courseId, lessonId }: OfLesson) =>
   `/courses/${courseId}/lessons/${lessonId}/notes`;
+
+/** Each value under these keys, anywhere in the note. */
+function valuesIn(doc: LessonNoteDoc, keys: readonly string[]): string[] {
+  const found: string[] = [];
+  JSON.stringify(doc, (key, value: unknown) => {
+    if (keys.includes(key) && typeof value === "string") found.push(value);
+    return value;
+  });
+  return found;
+}
+
+/** A note as our page shows it: its words, and what the words do not say. */
+const noteLines = (doc: LessonNoteDoc | undefined) => ({
+  notes: doc ? notePlainText(doc) : null,
+  links: doc ? valuesIn(doc, ["href", "url"]) : [],
+  pictures: doc
+    ? [
+        ...noteMediaIds(doc),
+        ...valuesIn(doc, ["svg"]).map(
+          (svg) =>
+            `drawing ${crypto.createHash("sha256").update(svg).digest("hex").slice(0, 8)}`,
+        ),
+      ]
+    : [],
+  quizzesAndLabs: doc ? valuesIn(doc, ["quizId", "assignmentId"]) : [],
+});
 
 async function notesLook(context: LookContext, input: OfLesson) {
   const now = await readCourse(context, input.courseId);
@@ -96,11 +124,8 @@ const publishNotes = defineAction({
     return {
       says: `Publish ${called}.`,
       live,
-      before: {
-        notes: shown && notePlainText(shown.doc),
-        draftSavedAt: draft.updatedAt,
-      },
-      after: { notes: notePlainText(draft.doc) },
+      before: { ...noteLines(shown?.doc), draftSavedAt: draft.updatedAt },
+      after: noteLines(draft.doc),
     };
   },
   calls: (input) => [{ method: "POST", path: `${notesPath(input)}/publish` }],
@@ -217,6 +242,12 @@ const reorderIncludes = defineAction({
   mode: "live",
   look: async (context, { courseId, orderedIds }) => {
     const now = await readCourse(context, courseId);
+    if (new Set(orderedIds).size !== (now.includes ?? []).length)
+      throw new AppError(
+        400,
+        "LIST_EVERY_LINE",
+        "List every line of the card once.",
+      );
     return {
       says: `Reorder what is included ${inCourse(now)}.`,
       live: isOpen(now),

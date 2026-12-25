@@ -5,6 +5,7 @@
  */
 import "./setup/mcp-env.ts";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
@@ -18,6 +19,8 @@ const flow = await startFlowApp();
 const { admin, connected, close } = await startMcp(flow);
 const teacher = await connected("buildteacher", "instructor");
 const boss = await connected("buildboss", "admin");
+/** Another admin for the later tests: Confirm takes 20 clicks a minute. */
+const checker = await connected("buildchecker", "admin");
 
 interface Editor {
   course: { title: string; status: string };
@@ -579,9 +582,14 @@ await test("the card, the ready-made lines, categories, order and links are kept
     name: `Kept ${process.pid}`,
   });
   await asks(keeper, "delete_category", { categoryId });
-  await asks(keeper, "set_course_order", {
-    orderedCourseIds: [draft.id, courseId],
-  });
+  const all = (
+    await admin.get<{ courses: { id: string }[] }>("/v1/courses/mine")
+  ).body.data!.courses.map((course) => course.id);
+  assert.match(
+    await refused(keeper, "set_course_order", { orderedCourseIds: [draft.id] }),
+    /every course/u,
+  );
+  await asks(keeper, "set_course_order", { orderedCourseIds: all.reverse() });
   const linkId = await now(keeper, "add_short_link", {
     path: `/kept-${process.pid}`,
     destination: `/courses/${live.slug}/overview`,
@@ -592,6 +600,250 @@ await test("the card, the ready-made lines, categories, order and links are kept
   await asks(keeper, "edit_short_link", { linkId, isActive: false });
   await asks(keeper, "delete_short_link", { linkId });
   await change(keeper, "retry_static_page", at);
+});
+
+await test("an app cannot spoil a video, or bring one in, without a click", async () => {
+  const course = await createCourse(flow, { title: "Files" });
+  const lessonId = course.lessons[0]!.id;
+  const file = async (ownerId: string) => {
+    const id = crypto.randomUUID();
+    await flow.database
+      .insertInto("media_assets")
+      .values({
+        id,
+        owner_id: ownerId,
+        type: "video",
+        storage_provider: "s3",
+        storage_key: `flow/${id}.mp4`,
+        original_filename: "timers.mp4",
+        mime_type: "video/mp4",
+        size_bytes: 1000,
+        metadata: {},
+        status: "processing",
+      })
+      .execute();
+    return id;
+  };
+  const strange = await file(teacher.userId);
+  const at = { courseId: course.id };
+  for (const action of [
+    "cancel_processing",
+    "retry_processing",
+    "upload_done",
+    "upload_abort",
+    "youtube_retry",
+    "youtube_cancel",
+  ])
+    assert.match(
+      await refused(checker, action, { ...at, mediaId: strange }),
+      /FILE_NOT_FOUND/u,
+      action,
+    );
+
+  const own = await file(checker.userId);
+  await asks(
+    checker,
+    "cancel_processing",
+    { ...at, mediaId: own },
+    { click: false },
+  );
+
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ is_published: false })
+    .where("id", "=", lessonId)
+    .execute();
+  await flow.database
+    .insertInto("youtube_import_jobs")
+    .values({
+      id: crypto.randomUUID(),
+      media_id: own,
+      owner_id: checker.userId,
+      course_id: course.id,
+      lesson_id: lessonId,
+      source_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      youtube_id: "dQw4w9WgXcQ",
+      qualities: JSON.stringify([]),
+      status: "failed",
+    })
+    .execute();
+  await asks(
+    checker,
+    "youtube_retry",
+    { ...at, mediaId: own },
+    { click: false },
+  );
+  // While the video is on its way, nobody can know what would be shown.
+  await flow.database
+    .updateTable("youtube_import_jobs")
+    .set({
+      status: "resolving",
+      lease_expires_at: new Date(Date.now() + 86_400_000),
+    })
+    .where("media_id", "=", own)
+    .execute();
+  assert.match(
+    await refused(checker, "publish_lesson", { ...at, lessonIds: [lessonId] }),
+    /IMPORT_RUNNING/u,
+  );
+  await flow.database
+    .deleteFrom("youtube_import_jobs")
+    .where("media_id", "=", own)
+    .execute();
+});
+
+await test("what is rewritten after the ask is not published by the click", async () => {
+  const course = await createCourse(flow, { title: "Rewritten" });
+  const at = { courseId: course.id };
+  const lessonId = course.lessons[0]!.id;
+  await asks(checker, "hide_lesson", { ...at, lessonIds: [lessonId] });
+  const input = { ...at, lessonIds: [lessonId] };
+  for (const action of ["publish_lesson", "set_free_preview"]) {
+    const id = await asks(
+      checker,
+      action,
+      action === "set_free_preview" ? { ...input, on: true } : input,
+      { click: false },
+    );
+    await now(checker, "set_lesson_content", {
+      ...at,
+      lessonId,
+      kind: "document",
+      body: `Written after ${action}`,
+    });
+    const answer = await checker.browser.post(
+      `/v1/ai-actions/${id}/confirm`,
+      {},
+    );
+    assert.equal(answer.status, 409, action);
+    assert.match(JSON.stringify(answer.body), /CONFIRM_CHANGED/u);
+  }
+});
+
+await test("a part sold on its own is not changed as if it were a course", async () => {
+  const course = await createCourse(flow, { title: "Whole" });
+  const at = { courseId: course.id };
+  await asks(
+    checker,
+    "add_partial_offer",
+    {
+      ...at,
+      title: "Half",
+      salePrice: 100,
+      sectionIds: [(await editor(course.id)).sections[0]!.id],
+    },
+    { proof: true },
+  );
+  const { items } = (
+    await admin.get<{ items: { courseId: string }[] }>(
+      `/v1/courses/${course.id}/partial-access`,
+    )
+  ).body.data!;
+  for (const [action, input] of [
+    ["unpublish_course", {}],
+    ["delete_course", {}],
+    ["edit_course", { title: "Mine" }],
+  ] as const)
+    assert.match(
+      await refused(checker, action, {
+        courseId: items[0]!.courseId,
+        ...input,
+      }),
+      /edit_partial_offer/u,
+      action,
+    );
+});
+
+await test("a price request says and keeps what the price really becomes", async () => {
+  const course = await createCourse(flow, { title: "Badge" });
+  const at = { courseId: course.id, currency: "INR" };
+  const badge = async () =>
+    ((await editor(course.id)).pricing as { showDiscountBadge?: boolean })
+      .showDiscountBadge;
+  await asks(
+    checker,
+    "set_price",
+    { ...at, price: 900, salePrice: 450, showDiscountBadge: true },
+    { proof: true },
+  );
+  assert.equal(await badge(), true);
+  await asks(
+    checker,
+    "set_price",
+    { ...at, price: 800, salePrice: 400 },
+    { proof: true },
+  );
+  assert.equal(await badge(), true, "the badge stays when it is not named");
+
+  await asks(
+    checker,
+    "set_price",
+    { ...at, price: 800, salePrice: 400, linkedOnly: true },
+    { proof: true },
+  );
+  const id = await asks(
+    checker,
+    "set_price",
+    { ...at, price: 999, salePrice: 999 },
+    { click: false },
+  );
+  const shown = await checker.browser.get<{ summary: string }>(
+    `/v1/ai-actions/${id}`,
+  );
+  assert.doesNotMatch(shown.body.data!.summary, /999/u);
+});
+
+await test("a changed link in the notes is shown on the page", async () => {
+  const course = await createCourse(flow, { title: "Links" });
+  const input = { courseId: course.id, lessonId: course.lessons[0]!.id };
+  const save = async (href: string) => {
+    const saved = await admin.put(
+      `/v1/courses/${input.courseId}/lessons/${input.lessonId}/notes/draft`,
+      {
+        doc: {
+          schemaVersion: 1,
+          blocks: [
+            {
+              type: "paragraph",
+              content: [
+                { type: "text", text: "Docs", marks: [{ type: "link", href }] },
+              ],
+            },
+          ],
+        },
+      },
+    );
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  };
+  await save("https://nodejs.org/");
+  await asks(checker, "publish_notes", input);
+  await save("https://elsewhere.example/");
+  const id = await asks(checker, "publish_notes", input, { click: false });
+  const shown = await checker.browser.get<{ changes: unknown[] }>(
+    `/v1/ai-actions/${id}`,
+  );
+  assert.deepEqual(shown.body.data!.changes, [
+    {
+      field: "links",
+      before: ["https://nodejs.org/"],
+      after: ["https://elsewhere.example/"],
+    },
+  ]);
+});
+
+await test("a request that can never run is refused at once", async () => {
+  const course = await createCourse(flow, { title: "Lines", status: "draft" });
+  const at = { courseId: course.id };
+  await now(checker, "add_include", { ...at, text: "One" });
+  await now(checker, "add_include", { ...at, text: "Two" });
+  const [one] = (await editor(course.id)).includes;
+  assert.match(
+    await refused(checker, "reorder_includes", {
+      ...at,
+      orderedIds: [one!.id],
+    }),
+    /every line/u,
+  );
 });
 
 await close();

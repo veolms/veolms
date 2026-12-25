@@ -273,7 +273,12 @@ export function createConfirmService({
         "UNDO_TOO_LATE",
         `Undo works for ${UNDO_MINUTES} minutes. Restore it in ProCodrr.`,
       );
-    if (!(await repo.moveOn(database, row, { state: "running" })))
+    if (
+      !(await repo.moveOn(database, row, {
+        state: "running",
+        decidedAt: now(),
+      }))
+    )
       throw refuse("NOTHING_TO_UNDO", "There is nothing to undo.");
     const { error } = await run(
       actorOf(clicker, row),
@@ -284,7 +289,11 @@ export function createConfirmService({
       { id: row.id, state: "running" },
       error === undefined
         ? { state: "undone" }
-        : { state: row.state, result: { ...row.result, error } },
+        : {
+            state: row.state,
+            decidedAt: row.decided_at!,
+            result: { ...row.result, error },
+          },
     );
     if (error !== undefined) throw refuse("UNDO_FAILED", error);
     return await reread(clicker, id);

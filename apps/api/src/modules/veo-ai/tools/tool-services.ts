@@ -49,6 +49,14 @@ export interface ToolServices extends LectureContextDeps {
     kind: "section" | "lesson" | "resource",
     id: string,
   ) => Promise<{ title: string; shown: boolean }>;
+  /** A file's name, if this person sent it or this course uses it. */
+  fileName: (
+    courseId: string,
+    mediaId: string,
+    userId: string,
+  ) => Promise<string | undefined>;
+  /** Lessons of this course a YouTube video is on its way into. */
+  openImports: (courseId: string) => Promise<string[]>;
   /** For the `courses_read` door: the editors' services, reads only. */
   reads: CourseReads;
   /** The person's requests that wait for their Confirm. */
@@ -78,6 +86,8 @@ export type ReadToolServices = Pick<
   | "lessonQuizId"
   | "readAs"
   | "deletedPart"
+  | "fileName"
+  | "openImports"
 > & {
   courseService: Pick<
     ToolServices["courseService"],

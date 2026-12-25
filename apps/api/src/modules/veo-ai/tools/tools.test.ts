@@ -38,9 +38,11 @@ await test("a confirm job's services hold no method that writes", () => {
     "assertCanManage",
     "courseService",
     "deletedPart",
+    "fileName",
     "lessonFlags",
     "lessonQuizId",
     "livePrompts",
+    "openImports",
     "readAs",
   ]);
   assert.deepEqual(Object.keys(readServices.readAs({ id: "x", roles: [] })), [

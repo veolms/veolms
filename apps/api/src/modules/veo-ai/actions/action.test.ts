@@ -199,3 +199,22 @@ await test("the page is shown before and after of what changes, without version 
     "what stays the same",
   );
 });
+
+await test("a long title full of emoji is cut between two of them", async () => {
+  for (const start of ["", "x"]) {
+    const { summary, pageSummary } = (await defineAction({
+      door: "courses_change",
+      action: "long",
+      does: "Renames.",
+      example: {},
+      input: z.strictObject({}),
+      permission: "course.details.update",
+      mode: "confirm",
+      look: async () => ({ says: start + "😀".repeat(3000) }),
+      calls: () => [],
+    }).run({ readAs: () => ({}) } as never, { id: COURSE, roles: [] }, {}, {
+      via: "mcp",
+    } as never)) as PendingActionDraft;
+    assert.ok(summary.isWellFormed() && pageSummary.isWellFormed());
+  }
+});

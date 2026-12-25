@@ -29,7 +29,8 @@ export interface Look {
   page?: string;
   /** Learners can see it. */
   live?: boolean;
-  /** What the action changes, as it is now. */
+  /** What the action changes, as it is now; with `after`, also what else must
+   * stay the same until the click. */
   before?: Record<string, Json>;
   /** What it will be, when the calls' own fields do not say it. */
   after?: Record<string, Json>;
@@ -134,8 +135,11 @@ const doneWith = (answers: readonly unknown[]) => {
   };
 };
 
+/** Never ends inside an emoji: Postgres refuses half a character. */
 const shorten = (text: string, length: number) =>
-  text.length > length ? `${text.slice(0, length - 1)}…` : text;
+  text.length > length
+    ? `${text.slice(0, length - 1).replace(/\p{Cs}$/u, "")}…`
+    : text;
 
 function draftOf<In>(
   spec: ActionSpec<In>,

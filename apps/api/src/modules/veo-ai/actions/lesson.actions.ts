@@ -11,6 +11,7 @@ import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
 import { defineAction, type LookContext } from "./action.ts";
 import {
+  contentOfLessons,
   EXAMPLE,
   id,
   idList,
@@ -18,12 +19,14 @@ import {
   isOpen,
   lessonsIn,
   named,
+  noImportRunning,
   ofCourse,
   readCourse,
   resourcesIn,
   sameFields,
   sectionsIn,
   titles,
+  withFileNames,
 } from "./course-looks.ts";
 
 const door = "courses_change";
@@ -106,7 +109,12 @@ const editLesson = defineAction({
     return {
       says: `Change ${called}: ${Object.keys(change).join(", ")}.`,
       live,
-      before: sameFields(lesson, change),
+      before: await withFileNames(
+        context,
+        input.courseId,
+        sameFields(lesson, change),
+      ),
+      after: await withFileNames(context, input.courseId, change),
       version: lesson.detailsVersion,
     };
   },
@@ -149,8 +157,9 @@ const reorderLessons = defineAction({
         "LIST_EVERY_LESSON",
         "List every lesson of the section once.",
       );
+    const moved = wanted.filter((lesson) => !inside.includes(lesson));
     return {
-      says: `Reorder the lessons of the ${named("section", [section!])} ${inCourse(now)}.`,
+      says: `Reorder the lessons of the ${named("section", [section!])} ${inCourse(now)}.${moved.length ? ` Moved here from another section: ${named("lesson", moved)}.` : ""}`,
       live: isOpen(now),
       before: { order: titles(inside) },
       after: { order: titles(wanted) },
@@ -188,6 +197,18 @@ async function contentLook(
   };
 }
 
+/** A lesson with no file is finished by opening it, until it gets one. */
+const firstFileWarning = (
+  lesson: { contentMediaId?: string | null },
+  mediaId: string | undefined,
+) =>
+  mediaId && !lesson.contentMediaId
+    ? {
+        warning:
+          "Learners who already finished this lesson have to do it again: it had no file until now.",
+      }
+    : {};
+
 const setLessonContent = defineAction({
   door,
   action: "set_lesson_content",
@@ -211,10 +232,15 @@ const setLessonContent = defineAction({
     return {
       says: `Set the ${input.kind} of ${called}.`,
       live,
-      before: {
+      before: await withFileNames(context, input.courseId, {
         ...(input.mediaId === undefined ? {} : { mediaId: before.mediaId }),
         ...(input.body === undefined ? {} : { body: before.body }),
-      },
+      }),
+      after: await withFileNames(context, input.courseId, {
+        ...(input.mediaId === undefined ? {} : { mediaId: input.mediaId }),
+        ...(input.body === undefined ? {} : { body: input.body }),
+      }),
+      ...firstFileWarning(lesson, input.mediaId),
       version: lesson.detailsVersion,
     };
   },
@@ -288,6 +314,8 @@ function switchLessons<const Action extends string>(spec: {
     look: async (context, input) => {
       const now = await readCourse(context, input.courseId);
       const lessons = lessonsIn(now, input.lessonIds);
+      if (target(input))
+        await noImportRunning(context, input.courseId, lessons);
       const line = (value?: boolean) =>
         lessons.map((lesson) => ({
           title: lesson.title,
@@ -296,7 +324,11 @@ function switchLessons<const Action extends string>(spec: {
       return {
         says: `${spec.to === undefined && !target(input) ? "End " : ""}${spec.says} ${named("lesson", lessons)} ${inCourse(now)}.`,
         live: isOpen(now),
-        before: { lessons: line() },
+        before: {
+          lessons: line(),
+          // What is shown to more people must still be what was asked about.
+          ...(target(input) ? { content: contentOfLessons(lessons) } : {}),
+        },
         after: { lessons: line(target(input)) },
       };
     },
@@ -403,7 +435,14 @@ const addResource = defineAction({
   mode: "live",
   look: async (context, input) => {
     const { live, called } = await readLesson(context, input);
-    return { says: `Add the file "${input.title}" to ${called}.`, live };
+    return {
+      says: `Add the file "${input.title}" to ${called}.`,
+      live,
+      after: await withFileNames(context, input.courseId, {
+        title: input.title,
+        mediaAssetId: input.mediaAssetId,
+      }),
+    };
   },
   calls: ({ courseId, lessonId, ...file }) => [
     {

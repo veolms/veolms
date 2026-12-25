@@ -252,7 +252,7 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         templateKey: "auth.ai_app_connected",
         templateData: {
           // The app's own claim, and as long as it likes.
-          appName: event.appName.slice(0, 60),
+          appName: event.appName.slice(0, 60).replace(/\p{Cs}$/u, ""),
           returnHost: event.returnHost ?? "",
         },
         channels: commonChannels,

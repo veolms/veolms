@@ -1,4 +1,5 @@
 import type { DatabaseExecutor } from "@veolms/database";
+import { OPEN_IMPORT_STATUSES } from "../../media/youtube-import/youtube-import.repository.ts";
 import type { LessonFlags } from "./tool-services.ts";
 
 /** Which of these lessons have subtitles, notes, a quiz, a lab. */
@@ -161,4 +162,95 @@ export async function findDeletedPart(
     .where("lesson.course_id", "=", courseId)
     .where("file.deleted_at", "is not", null)
     .executeTakeFirst();
+}
+
+/** The hidden course behind a part sold on its own. */
+export async function isPartSoldAlone(
+  database: DatabaseExecutor,
+  courseId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("courses")
+    .select("unlisted")
+    .where("id", "=", courseId)
+    .executeTakeFirst();
+  return row?.unlisted ?? false;
+}
+
+/** The name of a file this person sent, or this course has or gets. */
+export async function findFileName(
+  database: DatabaseExecutor,
+  courseId: string,
+  mediaId: string,
+  userId: string,
+): Promise<string | undefined> {
+  const row = await database
+    .selectFrom("media_assets as file")
+    .select("file.original_filename")
+    .where("file.id", "=", mediaId)
+    .where((eb) =>
+      eb.or([
+        eb("file.owner_id", "=", userId),
+        eb.exists(
+          eb
+            .selectFrom("course_lessons as lesson")
+            .leftJoin(
+              "course_lesson_contents as content",
+              "content.lesson_id",
+              "lesson.id",
+            )
+            .leftJoin(
+              "lesson_resources as attached",
+              "attached.lesson_id",
+              "lesson.id",
+            )
+            .select("lesson.id")
+            .where("lesson.course_id", "=", courseId)
+            .where((inner) =>
+              inner.or([
+                inner("lesson.content_media_id", "=", mediaId),
+                inner("lesson.thumbnail_media_id", "=", mediaId),
+                inner("content.media_id", "=", mediaId),
+                inner("attached.media_asset_id", "=", mediaId),
+              ]),
+            ),
+        ),
+        eb.exists(
+          eb
+            .selectFrom("courses as course")
+            .select("course.id")
+            .where("course.id", "=", courseId)
+            .where((inner) =>
+              inner.or([
+                inner("course.thumbnail_media_id", "=", mediaId),
+                inner("course.trailer_media_id", "=", mediaId),
+                inner("course.banner_media_id", "=", mediaId),
+                inner("course.cover_art_media_id", "=", mediaId),
+              ]),
+            ),
+        ),
+        eb.exists(
+          eb
+            .selectFrom("youtube_import_jobs as job")
+            .select("job.id")
+            .where("job.course_id", "=", courseId)
+            .where("job.media_id", "=", mediaId),
+        ),
+      ]),
+    )
+    .executeTakeFirst();
+  return row?.original_filename;
+}
+
+export async function listOpenImports(
+  database: DatabaseExecutor,
+  courseId: string,
+): Promise<string[]> {
+  const rows = await database
+    .selectFrom("youtube_import_jobs")
+    .select("lesson_id")
+    .where("course_id", "=", courseId)
+    .where("status", "in", OPEN_IMPORT_STATUSES)
+    .execute();
+  return rows.flatMap((row) => (row.lesson_id ? [row.lesson_id] : []));
 }

@@ -48,6 +48,9 @@ import { codesFor } from "./learner-codes.repository.ts";
 import { createPendingActionService } from "../confirm/pending-actions.service.ts";
 import {
   findDeletedPart,
+  findFileName,
+  isPartSoldAlone,
+  listOpenImports,
   findLessonQuizId,
   findStaffName,
   listLessonFlags,
@@ -113,6 +116,8 @@ export function createToolRunnerDeps(
     | "staffCard"
     | "readAs"
     | "deletedPart"
+    | "fileName"
+    | "openImports"
   >,
 ): ToolRunnerDeps<ToolServices, ReadToolServices> & {
   /** The jobs this person may use through this connection, now. */
@@ -155,6 +160,9 @@ export function createToolRunnerDeps(
         );
       return part;
     },
+    fileName: (courseId, mediaId, userId) =>
+      findFileName(database, courseId, mediaId, userId),
+    openImports: (courseId) => listOpenImports(database, courseId),
     staffCard: async (actor) => {
       const [staffName, jobs] = await Promise.all([
         findStaffName(database, actor.id),
@@ -177,6 +185,14 @@ export function createToolRunnerDeps(
       if (!course)
         throw new AppError(404, "COURSE_NOT_FOUND", "Course not found.");
       await assertCanManageCourse(database, actor, course, permission);
+      // A part sold on its own is a hidden course: as a course it would skip
+      // the money proof and the rules that protect who bought it.
+      if (await isPartSoldAlone(database, courseId))
+        throw new AppError(
+          409,
+          "PART_SOLD_ALONE",
+          "This is a part of a course sold on its own. Change it with edit_partial_offer on its course.",
+        );
       // A course's creator passes the course check whatever their role, so
       // the permission is also checked platform-wide, as the editors' routes do.
       await assertAllowed(actor, permission);
@@ -217,6 +233,8 @@ export function createToolRunnerDeps(
     lessonQuizId: services.lessonQuizId,
     readAs: services.readAs,
     deletedPart: services.deletedPart,
+    fileName: services.fileName,
+    openImports: services.openImports,
   };
   return {
     assertAllowed,

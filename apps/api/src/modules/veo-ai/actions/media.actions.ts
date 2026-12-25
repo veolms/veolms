@@ -6,10 +6,12 @@ import {
   presignMediaRequestSchema,
   SINGLE_PUT_MAX_BYTES,
   youtubeImportRequestSchema,
+  type Permission,
 } from "@veolms/contracts";
 import { z } from "zod";
 import { orNull } from "../tools/course-read.tools.ts";
-import { defineAction } from "./action.ts";
+import { AppError } from "../../../lib/errors.ts";
+import { defineAction, type LookContext } from "./action.ts";
 import {
   EXAMPLE,
   id,
@@ -21,7 +23,21 @@ import {
   readCourse,
 } from "./course-looks.ts";
 
-/** Files belong to the person who sent them: the media routes check that. */
+/** The file's name; 404 unless the person sent it or this course has it. */
+async function fileNow(
+  { services, actor }: LookContext,
+  { courseId, mediaId }: { courseId: string; mediaId: string },
+): Promise<string> {
+  const name = await services.fileName(courseId, mediaId, actor.id);
+  if (name === undefined)
+    throw new AppError(
+      404,
+      "FILE_NOT_FOUND",
+      "This course has no file with that id, and you did not send one.",
+    );
+  return `"${name}"`;
+}
+
 const ownFile = {
   door: "courses_change",
   permission: "course.curriculum.update",
@@ -99,7 +115,9 @@ const uploadParts = defineAction({
   }),
   output: multipartUploadPartUrlsResponseSchema,
   answer: ([parts]) => parts,
-  look: async () => ({ says: "Get the addresses for the next parts." }),
+  look: async (context, input) => ({
+    says: `Get the addresses for the next parts of ${await fileNow(context, input)}.`,
+  }),
   calls: ({ mediaId, partNumbers }) => [
     {
       method: "POST",
@@ -117,12 +135,16 @@ const uploadDone = defineAction({
   input: z.strictObject({ ...ofCourse, mediaId: id }),
   output: mediaUploadCompleteResponseSchema,
   answer: ([done]) => done,
-  look: async ({ api }, { mediaId }) => {
+  look: async (context, { courseId, mediaId }) => {
+    const name = await fileNow(context, { courseId, mediaId });
     const parts = await orNull(
       ["MULTIPART_UPLOAD_NOT_ACTIVE"], // Sent in one piece.
-      api.get(`/media/${mediaId}/multipart`),
+      context.api.get(`/media/${mediaId}/multipart`),
     );
-    return { says: "Finish the upload.", before: { parts: parts !== null } };
+    return {
+      says: `Finish the upload of ${name}.`,
+      before: { parts: parts !== null },
+    };
   },
   calls: ({ mediaId }, { before }) => [
     before?.parts
@@ -141,23 +163,39 @@ const uploadAbort = defineAction({
   does: "Give up a large upload that was not finished.",
   example: { courseId: EXAMPLE, mediaId: EXAMPLE },
   input: z.strictObject({ ...ofCourse, mediaId: id }),
-  look: async () => ({ says: "Give up the upload." }),
+  look: async (context, input) => ({
+    says: `Give up the upload of ${await fileNow(context, input)}.`,
+  }),
   calls: ({ mediaId }) => [
     { method: "POST", path: `/media/${mediaId}/multipart/abort` },
   ],
 });
 
 /** One button of a file's processing. */
-const processing = (action: string, does: string, path: string) =>
+const processing = (spec: {
+  action: string;
+  does: string;
+  says: string;
+  path: string;
+  /** Learners may see it at once, whatever lesson the file is in by then. */
+  mode?: "confirm";
+  warning?: string;
+  permission?: Permission;
+}) =>
   defineAction({
     ...ownFile,
-    action,
-    does,
+    ...(spec.permission ? { permission: spec.permission } : {}),
+    mode: spec.mode ?? "change",
+    action: spec.action,
+    does: spec.does,
     example: { courseId: EXAMPLE, mediaId: EXAMPLE },
     input: z.strictObject({ ...ofCourse, mediaId: id }),
-    look: async () => ({ says: does }),
+    look: async (context, input) => ({
+      says: `${spec.says} ${await fileNow(context, input)}.`,
+      warning: spec.warning,
+    }),
     calls: ({ mediaId }) => [
-      { method: "POST", path: `/media/${mediaId}/${path}` },
+      { method: "POST", path: `/media/${mediaId}/${spec.path}` },
     ],
   });
 
@@ -188,6 +226,12 @@ const youtubeImport = defineAction({
       live: isOpen(now) && lesson!.isPublished,
       before: { video: lesson!.contentMediaId ?? null },
       after: { video: url },
+      ...(lesson!.contentMediaId
+        ? {}
+        : {
+            warning:
+              "Learners who already finished this lesson have to do it again: it had no file until now.",
+          }),
     };
   },
   calls: (input) => [
@@ -200,31 +244,37 @@ export const MEDIA_ACTIONS = [
   uploadParts,
   uploadDone,
   uploadAbort,
-  processing(
-    "retry_processing",
-    "Process a video again after it failed.",
-    "transcode/retry",
-  ),
-  processing(
-    "cancel_processing",
-    "Stop the processing of a video.",
-    "transcode/cancel",
-  ),
+  processing({
+    action: "retry_processing",
+    does: "Process a video again after it failed.",
+    says: "Process again",
+    path: "transcode/retry",
+  }),
+  processing({
+    action: "cancel_processing",
+    does: "Stop the processing of a video; the video is lost and has to be sent again.",
+    says: "Stop the processing of",
+    path: "transcode/cancel",
+    mode: "confirm",
+    warning:
+      "The video is removed, also from a lesson where it already plays. It has to be sent again.",
+  }),
   youtubeImport,
-  {
-    ...processing(
-      "youtube_retry",
-      "Try a failed YouTube import again.",
-      "youtube-import/retry",
-    ),
-    permission: "lesson.video.import_youtube" as const,
-  },
-  {
-    ...processing(
-      "youtube_cancel",
-      "Stop a YouTube import.",
-      "youtube-import/cancel",
-    ),
-    permission: "lesson.video.import_youtube" as const,
-  },
+  processing({
+    action: "youtube_retry",
+    does: "Try a failed YouTube import again.",
+    says: "Bring in again, for its lesson, the YouTube video",
+    path: "youtube-import/retry",
+    mode: "confirm",
+    warning:
+      "Learners see the video as soon as it is there, if they see the lesson.",
+    permission: "lesson.video.import_youtube",
+  }),
+  processing({
+    action: "youtube_cancel",
+    does: "Stop a YouTube import.",
+    says: "Stop the YouTube import of",
+    path: "youtube-import/cancel",
+    permission: "lesson.video.import_youtube",
+  }),
 ];

@@ -16,8 +16,11 @@ import {
   isOpen,
   lessonsOf,
   named,
+  contentOfCourse,
+  noImportRunning,
   ofCourse,
   readCourse,
+  withFileNames,
   sameFields,
   sectionsIn,
   titles,
@@ -67,7 +70,12 @@ const editCourse = defineAction({
     return {
       says: `Change the course "${now.course.title}": ${Object.keys(change).join(", ")}.`,
       live: isOpen(now),
-      before: sameFields(now.course, change),
+      before: await withFileNames(
+        context,
+        courseId,
+        sameFields(now.course, change),
+      ),
+      after: await withFileNames(context, courseId, change),
       version: now.course.version,
     };
   },
@@ -123,8 +131,11 @@ const publishCourse = defineAction({
         "NOT_READY",
         `This course cannot be published yet: ${checked.errors.map((issue) => issue.message).join(" ")}`,
       );
+    const now = await readCourse(context, courseId);
+    await noImportRunning(context, courseId, lessonsOf(now));
     return {
       ...look,
+      before: { ...look.before, content: contentOfCourse(now) },
       ...(notifyLearners
         ? {
             says: `${look.says} Everyone who joined it gets a notice.`,

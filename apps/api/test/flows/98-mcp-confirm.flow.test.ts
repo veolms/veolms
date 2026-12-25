@@ -182,9 +182,26 @@ await test("a delete can be taken back for ten minutes, and not after", async ()
     return confirmId;
   };
   const first = await remove();
+  const decidedAt = async (at?: Date) => {
+    if (at)
+      await flow.database
+        .updateTable("pending_actions")
+        .set({ decided_at: at })
+        .where("id", "=", first)
+        .execute();
+    const row = await flow.database
+      .selectFrom("pending_actions")
+      .select("decided_at")
+      .where("id", "=", first)
+      .executeTakeFirstOrThrow();
+    return row.decided_at!.getTime();
+  };
+  const nineMinutesAgo = await decidedAt(new Date(Date.now() - 9 * 60_000));
   const undone = await click(first, "undo");
   assert.equal(undone.status, 200, JSON.stringify(undone.body));
   assert.equal(undone.body.data!.state, "undone");
+  // Its own start time: a late undo is not taken for one that was cut off.
+  assert.ok((await decidedAt()) > nineMinutesAgo + 60_000);
   for (const id of lessonIds) assert.equal(await lessonIsThere(id), true);
   assert.equal((await click(first, "undo")).status, 409);
 

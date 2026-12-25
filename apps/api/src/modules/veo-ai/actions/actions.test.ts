@@ -63,6 +63,8 @@ const services = (status: string): ReadToolServices => {
         assert.fail(`nothing answers ${path}`),
     }),
     deletedPart: async () => ({ title: "Timers", shown: true }),
+    fileName: async () => "timers.mp4",
+    openImports: async () => [],
   } as unknown as ReadToolServices;
 };
 const statusFor = (action: string | undefined) =>
