@@ -8,6 +8,7 @@ import {
   hasDiscussionDraftContent,
   type DiscussionDraft,
 } from "../learning/discussion-editor/types";
+import { readKept, writeKept } from "../learning/keptWriting";
 import {
   revokeLocalAttachmentPreview,
   type LocalComposerAttachment,
@@ -42,30 +43,60 @@ export type DraftFileUploader = (
 
 /**
  * Messages half written in a panel that moved on to another ticket or task,
- * by the one they belong to. Gone on a reload, as the box always was.
+ * by the one they belong to, with their files. A reload keeps the words
+ * alone (`KeptWords`, in the tab's storage).
  */
 const keptDrafts = new Map<
   string,
   { markdown: string; attachments: SupportDraftAttachment[] }
 >();
 
+/** Messages on their way: their box opened again does not offer them twice. */
+const sendingWords = new Map<string, string>();
+
+interface KeptWords {
+  markdown: string;
+  /** What it was written as: a team note must never come back as a reply. */
+  as?: string;
+}
+const isKeptWords = (value: unknown): value is KeptWords =>
+  typeof value === "object" &&
+  value !== null &&
+  "markdown" in value &&
+  typeof value.markdown === "string";
+
+/** The words waiting under `keepAs`, unless they are being sent. */
+export function readKeptWords(keepAs: string): KeptWords | null {
+  const words = readKept(keepAs, isKeptWords);
+  return words && words.markdown !== sendingWords.get(keepAs) ? words : null;
+}
+
 /**
  * A message being written: its text and its files. Each file is uploaded
  * as soon as it is picked, so sending waits only for what is still going.
  * Tasks use the same draft with their own uploader.
  *
- * `keepAs` names whom it is for: the draft is put aside when its box goes
- * and is there again when the box for the same one opens. The box must have
- * that name as its `key`.
+ * `keepAs` names whom it is for, under the account (`useAccountKey`): the
+ * draft is put aside when its box goes and is there again when the box for
+ * the same one opens, its words also after a reload. The box must have a
+ * `key` that changes with that name. `writtenAs` is kept with the words.
  */
 export function useSupportDraft(
   initialMarkdown = "",
   uploadFile: DraftFileUploader = supportService.uploadAttachment,
   keepAs?: string,
+  writtenAs?: string,
 ) {
-  const [kept] = useState(() => (keepAs ? keptDrafts.get(keepAs) : undefined));
+  const [kept] = useState(() =>
+    keepAs
+      ? (keptDrafts.get(keepAs) ?? {
+          markdown: readKeptWords(keepAs)?.markdown ?? "",
+          attachments: [],
+        })
+      : undefined,
+  );
   const [draft, setDraft] = useState<DiscussionDraft>(() =>
-    createDiscussionDraft(kept?.markdown ?? initialMarkdown),
+    createDiscussionDraft(kept?.markdown || initialMarkdown),
   );
   const [resetToken, setResetToken] = useState(0);
   const [attachments, setAttachments] = useState<SupportDraftAttachment[]>(
@@ -116,6 +147,22 @@ export function useSupportDraft(
   latest.current = attachments;
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
+
+  // Only what changed here is written: a box opened and left empty must not
+  // wipe words that were refused meanwhile.
+  const latestAs = useRef(writtenAs);
+  const savedRef = useRef({ markdown: draft.markdown, as: writtenAs });
+  useEffect(() => {
+    latestAs.current = writtenAs;
+    const saved = savedRef.current;
+    if (
+      !keepAs ||
+      (saved.markdown === draft.markdown && saved.as === writtenAs)
+    )
+      return;
+    savedRef.current = { markdown: draft.markdown, as: writtenAs };
+    writeKept(keepAs, draft.markdown ? savedRef.current : null);
+  }, [keepAs, draft.markdown, writtenAs]);
 
   const addAttachment = useCallback(
     (local: LocalComposerAttachment) => {
@@ -169,7 +216,10 @@ export function useSupportDraft(
   }, []);
 
   const reset = useCallback(() => {
-    if (keepAs) keptDrafts.delete(keepAs);
+    if (keepAs) {
+      keptDrafts.delete(keepAs);
+      writeKept(keepAs, null);
+    }
     for (const controller of uploads.current.values()) controller.abort();
     uploads.current.clear();
     setAttachments((list) => {
@@ -216,24 +266,71 @@ export function useSupportDraft(
       for (const controller of uploads.current.values()) controller.abort();
       if (!keepAs) latest.current.forEach(revokeLocalAttachmentPreview);
       // On its way: put aside only if it is refused, so it is not sent twice.
-      else if (sendingRef.current) keptDrafts.delete(keepAs);
+      else if (
+        sendingRef.current &&
+        latestDraft.current.markdown === sendingWords.get(keepAs)
+      )
+        keptDrafts.delete(keepAs);
       else putAside();
     };
   }, [keepAs, putAside]);
 
-  /** Empties the box once the message is sent, also after the box has gone. */
+  /**
+   * Empties the box once the message is sent, also after the box has gone.
+   * What was written or added while it was on its way stays.
+   */
   const clearOnceSent = useCallback(
     (request: Promise<unknown>) => {
+      const sent = latestDraft.current.markdown;
+      const sentFiles = latest.current;
+      const isSentFile = ({ id }: SupportDraftAttachment) =>
+        sentFiles.some((file) => file.id === id);
       sendingRef.current = true;
+      if (keepAs) sendingWords.set(keepAs, sent);
+      const settle = () => {
+        sendingRef.current = false;
+        if (keepAs) sendingWords.delete(keepAs);
+      };
       request.then(
         () => {
-          sendingRef.current = false;
-          if (!goneRef.current) reset();
-          else latest.current.forEach(revokeLocalAttachmentPreview);
+          settle();
+          if (
+            !goneRef.current &&
+            latestDraft.current.markdown === sent &&
+            latest.current.every(isSentFile)
+          ) {
+            reset();
+            return;
+          }
+          sentFiles.forEach(revokeLocalAttachmentPreview);
+          if (!goneRef.current) {
+            setAttachments((list) => list.filter((item) => !isSentFile(item)));
+            if (latestDraft.current.markdown === sent) {
+              setDraft(createEmptyDiscussionDraft());
+              setResetToken((token) => token + 1);
+            }
+            return;
+          }
+          if (!keepAs) return;
+          const aside = keptDrafts.get(keepAs);
+          if (aside)
+            keptDrafts.set(keepAs, {
+              markdown: aside.markdown === sent ? "" : aside.markdown,
+              attachments: aside.attachments.filter(
+                (item) => !isSentFile(item),
+              ),
+            });
+          if (readKept(keepAs, isKeptWords)?.markdown === sent)
+            writeKept(keepAs, null);
         },
         () => {
-          sendingRef.current = false;
-          if (goneRef.current && keepAs && !keptDrafts.has(keepAs)) putAside();
+          settle();
+          if (!goneRef.current || !keepAs || keptDrafts.has(keepAs)) return;
+          const words = readKept(keepAs, isKeptWords);
+          // Something newer was written in the box opened again.
+          if (words && words.markdown !== sent) return;
+          putAside();
+          if (sent) writeKept(keepAs, { markdown: sent, as: latestAs.current });
         },
       );
     },

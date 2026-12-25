@@ -12,6 +12,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { Checkbox } from "../components/Checkbox";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { ToggleSwitch } from "../components/ToggleSwitch";
+import { useAccountKey } from "../learning/keptWriting";
 import { useCurrentUser } from "../services/auth";
 import { useEnrolledCourses } from "../services/enrollments";
 import { useCreateSupportTicket } from "../services/support";
@@ -27,6 +28,7 @@ import {
 } from "./supportCatalog";
 import { supportFieldLabelClasses, supportPageClasses } from "./supportLayout";
 import { readTechnicalDetails } from "./technicalDetails";
+import { useKeptSupportForm } from "./useKeptSupportForm";
 import { useSupportDraft } from "./useSupportDraft";
 
 const NO_COURSE = "none";
@@ -49,8 +51,19 @@ function readOrigin(params: URLSearchParams) {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
-/** /support/new?type=problem|feedback: report a problem or send feedback. */
+/**
+ * /support/new?type=problem|feedback: report a problem or send feedback. What
+ * is half written waits for the same account, a report about a post apart:
+ * words about something else must not go with it.
+ */
 export function SupportNewPage() {
+  const [params] = useSearchParams();
+  const post = params.get("category") === "post" ? params.get("from") : null;
+  const keepAs = useAccountKey(`veolms-support-new${post ? `-${post}` : ""}`);
+  return <SupportForm key={keepAs} keepAs={keepAs} />;
+}
+
+function SupportForm({ keepAs }: { keepAs: string }) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const kind: SupportTicketKind =
@@ -58,30 +71,31 @@ export function SupportNewPage() {
   const origin = useMemo(() => readOrigin(params), [params]);
   const { data: user } = useCurrentUser();
   const create = useCreateSupportTicket();
-  const draft = useSupportDraft();
+  const draft = useSupportDraft("", undefined, keepAs);
 
   // Reported from a comment, reply or question: the post is what the
   // report is about, so its category is set and its link always goes.
   const reportingPost =
     kind === "problem" && params.get("category") === "post" && Boolean(origin);
-  const [problemCategory, setProblemCategory] =
-    useState<SupportTicketCategory | null>(() =>
-      reportingPost
-        ? "post"
-        : params.get("category") === "payment"
-          ? "payment"
-          : null,
-    );
-  const [feedbackCategory, setFeedbackCategory] =
-    useState<SupportTicketCategory>("idea");
-  const [rating, setRating] = useState<number | null>(null);
-  const [courseId, setCourseId] = useState<string>(
-    () => origin?.courseId ?? NO_COURSE,
-  );
-  const [linkPage, setLinkPage] = useState(true);
-  const [includeTechnical, setIncludeTechnical] = useState(true);
+  const { choices, choose, forget } = useKeptSupportForm(`${keepAs}:choices`, {
+    about: origin?.path ?? null,
+    category: reportingPost
+      ? "post"
+      : params.get("category") === "payment"
+        ? "payment"
+        : null,
+    courseId: origin?.courseId ?? null,
+  });
+  const {
+    problemCategory,
+    feedbackCategory,
+    rating,
+    includeTechnical,
+    contactAllowed,
+  } = choices;
+  const courseId = choices.courseId ?? NO_COURSE;
+  const linkPage = !origin || choices.removedPage !== origin.path;
   const [showTechnical, setShowTechnical] = useState(false);
-  const [contactAllowed, setContactAllowed] = useState(true);
   const [triedSubmit, setTriedSubmit] = useState(false);
   const [sent, setSent] = useState<{ id: string; number: number } | null>(null);
   const technical = useMemo(() => readTechnicalDetails(), []);
@@ -124,39 +138,43 @@ export function SupportNewPage() {
     setTriedSubmit(true);
     if (!canSubmit || !category || sendingRef.current) return;
     sendingRef.current = true;
-    create.mutate(
-      {
-        kind,
-        category,
-        rating: kind === "feedback" ? rating : null,
-        content: draft.draft.markdown,
-        pagePath: origin && linkPage ? origin.path : null,
-        pageLabel: origin && linkPage ? origin.label : null,
-        courseId:
-          kind === "feedback" && category === "content"
-            ? courseId !== NO_COURSE
-              ? courseId
-              : null
-            : origin && linkPage
-              ? origin.courseId
-              : null,
-        technical:
-          kind === "problem" && includeTechnical && !reportingPost
-            ? technical
+    // A promise, not `onSuccess`: that is not called once the page is left,
+    // and the sent report would wait here as if it were not sent.
+    const request = create.mutateAsync({
+      kind,
+      category,
+      rating: kind === "feedback" ? rating : null,
+      content: draft.draft.markdown,
+      pagePath: origin && linkPage ? origin.path : null,
+      pageLabel: origin && linkPage ? origin.label : null,
+      courseId:
+        kind === "feedback" && category === "content"
+          ? courseId !== NO_COURSE
+            ? courseId
+            : null
+          : origin && linkPage
+            ? origin.courseId
             : null,
-        contactAllowed: kind === "feedback" ? contactAllowed : true,
-        attachmentIds: draft.attachmentIds,
-      },
-      {
-        onSuccess: (created) => {
+      technical:
+        kind === "problem" && includeTechnical && !reportingPost
+          ? technical
+          : null,
+      contactAllowed: kind === "feedback" ? contactAllowed : true,
+      attachmentIds: draft.attachmentIds,
+    });
+    draft.clearOnceSent(request);
+    request
+      .then(
+        (created) => {
+          forget();
           setSent(created);
-          draft.reset();
         },
-        onSettled: () => {
-          sendingRef.current = false;
-        },
-      },
-    );
+        // Said beside the button (`create.error`).
+        () => undefined,
+      )
+      .finally(() => {
+        sendingRef.current = false;
+      });
   };
 
   if (sent) {
@@ -209,7 +227,7 @@ export function SupportNewPage() {
                       key={value}
                       category={value}
                       selected={problemCategory === value}
-                      onSelect={() => setProblemCategory(value)}
+                      onSelect={() => choose({ problemCategory: value })}
                     />
                   ),
                 )}
@@ -244,7 +262,9 @@ export function SupportNewPage() {
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      onClick={() => setRating(selected ? null : option.value)}
+                      onClick={() =>
+                        choose({ rating: selected ? null : option.value })
+                      }
                       style={selected ? { color: option.color } : undefined}
                       className="flex flex-col items-center gap-2 rounded-xl bg-(--surface-strong) px-1 pt-3.5 pb-3 text-(--muted) ring-1 ring-transparent transition-[background-color,color,box-shadow] ring-inset hover:bg-(--hover) hover:text-(--text-secondary) aria-checked:bg-[color-mix(in_srgb,currentColor_12%,var(--surface-strong))] aria-checked:ring-current"
                     >
@@ -277,7 +297,7 @@ export function SupportNewPage() {
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      onClick={() => setFeedbackCategory(value)}
+                      onClick={() => choose({ feedbackCategory: value })}
                       className="inline-flex h-10 items-center gap-2 rounded-full bg-(--surface-strong) px-3.5 text-[0.84rem] font-semibold text-(--text-secondary) ring-1 ring-transparent transition-[background-color,color,box-shadow] ring-inset hover:bg-(--hover) hover:text-(--text) aria-checked:bg-(--accent)/12 aria-checked:text-(--text) aria-checked:ring-(--accent)"
                     >
                       <ChipIcon
@@ -304,7 +324,7 @@ export function SupportNewPage() {
                 <SupportSelect
                   id="support-course"
                   value={courseId}
-                  onValueChange={setCourseId}
+                  onValueChange={(next) => choose({ courseId: next })}
                   ariaLabel="Which course?"
                   className="w-full sm:max-w-md"
                   options={[
@@ -368,7 +388,9 @@ export function SupportNewPage() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => setLinkPage((value) => !value)}
+                  onClick={() =>
+                    choose({ removedPage: linkPage ? origin.path : null })
+                  }
                   className="h-9 shrink-0 rounded-lg px-3 text-[0.8rem] font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
                 >
                   {linkPage ? "Remove" : "Add back"}
@@ -400,7 +422,7 @@ export function SupportNewPage() {
                 </div>
                 <ToggleSwitch
                   checked={includeTechnical}
-                  onChange={setIncludeTechnical}
+                  onChange={(next) => choose({ includeTechnical: next })}
                   label="Include technical details"
                 />
               </div>
@@ -431,7 +453,7 @@ export function SupportNewPage() {
         ) : (
           <Checkbox
             checked={contactAllowed}
-            onCheckedChange={setContactAllowed}
+            onCheckedChange={(next) => choose({ contactAllowed: next })}
             className="-mx-2.5 w-fit"
             label={
               <span>

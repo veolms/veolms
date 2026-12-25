@@ -103,6 +103,11 @@ async function staysAfter(
     await menu(page, section.name);
     await title(page, section.name);
     await asLeft();
+    await page.goBack();
+    await title(page, section.away);
+    await page.goForward();
+    await title(page, section.name);
+    await asLeft();
   });
   await test.step("after a reload", async () => {
     await page.reload();
@@ -204,27 +209,74 @@ test("Feedback keeps its filters, search and order", async ({
   });
 });
 
-test("a half-written team note is still a team note after a reload", async ({
+test("a half-written team note waits as a team note until it is sent", async ({
   page,
   academy,
 }) => {
-  const { lag } = await openTheQueue(page, academy);
+  test.slow();
+  const { lag } = await openTheQueue(page, academy, "Remember my note");
   await page.goto(`/support-inbox?ticket=${lag}`);
   const panel = page.locator('[aria-label="Report details"]');
-  await panel.getByRole("tab", { name: "Team note" }).click();
   const note = panel.getByRole("textbox", { name: "Team note" });
+  const asLeft = async () => {
+    await expect(note).toContainText("Only for the team");
+    await expect(panel.getByRole("tab", { name: "Team note" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  };
+  await panel.getByRole("tab", { name: "Team note" }).click();
   await note.click();
   await page.keyboard.type("Only for the team");
-  await staysAfter(page, { name: "Support", away: "Feedback" }, () =>
-    expect.soft(note).toContainText("Only for the team"),
-  );
+  await asLeft();
+  await page.reload();
+  await asLeft();
+  await menu(page, "Feedback");
+  await title(page, "Feedback");
+  await page.goBack();
+  await asLeft();
+
+  // It waits with its report and does not open it by itself.
+  await page.goto("/support-inbox");
+  const row = page.getByRole("button", { name: /Remember my note/u }).first();
+  await expect(row).toBeVisible();
+  await expect(panel.getByRole("heading")).toHaveCount(0);
+  await expect(note).toHaveCount(0);
+  await row.click();
+  await asLeft();
+
+  // Words added while it is on its way are not lost with it.
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route("**/support/tickets/*/messages*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await expect(panel.getByRole("button", { name: "Sending…" })).toBeVisible();
+  await note.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(" and one more thing");
+  letGo();
+  await expect(panel.getByRole("button", { name: "Add note" })).toBeVisible();
+  await expect(note).toContainText("and one more thing");
+  await page.reload();
+  await expect(note).toContainText("and one more thing");
+
+  // Sent whole, it is not offered again.
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await expect(panel.getByText(/and one more thing/u).first()).toBeVisible();
+  await page.reload();
+  await expect(
+    panel.getByRole("textbox", { name: "Your reply" }),
+  ).not.toContainText("one more thing");
 });
 
 test("a learner's unfinished report keeps what was chosen and written", async ({
   page,
   academy,
 }) => {
-  await academy.signedInLearner("unfinished");
+  const learner = await academy.signedInLearner("unfinished");
   await page.goto("/support/new?type=problem");
   const chosen = page.getByRole("radio", { name: /Payment or billing/u });
   const words = page.locator("form").getByRole("textbox").first();
@@ -246,10 +298,33 @@ test("a learner's unfinished report keeps what was chosen and written", async ({
     await expect(page).toHaveURL(/\/support\/?$/u);
     await page.goBack();
     await asLeft();
+    await page.getByRole("tab", { name: "Your reports" }).click();
+    await expect(page).toHaveURL(/\/support\/?$/u);
+    await page.getByRole("tab", { name: "Report a problem" }).click();
+    await asLeft();
   });
   await test.step("after a reload", async () => {
     await page.reload();
     await asLeft();
+  });
+  await test.step("never for somebody else on this browser", async () => {
+    await academy.signedInLearner("somebody_else");
+    await page.reload();
+    await expect(chosen).not.toBeChecked();
+    await expect(words).not.toContainText("I paid two times");
+    await academy.signInAs(learner);
+    await page.reload();
+    await asLeft();
+  });
+  await test.step("not offered again once sent", async () => {
+    await page.getByRole("button", { name: "Submit" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Report sent" }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(chosen).not.toBeChecked();
+    await expect(words).not.toContainText("I paid two times");
+    await expect(technical).toBeChecked();
   });
 });
 
@@ -272,6 +347,10 @@ test("a learner's unfinished feedback keeps its rating and type", async ({
     await page.getByRole("tab", { name: "Your reports" }).click();
     await expect(page).toHaveURL(/\/support\/?$/u);
     await page.goBack();
+    await asLeft();
+    await page.getByRole("tab", { name: "Your reports" }).click();
+    await expect(page).toHaveURL(/\/support\/?$/u);
+    await page.getByRole("tab", { name: "Send feedback" }).click();
     await asLeft();
   });
   await test.step("after a reload", async () => {

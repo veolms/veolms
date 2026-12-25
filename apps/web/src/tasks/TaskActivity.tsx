@@ -22,7 +22,7 @@ import {
   useTaskCommentAction,
 } from "../services/tasks";
 import { SupportComposer } from "../support/SupportComposer";
-import { useAuthStore } from "../store/auth.store";
+import { useAccountKey } from "../learning/keptWriting";
 import { useSupportDraft } from "../support/useSupportDraft";
 import { describeTaskEvent } from "./taskCatalog";
 import {
@@ -240,11 +240,10 @@ function CommentCard({
 }
 
 function CommentBox({ taskId }: { taskId: string }) {
-  const viewerId = useAuthStore((state) => state.user?.id);
   const draft = useSupportDraft(
     "",
     tasksService.uploadAttachment,
-    `${viewerId}:task:${taskId}`,
+    useAccountKey(`veolms-task-comment-${taskId}`),
   );
   const add = useAddTaskComment(taskId);
   const canSend =
