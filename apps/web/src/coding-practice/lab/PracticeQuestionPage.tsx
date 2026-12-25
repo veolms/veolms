@@ -215,7 +215,7 @@ export function PracticeQuestionPage() {
           threadId={thread}
           replyId={search.get("reply")}
           problemPath={
-            practice.data ? practicePath(courseSlug, questionId) : null
+            practice.data || pick ? practicePath(courseSlug, questionId) : null
           }
           onClose={close}
         />

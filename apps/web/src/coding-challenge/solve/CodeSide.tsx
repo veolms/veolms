@@ -125,7 +125,7 @@ export function CodeSide({
       <div
         className={cn(
           "flex min-h-0 flex-col",
-          max === "editor" && "@min-[47.5rem]:hidden",
+          max === "editor" && "@min-[47.5rem]:h-auto!",
           keyboardOpen && "hidden",
           phoneView === "result"
             ? "@max-[47.5rem]:flex-1"
@@ -140,7 +140,10 @@ export function CodeSide({
         )}
       >
         <ResultBar work={work} runs={runs} />
-        {outcome && TROUBLE.includes(outcome.kind) ? (
+        {outcome &&
+        (TROUBLE.includes(outcome.kind) ||
+          // A submit kept from an earlier visit has no list of tests here.
+          (!won && !work.report && !work.running)) ? (
           <OutcomeBar outcome={outcome} onReload={onReload} />
         ) : null}
         <div
@@ -149,6 +152,7 @@ export function CodeSide({
           className={cn(
             "min-h-0 flex-1",
             page ? "" : "overflow-y-auto px-4.5 pt-4 pb-5",
+            max === "editor" && "@min-[47.5rem]:hidden",
           )}
         >
           {children}

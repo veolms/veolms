@@ -55,7 +55,8 @@ export function ResultArea({
         />
       </div>
     );
-  if (resultsTab === "console")
+  // A lab without tests has no other place to say it is done.
+  if (resultsTab === "console" && (work.withTests || !solved))
     return work.consoleLines.length === 0 ? (
       <p className={LINE}>What your code prints appears here.</p>
     ) : (
@@ -149,7 +150,7 @@ function Idle({ work, lesson }: { work: Work; lesson: CodingLesson }) {
         {examples.length > 0
           ? `Run tries the ${examples.length === 1 ? "example" : `${examples.length} examples`} below. `
           : ""}
-        Submit runs all {all} tests.
+        {all === 1 ? "Submit runs the test." : `Submit runs all ${all} tests.`}
       </p>
       <ul className="m-0 mt-2.5 grid list-none gap-2.25 p-0 text-(--text-secondary)">
         {examples.map((example) => (

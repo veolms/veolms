@@ -1,5 +1,5 @@
 import type { CodingFile, CodingLesson } from "@veolms/contracts";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { PracticeMarkdown } from "../../coding-practice/shared/PracticeMarkdown";
 import { PanelTabs } from "../../coding-practice/shared/ui";
 import { LEVELS } from "../home/challengeModel";
@@ -61,6 +61,11 @@ export function ProblemSide({
   onLoadCode: (files: CodingFile[]) => void;
 }) {
   const id = useId();
+  // Once opened it stays, hidden: a half-written post must not be lost.
+  const [talked, setTalked] = useState(tab === "discussion");
+  if (tab === "discussion" && !talked) setTalked(true);
+  const panel =
+    "min-h-0 flex-1 overflow-y-auto px-6 pt-5.5 pb-7.5 @max-[47.5rem]:px-4 @max-[47.5rem]:pt-4.5";
   return (
     <>
       <PanelTabs
@@ -72,44 +77,14 @@ export function ProblemSide({
         tabs={TABS}
         className="shrink-0"
       />
-      <div
-        // Each tab starts at its top.
-        key={tab}
-        id={`${id}-panel`}
-        role="tabpanel"
-        aria-labelledby={`${id}-tab-${tab}`}
-        className="min-h-0 flex-1 overflow-y-auto px-6 pt-5.5 pb-7.5 @max-[47.5rem]:px-4 @max-[47.5rem]:pt-4.5"
-      >
-        {tab === "problem" ? (
-          <article>
-            <h1 className="text-[1.625rem] leading-tight font-bold tracking-[-0.025em] text-balance @max-[47.5rem]:text-[1.4375rem]">
-              {title}
-            </h1>
-            <Facts
-              className="mt-1.5 text-[0.9375rem] font-semibold text-(--soft)"
-              facts={[
-                difficulty && LEVELS[difficulty],
-                minutes && `${minutes} min`,
-                patternWords,
-              ]}
-            />
-            <div className="mt-4.5 text-base leading-relaxed text-(--text-secondary)">
-              <PracticeMarkdown text={statement} label="Problem" calm />
-            </div>
-            {under}
-          </article>
-        ) : tab === "help" ? (
-          <HelpTab
-            lesson={lesson}
-            secret={secret}
-            ranked={ranked}
-            idea={idea}
-            answerAt={answerAt}
-            open={help}
-            onOpen={onHelp}
-            onDiscuss={() => onTab("discussion")}
-          />
-        ) : tab === "discussion" ? (
+      {talked ? (
+        <div
+          id={tab === "discussion" ? `${id}-panel` : undefined}
+          role="tabpanel"
+          aria-labelledby={`${id}-tab-discussion`}
+          hidden={tab !== "discussion"}
+          className={panel}
+        >
           <QuestionPosts
             assignmentId={assignmentId}
             focus={focus}
@@ -119,12 +94,53 @@ export function ProblemSide({
                 : "Ask about this problem..."
             }
           />
-        ) : lesson ? (
-          <TriesTab lesson={lesson} onLoadCode={onLoadCode} />
-        ) : (
-          <NoTries />
-        )}
-      </div>
+        </div>
+      ) : null}
+      {tab === "discussion" ? null : (
+        <div
+          // Each tab starts at its top.
+          key={tab}
+          id={`${id}-panel`}
+          role="tabpanel"
+          aria-labelledby={`${id}-tab-${tab}`}
+          className={panel}
+        >
+          {tab === "problem" ? (
+            <article>
+              <h1 className="text-[1.625rem] leading-tight font-bold tracking-[-0.025em] text-balance @max-[47.5rem]:text-[1.4375rem]">
+                {title}
+              </h1>
+              <Facts
+                className="mt-1.5 text-[0.9375rem] font-semibold text-(--soft)"
+                facts={[
+                  difficulty && LEVELS[difficulty],
+                  minutes && `${minutes} min`,
+                  patternWords,
+                ]}
+              />
+              <div className="mt-4.5 text-base leading-relaxed text-(--text-secondary)">
+                <PracticeMarkdown text={statement} label="Problem" calm />
+              </div>
+              {under}
+            </article>
+          ) : tab === "help" ? (
+            <HelpTab
+              lesson={lesson}
+              secret={secret}
+              ranked={ranked}
+              idea={idea}
+              answerAt={answerAt}
+              open={help}
+              onOpen={onHelp}
+              onDiscuss={() => onTab("discussion")}
+            />
+          ) : lesson ? (
+            <TriesTab lesson={lesson} onLoadCode={onLoadCode} />
+          ) : (
+            <NoTries />
+          )}
+        </div>
+      )}
     </>
   );
 }

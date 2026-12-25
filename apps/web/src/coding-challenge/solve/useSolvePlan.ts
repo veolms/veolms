@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type {
   ChallengeBasicsResponse,
   ChallengeItemView,
@@ -251,11 +252,16 @@ export function useSolvePlan({
   }).data;
   const check = useQuickCheck(slug, { enabled: inCheck }).data;
   const found = item ? null : findQuestion(basics, assignmentId);
+  // The last pass ends the check: it stays the way on from this question.
+  const [lastCheck, setLastCheck] =
+    useState<ChallengeQuickCheckResponse["running"]>(null);
+  const now = (inCheck && check?.running) || null;
+  if (now && now !== lastCheck) setLastCheck(now);
 
   let plan: SolvePlan | null = null;
   if (item) plan = me ? dayPlan(me, item, solved) : null;
   else if (basics?.course && found) {
-    const running = inCheck ? check?.running : null;
+    const running = now ?? lastCheck;
     plan = running?.questions.some((one) => one.assignmentId === assignmentId)
       ? checkPlan(
           slug,

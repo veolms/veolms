@@ -1,17 +1,17 @@
 /**
  * The coding challenge, as a learner goes through it. Staff set it up through
- * the API: a free course with one lab a day for three days, imported and
- * published as a challenge. The learner reads about it, starts it, solves the
- * first problem and finds the next one "Up next"; a later problem opened by
- * its address says it is not open yet; and the last one hides its pattern, so
- * the learner names it and says why before the editor opens, is told what it
- * was after passing, and sees it found on the pattern map.
+ * the API: a free course of two days that comes first, and a free course with
+ * one problem a day for three days, published as a challenge. One learner
+ * works through a day, misses the quick check and is sent to what to watch.
+ * Another passes it, gets a problem wrong and then right, solves in order,
+ * names a hidden pattern before the editor opens, is told what it was after
+ * passing, and asks a question whose link staff can open.
  */
 import type { Page } from "@playwright/test";
 import type { ChallengeDefinitionInput } from "@veolms/contracts";
 
 import { CONTROL_URL, PORTS, WEB_URL } from "./support/ports";
-import { expect, test, type TestCourse } from "./support/test";
+import { expect, test, type Academy, type TestCourse } from "./support/test";
 
 const PATTERNS = [
   { key: "table", name: "Counting table" },
@@ -20,18 +20,26 @@ const PATTERNS = [
 ];
 const HIDDEN = PATTERNS[2]!;
 const TITLES = ["Double the price", "Double the stock", "Double the reward"];
+const BASICS = ["Double a step", "Double a coin", "Double a cup"];
+
+const RIGHT = "function double(n) {\n  return n * 2;\n}\n";
+const WRONG = "function double(n) {\n  return n + 1;\n}\n";
 
 /** A published "double(n)" lab on one lesson; returns its assignment id. */
-async function createLab(course: TestCourse, index: number): Promise<string> {
+async function createLab(
+  course: TestCourse,
+  lesson: number,
+  title: string,
+): Promise<string> {
   const response = await fetch(`${CONTROL_URL}/note-labs`, {
     method: "POST",
     body: JSON.stringify({
       courseId: course.id,
-      lessonId: course.lessons[index]!.id,
-      title: TITLES[index],
+      lessonId: course.lessons[lesson]!.id,
+      title,
       statement: "Write `double(n)`. It returns n times two.",
       starter: "function double(n) {\n  return 1;\n}\n",
-      answer: "function double(n) {\n  return n * 2;\n}\n",
+      answer: RIGHT,
       entry: { file: "index.js", name: "double" },
     }),
   });
@@ -69,20 +77,37 @@ async function publishChallenge(
   }
 }
 
-/** Writes a right answer in the open lab, submits it, and sees it accepted. */
-async function solve(page: Page) {
-  const submit = page.getByRole("button", { name: "Submit", exact: true });
-  await expect(submit).toBeEnabled({ timeout: 60_000 });
-  await page.getByRole("textbox", { name: "Code editor, index.js" }).click();
+const editorOf = (page: Page) =>
+  page.getByRole("textbox", { name: "Code editor, index.js" });
+
+/** Writes this code in the open problem and submits it. */
+async function submit(page: Page, code: string) {
+  const button = page.getByRole("button", { name: "Submit", exact: true });
+  await expect(button).toBeEnabled({ timeout: 60_000 });
+  await editorOf(page).click();
   await page.keyboard.press("ControlOrMeta+A");
-  await page.keyboard.insertText("function double(n) {\n  return n * 2;\n}\n");
-  await submit.click();
+  await page.keyboard.insertText(code);
+  await button.click();
+}
+
+/** Submits a right answer and is told the problem is solved. */
+async function solve(page: Page) {
+  await submit(page, RIGHT);
   await expect(
-    page
-      .getByRole("tabpanel", { name: "Result", exact: true })
-      .getByRole("heading", { name: "Accepted" }),
+    page.getByRole("heading", { name: "Solved", exact: true }),
   ).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText("2 / 2 tests passed")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Result" })).toContainText(
+    "All 2 tests passed.",
+  );
+}
+
+/** Submits a wrong answer and is told which test failed. */
+async function fail(page: Page) {
+  await submit(page, WRONG);
+  await expect(
+    page.getByRole("heading", { name: /^\d of 2 tests passed$/u }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("First one that failed:")).toBeVisible();
 }
 
 /** The challenge's home offers this problem, and no other, as the next one. */
@@ -94,21 +119,39 @@ async function expectUpNext(page: Page, title: string) {
   ).toBeVisible({ timeout: 60_000 });
 }
 
-test("a learner starts a coding challenge, solves it in order, and finds a hidden pattern", async ({
-  page,
-  academy,
-}) => {
-  // The lab and challenge pages are built on first use by the dev server.
-  test.setTimeout(300_000);
+const CHALLENGE_TITLE = "Three days of doubling";
+
+/** Both courses with their problems, imported and published as a challenge. */
+async function createChallenge(academy: Academy) {
+  const before = await academy.createCourse({
+    pricing: "free",
+    lessons: [{ title: "Small steps" }, { title: "Small sums" }],
+  });
+  const basics: string[] = [];
+  for (const [index, title] of BASICS.entries())
+    basics.push(await createLab(before, index === 2 ? 1 : 0, title));
   const course = await academy.createCourse({ pricing: "free" });
   const labs: string[] = [];
-  for (const index of [0, 1, 2]) labs.push(await createLab(course, index));
+  for (const [index, title] of TITLES.entries())
+    labs.push(await createLab(course, index, title));
   const slug = `journey-${course.id.slice(0, 8)}`;
-  const challengeTitle = "Three days of doubling";
   const admin = await academy.adminSession();
   await publishChallenge(admin.session, course.id, {
     slug,
-    title: challengeTitle,
+    prerequisite: {
+      courseId: before.id,
+      groups: [{ key: "first", name: "First steps" }],
+      dayPlan: before.lessons.map((lesson, index) => ({
+        day: index + 1,
+        lessonId: lesson.id,
+        groupKey: "first",
+      })),
+      questions: basics.map((assignmentId) => ({
+        assignmentId,
+        quickCheck: true,
+      })),
+    },
+    title: CHALLENGE_TITLE,
     intro: "Solve one problem a day.",
     whyPatterns: "One way of solving fits many problems.",
     howADay: [{ title: "Solve", minutes: 30, body: "One problem." }],
@@ -147,32 +190,127 @@ test("a learner starts a coding challenge, solves it in order, and finds a hidde
       hidePattern: index === 2,
     })),
   });
+  return {
+    before,
+    course,
+    labs,
+    slug,
+    home: new RegExp(`/challenge/${slug}$`, "u"),
+    lab: (index: number) => `/practice/${course.slug}/${labs[index]}`,
+  };
+}
+
+/** Starts the challenge from its About page. */
+async function start(page: Page, slug: string, home: RegExp) {
+  await page.goto(`/challenge/${slug}/about`);
+  await expect(
+    page.getByRole("heading", { name: CHALLENGE_TITLE }),
+  ).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Start the challenge" }).click();
+  await expect(page).toHaveURL(home, { timeout: 60_000 });
+}
+
+/** Starts the quick check and opens its question. */
+async function openQuickCheck(page: Page) {
+  await page.getByRole("link", { name: "Take the quick check" }).click();
+  await page.getByRole("button", { name: "Start the check" }).click();
+  await page.getByRole("link", { name: "Open the first question" }).click();
+}
+
+test("a learner in the first days solves a day's question, misses the quick check, and is told what to watch", async ({
+  page,
+  academy,
+}) => {
+  // The lab and challenge pages are built on first use by the dev server.
+  test.setTimeout(300_000);
+  const { before, course, slug, home, lab } = await createChallenge(academy);
+  const learner = await academy.signedInLearner("beginner");
+  await academy.giveCourse(learner, course);
+  await academy.giveCourse(learner, before);
+
+  await test.step("starts with the first day and solves its question", async () => {
+    await start(page, slug, home);
+    await expectUpNext(page, "Day 1. Small steps");
+    await page.getByRole("link", { name: "Start Day 1" }).click();
+    await page
+      .getByRole("link", { name: new RegExp(BASICS[0]!, "u") })
+      .first()
+      .click({ timeout: 60_000 });
+    await solve(page);
+    await expect(
+      page.getByRole("link", { name: `Next: ${BASICS[1]}` }),
+    ).toBeVisible();
+  });
+
+  await test.step("cannot open the challenge's own problems yet", async () => {
+    await page.goto(lab(0));
+    await expect(
+      page.getByText("This opens after the 2 Days or the quick check."),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(editorOf(page)).toHaveCount(0);
+    await page.getByRole("link", { name: "Go to the challenge" }).click();
+    await expect(page).toHaveURL(home);
+  });
+
+  await test.step("misses the quick check and is sent to the days to watch", async () => {
+    await openQuickCheck(page);
+    await fail(page);
+    await page.goto(`/challenge/${slug}/quick-check`);
+    await page.getByRole("button", { name: "Finish the check" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Not all of them yet" }),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(
+      page.getByRole("button", { name: "Start the check" }),
+    ).toHaveCount(0);
+    await page.getByRole("link", { name: /^First steps/u }).click();
+    await expect(
+      page.getByRole("heading", { name: /Small steps/u }).first(),
+    ).toBeVisible({ timeout: 60_000 });
+  });
+});
+
+test("a learner passes the quick check, solves problems in order, and finds a hidden pattern", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(400_000);
+  const { before, course, labs, slug, home, lab } =
+    await createChallenge(academy);
   const learner = await academy.signedInLearner("challenger");
   await academy.giveCourse(learner, course);
+  await academy.giveCourse(learner, before);
 
-  const home = new RegExp(`/challenge/${slug}$`, "u");
-  const lab = (index: number) => `/practice/${course.slug}/${labs[index]}`;
-  const editor = page.getByRole("textbox", { name: "Code editor, index.js" });
+  const editor = editorOf(page);
   const startProblem = page.getByRole("link", { name: "Start problem" });
-  const next = page.getByRole("link", { name: "Next", exact: true });
+  /** A day's last problem leads home, where the next day's is up next. */
+  const goHome = async (day: number, title: string) => {
+    await expect(page.getByRole("region", { name: "Result" })).toContainText(
+      `Day ${day} is done.`,
+    );
+    await page.getByRole("link", { name: "Back to home" }).click();
+    await expect(page).toHaveURL(home);
+    await expectUpNext(page, title);
+  };
 
-  await test.step("starts the challenge from its About page", async () => {
-    await page.goto(`/challenge/${slug}/about`);
+  await test.step("passes the quick check, which opens the challenge", async () => {
+    await start(page, slug, home);
+    await openQuickCheck(page);
+    await solve(page);
+    await page.getByRole("link", { name: "Back to the quick check" }).click();
     await expect(
-      page.getByRole("heading", { name: challengeTitle }),
+      page.getByRole("heading", { name: "You passed. Days 1–3 are open" }),
     ).toBeVisible({ timeout: 60_000 });
-    await page.getByRole("button", { name: "Start the challenge" }).click();
-    await expect(page).toHaveURL(home, { timeout: 60_000 });
+    await page.getByRole("button", { name: "Go to Days 1–3" }).click();
     await expectUpNext(page, TITLES[0]!);
   });
 
-  await test.step("solves the first problem and finds the second up next", async () => {
+  await test.step("gets the first problem wrong, then right", async () => {
     await startProblem.click();
     await expect(page).toHaveURL(new RegExp(`${lab(0)}$`, "u"));
+    await fail(page);
     await solve(page);
-    await next.click();
-    await expect(page).toHaveURL(home);
-    await expectUpNext(page, TITLES[1]!);
+    await goHome(1, TITLES[1]!);
   });
 
   await test.step("cannot open a later problem before its turn", async () => {
@@ -183,7 +321,7 @@ test("a learner starts a coding challenge, solves it in order, and finds a hidde
       { timeout: 60_000 },
     );
     await expect(editor).toHaveCount(0);
-    await question.getByRole("link", { name: /challenge/iu }).click();
+    await question.getByRole("link", { name: "Go to the challenge" }).click();
     await expect(page).toHaveURL(home);
     await expectUpNext(page, TITLES[1]!);
   });
@@ -191,15 +329,14 @@ test("a learner starts a coding challenge, solves it in order, and finds a hidde
   await test.step("solves the second problem", async () => {
     await startProblem.click();
     await solve(page);
-    await next.click();
-    await expectUpNext(page, TITLES[2]!);
+    await goHome(2, TITLES[2]!);
   });
 
   await test.step("names the hidden pattern before the editor opens", async () => {
     await startProblem.click();
     const choice = page.getByRole("radio", { name: HIDDEN.name });
-    const reason = page.getByRole("textbox", { name: /^Why this one\?/u });
-    const lock = page.getByRole("button", { name: "Lock in and solve" });
+    const reason = page.getByRole("textbox", { name: "Why do you think so?" });
+    const lock = page.getByRole("button", { name: "Lock my pick" });
     await expect(lock).toBeDisabled({ timeout: 60_000 });
     await expect(editor).toHaveCount(0);
 
@@ -215,15 +352,15 @@ test("a learner starts a coding challenge, solves it in order, and finds a hidde
     await reason.fill(why);
     await lock.click();
     await expect(editor).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByText(`This problem was`)).toHaveCount(0);
+    await expect(page.getByText("The pattern was")).toHaveCount(0);
   });
 
   await test.step("is told the pattern after passing and sees it found", async () => {
     await solve(page);
-    await expect(
-      page.getByRole("region", { name: "The pattern" }),
-    ).toContainText(`This problem was ${HIDDEN.name}.`, { timeout: 60_000 });
-    await page.getByRole("link", { name: "See the pattern map" }).click();
+    await expect(page.getByText(`The pattern was ${HIDDEN.name}`)).toBeVisible({
+      timeout: 60_000,
+    });
+    await page.goto(`/challenge/${slug}/patterns`);
     await expect(
       page.getByRole("heading", { name: "1 of 3 found" }),
     ).toBeVisible({ timeout: 60_000 });
@@ -240,5 +377,25 @@ test("a learner starts a coding challenge, solves it in order, and finds a hidde
         }),
       ).toBeVisible();
     }
+  });
+
+  await test.step("asks about a problem, and staff open the question by its link", async () => {
+    const words = "Why not add it?";
+    const asked = await fetch(
+      `http://127.0.0.1:${PORTS.api}/v1/coding-assignments/${labs[0]}/threads`,
+      {
+        method: "POST",
+        headers: {
+          Cookie: `${learner.session.name}=${learner.session.value}`,
+          Origin: WEB_URL,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ title: "Why twice?", content: words }),
+      },
+    );
+    const { data } = (await asked.json()) as { data: { id: string } };
+    await academy.signInAsAdmin();
+    await page.goto(`${lab(0)}?panel=discussion&thread=${data.id}`);
+    await expect(page.getByText(words)).toBeVisible({ timeout: 60_000 });
   });
 });

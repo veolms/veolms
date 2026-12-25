@@ -23,7 +23,10 @@ import { Divider } from "../../coding-practice/learner/workspaceParts";
 import { FOCUS_RING } from "../../coding-practice/shared/ui";
 import { cn } from "../../lib/utils";
 import { DoItInEditorInstallLine } from "../../quizzes/attempt/DoItInEditorButton";
-import { invalidateQuestionPosts } from "../../services/coding-challenge";
+import {
+  invalidateQuestionPosts,
+  useQuickCheck,
+} from "../../services/coding-challenge";
 import { MinutesLeft } from "../shared/MinutesLeft";
 import { CodeSide } from "./CodeSide";
 import { ProblemSide } from "./ProblemSide";
@@ -64,7 +67,13 @@ export function SolveScreen({
   );
   const work = useWorkspace({ lesson, onPassed, screen: "challenge" });
   const { submitResult, running, ran, layout, max, keyboardOpen, draft } = work;
-  const solved = state.passed || Boolean(submitResult?.passed);
+  // In a quick check only a pass made during it counts.
+  const asked = useQuickCheck(question.slug, {
+    enabled: Boolean(lesson.quickCheck),
+  }).data?.running?.questions.find((one) => one.assignmentId === assignmentId);
+  const solved =
+    Boolean(submitResult?.passed) ||
+    (lesson.quickCheck ? asked?.state === "passed" : state.passed);
   // Shown on coming back too, until something else is run.
   const won =
     solved &&
@@ -81,6 +90,12 @@ export function SolveScreen({
     if (wonBySubmit && !document.activeElement?.closest(".cm-editor"))
       solvedRef.current?.focus({ preventScroll: true });
   }, [wonBySubmit]);
+
+  // "Only the code" has no place for a result: show it when there is one.
+  const { restore } = layout;
+  useEffect(() => {
+    if (running && max === "editor") restore();
+  }, [running, max, restore]);
 
   const mockEndsAt = solved ? null : (challenge?.mockEndsAt ?? null);
   const page = exercise.kind === "web" || exercise.kind === "react";
@@ -368,7 +383,7 @@ function SolveTimer({
     <button
       type="button"
       onClick={timer.toggleHidden}
-      aria-label={timer.hidden ? "Show the timer" : "Hide the timer"}
+      aria-pressed={!timer.hidden}
       title={timer.hidden ? "Show the timer" : "Hide the timer"}
       className={cn(
         "flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-[10px] border-0 bg-transparent px-3 text-sm! font-semibold! tabular-nums hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[47.5rem]:px-2",
@@ -377,6 +392,7 @@ function SolveTimer({
       )}
     >
       <Timer size={20} aria-hidden="true" />
+      <span className="sr-only">Timer</span>
       {timer.hidden ? null : (
         <span>
           {solved

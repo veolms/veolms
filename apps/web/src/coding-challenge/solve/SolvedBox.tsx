@@ -65,7 +65,11 @@ export function SolvedBox({
       </h3>
       <p className="-mt-1.5 text-[0.9375rem] text-(--text-secondary)">
         {[
-          total > 0 ? `All ${total} tests passed.` : "Marked as done.",
+          total > 1
+            ? `All ${total} tests passed.`
+            : total === 1
+              ? "The test passed."
+              : "Marked as done.",
           plan?.done,
           challenge?.solutionViewed
             ? "You opened the answer first, so it does not count for the ranking."

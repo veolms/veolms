@@ -1,6 +1,5 @@
 import {
   CHALLENGE_ERROR_CODES,
-  challengePrerequisiteDetailsSchema,
   type ChallengeOverviewResponse,
 } from "@veolms/contracts";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -18,6 +17,9 @@ import { challengePath } from "../shared/challenge";
 const LINK = "font-bold text-(--text) underline";
 const WIDE = "h-12! px-7! text-base!";
 
+const isBeforeDayOne = (error: unknown) =>
+  getChallengeError(error).code === CHALLENGE_ERROR_CODES.prerequisite;
+
 /** Why the start was refused, with the course that settles it. */
 function Refusal({
   error,
@@ -26,21 +28,11 @@ function Refusal({
   error: unknown;
   course: ChallengeOverviewResponse["course"];
 }) {
-  const { status, code, message, details } = getChallengeError(error);
-  const prerequisite =
-    code === CHALLENGE_ERROR_CODES.prerequisite
-      ? challengePrerequisiteDetailsSchema.safeParse(details).data
-      : undefined;
-  const target = prerequisite?.courseSlug
-    ? { slug: prerequisite.courseSlug, title: prerequisite.courseTitle }
-    : status === 403 || status === 404
-      ? course
-      : undefined;
+  const { status, message } = getChallengeError(error);
+  const target = status === 403 || status === 404 ? course : undefined;
   return (
     <p role="alert" className="max-w-[52ch] text-base text-(--text-secondary)">
-      {prerequisite?.courseTitle
-        ? `Before Day 1: solve ${prerequisite.needed} problems of ${prerequisite.courseTitle}. You have solved ${prerequisite.passed}.`
-        : message}{" "}
+      {message}{" "}
       {target ? (
         <Link
           to={`/courses/${encodeURIComponent(target.slug)}/overview`}
@@ -94,13 +86,17 @@ export function StartChallenge({
             }
             start.mutate(undefined, {
               onSuccess: () => void navigate(home),
+              // The course before Day 1 is the home's first stage.
+              onError: (error) => {
+                if (isBeforeDayOne(error)) void navigate(home);
+              },
             });
           }}
         >
           Start the challenge
         </Button>
       )}
-      {start.error ? (
+      {start.error && !isBeforeDayOne(start.error) ? (
         <Refusal error={start.error} course={overview.course} />
       ) : null}
     </section>

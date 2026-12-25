@@ -184,14 +184,16 @@ function pageWords(
   { status, topics, running, missed }: ChallengeQuickCheckResponse,
   tab: string,
 ) {
-  const all = countWord(topics.length).toLowerCase();
+  // A running check can ask fewer: a topic left without questions drops out.
+  const count = running?.questions.length ?? topics.length;
+  const all = count === 1 ? "it" : `all ${countWord(count).toLowerCase()}`;
   switch (status) {
     case "ready":
       return {
         title: missed?.length
           ? "Ready for another try?"
           : "Already know the basics?",
-        text: `Solve one question from each topic. Get all ${all} right and ${tab} open now. Miss one and we show you which videos to watch.`,
+        text: `Solve one question from each topic. Get ${all} right and ${tab} open now. Miss one and we show you which videos to watch.`,
       };
     case "running": {
       const passed = running!.questions.filter(
@@ -199,7 +201,7 @@ function pageWords(
       ).length;
       return {
         title: `${passed} of ${running!.questions.length} solved`,
-        text: `Solve all ${all} and ${tab} open. You can stop and come back. Finish when you are stuck, and we show you which videos to watch.`,
+        text: `Solve ${all} and ${tab} open. You can stop and come back. Finish when you are stuck, and we show you which videos to watch.`,
       };
     }
     case "tomorrow":
