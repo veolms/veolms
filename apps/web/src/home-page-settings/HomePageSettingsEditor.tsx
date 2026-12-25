@@ -10,7 +10,7 @@ import {
   HOME_PAGE_FESTIVE_MAX_YEAR,
   HOME_PAGE_FESTIVE_MIN_YEAR,
 } from "@veolms/contracts/home-page-defaults";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { getFestiveTheme } from "../festive/festiveThemes";
@@ -155,11 +155,15 @@ function HomePageSettingsForm({
     if (saveHeroVideo.isError) saveHeroVideo.reset();
   };
 
+  // Which laptop video was chosen last: an earlier one still waiting to be
+  // saved on its own is no longer wanted.
+  const videoChoice = useRef(0);
   const update = <Key extends keyof HomePageSettings>(
     key: Key,
     value: HomePageSettings[Key],
   ) => {
     clearSaveErrors();
+    if (key === "heroVideo") videoChoice.current += 1;
     setDraft((current) => ({ ...current, [key]: value }));
   };
 
@@ -192,7 +196,9 @@ function HomePageSettingsForm({
     heroVideo: HomePageSettings["heroVideo"],
   ) => {
     update("heroVideo", heroVideo);
+    const choice = videoChoice.current;
     const latest = (await reload()) ?? { settings: saved, updatedAt: savedAt };
+    if (videoChoice.current !== choice) return;
     saveHeroVideo.mutate(
       { ...latest.settings, heroVideo, expectedUpdatedAt: latest.updatedAt },
       {
@@ -525,6 +531,7 @@ function HomePageSettingsForm({
             }
             onClick={() => {
               clearSaveErrors();
+              videoChoice.current += 1;
               setDraft(DEFAULT_HOME_PAGE_SETTINGS);
             }}
           >
@@ -536,6 +543,7 @@ function HomePageSettingsForm({
               className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
               onClick={() => {
                 clearSaveErrors();
+                videoChoice.current += 1;
                 setDraft(saved);
                 setDraftAt(savedAt);
                 if (readFailed) void reload();
