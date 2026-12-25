@@ -107,6 +107,23 @@ suggestion of a code.
 - `veo_offer` (signed cookie) names the code the API gave out, so applying it
   does not use up the 30 tries a minute that a shared mobile address has.
 
+A link to the courses page (`/courses`) is one link for every course:
+
+- The offer stands in the bar a live class has at the top of a page, with the
+  link's own title, message and effect, instead of on a floating card. The
+  confetti bursts from the left and right of the courses. Closed, the bar stays
+  away for that visit; the prices stay. Staff managing courses get the card.
+- Each course the coupon covers shows its price with the coupon, how much that
+  saves, and today's price struck through. Free courses and courses the coupon
+  leaves out keep their usual price.
+- The server works those prices out with checkout's own functions and sends
+  them with the offer (`coupon.coursePrices`), so the list never promises
+  another price than checkout charges.
+- `GET /v1/visits/offers/:linkId` gives the offer as it stands now, for a later
+  page load. It counts no visit.
+- A coupon with different rates per course is called by its highest one, as in
+  "Up to 55% off", here and wherever staff pick a coupon.
+
 Codes can be guessed: a coupon on a link is public. Limits belong on the coupon.
 
 A link to a page of our own is always a temporary redirect (302), whatever was

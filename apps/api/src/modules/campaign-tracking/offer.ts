@@ -3,35 +3,22 @@ import type { Database, DatabaseExecutor } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import * as couponRepo from "../commerce/coupons/coupon.repository.ts";
+import {
+  couponCourseIds,
+  couponCoursePrices,
+  highestPercentOff,
+  ratesDiffer,
+} from "../commerce/coupons/course-savings.ts";
 import * as enrollmentRepo from "../commerce/enrollments/enrollment.repository.ts";
 import * as orderRepo from "../commerce/orders/order.repository.ts";
 import * as courseRepo from "../courses/course/course.repository.ts";
+import { listPublishedCoursePrices } from "../courses/index.ts";
 import { hasOffer } from "../links/links.campaign.ts";
 import type { ActiveLink } from "./campaign-tracking.repository.ts";
 
 type Coupon = NonNullable<
   Awaited<ReturnType<typeof couponRepo.findCouponById>>
 >;
-
-/** Uses of a coupon by unpaid orders of everyone but this person. */
-async function heldByOthers(
-  database: DatabaseExecutor,
-  couponId: string,
-  userId: string | null,
-  now: Date,
-): Promise<number> {
-  const [all, own] = await Promise.all([
-    orderRepo.countPendingOrdersUsingCoupon(database, { couponId, now }),
-    userId
-      ? orderRepo.countPendingOrdersUsingCoupon(database, {
-          couponId,
-          userId,
-          now,
-        })
-      : 0,
-  ]);
-  return all - own;
-}
 
 async function couponState(
   database: DatabaseExecutor,
@@ -45,7 +32,11 @@ async function couponState(
   if (
     coupon.global_usage_limit !== null &&
     (await couponRepo.countCouponRedemptionsGlobal(database, coupon.id)) +
-      (await heldByOthers(database, coupon.id, userId, now)) >=
+      (await orderRepo.countPendingOrdersUsingCoupon(database, {
+        couponId: coupon.id,
+        exceptUserId: userId ?? undefined,
+        now,
+      })) >=
       coupon.global_usage_limit
   ) {
     return "ended";
@@ -65,12 +56,6 @@ async function couponState(
   return "active";
 }
 
-/** The only courses it is for: none when it is for bundles only. */
-function couponCourses(coupon: Coupon): string[] | null {
-  if (coupon.restricted_course_ids?.length) return coupon.restricted_course_ids;
-  return coupon.restricted_bundle_ids?.length ? [] : null;
-}
-
 /** The course whose page the link opens, if it is one. */
 async function linkedCourse(database: Kysely<Database>, destination: string) {
   const slug = /^\/courses\/([^/?#]+)/u.exec(destination)?.[1];
@@ -79,26 +64,38 @@ async function linkedCourse(database: Kysely<Database>, destination: string) {
 
 /**
  * The amount the offer may promise: the linked course's own terms, else the
- * coupon's. None for another page when some course's terms differ.
+ * coupon's; on another page, when some course's terms differ, the highest
+ * saving. With it, what every course costs with the coupon.
  */
 async function offerTerms(
   database: Kysely<Database>,
   coupon: Coupon,
   courseId: string | undefined,
 ): Promise<
-  Pick<NonNullable<LinkOffer["coupon"]>, "discountType" | "discountValue">
+  Pick<
+    NonNullable<LinkOffer["coupon"]>,
+    "discountType" | "discountValue" | "upToPercent" | "coursePrices"
+  >
 > {
-  const rules = await couponRepo.listCouponDiscountRules(database, coupon.id);
+  const [rules, courses] = await Promise.all([
+    couponRepo.listCouponDiscountRules(database, coupon.id),
+    listPublishedCoursePrices(database),
+  ]);
+  const coursePrices = couponCoursePrices(coupon, rules, courses);
   const own = rules.find(
     (rule) => rule.target_type === "course" && rule.target_id === courseId,
   );
-  const differs = (rule: (typeof rules)[number]) =>
-    rule.discount_type !== coupon.discount_type ||
-    Number(rule.discount_value) !== Number(coupon.discount_value);
-  if (!courseId && rules.some(differs)) {
-    return { discountType: null, discountValue: null };
+  if (!courseId && ratesDiffer(coupon, rules)) {
+    return {
+      discountType: null,
+      discountValue: null,
+      upToPercent: highestPercentOff(coursePrices),
+      coursePrices,
+    };
   }
   return {
+    upToPercent: null,
+    coursePrices,
     discountType: (own ?? coupon).discount_type,
     discountValue: Number((own ?? coupon).discount_value),
   };
@@ -142,7 +139,7 @@ export async function findOffer(
           code: coupon.code,
           ...(await offerTerms(database, coupon, course?.id)),
           expiresAt: coupon.expires_at.toISOString(),
-          courseIds: couponCourses(coupon),
+          courseIds: couponCourseIds(coupon),
           state: await couponState(database, coupon, userId, now),
         }
       : null,

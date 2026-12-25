@@ -7,12 +7,17 @@ import {
 } from "@veolms/contracts";
 
 import { resolveMfaSetupView } from "../auth/mfaGate";
+import { isStudentCatalogueFilterPath } from "../courses/catalogueRoutes";
 import { isFinalRefusal, type ApiError } from "../lib/api-error";
 import { useCurrentUser } from "../services/auth";
-import { useClaimVisits, useRecordVisit } from "../services/visits";
+import {
+  useClaimVisits,
+  useKnowLinkOffer,
+  useRecordVisit,
+} from "../services/visits";
 import { authStore } from "../store/auth.store";
 import { markTabReported, readArrival, type Arrival } from "./arrival";
-import { keepLinkOffer } from "./linkOfferStore";
+import { keepLinkOffer, useListOfferDisplay } from "./linkOfferStore";
 import { OfferCard } from "./OfferCard";
 
 /**
@@ -56,6 +61,8 @@ export function VisitCapture() {
   const { data: user } = useCurrentUser();
   const { mutateAsync: record } = useRecordVisit();
   const { mutateAsync: claim } = useClaimVisits();
+  const knowLinkOffer = useKnowLinkOffer();
+  const listDisplay = useListOfferDisplay();
   // The claim sent last, to know whether a newer visit came while it ran.
   const claimedForRef = useRef<{ userId: string } | null>(null);
   // Counts visits answered as signed out, so the claim is looked at again.
@@ -104,6 +111,8 @@ export function VisitCapture() {
           setSignedOutVisits((count) => count + 1);
         }
         if (!offer) return;
+        // A course's own link answers with that course's rate only.
+        if (!/^\/courses\/./u.test(found.body.path)) knowLinkOffer(offer);
         keepLinkOffer(offer);
         showOffer(offer);
       })
@@ -169,9 +178,16 @@ export function VisitCapture() {
     setShown((current) => (current?.pathname === pathname ? current : null));
   }, [pathname]);
 
+  const offer = shown?.pathname === pathname ? shown.offer : null;
+  // The course list has a working offer above its courses instead. Until the
+  // list is there to say so, the card waits, so it never shows for a moment.
+  const listHasIt =
+    offer?.coupon?.state === "active" &&
+    isStudentCatalogueFilterPath(pathname) &&
+    listDisplay !== "card";
   return (
     <OfferCard
-      offer={shown?.pathname === pathname ? shown.offer : null}
+      offer={listHasIt ? null : offer}
       onClose={() => setShown(null)}
     />
   );

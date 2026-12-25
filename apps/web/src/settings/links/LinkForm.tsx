@@ -54,6 +54,9 @@ import {
   toSitePath,
 } from "./linkStyles";
 
+/** The page picker's choice of the page with every course. */
+const ALL_COURSES = "#all";
+
 const MODES: readonly {
   value: ShortLinkMode;
   label: string;
@@ -236,8 +239,10 @@ export function LinkForm({
     ? courses.find(({ id, slug }) => id === courseKey || slug === courseKey)
     : undefined;
 
+  const toAllCourses = /^\/courses\/?(?:[?#]|$)/u.test(destination);
+
   const autoName = [
-    course?.title,
+    toAllCourses ? "All courses" : course?.title,
     takesCampaign && form.channel && CHANNEL_LOOKS[form.channel].label,
   ]
     .filter(Boolean)
@@ -270,6 +275,19 @@ export function LinkForm({
     ? coupon.restrictedCourseIds
     : null;
   const couponStatus = listed && getCouponStatus(listed);
+  // As the server words the offer: the opened course's own rate, or the
+  // highest saving on a page that shows every course.
+  const ownRate =
+    course &&
+    coupon?.discountRules.find(
+      (rule) => rule.targetType === "course" && rule.targetId === course.id,
+    );
+  const upToPercent = (!course && listed?.upToPercent) || null;
+  const offerTerms = listed && {
+    discountType: upToPercent ? null : (ownRate ?? listed).discountType,
+    discountValue: upToPercent ? null : (ownRate ?? listed).discountValue,
+    upToPercent,
+  };
   const wrongCourse =
     course &&
     coupon &&
@@ -339,17 +357,20 @@ export function LinkForm({
           <div className="grid gap-2">
             <div className={filterControlClasses}>
               <ThemedSelect
-                value={course?.id ?? ""}
+                value={course?.id ?? (toAllCourses ? ALL_COURSES : "")}
                 onValueChange={(id) => {
                   const picked = courses.find((item) => item.id === id);
                   patch({
                     destination: picked
                       ? `/courses/${encodeURIComponent(picked.slug || picked.id)}/overview`
-                      : "",
+                      : id === ALL_COURSES
+                        ? "/courses"
+                        : "",
                   });
                 }}
                 options={[
                   ["", "Choose a course"],
+                  [ALL_COURSES, "All courses"],
                   ...courses.map(({ id, title }) => [id, title] as const),
                 ]}
                 searchable={courses.length > 8}
@@ -463,8 +484,10 @@ export function LinkForm({
                   listed
                     ? {
                         code: listed.code,
-                        discountType: listed.discountType,
-                        discountValue: listed.discountValue,
+                        discountType: offerTerms!.discountType,
+                        discountValue: offerTerms!.discountValue,
+                        upToPercent: offerTerms!.upToPercent,
+                        coursePrices: [],
                         expiresAt: new Date(listed.expiresAt).toISOString(),
                         courseIds,
                         state:
@@ -477,6 +500,7 @@ export function LinkForm({
                     : null
                 }
                 applied={Boolean(course) && !wrongCourse}
+                aboveCourses={toAllCourses}
                 onChange={patch}
               />
             )}

@@ -7,7 +7,11 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { OfferCardView, playCelebration } from "../../campaign";
+import {
+  OfferBannerView,
+  OfferCardView,
+  playCelebration,
+} from "../../campaign";
 import { Button } from "../../components/Button";
 import { ModalOverlay } from "../../components/layers/ModalOverlay";
 import { SegmentedChoice } from "../../marketing/MarketingControls";
@@ -27,10 +31,13 @@ type Offer = Pick<LinkOffer, "title" | "message" | "coupon" | "celebration">;
 function OfferPreview({
   offer,
   applied,
+  aboveCourses,
   onClose,
 }: {
   offer: Offer;
   applied: boolean;
+  /** The link opens the courses page, which has it above the list. */
+  aboveCourses: boolean;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -39,12 +46,16 @@ function OfferPreview({
   // From the card: the effect is then drawn above this pop-up.
   // As on the visitor's page: no effect for a coupon that does not work.
   const works = !offer.coupon || offer.coupon.state === "active";
+  const asBar = aboveCourses && works && Boolean(offer.coupon);
   useEffect(
     () =>
       works
-        ? playCelebration(offer.celebration, { origin: cardRef.current })
+        ? playCelebration(offer.celebration, {
+            origin: cardRef.current,
+            from: asBar ? "sides" : "card",
+          })
         : undefined,
-    [offer.celebration, works],
+    [offer.celebration, works, asBar],
   );
 
   return createPortal(
@@ -57,9 +68,18 @@ function OfferPreview({
       tabIndex={-1}
       onClick={(event) => event.target === event.currentTarget && onClose()}
     >
-      <div ref={cardRef} className="flex w-full max-w-104">
-        <OfferCardView offer={offer} applied={applied} onClose={onClose} />
-      </div>
+      {asBar && offer.coupon ? (
+        <div ref={cardRef} className="w-full max-w-5xl">
+          <OfferBannerView
+            offer={{ ...offer, coupon: offer.coupon }}
+            onClose={onClose}
+          />
+        </div>
+      ) : (
+        <div ref={cardRef} className="flex w-full max-w-104">
+          <OfferCardView offer={offer} applied={applied} onClose={onClose} />
+        </div>
+      )}
     </ModalOverlay>,
     document.body,
   );
@@ -73,6 +93,7 @@ export function LinkMessageFields({
   celebration,
   coupon,
   applied,
+  aboveCourses,
   onChange,
 }: {
   idSuffix: string;
@@ -82,6 +103,8 @@ export function LinkMessageFields({
   coupon: Offer["coupon"];
   /** The link opens a course the coupon is for, which puts it on the price. */
   applied: boolean;
+  /** The link opens the courses page. */
+  aboveCourses: boolean;
   onChange: (changes: {
     offerTitle?: string;
     offerMessage?: string;
@@ -144,6 +167,7 @@ export function LinkMessageFields({
             coupon,
           }}
           applied={applied}
+          aboveCourses={aboveCourses}
           onClose={() => setPreviewing(false)}
         />
       )}
