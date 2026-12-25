@@ -12,13 +12,16 @@ import { useSavedPanel } from "../components/useSavedPanel";
 import { useCourses } from "../services/courses";
 import { useCreateStudent } from "../services/students";
 import { secondaryButtonClassName } from "../team/TeamBits";
-import { accessEndFromInput, CourseAccessFields } from "./CourseAccessFields";
+import {
+  accessEndFromInput,
+  CourseAccessFields,
+  FIELD_CLASS,
+} from "./CourseAccessFields";
 import { StudentAvatar } from "./StudentAvatar";
 import { boxFooterClasses, boxMainClasses, StudentBox } from "./StudentBox";
 import { fullDate } from "./studentDates";
 
 const line = "border-(--border)";
-const FIELD_CLASS = `h-11 w-full rounded-xl border bg-(--card-surface) px-3.5 text-sm text-(--text) placeholder:text-(--muted) transition-colors focus:border-(--accent) focus:outline-none aria-invalid:border-(--danger) ${line}`;
 
 type Field = "displayName" | "email" | "phoneNo" | "courseIds" | "form";
 

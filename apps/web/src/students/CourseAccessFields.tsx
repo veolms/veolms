@@ -2,7 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { LoadError } from "../components/LoadError";
 import { useCourses } from "../services/courses";
 
-const FIELD_CLASS =
+export const FIELD_CLASS =
   "min-h-11 w-full rounded-xl border-0 bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))] px-3 text-sm text-(--text) placeholder-(--muted) shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_12%,transparent)] outline-none transition-shadow focus:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_3px_color-mix(in_srgb,var(--accent)_16%,transparent)] aria-invalid:shadow-[inset_0_0_0_1px_var(--danger)]";
 
 /** Tomorrow, as the `yyyy-mm-dd` an `<input type="date">` takes. */

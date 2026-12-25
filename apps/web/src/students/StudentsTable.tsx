@@ -188,14 +188,18 @@ function Contact({
     <CopyButton
       text={value}
       label={`Copy ${name} ${value}`}
-      className={`inline-flex max-w-full min-w-0 items-center gap-1.75 text-(--text) ${onRow ? "min-h-10.5 text-[0.8125rem]" : "text-sm/5.5"}`}
+      className={`inline-flex max-w-full min-w-0 items-center gap-1.75 text-(--text) ${onRow ? "min-h-10.5" : ""}`}
       iconClassName={
         onRow
           ? "hidden!"
           : "opacity-0 [button:hover>&]:opacity-100 [button:focus-visible>&]:opacity-100"
       }
     >
-      <span className="min-w-0 truncate">{value}</span>
+      <span
+        className={`min-w-0 truncate ${onRow ? "text-[0.8125rem]" : "text-sm/5.5"}`}
+      >
+        {value}
+      </span>
     </CopyButton>
   );
 }
