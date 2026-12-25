@@ -249,6 +249,9 @@ test.describe("on a phone", () => {
     await choose(page, sort, "Name (A-Z)");
     const left = `/students?q=${label}&type=free&sort=name`;
     await expect.poll(() => addressOf(page)).toBe(left);
+    // Close the window of filters first, as a person does before going on.
+    await page.keyboard.press("Escape");
+    await expect(type(page)).toHaveCount(0);
 
     await page.reload();
     await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
