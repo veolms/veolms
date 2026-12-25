@@ -107,3 +107,23 @@ test("a problem reported from a searched list does not hold what was searched fo
   expect(from).toBe("/orders?status=refunded");
   await expect(page.getByText("asha")).toHaveCount(0);
 });
+
+test("an address with a broken value inside still opens the help screen and the report", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto(
+    `/orders?status=refunded&q=asha&back=${encodeURIComponent("/\\")}&next=${encodeURIComponent("//")}&then=${encodeURIComponent("//x?q=asha")}`,
+  );
+  await expect(page.locator("#orders-search-input")).toHaveValue("asha", {
+    timeout: 60_000,
+  });
+  await page.getByRole("button", { name: /Open profile menu$/u }).click();
+  await page.getByRole("menuitem", { name: "Help and feedback" }).click();
+  await page.getByRole("menuitem", { name: "Report a problem" }).click();
+  await expect(page).toHaveURL(/\/support\/new/u);
+  const from = new URL(page.url()).searchParams.get("from");
+  expect(from).toMatch(/^\/orders\?status=refunded&/u);
+  expect(from).not.toContain("asha");
+});
