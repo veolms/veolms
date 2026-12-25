@@ -492,6 +492,7 @@ export function LinkForm({
                     : null
                 }
                 applied={Boolean(course) && !wrongCourse}
+                aboveCourses={/^\/courses\/?(?:[?#]|$)/u.test(destination)}
                 onChange={patch}
               />
             )}
