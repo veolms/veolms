@@ -3,6 +3,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
+  codingHintsResponseSchema,
   codingLessonSchema,
   sealingKeyResponseSchema,
   type SealingKeyResponse,
@@ -16,6 +17,7 @@ import {
 } from "@veolms/contracts";
 
 import { ApiError, type Api } from "./api.ts";
+import { hintOpen } from "./lab-help.ts";
 import { readIfExists, sha256 } from "./local-fs.ts";
 
 export const NOT_DOWNLOADED =
@@ -33,7 +35,10 @@ export interface LabSuite {
   tests: CodingTests;
   supportFiles: CodingFile[];
   readOnlyFiles: CodingFile[];
+  /** A closed hint's `body` is the server's placeholder: read it only by `hintsAt`. */
   hints: CodingHint[];
+  /** The server's counts when `hints` were fetched; older saved copies lack it. */
+  hintsAt?: HintsAt;
   settings: CodingSettings;
   /** When the answer opens, from the assignment; older saved copies lack it. */
   help?: {
@@ -50,6 +55,8 @@ export type KnownState = Pick<
   CodingLearnerState,
   "failedAttempts" | "passed" | "solutionAvailable"
 >;
+
+export type HintsAt = Pick<KnownState, "failedAttempts" | "passed">;
 
 export const pickKnown = (s: KnownState): KnownState => ({
   failedAttempts: s.failedAttempts,
@@ -211,6 +218,10 @@ export async function loadSuite(
     supportFiles: exercise.supportFiles,
     readOnlyFiles: exercise.starterFiles.filter((f) => f.readOnly),
     hints: exercise.hints,
+    hintsAt: {
+      failedAttempts: data.state?.failedAttempts ?? 0,
+      passed: data.state?.passed ?? false,
+    },
     settings: exercise.settings,
     help: {
       policy: data.assignment.solutionPolicy,
@@ -222,7 +233,9 @@ export async function loadSuite(
   if (
     cached?.versionId !== suite.versionId ||
     cached.suiteHash !== suite.suiteHash ||
-    cached.help === undefined
+    // A quick check takes the hints and the answer away, and gives them back.
+    JSON.stringify([cached.hints, cached.help]) !==
+      JSON.stringify([suite.hints, suite.help])
   )
     await deps.store.write(labKey, suite);
   if (who && data.state && (await deps.api.account?.(site)) === who)
@@ -234,6 +247,40 @@ export async function loadSuite(
   // The send path asks for the key itself when it seals.
   void loadSealingKey(deps, site);
   return suite;
+}
+
+/**
+ * Fetches the hints again when the server's counts open one whose text is not stored.
+ * True when new texts were saved. Never throws: offline, what is stored stays.
+ */
+export async function refreshHints(
+  deps: { api: Pick<Api, "get">; store: Pick<SuiteStore, "read" | "write"> },
+  site: string,
+  assignmentId: string,
+  state: HintsAt,
+  account?: string,
+): Promise<boolean> {
+  const labKey = `${site}|${assignmentId}`;
+  try {
+    const suite = await deps.store.read(labKey);
+    const at = suite?.hintsAt;
+    if (!at || !suite.hints.some((h) => hintOpen(h, state) && !hintOpen(h, at)))
+      return false;
+    const { hints } = await deps.api.get(
+      site,
+      `/coding-assignments/${encodeURIComponent(assignmentId)}/hints`,
+      codingHintsResponseSchema,
+      account,
+    );
+    await deps.store.write(labKey, {
+      ...suite,
+      hints,
+      hintsAt: { failedAttempts: state.failedAttempts, passed: state.passed },
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Downloads a lab's checks when it opens, so the strip and offline runs have them. Never throws. */

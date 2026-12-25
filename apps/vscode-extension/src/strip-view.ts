@@ -238,6 +238,7 @@ export function createStripView(deps: StripDeps) {
           ...helpFor(cur, who).model({
             help: suite.help,
             hints: suite.hints,
+            hintsAt: suite.hintsAt,
             attempts,
             known,
           }),

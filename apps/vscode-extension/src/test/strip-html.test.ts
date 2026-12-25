@@ -541,6 +541,11 @@ describe("strip html", () => {
   });
 
   describe("help: hints and the answer", () => {
+    it("an open hint that was not fetched says so, with no text", () => {
+      const out = helped({ hints: [{ n: 2, waiting: true }] });
+      assert.match(out, /Hint 2 \(not loaded yet\)/);
+      assert.doesNotMatch(out, /opens after/);
+    });
     const helped = (help: StripModel["help"]) => html(model({ help }));
 
     it("shows an open hint as plain text and a locked one by its count only", () => {

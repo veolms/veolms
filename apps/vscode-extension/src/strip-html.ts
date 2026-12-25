@@ -374,7 +374,10 @@ function helpSide({ help, win, request, ask }: StripModel): string {
       rows.push(
         h.body !== undefined
           ? row(quiet(BULB), esc(plainTask(h.body, Infinity)))
-          : row(quiet(LOCK), dim(lockedHint(h))),
+          : row(
+              quiet(LOCK),
+              dim(h.waiting ? `Hint ${h.n} (not loaded yet)` : lockedHint(h)),
+            ),
       );
   const a = help?.answer;
   if (a?.state === "ready")
