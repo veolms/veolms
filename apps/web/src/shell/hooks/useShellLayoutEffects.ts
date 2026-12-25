@@ -21,7 +21,10 @@ import type { ThemeRevealOrigin } from "../themeViewTransition";
 import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
 import { getInitialAcademyTheme, persistAcademyTheme } from "../../themes";
 import {
+  getCustomThemeAccountGeneration,
+  getCustomThemeAccountId,
   getForcedCustomThemeMode,
+  isCustomThemeAccountCurrent,
   repaintCustomTheme,
 } from "../../custom-themes/customThemeRuntime";
 import {
@@ -89,6 +92,7 @@ export interface UseShellLayoutEffectsArgs {
   setMobileMenuSnapPoint: Dispatch<SetStateAction<string | number | null>>;
   authUserFetched: boolean;
   activeUser: AuthUser | null | undefined;
+  customThemeAccountId: string | null;
   userRoles: readonly string[] | undefined;
   appliedThemeRef: RefObject<"light" | "dark" | null>;
   appliedPaletteRef: RefObject<string | null>;
@@ -130,6 +134,7 @@ export function useShellLayoutEffects({
   setMobileMenuSnapPoint,
   authUserFetched,
   activeUser,
+  customThemeAccountId,
   userRoles,
   appliedThemeRef,
   appliedPaletteRef,
@@ -231,8 +236,13 @@ export function useShellLayoutEffects({
 
   useEffect(() => {
     if (!storedPreferencesReady) return undefined;
+    const accountId = getCustomThemeAccountId();
+    const accountGeneration = getCustomThemeAccountGeneration();
+    const isCurrentAccount = () =>
+      isCustomThemeAccountCurrent(accountId, accountGeneration);
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const applyTheme = () => {
+      if (!isCurrentAccount()) return;
       // Drain the staged origin on every application: pointer commits stage
       // it right before changing `theme`, while keyboard and OS-triggered
       // applications find it null and reveal from the CSS corner fallback.
@@ -242,9 +252,10 @@ export function useShellLayoutEffects({
       // while the account's own appearance preference stays saved (and comes
       // back when the custom theme is cleared).
       const nextTheme =
-        getForcedCustomThemeMode() ??
+        getForcedCustomThemeMode(customThemeAccountId) ??
         (theme === "device" ? (media.matches ? "dark" : "light") : theme);
       const commit = () => {
+        if (!isCurrentAccount()) return;
         document.documentElement.dataset.theme = nextTheme;
         document.documentElement.dataset.appearance = theme;
         // A two-variant custom theme keeps its inline tokens for the mode it
@@ -273,6 +284,7 @@ export function useShellLayoutEffects({
       // click until it was done. It is set once the reveal is under way; the
       // colours themselves come from the root attributes `commit` sets.
       const mirrorTheme = () => {
+        if (!isCurrentAccount()) return;
         if (appliedThemeRef.current === nextTheme) setResolvedTheme(nextTheme);
       };
       if (reveal) void reveal.ready.then(mirrorTheme, mirrorTheme);
@@ -287,6 +299,7 @@ export function useShellLayoutEffects({
     storedPreferencesReady,
     theme,
     appliedThemeRef,
+    customThemeAccountId,
     setResolvedTheme,
     themeRevealOriginRef,
   ]);
@@ -371,9 +384,12 @@ export function useShellLayoutEffects({
     // loaded before the palette is applied: applied without it, the palette's
     // tokens (--surface-strong, --canvas) were undefined and surfaces built
     // from them, such as the sidebar's settings menu, turned transparent.
+    const accountId = getCustomThemeAccountId();
+    const accountGeneration = getCustomThemeAccountGeneration();
     let cancelled = false;
     const apply = () => {
       if (cancelled) return;
+      if (!isCustomThemeAccountCurrent(accountId, accountGeneration)) return;
       appliedPaletteRef.current = displayedAcademyTheme;
       applyRootPalette(displayedAcademyTheme);
       setAppliedAcademyTheme(displayedAcademyTheme);

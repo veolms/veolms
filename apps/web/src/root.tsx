@@ -108,6 +108,7 @@ import { getLoginDialogSnapshotScript } from "./auth/loginDialogSnapshot";
 import { getOauthPopupHandoffScript } from "./auth/oauthPopup";
 import { AppLoadingScreen } from "./bootstrap/AppLoadingScreen";
 import { getAppearanceBootstrapScript } from "./store/appearanceDefaults";
+import { getCustomThemeBootstrapScript } from "./custom-themes/customThemeBootstrap";
 import {
   ACADEMY_THEME_VERSION,
   DEFAULT_ACADEMY_THEME,
@@ -146,6 +147,7 @@ const appearanceBootstrapScript = getAppearanceBootstrapScript({
   firstThemeId: DEFAULT_ACADEMY_THEME,
   themeVersion: ACADEMY_THEME_VERSION,
 });
+const customThemeBootstrapScript = getCustomThemeBootstrapScript();
 
 const DEFAULT_ROOT_ATTRIBUTES: Record<string, string> = {
   lang: "en",
@@ -358,6 +360,9 @@ export function Layout({ children }: LayoutProps) {
         />
         <script
           dangerouslySetInnerHTML={{ __html: appearanceBootstrapScript }}
+        />
+        <script
+          dangerouslySetInnerHTML={{ __html: customThemeBootstrapScript }}
         />
         <script
           dangerouslySetInnerHTML={{ __html: getReadingModeBootstrapScript() }}

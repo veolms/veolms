@@ -6,7 +6,7 @@
  * entries here are kept under the account's id instead, in the shape the
  * learning-progress store uses (`veolms-learning-progress-v1:<user>:...`).
  */
-const ACCOUNT_STORAGE_PREFIX = "veolms-account-v1";
+export const ACCOUNT_STORAGE_PREFIX = "veolms-account-v1";
 
 type AccountStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 

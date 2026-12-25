@@ -1,13 +1,18 @@
 import type { ThemeDocument } from "@veolms/contracts/theme";
+import {
+  THEME_SCHEMA_VERSION,
+  THEME_TOKEN_KEYS,
+} from "@veolms/contracts/theme-tokens";
 
 import {
   accountScopedStorageKey,
   readAccountScopedItem,
 } from "../store/accountScopedStorage";
-import { isThemeDocumentShaped } from "./themeSnapshot";
+import { parseThemeColor } from "./themeColors";
+import { isThemeDocumentShapedCore } from "./themeSnapshot";
 
 const ACTIVE_ID_KEY = "custom-theme-active-id";
-const SNAPSHOT_KEY = "custom-theme-active-snapshot";
+export const ACTIVE_CUSTOM_THEME_SNAPSHOT_KEY = "custom-theme-active-snapshot";
 const SAVED_SETTINGS_KEY = "settings-document-saved";
 
 /**
@@ -50,26 +55,62 @@ export function readActiveCustomThemeId(accountId: string): string | null {
   }
 }
 
+/**
+ * Validates a parsed snapshot with the same rules the head bootstrap uses
+ * (`customThemeBootstrap.ts`). It is embedded as text in the head script, so
+ * it reads nothing from outside its arguments.
+ */
+export function normalizeCustomThemeSnapshotCore(
+  value: unknown,
+  tokenKeys: readonly string[],
+  schemaVersion: number,
+  parseColor: (value: string) => unknown,
+  isDocumentShaped: (
+    value: unknown,
+    tokenKeys: readonly string[],
+    schemaVersion: number,
+    parseColor: (value: string) => unknown,
+  ) => boolean,
+): CustomThemeSnapshot | null {
+  if (!value || typeof value !== "object") return null;
+  const parsed = value as Record<string, unknown>;
+  if (typeof parsed.id !== "string" || parsed.id.length === 0) return null;
+  if (typeof parsed.revision !== "number") return null;
+  if (typeof parsed.schemaVersion !== "number") return null;
+  if (
+    !isDocumentShaped(parsed.document, tokenKeys, schemaVersion, parseColor)
+  ) {
+    return null;
+  }
+  const document = parsed.document as ThemeDocument;
+  return {
+    id: parsed.id,
+    revision: parsed.revision,
+    schemaVersion: document.schemaVersion,
+    document,
+  };
+}
+
 export function readActiveCustomThemeSnapshot(
   accountId: string,
 ): CustomThemeSnapshot | null {
   const storage = getStorage();
   if (!storage) return null;
   try {
-    const raw = readAccountScopedItem(storage, accountId, SNAPSHOT_KEY);
+    const raw = readAccountScopedItem(
+      storage,
+      accountId,
+      ACTIVE_CUSTOM_THEME_SNAPSHOT_KEY,
+    );
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CustomThemeSnapshot> | null;
-    if (
-      !parsed ||
-      typeof parsed.id !== "string" ||
-      parsed.id.length === 0 ||
-      typeof parsed.revision !== "number" ||
-      typeof parsed.schemaVersion !== "number" ||
-      !isThemeDocumentShaped(parsed.document)
-    ) {
-      return null;
-    }
-    return parsed as CustomThemeSnapshot;
+    const parsed: unknown = JSON.parse(raw);
+    return normalizeCustomThemeSnapshotCore(
+      parsed,
+      THEME_TOKEN_KEYS,
+      THEME_SCHEMA_VERSION,
+      parseThemeColor,
+      isThemeDocumentShapedCore,
+    );
   } catch {
     return null;
   }
@@ -87,7 +128,7 @@ export function writeActiveCustomThemeSnapshot(
       snapshot.id,
     );
     storage.setItem(
-      accountScopedStorageKey(accountId, SNAPSHOT_KEY),
+      accountScopedStorageKey(accountId, ACTIVE_CUSTOM_THEME_SNAPSHOT_KEY),
       JSON.stringify(snapshot),
     );
   } catch {
@@ -100,7 +141,9 @@ export function clearActiveCustomThemeSnapshot(accountId: string): void {
   if (!storage) return;
   try {
     storage.removeItem(accountScopedStorageKey(accountId, ACTIVE_ID_KEY));
-    storage.removeItem(accountScopedStorageKey(accountId, SNAPSHOT_KEY));
+    storage.removeItem(
+      accountScopedStorageKey(accountId, ACTIVE_CUSTOM_THEME_SNAPSHOT_KEY),
+    );
   } catch {
     // Nothing to do: no storage, nothing stored.
   }

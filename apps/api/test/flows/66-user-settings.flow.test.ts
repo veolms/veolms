@@ -17,6 +17,7 @@ import {
   type SettingsDocument,
   type SettingsRecord,
   type SettingsResponse,
+  type SettingsRevisionListResponse,
   type ThemeDocument,
   type ThemeTokenSet,
   type ThemeTokens,
@@ -429,6 +430,75 @@ await test("settings routes need a session, but the schema endpoints do not", as
     }),
     401,
     "UNAUTHORIZED",
+  );
+});
+
+await test("applying a palette already in history updates settings without duplicating the revision", async () => {
+  const learner = await signedUpLearner(flow, "themesf");
+  const warm = {
+    light: palette("#123456"),
+    dark: palette("#123456"),
+  };
+  const cool = {
+    light: palette("#654321"),
+    dark: palette("#654321"),
+  };
+  const created = ok<SettingsRecord>(
+    await learner.client.post("/v1/settings", {
+      settings: settingsDocument("Warm", warm),
+    }),
+    201,
+  );
+  const coolApplied = ok<SettingsRecord>(
+    await learner.client.post("/v1/settings/apply", {
+      revision: created.revision,
+      settings: settingsDocument("Cool", cool),
+    }),
+  );
+  assert.equal(coolApplied.revision, 2);
+
+  const before = ok<SettingsRevisionListResponse>(
+    await learner.client.get("/v1/settings/revisions"),
+  );
+  assert.deepEqual(
+    before.revisions.map((revision) => revision.sequence),
+    [2, 1],
+  );
+
+  // Reverting to Warm restores its palette and advances the file revision, but
+  // the Warm snapshot is already in history so no third entry is added.
+  const reverted = ok<SettingsRecord>(
+    await learner.client.post("/v1/settings/apply", {
+      revision: coolApplied.revision,
+      settings: settingsDocument("Warm Again", warm),
+    }),
+  );
+  assert.equal(reverted.revision, 3);
+  assert.deepEqual(reverted.settings.methods.theme.tokens, warm);
+  const afterRevert = ok<SettingsRevisionListResponse>(
+    await learner.client.get("/v1/settings/revisions"),
+  );
+  assert.deepEqual(
+    afterRevert.revisions.map((revision) => revision.sequence),
+    [2, 1],
+  );
+  assert.equal(afterRevert.revisions[0]!.themeName, "Cool");
+  assert.equal(afterRevert.revisions[1]!.themeName, "Warm");
+
+  // Returning to Cool is deduplicated the same way.
+  const coolAgain = ok<SettingsRecord>(
+    await learner.client.post("/v1/settings/apply", {
+      revision: reverted.revision,
+      settings: settingsDocument("Cool Again", cool),
+    }),
+  );
+  assert.equal(coolAgain.revision, 4);
+  const afterSecondReturn = ok<SettingsRevisionListResponse>(
+    await learner.client.get("/v1/settings/revisions"),
+  );
+  assert.deepEqual(
+    afterSecondReturn.revisions.map((revision) => revision.sequence),
+    [2, 1],
   );
 });
 

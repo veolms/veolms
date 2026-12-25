@@ -17,8 +17,11 @@ import {
 } from "../themeViewTransition";
 import { ensureAcademyPaletteStylesheets } from "../academyPaletteStyles";
 import {
-  deactivateCustomTheme,
   claimThemeChoice,
+  deactivateCustomTheme,
+  getCustomThemeAccountGeneration,
+  getCustomThemeAccountId,
+  isCustomThemeAccountCurrent,
   isCustomThemeSuspended,
   isThemeChoiceCurrent,
 } from "../../custom-themes/customThemeRuntime";
@@ -421,34 +424,44 @@ export function useAppearanceControls({
     accountId: string | null,
     paletteId: string,
     writeIntent: number,
+    accountGeneration: number,
   ) => {
     if (!accountId) return;
     if ((authStore.getState().user?.id ?? null) !== accountId) return;
-    void queueSettingsPaletteSync(accountId, paletteId, writeIntent).then(
-      (result) => {
-        // The answer belongs to the account that asked. If another account is
-        // signed in now, do not publish its document into this cache.
-        if ((authStore.getState().user?.id ?? null) !== accountId) return;
-        if (result.status === "saved") {
-          // A delayed palette response must not replace a newer revision
-          // another save already published.
-          publishSettingsRecord(queryClient, accountId, result.record);
-          return;
-        }
-        if (result.status === "failed") {
-          setNotice(
-            `Your theme changed, but settings.json could not be updated. ${result.message}`,
-          );
-        }
-      },
-    );
+    if (!isCustomThemeAccountCurrent(accountId, accountGeneration)) return;
+    void queueSettingsPaletteSync(
+      accountId,
+      paletteId,
+      writeIntent,
+      accountGeneration,
+    ).then((result) => {
+      // The answer belongs to the account that asked. If another account is
+      // signed in now, do not publish its document into this cache.
+      if ((authStore.getState().user?.id ?? null) !== accountId) return;
+      if (!isCustomThemeAccountCurrent(accountId, accountGeneration)) return;
+      if (result.status === "saved") {
+        // A delayed palette response must not replace a newer revision
+        // another save already published.
+        publishSettingsRecord(queryClient, accountId, result.record);
+        return;
+      }
+      if (result.status === "failed") {
+        setNotice(
+          `Your theme changed, but settings.json could not be updated. ${result.message}`,
+        );
+      }
+    });
   };
 
   const changePalette = (nextTheme: string, origin?: ThemeRevealOrigin) => {
     // A pending palette belongs to the account that chose it. Signing in as
     // someone else before the stylesheet arrives must neither paint nor save
     // it for the new account.
+    const runtimeAccountId = getCustomThemeAccountId();
     const accountId = authStore.getState().user?.id ?? null;
+    const accountGeneration = getCustomThemeAccountGeneration();
+    const isInitiatingAccountCurrent = () =>
+      isCustomThemeAccountCurrent(runtimeAccountId, accountGeneration);
     // Choosing a built-in palette is choosing to leave a custom theme, but
     // only once its stylesheet is actually ready: a failed or superseded load
     // must leave the current custom theme in place.
@@ -479,13 +492,13 @@ export function useAppearanceControls({
       setAcademyTheme(nextTheme);
       setPalettePreviewTheme(null);
       const writeIntent = claimSettingsWriteIntent();
-      syncSettingsFile(accountId, nextTheme, writeIntent);
+      syncSettingsFile(accountId, nextTheme, writeIntent, accountGeneration);
       return;
     }
     void ensureAcademyPaletteStylesheets(nextTheme)
       .then(() => {
         if (paletteSelectionRequestRef.current !== requestId) return;
-        if ((authStore.getState().user?.id ?? null) !== accountId) {
+        if (!isInitiatingAccountCurrent()) {
           releaseSelection();
           return;
         }
@@ -498,7 +511,7 @@ export function useAppearanceControls({
         applyWithThemeViewTransition(
           () => {
             if (paletteSelectionRequestRef.current !== requestId) return;
-            if ((authStore.getState().user?.id ?? null) !== accountId) {
+            if (!isInitiatingAccountCurrent()) {
               releaseSelection();
               return;
             }
@@ -521,7 +534,12 @@ export function useAppearanceControls({
               // close may revert previews normally.
               releaseSelection();
             });
-            syncSettingsFile(accountId, nextTheme, writeIntent);
+            syncSettingsFile(
+              accountId,
+              nextTheme,
+              writeIntent,
+              accountGeneration,
+            );
           },
           "palette",
           origin,
@@ -533,7 +551,7 @@ export function useAppearanceControls({
         // a later custom-theme Apply already owns the screen.
         if (paletteSelectionRequestRef.current !== requestId) return;
         releaseSelection();
-        if ((authStore.getState().user?.id ?? null) !== accountId) return;
+        if (!isInitiatingAccountCurrent()) return;
         if (
           !isThemeChoiceCurrent(choiceGeneration) &&
           !isCustomThemeSuspended()
