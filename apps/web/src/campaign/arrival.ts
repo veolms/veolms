@@ -75,8 +75,10 @@ export function readArrival(): Arrival | null {
     (host && !otherSite) ||
     navigation?.type === "reload" ||
     navigation?.type === "back_forward";
-  // These two are taken out of the address once the server has the visit:
-  // still there, it was never recorded (a reload on a slow phone).
+  // These two are taken out of the address once the server has answered:
+  // still there, the visit may not be recorded (a reload on a slow phone).
+  // If only the answer was lost, its cookie was too, and the reload counts
+  // one new visitor again.
   if (goingOn && !linkId && !message) return null;
 
   const utm = {
