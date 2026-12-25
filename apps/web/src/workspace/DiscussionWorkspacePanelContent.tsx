@@ -1372,7 +1372,9 @@ export function DiscussionPanelContent({
               onRequestFocus={() =>
                 setComposerFocusRequest((request) => request + 1)
               }
-              onFocusHandled={() => undefined}
+              // Once only: asked for again at each drawing of the panel, the
+              // focus would leave an edit being typed.
+              onFocusHandled={() => setComposerFocusRequest(0)}
               onSubmit={submitReply}
               courseId={card.courseId || undefined}
               className="grid grid-rows-[auto_auto] overflow-hidden bg-(--surface) transition-colors duration-150 focus-within:bg-[color-mix(in_srgb,var(--surface)_92%,var(--canvas))]"

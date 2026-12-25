@@ -619,6 +619,99 @@ test("a reply refused because the session ended is there after signing in again"
   await expect(replyBox(page)).toContainText("Typed before the session ended");
 });
 
+/** Keeps the editor's code from arriving until the returned call. */
+async function holdEditorCode(page: Page) {
+  let letItCome!: () => void;
+  const comes = new Promise<void>((resolve) => (letItCome = resolve));
+  await page.route(/DiscussionEditorImpl/u, async (route) => {
+    await comes;
+    return route.fallback();
+  });
+  return letItCome;
+}
+
+test("a reply typed as soon as its box has an editor is posted whole, also on a phone that draws slowly", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  await academy.giveCourse(await academy.signedInLearner("slow_phone"), course);
+  await postComment(page, course, "Asked from a slow phone");
+  const letEditorCome = await holdEditorCode(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/discussions/all");
+  await page.getByText("Asked from a slow phone").first().click();
+  await replyBox(page).click();
+  // From here each picture is drawn late, as when the phone is busy: what the
+  // panel does "with the next picture" falls into the typing.
+  await page.evaluate(() => {
+    const nextFrame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (draw) =>
+      window.setTimeout(() => nextFrame(draw), 1_500);
+  });
+  letEditorCome();
+  await expect(replyBox(page)).toHaveAttribute("contenteditable", "true");
+  await page.keyboard.type("Every letter of my reply", { delay: 80 });
+  await expect(replyBox(page)).toHaveText("Every letter of my reply");
+  await page.getByRole("button", { name: "Post reply" }).click();
+  await expect(page.getByRole("region", { name: "Replies" })).toContainText(
+    "Every letter of my reply",
+  );
+});
+
+test("what is typed into a lesson's reply box before its editor has loaded is in the reply", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  await academy.giveCourse(await academy.signedInLearner("early_keys"), course);
+  await postComment(page, course, "Answer me at once");
+  const letEditorCome = await holdEditorCode(page);
+  await openLesson(page, course, 1);
+  await commentWith(page, "Answer me at once")
+    .getByRole("button", { name: "Reply", exact: true })
+    .first()
+    .click();
+  await replyBox(page).click();
+  await page.keyboard.type("Typed at once");
+  letEditorCome();
+  await expect(replyBox(page)).toHaveAttribute("contenteditable", "true");
+  await page.keyboard.type(" and later");
+  await expect(replyBox(page)).toHaveText("Typed at once and later");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText("Typed at once and later", { exact: true }).last(),
+  ).toBeVisible();
+  await expect(replyBox(page)).not.toContainText("Typed at once");
+});
+
+test("an edit written after the reply box was used gets every letter", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  await academy.giveCourse(await academy.signedInLearner("edit_after"), course);
+  await postComment(page, course, "A comment to change");
+  const letEditorCome = await holdEditorCode(page);
+  await page.goto("/discussions/all");
+  await page.getByText("A comment to change").first().click();
+  await replyBox(page).click();
+  letEditorCome();
+  await expect(replyBox(page)).toHaveAttribute("contenteditable", "true");
+  await expect(replyBox(page)).toBeFocused();
+
+  // The panel is drawn again as the save starts and as it is answered.
+  const finishSaving = await saveSlowlyInPanel(page, ", changed");
+  await typeAtEnd(page, " twice");
+  await finishSaving();
+  await expect(page.getByText("Changes saved")).toBeVisible();
+  await page.keyboard.type(", to the end");
+  await expect(editBox(page)).toHaveText(
+    "A comment to change, changed twice, to the end",
+  );
+  await expect(replyBox(page)).not.toContainText("end");
+});
+
 test("a link can be added in a browser without the Popover API (Safari 16)", async ({
   page,
   academy,
