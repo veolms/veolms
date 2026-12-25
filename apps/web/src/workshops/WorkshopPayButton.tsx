@@ -68,6 +68,7 @@ export function WorkshopPayButton({
 
   /** The gateway took the payment but this page could not confirm it. */
   const confirmPaidOrder = async (orderId: string) => {
+    closedWindow.stopWatching();
     paymentConfirmationRef.current?.abort();
     const confirmation = new AbortController();
     paymentConfirmationRef.current = confirmation;
@@ -88,6 +89,8 @@ export function WorkshopPayButton({
 
   /** A window that closed with a payment for it perhaps still on its way. */
   const followUpUnansweredClose = async (orderId: string) => {
+    // One watcher for an order: two would both open what was bought.
+    paymentConfirmationRef.current?.abort();
     setIsProcessing(false);
     setNotice(null);
     setErrorMessage(unansweredCloseMessage("workshop"));
