@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { orderFilterModeSchema } from "./commerce/order-filters.ts";
 import { enrollmentStatusSchema } from "./course/enrollment.ts";
 import { phoneNumberSchema } from "./auth/user.ts";
 
@@ -43,6 +44,8 @@ export const studentListItemSchema = z.strictObject({
   phoneNo: z.string().nullable().optional(),
   avatarUrl: z.string().nullable().optional(),
   joinedAt: z.string().or(z.date()),
+  /** When their newest course was bought or given; null without a course. */
+  enrolledAt: z.string().nullable(),
   enrolledCoursesCount: z.number().int().nonnegative(),
   completedCoursesCount: z.number().int().nonnegative(),
   averageProgressPercent: z.number().min(0).max(100),
@@ -57,13 +60,33 @@ export const studentListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   search: z.string().trim().optional(),
   courseId: z.string().uuid().optional(),
+  /** Several courses, separated by commas; used instead of `courseId`. */
+  courseIds: z
+    .string()
+    .max(4000)
+    .transform((value) => value.split(",").filter(Boolean))
+    .pipe(z.array(z.uuid()).min(1).max(100))
+    .optional(),
+  /** Holders of any of the courses, or of none of them (exclude). */
+  courseMode: orderFilterModeSchema.optional(),
+  /**
+   * Paid: bought at least one course and not fully refunded. Free: everybody
+   * else, also those who were given a course. Needs billing.read.
+   */
+  studentType: z.enum(["free", "paid"]).optional(),
   status: z
     .enum(["all", "active", "completed", "inactive"])
     .default("all")
     .optional(),
+  /** "enrolled" lists only students who have a course, newest course first. */
   sortBy: z
-    .enum(["recent", "name", "courses", "progress"])
+    .enum(["recent", "enrolled", "name", "courses", "progress"])
     .default("recent")
+    .optional(),
+  /** The order turned round, from its last student to its first. */
+  reverse: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
     .optional(),
 });
 export type StudentListQuery = z.infer<typeof studentListQuerySchema>;
@@ -74,14 +97,17 @@ export type StudentListQuery = z.infer<typeof studentListQuerySchema>;
 export const studentListResponseSchema = z.strictObject({
   students: z.array(studentListItemSchema),
   nextCursor: z.string().nullable(),
-  /** Sent with the first page only (no cursor). */
+  /** How many match the search and filters. First page only (no cursor). */
   totalCount: z.number().int().nonnegative().optional(),
   /**
-   * Over every student that matches the search and filters, not only this
-   * page. Sent with the first page only (no cursor).
+   * Over the whole academy (an instructor: their own courses' learners),
+   * whatever is searched or filtered. Sent with the first page only.
    */
   totals: z
     .strictObject({
+      learnersCount: z.number().int().nonnegative(),
+      /** Sent only to those who may see payments (billing.read). */
+      paidLearnersCount: z.number().int().nonnegative().optional(),
       /** Students enrolled in at least one course. */
       activeLearnersCount: z.number().int().nonnegative(),
       totalEnrollmentsCount: z.number().int().nonnegative(),
@@ -127,6 +153,10 @@ export const studentCourseDetailSchema = z.strictObject({
    */
   orderId: z.string().uuid().nullable(),
   refundable: z.boolean(),
+  /** The order behind it has an invoice. Admins only, like `orderId`. */
+  hasInvoice: z.boolean(),
+  /** When that order was refunded in full; null otherwise. */
+  refundedAt: z.string().nullable(),
   progressPercent: z.number().min(0).max(100),
   completedLessonsCount: z.number().int().nonnegative(),
   totalLessonsCount: z.number().int().nonnegative(),
