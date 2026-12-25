@@ -59,6 +59,7 @@ async function createCoupon(options: {
   startsAt?: Date;
   expiresAt?: Date;
   perUserLimit?: number;
+  globalUsageLimit?: number;
 }) {
   couponCount += 1;
   return ok(
@@ -67,6 +68,7 @@ async function createCoupon(options: {
       discountType: "percentage",
       discountValue: 10,
       perUserLimit: options.perUserLimit,
+      globalUsageLimit: options.globalUsageLimit,
       startsAt: (
         options.startsAt ?? new Date(Date.now() - 2 * DAY)
       ).toISOString(),
@@ -104,6 +106,7 @@ function arrive(
   client: FlowClient,
   address: string,
   headers: Record<string, string> = {},
+  visitId?: string,
 ) {
   const url = new URL(address, "https://site.invalid");
   const get = (name: string) => url.searchParams.get(name);
@@ -111,6 +114,7 @@ function arrive(
     "POST",
     "/v1/visits",
     {
+      visitId,
       path: url.pathname,
       utm: {
         source: get("utm_source"),
@@ -365,19 +369,21 @@ test("a guest may apply the offered code again and again, but not guess others",
   ok(await preview(offerCoupon.code));
 });
 
-const journey = flow.visitor();
-let firstOrder = "";
-let journeyUser = "";
+/** A new buyer who came by the offer's link and bought with its coupon. */
+async function linkBuyer() {
+  const client = flow.visitor();
+  const course = await createCourse(flow, { price: 1_000 });
+  await followLink(client, offerLink);
+  const { userId } = await signUp(client);
+  const { orderId, amount } = await buy(client, course, offerCoupon.code);
+  return { client, userId, orderId, amount };
+}
 
 test("signing up, claiming and buying credits the order to the link", async () => {
-  const course = await createCourse(flow, { price: 1_000 });
-  await followLink(journey, offerLink);
-  journeyUser = (await signUp(journey)).userId;
-  const bought = await buy(journey, course, offerCoupon.code);
-  firstOrder = bought.orderId;
-  assert.equal(bought.amount, 90_000);
+  const { orderId, amount } = await linkBuyer();
+  assert.equal(amount, 90_000);
 
-  const source = await sourceOf(firstOrder);
+  const source = await sourceOf(orderId);
   assert.equal(source?.channel, "youtube");
   assert.equal(source?.short_link_id, offerLink.id);
   assert.equal(source?.utm_campaign, "diwali-offer");
@@ -385,18 +391,20 @@ test("signing up, claiming and buying credits the order to the link", async () =
 });
 
 test("coming back directly changes nothing", async () => {
+  const { client } = await linkBuyer();
   const course = await createCourse(flow, { price: 800 });
-  ok(await arrive(journey, "/courses"));
-  const { orderId } = await buy(journey, course);
+  ok(await arrive(client, "/courses"));
+  const { orderId } = await buy(client, course);
   assert.equal((await sourceOf(orderId))?.short_link_id, offerLink.id);
 });
 
 test("a later email click takes the next order", async () => {
-  const address = await open((await emailCopy(journeyUser)).path);
+  const { client, userId } = await linkBuyer();
+  const address = await open((await emailCopy(userId)).path);
   assert.match(address, /utm_source=email/u);
   assert.match(address, /[?&]vm=e\./u);
-  ok(await arrive(journey, address));
-  const { orderId } = await buy(journey, emailCourse);
+  ok(await arrive(client, address));
+  const { orderId } = await buy(client, emailCourse);
   const source = await sourceOf(orderId);
   assert.equal(source?.channel, "email");
   assert.equal(source?.marketing_email_id, emailId);
@@ -404,11 +412,12 @@ test("a later email click takes the next order", async () => {
 });
 
 test("a later WhatsApp campaign button takes the order after that, with its template", async () => {
-  const address = await open((await whatsappCopy(journeyUser)).path);
+  const { client, userId, orderId: firstOrder } = await linkBuyer();
+  const address = await open((await whatsappCopy(userId)).path);
   assert.match(address, /utm_campaign=winter-sale/u);
   assert.match(address, /[?&]vm=w\./u);
-  ok(await arrive(journey, address));
-  const { orderId } = await buy(journey, whatsappCourse);
+  ok(await arrive(client, address));
+  const { orderId } = await buy(client, whatsappCourse);
   const source = await sourceOf(orderId);
   assert.equal(source?.channel, "whatsapp");
   assert.equal(source?.whatsapp_campaign_id, campaignId);
@@ -439,6 +448,35 @@ test("a template sent by itself is credited to the template", async () => {
   assert.equal(source?.channel, "whatsapp");
   assert.equal(source?.whatsapp_template_id, templateId);
   assert.equal(source?.whatsapp_campaign_id, null);
+});
+
+test("a visit asked again after its answer was lost counts once", async () => {
+  const address = await destinationOf(offerLink);
+  const visitId = randomUUID();
+  const before = await visitCount();
+  // The first answer never arrives, so the retry has no cookie either.
+  const lost = flow.visitor();
+  ok(await arrive(lost, address, {}, visitId));
+  const buyer = flow.visitor();
+  ok(await arrive(buyer, address, {}, visitId));
+  assert.equal(await visitCount(), before + 1);
+  assert.equal(buyer.cookies.get("veo_visit"), lost.cookies.get("veo_visit"));
+  assert.doesNotMatch(
+    buyer.cookies.get("veo_visit")!,
+    new RegExp(visitId, "u"),
+  );
+
+  await signUp(buyer);
+  const { orderId } = await buy(
+    buyer,
+    await createCourse(flow, { price: 300 }),
+    offerCoupon.code,
+  );
+  assert.equal((await sourceOf(orderId))?.short_link_id, offerLink.id);
+
+  // A page opened before the release sends no id.
+  ok(await arrive(flow.visitor(), address));
+  assert.equal(await visitCount(), before + 2);
 });
 
 test("a link preview counts nowhere", async () => {
@@ -505,6 +543,24 @@ test("a coupon that has ended, not started, been used or been switched off says 
   assert.equal(user.cookies.has("veo_offer"), false);
 });
 
+test("an unpaid order holds a limited coupon against everyone else", async () => {
+  const coupon = await createCoupon({ globalUsageLimit: 1 });
+  const link = await createLink({ couponCode: coupon.code });
+  const holder = flow.visitor();
+  await signUp(holder);
+  const course = await createCourse(flow, { price: 400 });
+  ok(
+    await holder.post("/v1/checkout/orders", {
+      items: [{ itemType: "course", courseId: course.id }],
+      couponCode: coupon.code,
+    }),
+  );
+  const stateFor = async (client: FlowClient) =>
+    (await followLink(client, link))?.coupon?.state;
+  assert.equal(await stateFor(flow.visitor()), "ended");
+  assert.equal(await stateFor(holder), "active");
+});
+
 test("a coupon goes only on a link to this site, by someone who may manage it", async () => {
   const theirs = await instructor.post("/v1/links", {
     destination: "/courses",
@@ -523,6 +579,25 @@ test("a coupon goes only on a link to this site, by someone who may manage it", 
     destination: "https://example.com/offer",
   });
   assert.equal(moved.body.error?.code, "LINK_OFFER_NEEDS_PAGE");
+});
+
+test("two changes at once cannot put a coupon on a link to another site", async () => {
+  for (let round = 0; round < 8; round += 1) {
+    const link = await createLink({});
+    const answers = await Promise.all([
+      admin.patch(`/v1/links/${link.id}`, {
+        destination: "https://example.com/offer",
+      }),
+      admin.patch(`/v1/links/${link.id}`, { couponCode: offerCoupon.code }),
+    ]);
+    assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 400]);
+    const { destination, coupon_id: couponId } = await flow.database
+      .selectFrom("short_links")
+      .select(["destination", "coupon_id"])
+      .where("id", "=", link.id)
+      .executeTakeFirstOrThrow();
+    assert.ok(destination === "/courses" || couponId === null, destination);
+  }
 });
 
 test("a buyer who saw the link on another device is credited after the claim", async () => {
@@ -580,6 +655,8 @@ test("sales are for marketers, and refunds are taken off them", async () => {
 });
 
 test("every order is in exactly one channel", async () => {
+  // Its own order, so that it has one to look at when run alone.
+  await linkBuyer();
   const unsourced = await flow.database
     .selectFrom("orders")
     .leftJoin("order_sources", "order_sources.order_id", "orders.id")
@@ -916,6 +993,43 @@ test("a deleted link keeps the credit of its paid orders", async () => {
     amount: 55_000,
     currency: "INR",
   });
+});
+
+test("analytics lists the top links of every channel", async () => {
+  // Fifty-one links of one channel, each with more visitors than another's one.
+  const links = await flow.database
+    .insertInto("short_links")
+    .values(
+      Array.from({ length: 52 }, (_, index) => ({
+        path: `/ct-${run}-top-${index}`,
+        destination: "/courses",
+        channel: index < 51 ? "x" : "linkedin",
+      })) as never,
+    )
+    .returning(["id", "channel"])
+    .execute();
+  await flow.database
+    .insertInto("site_visits")
+    .values(
+      links.flatMap((link) =>
+        Array.from({ length: link.channel === "x" ? 2 : 1 }, () => ({
+          visitor_id: randomUUID(),
+          channel: link.channel!,
+          landing_path: "/courses",
+          short_link_id: link.id,
+        })),
+      ),
+    )
+    .execute();
+
+  const listed = ok(
+    await admin.get<MarketingSources>("/v1/marketing/sources?days=30"),
+  ).links;
+  assert.equal(listed.filter((row) => row.channel === "x").length, 50);
+  assert.deepEqual(
+    listed.filter((row) => row.channel === "linkedin").map((row) => row.id),
+    links.filter((link) => link.channel === "linkedin").map((link) => link.id),
+  );
 });
 
 test("a paid order without a source is direct, unless made before counting", async () => {

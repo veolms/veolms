@@ -96,6 +96,8 @@ export function readArrival(): Arrival | null {
   return {
     direct,
     body: {
+      // Lets the server count retries once. Missing on http and old Safari.
+      visitId: crypto.randomUUID?.(),
       path: window.location.pathname.slice(0, 500),
       referrerHost: otherSite,
       utm: hasUtm ? utm : null,
