@@ -8,7 +8,8 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { clearAllCaches } from "@veolms/api-core";
-import { grantPlatformRole } from "@veolms/database";
+import { VEO_AGENT_USER_ID, grantPlatformRole } from "@veolms/database";
+import { sql } from "kysely";
 
 import { SYSTEM_ROLES } from "../../../../../packages/database/src/seed/rbac.ts";
 import { signedInAdmin, signedUpLearner, type FlowApp } from "./flow-app.ts";
@@ -20,7 +21,67 @@ const { createAiConnectionService } =
 const { createSessionService } =
   await import("../../../src/modules/auth/session/session.service.ts");
 
+/** The academy's own settings: one row each. */
+const ONE_FOR_ALL = [
+  "academy",
+  "ai_settings",
+  "certificate_academy_settings",
+  "chat_settings",
+  "home_page_settings",
+  "platform_settings",
+  "storage_settings",
+];
+
+/**
+ * Remembers the academy's settings and the agent's name; the answer puts them
+ * back. All flow tests share one database, and "104" runs before "22".
+ */
+async function keepSettings({ database }: FlowApp) {
+  const kept = await Promise.all(
+    ONE_FOR_ALL.map(async (name) => ({
+      name,
+      rows: (
+        await sql<{ row: unknown }>`
+          select to_jsonb(t) as row from ${sql.table(name)} t
+        `.execute(database)
+      ).rows,
+    })),
+  );
+  const before = await database
+    .selectFrom("users")
+    .select("display_name")
+    .where("id", "=", VEO_AGENT_USER_ID)
+    .executeTakeFirst();
+  return async () => {
+    for (const { name, rows } of kept) {
+      const table = sql.table(name);
+      const columns = (
+        await sql<{ name: string }>`
+          select column_name as name from information_schema.columns
+          where table_schema = 'public' and table_name = ${name}
+            and column_name <> 'id'
+        `.execute(database)
+      ).rows.map((one) => sql.ref(one.name));
+      if (rows.length === 0) await sql`delete from ${table}`.execute(database);
+      for (const { row } of rows)
+        await sql`
+          update ${table} set (${sql.join(columns)}) = (
+            select ${sql.join(columns)}
+            from jsonb_populate_record(null::${table}, ${JSON.stringify(row)}::jsonb)
+          )
+        `.execute(database);
+    }
+    if (before)
+      await database
+        .updateTable("users")
+        .set({ display_name: before.display_name })
+        .where("id", "=", VEO_AGENT_USER_ID)
+        .execute();
+  };
+}
+
 export async function startMcp(flow: FlowApp) {
+  const putBack = await keepSettings(flow);
   const admin = await signedInAdmin(flow);
   await admin.patch("/v1/platform/settings", {
     security: { allowAiApps: true },
@@ -113,9 +174,10 @@ export async function startMcp(flow: FlowApp) {
     };
   }
 
-  /** Closes every client and the server; call it last. */
+  /** Closes every client and puts the settings back; call it last. */
   const close = async () => {
     for (const client of opened) await client.close();
+    await putBack();
   };
   return { admin, connections, address, connected, close };
 }

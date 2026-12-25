@@ -240,7 +240,8 @@ await test("reports and restrictions name nobody", async () => {
   const { reports } = (await read(boss, "chat_reports")) as {
     reports: Input[];
   };
-  assert.equal(reports.length, 1);
+  // Other tests leave reports of their own rooms.
+  assert.equal(reports.filter((one) => one.roomId === courseRoomId).length, 1);
   ok(
     await boss.browser.post("/v1/chat/restrictions", {
       userId: meera.userId,
