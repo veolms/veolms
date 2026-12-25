@@ -10,6 +10,7 @@ import { ElevatedCard } from "../components/ElevatedCard";
 import { FilterChips } from "../components/FilterChips";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { PageHeading } from "../components/PageHeading";
+import { useReturnAddress } from "../routing/sectionReturn";
 import { useCapabilities } from "../services/authorization";
 import {
   useTasks,
@@ -65,6 +66,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const roomParam = params.get("room");
   const roomId =
     roomParam && /^[0-9a-f-]{36}$/i.test(roomParam) ? roomParam : undefined;
+  useReturnAddress({ view: requested, room: roomId ?? null });
   const stats = useTaskStats(view, roomId);
   const team = useTaskTeam(view === "team");
 

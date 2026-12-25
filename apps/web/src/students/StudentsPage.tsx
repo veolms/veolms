@@ -10,6 +10,7 @@ import { TrendUpIcon as TrendUp } from "@phosphor-icons/react/TrendUp";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { NavigateTo } from "../routing/navigation";
+import { useReturnAddress } from "../routing/sectionReturn";
 import {
   DEFAULT_DEBOUNCE_DELAY_MS,
   useDebounceValue,
@@ -56,6 +57,7 @@ export function StudentsPage({
   const [searchQuery, setSearchQuery] = useState(
     () => searchParams.get("q") ?? "",
   );
+  useReturnAddress({ q: searchParams.get("q") });
   const [debouncedSearch, searchControls] = useDebounceValue(
     searchQuery.trim(),
     DEFAULT_DEBOUNCE_DELAY_MS,

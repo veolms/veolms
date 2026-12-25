@@ -59,7 +59,7 @@ import {
   LoadFailed,
   dividerClass,
 } from "./marketingUi";
-import { useAddressFilters } from "./useAddressFilters";
+import { useAddressFilters } from "../components/useAddressFilters";
 
 const CHANNELS = {
   email: {

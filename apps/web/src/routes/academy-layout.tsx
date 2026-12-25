@@ -147,6 +147,7 @@ import {
   EDITOR_RETURN_STATE_KEY,
   nextEditorReturn,
 } from "../courses/editorReturn";
+import { openMenuSection } from "../routing/sectionReturn";
 import { rememberNavigationOrigin } from "../routing/navigationOriginEarlyState";
 import { NO_VIDEO_NOTICE } from "../learning/lessonWithoutVideo";
 import { videoPlaybackFailureNotice } from "../learning/videoPlaybackFailure";
@@ -795,7 +796,7 @@ export default function AcademyLayout() {
           path,
           workspaceNavigationItems,
         );
-        if (targetNavigationMatch?.exact) {
+        if (targetNavigationMatch?.exact || options?.fromMenu) {
           delete navigationState[ACADEMY_NAVIGATION_ORIGIN_PATH];
           delete navigationState[ACADEMY_NAVIGATION_ORIGIN_SECTION];
         } else {
@@ -1162,7 +1163,10 @@ export default function AcademyLayout() {
           window.clearTimeout(numberNavigationTimerRef.current);
           numberNavigationTimerRef.current = null;
         }
-        navigateToRef.current(getNavigationDestination(destination));
+        openMenuSection(
+          navigateToRef.current,
+          getNavigationDestination(destination),
+        );
         return;
       }
 
@@ -1173,7 +1177,10 @@ export default function AcademyLayout() {
         numberNavigationTimerRef.current = null;
         // Something may have opened over the page since the key.
         if (isModalOpen("[data-coding-page]")) return;
-        navigateToRef.current(getNavigationDestination(destination));
+        openMenuSection(
+          navigateToRef.current,
+          getNavigationDestination(destination),
+        );
       }, 60);
     };
 

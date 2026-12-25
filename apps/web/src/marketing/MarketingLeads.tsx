@@ -31,7 +31,7 @@ import {
 } from "./marketingHelpers";
 import { EmptyState, LoadFailed, StatusChip, divideClass } from "./marketingUi";
 import { SearchField } from "./SearchField";
-import { useAddressFilters } from "./useAddressFilters";
+import { useAddressFilters } from "../components/useAddressFilters";
 
 const linkClass =
   "rounded text-inherit no-underline hover:text-(--accent) hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)";

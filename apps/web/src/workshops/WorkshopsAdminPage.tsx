@@ -16,6 +16,7 @@ import { useCapabilities } from "../services/authorization";
 import { useWorkshopsAdminList } from "../services/workshops";
 import { useAuthStore } from "../store/auth.store";
 import type { NavigateTo } from "../routing/navigation";
+import { useReturnAddress } from "../routing/sectionReturn";
 import { withKeepScroll } from "../shell/applicationScroll";
 import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
 import { WorkshopsAdminList } from "./WorkshopsAdminList";
@@ -76,6 +77,11 @@ export function WorkshopsAdminPage({
   const [searchParams] = useSearchParams();
   // "new" for a new one; a workshop has an address of its own.
   const meeting = openWorkshop ? null : searchParams.get("meeting");
+  const workshopId = openWorkshop === "create" ? null : openWorkshop;
+  useReturnAddress(
+    { meeting: meeting === "new" ? null : meeting },
+    { path: workshopId ? workshopEditPath(workshopId) : "/workshops" },
+  );
   const show = (path: string) =>
     void navigate(path, {
       replace: Boolean(openWorkshop ?? meeting),

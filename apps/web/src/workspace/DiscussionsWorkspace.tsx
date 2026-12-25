@@ -55,6 +55,7 @@ import {
   scrollKeyboardFocusedTabIntoView,
 } from "../accessibility/rovingTabFocus";
 import type { NavigateTo } from "../routing/navigation";
+import { useReturnAddress } from "../routing/sectionReturn";
 import {
   normalizeDiscussionTab,
   rememberDiscussionTab,
@@ -1973,6 +1974,7 @@ export function DiscussionsWorkspace({
   // The course filter: "all", one course id, or several joined by commas
   // (?course=a,b). The raw value also names the list for scroll memory.
   const selectedCourseId = searchParams.get("course") || "all";
+  useReturnAddress({ course: searchParams.get("course") });
   const selectedCourseIds =
     selectedCourseId === "all"
       ? []
