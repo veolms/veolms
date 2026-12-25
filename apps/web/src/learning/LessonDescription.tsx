@@ -36,8 +36,11 @@ function getDescriptionPreviewLines(markdown: string) {
           index % 2
             ? part
             : part
+                // Linear however it is typed: the text stops at the next
+                // bracket, and the address can be read one way only (with
+                // at most one pair of brackets in it).
                 .replace(
-                  /!?\[([^\]]*)\]\([^()\s]*(?:\([^()\s]*\))?[^()]*\)/g,
+                  /!?\[([^\][]*)\]\((?:[^()\s]*\([^()\s]*\))?[^()]*\)/g,
                   "$1",
                 )
                 .replace(/\*\*|~~/g, "")

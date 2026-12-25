@@ -680,6 +680,13 @@ export function CurriculumStepPanel({
     };
   };
 
+  // A save or a delete that ends late closes its own lesson's editor only:
+  // another one may have been opened meanwhile.
+  const closeEditorOf = (lessonId: string) =>
+    setEditingLessonTarget((target) =>
+      target?.lessonId === lessonId ? null : target,
+    );
+
   // prettier-ignore
   return (
     editingLessonTarget &&
@@ -778,7 +785,7 @@ export function CurriculumStepPanel({
                 if (saved) {
                   setToastMessage(lessonSaveToast(saved));
                   // Kept changes still waiting: the editor stays open.
-                  if (saved === true) setEditingLessonTarget(null);
+                  if (saved === true) closeEditorOf(activeLesson.id);
                 }
               }}
               onContentTypeChange={(contentType) => {
@@ -801,7 +808,7 @@ export function CurriculumStepPanel({
                 handleDeleteLesson(
                   activeSection.id,
                   activeLesson.id,
-                  () => setEditingLessonTarget(null),
+                  () => closeEditorOf(activeLesson.id),
                 );
               } : undefined}
               onPreviewLesson={() => {
