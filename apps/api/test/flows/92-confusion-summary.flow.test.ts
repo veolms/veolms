@@ -139,10 +139,14 @@ async function comment(client: FlowClient, lessonId: string, content: string) {
 }
 
 /** Asks Quiz AI for a lecture's draft and returns its last event. */
-async function draft(lessonId: string) {
-  const response = await admin.post(
+async function draft(
+  lessonId: string,
+  extra: object = {},
+  client: FlowClient = admin,
+) {
+  const response = await client.post(
     `/v1/courses/${course.id}/lessons/${lessonId}/quiz-ai`,
-    { count: 3, types: ["single_choice"] },
+    { count: 3, types: ["single_choice"], ...extra },
   );
   assert.equal(response.status, 200, JSON.stringify(response.body));
   return events(response.body).at(-1)!;
@@ -468,6 +472,7 @@ await test("quiz results alone make a summary: the share who answer wrong and th
   assert.ok(summary.user.includes(LIVE_PROMPT));
   assert.match(summary.user, /67% wrong of 6 answers/);
   assert.match(summary.user, /most picked wrong option: Stops the program/);
+  assert.match(quizCalls().at(-1)!.user, /\(Made from quiz results\. It is/);
   assert.match(
     quizCalls().at(-1)!.user,
     /Event loop phases: They think timers always run first\. \(67% answer a related question wrong\)/,
@@ -486,7 +491,7 @@ await test("the ledger names the feature, where the call came from and the instr
         row.feature === "confusion.summary" &&
         row.status === "ok" &&
         row.via === "app" &&
-        row.recipe_version === "confusion-2026-12-12",
+        row.recipe_version === "confusion-2026-12-25",
     ),
     JSON.stringify(rows),
   );
@@ -495,7 +500,7 @@ await test("the ledger names the feature, where the call came from and the instr
       (row) =>
         row.feature === "quiz.generate" &&
         row.via === "app" &&
-        row.recipe_version === "quiz-2026-12-22",
+        row.recipe_version === "quiz-2026-12-25",
     ),
     JSON.stringify(rows),
   );
@@ -635,6 +640,102 @@ await test("a course-wide run's spent money includes its summary calls", async (
     Math.abs(job!.spentUsd - cost) <= 0.00005 + 1e-9,
     `spent ${job!.spentUsd}, the calls cost ${cost}`,
   );
+});
+
+// The administrator above has used the 15 drafts one person gets in 10 minutes.
+const { client: second, userId: secondId } = await signedUpLearner(
+  flow,
+  "tara",
+);
+await flow.database
+  .insertInto("user_roles")
+  .columns(["user_id", "role_id"])
+  .expression((eb) =>
+    eb
+      .selectFrom("roles")
+      .select((select) => [
+        select.val(secondId).$castTo<string>().as("user_id"),
+        "id as role_id",
+      ])
+      .where("name", "=", "admin"),
+  )
+  .execute();
+const draftBySecond = (lessonId: string, extra?: object) =>
+  draft(lessonId, extra, second);
+
+await test("the do-not-repeat list names each question once, with long ones in full", async () => {
+  const long = `${"A long story about a slow server. ".repeat(15)}What fixes it?`;
+  assert.ok(long.length > 500);
+  const done = await draftBySecond(lesson(6), {
+    // The editor shows the published question too, so it sends it along.
+    existingPrompts: [LIVE_PROMPT, long],
+  });
+  assert.equal(done.type, "done", JSON.stringify(done));
+  const { user } = quizCalls().at(-1)!;
+  assert.ok(user.includes(long), "the long question is not cut");
+  const list = user.slice(user.indexOf("# What to write"));
+  assert.equal(list.split(LIVE_PROMPT).length - 1, 1, list);
+});
+
+await test("code that prints another order with require than with import is asked for again", async () => {
+  const code =
+    "```js\nPromise.resolve().then(() => console.log('a'));\nprocess.nextTick(() => console.log('b'));\n```";
+  quizAnswers.push(
+    JSON.stringify({
+      title: "Quick check",
+      summary: "s",
+      questions: [
+        quizQuestion(81, `What does this code print?\n\n${code}`),
+        quizQuestion(82),
+        quizQuestion(83),
+      ],
+    }),
+    JSON.stringify({
+      title: "",
+      summary: "",
+      questions: [
+        quizQuestion(
+          84,
+          `In a CommonJS file, what does this print?\n\n${code}`,
+        ),
+      ],
+    }),
+  );
+  const done = await draftBySecond(lesson(1));
+  assert.equal(done.type, "done", JSON.stringify(done));
+  assert.match(
+    quizCalls().at(-1)!.user,
+    /CommonJS \(require\) or an ES module/,
+  );
+  assert.deepEqual(
+    done.questions!.map((item) => item.prompt.split("?")[0]),
+    [
+      "What does step 82 of this lecture do",
+      "What does step 83 of this lecture do",
+      "In a CommonJS file, what does this print",
+    ],
+  );
+});
+
+await test("a comment hidden after the summary was made no longer counts", async () => {
+  assert.equal((await draftBySecond(lesson(8))).type, "done");
+  assert.match(quizCalls().at(-1)!.user, /find confusing/);
+
+  const thread = await flow.database
+    .selectFrom("learning_threads")
+    .select("id")
+    .where("lesson_id", "=", lesson(8))
+    .where("plain_text", "=", "When do I call pipe?")
+    .executeTakeFirstOrThrow();
+  const hidden = await admin.post(
+    `/v1/courses/${course.id}/moderation/threads/${thread.id}`,
+    { action: "hide" },
+  );
+  assert.equal(hidden.status, 200, JSON.stringify(hidden.body));
+
+  // Two comments are left: too few for a summary, so the old one goes too.
+  assert.equal((await draftBySecond(lesson(8))).type, "done");
+  assert.doesNotMatch(quizCalls().at(-1)!.user, /find confusing/);
 });
 
 // Last: it fills the teacher's allowance for the next ten minutes.
