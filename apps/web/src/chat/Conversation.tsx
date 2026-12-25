@@ -300,13 +300,20 @@ export function Conversation({
       )
     : -1;
   const viewerItems = viewer ? (inChat >= 0 ? chatMedia : viewer.items) : [];
+  // Not among them: by its own id first, since photos that can no longer be
+  // read all have the same address.
+  const byId = viewerItems.findIndex(
+    (media) => media.attachment.id === viewer?.id,
+  );
   const viewerIndex =
     inChat >= 0
       ? inChat
-      : Math.max(
-          0,
-          viewerItems.findIndex((media) => media.url === viewer?.url),
-        );
+      : byId >= 0
+        ? byId
+        : Math.max(
+            0,
+            viewerItems.findIndex((media) => media.url === viewer?.url),
+          );
   // The viewer's strip reached the first loaded file: older messages are
   // loaded until one brings a file (or the chat's start is reached).
   const loadingEarlierMedia = useRef(false);
