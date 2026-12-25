@@ -16,6 +16,8 @@ import {
 import { handleShortLink } from "./short-links.js";
 import {
   allowEditorFraming,
+  forbidFraming,
+  isConsentPage,
   isEditorEmbed,
 } from "../src/routing/securityHeaders.ts";
 
@@ -82,8 +84,10 @@ export default {
       status: response.ok ? 200 : response.status,
       headers: response.headers,
     });
+    // Allowing an AI app is never done inside a frame, the panel's included.
+    if (isConsentPage(url)) forbidFraming(shell.headers);
     // A page shown inside the VS Code extension's panel may be framed by it.
-    if (isEditorEmbed(url)) allowEditorFraming(shell.headers);
+    else if (isEditorEmbed(url)) allowEditorFraming(shell.headers);
     // A certificate's page gets its own title and link-preview tags.
     return isPageNavigation
       ? await withCertificateMeta(request, env, shell)

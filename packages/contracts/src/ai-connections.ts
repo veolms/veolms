@@ -138,6 +138,7 @@ export type AiConsentRequest = z.output<typeof aiConsentRequestSchema>;
 
 /** Where the browser goes next: back to the app. */
 export const aiConsentResponseSchema = z.object({ redirectTo: z.string() });
+export type AiConsentResponse = z.infer<typeof aiConsentResponseSchema>;
 
 /** What an AI app sends to `/oauth/*`; the standards fix these names. More
  * fields may come and are ignored. */
