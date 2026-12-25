@@ -55,11 +55,14 @@ export function OfferCardView({
   const { coupon } = offer;
   const closedState =
     coupon && coupon.state !== "active" ? coupon.state : undefined;
+  // Both are null when the coupon's saving differs from course to course.
   const saving =
     coupon &&
-    (coupon.discountType === "percentage"
-      ? `${coupon.discountValue}% off`
-      : `${formatPriceWithCurrency(coupon.discountValue)} off`);
+    (coupon.discountType === null || coupon.discountValue === null
+      ? "Your coupon"
+      : coupon.discountType === "percentage"
+        ? `${coupon.discountValue}% off`
+        : `${formatPriceWithCurrency(coupon.discountValue)} off`);
 
   return (
     <div className="relative isolate w-full max-w-104 overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] p-4 text-(--text) shadow-(--card-floating-shadow)">

@@ -47,21 +47,50 @@ function couponCourses(coupon: Coupon): string[] | null {
   return coupon.restricted_bundle_ids?.length ? [] : null;
 }
 
-/** Whether the link opens a course this person already has. */
+/** The course whose page the link opens, if it is one. */
+async function linkedCourse(database: Kysely<Database>, destination: string) {
+  const slug = /^\/courses\/([^/?#]+)/u.exec(destination)?.[1];
+  return slug ? await courseRepo.findCourseBySlug(database, slug) : undefined;
+}
+
+/**
+ * The amount the offer may promise: the linked course's own terms, else the
+ * coupon's. None for another page when some course's terms differ.
+ */
+async function offerTerms(
+  database: Kysely<Database>,
+  coupon: Coupon,
+  courseId: string | undefined,
+): Promise<
+  Pick<NonNullable<LinkOffer["coupon"]>, "discountType" | "discountValue">
+> {
+  const rules = await couponRepo.listCouponDiscountRules(database, coupon.id);
+  const own = rules.find(
+    (rule) => rule.target_type === "course" && rule.target_id === courseId,
+  );
+  const differs = (rule: (typeof rules)[number]) =>
+    rule.discount_type !== coupon.discount_type ||
+    Number(rule.discount_value) !== Number(coupon.discount_value);
+  if (!courseId && rules.some(differs)) {
+    return { discountType: null, discountValue: null };
+  }
+  return {
+    discountType: (own ?? coupon).discount_type,
+    discountValue: Number((own ?? coupon).discount_value),
+  };
+}
+
+/** Whether this person already has the course. */
 async function alreadyOwns(
   database: Kysely<Database>,
-  destination: string,
+  courseId: string,
   userId: string,
 ): Promise<boolean> {
-  const slug = /^\/courses\/([^/?#]+)/u.exec(destination)?.[1];
-  if (!slug) return false;
-  const course = await courseRepo.findCourseBySlug(database, slug);
-  if (!course) return false;
   const owned = await enrollmentRepo.listUserEnrolledCourseIds(
     database,
     userId,
   );
-  return owned.includes(course.id);
+  return owned.includes(courseId);
 }
 
 /** What a link gives this person, or null when it gives nothing. */
@@ -75,7 +104,8 @@ export async function findOffer(
   const coupon = link.coupon_id
     ? await couponRepo.findCouponById(database, link.coupon_id)
     : undefined;
-  if (userId && (await alreadyOwns(database, link.destination, userId))) {
+  const course = await linkedCourse(database, link.destination);
+  if (userId && course && (await alreadyOwns(database, course.id, userId))) {
     return null;
   }
   return {
@@ -86,8 +116,7 @@ export async function findOffer(
     coupon: coupon
       ? {
           code: coupon.code,
-          discountType: coupon.discount_type,
-          discountValue: Number(coupon.discount_value),
+          ...(await offerTerms(database, coupon, course?.id)),
           expiresAt: coupon.expires_at.toISOString(),
           courseIds: couponCourses(coupon),
           state: await couponState(database, coupon, userId, now),

@@ -115,8 +115,12 @@ export const linkOfferSchema = z.object({
   coupon: z
     .object({
       code: z.string(),
-      discountType: z.enum(["percentage", "fixed"]),
-      discountValue: z.number(),
+      /**
+       * Both null when courses have different terms and the link does not
+       * open one of them: no single amount would be true.
+       */
+      discountType: z.enum(["percentage", "fixed"]).nullable(),
+      discountValue: z.number().nullable(),
       expiresAt: z.iso.datetime(),
       /** The only courses it is for; null when it is for all of them. */
       courseIds: z.array(z.uuid()).nullable(),
