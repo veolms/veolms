@@ -33,16 +33,17 @@ export function PanelRowButton({
 }
 
 /**
- * At the right end of a row: it opens beside the list. Only a sign. It stays
- * outside the row's `relative` parts, so that a press on it reaches the row.
+ * At the right end of an `item-look` row: it opens beside the list. Only a
+ * sign, clearer on hover and in the open row. It stays outside the row's
+ * `relative` parts, so that a press on it reaches the row.
  */
 export function PanelRowArrow() {
   return (
     <CaretRight
-      size={14}
+      size={15}
       weight="bold"
       aria-hidden="true"
-      className="shrink-0 text-(--muted)"
+      className="shrink-0 text-(--muted) transition-colors in-[.item-look[data-open]]:text-(--text) [@media(hover:hover)]:in-[.item-look:hover]:text-(--text)"
     />
   );
 }
