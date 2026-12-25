@@ -185,3 +185,22 @@ test("while the server is still the older one, a submit is accepted and stored o
   await page.waitForTimeout(8_000);
   expect(stored).toBe(1);
 });
+
+test("the number keys and Ctrl+arrows still change the page from the coding lab", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  await openLab(page, academy);
+  const lab = page.url();
+  const run = page.getByRole("button", { name: "Run", exact: true });
+
+  for (const keys of ["Control+ArrowDown", "1"]) {
+    await page.goto(lab);
+    await expect(run).toBeEnabled({ timeout: 60_000 });
+    // Not in the code: there the keys are typed.
+    await run.focus();
+    await page.keyboard.press(keys);
+    await expect(page, keys).not.toHaveURL(/\/practice\//u);
+  }
+});

@@ -34,6 +34,7 @@ import { getApiError } from "../../lib/api-error";
 import { quizKeys } from "../../services/quizzes/quizzes.keys";
 import { quizzesService } from "../../services/quizzes/quizzes.service";
 import {
+  refreshQuizQuestions,
   useAddQuizQuestion,
   useAssignQuiz,
   useCreateQuizWithQuestions,
@@ -2594,9 +2595,7 @@ export function useQuizAuthoring({
                 remove: async () => {
                   try {
                     await quizzesService.deleteQuestion(quizId, realQ.id);
-                    await qc.invalidateQueries({
-                      queryKey: quizKeys.detail(quizId),
-                    });
+                    await refreshQuizQuestions(qc, quizId);
                     return { ok: true };
                   } catch (error) {
                     return {
@@ -2610,9 +2609,7 @@ export function useQuizAuthoring({
                 restore: async () => {
                   try {
                     await quizzesService.restoreQuestion(quizId, realQ.id);
-                    await qc.invalidateQueries({
-                      queryKey: quizKeys.detail(quizId),
-                    });
+                    await refreshQuizQuestions(qc, quizId);
                     return { ok: true };
                   } catch (error) {
                     return {
@@ -3666,9 +3663,7 @@ export function useQuizAuthoring({
             queuedDeletedRef.current.delete(finalQId);
             setQueuedDeletedQuestionIds(new Set(queuedDeletedRef.current));
             pendingQuestions.clear(`quiz:${targetQuizId}.question:${finalQId}`);
-            await qc.invalidateQueries({
-              queryKey: quizKeys.detail(targetQuizId),
-            });
+            await refreshQuizQuestions(qc, targetQuizId);
             return { ok: true };
           } catch (error) {
             return {
