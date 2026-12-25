@@ -6,7 +6,7 @@ import { Button } from "../components/Button";
 import { SidePanelHeader } from "../components/SidePanel";
 import {
   useCertificateCandidates,
-  useIssueCertificate,
+  type useIssueCertificate,
 } from "../services/certificates";
 import { certificateInputClass } from "./certificateUi";
 
@@ -21,17 +21,19 @@ const SHOWN = 30;
  */
 export function IssueCertificateForm({
   courseId,
+  issue,
   onIssued,
 }: {
   courseId: string;
+  /** Held by the page, so closing the panel forgets neither a certificate on
+   * its way nor why one failed. */
+  issue: ReturnType<typeof useIssueCertificate>;
   onIssued: (name: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const candidates = useCertificateCandidates(courseId, search);
-  const issue = useIssueCertificate(courseId);
-  const [issuingId, setIssuingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const issuingId = issue.isPending ? issue.variables.userId : null;
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(query.trim()), 250);
@@ -64,9 +66,9 @@ export function IssueCertificateForm({
             autoFocus
           />
         </label>
-        {error ? (
+        {issue.error ? (
           <p className="m-0 mt-2 text-[0.82rem] text-rose-500" role="alert">
-            {error}
+            {issue.error.message}
           </p>
         ) : null}
       </div>
@@ -141,19 +143,15 @@ export function IssueCertificateForm({
                       className="h-9 shrink-0 rounded-lg px-3.5 text-sm"
                       disabled={Boolean(item.nameProblem) || issuingId !== null}
                       aria-label={`Issue ${item.name}'s certificate`}
-                      onClick={() => {
-                        setError(null);
-                        setIssuingId(item.userId);
+                      onClick={() =>
                         issue.mutate(
                           { userId: item.userId },
                           {
                             onSuccess: (certificate) =>
                               onIssued(certificate.recipientName),
-                            onError: (failure) => setError(failure.message),
-                            onSettled: () => setIssuingId(null),
                           },
-                        );
-                      }}
+                        )
+                      }
                     >
                       {busy ? "Issuing…" : "Issue"}
                     </Button>

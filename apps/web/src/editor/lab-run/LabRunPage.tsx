@@ -80,7 +80,9 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
 
   const [report, setReport] = useState<RunReport | null>(null);
   const [checking, setChecking] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [checkNote, setCheckNote] = useState<string | null>(null);
+  // Apart from the check's: Run in the terminal says nothing about the check.
+  const [runNote, setRunNote] = useState<string | null>(null);
   const [ignoredEdits, setIgnoredEdits] = useState(false);
   const statement = useMemo(
     () => createDiscussionDraft(exercise.statement),
@@ -117,13 +119,14 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
     if (runningRef.current) return;
     runningRef.current = true;
     setChecking(true);
-    setNote(null);
+    setCheckNote(null);
+    setRunNote(null);
     setIgnoredEdits(false);
     submitter.clearOutcome();
     try {
       const read = await editor.readLabFiles(assignmentId);
       if (!read) {
-        setNote(OPEN_FROM_EDITOR);
+        setCheckNote(OPEN_FROM_EDITOR);
         return;
       }
       setIgnoredEdits(read.ignoredEdits);
@@ -151,7 +154,9 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       // The tested files, not whatever is on disk by now.
       submitter.submit(submissionBody(lesson, files, result));
     } catch (error) {
-      setNote(error instanceof Error ? error.message : "Something went wrong.");
+      setCheckNote(
+        error instanceof Error ? error.message : "Something went wrong.",
+      );
     } finally {
       runningRef.current = false;
       setChecking(false);
@@ -168,14 +173,15 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
   const [starting, setStarting] = useState(false);
   const run = () => {
     setStarting(true);
-    setNote(null);
+    setRunNote(null);
     void editor
       .runLab(assignmentId)
-      .catch(() => setNote("The lab could not be run. Try again."))
+      .catch(() => setRunNote("The lab could not be run. Try again."))
       .finally(() => setStarting(false));
   };
 
   const outcome = submitter.outcome;
+  const note = runNote ?? checkNote;
   const busy = checking;
 
   let results;

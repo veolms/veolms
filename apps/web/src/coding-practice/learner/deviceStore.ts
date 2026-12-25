@@ -25,6 +25,8 @@ export interface DeviceDraft {
    * server's clock), so the two copies are compared on one clock.
    */
   serverAt?: number;
+  /** Read from a copy that names no account; see `readDeviceDraft`. */
+  unowned?: true;
 }
 
 interface IndexEntry {
@@ -72,10 +74,11 @@ const draftId = (userId: string, assignmentId: string) =>
   `${userId}:${assignmentId}`;
 
 /**
- * The account's own draft. A copy kept before drafts had an account is taken
- * over only when the account's server copy vouches for it: the copy last saw
- * exactly that save (`serverAt`, to the millisecond). Anything else is never
- * shown to anyone; it stays until newer drafts push it out.
+ * The account's own draft. A copy kept before drafts had an account is shown
+ * only when it last saw exactly the account's server copy (`serverAt`, to the
+ * millisecond). That makes another learner's very unlikely but proves nothing,
+ * so it comes back `unowned`, and it is only read here: it stays where it is
+ * until newer drafts push it out.
  */
 export function readDeviceDraft(
   userId: string | null | undefined,
@@ -87,9 +90,7 @@ export function readDeviceDraft(
   if (own) return own;
   const old = readDraft(assignmentId);
   if (!old || !serverAt || old.serverAt !== serverAt) return null;
-  clearDeviceDraft(assignmentId);
-  writeDeviceDraft(userId, assignmentId, old);
-  return old;
+  return { ...old, unowned: true };
 }
 
 export function writeDeviceDraft(
@@ -104,6 +105,13 @@ export function writeDeviceDraft(
   const text = JSON.stringify(draft);
   let index = readIndex().filter((entry) => entry.id !== id);
   index.unshift({ id: id, size: text.length });
+  const removed: [key: string, text: string][] = [];
+  const drop = (entry: IndexEntry) => {
+    const key = DRAFT_PREFIX + entry.id;
+    const old = store.getItem(key);
+    if (old !== null) removed.push([key, old]);
+    store.removeItem(key);
+  };
   // Oldest out first, by count and by size.
   let total = index.reduce((sum, entry) => sum + entry.size, 0);
   while (
@@ -112,7 +120,7 @@ export function writeDeviceDraft(
   ) {
     const dropped = index.pop()!;
     total -= dropped.size;
-    store.removeItem(DRAFT_PREFIX + dropped.id);
+    drop(dropped);
   }
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -122,15 +130,16 @@ export function writeDeviceDraft(
     } catch {
       // Quota: drop the oldest other draft and try again.
       const dropped = index.length > 1 ? index.pop() : undefined;
-      if (!dropped) return;
-      store.removeItem(DRAFT_PREFIX + dropped.id);
+      if (!dropped) break;
+      drop(dropped);
     }
   }
-}
-
-function clearDeviceDraft(assignmentId: string) {
-  storage()?.removeItem(DRAFT_PREFIX + assignmentId);
-  writeIndex(readIndex().filter((entry) => entry.id !== assignmentId));
+  // Not stored after all: nothing had to make room for it.
+  try {
+    for (const [key, old] of removed) store.setItem(key, old);
+  } catch {
+    /* storage is blocked by now */
+  }
 }
 
 /**
