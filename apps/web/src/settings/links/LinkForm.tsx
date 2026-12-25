@@ -8,7 +8,11 @@ import type {
   ShortLink,
   ShortLinkMode,
 } from "@veolms/contracts";
-import { DEFAULT_OFFER_TITLE } from "@veolms/contracts";
+import {
+  CHANNEL_MEDIUMS,
+  DEFAULT_OFFER_TITLE,
+  utmWord,
+} from "@veolms/contracts";
 import { useState, type ComponentType, type FormEvent } from "react";
 
 import { Button } from "../../components/Button";
@@ -18,6 +22,7 @@ import {
   filterSelectTriggerClasses,
 } from "../../components/FilterBar";
 import { filterChipClassName } from "../../components/FilterChips";
+import { getCouponStatus } from "../../coupons/couponHelpers";
 import { useDebounce } from "../../hooks/useDebounce";
 import { getApiError } from "../../lib/api-error";
 import { useDeviceDraft } from "../../lib/autosync/useDeviceDraft";
@@ -25,7 +30,6 @@ import { cn } from "../../lib/utils";
 import { RestoredNotice } from "../../marketing/marketingUi";
 import {
   CHANNEL_LOOKS,
-  CHANNEL_MEDIUMS,
   LINK_CHANNELS,
   type LinkChannel,
 } from "../../marketing/sources/channels";
@@ -42,6 +46,7 @@ import { ThemedSelect } from "../../ThemedSelect";
 import { copyWhenReady } from "./LinkBadges";
 import { LinkMessageFields } from "./LinkMessageFields";
 import {
+  formatLinkDate,
   linkAddress,
   linkInputClass,
   siteHost,
@@ -75,13 +80,6 @@ const STATUS_OPTIONS = [
 
 const fieldLabel = "mb-1.5 block text-xs font-semibold text-(--text-secondary)";
 const optional = <span className="font-normal text-(--muted)">• Optional</span>;
-
-/** A name as a UTM value, as the API writes it: "Diwali Offer!" is "diwali-offer". */
-const utmWord = (name: string) =>
-  name
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/gu, "");
 
 interface FormState {
   path: string;
@@ -184,7 +182,7 @@ export function LinkForm({
 
   const autoName = [
     course?.title,
-    form.channel && CHANNEL_LOOKS[form.channel].label,
+    takesCampaign && form.channel && CHANNEL_LOOKS[form.channel].label,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -201,6 +199,7 @@ export function LinkForm({
   const courseIds = coupon?.restrictedCourseIds?.length
     ? coupon.restrictedCourseIds
     : null;
+  const couponStatus = listed && getCouponStatus(listed);
   const wrongCourse =
     course &&
     coupon &&
@@ -219,7 +218,9 @@ export function LinkForm({
       path: pathIsEmpty ? (result?.suggestion ?? "") : form.path,
       destination,
       mode,
-      redirectStatus: form.status === "301" ? (301 as const) : (302 as const),
+      // A permanent redirect is only offered for another site's address.
+      redirectStatus:
+        !toOwnPage && form.status === "301" ? (301 as const) : (302 as const),
       keepStorage: mode === "rewrite" && form.keepStorage,
       name: name.trim().slice(0, 120) || null,
       channel: takesCampaign ? form.channel : null,
@@ -330,9 +331,11 @@ export function LinkForm({
                     key={channel}
                     type="button"
                     aria-pressed={chosen}
-                    aria-selected={chosen}
                     onClick={() => patch({ channel: chosen ? null : channel })}
-                    className={cn(filterChipClassName, "cursor-pointer")}
+                    className={cn(
+                      filterChipClassName,
+                      "cursor-pointer aria-pressed:bg-(--accent)! aria-pressed:text-(--on-accent)!",
+                    )}
                   >
                     {CHANNEL_LOOKS[channel].label}
                   </button>
@@ -373,6 +376,12 @@ export function LinkForm({
                 This coupon is not for {course.title}.
               </p>
             )}
+            {listed && couponStatus === "scheduled" && (
+              <p className="mt-1 text-xs text-amber-500" role="status">
+                This coupon starts on{" "}
+                {formatLinkDate(new Date(listed.startsAt).toISOString())}.
+              </p>
+            )}
           </div>
         )}
 
@@ -403,7 +412,12 @@ export function LinkForm({
                         discountValue: listed.discountValue,
                         expiresAt: new Date(listed.expiresAt).toISOString(),
                         courseIds,
-                        state: "active",
+                        state:
+                          couponStatus === "active"
+                            ? "active"
+                            : couponStatus === "scheduled"
+                              ? "not_started"
+                              : "ended",
                       }
                     : null
                 }
@@ -590,7 +604,7 @@ export function LinkForm({
               </label>
             )}
 
-            {mode === "redirect" && (
+            {mode === "redirect" && !takesCampaign && (
               <div>
                 <span className={fieldLabel} id={`link-status-${idSuffix}`}>
                   Redirect type
@@ -606,8 +620,8 @@ export function LinkForm({
                 </div>
                 {form.status === "301" && (
                   <p className="mt-1.5 text-xs text-amber-500">
-                    Browsers remember a 301 for good: a later edit or pause will
-                    not reach people who already opened it.
+                    Use 301 only for an address that will not change: it may be
+                    remembered.
                   </p>
                 )}
               </div>

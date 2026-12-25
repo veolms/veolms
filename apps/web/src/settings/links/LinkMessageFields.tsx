@@ -37,9 +37,14 @@ function OfferPreview({
   const cardRef = useRef<HTMLDivElement>(null);
   useModalLayer(ref, onClose);
   // From the card: the effect is then drawn above this pop-up.
+  // As on the visitor's page: no effect for a coupon that does not work.
+  const works = !offer.coupon || offer.coupon.state === "active";
   useEffect(
-    () => playCelebration(offer.celebration, { origin: cardRef.current }),
-    [offer.celebration],
+    () =>
+      works
+        ? playCelebration(offer.celebration, { origin: cardRef.current })
+        : undefined,
+    [offer.celebration, works],
   );
 
   return createPortal(
@@ -116,6 +121,7 @@ export function LinkMessageFields({
       <div className="overflow-x-auto">
         <SegmentedChoice
           label="Effect"
+          showLabel
           value={celebration}
           options={EFFECTS}
           onChange={(next) => onChange({ celebration: next })}
