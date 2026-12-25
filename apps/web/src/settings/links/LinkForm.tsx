@@ -13,7 +13,7 @@ import {
   DEFAULT_OFFER_TITLE,
   utmWord,
 } from "@veolms/contracts";
-import { useState, type ComponentType, type FormEvent } from "react";
+import { useEffect, useState, type ComponentType, type FormEvent } from "react";
 
 import { Button } from "../../components/Button";
 import { Checkbox } from "../../components/Checkbox";
@@ -130,7 +130,7 @@ function stateOf(link: ShortLink | undefined): FormState {
 /**
  * Creates a link, or edits one (`link`), inside the Links drawer: the page it
  * opens, where it will be shared, its coupon and message; the rest is under
- * More options. A new link typed but not created is kept on the device.
+ * More options. What is typed but not created or saved is kept on the device.
  */
 export function LinkForm({
   link,
@@ -142,10 +142,15 @@ export function LinkForm({
   /** `copy`: a new link's address on its way to the clipboard. */
   onSaved: (link: ShortLink, copy?: Promise<boolean>) => void;
 }) {
-  const draft = useDeviceDraft<FormState>({
-    key: { entity: "new-link", entityId: "link", scope: "form" },
-    initialValue: stateOf(link),
-    enabled: !link,
+  // An edit remembers the link it started from. Saving sends every field, so
+  // an old draft must not overwrite a change someone else made since.
+  const base = link && JSON.stringify(stateOf(link));
+  const draft = useDeviceDraft<FormState & { base?: string }>({
+    key: link
+      ? { entity: "link", entityId: link.id, scope: "edit" }
+      : { entity: "new-link", entityId: "link", scope: "form" },
+    initialValue: link ? { ...stateOf(link), base } : stateOf(link),
+    accept: link ? (kept) => kept?.base === base : undefined,
   });
   const form = draft.value;
   const patch = (changes: Partial<FormState>) =>
@@ -155,6 +160,12 @@ export function LinkForm({
   const create = useCreateShortLink();
   const update = useUpdateShortLink();
   const saving = create.isPending || update.isPending;
+  // The link changed after its draft was put back (the list was refreshed).
+  const outdated = draft.restored && form.base !== base && !saving;
+  const { startOver } = draft;
+  useEffect(() => {
+    if (outdated) startOver();
+  }, [outdated, startOver]);
 
   const debouncedPath = useDebounce(form.path.trim(), 300);
   const check = useShortLinkPathCheck(debouncedPath, { linkId: link?.id });
@@ -241,7 +252,9 @@ export function LinkForm({
     };
     try {
       if (link) {
-        onSaved(await update.mutateAsync({ id: link.id, body }));
+        const updated = await update.mutateAsync({ id: link.id, body });
+        draft.forget();
+        onSaved(updated);
         return;
       }
       const made = create.mutateAsync(body);
