@@ -76,6 +76,11 @@ const PLAIN = [
   "courses_read",
   "teaching_change",
   "teaching_read",
+  "learners_read",
+  "learners_change",
+  "money_read",
+  "money_change",
+  "insights_read",
 ];
 
 await test("the app is offered the reading tools and the course changes, and told how to start", async () => {
@@ -99,7 +104,8 @@ await test("whoami names the person, their roles and what they may use", async (
   assert.ok(who.roles.includes("instructor"));
   assert.deepEqual(
     who.doors.map((item) => item.door),
-    PLAIN,
+    // Every change of learners' access is for the academy's own staff.
+    PLAIN.filter((door) => door !== "learners_change"),
   );
 });
 
@@ -115,7 +121,7 @@ await test("the app offers ready-made requests to start from", async () => {
 });
 
 await test("a job that is not offered yet is refused by name", async () => {
-  for (const name of ["money_read", "team_change", "save_quiz_draft"]) {
+  for (const name of ["platform_change", "team_change", "save_quiz_draft"]) {
     const answer = await teacher.call(name, { action: "quiz", input: {} });
     assert.equal(answer.isError, true, name);
     assert.match(answer.text, /There is no tool/u);

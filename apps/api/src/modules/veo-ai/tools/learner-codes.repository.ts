@@ -58,8 +58,8 @@ export async function learnerOf(
   database: DatabaseExecutor,
   staffId: string,
   code: string,
-): Promise<Learner | undefined> {
-  return await database
+): Promise<Learner | null> {
+  const found = await database
     .selectFrom("learner_codes as known")
     .innerJoin("users as learner", "learner.id", "known.learner_id")
     .select(["learner.id", "learner.username", "learner.display_name as name"])
@@ -67,6 +67,7 @@ export async function learnerOf(
     .where("known.code", "=", code)
     .where("learner.is_deleted", "=", false)
     .executeTakeFirst();
+  return found ?? null;
 }
 
 const INDIA = "91";

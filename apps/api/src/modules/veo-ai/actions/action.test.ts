@@ -61,6 +61,7 @@ function setup(course: { live: boolean; title?: string; toolDay?: number }) {
     actAs: () => api,
     readAs: () => ({ get: api.get }),
     justSent: async () => [],
+    storedFiles: async () => ({}),
   } as unknown as ToolServices;
   const run = (action: string, scopes?: string[], input: object = {}) =>
     runTool<ToolServices, ReadToolServices>(
@@ -215,7 +216,11 @@ await test("a long title full of emoji is cut between two of them", async () => 
       look: async () => ({ says: start + "😀".repeat(3000) }),
       calls: () => [],
     }).run(
-      { readAs: () => ({}), justSent: async () => [] } as never,
+      {
+        readAs: () => ({}),
+        justSent: async () => [],
+        storedFiles: async () => ({}),
+      } as never,
       { id: COURSE, roles: [] },
       {},
       {

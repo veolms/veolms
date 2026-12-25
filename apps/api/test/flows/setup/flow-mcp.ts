@@ -87,7 +87,18 @@ export async function startMcp(flow: FlowApp) {
       await takeABreak(flow, userId);
       const answer = await call(door, { action, input });
       assert.equal(answer.isError, false, `${action}: ${answer.text}`);
-      return answer.json as Record<string, unknown>;
+      // A long answer comes in parts: a test must see all of it.
+      let { text } = answer;
+      for (
+        let cut;
+        (cut = /\n\[cut: call again with "from": (\d+)\]$/u.exec(text));
+      ) {
+        const from = Number(cut[1]);
+        const part = await call(door, { action, input, from });
+        assert.equal(part.isError, false, `${action}: ${part.text}`);
+        text = text.slice(0, cut.index) + part.text;
+      }
+      return JSON.parse(text) as Record<string, unknown>;
     };
     return {
       userId,

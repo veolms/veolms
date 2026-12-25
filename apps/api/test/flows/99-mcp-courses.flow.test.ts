@@ -454,6 +454,26 @@ await test("a file goes to learners only once its upload address is dead", async
   const { body } = await sender.browser.get(`/v1/ai-actions/${id}`);
   assert.match(JSON.stringify(body), /map\.png/u, "the page names the file");
 
+  // Another file of the same size lies there now: the click is refused.
+  // With the file that was shown, it runs.
+  const { storage_key } = await flow.database
+    .selectFrom("media_assets")
+    .select("storage_key")
+    .where("id", "=", mediaId)
+    .executeTakeFirstOrThrow();
+  const click = () =>
+    sender.browser.post<{ state: string }>(`/v1/ai-actions/${id}/confirm`, {});
+  flow.storage.put(
+    storage_key,
+    Buffer.alloc(picture.fileSize, "x"),
+    picture.contentType,
+  );
+  const swapped = await click();
+  assert.equal(swapped.status, 409, JSON.stringify(swapped.body));
+  flow.storage.upload(link.uploadUrl as string);
+  const done = await click();
+  assert.equal(done.body.data?.state, "done", JSON.stringify(done.body));
+
   // Still on its way, however long ago its address was asked for.
   await flow.database
     .updateTable("media_assets")
