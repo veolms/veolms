@@ -347,6 +347,8 @@ export function createAuthoringService(options: QuizServiceOptions) {
   }
 
   async function getEditableVersion(trx: DatabaseExecutor, quizId: string) {
+    // Two edits at once would both make the next version.
+    await requireQuizLock(trx, quizId);
     const draft = await repo.findLatestVersion(trx, quizId, false);
     if (draft) return draft;
     const latest = await repo.listVersions(trx, quizId);

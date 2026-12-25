@@ -61,8 +61,12 @@ export function checkLabDraft(
     answers.every((file) => starters.get(file.path) === squeeze(file.content))
   )
     errors.push("The starter files already hold the answer.");
+  // A file the learner is given is no answer.
+  const secret = answers.filter(
+    (file) => starters.get(file.path) !== squeeze(file.content),
+  );
   const holdsAnswer = (text: string) =>
-    answers.some((file) => {
+    secret.some((file) => {
       const answer = squeeze(file.content);
       return (
         answer.length >= MIN_ANSWER_CHARS && squeeze(text).includes(answer)

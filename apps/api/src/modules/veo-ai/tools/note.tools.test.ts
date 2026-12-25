@@ -95,3 +95,22 @@ await test("a note the gate refuses is not saved", async () => {
   assert.equal(answer.saved, false);
   assert.deepEqual(log, []);
 });
+
+await test("a link to a quiz that is gone is refused before the save", async () => {
+  const { services, log } = fakes();
+  services.reads.notes.links = (async () => ({
+    quizzes: [{ quizId: ID, title: null, problem: "deleted" }],
+    labs: [],
+  })) as never;
+  const doc = note("See the quiz");
+  doc.blocks.push({ type: "quiz", quizId: ID });
+  const answer = await saveNoteDraft.run(
+    services,
+    actor,
+    { ...input, doc },
+    { via: "mcp" },
+  );
+  assert.equal(answer.saved, false);
+  assert.match(answer.check.errors[0]!.message, new RegExp(ID, "u"));
+  assert.deepEqual(log, []);
+});

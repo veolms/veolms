@@ -256,8 +256,8 @@ export async function listOpenImports(
   return rows.flatMap((row) => (row.lesson_id ? [row.lesson_id] : []));
 }
 
-/** The names of those files an AI app of this person got an upload address
- * for, while that address can still be used. */
+/** The names of those files that are still on their way, or that an AI app of
+ * this person got an upload address for while it can still be used. */
 export async function listJustSent(
   database: DatabaseExecutor,
   mediaIds: readonly string[],
@@ -275,14 +275,17 @@ export async function listJustSent(
       new Date(Date.now() - UPLOAD_ADDRESS_MINUTES * 60_000),
     )
     .execute();
-  const sent = calls
-    .flatMap((call) => call.touched_ids)
-    .filter((id) => mediaIds.includes(id));
-  if (sent.length === 0) return [];
+  const sent = calls.flatMap((call) => call.touched_ids);
   const files = await database
     .selectFrom("media_assets")
     .select("original_filename")
-    .where("id", "in", sent)
+    .where("id", "in", [...mediaIds])
+    .where((eb) =>
+      eb.or([
+        eb("status", "=", "uploading"),
+        ...(sent.length > 0 ? [eb("id", "in", sent)] : []),
+      ]),
+    )
     .execute();
   return files.map((file) => file.original_filename);
 }

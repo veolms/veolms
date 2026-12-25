@@ -185,7 +185,7 @@ await test("notes are saved as a draft; what the person wrote before is kept", a
       sections: [{ heading: "The note", source }],
     });
   const copies = (await kept("note")).filter((one) => one.previous !== null);
-  assert.equal(copies.length, 5, "the newest five copies are kept");
+  assert.equal(copies.length, 7, "no replaced copy is thrown away");
 });
 
 const answerCode = "module.exports = (ms) => ms >= 1;";
@@ -235,6 +235,17 @@ await test("a lab is saved as a draft whose tests were not run; the next save ch
     statement: "Say it better.",
   });
   assert.equal(again.labId, made.labId);
+  assert.match(
+    JSON.stringify((await kept("lab"))[0]!.previous),
+    /Say whether the wait/u,
+  );
+  // Sent twice by an app that did not hear the answer: no second lab.
+  const twice = await teacher.call("save_draft", {
+    action: "lab",
+    input: lab,
+  });
+  assert.equal(twice.isError, true);
+  assert.match(twice.text, new RegExp(made.labId as string, "u"));
   assert.equal((await read()).editable.statement, "Say it better.");
 
   // Once published, its title is what learners see: a draft save leaves it.

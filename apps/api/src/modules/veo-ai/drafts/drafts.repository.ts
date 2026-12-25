@@ -11,13 +11,12 @@ export interface KeptDraft {
   sources: { item: string; from: number; to: number }[];
   /** Made from the notes alone: the lecture had no transcript. */
   withoutTranscript: boolean;
-  /** The notes draft it replaces, as it was. */
+  /** The notes draft or lab content it replaces, as it was. */
   previous?: unknown;
 }
 
-/** Replaced notes are kept for this many saves of a lesson. */
-const KEPT_COPIES = 5;
-
+// shortcut: a replaced copy is never thrown away; clear old ones when this
+// table grows large.
 export async function insertDraft(
   database: DatabaseExecutor,
   actor: Pick<ToolActor, "id" | "connectionId">,
@@ -38,22 +37,6 @@ export async function insertDraft(
     })
     .returning("id")
     .executeTakeFirstOrThrow();
-  if (draft.previous)
-    await database
-      .updateTable("veo_ai_drafts")
-      .set({ previous: null })
-      .where("lesson_id", "=", draft.lessonId)
-      .where("previous", "is not", null)
-      .where("id", "not in", (eb) =>
-        eb
-          .selectFrom("veo_ai_drafts as newest")
-          .select("newest.id")
-          .where("newest.lesson_id", "=", draft.lessonId)
-          .where("newest.previous", "is not", null)
-          .orderBy("newest.created_at", "desc")
-          .limit(KEPT_COPIES),
-      )
-      .execute();
   return id;
 }
 

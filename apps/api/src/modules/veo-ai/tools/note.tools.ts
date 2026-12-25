@@ -5,11 +5,12 @@ import {
   saveNoteDraftOutputSchema,
   type CheckNoteInput,
 } from "@veolms/contracts";
+import { noteLinkRefs } from "@veolms/lesson-notes";
 import { checkNoteDraft } from "../gates/note-gate.ts";
 import { keptSources } from "../gates/sources.ts";
 import { draftOf } from "./course-read.tools.ts";
 import { requireLesson } from "./lecture.tools.ts";
-import { defineTool } from "./registry.ts";
+import { defineTool, type ToolActor } from "./registry.ts";
 import type { ToolServices } from "./tool-services.ts";
 
 const EXAMPLE = "3f0c8a52-6a0e-4c53-9d0b-2b1d7a4f9e11";
@@ -51,14 +52,52 @@ const example: CheckNoteInput = {
   ],
 };
 
-async function check(services: ToolServices, input: CheckNoteInput) {
+async function check(
+  services: ToolServices,
+  actor: ToolActor,
+  input: CheckNoteInput,
+) {
   await requireLesson(services, input.courseId, input.lessonId);
-  return checkNoteDraft(
+  const refs = noteLinkRefs(input.doc);
+  const idsOf = (kind: "quiz" | "lab") =>
+    refs.flatMap((ref) => (ref.kind === kind ? ref.id : []));
+  const [transcript, links] = await Promise.all([
+    services.transcript(input.courseId, input.lessonId),
+    refs.length === 0
+      ? { quizzes: [], labs: [] }
+      : services.reads.notes.links(
+          input.courseId,
+          input.lessonId,
+          { quizIds: idsOf("quiz"), assignmentIds: idsOf("lab") },
+          actor.id,
+          actor.roles,
+        ),
+  ]);
+  const checked = checkNoteDraft(
     input.doc,
     input.sections,
-    await services.transcript(input.courseId, input.lessonId),
+    transcript,
     input.withoutTranscript,
   );
+  const broken = [
+    ...links.quizzes.map((one) => ({ ...one, what: `quiz ${one.quizId}` })),
+    ...links.labs.map((one) => ({ ...one, what: `lab ${one.assignmentId}` })),
+  ].flatMap(({ what, problem }) =>
+    // One that is not published yet may be published before the notes are.
+    problem && problem !== "unpublished"
+      ? [
+          {
+            index: null,
+            message: `The note cannot hold the ${what} (${problem}). See courses_read, notes_link_options.`,
+          },
+        ]
+      : [],
+  );
+  return {
+    ...checked,
+    ok: checked.ok && broken.length === 0,
+    errors: [...broken, ...checked.errors],
+  };
 }
 
 export const checkNote = defineTool({
@@ -71,8 +110,8 @@ export const checkNote = defineTool({
     example,
   },
   output: veoAiGateResultSchema,
-  run: async (services: ToolServices, _actor, input) =>
-    await check(services, input),
+  run: async (services: ToolServices, actor, input) =>
+    await check(services, actor, input),
 });
 
 export const saveNoteDraft = defineTool({
@@ -87,7 +126,7 @@ export const saveNoteDraft = defineTool({
   output: saveNoteDraftOutputSchema,
   run: async (services: ToolServices, actor, input) =>
     await services.oneSaveAtATime(input.lessonId, async () => {
-      const checked = await check(services, input);
+      const checked = await check(services, actor, input);
       if (!checked.ok) return { saved: false, check: checked };
       const { courseId, lessonId } = input;
       // shortcut: a first draft the person starts between this read and the

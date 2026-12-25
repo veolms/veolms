@@ -6,6 +6,7 @@ import {
   veoAiGateResultSchema,
   type CheckLabInput,
   type CodingExercise,
+  type CourseCodingExercisesResponse,
 } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
 import { DEFAULT_CODING_SETTINGS } from "../../coding-practice/shared/coding.suite.ts";
@@ -123,8 +124,9 @@ export const saveLabDraft = defineTool({
         editorial: input.editorial,
       };
       let { labId } = input;
+      let previous: unknown;
+      const api = services.actAs(actor);
       if (labId) {
-        const api = services.actAs(actor);
         const lab = (await api.get(
           `/coding-exercises/${labId}`,
         )) as CodingExercise;
@@ -139,6 +141,7 @@ export const saveLabDraft = defineTool({
             "LAB_NOT_FOUND",
             "This lesson has no lab of this kind with that id.",
           );
+        previous = lab.editable;
         await api.send({
           method: "PATCH",
           path: `/coding-exercises/${labId}`,
@@ -146,6 +149,21 @@ export const saveLabDraft = defineTool({
           body: { ...content, ...(lab.status === "draft" ? about : {}) },
         });
       } else {
+        const { exercises } = (await api.get(
+          `/courses/${courseId}/coding-exercises`,
+        )) as CourseCodingExercisesResponse;
+        const same = exercises.find(
+          (one) =>
+            one.status === "draft" &&
+            one.title === title &&
+            one.lectures.some((lecture) => lecture.lessonId === lessonId),
+        );
+        if (same)
+          throw new AppError(
+            409,
+            "LAB_ALREADY_THERE",
+            `This lesson already has a draft lab with this title. To change it, send its labId: ${same.id}.`,
+          );
         const made = await services.codingAuthoring.createExercise(
           actor,
           courseId,
@@ -164,6 +182,7 @@ export const saveLabDraft = defineTool({
         courseId,
         lessonId,
         itemId: labId,
+        previous,
         withoutTranscript: input.withoutTranscript ?? false,
         sources: keptSources(
           input.steps.map(({ name, source }) => ({ item: name, source })),

@@ -79,3 +79,16 @@ await test("few tests, none hidden and no hint are warned about", () => {
     3,
   );
 });
+
+await test("a given file is no answer, even when the statement quotes it", () => {
+  const given = {
+    path: "data.js",
+    content: "export const prices = [12, 40, 7, 19];",
+  };
+  const found = errors({
+    statement: `You get this list: ${given.content}`,
+    starterFiles: [...lab().starterFiles, given],
+    solutionFiles: [...lab().solutionFiles, given],
+  });
+  assert.deepEqual(found, []);
+});
