@@ -1,6 +1,7 @@
 // Which flow tests cover which API module, worked out from the code on every run (no list to keep).
 import fs from "node:fs";
 import path from "node:path";
+import { describeFsError } from "./state.mjs";
 
 const MODULES = "apps/api/src/modules";
 const FLOWS = "apps/api/test/flows";
@@ -12,8 +13,17 @@ const RELATIVE_IMPORT =
   /(?:from\s+|import\s*\(\s*|import\s+)["'](\.{1,2}\/[^"']+)["']/g;
 const MODULE_IMPORT = /src\/modules\/([a-z0-9-]+)\//g;
 
+const byText = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+
 const sources = (dir, out = []) => {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (error) {
+    throw describeFsError("read directory", dir, error);
+  }
+  entries.sort((left, right) => byText(left.name, right.name));
+  for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) sources(full, out);
     else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts"))
@@ -22,21 +32,36 @@ const sources = (dir, out = []) => {
   return out;
 };
 
+const readText = (file) => {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (error) {
+    throw describeFsError("read source file", file, error);
+  }
+};
+
 // A flow's text plus the text of the test helpers it imports (setup files call addresses too).
-function withHelpers(file, repoRoot, seen = new Set()) {
+// Helper texts are shared across flows through a cache so each file is read once per map build.
+function withHelpers(file, repoRoot, seen = new Set(), textCache = new Map()) {
   seen.add(file);
-  const text = fs.readFileSync(file, "utf8");
+  let text = textCache.get(file);
+  if (text === undefined) {
+    text = readText(file);
+    textCache.set(file, text);
+  }
   const helpers = [...text.matchAll(RELATIVE_IMPORT)]
     .map((m) => path.resolve(path.dirname(file), m[1]))
     .filter(
       (f) =>
         !seen.has(f) &&
-        f.startsWith(path.join(repoRoot, "apps/api/test")) &&
+        f.startsWith(`${path.join(repoRoot, "apps/api/test")}${path.sep}`) &&
         fs.existsSync(f),
     );
   return [
     text,
-    ...helpers.map((f) => (seen.has(f) ? "" : withHelpers(f, repoRoot, seen))),
+    ...helpers.map((f) =>
+      seen.has(f) ? "" : withHelpers(f, repoRoot, seen, textCache),
+    ),
   ].join("\n");
 }
 
@@ -62,18 +87,44 @@ export function buildFlowMap(repoRoot, baseRoutes = []) {
       owners.get(segment).add(name);
     }
   };
-  for (const name of fs.readdirSync(path.join(repoRoot, MODULES))) {
+  let moduleNames;
+  try {
+    moduleNames = fs.readdirSync(path.join(repoRoot, MODULES));
+  } catch (error) {
+    throw describeFsError(
+      "read API modules directory",
+      path.join(repoRoot, MODULES),
+      error,
+    );
+  }
+  moduleNames.sort(byText);
+  for (const name of moduleNames) {
     for (const file of sources(path.join(repoRoot, MODULES, name)).filter((f) =>
       f.endsWith(".routes.ts"),
     ))
-      own(name, fs.readFileSync(file, "utf8"));
+      own(name, readText(file));
   }
   for (const { module, text } of baseRoutes) own(module, text);
   const flowMap = new Map();
-  for (const name of fs
-    .readdirSync(path.join(repoRoot, FLOWS))
-    .filter((f) => f.endsWith(".flow.test.ts"))) {
-    const text = withHelpers(path.join(repoRoot, FLOWS, name), repoRoot);
+  let flowFiles;
+  try {
+    flowFiles = fs.readdirSync(path.join(repoRoot, FLOWS));
+  } catch (error) {
+    throw describeFsError(
+      "read flow tests directory",
+      path.join(repoRoot, FLOWS),
+      error,
+    );
+  }
+  flowFiles.sort(byText);
+  const textCache = new Map();
+  for (const name of flowFiles.filter((f) => f.endsWith(".flow.test.ts"))) {
+    const text = withHelpers(
+      path.join(repoRoot, FLOWS, name),
+      repoRoot,
+      new Set(),
+      textCache,
+    );
     const modules = new Set([...text.matchAll(MODULE_IMPORT)].map((m) => m[1]));
     for (const [, segment] of text.matchAll(ROUTE_IN_FLOW))
       owners.get(segment)?.forEach((m) => modules.add(m));
@@ -82,7 +133,12 @@ export function buildFlowMap(repoRoot, baseRoutes = []) {
       flowMap.get(m).push(`${FLOWS}/${name}`);
     }
   }
-  for (const list of flowMap.values()) list.sort();
+  for (const list of flowMap.values()) list.sort(byText);
+  for (const list of flowMap.values()) {
+    const unique = [...new Set(list)];
+    list.length = 0;
+    list.push(...unique);
+  }
   return flowMap;
 }
 
@@ -99,21 +155,26 @@ export function modulesReached(importers, file) {
   // A file is walked once per way of reaching it: through a module, or not.
   const seen = new Set([`${file}|false`]);
   const queue = [{ current: file, viaModule: false }];
-  while (queue.length > 0) {
-    const { current, viaModule } = queue.shift();
+  let head = 0;
+  while (head < queue.length) {
+    const { current, viaModule } = queue[head++];
     const moduleName = current.match(
       /^apps\/api\/src\/modules\/([^/]+)\//,
     )?.[1];
     if (moduleName) modules.add(moduleName);
-    const users = [...(importers.get(current) ?? [])].filter((u) => !isTest(u));
+    let users = [];
+    for (const user of importers.get(current) ?? []) {
+      if (!isTest(user)) users.push(user);
+    }
     if (current.startsWith("apps/api/") && !isTest(current)) {
       if (current !== file || moduleName) apiReached = true;
       if (users.length === 0 && !moduleName && !viaModule) appLevel = true;
     }
     const next = viaModule || Boolean(moduleName);
     for (const user of users) {
-      if (seen.has(`${user}|${next}`)) continue;
-      seen.add(`${user}|${next}`);
+      const key = `${user}|${next}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
       queue.push({ current: user, viaModule: next });
     }
   }
