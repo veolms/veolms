@@ -79,6 +79,17 @@ async function buy(client: FlowClient, of: FlowCourse) {
   secrets.push(paid.gatewayPaymentId);
   return order.id;
 }
+/** What the academy earned today; other tests sell on the same day. */
+const earnedToday = async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  clearAllCaches();
+  const { data } = (await boss.act("insights_read", "overview", {
+    from: today,
+    to: today,
+  })) as { data: { overview: { netRevenue: { value: number } } } };
+  return data.overview.netRevenue.value;
+};
+const earnedBefore = await earnedToday();
 const orderId = await buy(made.client, course);
 
 function noPerson(text: string, where: string) {
@@ -169,11 +180,7 @@ await test("orders are read with codes, and found only by a whole number or a co
   assert.equal(opened.leftToRefund, 49_900);
   const today = new Date().toISOString().slice(0, 10);
   assert.ok((await by({ from: today, to: today })) > 0, "the last day counts");
-  const overview = (await boss.act("insights_read", "overview", {
-    from: today,
-    to: today,
-  })) as unknown;
-  assert.match(JSON.stringify(overview), /49900/u);
+  assert.equal((await earnedToday()) - earnedBefore, 49_900);
 });
 
 await test("a teacher reads coupons, and no orders", async () => {
