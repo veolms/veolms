@@ -1,13 +1,10 @@
 import type { SupportTicketDetail } from "@veolms/contracts/support";
-import { useState } from "react";
 
 import { useAccountKey } from "../learning/keptWriting";
 import { usePostSupportMessage } from "../services/support";
-import { readKeptWords, useSupportDraft } from "./useSupportDraft";
+import { useSupportDraft } from "./useSupportDraft";
 
 export type ReplyMode = "reply" | "note";
-/** A private note put aside must not come back as a reply to the student. */
-const keptModes = new Map<string, ReplyMode>();
 
 /** Writing in one ticket: what is typed, as what it goes, and sending it. */
 export function useSupportReply(ticket: SupportTicketDetail) {
@@ -16,17 +13,10 @@ export function useSupportReply(ticket: SupportTicketDetail) {
   const keepAs = useAccountKey(
     `veolms-support-reply${ticket.viewerIsStaff ? "-team" : ""}-${ticket.id}`,
   );
-  const [mode, setModeNow] = useState<ReplyMode>(
-    () =>
-      keptModes.get(keepAs) ??
-      (readKeptWords(keepAs)?.as === "note" ? "note" : "reply"),
-  );
-  const draft = useSupportDraft("", undefined, keepAs, mode);
+  const draft = useSupportDraft("", undefined, keepAs);
+  const mode: ReplyMode = draft.mode === "note" ? "note" : "reply";
   const post = usePostSupportMessage(ticket.id, ticket.viewerIsStaff);
-  const setMode = (next: ReplyMode) => {
-    keptModes.set(keepAs, next);
-    setModeNow(next);
-  };
+  const setMode: (next: ReplyMode) => void = draft.setMode;
   const note = ticket.viewerIsStaff && mode === "note";
   const canSend =
     draft.hasText && !draft.uploading && !draft.failed && !post.isPending;
