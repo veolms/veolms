@@ -59,6 +59,7 @@ import {
 } from "./learner-codes.repository.ts";
 import { createPendingActionService } from "../confirm/pending-actions.service.ts";
 import { hidesNothing } from "./staff-text.ts";
+import { writtenByStaff } from "./staff-messages.repository.ts";
 import { supportTicketNow } from "./support-ticket.repository.ts";
 import { COMMS_ACTIONS } from "../actions/comms.actions.ts";
 import { TEAM_ACTIONS } from "../actions/team.actions.ts";
@@ -172,6 +173,7 @@ export function createToolRunnerDeps(
     | "usernamesLike"
     | "idsOfUsernames"
     | "learnersAmong"
+    | "writtenByStaff"
     | "assertShownWhole"
     | "transcript"
     | "keepDraft"
@@ -243,6 +245,7 @@ export function createToolRunnerDeps(
       if (!found) throw learnerNotFound();
       return found;
     },
+    writtenByStaff: (messages) => writtenByStaff(database, messages),
     learnersAmong: async (ids) =>
       new Set((await learnersAmong(database, { ids })).map((one) => one.id)),
     assertShownWhole: async (text) => {
@@ -351,6 +354,7 @@ export function createToolRunnerDeps(
     storedFiles: services.storedFiles,
     refundedSoFar: services.refundedSoFar,
     supportTicket: services.supportTicket,
+    writtenByStaff: services.writtenByStaff,
     runEstimate: services.runEstimate,
     learner: services.learner,
     learnersAmong: services.learnersAmong,

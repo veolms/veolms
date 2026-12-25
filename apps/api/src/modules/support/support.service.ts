@@ -1,3 +1,4 @@
+import { inProcessCaller } from "../../middlewares/in-process-caller.ts";
 import { extname } from "node:path";
 import type { Readable } from "node:stream";
 
@@ -414,8 +415,12 @@ export function createSupportService({
     );
     // Opening it is reading it. Cleared before the messages are read: a
     // reply that lands in between is then in this answer, or sets the flag
-    // again, and is never marked read unseen.
-    if (isStaff ? ticket.staff_unread : ticket.user_unread) {
+    // again, and is never marked read unseen. An AI app's call (in process)
+    // is nobody opening it.
+    if (
+      !inProcessCaller() &&
+      (isStaff ? ticket.staff_unread : ticket.user_unread)
+    ) {
       await supportRepository.markRead(
         database,
         ticketId,

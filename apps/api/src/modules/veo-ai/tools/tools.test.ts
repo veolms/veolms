@@ -53,6 +53,7 @@ await test("a confirm job's services hold no method that writes", () => {
     "runEstimate",
     "storedFiles",
     "supportTicket",
+    "writtenByStaff",
   ]);
   assert.deepEqual(Object.keys(readServices.readAs({ id: "x", roles: [] })), [
     "get",

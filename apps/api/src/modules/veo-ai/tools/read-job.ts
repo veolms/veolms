@@ -70,3 +70,23 @@ export function queryOf(values: Record<string, unknown>): string {
   );
   return given.length ? `?${new URLSearchParams(given).toString()}` : "";
 }
+
+/** The first row that is it, on whichever page it stands. */
+export async function findOnPages<Row>(
+  api: AppReader,
+  path: string,
+  query: Record<string, unknown>,
+  rowsOf: (page: unknown) => readonly Row[],
+  isIt: (row: Row) => boolean,
+): Promise<Row | undefined> {
+  let cursor: string | null = null;
+  do {
+    const page = (await api.get(
+      `${path}${queryOf({ ...query, limit: 50, cursor })}`,
+    )) as { nextCursor: string | null };
+    const found = rowsOf(page).find(isIt);
+    if (found) return found;
+    cursor = page.nextCursor;
+  } while (cursor);
+  return undefined;
+}

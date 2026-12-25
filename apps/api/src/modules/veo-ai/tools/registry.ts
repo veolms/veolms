@@ -431,7 +431,7 @@ export async function runTool<Services, ReadServices>(
       deps.codesFor(actor.id, ids),
     );
     // Elsewhere a text can be a lesson's: hiding part of it would spoil it.
-    if (/^(?:comms|team)_/u.test(tool.door ?? ""))
+    if (/^(?:comms_|team_|check_confirm$)/u.test(tool.door ?? ""))
       output = await scrubbed(output, (names) =>
         deps.codesOfUsernames(actor.id, names),
       );

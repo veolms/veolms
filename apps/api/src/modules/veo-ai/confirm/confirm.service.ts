@@ -133,6 +133,7 @@ export function createConfirmService({
       look,
       calls,
       changed: !pending.isCurrent(row, stampOf(look)),
+      failureOf: (answers: readonly unknown[]) => spec.failure?.(answers),
       undoOf: (answers: readonly unknown[]) =>
         spec.undo?.(input.data, answers) ?? [],
     };
@@ -273,7 +274,10 @@ export function createConfirmService({
       }))
     )
       throw refuse("CONFIRM_DECIDED", "This request is no longer waiting.");
-    const { answers, error } = await run(actor, ready.calls);
+    const { answers, error = ready.failureOf(answers) } = await run(
+      actor,
+      ready.calls,
+    );
     const made = (answers.at(-1) as { id?: unknown } | null | undefined)?.id;
     await repo.moveOn(
       database,

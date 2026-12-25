@@ -19,6 +19,8 @@ const boss = await connected("teamboss", "admin");
 const mate = await connected("teammate", "admin");
 const teacher = await connected("teamteacher", "instructor");
 type Who = typeof boss;
+/** Who asks and clicks: each person has ten codes. */
+let asker = mate;
 type Input = Record<string, unknown>;
 
 function ok<T>(response: {
@@ -78,12 +80,12 @@ const through =
   };
 const read = async (who: Who, action: string, input: Input = {}) =>
   (await through("team_read")(who, action, input)).data as Input;
-const change = async (action: string, input: Input, who = mate) =>
+const change = async (action: string, input: Input, who = asker) =>
   await through("team_change")(who, action, input);
 const cannot = async (
   action: string,
   input: Input,
-  who = mate,
+  who = asker,
   door = "team_change",
 ) => {
   await takeABreak(flow, who.userId);
@@ -102,16 +104,18 @@ const asks = async (action: string, input: Input) => {
   const answer = await change(action, input);
   assert.equal(answer.status, "waiting_for_confirm", JSON.stringify(answer));
   const id = answer.confirmId as string;
-  const page = ok<Page>(await mate.browser.get(`/v1/ai-actions/${id}`));
+  const page = ok<Page>(await asker.browser.get(`/v1/ai-actions/${id}`));
   const line = (field: string) =>
     page.changes.find((one) => one.field === field);
   return { id, page, line, text: JSON.stringify(page) };
 };
 const click = async (id: string, proof = false) =>
   (
-    await mate.browser.post<{ state: string }>(
+    await asker.browser.post<{ state: string }>(
       `/v1/ai-actions/${id}/confirm`,
-      proof ? { proof: { kind: "code", code: mate.backupCodes.shift()! } } : {},
+      proof
+        ? { proof: { kind: "code", code: asker.backupCodes.shift()! } }
+        : {},
     )
   ).body.data?.state;
 /** A click without a code does nothing; with one it is done. */
@@ -136,17 +140,12 @@ const learnerSeq = ok<{ message: { seq: number } }>(
   }),
 ).message.seq;
 
-const code = (
-  (await boss.act("learners_read", "find", { who: email! })).data as {
-    learnerCode: string;
-  }
-).learnerCode;
-const mateCode = (
-  (await mate.act("learners_read", "find", { who: email! })).data as {
-    learnerCode: string;
-  }
-).learnerCode;
-assert.ok(code);
+const codeOf = async (who: Who) =>
+  (
+    (await who.act("learners_read", "find", { who: email! })).data as {
+      learnerCode: string;
+    }
+  ).learnerCode;
 
 const DAY = 86_400_000;
 const at = (days: number) =>
@@ -165,6 +164,7 @@ await test("a task goes from made to done; a delete waits for a code", async () 
     priority: "high",
   });
   await change("task_edit", { taskId, status: "doing" });
+  await change("task_edit", { taskId, category: "content" });
   const { commentId } = await change("task_comment", {
     taskId,
     text: "Half done",
@@ -177,6 +177,7 @@ await test("a task goes from made to done; a delete waits for a code", async () 
   const task = await read(mate, "open_task", { taskId });
   assert.equal(task.title, "Record lesson 4");
   assert.equal(task.status, "doing");
+  assert.equal(task.category, "content");
   assert.equal(task.description, "Use the new microphone");
   assert.deepEqual(
     (task.comments as Input[]).map((one) => one.text),
@@ -199,24 +200,27 @@ await test("a task goes from made to done; a delete waits for a code", async () 
 
 await test("a task made from a learner's message shows none of their words, and cannot be found by them", async () => {
   const { task } = ok<{ task: { id: string } }>(
-    await mate.browser.post("/v1/tasks/from-message", {
+    await boss.browser.post("/v1/tasks/from-message", {
       roomId: courseRoomId,
       seq: learnerSeq,
       title: `Answer: ${LEARNER_WORDS}`,
-      assigneeId: mate.userId,
+      assigneeId: boss.userId,
     }),
   );
-  const { tasks } = (await read(mate, "tasks")) as { tasks: Input[] };
+  const { tasks } = (await read(boss, "tasks")) as { tasks: Input[] };
   const row = tasks.find((one) => one.taskId === task.id)!;
   assert.equal(row.title, null);
   assert.equal(row.hidden, true);
-  const opened = await read(mate, "open_task", { taskId: task.id });
+  const opened = await read(boss, "open_task", { taskId: task.id });
   assert.equal(opened.description, null);
-  const found = await read(mate, "tasks", { search: "pineapple" });
+  const found = await read(boss, "tasks", { search: "pineapple" });
   assert.deepEqual(found.tasks, []);
   // What the app cannot read it must not write over.
-  await cannot("task_edit", { taskId: task.id, description: "New" });
-  await change("task_edit", { taskId: task.id, status: "done" });
+  assert.match(
+    await cannot("task_edit", { taskId: task.id, description: "New" }, boss),
+    /HAS_HIDDEN_DETAILS/u,
+  );
+  await change("task_edit", { taskId: task.id, status: "done" }, boss);
   assert.match(
     await cannot("task_from_message", {
       roomId: courseRoomId,
@@ -224,6 +228,51 @@ await test("a task made from a learner's message shows none of their words, and 
     }),
     /everyone is staff/u,
   );
+});
+
+await test("a learner's words stay hidden when they are forwarded, or stand in a task's card", async () => {
+  const { room } = ok<{ room: { id: string } }>(
+    await mate.browser.post("/v1/chat/team-rooms", {
+      title: "Task talk",
+      memberIds: [boss.userId, teacher.userId],
+    }),
+  );
+  ok(
+    await boss.browser.post("/v1/chat/forward", {
+      fromRoomId: courseRoomId,
+      seqs: [learnerSeq],
+      toRoomIds: [room.id],
+    }),
+  );
+  const { messages } = (
+    await through("comms_read")(mate, "team_messages", { roomId: room.id })
+  ).data as { messages: { seq: number; hidden: string | null }[] };
+  const { seq } = messages.find((one) => one.hidden === "forwarded")!;
+  assert.match(
+    await cannot("task_from_message", { roomId: room.id, seq }),
+    /HAS_HIDDEN_DETAILS/u,
+  );
+  // Made by the person in our own app: its words are hidden all the same.
+  const { task } = ok<{ task: { id: string } }>(
+    await mate.browser.post("/v1/tasks/from-message", {
+      roomId: room.id,
+      seq,
+      assigneeId: mate.userId,
+    }),
+  );
+  const opened = await read(mate, "open_task", { taskId: task.id });
+  assert.equal(opened.hidden, true);
+  assert.equal(opened.description, null);
+
+  // The card that forwarding it writes in the two people's chat.
+  await change("task_forward", { taskId: task.id, assigneeId: teacher.userId });
+  const { chats } = (await through("comms_read")(mate, "chats")).data as {
+    chats: { roomId: string; staffId: string | null }[];
+  };
+  const card = await through("comms_read")(mate, "team_messages", {
+    roomId: chats.find((one) => one.staffId === teacher.userId)!.roomId,
+  });
+  assert.match(JSON.stringify(card), /forwarded to you/u);
 });
 
 await test("a task text with a hidden detail is not written over", async () => {
@@ -264,6 +313,22 @@ await test("a role: the page names each right that comes and goes, and nothing h
       permissions: ["support.read"],
     }),
   );
+  // One right brings another: the page names both.
+  const wider = await asks("role_add", {
+    roleName: "Desk lead",
+    permissions: ["support.manage"],
+  });
+  assert.deepEqual(wider.line("permissions")?.after, [
+    "support.manage",
+    "support.read",
+  ]);
+  assert.match(
+    await cannot("role_edit", {
+      roleId: SYSTEM_ROLES.instructor.id,
+      roleName: "Coach",
+    }),
+    /BUILT_IN_ROLE/u,
+  );
   const { roleId } = (await roleNow())!;
   const edit = await asks("role_edit", {
     roleId,
@@ -302,7 +367,13 @@ await test("a role: the page names each right that comes and goes, and nothing h
   await clickWithProof(await asks("role_delete", { roleId }));
   assert.equal(await roleNow(), undefined);
 
-  await change("member_title", { staffId: teacher.userId, title: "Coach" });
+  // Learners see the badge in the course chats.
+  const badge = await asks("member_title", {
+    staffId: teacher.userId,
+    title: "Coach",
+  });
+  assert.equal(badge.line("badge")?.after, "Coach");
+  assert.equal(await click(badge.id), "done");
   // A learner's id is no member: nobody is put on the team this way.
   assert.match(
     await cannot("member_roles", {
@@ -313,6 +384,8 @@ await test("a role: the page names each right that comes and goes, and nothing h
   );
 });
 
+// Twenty clicks a minute, too.
+asker = boss;
 await test("an invite shows the whole email on our page only, and each change to it needs a code", async () => {
   const asked = await asks("invite", {
     emails: ["new.person@example.com"],
@@ -335,8 +408,13 @@ await test("an invite shows the whole email on our page only, and each change to
   await clickWithProof(roles);
   const again = await asks("invite_resend", { invitationId });
   assert.equal(again.page.proofNeeded, false);
+  assert.match(again.text, /old link/u);
+  assert.equal(again.line("roles"), undefined);
   await clickWithProof(await asks("invite_revoke", { invitationId }));
 });
+
+asker = await connected("teamsecond", "admin");
+const secondCode = await codeOf(asker);
 
 await test("a workshop: a draft is changed at once and keeps its join link; learners' part waits", async () => {
   const { id: workshopId } = await change("workshop_add", {
@@ -344,20 +422,26 @@ await test("a workshop: a draft is changed at once and keeps its join link; lear
     summary: "Two hours on timers",
     sessions: [{ ...classOn(5), joinUrl: JOIN_URL, passcode: "s3cretpass" }],
   });
-  const opened = await read(mate, "open_workshop", { workshopId });
+  const opened = await read(asker, "open_workshop", { workshopId });
   const [session] = opened.sessions as Input[];
   assert.equal(session!.hasJoinLink, true);
+  const books = [{ title: "Slides", url: "https://example.com/slides" }];
+  await change("workshop_edit", { workshopId, resources: books });
+  assert.deepEqual(
+    (await read(asker, "open_workshop", { workshopId })).resources,
+    books,
+  );
   const moved = { sessionId: session!.sessionId, ...classOn(6) };
   await change("workshop_edit", { workshopId, sessions: [moved] });
   const stored = async () =>
     ok<{ sessions: { joinUrl: string; passcode: string; startsAt: string }[] }>(
-      await mate.browser.get(`/v1/workshops/admin/${workshopId as string}`),
+      await asker.browser.get(`/v1/workshops/admin/${workshopId as string}`),
     ).sessions[0]!;
   assert.equal((await stored()).joinUrl, JOIN_URL);
   assert.equal((await stored()).passcode, "s3cretpass");
   assert.equal((await stored()).startsAt, moved.startsAt);
 
-  const check = await read(mate, "publish_check", { workshopId });
+  const check = await read(asker, "publish_check", { workshopId });
   assert.equal(check.canPublish, true);
   const live = await asks("workshop_publish", { workshopId });
   assert.match(live.text, /every learner/iu);
@@ -368,22 +452,33 @@ await test("a workshop: a draft is changed at once and keeps its join link; lear
     workshopId,
     title: "Timers, all of it",
   });
+  assert.match(edit.text, /every learner is told/u);
   assert.equal(await click(edit.id), "done");
-  await clickWithProof(
-    await asks("workshop_price", { workshopId, priceMinor: 49_900 }),
-  );
+  const priced = await asks("workshop_price", {
+    workshopId,
+    priceMinor: 49_900,
+  });
+  assert.match(priced.text, /can no longer join/u);
+  await clickWithProof(priced);
 
-  await clickWithProof(
-    await asks("registrant_add", { workshopId, learner: mateCode }),
+  const seat = await asks("registrant_add", {
+    workshopId,
+    learner: secondCode,
+  });
+  assert.match(seat.text, /They are told/u);
+  await clickWithProof(seat);
+  assert.match(
+    await cannot("registrant_add", { workshopId, learner: secondCode }),
+    /ALREADY_REGISTERED/u,
   );
-  const { registrants, total } = (await read(mate, "registrants", {
+  const { registrants, total } = (await read(asker, "registrants", {
     workshopId,
   })) as { registrants: Input[]; total: number };
   assert.equal(total, 1);
-  assert.equal(registrants[0]!.learnerCode, mateCode);
+  assert.equal(registrants[0]!.learnerCode, secondCode);
   const out = await asks("registrant_remove", {
     workshopId,
-    learner: mateCode,
+    learner: secondCode,
   });
   assert.match(out.page.summary, /Meera Xylophone/u);
   await clickWithProof(out);
@@ -393,6 +488,12 @@ await test("a workshop: a draft is changed at once and keeps its join link; lear
     audience: "registered",
   });
   assert.equal(await click(mail.id), "done");
+  // A second email within minutes is not sent, and is not called done.
+  const twice = await asks("workshop_email", {
+    workshopId,
+    audience: "registered",
+  });
+  assert.equal(await click(twice.id), "failed");
   await cannot("workshop_delete", { workshopId });
   const cancel = await asks("workshop_cancel", {
     workshopId,
@@ -402,7 +503,9 @@ await test("a workshop: a draft is changed at once and keeps its join link; lear
   assert.match(cancel.text, /The teacher is ill/u);
   assert.equal(cancel.line("refunds")?.after, 0);
   await clickWithProof(cancel);
-  await clickWithProof(await asks("workshop_delete", { workshopId }));
+  const gone = await asks("workshop_delete", { workshopId });
+  assert.equal(gone.line("seatsLost")?.after, 0);
+  await clickWithProof(gone);
 });
 
 await test("a cancelled paid workshop's page says how many are refunded, and a removed payer that no money goes back", async () => {
@@ -449,7 +552,7 @@ await test("a cancelled paid workshop's page says how many are refunded, and a r
   assert.match(unpaid.text, /no money goes back/iu);
   const removed = await asks("registrant_remove", {
     workshopId,
-    learner: mateCode,
+    learner: secondCode,
   });
   assert.match(removed.text, /no money goes back/iu);
 });
@@ -474,18 +577,20 @@ await test("a meeting takes staff at once, and learners by code after a click", 
   });
   const learner = await asks("meeting_invite_learners", {
     meetingId,
-    learners: [mateCode],
+    learners: [secondCode],
   });
   assert.match(learner.page.summary, /Meera Xylophone/u);
+  assert.match(learner.text, /They are told/u);
+  assert.ok(learner.line("starts")?.after);
   assert.equal(await click(learner.id), "done");
-  const meeting = await read(mate, "meeting", { meetingId });
+  const meeting = await read(asker, "meeting", { meetingId });
   const people = meeting.people as Input[];
   assert.equal(people.length, 3);
-  assert.ok(people.some((one) => one.learnerCode === mateCode));
+  assert.ok(people.some((one) => one.learnerCode === secondCode));
   const later = await asks("meeting_edit", { meetingId, startsAt: at(3) });
   assert.match(later.text, /not told/u);
   assert.equal(await click(later.id), "done");
-  await read(mate, "live_status", {
+  await read(asker, "live_status", {
     workshopId: meetingId,
     sessionId: meeting.sessionId,
   });
@@ -493,12 +598,22 @@ await test("a meeting takes staff at once, and learners by code after a click", 
     workshopId: meetingId,
     sessionId: meeting.sessionId,
   });
-  const { workshops } = (await read(mate, "workshops", {
+  const { workshops } = (await read(asker, "workshops", {
     tab: "meetings",
   })) as { workshops: Input[] };
   assert.equal(workshops.length, 1);
   // A meeting is no workshop: its own actions say what they do.
   await cannot("workshop_edit", { workshopId: meetingId, title: "Other" });
+});
+
+await test("a name with an email in it is masked in the list of waiting requests too", async () => {
+  const { id: workshopId } = await change("workshop_add", {
+    title: `Call ${email!}`,
+  });
+  const { id } = await asks("workshop_price", { workshopId, priceMinor: 100 });
+  const answer = await asker.call("check_confirm", { confirmId: id });
+  assert.match(answer.text, /Change the price/u);
+  noSecret(answer.text, "check_confirm");
 });
 
 await close();

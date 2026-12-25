@@ -29,6 +29,7 @@ import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
 import { queryOf, readsBehind } from "./read-job.ts";
 import { staffRoom } from "./staff-rooms.ts";
+import { withoutTaskTitle } from "./staff-text.ts";
 
 const defineRead = readsBehind("comms_read");
 
@@ -69,7 +70,7 @@ function rowOf(message: ChatMessage, learners: ReadonlySet<string>) {
     ...message,
     staffId: byStaff ? sender.id : null,
     staffName: byStaff ? sender.name : null,
-    text: hidden ? null : message.body,
+    text: hidden ? null : withoutTaskTitle(message.body),
     hidden,
     files: message.attachments.length,
     // A number means nothing when the answer is to another chat's message.
@@ -165,7 +166,11 @@ export const COMMS_READS = [
       );
       return {
         hasMoreBefore: page.hasMoreBefore,
-        messages: messages.map((one) => rowOf(one, learners)),
+        messages: messages
+          .map((one) => ({ row: rowOf(one, learners), body: one.body }))
+          // Found by words that are hidden here: that would give them away.
+          .filter(({ row, body }) => !search || row.text === body)
+          .map(({ row }) => row),
       };
     },
   }),

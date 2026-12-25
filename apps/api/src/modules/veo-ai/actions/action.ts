@@ -92,6 +92,9 @@ export interface ActionSpec<In> {
   /** What the AI gets back; without these, only that it is done and the id
    * of what was made. A confirmed action never answers more than that. */
   answer?: (answers: readonly unknown[]) => unknown;
+  /** Why a confirmed action did not work though every route said yes; for the
+   * person's own page. */
+  failure?: (answers: readonly unknown[]) => string | undefined;
   output?: z.ZodType;
   /** The answer holds text of others: it is given as data. */
   untrusted?: boolean;
