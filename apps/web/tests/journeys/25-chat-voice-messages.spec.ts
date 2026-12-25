@@ -210,6 +210,175 @@ test("a recording left behind waits in its chat, can be heard, sent or deleted",
   expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
 });
 
+const waitingIn = (page: Page) =>
+  page.getByRole("group", { name: "Voice message not sent yet" });
+
+/** Records, and leaves the chat for Home while it records. */
+async function leaveWhileRecording(page: Page, seconds: number) {
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toBeVisible();
+  await page.waitForTimeout(seconds * 1000);
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toHaveCount(0);
+}
+
+test("a recording that met the limit as the chat was left waits in its chat", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await page.clock.install();
+  // The browser hands a stopped recording over a moment after the stop.
+  await context.addInitScript(() => {
+    const Recorder = window.MediaRecorder;
+    window.MediaRecorder = class extends Recorder {
+      override set onstop(handler: ((event: Event) => void) | null) {
+        super.onstop = (event) => {
+          (window as unknown as { handOver: () => void }).handOver = () =>
+            handler?.(event);
+        };
+      }
+    };
+  });
+  const roomId = await openGroupChat(page, academy);
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toBeVisible();
+  await page.waitForTimeout(1_500);
+  await page.clock.fastForward("01:05:00");
+  await page.waitForFunction(() => "handOver" in window);
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toHaveCount(0);
+  await page.evaluate(() =>
+    (window as unknown as { handOver: () => void }).handOver(),
+  );
+
+  await page.getByRole("link", { name: "Chats", exact: true }).click();
+  await expect(page.getByText(/^Draft:\s*Voice message/u)).toBeVisible();
+  await page.goto(`/chat/${roomId}`);
+  await expect(waitingIn(page)).toBeVisible();
+});
+
+test("playing a waiting recording takes over from a sent voice message", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await page.setViewportSize({ width: 1280, height: 560 });
+  const roomId = await openGroupChat(page, academy);
+  await recordAndSend(page, 3);
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  for (let index = 0; index < 8; index += 1) {
+    const sent = await page.request.post(
+      `${API}/chat/rooms/${roomId}/messages`,
+      {
+        data: {
+          clientId: crypto.randomUUID(),
+          body: `Line ${index}\n.\n.\n.\n.`,
+        },
+      },
+    );
+    expect(sent.ok(), await sent.text()).toBe(true);
+  }
+  await leaveWhileRecording(page, 2);
+  await page.goto(`/chat/${roomId}`);
+  await expect(waitingIn(page)).toBeVisible();
+
+  const log = page.getByRole("log", { name: "Messages" });
+  const sentVoice = log.getByRole("button", { name: "Play voice message" });
+  await sentVoice.scrollIntoViewIfNeeded();
+  await sentVoice.click();
+  await log.getByRole("button", { name: "Pause voice message" }).click();
+  await log.hover();
+  await page.mouse.wheel(0, 5_000);
+  const bar = page.getByRole("region", { name: "Voice message playing" });
+  await expect(bar).toBeVisible();
+
+  // Else the bar could play the sent one over the waiting one.
+  await waitingIn(page).getByRole("button", { name: "Play recording" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(
+    waitingIn(page).getByRole("button", { name: "Pause recording" }),
+  ).toBeVisible();
+});
+
+test("a waiting recording this device cannot queue stays until it is delivered, and goes once", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const store = await keepChatFiles(context);
+  // The queue of messages on their way cannot be written.
+  await context.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, version) {
+      if (name === "veolms-chat-outbox") throw new Error("No space");
+      return open.call(this, name, version);
+    };
+  });
+  const roomId = await openGroupChat(page, academy);
+  await leaveWhileRecording(page, 2);
+  await page.goto(`/chat/${roomId}`);
+  store.holdUploads = true;
+  const uploading = page.waitForRequest(
+    (request) =>
+      request.method() === "PUT" &&
+      request.url().startsWith("http://127.0.0.1:9/"),
+  );
+  await waitingIn(page)
+    .getByRole("button", { name: "Send voice message" })
+    .click();
+  await uploading;
+  await expect(waitingIn(page)).toBeHidden();
+  await page.close();
+
+  // Not delivered: it waits in its chat again.
+  store.holdUploads = false;
+  const again = await context.newPage();
+  await again.goto(`/chat/${roomId}`);
+  await expect(waitingIn(again)).toBeVisible();
+  expect(await serverVoiceMessages(again, roomId)).toHaveLength(0);
+
+  // A second tab that shows it too, and sends it at the same time.
+  const other = await context.newPage();
+  await other.goto(`/chat/${roomId}`);
+  await expect(waitingIn(other)).toBeVisible();
+  await Promise.all(
+    [again, other].map((tab) =>
+      waitingIn(tab)
+        .getByRole("button", { name: "Send voice message" })
+        .click(),
+    ),
+  );
+  await expect
+    .poll(async () => (await serverVoiceMessages(again, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  await again.waitForTimeout(3_000);
+  expect(await serverVoiceMessages(again, roomId)).toHaveLength(1);
+
+  // Delivered: it waits no more.
+  await again.reload();
+  await expect(
+    again.getByRole("textbox", { name: "Type a message" }),
+  ).toBeVisible();
+  await expect(waitingIn(again)).toHaveCount(0);
+});
+
 /**
  * A voice message whose file no browser can open, sent as the app sends
  * any file: a WebM start, which is all the server checks, and nothing after

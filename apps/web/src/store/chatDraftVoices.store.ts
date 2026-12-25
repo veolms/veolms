@@ -13,6 +13,11 @@ export interface DraftVoice {
   mimeType: string;
   durationMs: number;
   waveform: number[];
+  /**
+   * The id its message is sent with, whichever tab or visit sends it: the
+   * server keeps one message per id, so it can only ever be sent once.
+   */
+  clientId?: string;
 }
 
 type Voices = Record<string, DraftVoice>;
@@ -49,21 +54,17 @@ function load() {
   });
 }
 
-function keep(roomId: string, voice: DraftVoice | null) {
+/** Changes the browser copy of the recordings, with `roomId`'s changed. */
+function write(roomId: string, change: (kept: Voices) => void) {
   const account = accountId();
   if (!account) return;
-  load();
-  if (voice) voices.set(roomId, voice);
-  else if (!voices.delete(roomId)) return;
-  changed();
   writing = writing.then(async () => {
     const kept = {
       ...(await chatCacheGet<Voices>(storageKey(account))),
     };
     // Signed out meanwhile: nothing of that person is written again.
     if (accountId() !== account) return;
-    if (voice) kept[roomId] = voice;
-    else delete kept[roomId];
+    change(kept);
     await chatCacheSetMany([[storageKey(account), kept]]);
     // Read back: a full browser store keeps nothing and says nothing.
     const now = await chatCacheGet<Voices>(storageKey(account));
@@ -72,29 +73,52 @@ function keep(roomId: string, voice: DraftVoice | null) {
   });
 }
 
+function keep(roomId: string, voice: DraftVoice | null) {
+  if (!accountId()) return;
+  load();
+  if (voice) voices.set(roomId, voice);
+  else if (!voices.delete(roomId)) return;
+  changed();
+  write(roomId, (kept) => {
+    if (voice) kept[roomId] = voice;
+    else delete kept[roomId];
+  });
+}
+
 /**
- * Takes a waiting recording out to send it, or null when another tab sent or
- * deleted it meanwhile.
+ * Takes a waiting recording off the screen to send it; false when another
+ * tab sent or deleted it meanwhile. The browser copy stays until
+ * `handedOver`: a tab closed before that finds it waiting again.
  */
-async function take(roomId: string): Promise<DraftVoice | null> {
+async function take(roomId: string, voice: DraftVoice): Promise<boolean> {
   const account = accountId();
-  const voice = voices.get(roomId);
-  if (!account || !voice) return null;
+  if (!account || voices.get(roomId) !== voice) return false;
   await writing;
   const wasStored = stored.has(roomId);
   const kept = wasStored
     ? await chatCacheGet<Voices>(storageKey(account))
     : undefined;
   // Pressed twice, or another account by now.
-  if (accountId() !== account || voices.get(roomId) !== voice) return null;
-  keep(roomId, null);
-  return kept && !kept[roomId] ? null : voice;
+  if (accountId() !== account || voices.get(roomId) !== voice) return false;
+  voices.delete(roomId);
+  changed();
+  return !kept || Boolean(kept[roomId]);
+}
+
+/** Safe with the messages on their way, or sent: the browser copy goes. */
+function handedOver(roomId: string, voice: DraftVoice) {
+  write(roomId, (kept) => {
+    // A newer recording made in this chat meanwhile stays.
+    if (kept[roomId]?.clientId === voice.clientId) delete kept[roomId];
+  });
 }
 
 export const chatDraftVoices = {
-  set: (roomId: string, voice: DraftVoice) => keep(roomId, voice),
+  set: (roomId: string, voice: DraftVoice) =>
+    keep(roomId, { ...voice, clientId: crypto.randomUUID() }),
   delete: (roomId: string) => keep(roomId, null),
   take,
+  handedOver,
 };
 
 /** The session ended; the kept copies go with the chats' browser copy. */

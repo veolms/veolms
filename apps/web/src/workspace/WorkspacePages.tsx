@@ -1,5 +1,4 @@
-import { Suspense, useState } from "react";
-import { SignOutIcon as SignOut } from "@phosphor-icons/react/SignOut";
+import { Suspense } from "react";
 import "../styles/features/workspace.css";
 import type { CourseRole } from "../courses/catalogue";
 import type { NavigateTo } from "../routing/navigation";
@@ -24,7 +23,6 @@ export interface WorkspacePageProps {
   discussionTab?: string;
   onNavigatePage: NavigateTo;
   setNotice?: (message: string) => void;
-  onSignOut?: () => void;
   /** See `DiscussionsWorkspace`. */
   sessionPending?: boolean;
 }
@@ -45,65 +43,12 @@ function WorkspaceHeader({ title, description }: WorkspaceHeaderProps) {
   );
 }
 
-function LogoutWorkspace({
-  onNavigatePage,
-  setNotice,
-  onSignOut,
-}: Pick<WorkspacePageProps, "onNavigatePage" | "setNotice" | "onSignOut">) {
-  const [ready, setReady] = useState(false);
-
-  return (
-    <div className="workspace-page workspace-page--logout">
-      <section className="workspace-signout" aria-labelledby="signout-heading">
-        <span className="workspace-signout__icon">
-          <SignOut size={26} weight="duotone" />
-        </span>
-        <div>
-          <h1 id="signout-heading">Sign out</h1>
-          <p>Sign out of your account on this device.</p>
-        </div>
-        <div className="workspace-signout__actions">
-          {ready && (
-            <p role="status">
-              This signs you out on this device and returns you to the home
-              screen.
-            </p>
-          )}
-          <button
-            type="button"
-            className="workspace-button workspace-button--secondary"
-            onClick={() => onNavigatePage("home")}
-          >
-            Stay signed in
-          </button>
-          <button
-            type="button"
-            className="workspace-button"
-            onClick={() => {
-              if (!ready) {
-                setReady(true);
-                return;
-              }
-              onSignOut?.();
-              setNotice?.("You are signed out. You are back at home.");
-              onNavigatePage("home");
-            }}
-          >
-            {ready ? "Confirm sign out" : "Sign out"}
-          </button>
-        </div>
-      </section>
-    </div>
-  );
-}
-
 export function WorkspacePage({
   section,
   role,
   discussionTab,
   onNavigatePage,
   setNotice,
-  onSignOut,
   sessionPending,
 }: WorkspacePageProps) {
   if (section === "Discussions") {
@@ -121,15 +66,6 @@ export function WorkspacePage({
           sessionPending={sessionPending}
         />
       </Suspense>
-    );
-  }
-  if (section === "Logout") {
-    return (
-      <LogoutWorkspace
-        onNavigatePage={onNavigatePage}
-        setNotice={setNotice}
-        onSignOut={onSignOut}
-      />
     );
   }
 

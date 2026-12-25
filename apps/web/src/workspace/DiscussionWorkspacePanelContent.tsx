@@ -768,21 +768,35 @@ export function DiscussionPanelContent({
     // Only when another post, its replies or the end of an edit bring it up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [card.id, currentUser?.id, hasPost, replyIds, editing, editingReplyId]);
+  const editKey = accountKey(
+    activeEditingReplyId
+      ? keptReplyEdit(activeEditingReplyId)
+      : keptPostEdit(card.id),
+  );
   const stopEditing = () => {
-    writeKept(
-      accountKey(
-        activeEditingReplyId
-          ? keptReplyEdit(activeEditingReplyId)
-          : keptPostEdit(card.id),
-      ),
-      null,
-    );
+    writeKept(editKey, null);
     setEditingReplyId(null);
     if (editing) onEditingChange(false);
   };
-  const afterEdit = {
-    onSuccess: () => {
-      stopEditing();
+  // The edit on screen, null once the panel has gone.
+  const openEditRef = useRef<string | null>(null);
+  useEffect(() => {
+    openEditRef.current = editKey;
+    return () => {
+      openEditRef.current = null;
+    };
+  }, [editKey]);
+  // Awaited, not given to `mutate` as callbacks: those are dropped when the
+  // panel is closed before the answer.
+  const saveEdit = async (saving: Promise<unknown>) => {
+    const submitted = readKept(editKey, isKeptText);
+    try {
+      await saving;
+      // Words typed since then are not saved yet: they stay.
+      if (readKept(editKey, isKeptText) === submitted) {
+        if (openEditRef.current === editKey) stopEditing();
+        else writeKept(editKey, null);
+      }
       setNotice?.("Changes saved");
       if (threadId) {
         void queryClient.invalidateQueries({
@@ -795,8 +809,9 @@ export function DiscussionPanelContent({
         });
       }
       refreshAfterChange();
-    },
-    onError: () => setNotice?.("Couldn't save your changes"),
+    } catch {
+      setNotice?.("Couldn't save your changes");
+    }
   };
   const editHandlers: PanelEditHandlers = {
     saving:
@@ -804,14 +819,16 @@ export function DiscussionPanelContent({
     onCancel: stopEditing,
     onSave: (content) => {
       if (activeEditingReplyId) {
-        updateReply.mutate(
-          { replyId: activeEditingReplyId, payload: { content } },
-          afterEdit,
+        void saveEdit(
+          updateReply.mutateAsync({
+            replyId: activeEditingReplyId,
+            payload: { content },
+          }),
         );
       } else if (isNote) {
-        updateNote.mutate({ content }, afterEdit);
+        void saveEdit(updateNote.mutateAsync({ content }));
       } else {
-        updateThread.mutate({ content }, afterEdit);
+        void saveEdit(updateThread.mutateAsync({ content }));
       }
     },
     // The note's pictures go with its document, so one pasted in the edit
@@ -819,8 +836,8 @@ export function DiscussionPanelContent({
     onSaveDoc: (draft) => {
       const doc = draft.noteDoc;
       if (!doc) return;
-      updateNote.mutate(
-        {
+      void saveEdit(
+        updateNote.mutateAsync({
           noteId: card.id,
           payload: { doc },
           __optimistic: {
@@ -839,8 +856,7 @@ export function DiscussionPanelContent({
               attachments: [...(draft.noteAttachments ?? [])],
             },
           },
-        },
-        afterEdit,
+        }),
       );
     },
   };

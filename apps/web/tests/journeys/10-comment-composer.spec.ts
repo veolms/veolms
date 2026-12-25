@@ -126,6 +126,120 @@ test("a learner can reply to a discussion on a phone, and an unsaved change to i
   await expect(page.getByText("A reply from my phone, changed")).toBeVisible();
 });
 
+/** Opens the Discussions page's panel on a comment of one's own. */
+async function openOwnCommentInPanel(
+  page: Page,
+  academy: Academy,
+  content: string,
+) {
+  const course = await academy.createCourse({ title: "Panel course" });
+  await academy.giveCourse(await academy.signedInLearner("panel"), course);
+  await postComment(page, course, content);
+  await page.goto("/discussions/all");
+  await page.getByText(content).first().click();
+  await expect(page.getByRole("textbox", { name: /Reply to/u })).toBeVisible();
+}
+
+/** Changes the comment in the panel and presses Save, which waits. */
+async function saveSlowlyInPanel(page: Page, added: string) {
+  let answer!: () => void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/v1\/threads\/[^/]+$/u, async (route) => {
+    if (route.request().method() === "PATCH") await answered;
+    await route.fallback();
+  });
+  await page
+    .getByRole("button", { name: "More actions for discussion" })
+    .last()
+    .click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await typeAtEnd(page, added);
+  const asked = page.waitForRequest((request) => request.method() === "PATCH");
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === "PATCH",
+  );
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await asked;
+  return async () => {
+    answer();
+    expect((await saved).ok()).toBe(true);
+  };
+}
+
+test("an edit saved after its panel was closed is not offered again", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openOwnCommentInPanel(page, academy, "A comment to correct");
+  const finishSaving = await saveSlowlyInPanel(page, ", corrected");
+  await page.goBack();
+  await expect(editBox(page)).toHaveCount(0);
+  await finishSaving();
+  await expect(page.getByText("Changes saved")).toBeVisible();
+
+  await page.getByText("A comment to correct, corrected").first().click();
+  await expect(page.getByRole("textbox", { name: /Reply to/u })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await expect(editBox(page)).toHaveCount(0);
+});
+
+test("words typed while an edit is being saved stay in the editor", async ({
+  page,
+  academy,
+}) => {
+  await openOwnCommentInPanel(page, academy, "A comment to extend");
+  const finishSaving = await saveSlowlyInPanel(page, ", first");
+  await typeAtEnd(page, ", second");
+  await finishSaving();
+  await expect(page.getByText("Changes saved")).toBeVisible();
+  await expect(editBox(page)).toContainText(
+    "A comment to extend, first, second",
+  );
+
+  // Also after a reload, which opens the panel again, and they can be saved.
+  await page.reload();
+  await expect(editBox(page)).toContainText(
+    "A comment to extend, first, second",
+  );
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(editBox(page)).toHaveCount(0);
+  await expect(
+    page.getByText("A comment to extend, first, second").first(),
+  ).toBeVisible();
+});
+
+test("a discussion whose deletion is refused stays open", async ({
+  page,
+  academy,
+}) => {
+  await openOwnCommentInPanel(page, academy, "A comment that stays");
+  const held = await holdRequests(page, "DELETE", /\/v1\/threads\/[^/]+$/u);
+  await page
+    .getByRole("button", { name: "More actions for discussion" })
+    .last()
+    .click();
+  await page.getByRole("menuitem", { name: "Delete comment" }).click();
+  await page.getByRole("menuitem", { name: "Confirm delete" }).click();
+  await expect.poll(held.asked).toBe(1);
+  held.refuse();
+  await expect(page.getByText("Couldn't delete comment")).toBeVisible();
+  const reply = page.getByRole("textbox", { name: /Reply to/u });
+  await expect(reply).toBeVisible();
+
+  // Deleted for real, it leaves the panel.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page
+    .getByRole("button", { name: "More actions for discussion" })
+    .last()
+    .click();
+  await page.getByRole("menuitem", { name: "Delete comment" }).click();
+  await page.getByRole("menuitem", { name: "Confirm delete" }).click();
+  await expect(page.getByText("Comment deleted")).toBeVisible();
+  await expect(reply).toHaveCount(0);
+  await expect(page.getByText("A comment that stays")).toHaveCount(0);
+});
+
 /** Posts a comment under lesson 1 as the learner signed in in this browser. */
 async function postComment(page: Page, course: TestCourse, content: string) {
   const courseId = course.id;
