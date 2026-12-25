@@ -37,8 +37,8 @@ await test("a missing, turned round, too late or silent range is named", () => {
   assert.match(found[0]!, /^0: Question 1 .*which part of the video/u);
   assert.match(found[1]!, /^1: Question 2: .*ends before it starts/u);
   assert.match(found[2]!, /^2: Question 3: .*13:20/u);
-  assert.match(found[3]!, /^3: Question 4 .*nobody speaks/u);
-  assert.match(found[4]!, /^4: Question 5 .*12:40/u);
+  assert.match(found[3]!, /^3: Question 4: nobody speaks/u);
+  assert.match(found[4]!, /^4: Question 5: .*12:40/u);
 });
 
 await test("without a transcript nothing is written, unless the person asked for it", () => {

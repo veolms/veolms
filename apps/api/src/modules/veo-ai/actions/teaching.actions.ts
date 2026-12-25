@@ -479,7 +479,7 @@ const removeQuiz = defineAction({
 
 const quizPassPrice = defineAction({
   ...onPlace,
-  action: "quiz_pass_price",
+  action: "set_quiz_pass_price",
   does: "Set what a course's quizzes cost a learner who does not have the course: free, or one price for all of them. Whole rupees.",
   example: { courseId: EXAMPLE, pricingType: "paid" as const, price: 200 },
   input: setQuizCoursePricingRequestSchema.safeExtend(ofCourse),
@@ -550,7 +550,7 @@ const editLab = defineAction({
   ...onLab,
   action: "edit_lab",
   does: "Change a lab. Its statement, files, tests, hints and settings go into its next version, which learners get after publish_lab; its title, level, time, topics and when the answer opens change at once.",
-  example: { ...exampleLab, statement: "Return the sum of the list." },
+  example: { ...exampleLab, title: "Sum of a list" },
   input: updateCodingExerciseRequestSchema
     .extend(ofLab)
     .refine((input) => changesSomething(input, 1), NOTHING),
@@ -696,6 +696,8 @@ const aiRunStart = defineAction({
       readCourse(context, courseId),
       context.services.runEstimate(context.actor, courseId, settings),
     ]);
+    if (estimate.lectures === 0)
+      throw refuse("NO_LECTURES", "There are no lectures to write for.");
     if (estimate.blocked) throw refuse("AI_RUN_BLOCKED", estimate.blocked);
     return {
       says: `Let ${estimate.model} write up to ${estimate.quizzes} quizzes and ${estimate.codingAtMost} labs for ${estimate.lectures} lessons ${inCourse(now)}: about ₹${estimate.lowInr} to ₹${estimate.highInr}. They are saved as drafts.${
@@ -834,7 +836,7 @@ const onDesigns = {
 
 const certificateSettings = defineAction({
   ...onDesigns,
-  action: "certificate_settings",
+  action: "set_certificate_settings",
   does: "Set the academy's share of lessons for a certificate, and whether certificates are issued by themselves.",
   example: { autoIssue: true },
   input: updateCertificateAcademySettingsRequestSchema.refine(

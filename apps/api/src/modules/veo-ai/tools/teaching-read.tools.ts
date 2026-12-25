@@ -58,10 +58,15 @@ function defineRead<In, Out>(spec: {
   });
 }
 
-/** Tests and settings hold values of any shape: given as JSON text. */
+/** Tests and settings hold values of any shape, and the entry has a "name",
+ * which no answer may have: given as JSON text. */
 const labVersion = codingExerciseVersionSchema
-  .omit({ tests: true, settings: true })
-  .extend({ testsJson: z.string(), settingsJson: z.string() })
+  .omit({ tests: true, settings: true, entry: true })
+  .extend({
+    testsJson: z.string(),
+    settingsJson: z.string(),
+    entryJson: z.string(),
+  })
   .strip();
 const labOutput = codingExerciseSchema.extend({ editable: labVersion }).strip();
 
@@ -148,6 +153,7 @@ export const TEACHING_READS = [
           ...lab.editable,
           testsJson: JSON.stringify(lab.editable.tests),
           settingsJson: JSON.stringify(lab.editable.settings),
+          entryJson: JSON.stringify(lab.editable.entry),
         },
       };
     },
@@ -256,7 +262,8 @@ export const TEACHING_READS = [
         courseId: EXAMPLE,
       },
     },
-    untrusted: false,
+    // It names lessons.
+    untrusted: true,
     ownership: { by: "registry" },
     input: startQuestionGenerationRequestSchema.extend({ courseId: id }),
     output: questionGenerationEstimateSchema,

@@ -71,7 +71,15 @@ export function doorsOf(jobs: readonly Job[]) {
 }
 
 export function inputSchemaOf(job: Job) {
-  const { $schema: _, ...schema } = z.toJSONSchema(job.input, { io: "input" });
+  const { $schema: _, ...schema } = z.toJSONSchema(job.input, {
+    io: "input",
+    // JSON has no dates: an app sends one as text.
+    unrepresentable: "any",
+    override: ({ zodSchema, jsonSchema }) => {
+      if (zodSchema._zod.def.type === "date")
+        Object.assign(jsonSchema, { type: "string", format: "date-time" });
+    },
+  });
   return schema;
 }
 

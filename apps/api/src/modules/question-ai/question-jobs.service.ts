@@ -56,6 +56,8 @@ const FIRST_LOOK_SCHEMA = {
 const FIRST_LOOK_SECONDS = 120;
 const LEFT_OUT = "It looks like a welcome, setup or thank-you lecture.";
 
+const AI_OFF = "AI is off. An admin can turn it on in Platform → AI.";
+
 const noop = () => undefined;
 
 /**
@@ -297,6 +299,7 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
     );
     const tier = await ai.tierInfo(settings.quality, settings.effort);
     const gate = await ai.tierInfo(GATE_TIER, "low");
+    const { enabled, reason } = await ai.availability();
     const price = tier.model;
     const gatePrice = gate.model;
     const more = tier.effort ? OUTPUT_BY_EFFORT[tier.effort] : 1;
@@ -361,7 +364,7 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
       model: price.label,
       provider: tier.providerLabel,
       effort: tier.effort ?? settings.effort ?? "medium",
-      blocked: tier.blocked ?? gate.blocked,
+      blocked: enabled ? (tier.blocked ?? gate.blocked) : (reason ?? AI_OFF),
       leftOut: leftOut.map((lesson) => ({
         lessonId: lesson.id,
         title: lesson.title,
@@ -395,12 +398,7 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
     // be another provider's than the one-lecture model).
     const availability = await ai.availability();
     if (!availability.enabled)
-      throw new AppError(
-        409,
-        "AI_UNAVAILABLE",
-        availability.reason ??
-          "AI is off. An admin can turn it on in Platform → AI.",
-      );
+      throw new AppError(409, "AI_UNAVAILABLE", availability.reason ?? AI_OFF);
     // The quality's model may be another provider's, without a key yet.
     for (const tier of [settings.quality, GATE_TIER] as const) {
       const info = await ai.tierInfo(tier);
