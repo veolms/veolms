@@ -9,6 +9,7 @@ import type { Page } from "@playwright/test";
 import { API } from "./support/chatFiles";
 import { WEB_URL } from "./support/ports";
 import { expect, test } from "./support/test";
+import { stubVideoUpload, VIDEO_FILE } from "./support/videoUploadStub";
 
 const SETTINGS = /\/v1\/home\/page-settings$/u;
 const eyebrow = (page: Page) =>
@@ -104,4 +105,41 @@ test("a saved page that cannot be read leaves the typing, and Discard shows it o
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(eyebrow(page)).toHaveValue(`Theirs ${run}`);
   await expect(headline(page)).not.toHaveValue(`Mine ${run}`);
+});
+
+test("a laptop video discarded before it was saved is not saved after all", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await stubVideoUpload(context, crypto.randomUUID());
+  await page.goto("/platform/home");
+  await expect(headline(page)).toBeVisible({ timeout: 60_000 });
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let reads = 0;
+  let saves = 0;
+  await page.route(SETTINGS, async (route) => {
+    if (route.request().method() === "PUT") saves += 1;
+    else {
+      reads += 1;
+      await held;
+    }
+    await route.continue();
+  });
+  await page.getByRole("radio", { name: /^Upload/u }).check();
+  await page
+    .locator('input[type="file"][accept*="video"]')
+    .setInputFiles(VIDEO_FILE);
+  // The video is sent, and its save reads the page first.
+  await expect.poll(() => reads, { timeout: 30_000 }).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Discard" }).click();
+  const read = page.waitForResponse(SETTINGS);
+  release();
+  await read;
+  await page.waitForTimeout(1_000);
+  expect(saves).toBe(0);
+  await expect(page.getByRole("button", { name: "Discard" })).toHaveCount(0);
 });

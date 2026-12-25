@@ -2,11 +2,15 @@
  * Typed work is never lost without a word: a half-written internal note waits
  * with its own report and stays internal, also one the server refused, and
  * unsaved text of a legal page is asked about before another page takes its
- * place, and stays when it was typed while a save ran.
+ * place, stays when it was typed while a save ran, and never replaces what
+ * another admin saved meanwhile without asking.
  */
 import type { BrowserContext, Page } from "@playwright/test";
-import type { CreateSupportTicketResponse } from "@veolms/contracts";
-import { PORTS } from "./support/ports";
+import type {
+  CreateSupportTicketResponse,
+  LegalPagesResponse,
+} from "@veolms/contracts";
+import { PORTS, WEB_URL } from "./support/ports";
 import { expect, test, type Academy } from "./support/test";
 
 const API_URL = `http://127.0.0.1:${PORTS.api}/v1`;
@@ -304,4 +308,61 @@ test("legal page text typed while a save runs is kept, and a reset replaces it",
   await expect(page.getByText(/Showing the built-in text/u)).toBeVisible();
   await expect(title).toHaveValue(builtIn.title);
   await expect(heading).toHaveValue(builtIn.heading);
+});
+
+test("a legal page another admin saved meanwhile is asked about before it is replaced", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/platform/legal");
+  const title = page.getByRole("textbox", { name: "Page title" });
+  const save = page.getByRole("button", { name: "Save and publish" });
+  await expect(title).toBeVisible({ timeout: 60_000 });
+  await title.fill("My title");
+
+  const pages = `${API_URL}/platform/legal-pages`;
+  const theirs = await page.request.put(`${pages}/policies`, {
+    headers: { origin: WEB_URL },
+    data: {
+      title: "Their title",
+      description: "Their description",
+      heading: "Their heading",
+      effective: "",
+      markdown: "Their text",
+    },
+  });
+  expect(theirs.ok(), await theirs.text()).toBe(true);
+  const savedTitle = async () => {
+    const { data } = (await (await page.request.get(pages)).json()) as {
+      data: LegalPagesResponse;
+    };
+    return data.pages.find(({ slug }) => slug === "policies")?.title;
+  };
+
+  const question = page
+    .getByRole("dialog")
+    .filter({ hasText: "Someone else changed this page since you opened it." });
+  await save.click();
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(title).toHaveValue("My title");
+  expect(await savedTitle()).toBe("Their title");
+
+  await save.click();
+  await question.getByRole("button", { name: "Save mine" }).click();
+  await expect(page.getByText(/Showing the text saved here/u)).toBeVisible();
+  expect(await savedTitle()).toBe("My title");
+
+  // The next one follows this form's own save: nothing to ask.
+  await title.fill("My second title");
+  await save.click();
+  await expect.poll(savedTitle).toBe("My second title");
+  await expect(question).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Use the built-in text" }).click();
+  await page
+    .getByRole("button", { name: "Confirm: use the built-in text" })
+    .click();
+  await expect(page.getByText(/Showing the built-in text/u)).toBeVisible();
 });
