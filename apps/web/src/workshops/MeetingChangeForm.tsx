@@ -134,7 +134,8 @@ export function MeetingChangeForm({
   return (
     <>
       <UnsavedPanelGuard
-        unsaved={changed}
+        // A save goes on when the meeting starts and its time no longer counts.
+        unsaved={changed || update.isPending}
         allows={() => savedRef.current}
         {...(update.isPending
           ? {

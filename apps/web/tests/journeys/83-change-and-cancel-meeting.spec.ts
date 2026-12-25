@@ -198,3 +198,33 @@ test("a meeting that starts while its form is open has no time to change", async
     page.getByRole("textbox", { name: "Name", exact: true }),
   ).toBeVisible();
 });
+
+test("leaving asks while a new length is still being saved, though the meeting starts meanwhile", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(180_000);
+  await academy.signInAsAdmin();
+  await openChangeForm(page, "Starts mid-save", new Date(Date.now() + 40_000));
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  await page.route(/\/v1\/meetings\/[^/]+$/u, async (route) => {
+    if (route.request().method() === "PATCH") await held;
+    await route.fallback();
+  });
+  await page.getByRole("button", { name: /^Duration/u }).click();
+  await page.getByRole("option", { name: "2 hours", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
+
+  await expect(page.getByRole("button", { name: /^Starts:/u })).toBeHidden({
+    timeout: 60_000,
+  });
+  await page.getByRole("button", { name: "Close panel" }).click();
+  const question = page.getByRole("dialog", { name: "Still saving" });
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Stay" }).click();
+  letGo();
+});
