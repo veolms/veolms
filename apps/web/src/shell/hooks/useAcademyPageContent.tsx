@@ -63,14 +63,12 @@ import {
   QuizBuilderPage,
   QuizDirectAttemptPage,
   StudentsPage,
-  StudentDetailsPage,
   ProgressPage,
   PublicProfilePageRoute,
   PlatformPage,
   TeamPage,
   InvitePage,
   MarketingPage,
-  WorkshopBuilderPage,
   WorkshopsAccessDenied,
   WorkshopsHome,
   WorkshopDetailPage,
@@ -674,15 +672,6 @@ export function useAcademyPageContent({
           </Suspense>
         );
       }
-      return (
-        <Suspense fallback={<AcademyPageFallback />}>
-          <WorkshopBuilderPage
-            workshopId={workshopId}
-            onNavigatePage={onNavigatePage}
-            setNotice={setNotice}
-          />
-        </Suspense>
-      );
     }
     if (surfacePage === "workshop-detail") {
       return (
@@ -695,10 +684,20 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "workshops-browse" || isSectionPage("Live")) {
+    if (
+      surfacePage === "workshops-browse" ||
+      // One workshop, or a new one: the same page with its panel open.
+      surfacePage === "workshop-builder" ||
+      isSectionPage("Live")
+    ) {
       return (
         <Suspense fallback={<AcademyPageFallback />}>
           <WorkshopsHome
+            openWorkshop={
+              surfacePage === "workshop-builder"
+                ? (workshopId ?? "create")
+                : null
+            }
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
           />
@@ -742,7 +741,10 @@ export function useAcademyPageContent({
               className="grid min-h-52 place-items-center"
               aria-label="Loading orders"
             >
-              <CircleNotch size={26} className="animate-spin text-(--accent)" />
+              <CircleNotch
+                size={26}
+                className="animate-spin text-(--accent-ink,var(--accent))"
+              />
             </div>
           }
         >
@@ -764,7 +766,10 @@ export function useAcademyPageContent({
               className="grid min-h-52 place-items-center"
               aria-label="Loading order history"
             >
-              <CircleNotch size={26} className="animate-spin text-(--accent)" />
+              <CircleNotch
+                size={26}
+                className="animate-spin text-(--accent-ink,var(--accent))"
+              />
             </div>
           }
         >
@@ -791,17 +796,13 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "quiz-builder") {
+    if (surfacePage === "quiz-builder" && !quizId) {
       if (effectiveRole !== "creator") {
         return null;
       }
       return (
-        <Suspense
-          fallback={
-            <AcademyRouteSkeleton page="quiz-builder" quizId={quizId} />
-          }
-        >
-          <QuizBuilderPage quizId={quizId} onNavigatePage={onNavigatePage} />
+        <Suspense fallback={<AcademyRouteSkeleton page="quiz-builder" />}>
+          <QuizBuilderPage onNavigatePage={onNavigatePage} />
         </Suspense>
       );
     }
@@ -815,34 +816,41 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "quizzes") {
+    if (
+      surfacePage === "quizzes" ||
+      // One quiz: the same page with its panel open.
+      (surfacePage === "quiz-builder" && effectiveRole === "creator")
+    ) {
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="quizzes" />}>
-          <QuizAnalyticsPage role={role} onNavigatePage={onNavigatePage} />
-        </Suspense>
-      );
-    }
-    if (surfacePage === "student-details") {
-      if (effectiveRole !== "creator") {
-        return null;
-      }
-      return (
-        <Suspense fallback={<AcademyRouteSkeleton page="student-details" />}>
-          <StudentDetailsPage
-            username={surfaceUsername}
+          <QuizAnalyticsPage
+            role={role}
+            openQuiz={surfacePage === "quiz-builder" ? (quizId ?? null) : null}
             onNavigatePage={onNavigatePage}
-            setNotice={setNotice}
           />
         </Suspense>
       );
     }
-    if (surfacePage === "students" || isSectionPage("Students")) {
+    if (
+      surfacePage === "students" ||
+      // One student: the same page with its panel open.
+      surfacePage === "student-details" ||
+      isSectionPage("Students")
+    ) {
       if (effectiveRole !== "creator") {
         return null;
       }
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="students" />}>
-          <StudentsPage onNavigatePage={onNavigatePage} setNotice={setNotice} />
+          <StudentsPage
+            openUsername={
+              surfacePage === "student-details"
+                ? (surfaceUsername ?? null)
+                : null
+            }
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
         </Suspense>
       );
     }

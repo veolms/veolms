@@ -460,11 +460,11 @@ function store(key: string, value: string) {
   }
 }
 
-function readStoredWidth(key: string) {
+function readStoredWidth(key: string, defaultWidth: number) {
   const stored = Number(readStored(key));
   return Number.isFinite(stored) && stored > 0
     ? clampSplitFrameWidth(stored)
-    : SPLIT_FRAME_DEFAULT_WIDTH;
+    : defaultWidth;
 }
 
 /**
@@ -482,18 +482,23 @@ export function useSplitFrameWidth({
   storageKey,
   closedLabel,
   defaultCollapsed = false,
+  defaultWidth = SPLIT_FRAME_DEFAULT_WIDTH,
   onCollapsedChange,
 }: {
   storageKey: string;
   /** What assistive technology hears while the pane is closed. */
   closedLabel: string;
   defaultCollapsed?: boolean;
+  /** The width before the user has set one. */
+  defaultWidth?: number;
   /** The user closed or opened the pane (by dragging, a key or a double-click). */
   onCollapsedChange?: (collapsed: boolean) => void;
 }) {
   const paneRef = useRef<HTMLElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState(() => readStoredWidth(storageKey));
+  const [width, setWidth] = useState(() =>
+    readStoredWidth(storageKey, defaultWidth),
+  );
   const [collapsed, setCollapsedState] = useState(defaultCollapsed);
   const [resizing, setResizing] = useState(false);
   const [slidingClosed, setSlidingClosed] = useState(false);

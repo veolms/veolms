@@ -5,11 +5,22 @@ import { Button } from "../../components/Button";
 import { useEditorDrafts } from "./EditorDraftsProvider";
 import { keptTime } from "./keptTime";
 import type { KeptRecord } from "./types";
+import { askFirst } from "../../shell/askFirst";
+
+const askThrowAway = (throwAway: () => void) =>
+  askFirst(
+    {
+      title: "Discard your unsaved changes?",
+      description: "They can't be brought back.",
+      confirmLabel: "Discard",
+    },
+    throwAway,
+  );
 
 const BAR =
   "flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5 text-sm text-(--text)";
 const CALM = `${BAR} border-(--border) bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]`;
-const WARN = `${BAR} border-amber-500/30 bg-amber-500/10`;
+const WARN = `${BAR} border-(--warning)/30 bg-(--warning)/10`;
 
 function FieldList({ labels }: { labels: readonly string[] }) {
   if (labels.length === 0) return null;
@@ -86,7 +97,7 @@ export function KeptWorkNotice({
           <Warning
             size={18}
             weight="bold"
-            className="shrink-0 text-amber-500"
+            className="shrink-0 text-(--warning)"
             aria-hidden="true"
           />
           <p className="m-0 min-w-0 flex-1">
@@ -106,7 +117,7 @@ export function KeptWorkNotice({
           <ClockCounterClockwise
             size={18}
             weight="bold"
-            className="shrink-0 text-(--accent)"
+            className="shrink-0 text-(--accent-ink,var(--accent))"
             aria-hidden="true"
           />
           <p className="m-0 min-w-0 flex-1">
@@ -120,7 +131,7 @@ export function KeptWorkNotice({
             className="h-8 px-3"
             variant="quiet"
             elevation="flat"
-            onClick={drafts.discard}
+            onClick={() => askThrowAway(drafts.discard)}
           >
             Discard
           </Button>
@@ -131,7 +142,7 @@ export function KeptWorkNotice({
           <Warning
             size={18}
             weight="bold"
-            className="shrink-0 text-amber-500"
+            className="shrink-0 text-(--warning)"
             aria-hidden="true"
           />
           <p className="m-0 min-w-0 flex-1">
@@ -145,7 +156,7 @@ export function KeptWorkNotice({
             className="h-8 px-3"
             variant="quiet"
             elevation="flat"
-            onClick={drafts.keepTheirs}
+            onClick={() => askThrowAway(drafts.keepTheirs)}
           >
             Keep theirs
           </Button>
@@ -162,7 +173,7 @@ export function KeptWorkNotice({
                 </p>
                 <Link
                   to={link.href}
-                  className="inline-flex h-8 items-center rounded-lg px-3 font-semibold text-(--accent) hover:underline"
+                  className="inline-flex h-8 items-center rounded-lg px-3 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
                 >
                   Open
                 </Link>
@@ -178,7 +189,7 @@ export function KeptWorkNotice({
                   className="h-8 px-3"
                   variant="quiet"
                   elevation="flat"
-                  onClick={() => drafts.forget(records)}
+                  onClick={() => askThrowAway(() => drafts.forget(records))}
                 >
                   Discard
                 </Button>

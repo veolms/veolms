@@ -12,21 +12,24 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type Ref,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { XIcon as X } from "@phosphor-icons/react/X";
 
 import { LeaveGuard } from "../editing/LeaveGuard";
-import { useModalLayer } from "./layers/useModalLayer";
 import { SlideOverFrame } from "./SlideOverPanel";
+import { SPLIT_FRAME_MAX_WIDTH } from "./splitFrame";
 import {
   SplitFrameGutter,
   SplitFramePane,
   useSplitFrameWidth,
 } from "./SplitFramePane";
 import { Drawer, DrawerContent, type DrawerDismissThen } from "./ui/drawer";
+import { useMovablePanelBody } from "./useMovablePanelBody";
 import { useSidePanelSwipe } from "./useSidePanelSwipe";
 import {
   useSidePanelVariant,
@@ -64,6 +67,9 @@ export interface SidePanelProps {
    * and never squeezes it under 720px. Narrower, it slides over the list.
    */
   wideList?: boolean;
+  /** With `wideList`: the item needs room too (a quiz with its questions), so
+   * the panel starts wider and the list may get narrower. */
+  wideItem?: boolean;
   /** `SidePanelHeader`, then the item, usually in a scrolling box. */
   children: ReactNode;
 }
@@ -99,13 +105,16 @@ const WIDE_LIST_MIN_WIDTH = 720;
 const SHELL_ALLOWANCE = 300;
 const WIDE_LIST_PANEL_MIN = 340;
 const WIDE_LIST_PANEL_MAX = 520;
+/** The same with `wideItem`. */
+const WIDE_ITEM_LIST_MIN_WIDTH = 592;
+const WIDE_ITEM_PANEL_WIDTH = 548;
 
 const subscribeToResize = (listener: () => void) => {
   window.addEventListener("resize", listener);
   return () => window.removeEventListener("resize", listener);
 };
 
-function useWideListPanelMax() {
+function useWideListPanelMax(wideItem: boolean) {
   const viewport = useSyncExternalStore(
     subscribeToResize,
     () => window.innerWidth,
@@ -114,8 +123,10 @@ function useWideListPanelMax() {
   return Math.max(
     WIDE_LIST_PANEL_MIN,
     Math.min(
-      WIDE_LIST_PANEL_MAX,
-      viewport - SHELL_ALLOWANCE - WIDE_LIST_MIN_WIDTH,
+      wideItem ? SPLIT_FRAME_MAX_WIDTH : WIDE_LIST_PANEL_MAX,
+      viewport -
+        SHELL_ALLOWANCE -
+        (wideItem ? WIDE_ITEM_LIST_MIN_WIDTH : WIDE_LIST_MIN_WIDTH),
     ),
   );
 }
@@ -136,6 +147,7 @@ const subscribeToWideList = (listener: () => void) => {
  * frame's edge. The page owns which item is open, normally in the address.
  */
 export function SidePanel(props: SidePanelProps) {
+  const { itemId, noun, onClose, step, children } = props;
   const size = useSidePanelVariant();
   const roomForWideList = useSyncExternalStore(
     subscribeToWideList,
@@ -144,34 +156,97 @@ export function SidePanel(props: SidePanelProps) {
   );
   const variant =
     size === "desktop" && props.wideList && !roomForWideList ? "tablet" : size;
-  // Read by a frame as it goes: closed, or only changed for another one?
-  const variantRef = useRef(variant);
-  variantRef.current = variant;
   // Stepping with the arrows can reach a row outside the screen.
   useEffect(() => {
     const frame = requestAnimationFrame(revealOpenRow);
     return () => cancelAnimationFrame(frame);
-  }, [props.itemId]);
-  if (variant === "desktop") return <DesktopPanel {...props} />;
-  if (!props.itemId) return null;
+  }, [itemId]);
+
   // Over the page the panel has a Back entry of its own: the address changes
   // beneath it.
-  const { onClose, step } = props;
-  const over: SidePanelProps = {
+  const overPage = variant !== "desktop";
+  const close = overPage ? () => beneathBackEntry(onClose) : onClose;
+  const steps =
+    overPage && step
+      ? {
+          ...step,
+          onPrev: () => beneathBackEntry(step.onPrev),
+          onNext: () => beneathBackEntry(step.onNext),
+        }
+      : step;
+
+  const dismissThenRef = useRef<DrawerDismissThen | null>(null);
+  const unsavedRef = useRef(false);
+  const leave = useLeave(dismissThenRef, unsavedRef);
+  // The phone's sheet slides away before it closes.
+  const sheetCloseRef = useRef<(() => void) | null>(null);
+  // Read by a frame as it goes: closed, or only changed for another one?
+  const variantRef = useRef(variant);
+  variantRef.current = variant;
+
+  // What the panel holds stays mounted while the frame around it changes.
+  const body = useMovablePanelBody(variant, Boolean(itemId));
+  // On the sheet each item arrives as a new one; elsewhere the page's own
+  // keys decide.
+  const [shown, setShown] = useState({ itemId, turn: 0 });
+  if (shown.itemId !== itemId)
+    setShown({
+      itemId,
+      turn: shown.turn + (variant === "phone" ? 1 : 0),
+    });
+
+  const frame = {
     ...props,
-    onClose: () => beneathBackEntry(onClose),
-    step: step && {
-      ...step,
-      onPrev: () => beneathBackEntry(step.onPrev),
-      onNext: () => beneathBackEntry(step.onNext),
-    },
+    onClose: close,
+    step: steps,
+    slot: body.dock,
+    unsavedRef,
+    dismissThenRef,
   };
-  return variant === "tablet" ? (
-    <TabletPanel {...over} />
-  ) : (
-    <PhonePanel {...over} variantRef={variantRef} />
+
+  return (
+    <>
+      {variant === "desktop" ? (
+        <DesktopPanel {...frame} />
+      ) : !itemId ? null : variant === "tablet" ? (
+        <TabletPanel {...frame} />
+      ) : (
+        <PhonePanel
+          {...frame}
+          closeRef={sheetCloseRef}
+          variantRef={variantRef}
+        />
+      )}
+      {itemId &&
+        body.element &&
+        createPortal(
+          <PanelBody
+            key={shown.turn}
+            itemId={itemId}
+            value={{
+              variant,
+              close:
+                variant === "phone" ? () => sheetCloseRef.current?.() : close,
+              step: steps,
+              noun,
+              leave: overPage ? leave : leaveAtOnce,
+              unsavedRef,
+            }}
+          >
+            {children}
+          </PanelBody>,
+          body.element,
+        )}
+    </>
   );
 }
+
+/** What each frame is given: the panel's props and where its content goes. */
+type PanelFrameProps = SidePanelProps & {
+  slot: Ref<HTMLDivElement>;
+  unsavedRef: RefObject<boolean>;
+  dismissThenRef: RefObject<DrawerDismissThen | null>;
+};
 
 function revealOpenRow() {
   // A list can draw its rows twice, for a table and for a phone.
@@ -184,6 +259,9 @@ function revealOpenRow() {
   if (top < 120 || bottom > window.innerHeight)
     row.scrollIntoView({ block: "center" });
 }
+
+const WRITING_BOX =
+  "input, textarea, select, [contenteditable=true], .cm-editor";
 
 /**
  * What the panel holds, with its keys: Esc closes it, ← and → step through
@@ -208,20 +286,23 @@ function PanelBody({
   // The address changed under the panel: its Back entry goes on top again.
   useEffect(scheduleActiveLayerRestoration, [itemId]);
 
+  // Read at the closing: a change of frame is not one.
+  const takesFocusRef = useRef(takesFocus);
+  takesFocusRef.current = takesFocus;
   useEffect(() => {
-    if (!takesFocus) return undefined;
     const body = bodyRef.current;
     const opener = document.activeElement;
     return () => {
       const active = document.activeElement;
       if (
+        takesFocusRef.current &&
         opener instanceof HTMLElement &&
         opener.isConnected &&
         (!active || active === document.body || body?.contains(active))
       )
         opener.focus({ preventScroll: true });
     };
-  }, [takesFocus]);
+  }, []);
   useEffect(() => {
     const body = bodyRef.current;
     if (takesFocus && body && !body.contains(document.activeElement))
@@ -238,11 +319,7 @@ function PanelBody({
       )
         return;
       const target = event.target instanceof Element ? event.target : null;
-      if (
-        target?.closest(
-          "input, textarea, select, [contenteditable=true], .cm-editor, [role=menu], [role=listbox]",
-        )
-      )
+      if (target?.closest(`${WRITING_BOX}, [role=menu], [role=listbox]`))
         return;
       const covered = [
         ...document.querySelectorAll(
@@ -264,7 +341,21 @@ function PanelBody({
       tabIndex={-1}
       // The page's tabs leave the arrow keys pressed in here alone.
       data-arrow-keys-owner
+      // A page with its own Escape (Settings) leaves it to the panel.
+      data-side-panel
       className="flex min-h-0 flex-1 flex-col outline-none"
+      // Over the page the pop-up layer closes on Escape even while writing:
+      // taken here first, as on a desktop.
+      onKeyDown={(event) => {
+        const target = event.target as Element;
+        if (
+          event.key === "Escape" &&
+          variant !== "desktop" &&
+          event.currentTarget.contains(target) &&
+          target.closest(WRITING_BOX)
+        )
+          event.preventDefault();
+      }}
     >
       <SidePanelContext value={value}>{children}</SidePanelContext>
     </div>
@@ -282,23 +373,18 @@ function DesktopPanel({
   onReopen,
   reopenId,
   shortcut,
-  step,
   wideList = false,
-  children,
-}: SidePanelProps) {
+  wideItem = false,
+  slot,
+  unsavedRef,
+}: PanelFrameProps) {
   const open = Boolean(itemId);
-  const unsavedRef = useRef(false);
   // The gutter reopens the one shown last.
   const lastIdRef = useRef<string | null>(null);
   if (itemId) lastIdRef.current = itemId;
   // The page says whether the panel is open; the gutter can change it too.
   // Following the page must not report back to it as a change of the user's.
   const followingPageRef = useRef(false);
-  const followPage = (nowCollapsed: boolean) => {
-    followingPageRef.current = true;
-    setCollapsed(nowCollapsed);
-    followingPageRef.current = false;
-  };
   const {
     paneRef,
     contentRef,
@@ -310,13 +396,18 @@ function DesktopPanel({
     storageKey,
     closedLabel: `${capitalize(noun)} panel closed`,
     defaultCollapsed: !open,
+    defaultWidth: wideItem ? WIDE_ITEM_PANEL_WIDTH : undefined,
     onCollapsedChange: (nowCollapsed) => {
       if (followingPageRef.current) return;
       if (nowCollapsed) {
-        // Unsaved typing: the pane stays while the question is asked, and
-        // closes with the item if the person leaves.
-        if (unsavedRef.current) followPage(false);
         onClose();
+        // Unsaved typing: the close is being asked about, so the panel stays
+        // out for the answer.
+        if (unsavedRef.current) {
+          followingPageRef.current = true;
+          setCollapsed(false);
+          followingPageRef.current = false;
+        }
       } else {
         const target = lastIdRef.current ?? reopenId;
         if (target) onReopen(target);
@@ -326,10 +417,12 @@ function DesktopPanel({
   });
   useEffect(() => {
     if (collapsed === !open) return;
-    followPage(!open);
+    followingPageRef.current = true;
+    setCollapsed(!open);
+    followingPageRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- follows `open` only
   }, [open]);
-  const wideListMax = useWideListPanelMax();
+  const wideListMax = useWideListPanelMax(wideItem);
 
   return (
     <SplitFramePane
@@ -361,22 +454,9 @@ function DesktopPanel({
           ref={contentRef}
           className="flex min-h-0 w-full min-w-75 shrink-0 flex-col"
         >
-          {/* A drag past the closing point must not drop unsaved typing. */}
-          {itemId && (!collapsed || unsavedRef.current) && (
-            <PanelBody
-              itemId={itemId}
-              value={{
-                variant: "desktop",
-                close: onClose,
-                step,
-                noun,
-                leave: leaveAtOnce,
-                unsavedRef,
-              }}
-            >
-              {children}
-            </PanelBody>
-          )}
+          {/* Kept while a drag has it shut: unmounting would empty a form
+              before anything could ask. */}
+          {itemId && <div ref={slot} className="contents" />}
         </div>
       </div>
     </SplitFramePane>
@@ -384,43 +464,25 @@ function DesktopPanel({
 }
 
 function TabletPanel({
-  itemId,
   noun,
   onClose,
-  step,
-  children,
-}: SidePanelProps) {
-  const panelRef = useRef<HTMLElement | null>(null);
-  const unsavedRef = useRef(false);
-  const dismissThenRef = useRef<DrawerDismissThen | null>(null);
-  const leave = useLeave(dismissThenRef, unsavedRef);
-  const dismissThen = useModalLayer(panelRef, () => {
-    onClose();
-    return !unsavedRef.current;
-  });
-  useImperativeHandle(dismissThenRef, () => dismissThen, [dismissThen]);
+  slot,
+  unsavedRef,
+  dismissThenRef,
+}: PanelFrameProps) {
   return (
     <SlideOverFrame
       label={`${capitalize(noun)} details`}
-      onClose={onClose}
-      className="max-w-[min(560px,calc(100vw-3rem))] outline-none"
+      onClose={() => {
+        onClose();
+        return !unsavedRef.current;
+      }}
+      className="max-w-[min(560px,calc(100vw-3rem))]"
       // A light dim, no blur: the list stays readable behind the panel.
       backdropClassName="bg-black/35"
-      panelRef={panelRef}
+      dismissThenRef={dismissThenRef}
     >
-      <PanelBody
-        itemId={itemId!}
-        value={{
-          variant: "tablet",
-          close: onClose,
-          step,
-          noun,
-          leave,
-          unsavedRef,
-        }}
-      >
-        {children}
-      </PanelBody>
+      <div ref={slot} className="contents" />
     </SlideOverFrame>
   );
 }
@@ -434,18 +496,22 @@ function PhonePanel({
   noun,
   onClose,
   step,
-  children,
+  slot,
+  unsavedRef,
+  dismissThenRef,
+  closeRef,
   variantRef,
-}: SidePanelProps & { variantRef: RefObject<SidePanelVariant> }) {
+}: PanelFrameProps & {
+  closeRef: Ref<() => void>;
+  variantRef: RefObject<SidePanelVariant>;
+}) {
   const [open, setOpen] = useState(true);
   const [stop, setStop] = useState<number | null>(PHONE_REST);
-  const dismissThenRef = useRef<DrawerDismissThen | null>(null);
-  const unsavedRef = useRef(false);
-  const leave = useLeave(dismissThenRef, unsavedRef);
   const close = useCallback(() => {
     if (unsavedRef.current) onClose();
     else setOpen(false);
-  }, [onClose]);
+  }, [onClose, unsavedRef]);
+  useImperativeHandle(closeRef, () => close, [close]);
   const swipe = useSidePanelSwipe(step);
   const [openedFrom] = useState(() => document.activeElement);
 
@@ -454,17 +520,6 @@ function PhonePanel({
       open={open}
       onOpenChange={(nextOpen, eventDetails) => {
         if (nextOpen) return;
-        // A pop-up is open over the sheet: its Escape, not the sheet's.
-        if (
-          eventDetails.reason === "escape-key" &&
-          document.querySelector(
-            "[aria-modal=true]:not([data-slot=drawer-popup])",
-          )
-        ) {
-          eventDetails.cancel();
-          eventDetails.allowPropagation();
-          return;
-        }
         if (unsavedRef.current) eventDetails.cancel();
         close();
       }}
@@ -509,19 +564,7 @@ function PhonePanel({
             key={itemId}
             className={`flex min-h-0 flex-1 flex-col ${swipe.enterClassName}`}
           >
-            <PanelBody
-              itemId={itemId!}
-              value={{
-                variant: "phone",
-                close,
-                step,
-                noun,
-                leave,
-                unsavedRef,
-              }}
-            >
-              {children}
-            </PanelBody>
+            <div ref={slot} className="contents" />
           </div>
         </div>
       </DrawerContent>

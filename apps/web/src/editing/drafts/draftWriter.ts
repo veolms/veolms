@@ -1,4 +1,5 @@
 import { storageUnavailable, writeBatch } from "./draftDb";
+import { isTabAlive, tabId } from "./tabLock";
 import type { KeptRecord } from "./types";
 
 /** While values keep changing, at most one write this often. */
@@ -13,6 +14,10 @@ const waiting = new Map<string, KeptRecord | null>();
  * a strict write sends them again, so the disk has them all.
  */
 const unsynced = new Map<string, KeptRecord | null>();
+/** In the write that runs now. */
+let writing: ReadonlyMap<string, KeptRecord | null> = new Map();
+/** This tab has a copy under `LEFT_PREFIX`. */
+let leftCopy = false;
 let running: Promise<void> | null = null;
 let batchTimer: ReturnType<typeof setTimeout> | null = null;
 let settleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -44,6 +49,54 @@ export function onWriteFailing(
   return () => void failingListeners.delete(listener);
 }
 
+/**
+ * What had not reached the database when a tab went away, one entry per tab:
+ * a write begun then does not always arrive, and typing can be waiting behind
+ * a write to a slow disk. localStorage is written before the page goes.
+ */
+const LEFT_PREFIX = "veolms-editor-drafts-left:";
+
+/** Copies what is not in the database yet, or drops the copy once all is. */
+function copyLeft(): void {
+  const owed = [...writing, ...waiting];
+  try {
+    if (owed.length > 0) {
+      localStorage.setItem(LEFT_PREFIX + tabId, JSON.stringify(owed));
+      leftCopy = true;
+    } else if (leftCopy) {
+      localStorage.removeItem(LEFT_PREFIX + tabId);
+      leftCopy = false;
+    }
+  } catch {
+    // Too large, or no storage: the database write is all there is.
+  }
+}
+
+/** Puts what closed tabs left behind (`copyLeft`) in the database. */
+export async function takeLeft(): Promise<void> {
+  try {
+    const names = Object.keys(localStorage).filter((name) =>
+      name.startsWith(LEFT_PREFIX),
+    );
+    for (const name of names) {
+      // A tab only hidden writes its own.
+      if (await isTabAlive(name.slice(LEFT_PREFIX.length))) continue;
+      // Oldest first, so a key's newest entry is the one that stays.
+      const left = new Map<string, KeptRecord | null>(
+        JSON.parse(localStorage.getItem(name) ?? "[]"),
+      );
+      const stored = await writeBatch(
+        [...left.values()].filter((record) => record !== null),
+        [...left].filter(([, record]) => !record).map(([key]) => key),
+        false,
+      );
+      if (stored) localStorage.removeItem(name);
+    }
+  } catch {
+    // Unreadable or no storage: the page opens with what the database has.
+  }
+}
+
 /** Whether everything reached storage; what did not stays waiting. */
 async function writeOnce(strict: boolean): Promise<boolean> {
   // One entry per key: the newest wins (a later delete over an older put).
@@ -51,6 +104,7 @@ async function writeOnce(strict: boolean): Promise<boolean> {
   if (strict) unsynced.clear();
   else for (const [key, record] of waiting) unsynced.set(key, record);
   waiting.clear();
+  writing = batch;
   const puts: KeptRecord[] = [];
   const deletes: string[] = [];
   for (const [key, record] of batch) {
@@ -59,6 +113,7 @@ async function writeOnce(strict: boolean): Promise<boolean> {
   }
   // Puts go before deletes; a failed batch is queued again whole (below).
   const done = await writeBatch(puts, deletes, strict);
+  writing = new Map();
   // No storage at all: nothing was kept, and trying again is pointless (the
   // page says so: see the provider's `unavailable`).
   if (storageUnavailable()) return false;
@@ -70,6 +125,8 @@ async function writeOnce(strict: boolean): Promise<boolean> {
     }
     for (const key of deletes) if (!waiting.has(key)) waiting.set(key, null);
   }
+  // The page came back (it was only hidden): its copy is out of date now.
+  if (leftCopy) copyLeft();
   return done;
 }
 
@@ -132,10 +189,15 @@ function listen() {
   // a reload then loses that typing. Waiting for the disk is left to a
   // pause (SETTLE_MS) and to the tab going away.
   window.addEventListener("focusout", () => void flush(false), true);
-  // Hiding the tab, or the page going away: write to disk.
-  window.addEventListener("pagehide", () => void flush(true));
+  // Hiding the tab, or the page going away: write to disk, with a copy of
+  // what may not get there.
+  const leave = () => {
+    copyLeft();
+    void flush(true);
+  };
+  window.addEventListener("pagehide", leave);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") void flush(true);
+    if (document.visibilityState === "hidden") leave();
   });
 }
 

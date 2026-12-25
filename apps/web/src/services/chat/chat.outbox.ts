@@ -829,9 +829,7 @@ export function resumeOutbox(client: QueryClient, viewerId: string) {
           height: meta.height,
           file: bytes,
           previewUrl:
-            blob && (meta.kind === "image" || meta.kind === "video")
-              ? URL.createObjectURL(blob)
-              : null,
+            blob && meta.kind !== "file" ? URL.createObjectURL(blob) : null,
           progress: meta.attachment ? 1 : 0,
           attachment: meta.attachment ?? null,
         };

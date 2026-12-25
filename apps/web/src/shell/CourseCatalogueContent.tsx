@@ -174,6 +174,7 @@ export function CourseCatalogueContent({
         hasNextPage={!needsCompleteCourseList && pagedCourseQuery.hasNextPage}
         isFetchingNextPage={pagedCourseQuery.isFetchingNextPage}
         onLoadMore={() => void pagedCourseQuery.fetchNextPage()}
+        loadMoreFailed={pagedCourseQuery.isFetchNextPageError}
         onWishlist={toggleWishlist}
         onOpenCourse={onOpenCourse}
         onEditIntent={prepareCourseEditorEdit}

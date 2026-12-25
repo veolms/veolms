@@ -120,6 +120,7 @@ export default function AuthCallbackRoute() {
       <section aria-labelledby={AUTH_CARD_HEADING_ID} className="auth-card">
         <AuthProgress
           detail="You can close this window if it stays open."
+          finished
           title="Continuing in ProCodrr"
         />
       </section>

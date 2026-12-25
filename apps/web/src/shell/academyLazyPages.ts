@@ -15,7 +15,6 @@ import {
   notificationsPageBody,
   ordersPageBody,
   platformPageBody,
-  studentDetailsPageBody,
   studentsPageBody,
   teamPageBody,
 } from "../routing/staffPageBodies";
@@ -165,7 +164,6 @@ export const QuizDirectAttemptPage = lazy(() =>
   })),
 );
 export const StudentsPage = studentsPageBody.Body;
-export const StudentDetailsPage = studentDetailsPageBody.Body;
 export const ProgressPage = lazy(() =>
   import("../progress/ProgressPage").then((module) => ({
     default: module.ProgressPage,
@@ -177,11 +175,6 @@ export const PublicProfilePageRoute = lazy(() =>
   })),
 );
 export const PlatformPage = platformPageBody.Body;
-export const WorkshopBuilderPage = lazy(() =>
-  import("../workshops/WorkshopBuilderPage").then((module) => ({
-    default: module.WorkshopBuilderPage,
-  })),
-);
 export const WorkshopsAccessDenied = lazy(() =>
   import("../workshops/WorkshopsAccessDenied").then((module) => ({
     default: module.WorkshopsAccessDenied,

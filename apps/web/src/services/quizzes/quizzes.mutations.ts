@@ -8,6 +8,8 @@ import type {
   CreateQuizQuestionRequest,
   CreateQuizRequest,
   CreateQuizWithQuestionsRequest,
+  Quiz,
+  QuizSummary,
   RestoreQuizRequest,
   SetQuizCoursePricingRequest,
   UpdateQuizAssignmentRequest,
@@ -26,6 +28,26 @@ import { trackAnalyticsEvent } from "../../lib/analytics-track";
  */
 function refreshNoteLinks(qc: ReturnType<typeof useQueryClient>) {
   void qc.invalidateQueries({ queryKey: lessonNotesKeys.allLinks() });
+}
+
+/**
+ * A save's answer is the saved quiz: it goes straight into the cache, and
+ * into its row of the quiz list, which stands beside the open quiz.
+ */
+function keepSavedQuiz(qc: QueryClient, quiz: Quiz) {
+  qc.setQueryData(quizKeys.detail(quiz.id), quiz);
+  qc.setQueryData<QuizSummary[]>(quizKeys.mine(), (rows) =>
+    rows?.map((row) =>
+      row.id === quiz.id
+        ? {
+            ...row,
+            title: quiz.title,
+            questionCount:
+              quiz.editableVersion?.questions.length ?? row.questionCount,
+          }
+        : row,
+    ),
+  );
 }
 
 export function useCreateQuiz() {
@@ -54,11 +76,8 @@ export function useUpdateQuiz() {
   return useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: UpdateQuizRequest }) =>
       quizzesService.update(id, payload),
-    // The response is the saved quiz. It goes straight into the cache;
-    // refetching the same quiz after every autosave only repeated the read.
-    onSuccess: (data, vars) => {
-      qc.setQueryData(quizKeys.detail(vars.id), data);
-    },
+    // Refetching the same quiz after every autosave only repeated the read.
+    onSuccess: (data) => keepSavedQuiz(qc, data),
   });
 }
 export function useAddQuizQuestion() {
@@ -71,9 +90,7 @@ export function useAddQuizQuestion() {
       id: string;
       payload: CreateQuizQuestionRequest;
     }) => quizzesService.addQuestion(id, payload),
-    onSuccess: (data, vars) => {
-      qc.setQueryData(quizKeys.detail(vars.id), data);
-    },
+    onSuccess: (data) => keepSavedQuiz(qc, data),
   });
 }
 export function useUpdateQuizQuestion() {
@@ -108,6 +125,7 @@ export function useDeleteQuizQuestion() {
     // crashed on its next render.
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: quizKeys.detail(vars.quizId) });
+      void qc.invalidateQueries({ queryKey: quizKeys.mine() });
     },
   });
 }

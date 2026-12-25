@@ -42,7 +42,7 @@ export function StatCard({
           {label}
         </p>
         {icon ? (
-          <span className="flex size-6 sm:size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+          <span className="flex size-6 sm:size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
             {icon}
           </span>
         ) : null}
