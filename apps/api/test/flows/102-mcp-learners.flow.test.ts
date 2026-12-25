@@ -415,7 +415,10 @@ await test("a learner becomes a helper, whose account is paused, moved and close
   assert.equal((await of(riyaCode))!.status, "suspended");
   await confirmed("edit_helper", { helper: first, belongsTo: kabirCode });
   assert.equal((await of(kabirCode))!.account.learnerCode, first);
-  const made = await confirmed("make_helper", { learner: riyaCode });
+  const made = await confirmed("make_helper", {
+    learner: riyaCode,
+    email: `second.${riya.email}`,
+  });
   assert.match(JSON.stringify(made.changes), /@/u, "the page has the email");
   await confirmed("remove_helper", { helper: first });
   assert.equal(await of(kabirCode), undefined);

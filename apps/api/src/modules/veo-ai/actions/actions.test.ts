@@ -137,6 +137,7 @@ const services = (
     fileName: async () => "timers.mp4",
     openImports: async () => [],
     justSent: async () => [],
+    storedFiles: async () => ({}),
     runEstimate: async () => ({
       lectures: 3,
       quizzes: 3,

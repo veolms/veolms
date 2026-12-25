@@ -48,6 +48,8 @@ export interface Look {
   subject?: string;
   /** A second one, like the learner a helper account goes to. */
   object?: string;
+  /** The stored files it names, by size and mark; filled in by `lookWith`. */
+  files?: Record<string, string>;
   /** A lab whose tests the person's browser runs before the click counts. */
   runs?: { labId: string; suiteHash: string };
 }
@@ -128,11 +130,20 @@ export const stampOf = ({
   before,
   subject,
   object,
+  files,
 }: Look): string =>
   crypto
     .createHash("sha256")
     .update(
-      canonical({ says, page, live: live ?? false, before, subject, object }),
+      canonical({
+        says,
+        page,
+        live: live ?? false,
+        before,
+        subject,
+        object,
+        files,
+      }),
     )
     .digest("hex");
 
@@ -191,6 +202,19 @@ const idsIn = (value: unknown): string[] =>
     .toLowerCase()
     .match(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/gu) ?? [];
 
+/** The look that a Confirm is about, with the files as they are stored now: a
+ * file replaced after the ask makes it another request. */
+export async function withFiles<In>(
+  spec: Pick<ActionSpec<In>, "removes">,
+  { storedFiles }: ReadToolServices,
+  input: In,
+  look: Look,
+): Promise<Look> {
+  if (spec.removes) return look;
+  const files = await storedFiles(idsIn([input, look.before, look.after]));
+  return Object.keys(files).length ? { ...look, files } : look;
+}
+
 /** Refused while the app could still send another file to the same address:
  * the person would confirm one file and learners would get the other. */
 async function filesAreFinal(
@@ -232,7 +256,7 @@ export function defineAction<In>(spec: ActionSpec<In>): ActionJob<In> {
     await spec.calls(input, look);
     if (!spec.removes)
       await filesAreFinal(services, actor, [input, look.before, look.after]);
-    return draftOf(spec, input, look);
+    return draftOf(spec, input, await withFiles(spec, services, input, look));
   };
   const common = {
     name: nameOf(spec),

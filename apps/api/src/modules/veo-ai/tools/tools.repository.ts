@@ -256,6 +256,23 @@ export async function listOpenImports(
   return rows.flatMap((row) => (row.lesson_id ? [row.lesson_id] : []));
 }
 
+/** Where those of these files lie that our own storage keeps.
+ * shortcut: a video at Veo Media is not compared, only its upload address's
+ * end is waited for; compare it too when Veo Media tells a file's size and
+ * mark. */
+export async function listStoredKeys(
+  database: DatabaseExecutor,
+  mediaIds: readonly string[],
+): Promise<{ id: string; storage_key: string }[]> {
+  if (mediaIds.length === 0) return [];
+  return await database
+    .selectFrom("media_assets")
+    .select(["id", "storage_key"])
+    .where("id", "in", [...mediaIds])
+    .where("storage_provider", "=", "s3")
+    .execute();
+}
+
 /** The names of those files that are still on their way, or that an AI app of
  * this person got an upload address for while it can still be used. */
 export async function listJustSent(

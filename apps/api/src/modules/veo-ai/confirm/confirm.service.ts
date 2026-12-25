@@ -16,6 +16,7 @@ import {
   changesOf,
   contextFor,
   stampOf,
+  withFiles,
   type LabRun,
   type Look,
 } from "../actions/action.ts";
@@ -121,9 +122,11 @@ export function createConfirmService({
         "CONFIRM_CHANGED",
         "ProCodrr changed since your chat asked. Ask again.",
       );
-    const look = await spec.look(
-      contextFor(jobs.readServices, actor),
+    const look = await withFiles(
+      spec,
+      jobs.readServices,
       input.data,
+      await spec.look(contextFor(jobs.readServices, actor), input.data),
     );
     const calls = await spec.calls(input.data, look, labRun);
     return {

@@ -1,6 +1,7 @@
 import type { Permission } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import { sql, type Kysely } from "kysely";
+import { mapWithConcurrency } from "../../../lib/concurrency.ts";
 import { AppError } from "../../../lib/errors.ts";
 import { COURSE_ADMIN_ACTIONS } from "../actions/course-admin.actions.ts";
 import { COURSE_EXTRAS_ACTIONS } from "../actions/course-extras.actions.ts";
@@ -65,6 +66,7 @@ import {
   findFileName,
   isPartSoldAlone,
   listJustSent,
+  listStoredKeys,
   listOpenImports,
   findLessonQuizId,
   findStaffName,
@@ -145,6 +147,7 @@ export function createToolRunnerDeps(
     | "fileName"
     | "openImports"
     | "justSent"
+    | "storedFiles"
     | "learner"
     | "usernamesLike"
     | "idsOfUsernames"
@@ -197,6 +200,20 @@ export function createToolRunnerDeps(
       findFileName(database, courseId, mediaId, userId),
     openImports: (courseId) => listOpenImports(database, courseId),
     justSent: (mediaIds, userId) => listJustSent(database, mediaIds, userId),
+    storedFiles: async (mediaIds) => {
+      const { storage } = built;
+      if (!storage) return {};
+      const files = await listStoredKeys(database, mediaIds);
+      return Object.fromEntries(
+        await mapWithConcurrency(files, 8, async ({ id, storage_key }) => {
+          const head = await storage.headObject(storage_key);
+          return [
+            id,
+            head ? `${head.contentLength} ${head.etag}` : "not there",
+          ] as const;
+        }),
+      );
+    },
     learner: async (staffId, code) => {
       const found = await learnerOf(database, staffId, code);
       if (!found) throw learnerNotFound();
@@ -290,6 +307,7 @@ export function createToolRunnerDeps(
     fileName: services.fileName,
     openImports: services.openImports,
     justSent: services.justSent,
+    storedFiles: services.storedFiles,
     runEstimate: services.runEstimate,
     learner: services.learner,
   };
