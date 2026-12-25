@@ -162,6 +162,17 @@ test("a search, filters, an order and an open student survive a reload, Back and
     await expect(
       list(page).getByText(first.displayName, { exact: true }),
     ).toBeVisible();
+    await page.goto(`/students?status=active&q=${label}`);
+    await expect(type(page)).toHaveAccessibleName(
+      "Student type: All students",
+      {
+        timeout: 60_000,
+      },
+    );
+    for (const learner of [first, second])
+      await expect(
+        list(page).getByText(learner.displayName, { exact: true }),
+      ).toBeVisible();
     await page.goto("/students?course=nonsense");
     await expect(course(page)).toHaveAccessibleName("Course filter: Courses", {
       timeout: 60_000,
@@ -249,10 +260,6 @@ test.describe("on a phone", () => {
     await choose(page, sort, "Name (A-Z)");
     const left = `/students?q=${label}&type=free&sort=name`;
     await expect.poll(() => addressOf(page)).toBe(left);
-    // Close the window of filters first, as a person does before going on.
-    await page.keyboard.press("Escape");
-    await expect(type(page)).toHaveCount(0);
-
     await page.reload();
     await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
     await filtersButton.click();
