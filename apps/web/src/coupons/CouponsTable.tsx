@@ -136,7 +136,7 @@ export function CouponsTable({
               key={coupon.id}
               data-open={open ? "" : undefined}
               // `item-look` marks a list row for SidePanel and the menus.
-              className={`item-look relative flex items-center gap-4.5 px-5.5 py-3.5 transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[750px]/coupons:gap-3.5 @max-[750px]/coupons:px-4.5 group-data-compact/coupons:gap-3 group-data-compact/coupons:px-3.5 @max-[399px]/coupons:gap-2! @max-[399px]/coupons:px-2.5! @max-[370px]/coupons:py-3! @max-[358px]/coupons:gap-1.75! @max-[358px]/coupons:px-2.25! ${openRowLineClasses}`}
+              className={`item-look relative flex items-center gap-4.5 px-5.5 py-3.5 transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[750px]/coupons:gap-3.5 @max-[750px]/coupons:px-4.5 group-data-compact/coupons:gap-3 group-data-compact/coupons:px-3.5 @max-[370px]/coupons:gap-2.5! @max-[370px]/coupons:p-3! @max-[310px]/coupons:gap-1.75! @max-[310px]/coupons:px-2.25! ${openRowLineClasses}`}
             >
               <CouponTicketStub
                 discountType={coupon.discountType}
@@ -174,9 +174,7 @@ export function CouponsTable({
               <div className="w-28 shrink-0 group-data-compact/coupons:hidden">
                 <CouponStatusWord status={status} />
               </div>
-              {/* In a narrow list the empty edges of the buttons and of the
-                  arrow make room for the whole date. */}
-              <div className="relative flex shrink-0 items-center justify-end group-data-compact/coupons:-ml-3 group-data-wide/coupons:gap-4.5">
+              <div className="relative flex shrink-0 items-center justify-end gap-1 group-data-wide/coupons:gap-4.5">
                 <CouponCopyButton code={coupon.code} setNotice={setNotice} />
                 {onToggleStatus ? (
                   <ToggleSwitch
@@ -188,7 +186,7 @@ export function CouponsTable({
                 ) : null}
               </div>
               {onEditCoupon ? (
-                <span className="shrink-0 group-data-compact/coupons:-ml-1 @max-[399px]/coupons:-mr-1">
+                <span className="shrink-0 group-data-compact/coupons:hidden">
                   <PanelRowArrow />
                 </span>
               ) : null}
