@@ -31,6 +31,18 @@ export async function findHomePageSettings(
   return row ? { settings: row.settings, updatedAt: row.updated_at } : null;
 }
 
+/**
+ * Held until the transaction ends, so writers of the one settings row take
+ * turns, also before the row exists.
+ */
+export async function lockHomePageSettings(
+  transaction: Kysely<Database>,
+): Promise<void> {
+  await sql`select pg_advisory_xact_lock(hashtext('veolms:home-page-settings'))`.execute(
+    transaction,
+  );
+}
+
 export async function saveHomePageSettings(
   database: Kysely<Database>,
   input: { settings: unknown; updatedBy: string | null },

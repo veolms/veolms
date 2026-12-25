@@ -3,6 +3,7 @@
  * with its own report and stays internal, and unsaved text of a legal page is
  * asked about before another page takes its place.
  */
+import type { CreateSupportTicketResponse } from "@veolms/contracts";
 import { PORTS } from "./support/ports";
 import { expect, test } from "./support/test";
 
@@ -21,7 +22,9 @@ test("a half-written note waits with its own report", async ({
       data: { kind: "problem", category: "bug", content },
     });
     expect(reported.status()).toBe(201);
-    const { data } = (await reported.json()) as { data: { id: string } };
+    const { data } = (await reported.json()) as {
+      data: CreateSupportTicketResponse;
+    };
     tickets.push({ id: data.id, content });
   }
   const [first, second] = tickets as [
