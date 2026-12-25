@@ -13,26 +13,6 @@ type Coupon = NonNullable<
   Awaited<ReturnType<typeof couponRepo.findCouponById>>
 >;
 
-/** Uses of a coupon by unpaid orders of everyone but this person. */
-async function heldByOthers(
-  database: DatabaseExecutor,
-  couponId: string,
-  userId: string | null,
-  now: Date,
-): Promise<number> {
-  const [all, own] = await Promise.all([
-    orderRepo.countPendingOrdersUsingCoupon(database, { couponId, now }),
-    userId
-      ? orderRepo.countPendingOrdersUsingCoupon(database, {
-          couponId,
-          userId,
-          now,
-        })
-      : 0,
-  ]);
-  return all - own;
-}
-
 async function couponState(
   database: DatabaseExecutor,
   coupon: Coupon,
@@ -45,7 +25,11 @@ async function couponState(
   if (
     coupon.global_usage_limit !== null &&
     (await couponRepo.countCouponRedemptionsGlobal(database, coupon.id)) +
-      (await heldByOthers(database, coupon.id, userId, now)) >=
+      (await orderRepo.countPendingOrdersUsingCoupon(database, {
+        couponId: coupon.id,
+        exceptUserId: userId ?? undefined,
+        now,
+      })) >=
       coupon.global_usage_limit
   ) {
     return "ended";
