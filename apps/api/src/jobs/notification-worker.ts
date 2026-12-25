@@ -103,9 +103,12 @@ try {
             .where("course_id", "=", courseId)
             .executeTakeFirst()
         )?.quiz_notifications_enabled === true,
-      listWorkshopRegistrantUserIds: (workshopId) =>
-        listWorkshopAudienceUserIds(database, workshopId, (courseId) =>
-          audience.listActiveUserIdsForCourse(courseId),
+      listWorkshopRegistrantUserIds: (workshopId, before) =>
+        listWorkshopAudienceUserIds(
+          database,
+          workshopId,
+          (courseId) => audience.listActiveUserIdsForCourse(courseId),
+          before,
         ),
       listAllLearnerUserIds: () => listAllLearnerUserIds(database),
       listPermissionHolderUserIds: (permissionKey) =>

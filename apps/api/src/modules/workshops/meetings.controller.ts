@@ -32,19 +32,23 @@ export function createMeetingsController(meetings: MeetingsService) {
       );
     },
     async getOne(request: FastifyRequest) {
-      return await meetings.get(meetingIdOf(request));
+      return await meetings.get(meetingIdOf(request), request.user!.id);
     },
     async update(request: FastifyRequest) {
       return await meetings.update(
         meetingIdOf(request),
+        request.user!.id,
         request.body as UpdateMeetingRequest,
       );
+    },
+    async cancel(request: FastifyRequest) {
+      return await meetings.cancel(meetingIdOf(request), request.user!.id);
     },
     async invite(request: FastifyRequest) {
       return await meetings.invite(
         meetingIdOf(request),
         (request.body as InviteMeetingBody).userIds,
-        actorOf(request).name,
+        actorOf(request),
         (request.body as InviteMeetingBody).notify ?? "calendar",
       );
     },

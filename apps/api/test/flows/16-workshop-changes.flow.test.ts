@@ -19,6 +19,9 @@ const admin = await signedInAdmin(flow);
 const { renderNotificationTemplate } =
   await import("../../src/modules/notifications/notifications.templates.ts");
 
+const { listWorkshopAudienceUserIds } =
+  await import("../../src/modules/workshops/workshop-audience.ts");
+
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
@@ -112,6 +115,14 @@ await test("moving a session of a published workshop tells registrants once; a s
   assert.equal(payload.change, "rescheduled");
   assert.equal(payload.startsAt, movedStart.toISOString());
 
+  // The number on the Save button is the number who are told.
+  const told = await listWorkshopAudienceUserIds(
+    flow.database,
+    workshop.id,
+    async () => [],
+  );
+  assert.equal(moved.body.data?.invitedCount, told.length);
+
   const rendered = renderNotificationTemplate(
     "workshop.updated",
     {
@@ -189,6 +200,46 @@ await test("cancelling a published workshop tells registrants with the reason; a
   );
   assert.equal(draftCancel.status, 200);
   assert.equal((await updates(draft.body.data!.id)).length, 0);
+});
+
+await test("a new time saved with a new price tells whom the workshop was for", async () => {
+  const workshop = await publishedWorkshop(admin, "Now it costs");
+  await signedUpLearner(flow, "wspricemove");
+  const before = await admin.get<WorkshopAdmin>(
+    `/v1/workshops/admin/${workshop.id}`,
+  );
+  const session = workshop.sessions[0]!;
+  const start = new Date(new Date(session.startsAt).getTime() + DAY);
+  const saved = await admin.patch<WorkshopAdmin>(
+    `/v1/workshops/admin/${workshop.id}`,
+    {
+      priceMinor: 50_000,
+      sessions: [
+        {
+          id: session.id,
+          startsAt: start.toISOString(),
+          endsAt: new Date(start.getTime() + HOUR).toISOString(),
+          timeZone: session.timeZone,
+          joinUrl: "https://meet.google.com/chg-test-abc",
+        },
+      ],
+    },
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const [event] = await updates(workshop.id);
+  const { audienceBefore } = event!.payload as {
+    audienceBefore: { courseId: string | null; priceMinor: number | null };
+  };
+  assert.deepEqual(audienceBefore, { courseId: null, priceMinor: null });
+  const told = await listWorkshopAudienceUserIds(
+    flow.database,
+    workshop.id,
+    async () => [],
+    audienceBefore,
+  );
+  // The number that stood on the Save button.
+  assert.equal(told.length, before.body.data?.invitedCount);
+  assert.ok(told.length > 0);
 });
 
 await flow.close();

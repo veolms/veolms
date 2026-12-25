@@ -163,6 +163,8 @@ const { createNotificationProcessor } =
   await import("../../src/modules/notifications/index.ts");
 const { createWorkshopInviteBuilder } =
   await import("../../src/modules/workshops/workshop-invites.ts");
+const { listWorkshopAudienceUserIds } =
+  await import("../../src/modules/workshops/workshop-audience.ts");
 
 const quiet = {
   level: "silent",
@@ -188,7 +190,11 @@ const worker = createNotificationProcessor({
     database: flow.database,
     from: config.EMAIL_FROM,
   }),
-  handlers: { listActiveCourseRecipientUserIds: async () => [] },
+  handlers: {
+    listActiveCourseRecipientUserIds: async () => [],
+    listWorkshopRegistrantUserIds: (workshopId: string) =>
+      listWorkshopAudienceUserIds(flow.database, workshopId, async () => []),
+  },
   recipients: {
     findRecipient: async (id: string) => {
       const user = await flow.database
@@ -330,8 +336,6 @@ await test("'my meetings' lists the ones a person hosts or is invited to, nobody
 });
 
 await test("a meeting's notices and reminders go to the people invited, not every learner", async () => {
-  const { listWorkshopAudienceUserIds } =
-    await import("../../src/modules/workshops/workshop-audience.ts");
   const { WorkshopReminderWorker } =
     await import("../../src/modules/workshops/workshop-reminder.worker.ts");
   const startsAt = new Date(Date.now() + 2 * 24 * 60 * 60_000);
@@ -369,6 +373,270 @@ await test("a meeting's notices and reminders go to the people invited, not ever
     .filter((payload) => payload.workshopId === workshopId);
   assert.equal(queued.length, 1, "the day-before reminder");
   assert.equal(queued[0]!.audience, "invited");
+});
+
+// --- Changing and cancelling a meeting ---
+
+const laterToday = (days: number) =>
+  new Date(Math.floor(Date.now() / 60_000) * 60_000 + days * 24 * 60 * 60_000);
+
+/** A meeting in two days, with these guests told by calendar invitation. */
+async function scheduled(title: string, inviteeUserIds: string[]) {
+  const created = await admin.post<Meeting>("/v1/meetings", {
+    title,
+    timeZone: "Asia/Kolkata",
+    startsAt: laterToday(2).toISOString(),
+    inviteeUserIds,
+    notify: "calendar",
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  await runWorker();
+  return created.body.data!;
+}
+
+/** The in-app notices of one kind a person has for this meeting. */
+async function notices(userId: string, meeting: Meeting) {
+  return await flow.database
+    .selectFrom("notifications")
+    .select(["title", "body"])
+    .where("recipient_user_id", "=", userId)
+    .where("type", "=", "workshop.updated")
+    .where("deep_link", "like", `%${meeting.workshop.slug}%`)
+    .execute();
+}
+
+const methodOf = (mail: { calendar?: unknown }) =>
+  (mail.calendar as { method?: string } | undefined)?.method;
+
+await test("one save moves the time and takes a guest out: who stays is told once, who left nothing", async () => {
+  const stays = await signedUpLearner(flow, "meetstays");
+  const leaves = await signedUpLearner(flow, "meetleaves");
+  const declines = await signedUpLearner(flow, "meetdeclines");
+  const before = await scheduled("Planning", [
+    stays.userId,
+    leaves.userId,
+    declines.userId,
+  ]);
+  assert.equal(before.canChange, true);
+  const no = await declines.client.delete(
+    `/v1/workshops/${before.workshop.id}/register`,
+  );
+  assert.equal(no.status, 200, JSON.stringify(no.body));
+  const read = await admin.get<Meeting>(`/v1/meetings/${before.workshop.id}`);
+  assert.equal(read.body.data?.invitees.length, 3);
+  assert.deepEqual(
+    read.body.data?.invitees
+      .filter((person) => person.declined)
+      .map((person) => person.userId),
+    [declines.userId],
+  );
+  // Invited together, yet always in the same order.
+  assert.deepEqual(
+    read.body.data?.invitees.map((person) => person.userId),
+    before.invitees.map((person) => person.userId),
+  );
+
+  const change = {
+    title: "Planning, moved",
+    startsAt: laterToday(3).toISOString(),
+    removeUserIds: [leaves.userId],
+  };
+  const saved = await admin.patch<Meeting>(
+    `/v1/meetings/${before.workshop.id}`,
+    change,
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(saved.body.data?.workshop.title, "Planning, moved");
+  assert.equal(
+    saved.body.data?.workshop.sessions[0]?.startsAt,
+    change.startsAt,
+  );
+  assert.equal(saved.body.data?.invitees.length, 2);
+  // Saving the same again tells nobody a second time.
+  await admin.patch(`/v1/meetings/${before.workshop.id}`, change);
+  await runWorker();
+
+  const told = await notices(stays.userId, before);
+  assert.equal(told.length, 1, "one notice");
+  assert.equal(told[0]!.title, "Meeting time changed");
+  assert.match(told[0]!.body, /^Planning, moved now starts .* 60 minutes/);
+  const mails = mailsFor(stays.learner.email, "Planning, moved");
+  assert.equal(mails.length, 1, "one email");
+  // Their calendar entry came with the invitation, so it is moved too.
+  assert.equal(methodOf(mails[0]!), "REQUEST");
+
+  for (const person of [leaves, declines]) {
+    assert.equal((await notices(person.userId, before)).length, 0);
+    assert.equal(
+      mailsFor(person.learner.email, "Planning, moved").length,
+      0,
+      "no email",
+    );
+  }
+  const joining = await leaves.client.post(
+    `/v1/workshops/${before.workshop.id}/sessions/${before.sessionId}/live/join`,
+  );
+  assert.equal(joining.status, 403, JSON.stringify(joining.body));
+  assert.equal(joining.body.error?.code, "MEETING_INVITE_REQUIRED");
+
+  // A new name alone is nobody's message.
+  await admin.patch(`/v1/meetings/${before.workshop.id}`, {
+    title: "Planning again",
+  });
+  await runWorker();
+  assert.equal((await notices(stays.userId, before)).length, 1);
+});
+
+await test("a time in the past, or a new time for a meeting that has started, is refused", async () => {
+  const meeting = await scheduled("No past", []);
+  const past = await admin.patch(`/v1/meetings/${meeting.workshop.id}`, {
+    startsAt: laterToday(-1).toISOString(),
+  });
+  assert.equal(past.status, 400, JSON.stringify(past.body));
+  assert.equal(past.body.error?.message, "Pick a time from now on.");
+
+  const running = await admin.post<Meeting>("/v1/meetings", {
+    title: "Running",
+    timeZone: "Asia/Kolkata",
+  });
+  const moved = await admin.patch(
+    `/v1/meetings/${running.body.data!.workshop.id}`,
+    { startsAt: laterToday(1).toISOString() },
+  );
+  assert.equal(moved.status, 409, JSON.stringify(moved.body));
+  assert.equal(moved.body.error?.code, "MEETING_STARTED");
+  const renamed = await admin.patch(
+    `/v1/meetings/${running.body.data!.workshop.id}`,
+    { title: "Still running" },
+  );
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+
+  // Once it is over, nothing about it changes.
+  await flow.database
+    .updateTable("workshop_sessions")
+    .set({
+      starts_at: new Date(Date.now() - 2 * 60 * 60_000),
+      ends_at: new Date(Date.now() - 60 * 60_000),
+    })
+    .where("workshop_id", "=", meeting.workshop.id)
+    .execute();
+  for (const response of [
+    await admin.patch(`/v1/meetings/${meeting.workshop.id}`, { title: "Late" }),
+    await admin.post(`/v1/meetings/${meeting.workshop.id}/cancel`),
+  ]) {
+    assert.equal(response.status, 409, JSON.stringify(response.body));
+    assert.equal(response.body.error?.code, "MEETING_ENDED");
+  }
+});
+
+await test("only the person who made a meeting changes or cancels it; other staff keep link access", async () => {
+  const meeting = await scheduled("Someone else's", [invited.userId]);
+  await flow.database
+    .updateTable("workshops")
+    .set({ host_user_id: stranger.userId, created_by: stranger.userId })
+    .where("id", "=", meeting.workshop.id)
+    .execute();
+  const read = await admin.get<Meeting>(`/v1/meetings/${meeting.workshop.id}`);
+  assert.equal(read.body.data?.canChange, false);
+
+  const path = `/v1/meetings/${meeting.workshop.id}`;
+  for (const response of [
+    await admin.patch(path, { title: "Mine now" }),
+    await admin.patch(path, { startsAt: laterToday(4).toISOString() }),
+    await admin.patch(path, { durationMinutes: 30 }),
+    await admin.patch(path, { removeUserIds: [invited.userId] }),
+    await admin.post(`${path}/cancel`),
+  ]) {
+    assert.equal(response.status, 403, JSON.stringify(response.body));
+    assert.equal(response.body.error?.code, "MEETING_NOT_YOURS");
+  }
+  // The workshop screens' own endpoints are not a way around it.
+  const workshops = `/v1/workshops/admin/${meeting.workshop.id}`;
+  for (const response of [
+    await admin.patch(workshops, { title: "Mine now" }),
+    await admin.post(`${workshops}/cancel`, { reason: "Not happening" }),
+    await admin.post(`${workshops}/unpublish`),
+    await admin.delete(`${workshops}/registrants/${invited.userId}`),
+    await admin.delete(workshops),
+  ]) {
+    assert.equal(response.status, 409, JSON.stringify(response.body));
+    assert.equal(response.body.error?.code, "WORKSHOP_IS_MEETING");
+  }
+  const opened = await admin.patch(path, { linkAccess: "anyone" });
+  assert.equal(opened.status, 200, JSON.stringify(opened.body));
+});
+
+await test("a moved meeting is reminded before its new time, even if the old one was reminded", async () => {
+  const { WorkshopReminderWorker } =
+    await import("../../src/modules/workshops/workshop-reminder.worker.ts");
+  const reminders = new WorkshopReminderWorker({ database: flow.database });
+  const meeting = await scheduled("Reminded twice", [invited.userId]);
+  const session = meeting.workshop.sessions[0]!;
+  const sent = async () =>
+    (
+      await flow.database
+        .selectFrom("outbox_events")
+        .select("payload")
+        .where("event_type", "=", "workshop.reminder")
+        .execute()
+    )
+      .map((event) => event.payload as { sessionId: string; startsAt: string })
+      .filter((payload) => payload.sessionId === session.id)
+      .map((payload) => payload.startsAt);
+  const dayBefore = (startsAt: string) =>
+    new Date(new Date(startsAt).getTime() - 23 * 60 * 60_000);
+
+  await reminders.publishDue(dayBefore(session.startsAt));
+  assert.deepEqual(await sent(), [session.startsAt]);
+
+  const newStart = laterToday(3).toISOString();
+  await admin.patch(`/v1/meetings/${meeting.workshop.id}`, {
+    startsAt: newStart,
+  });
+  await reminders.publishDue(dayBefore(newStart));
+  await reminders.publishDue(dayBefore(newStart));
+  assert.deepEqual((await sent()).sort(), [session.startsAt, newStart].sort());
+});
+
+await test("cancelling tells the guests once, takes it from their calendar and shuts the link", async () => {
+  const guest = await signedUpLearner(flow, "meetcancelled");
+  const meeting = await scheduled("Called off", [guest.userId]);
+  const path = `/v1/meetings/${meeting.workshop.id}/cancel`;
+  const first = await admin.post<Meeting>(path);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.data?.workshop.status, "cancelled");
+  const second = await admin.post<Meeting>(path);
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  await runWorker();
+
+  const told = await notices(guest.userId, meeting);
+  assert.equal(told.length, 1, "told once");
+  assert.equal(told[0]!.title, "Meeting cancelled");
+  assert.equal(told[0]!.body, "Called off was cancelled.");
+  const mails = mailsFor(guest.learner.email, "Called off");
+  assert.deepEqual(mails.map(methodOf), ["REQUEST", "CANCEL"]);
+
+  for (const person of [guest, stranger]) {
+    const joining = await person.client.post(
+      `/v1/workshops/${meeting.workshop.id}/sessions/${meeting.sessionId}/live/join`,
+    );
+    assert.equal(joining.status, 409, JSON.stringify(joining.body));
+    assert.equal(joining.body.error?.message, "This meeting was cancelled.");
+  }
+  const mine = await guest.client.get<WorkshopPublicListResponse>(
+    "/v1/workshops/me/meetings",
+  );
+  assert.equal(mine.body.data?.upcoming.length, 0);
+  const listed = await admin.get<WorkshopAdminListResponse>(
+    "/v1/workshops/admin?tab=meetings",
+  );
+  assert.ok(
+    !listed.body.data?.items.some((item) => item.id === meeting.workshop.id),
+  );
+  const edit = await admin.patch(`/v1/meetings/${meeting.workshop.id}`, {
+    title: "Back again",
+  });
+  assert.equal(edit.status, 409, JSON.stringify(edit.body));
 });
 
 await flow.close();

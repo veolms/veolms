@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import { test } from "node:test";
 
 import type { FastifyBaseLogger } from "fastify";
+import { sql } from "kysely";
 import type {
   EmailContent,
   EmailSendOptions,
@@ -30,6 +31,11 @@ const { unsubscribeUrlFor } =
   await import("../../src/modules/notifications/email-unsubscribe.ts");
 const { listPlatformPermissionHolderIds } =
   await import("../../src/modules/authorization/authorization.repository.ts");
+const { claimBatch } = await import("../../src/events/outbox.repository.ts");
+const { claimEmailDeliveries } =
+  await import("../../src/modules/notifications/notifications.repository.ts");
+const { claimPushDeliveries } =
+  await import("../../src/modules/notifications/push/push-deliveries.repository.ts");
 
 const silentLogger = {
   level: "silent",
@@ -452,6 +458,82 @@ await test("unsubscribing from workshop emails tells the workshop team once", as
     notices.every((notice) => notice.recipient_user_id !== userId),
     "the learner is not told about themself",
   );
+});
+
+await test("what was saved in the millisecond the worker asks in is due at once", async () => {
+  const { userId } = await signedUpLearner(flow, "samems");
+  await sendWhatEarlierFilesQueued();
+  // A bulk mail left waiting: nothing bulk is sent by this cycle.
+  await queueReminder(userId);
+  await worker(new ScriptedEmail(), 0).process();
+  const [mail] = await deliveries(userId);
+  assert.equal(mail?.status, "pending");
+  await queueReminder(userId);
+
+  // The database stamps microseconds, the worker asks in whole milliseconds.
+  const now = new Date();
+  const saved = sql<Date>`${now}::timestamptz + interval '500 microseconds'`;
+  const event = await flow.database
+    .updateTable("outbox_events")
+    .set({ available_at: saved })
+    .where("status", "=", "pending")
+    .where("dedupe_key", "like", `learning.reminder:${userId}:%`)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await flow.database
+    .updateTable("notification_deliveries")
+    .set({ next_attempt_at: saved })
+    .where("id", "=", mail.id)
+    .execute();
+  const pushId = crypto.randomUUID();
+  await flow.database
+    .insertInto("push_deliveries")
+    .values({
+      id: pushId,
+      user_id: userId,
+      source: "chat",
+      notification_id: null,
+      dedupe_key: `samems:${pushId}`,
+      payload: { title: "Push" },
+      next_attempt_at: saved,
+      pending_device_ids: null,
+      locked_until: null,
+      last_error: null,
+      sent_at: null,
+      expires_at: new Date(now.getTime() + 60_000),
+    })
+    .execute();
+
+  const claim = { limit: 1000, now, leaseUntil: now, maxAttempts: 5 };
+  const events = await claimBatch(flow.database, claim);
+  const mails = await claimEmailDeliveries(flow.database, {
+    ...claim,
+    bulkLimit: 1000,
+  });
+  const pushes = await claimPushDeliveries(flow.database, claim);
+  assert.deepEqual(
+    [
+      events.some((row) => row.id === event.id),
+      mails.some((row) => row.id === mail.id),
+      pushes.some((row) => row.id === pushId),
+    ],
+    [true, true, true],
+    "outbox, email, push",
+  );
+
+  // Taken out again, so no later flow file finds them half done.
+  await flow.database
+    .deleteFrom("outbox_events")
+    .where("id", "=", event.id)
+    .execute();
+  await flow.database
+    .deleteFrom("notification_deliveries")
+    .where("id", "=", mail.id)
+    .execute();
+  await flow.database
+    .deleteFrom("push_deliveries")
+    .where("id", "=", pushId)
+    .execute();
 });
 
 await flow.close();

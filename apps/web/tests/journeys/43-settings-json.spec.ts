@@ -380,3 +380,63 @@ test("'Load latest' that cannot reach the server says so and keeps the typed tex
   ).toBeVisible();
   expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 });
+
+test("'Load latest' asks before it replaces typed text with a version saved somewhere else", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("two_devices");
+  await page.goto("/settings/settings.json");
+  const editor = await expectSettingsJsonEditor(page);
+  const typeAccent = async (accent: string) => {
+    await editor.focus();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.insertText(
+      JSON.stringify(journeySettings(), null, 2).replaceAll(ACCENT, accent),
+    );
+  };
+  const apply = page.getByRole("button", { name: "Apply", exact: true });
+  await typeAccent(ACCENT);
+  await apply.click();
+  await expect(
+    page.getByText("Saved and applied.", { exact: true }),
+  ).toBeVisible();
+
+  // The same learner saves another accent on a second device.
+  const settingsUrl = `http://127.0.0.1:${PORTS.api}/v1/settings`;
+  const saved = (await (await page.request.get(settingsUrl)).json()) as {
+    data: { settings: { revision: number; settings: unknown } };
+  };
+  const elsewhere = await page.request.put(settingsUrl, {
+    headers: { origin: `http://127.0.0.1:${PORTS.web}` },
+    data: {
+      revision: saved.data.settings.revision,
+      settings: JSON.parse(
+        JSON.stringify(saved.data.settings.settings).replaceAll(
+          ACCENT,
+          "#445566",
+        ),
+      ),
+    },
+  });
+  expect(elsewhere.ok()).toBe(true);
+
+  await typeAccent("#778899");
+  await apply.click();
+  const load = page.getByRole("alert").getByRole("button", {
+    name: "Load latest",
+  });
+  const question = page.getByRole("dialog", {
+    name: "Load the latest version?",
+  });
+  await load.click();
+  await question.getByRole("button", { name: "Cancel" }).click();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe("#778899");
+
+  // Keeping the text does not let the next save overwrite the newer version.
+  await apply.click();
+  await load.click();
+  await question.getByRole("button", { name: "Load latest" }).click();
+  await expect(page.getByText(/Synced · revision 2/u)).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe("#445566");
+});

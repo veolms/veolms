@@ -136,7 +136,10 @@ export interface NotificationHandlerDependencies {
   /** False keeps course-wide notifications off phones. */
   courseWidePush?: boolean;
   /** Everyone registered for a workshop, for its reminders. */
-  listWorkshopRegistrantUserIds?(workshopId: string): Promise<string[]>;
+  listWorkshopRegistrantUserIds?(
+    workshopId: string,
+    before?: { courseId: string | null; priceMinor: number | null },
+  ): Promise<string[]>;
   /** Every learner on the platform, for a workshop announced to everyone. */
   listAllLearnerUserIds?(): Promise<string[]>;
   /** Team members whose roles grant this permission across the platform. */

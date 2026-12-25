@@ -21,6 +21,7 @@ import {
   type WorkshopRegistrant,
   type ImportWorkshopRegistrantsRequest,
   type ImportWorkshopRegistrantsResponse,
+  type CheckWorkshopImportResponse,
   type WorkshopRegistrantsResponse,
   type VideoPlaybackToken,
 } from "@veolms/contracts";
@@ -33,6 +34,8 @@ import { AppError } from "../../lib/errors.ts";
 import { createAccessService } from "../access/index.ts";
 import * as orderRepo from "../commerce/orders/order.repository.ts";
 import { createRefundService } from "../commerce/refunds/refund.service.ts";
+import { listSuppressedEmails } from "../notifications/email-suppressions.repository.ts";
+import { listUsersWithPreferenceOff } from "../notifications/notifications.repository.ts";
 import type { AuthorizationService } from "../authorization/authorization.service.ts";
 import type { PaymentGateways } from "@veolms/contracts";
 import type {
@@ -187,6 +190,11 @@ export interface WorkshopsService {
     input: ImportWorkshopRegistrantsRequest,
     actorUserId: string,
   ): Promise<ImportWorkshopRegistrantsResponse>;
+  /** What that import would do; writes and sends nothing. */
+  checkImport(
+    workshopId: string,
+    input: ImportWorkshopRegistrantsRequest,
+  ): Promise<CheckWorkshopImportResponse>;
   standings(userId: string): Promise<WorkshopStandingsResponse>;
 }
 
@@ -214,6 +222,61 @@ interface Membership {
   /** Said "I'm not going". */
   declined: boolean;
   via: "everyone" | "course" | "paid" | "added" | null;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type ImportAccounts = Awaited<
+  ReturnType<typeof repository.listAccountsByEmails>
+>;
+
+type ImportDecision = CheckWorkshopImportResponse["rows"][number] & {
+  userId?: string;
+};
+
+/**
+ * What becomes of each row of an imported list, taken one after the other.
+ * The import acts on the answer and the check only reports it, so the two
+ * can't disagree.
+ */
+function importDecider(lookup: {
+  account(email: string): Promise<ImportAccounts>;
+  isIn(userId: string): Promise<boolean>;
+  canCreate: boolean;
+}) {
+  /** The row each address was first seen on (1-based). */
+  const seen = new Map<string, number>();
+  return async (
+    entry: ImportWorkshopRegistrantsRequest["rows"][number],
+    row: number,
+  ): Promise<ImportDecision> => {
+    const email = entry.email.trim().toLowerCase();
+    const written = entry.name?.trim() ?? "";
+    if (!EMAIL_PATTERN.test(email)) {
+      return { outcome: "invalid_email", email: entry.email, name: written };
+    }
+    const sameAs = seen.get(email);
+    if (sameAs !== undefined) {
+      return { outcome: "duplicate", email, name: written, sameAs };
+    }
+    seen.set(email, row);
+    const account = (await lookup.account(email)).get(email);
+    if (account?.isDeleted) {
+      // A deleted account keeps its email and is not revived here.
+      return { outcome: "deleted_account", email, name: written };
+    }
+    if (!account) {
+      return lookup.canCreate
+        ? { outcome: "new", email, name: written || email.split("@")[0]! }
+        : { outcome: "no_account", email, name: written };
+    }
+    return {
+      outcome: (await lookup.isIn(account.id)) ? "already_in" : "has_account",
+      email,
+      name: account.displayName,
+      userId: account.id,
+    };
+  };
 }
 
 function notFound(): AppError {
@@ -304,15 +367,61 @@ export function createWorkshopsService({
     }
   }
 
+  /**
+   * Invited = the audience, less those not going: every learner, the
+   * course's learners, or the seats sold (plus anyone staff added).
+   */
+  async function invitedCounts(
+    rows: readonly Pick<
+      repository.WorkshopListRow,
+      | "id"
+      | "kind"
+      | "course_id"
+      | "price_minor"
+      | "registration_count"
+      | "declined_count"
+    >[],
+  ): Promise<number[]> {
+    const audiences = rows.map((row) => audienceOf(row));
+    const [learnerTotal, courseLearners, courseGuests] = await Promise.all([
+      audiences.includes("everyone")
+        ? repository.countAllLearners(database)
+        : Promise.resolve(0),
+      repository.countCourseLearners(
+        database,
+        rows.flatMap((row) => (row.course_id ? [row.course_id] : [])),
+      ),
+      repository.countGuestsOutsideCourse(
+        database,
+        rows.flatMap((row) => (row.course_id ? [row.id] : [])),
+      ),
+    ]);
+    return rows.map((row, index) => {
+      const audience = audiences[index];
+      const base =
+        audience === "everyone"
+          ? learnerTotal
+          : audience === "course"
+            ? (courseLearners.get(row.course_id!) ?? 0) +
+              (courseGuests.get(row.id) ?? 0)
+            : Number(row.registration_count);
+      return Math.max(0, base - Number(row.declined_count));
+    });
+  }
+
   async function getAdmin(workshopId: string): Promise<WorkshopAdmin> {
     const row = await load(workshopId);
     const now = new Date();
-    const sessions = await repository.listSessions(database, workshopId);
+    const [sessions, [invited = 0]] = await Promise.all([
+      repository.listSessions(database, workshopId),
+      invitedCounts([row]),
+    ]);
     return presentWorkshopAdmin(
       row,
       sessions.map((session) =>
         presentSession(session, joinUrlOf(session), now, row.course_slug),
       ),
+      invited,
     );
   }
 
@@ -328,29 +437,10 @@ export function createWorkshopsService({
       }),
       repository.countAdminTabs(database, now),
     ]);
-    // Invited = the audience, less those not going: every learner, the
-    // course's learners, or the seats sold (plus anyone staff added).
-    const audiences = rows.map((row) => audienceOf(row));
-    const [learnerTotal, courseLearners] = await Promise.all([
-      audiences.includes("everyone")
-        ? repository.countAllLearners(database)
-        : Promise.resolve(0),
-      repository.countCourseLearners(
-        database,
-        rows.flatMap((row) => (row.course_id ? [row.course_id] : [])),
-      ),
-    ]);
-    const items = rows.map((row, index) => {
-      const audience = audiences[index];
-      const base =
-        audience === "everyone"
-          ? learnerTotal
-          : audience === "course"
-            ? (courseLearners.get(row.course_id!) ?? 0)
-            : Number(row.registration_count);
-      const invited = Math.max(0, base - Number(row.declined_count));
-      return presentWorkshopListItem(row, invited);
-    });
+    const invited = await invitedCounts(rows);
+    const items = rows.map((row, index) =>
+      presentWorkshopListItem(row, invited[index]),
+    );
     return { items, counts };
   }
 
@@ -401,11 +491,27 @@ export function createWorkshopsService({
     return await getAdmin(id);
   }
 
+  /**
+   * A meeting is changed and cancelled only by the person who made it,
+   * through the meeting endpoints; these would be a way around that.
+   */
+  async function loadNotMeeting(workshopId: string) {
+    const row = await load(workshopId);
+    if (row.kind === "meeting") {
+      throw new AppError(
+        409,
+        "WORKSHOP_IS_MEETING",
+        "This is a meeting. Change it from the Live page.",
+      );
+    }
+    return row;
+  }
+
   async function update(
     workshopId: string,
     input: UpdateWorkshopRequest,
   ): Promise<WorkshopAdmin> {
-    const existing = await load(workshopId);
+    const existing = await loadNotMeeting(workshopId);
     if (input.hostUserId) await assertHost(input.hostUserId);
     if (input.courseId) await assertCourse(input.courseId);
     if (input.slug !== undefined && input.slug !== existing.slug) {
@@ -478,6 +584,10 @@ export function createWorkshopsService({
               startsAt: next ? next.starts_at.toISOString() : null,
               endsAt: next ? next.ends_at.toISOString() : null,
               timeZone: next?.time_zone ?? null,
+              audienceBefore: {
+                courseId: existing.course_id,
+                priceMinor: existing.price_minor,
+              },
             },
           });
         }
@@ -638,7 +748,7 @@ export function createWorkshopsService({
   }
 
   async function unpublish(workshopId: string): Promise<WorkshopAdmin> {
-    const row = await load(workshopId);
+    const row = await loadNotMeeting(workshopId);
     if (row.status === "published") {
       await repository.updateWorkshop(
         database,
@@ -655,7 +765,7 @@ export function createWorkshopsService({
     reason: string,
     options: { refundPaid?: boolean; actorUserId?: string } = {},
   ): Promise<WorkshopAdmin> {
-    const row = await load(workshopId);
+    const row = await loadNotMeeting(workshopId);
     if (row.status !== "cancelled") {
       const now = new Date();
       const wasPublished = row.status === "published";
@@ -698,7 +808,7 @@ export function createWorkshopsService({
   }
 
   async function remove(workshopId: string): Promise<void> {
-    const row = await load(workshopId);
+    const row = await loadNotMeeting(workshopId);
     if (row.status === "published") {
       throw new AppError(
         409,
@@ -1117,6 +1227,14 @@ export function createWorkshopsService({
       sessionId,
     );
     if (!session) throw notFound();
+    // A cancelled meeting's link is shut, for its host too.
+    if (workshop.kind === "meeting" && workshop.status === "cancelled") {
+      throw new AppError(
+        409,
+        "WORKSHOP_CANCELLED",
+        "This meeting was cancelled.",
+      );
+    }
     const isHost = workshop.host_user_id === userId;
     if (isHost || options.staff) return { workshop, session, isHost };
     const attendance = await attends(workshop, userId);
@@ -1333,6 +1451,56 @@ export function createWorkshopsService({
     return await listRegistrants(workshopId);
   }
 
+  async function loadForImport(workshopId: string) {
+    const row = await load(workshopId);
+    if (row.status === "cancelled") throw reasonError("cancelled");
+    return row;
+  }
+
+  /** What an import of this list would do, without doing any of it. */
+  async function checkImport(
+    workshopId: string,
+    input: ImportWorkshopRegistrantsRequest,
+  ): Promise<CheckWorkshopImportResponse> {
+    await loadForImport(workshopId);
+    // Everything is read once, before the rows are gone through.
+    const emails = input.rows.map((entry) => entry.email.trim().toLowerCase());
+    const [accounts, registered] = await Promise.all([
+      repository.listAccountsByEmails(database, emails),
+      repository.listActiveRegistrantUserIds(database, workshopId),
+    ]);
+    const [silenced, suppressed] = await Promise.all([
+      listUsersWithPreferenceOff(
+        database,
+        [...accounts.values()].map((account) => account.id),
+        "workshop.registered",
+        "email",
+      ),
+      listSuppressedEmails(database, emails),
+    ]);
+    const inIt = new Set(registered);
+    const decide = importDecider({
+      account: async () => accounts,
+      isIn: async (userId) => inIt.has(userId),
+      canCreate:
+        input.createAccounts !== false && Boolean(createStudentAccount),
+    });
+    const rows: CheckWorkshopImportResponse["rows"] = [];
+    for (const [index, entry] of input.rows.entries()) {
+      const { userId, ...decision } = await decide(entry, index + 1);
+      const added =
+        decision.outcome === "new" || decision.outcome === "has_account";
+      const unreachable =
+        suppressed.has(decision.email) ||
+        (userId !== undefined && silenced.has(userId));
+      rows.push({
+        ...decision,
+        ...(added && unreachable ? { noEmail: true } : {}),
+      });
+    }
+    return { rows };
+  }
+
   /**
    * Registers a list of people at once, from a spreadsheet: existing
    * accounts are registered; an email with no account gets a student
@@ -1344,11 +1512,21 @@ export function createWorkshopsService({
     input: ImportWorkshopRegistrantsRequest,
     actorUserId: string,
   ): Promise<ImportWorkshopRegistrantsResponse> {
-    const row = await load(workshopId);
-    if (row.status === "cancelled") throw reasonError("cancelled");
-    const createAccounts = input.createAccounts !== false;
-    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const seen = new Set<string>();
+    const row = await loadForImport(workshopId);
+    const decide = importDecider({
+      // Read row by row: the list changes while it is gone through.
+      account: (email) => repository.listAccountsByEmails(database, [email]),
+      isIn: async (userId) => {
+        const existing = await repository.findRegistration(
+          database,
+          workshopId,
+          userId,
+        );
+        return Boolean(existing && !existing.cancelled_at);
+      },
+      canCreate:
+        input.createAccounts !== false && Boolean(createStudentAccount),
+    });
     const skipped: ImportWorkshopRegistrantsResponse["skipped"] = [];
     let added = 0;
     let accountsCreated = 0;
@@ -1356,59 +1534,53 @@ export function createWorkshopsService({
 
     for (const [index, entry] of input.rows.entries()) {
       const rowNumber = index + 1;
-      const email = entry.email.trim().toLowerCase();
-      if (!emailPattern.test(email)) {
-        skipped.push({
-          row: rowNumber,
-          email: entry.email,
-          reason: "invalid_email",
-        });
+      const decision = await decide(entry, rowNumber);
+      const { email, outcome } = decision;
+      let { userId } = decision;
+      if (outcome === "already_in") {
+        alreadyRegistered += 1;
         continue;
       }
-      if (seen.has(email)) {
-        skipped.push({ row: rowNumber, email, reason: "duplicate" });
+      if (outcome !== "new" && outcome !== "has_account") {
+        skipped.push({ row: rowNumber, email, reason: outcome });
         continue;
       }
-      seen.add(email);
-
-      let userId = await repository.findUserIdByEmail(database, email);
       if (!userId) {
-        if (!createAccounts || !createStudentAccount) {
-          skipped.push({ row: rowNumber, email, reason: "no_account" });
-          continue;
-        }
-        const created = await createStudentAccount(
-          { email, displayName: entry.name?.trim() || email.split("@")[0]! },
+        const created = await createStudentAccount!(
+          { email, displayName: decision.name },
           actorUserId,
         );
         if (!created) {
-          // The email belongs to a deleted account, which is not revived here.
+          // Taken after all, by an account that is not to be found here.
           skipped.push({ row: rowNumber, email, reason: "deleted_account" });
           continue;
         }
         userId = created;
         accountsCreated += 1;
       }
-
-      const existing = await repository.findRegistration(
-        database,
-        workshopId,
-        userId,
-      );
-      if (existing && !existing.cancelled_at) {
-        alreadyRegistered += 1;
-        continue;
-      }
-      await database.transaction().execute(async (trx) => {
+      const isNew = await database.transaction().execute(async (trx) => {
+        // The same list may be on its way twice (a retry after a timeout):
+        // each person is emailed once.
+        await repository.lockWorkshop(trx, workshopId);
+        const existing = await repository.findRegistration(
+          trx,
+          workshopId,
+          userId!,
+        );
+        if (existing && !existing.cancelled_at) return false;
         await createRegistration(trx, {
           workshop: row,
           userId: userId!,
           source: "admin",
           orderId: null,
-          ...(existing ? { existingId: existing.id } : {}),
           now: new Date(),
         });
+        return true;
       });
+      if (!isNew) {
+        alreadyRegistered += 1;
+        continue;
+      }
       added += 1;
     }
 
@@ -1421,7 +1593,7 @@ export function createWorkshopsService({
     workshopId: string,
     userId: string,
   ): Promise<WorkshopRegistrantsResponse> {
-    await load(workshopId);
+    await loadNotMeeting(workshopId);
     await repository.cancelRegistration(
       database,
       workshopId,
@@ -1718,6 +1890,7 @@ export function createWorkshopsService({
     addRegistrant,
     removeRegistrant,
     importRegistrants,
+    checkImport,
     standings,
     async listCourseSections(workshopId: string) {
       const row = await load(workshopId);

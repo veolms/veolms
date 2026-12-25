@@ -32,6 +32,8 @@ interface DueSessionRow {
   course_id: string | null;
   price_minor: number | null;
   kind: "workshop" | "meeting";
+  /** Reminded before, for another start time. */
+  moved: boolean;
 }
 
 /**
@@ -169,16 +171,28 @@ export class WorkshopReminderWorker {
         w.course_id,
         w.price_minor,
         w.kind,
-        w.title
+        w.title,
+        exists (
+          select 1 from outbox_events o
+          where o.dedupe_key = ${keyPrefix} || s.id || ${`:${window}`}
+        ) as moved
       from workshop_sessions s
       join workshops w on w.id = s.workshop_id
       where w.status = 'published'
         and w.deleted_at is null
         and s.starts_at > ${lowest}
         and s.starts_at <= ${highest}
+        -- Once per start time: a session moved after its reminder is
+        -- reminded again, under a key that also names the new time.
         and not exists (
           select 1 from outbox_events o
-          where o.dedupe_key = ${keyPrefix} || s.id || ${`:${window}`}
+          where o.dedupe_key in (
+              ${keyPrefix} || s.id || ${`:${window}`},
+              ${keyPrefix} || s.id || ${`:${window}:`} ||
+                floor(extract(epoch from s.starts_at) * 1000)::bigint
+            )
+            and (o.payload->>'startsAt')::timestamptz =
+              date_trunc('milliseconds', s.starts_at)
         )
       order by s.starts_at asc
       limit 500
@@ -189,7 +203,9 @@ export class WorkshopReminderWorker {
         await this.outbox.publish(transaction, {
           type: "workshop.reminder",
           version: 1,
-          dedupeKey: reminderDedupeKey(row.session_id, window),
+          dedupeKey: row.moved
+            ? `${reminderDedupeKey(row.session_id, window)}:${new Date(row.starts_at).getTime()}`
+            : reminderDedupeKey(row.session_id, window),
           occurredAt: now,
           payload: {
             workshopId: row.workshop_id,

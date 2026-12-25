@@ -35,6 +35,26 @@ const refundsOfOrder = sql<number>`(
 )`;
 
 /**
+ * Processed refunds against order line `oi`. An order-level refund (one not
+ * tied to a line) is shared over the lines by what each cost.
+ */
+const refundsOfLine = sql<number>`(
+  select coalesce(sum(case when r.order_item_id = oi.id then r.amount
+    else r.amount::numeric * oi.final_amount / nullif((
+      select sum(line.final_amount) from order_items line
+      where line.order_id = o.id
+    ), 0) end), 0)
+  from refunds r
+  where r.order_id = o.id and r.status = 'processed'
+    and (r.order_item_id = oi.id or r.order_item_id is null)
+    and not exists (
+      select 1 from payments xp
+      where xp.id = r.payment_id
+        and xp.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
+    )
+)`;
+
+/**
  * Orders a report in `currency` counts: each order once, in the currency
  * it settled in when it was paid in another (a sale at a course's price for
  * buyers outside India, settled in rupees), in its own otherwise. The same
@@ -93,6 +113,9 @@ export async function getDailyOrderSeries(
       ),
       sql<number>`count(*) filter (where ${SUCCESSFUL})::int`.as("orders"),
       sql<number>`coalesce(sum(case when ${SUCCESSFUL} then ${inReport(refundsOfOrder, window.currency)} else 0 end), 0)::bigint`.as(
+        "refunded_against_paid",
+      ),
+      sql<number>`coalesce(sum(${inReport(refundsOfOrder, window.currency)}), 0)::bigint`.as(
         "refunded",
       ),
       sql<number>`count(*) filter (where o.status in ('partially_refunded', 'refunded'))::int`.as(
@@ -111,13 +134,13 @@ export async function getDailyOrderSeries(
   const rows = await query.execute();
   return rows.map((row) => {
     const grossSales = Number(row.gross);
-    const refundedAmount = Number(row.refunded);
     return {
       date: row.date,
       grossSales,
-      netRevenue: grossSales - refundedAmount,
+      // A fully refunded order is not in the gross, so not taken off again.
+      netRevenue: grossSales - Number(row.refunded_against_paid),
       orders: Number(row.orders),
-      refundedAmount,
+      refundedAmount: Number(row.refunded),
       refunds: Number(row.refunds),
     };
   });
@@ -137,11 +160,6 @@ export async function getRevenueByProduct(
   window: OrderWindow & { currency: string; limit: number },
 ): Promise<RevenueByProductRow[]> {
   const productId = sql<string>`coalesce(oi.course_id, oi.bundle_id, oi.quiz_pricing_id, oi.workshop_id, oi.id)::text`;
-  const itemRefunds = sql<number>`(
-    select coalesce(sum(r.amount), 0)
-    from refunds r
-    where r.order_item_id = oi.id and r.status = 'processed'
-  )`;
   let query = database
     .selectFrom("order_items as oi")
     .innerJoin("orders as o", "o.id", "oi.order_id")
@@ -156,7 +174,7 @@ export async function getRevenueByProduct(
       sql<number>`coalesce(sum(${inReport(sql`oi.final_amount`, window.currency)}), 0)::bigint`.as(
         "gross",
       ),
-      sql<number>`coalesce(sum(${inReport(itemRefunds, window.currency)}), 0)::bigint`.as(
+      sql<number>`coalesce(sum(${inReport(refundsOfLine, window.currency)}), 0)::bigint`.as(
         "refunded",
       ),
       sql<number>`count(distinct o.id)::int`.as("orders"),
@@ -367,27 +385,12 @@ export interface TopRevenueCourseRow {
   averageOrderValue: number;
 }
 
-/**
- * Courses by what their order lines earned. An order-level refund (one not
- * tied to a line) is counted against every course line of that order: a
- * single-course order, the usual case, is exact.
- */
+/** Courses by what their order lines earned. */
 export async function getTopRevenueCourses(
   database: Executor,
   scope: OrderScope,
   window: OrderWindow & { currency: string; limit: number },
 ): Promise<TopRevenueCourseRow[]> {
-  const lineRefunds = sql<number>`(
-    select coalesce(sum(r.amount), 0)
-    from refunds r
-    where r.order_id = o.id and r.status = 'processed'
-      and (r.order_item_id = oi.id or r.order_item_id is null)
-      and not exists (
-        select 1 from payments xp
-        where xp.id = r.payment_id
-          and xp.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
-      )
-  )`;
   let query = database
     .selectFrom("order_items as oi")
     .innerJoin("orders as o", "o.id", "oi.order_id")
@@ -398,7 +401,7 @@ export async function getTopRevenueCourses(
       sql<number>`coalesce(sum(${inReport(sql`oi.final_amount`, window.currency)}), 0)::bigint`.as(
         "gross",
       ),
-      sql<number>`coalesce(sum(${inReport(lineRefunds, window.currency)}), 0)::bigint`.as(
+      sql<number>`coalesce(sum(${inReport(refundsOfLine, window.currency)}), 0)::bigint`.as(
         "refunded",
       ),
       sql<number>`count(distinct o.id)::int`.as("orders"),

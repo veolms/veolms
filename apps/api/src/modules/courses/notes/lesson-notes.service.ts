@@ -218,13 +218,14 @@ export function createLessonNotesService({
 
   /**
    * Saves the draft. With `expectedUpdatedAt`, a draft saved since (in
-   * another tab) is not overwritten: 409 `NOTES_CHANGED`. Learners keep
+   * another tab) is not overwritten: 409 `NOTES_CHANGED`; `null` says the
+   * saver saw no notes, so any notes now there were saved since. Learners keep
    * reading the published copy until `publish`.
    */
   async function saveDraft(
     courseId: string,
     lessonId: string,
-    body: { doc: unknown; expectedUpdatedAt?: string },
+    body: { doc: unknown; expectedUpdatedAt?: string | null },
     userId: string,
     userRoles?: readonly string[],
   ): Promise<LessonNoteDraftResponse> {
@@ -240,10 +241,13 @@ export function createLessonNotesService({
 
     return await database.transaction().execute(async (trx) => {
       const existing = await notesRepo.findNoteForUpdate(trx, lessonId);
+      const expected = body.expectedUpdatedAt;
       if (
-        body.expectedUpdatedAt !== undefined &&
-        (!existing ||
-          existing.updated_at.getTime() !== Date.parse(body.expectedUpdatedAt))
+        expected === null
+          ? existing
+          : expected !== undefined &&
+            (!existing ||
+              existing.updated_at.getTime() !== Date.parse(expected))
       ) {
         throw changed();
       }

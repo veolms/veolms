@@ -219,6 +219,8 @@ export const workshopAdminSchema = z.strictObject({
   linkAccess: meetingLinkAccessSchema,
   sessions: z.array(workshopSessionAdminSchema),
   registrationCount: z.number().int().nonnegative(),
+  /** Who hears of a new time: the audience, less those not going. */
+  invitedCount: z.number().int().nonnegative(),
   publishedAt: z.iso.datetime().nullable(),
   cancelledAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
@@ -397,6 +399,8 @@ export const workshopPublicListItemSchema = z.strictObject({
   /** The next session not yet ended, for a direct Join. */
   nextSessionId: z.uuid().nullable(),
   nextSessionEndsAt: z.iso.datetime().nullable(),
+  /** "live": held inside the site, so Join opens the class page. */
+  nextSessionDelivery: workshopSessionDeliverySchema.nullable(),
   /** A meeting: no waiting for the host, Join straight away. */
   kind: workshopKindSchema,
 });
@@ -692,6 +696,36 @@ export const importWorkshopRegistrantsResponseSchema = z.strictObject({
 });
 export type ImportWorkshopRegistrantsResponse = z.infer<
   typeof importWorkshopRegistrantsResponseSchema
+>;
+
+/**
+ * What importing these rows would do, without doing any of it. One entry for
+ * each row of the request, in its order.
+ */
+export const checkWorkshopImportResponseSchema = z.strictObject({
+  rows: z.array(
+    z.strictObject({
+      email: z.string(),
+      /** The name the person has, or their new account will get. */
+      name: z.string(),
+      outcome: z.enum([
+        "new",
+        "has_account",
+        "already_in",
+        "invalid_email",
+        "duplicate",
+        "deleted_account",
+        "no_account",
+      ]),
+      /** Of a "duplicate": the earlier row (1-based) with this email. */
+      sameAs: z.number().int().positive().optional(),
+      /** Would be added, but is sent no email. */
+      noEmail: z.boolean().optional(),
+    }),
+  ),
+});
+export type CheckWorkshopImportResponse = z.infer<
+  typeof checkWorkshopImportResponseSchema
 >;
 
 export const workshopCourseSectionsResponseSchema = z.strictObject({

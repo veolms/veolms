@@ -153,6 +153,30 @@ async function homePageSettings(t: TestContext) {
   return settings;
 }
 
+await test("a home page save from an out-of-date copy is refused", async (t) => {
+  const settings = await homePageSettings(t);
+  const save = (headline: string, expectedUpdatedAt?: string | null) =>
+    admin.put<HomePageSettingsResponse>("/v1/home/page-settings", {
+      ...settings,
+      hero: { ...settings.hero, headline },
+      ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}),
+    });
+  const first = await save("Read by two tabs");
+  const readAt = first.body.data!.updatedAt;
+  const second = await save("Saved by the other tab", readAt);
+  assert.equal(second.status, 200, JSON.stringify(second.body.error));
+
+  for (const stale of [readAt, null]) {
+    const refused = await save("From the old tab", stale);
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.equal(refused.body.error?.code, "HOME_PAGE_CHANGED");
+  }
+  const now = await admin.get<HomePageSettingsResponse>(
+    "/v1/home/page-settings",
+  );
+  assert.equal(now.body.data!.settings.hero.headline, "Saved by the other tab");
+});
+
 /** The festive offer a visitor who has just arrived is given. */
 async function festiveOffer() {
   const shown = await flow

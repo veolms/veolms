@@ -3,6 +3,7 @@ import {
   workshopCourseSectionsResponseSchema,
   importWorkshopRegistrantsRequestSchema,
   importWorkshopRegistrantsResponseSchema,
+  checkWorkshopImportResponseSchema,
   publishWorkshopRequestSchema,
   emailWorkshopLearnersRequestSchema,
   emailWorkshopLearnersResponseSchema,
@@ -56,6 +57,7 @@ import { createStudentCreationService } from "../students/student-creation.servi
 import { createWorkshopsController } from "./workshops.controller.ts";
 import { createWorkshopsService } from "./workshops.service.ts";
 import { createWorkshopCourseLessons } from "./workshop-course-lessons.ts";
+import { liveServiceFor } from "../live/live.routes.ts";
 import { createMeetingsService } from "./meetings.service.ts";
 import { createMeetingsController } from "./meetings.controller.ts";
 
@@ -476,6 +478,32 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
     controller.importRegistrants,
   );
 
+  app.post(
+    "/workshops/admin/:workshopId/registrants/import/check",
+    {
+      preHandler: manages,
+      schema: {
+        operationId: "checkWorkshopImport",
+        tags,
+        summary:
+          "What importing these rows would do; writes nothing, sends nothing",
+        params: workshopIdParamsSchema,
+        body: importWorkshopRegistrantsRequestSchema,
+        response: {
+          200: jsonResponse(
+            "One entry for each row, in order.",
+            checkWorkshopImportResponseSchema,
+          ),
+          400: errorResponse("Invalid request"),
+          ...common,
+          404: errorResponse("Workshop not found"),
+          409: errorResponse("The workshop was cancelled"),
+        },
+      },
+    },
+    controller.checkImport,
+  );
+
   app.delete(
     "/workshops/admin/:workshopId/registrants/:userId",
     {
@@ -770,9 +798,11 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
 
   // --- Meetings: the team opens a live room for the people they invite ---
 
+  const live = liveServiceFor(app, options);
   const meetings = createMeetingsService({
     database: options.database,
     getAdmin: (workshopId) => service.getAdmin(workshopId),
+    closeRoom: (sessionId) => live.closeRoom(sessionId),
   });
   const meetingsController = createMeetingsController(meetings);
   const meetingTags = ["Meetings"];
@@ -842,17 +872,40 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "updateMeeting",
         tags: meetingTags,
-        summary: "Rename, move or open/close a meeting's link",
+        summary:
+          "Rename, move, take guests out (its maker) or open/close the link",
         params: meetingParams,
         body: updateMeetingRequestSchema,
         response: {
           200: jsonResponse("The meeting.", meetingSchema),
           ...common,
           404: errorResponse("Meeting not found"),
+          409: errorResponse("Over, cancelled, or already started"),
         },
       },
     },
     meetingsController.update,
+  );
+
+  app.post(
+    "/meetings/:meetingId/cancel",
+    {
+      preHandler: manages,
+      config: { rateLimit: perAccount(30, "1 minute") },
+      schema: {
+        operationId: "cancelMeeting",
+        tags: meetingTags,
+        summary: "Cancel a meeting; the guests are told once",
+        params: meetingParams,
+        response: {
+          200: jsonResponse("The cancelled meeting.", meetingSchema),
+          ...common,
+          404: errorResponse("Meeting not found"),
+          409: errorResponse("The meeting is over"),
+        },
+      },
+    },
+    meetingsController.cancel,
   );
 
   app.post(

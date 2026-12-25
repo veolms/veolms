@@ -903,8 +903,10 @@ const notificationHandlers: Record<string, NotificationHandler> = {
   "workshop.updated": async (payload, dependencies) => {
     const event = workshopUpdatedEventSchema.parse(payload);
     const recipientUserIds =
-      (await dependencies.listWorkshopRegistrantUserIds?.(event.workshopId)) ??
-      [];
+      (await dependencies.listWorkshopRegistrantUserIds?.(
+        event.workshopId,
+        event.audienceBefore,
+      )) ?? [];
     return recipientUserIds.map((recipientUserId) => ({
       recipientUserId,
       type: "workshop.updated",
@@ -919,6 +921,7 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         startsAt: event.startsAt ?? "",
         endsAt: event.endsAt ?? "",
         timeZone: event.timeZone ?? "",
+        meeting: event.meeting ? "yes" : "",
       },
       channels: commonChannels,
       // A cancellation or a new time is about something they signed up for.
