@@ -226,6 +226,8 @@ const STORAGE_VERSION_KEY = "veolms.videoCodecStorageVersion";
 const STORAGE_VERSION = 1;
 /** How long a decision is trusted before it is checked again. */
 const DECISION_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+/** The longest a first load waits for the browser's answer. */
+const SETTLE_LIMIT_MS = 250;
 /** How long an AV1 failure is remembered. */
 const FAILURE_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
 /** Lessons failing in AV1 before AV1 is turned off on the device. */
@@ -424,6 +426,10 @@ function storedDecision(): VideoCodecDecision | null {
   return stored;
 }
 
+function isFresh(known: VideoCodecDecision): boolean {
+  return Date.now() - known.at <= DECISION_MAX_AGE_MS;
+}
+
 /** Whether AV1 was turned off on this device after failures (30 days). */
 function av1TurnedOff(now = Date.now()): boolean {
   const off = readJson<{ at: number }>(DEVICE_OFF_KEY);
@@ -449,10 +455,31 @@ export function deviceVideoCodec(): VideoCodecDecision {
   }
   if (av1TurnedOff()) return { choice: "h264", reason: "av1-failed", at: 0 };
   decision ??= storedDecision();
-  if (!decision || Date.now() - decision.at > DECISION_MAX_AGE_MS) {
+  if (!decision || !isFresh(decision)) {
     void checkVideoCodecSupport();
   }
   return decision ?? { choice: "h264", reason: "not-checked-yet", at: 0 };
+}
+
+/**
+ * Resolves once `deviceVideoCodec` gives the answer it will keep: at once
+ * when it is known, else when the browser has answered, or after
+ * `SETTLE_LIMIT_MS`. What is loaded before that is loaded in H.264 and
+ * thrown away when the answer is AV1.
+ */
+export async function videoCodecSettled(): Promise<void> {
+  const known = deviceVideoCodec();
+  const settled =
+    known === decision ? isFresh(known) : known.reason !== "not-checked-yet";
+  if (settled) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    checkVideoCodecSupport(),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, SETTLE_LIMIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
 }
 
 /**
