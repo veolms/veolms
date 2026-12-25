@@ -89,7 +89,8 @@ async function choose(
     await window.getByText(option, { exact: true }).click();
   if (name !== "Sort by")
     await window.getByRole("button", { name: "Done" }).click();
-  await expect(window.getByText(options[0]!, { exact: true })).toHaveCount(0);
+  // On a phone the window with all the filters is still there.
+  await expect(page.getByRole("dialog")).toHaveCount(isPhone(page) ? 1 : 0);
   if (isPhone(page)) await closeFilters(page);
 }
 
@@ -102,8 +103,22 @@ async function closeFilters(page: Page) {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 
-/** What the filters say; on a phone they are in their window. */
-async function expectFilters(page: Page, said: Record<string, string>) {
+/**
+ * What the filters say; on a phone they are in their window. Opening one is a
+ * step of its own for Back, which ends what Forward led to: before a Forward
+ * a `glance` at the number on the button has to do.
+ */
+async function expectFilters(
+  page: Page,
+  said: Record<string, string>,
+  glance = false,
+) {
+  if (isPhone(page) && glance) {
+    await expect
+      .soft(allFilters(page))
+      .toHaveAccessibleName(`Filters, ${Object.keys(said).length} in use`);
+    return;
+  }
   if (isPhone(page)) await allFilters(page).click();
   for (const [name, text] of Object.entries(said))
     await expect
@@ -119,11 +134,11 @@ async function expectFilters(page: Page, said: Record<string, string>) {
 async function staysAfter(
   page: Page,
   name: string,
-  asLeft: () => Promise<void>,
+  asLeft: (glance?: boolean) => Promise<void>,
 ) {
   test.slow();
   const away = "Students";
-  await test.step("as it was set", asLeft);
+  await test.step("as it was set", () => asLeft());
   await test.step("after a reload", async () => {
     await page.reload();
     await asLeft();
@@ -133,7 +148,7 @@ async function staysAfter(
     await title(page, away);
     await page.goBack();
     await title(page, name);
-    await asLeft();
+    await asLeft(true);
   });
   await test.step("after Forward and the menu", async () => {
     await page.goForward();
@@ -178,14 +193,18 @@ for (const [size, width] of [
         .getByRole("button", { name: /Remember the lagging video/u })
         .first()
         .click();
-    const filtersAsLeft = async () => {
+    const filtersAsLeft = async (glance?: boolean) => {
       await expect.soft(search).toHaveValue("Remember the");
-      await expectFilters(page, {
-        Status: "2 statuses",
-        Assignee: "Except Not assigned",
-        Category: "Except Payment or billing",
-        "Sort by": "Oldest",
-      });
+      await expectFilters(
+        page,
+        {
+          Status: "2 statuses",
+          Assignee: "Except Not assigned",
+          Category: "Except Payment or billing",
+          "Sort by": "Oldest",
+        },
+        glance,
+      );
     };
     if (isPhone(page)) {
       // The report covers a phone: Back closes it, and the list is as left.
@@ -199,8 +218,8 @@ for (const [size, width] of [
       return;
     }
     await open();
-    await staysAfter(page, "Support", async () => {
-      await filtersAsLeft();
+    await staysAfter(page, "Support", async (glance) => {
+      await filtersAsLeft(glance);
       await expect.soft(report).toBeVisible();
     });
   });
@@ -219,14 +238,18 @@ for (const [size, width] of [
     await choose(page, "Sort by", ["Oldest first"]);
     await search.fill("dark theme");
     await expect(page).toHaveURL(/[?&]q=dark/u);
-    await staysAfter(page, "Feedback", async () => {
+    await staysAfter(page, "Feedback", async (glance) => {
       await expect.soft(search).toHaveValue("dark theme");
-      await expectFilters(page, {
-        Status: "New",
-        Type: "Idea or suggestion",
-        Rating: "Except Terrible",
-        "Sort by": "Oldest",
-      });
+      await expectFilters(
+        page,
+        {
+          Status: "New",
+          Type: "Idea or suggestion",
+          Rating: "Except Terrible",
+          "Sort by": "Oldest",
+        },
+        glance,
+      );
     });
   });
 }
@@ -241,6 +264,13 @@ test("the menu brings Support and Feedback back each as it was left", async ({
   await menu(page, "Feedback");
   await title(page, "Feedback");
   await choose(page, "Status", ["Reviewed"]);
+  // Straight from one to the other, then by way of another section.
+  await menu(page, "Support");
+  await title(page, "Support");
+  await expectFilters(page, { Status: "2 statuses" });
+  await menu(page, "Feedback");
+  await title(page, "Feedback");
+  await expectFilters(page, { Status: "Reviewed" });
   await menu(page, "Students");
   await title(page, "Students");
   await menu(page, "Support");
