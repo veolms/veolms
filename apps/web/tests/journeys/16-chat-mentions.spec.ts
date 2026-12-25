@@ -248,7 +248,7 @@ test("the menu of a message on its way stays open when it is delivered", async (
   deliver();
   await sent;
   // The answer is in before the row is replaced: wait for what it shows.
-  await expect(messages.getByLabel("Sent", { exact: true })).toBeVisible();
+  await expect(messages.getByRole("img", { name: "Sent" })).toBeVisible();
   await expect(
     page.getByRole("menu", { name: "Message options" }),
   ).toBeVisible();

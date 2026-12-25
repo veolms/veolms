@@ -6,8 +6,9 @@
 import { API } from "./support/chatFiles";
 import { expect, test } from "./support/test";
 
-// Role names and link paths are unique: a server used again keeps the last ones.
-const RUN = Date.now().toString(36);
+// Role names and link paths are unique: a server used again, or a repeated
+// test, keeps the ones of the run before.
+const unique = () => Date.now().toString(36);
 
 test("a slow save of one role leaves the next role open", async ({
   page,
@@ -16,8 +17,9 @@ test("a slow save of one role leaves the next role open", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await academy.signInAsAdmin();
   const ids: string[] = [];
-  const one = `Slow save one ${RUN}`;
-  const two = `Slow save two ${RUN}`;
+  const run = unique();
+  const one = `Slow save one ${run}`;
+  const two = `Slow save two ${run}`;
   for (const name of [one, two]) {
     const made = await page.request.post(`${API}/team/roles`, {
       data: { name, permissions: ["course.read"] },
@@ -58,7 +60,7 @@ test("a link's panel leaves no handle on another settings tab", async ({
 }) => {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await academy.signInAsAdmin();
-  const path = `handle-stays-${RUN}`;
+  const path = `handle-stays-${unique()}`;
   const made = await page.request.post(`${API}/links`, {
     data: { path, destination: "https://example.com/a" },
   });
