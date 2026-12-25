@@ -509,3 +509,27 @@ test("Next goes on past the coupons loaded so far", async ({
   await page.getByRole("button", { name: /Next/u }).click();
   await expect(codeField(page)).toHaveValue(coupons[0]!.code);
 });
+
+test("the kind of discount is chosen on a phone without the Popover API", async ({
+  page,
+  academy,
+}) => {
+  // Safari 16 has no popovers.
+  await page.addInitScript(() => {
+    for (const name of ["popover", "showPopover", "hidePopover"])
+      Reflect.deleteProperty(HTMLElement.prototype, name);
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await academy.signInAsAdmin();
+  await page.goto("/coupons");
+  await page
+    .getByRole("button", { name: "Create coupon" })
+    .first()
+    .click({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Discount type" }).click();
+  const list = page.getByRole("listbox", { name: "Discount type" });
+  await expect(list).toBeVisible();
+  await list.getByRole("option", { name: /Fixed/u }).click();
+  await expect(list).toHaveCount(0);
+  await expect(discount(page)).toHaveAttribute("placeholder", "500");
+});
