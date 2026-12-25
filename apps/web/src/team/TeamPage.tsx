@@ -15,6 +15,7 @@ import { AcademyPageFallback } from "../shell/academyPageFallbacks";
 import type { ToastMessage } from "../ToastNotification";
 import { InvitationsTab } from "./invitations/InvitationsTab";
 import { PanelSlotContext } from "../components/PanelSlot";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 import { withKeepScroll } from "../shell/applicationScroll";
 import { NEW_ITEM } from "./useNewItem";
 import { MembersTab } from "./members/MembersTab";
@@ -131,12 +132,17 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
   );
 
   // The open tab's own panel shows it (`NEW_ITEM`).
-  const [searchParams, setSearchParams] = useSearchParams();
-  const openNew = (param: string) =>
-    setSearchParams(
-      { [param]: NEW_ITEM },
-      { replace: searchParams.has(param), state: withKeepScroll(null) },
-    );
+  const [searchParams] = useSearchParams();
+  const navigateItem = useItemNavigate();
+  const openNew = (param: string) => {
+    const next = new URLSearchParams(window.location.search);
+    next.set(param, NEW_ITEM);
+    navigateItem(`?${next}`, {
+      open: searchParams.has(param),
+      closes: false,
+      own: [param],
+    });
+  };
 
   const action =
     activeTab === "members" && can("role.assign")

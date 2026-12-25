@@ -3,7 +3,8 @@ import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/Shield
 import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
 import type { TaskPriority } from "@veolms/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
@@ -21,7 +22,6 @@ import {
 import {
   getApplicationScrollElement,
   scrollApplicationTo,
-  withKeepScroll,
 } from "../shell/applicationScroll";
 import { QUEUE_PRIORITIES } from "../support/inbox/supportQueueCatalog";
 import { SupportSelect } from "../support/SupportSelect";
@@ -53,7 +53,7 @@ export function TasksPage() {
 
 function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const { taskId } = useParams();
-  const navigate = useNavigate();
+  const navigateItem = useItemNavigate();
   const [params] = useSearchParams();
   const requested = params.get("view");
   const view: View =
@@ -114,15 +114,14 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const tasks = list.data?.pages.flatMap((page) => page.items) ?? [];
 
   // The open task is kept in the address, so it can be shared and reloaded.
-  // Stepping to the next one replaces the entry rather than adding to it.
   const select = (nextId: string | null) => {
     const query = new URLSearchParams();
     if (view !== "mine") query.set("view", view);
     if (roomId) query.set("room", roomId);
     const suffix = query.size ? `?${query}` : "";
-    void navigate(`/tasks${nextId ? `/${nextId}` : ""}${suffix}`, {
-      replace: Boolean(taskId),
-      state: withKeepScroll(null),
+    navigateItem(`/tasks${nextId ? `/${nextId}` : ""}${suffix}`, {
+      open: Boolean(taskId),
+      closes: nextId === null,
     });
   };
   const selectedIndex = tasks.findIndex((task) => task.id === taskId);
