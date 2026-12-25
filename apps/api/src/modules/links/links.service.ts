@@ -197,15 +197,16 @@ export function createLinksService({
   async function freePaths(
     candidates: readonly string[],
     exceptLinkId?: string,
+    db = database,
   ): Promise<string[]> {
     const segments = await appSegments();
     const open = candidates.filter(
       (candidate) => !findStaticClash(candidate, segments),
     );
     const [takenLinks, takenNames] = await Promise.all([
-      repository.findTakenLinkPaths(database, open, exceptLinkId),
+      repository.findTakenLinkPaths(db, open, exceptLinkId),
       repository.findTakenUsernames(
-        database,
+        db,
         open
           .filter((path) => !path.slice(1).includes("/"))
           .map((path) => path.slice(1)),
@@ -216,12 +217,14 @@ export function createLinksService({
     );
   }
 
-  async function suggestRandom(): Promise<string> {
+  async function suggestRandom(db = database): Promise<string> {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const [free] = await freePaths(
         Array.from({ length: 5 }, () =>
           randomShortPath(RANDOM_PATH_LENGTH),
         ).filter((path) => !isRudePath(path)),
+        undefined,
+        db,
       );
       if (free) return free;
     }
@@ -235,13 +238,14 @@ export function createLinksService({
   async function check(
     rawPath: string | undefined,
     exceptLinkId?: string,
+    db = database,
   ): Promise<ShortLinkPathCheckResponse> {
     if (!rawPath || rawPath.trim() === "" || rawPath.trim() === "/") {
       return {
         path: null,
         available: false,
         reason: null,
-        suggestion: await suggestRandom(),
+        suggestion: await suggestRandom(db),
       };
     }
     const path = normalizeShortLinkPath(rawPath);
@@ -250,15 +254,13 @@ export function createLinksService({
     let reason: string | null = staticClash ? describeClash(staticClash) : null;
     if (!reason && path) {
       const takenLinks = await repository.findTakenLinkPaths(
-        database,
+        db,
         [path],
         exceptLinkId,
       );
       if (takenLinks.has(path)) reason = describeClash({ kind: "link" });
       else if (!path.slice(1).includes("/")) {
-        const names = await repository.findTakenUsernames(database, [
-          path.slice(1),
-        ]);
+        const names = await repository.findTakenUsernames(db, [path.slice(1)]);
         if (names.size > 0) reason = describeClash({ kind: "username" });
       }
     }
@@ -267,17 +269,22 @@ export function createLinksService({
     const [suggestion] = await freePaths(
       suggestAlternatives(path ?? rawPath),
       exceptLinkId,
+      db,
     );
     return {
       path,
       available: false,
       reason,
-      suggestion: suggestion ?? (await suggestRandom()),
+      suggestion: suggestion ?? (await suggestRandom(db)),
     };
   }
 
-  async function requireFreePath(rawPath: string, exceptLinkId?: string) {
-    const result = await check(rawPath, exceptLinkId);
+  async function requireFreePath(
+    rawPath: string,
+    exceptLinkId?: string,
+    db = database,
+  ) {
+    const result = await check(rawPath, exceptLinkId, db);
     if (!result.available || !result.path) {
       const hint = result.suggestion ? ` Try ${result.suggestion}.` : "";
       throw httpError(
@@ -397,11 +404,12 @@ export function createLinksService({
     code: string | null | undefined,
     currentCode: string | null,
     userId: string | null,
+    db = database,
   ): Promise<string | null | undefined> {
     if (code === null) return null;
     if (code === undefined || code === currentCode) return undefined;
     const couponId = userId
-      ? await findManageableCouponId(database, userId, code)
+      ? await findManageableCouponId(db, userId, code)
       : undefined;
     if (!couponId) {
       throw httpError(
@@ -457,53 +465,66 @@ export function createLinksService({
       input: UpdateShortLinkRequest,
       userId: string | null,
     ): Promise<ShortLink> {
-      const current = await repository.findLinkById(database, id);
-      if (!current) throw httpError(404, "LINK_NOT_FOUND", "Link not found.");
-      const path =
-        input.path !== undefined &&
-        normalizeShortLinkPath(input.path) !== current.path
-          ? await requireFreePath(input.path, id)
-          : undefined;
-      const mode = input.mode ?? current.mode;
-      const destination =
-        input.destination !== undefined
-          ? await requireDestination(input.destination, mode)
-          : input.mode !== undefined
-            ? // A new mode is checked against the destination it keeps.
-              await requireDestination(current.destination, mode)
-            : undefined;
-      const couponId = await requireCouponId(
-        input.couponCode,
-        current.coupon_code,
-        userId,
-      );
-      const campaign = toCampaignColumns(input, couponId);
-      // Checked on the link as it will be: either side may be changing.
-      const kept = <T>(next: T | undefined, now: T) =>
-        next === undefined ? now : next;
-      requireOfferPage(destination ?? current.destination, {
-        coupon_id: kept(campaign.coupon_id, current.coupon_id),
-        celebration: kept(campaign.celebration, current.celebration),
-        offer_title: kept(campaign.offer_title, current.offer_title),
-        offer_message: kept(campaign.offer_message, current.offer_message),
-      });
-      await repository.updateLink(database, id, {
-        campaign,
-        ...(path !== undefined ? { path } : {}),
-        ...(destination !== undefined ? { destination } : {}),
-        ...(input.mode !== undefined ? { mode: input.mode } : {}),
-        ...(input.redirectStatus !== undefined
-          ? { redirectStatus: input.redirectStatus }
-          : {}),
-        ...(input.keepStorage !== undefined || input.mode === "redirect"
-          ? {
-              keepStorage:
-                mode === "rewrite" &&
-                (input.keepStorage ?? current.keep_storage),
-            }
-          : {}),
-        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
-      });
+      // Under the row's lock: two changes at once would each be checked
+      // against the old link, and could together store what is not allowed.
+      // Everything here reads through the transaction, on its one connection.
+      const { current, path } = await database
+        .transaction()
+        .execute(async (trx) => {
+          await repository.lockLink(trx, id);
+          const current = await repository.findLinkById(trx, id);
+          if (!current)
+            throw httpError(404, "LINK_NOT_FOUND", "Link not found.");
+          const path =
+            input.path !== undefined &&
+            normalizeShortLinkPath(input.path) !== current.path
+              ? await requireFreePath(input.path, id, trx)
+              : undefined;
+          const mode = input.mode ?? current.mode;
+          const destination =
+            input.destination !== undefined
+              ? await requireDestination(input.destination, mode)
+              : input.mode !== undefined
+                ? // A new mode is checked against the destination it keeps.
+                  await requireDestination(current.destination, mode)
+                : undefined;
+          const couponId = await requireCouponId(
+            input.couponCode,
+            current.coupon_code,
+            userId,
+            trx,
+          );
+          const campaign = toCampaignColumns(input, couponId);
+          // Checked on the link as it will be: either side may be changing.
+          const kept = <T>(next: T | undefined, now: T) =>
+            next === undefined ? now : next;
+          requireOfferPage(destination ?? current.destination, {
+            coupon_id: kept(campaign.coupon_id, current.coupon_id),
+            celebration: kept(campaign.celebration, current.celebration),
+            offer_title: kept(campaign.offer_title, current.offer_title),
+            offer_message: kept(campaign.offer_message, current.offer_message),
+          });
+          await repository.updateLink(trx, id, {
+            campaign,
+            ...(path !== undefined ? { path } : {}),
+            ...(destination !== undefined ? { destination } : {}),
+            ...(input.mode !== undefined ? { mode: input.mode } : {}),
+            ...(input.redirectStatus !== undefined
+              ? { redirectStatus: input.redirectStatus }
+              : {}),
+            ...(input.keepStorage !== undefined || input.mode === "redirect"
+              ? {
+                  keepStorage:
+                    mode === "rewrite" &&
+                    (input.keepStorage ?? current.keep_storage),
+                }
+              : {}),
+            ...(input.isActive !== undefined
+              ? { isActive: input.isActive }
+              : {}),
+          });
+          return { current, path };
+        });
       purgeEdge(path ? [current.path, path] : [current.path]);
       return await getLink(id, userId);
     },
