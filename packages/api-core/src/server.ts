@@ -15,6 +15,12 @@ export interface StartApiServerOptions {
 
 /** Longest a shutdown waits for requests in progress to be answered. */
 const DRAIN_TIMEOUT_MS = 5000;
+/**
+ * Shortest that wait lasts: a connection handed to this process just before
+ * the shutdown may not have sent its request yet, and exiting at once loses
+ * it.
+ */
+const MIN_DRAIN_MS = 250;
 /** Longest a whole shutdown may take before the process is ended anyway. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -66,8 +72,13 @@ export async function startApiServer({
       // to the other processes) while the open ones are left alone.
       net.Server.prototype.close.call(app.server);
     }
-    const deadline = Date.now() + DRAIN_TIMEOUT_MS;
-    while (openResponses.size > 0 && Date.now() < deadline) {
+    const start = Date.now();
+    const atLeast = start + MIN_DRAIN_MS;
+    const deadline = start + DRAIN_TIMEOUT_MS;
+    while (
+      Date.now() < atLeast ||
+      (openResponses.size > 0 && Date.now() < deadline)
+    ) {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     if (openResponses.size > 0) {
