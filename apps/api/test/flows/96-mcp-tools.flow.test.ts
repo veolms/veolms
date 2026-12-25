@@ -81,6 +81,8 @@ const PLAIN = [
   "money_read",
   "money_change",
   "comms_change",
+  "team_read",
+  "team_change",
   "comms_read",
   "insights_read",
 ];
@@ -123,7 +125,7 @@ await test("the app offers ready-made requests to start from", async () => {
 });
 
 await test("a job that is not offered yet is refused by name", async () => {
-  for (const name of ["platform_change", "team_change", "save_quiz_draft"]) {
+  for (const name of ["platform_change", "save_quiz_draft"]) {
     const answer = await teacher.call(name, { action: "quiz", input: {} });
     assert.equal(answer.isError, true, name);
     assert.match(answer.text, /There is no tool/u);

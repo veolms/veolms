@@ -10,7 +10,7 @@ const ID = "3f0c8a52-6a0e-4c53-9d0b-2b1d7a4f9e11";
 const FILE = "7d0c8a52-6a0e-4c53-9d0b-2b1d7a4f9e22";
 const actor: ToolActor = { id: ID, roles: [] };
 const actions = VEO_AI_TOOLS.filter((tool) => tool.spec);
-/** Those the stand-ins below can answer; flows 102 to 104 run the rest. */
+/** Those the stand-ins below can answer; flows 102 to 105 run the rest. */
 const onCourses = actions.filter((tool) =>
   ["courses_change", "teaching_change"].includes(tool.door),
 );
@@ -237,9 +237,16 @@ await test("money, access and deletes that cannot be undone ask for proof of the
       "edit_partial_offer",
       "extend_access",
       "grant_access",
+      "invite",
+      "invite_revoke",
+      "invite_roles",
       "issue_certificate",
       "make_helper",
+      "member_remove",
+      "member_roles",
       "refund",
+      "registrant_add",
+      "registrant_remove",
       "remove_helper",
       "remove_linked_course",
       "remove_quiz_from_lesson",
@@ -248,11 +255,19 @@ await test("money, access and deletes that cannot be undone ask for proof of the
       "review_refund_request",
       "revoke_access",
       "revoke_certificate",
+      "role_add",
+      "role_delete",
+      "role_edit",
       "set_access_rules",
       "set_price",
       "set_quiz_pass_price",
+      "task_comment_delete",
+      "task_delete",
       "ticket_delete_message",
       "verify_offline_payment",
+      "workshop_cancel",
+      "workshop_delete",
+      "workshop_price",
     ],
   );
 });

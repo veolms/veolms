@@ -61,6 +61,9 @@ import { createPendingActionService } from "../confirm/pending-actions.service.t
 import { hidesNothing } from "./staff-text.ts";
 import { supportTicketNow } from "./support-ticket.repository.ts";
 import { COMMS_ACTIONS } from "../actions/comms.actions.ts";
+import { TEAM_ACTIONS } from "../actions/team.actions.ts";
+import { WORKSHOP_ACTIONS } from "../actions/workshops.actions.ts";
+import { TEAM_READS } from "./team-read.tools.ts";
 import { COMMS_READS } from "./comms-read.tools.ts";
 import { TEACHING_READS } from "./teaching-read.tools.ts";
 import { checkLab, saveLabDraft } from "./lab.tools.ts";
@@ -127,6 +130,9 @@ export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
     ...MONEY_ACTIONS,
     ...COMMS_READS,
     ...COMMS_ACTIONS,
+    ...TEAM_READS,
+    ...TEAM_ACTIONS,
+    ...WORKSHOP_ACTIONS,
     ...TEACHING_ACTIONS,
     checkNote,
     saveNoteDraft,
