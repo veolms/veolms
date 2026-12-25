@@ -242,6 +242,26 @@ test("a learner in the first days solves a day's question, misses the quick chec
     ).toBeVisible();
   });
 
+  await test.step("answers the next one without internet, and it counts once back online", async () => {
+    await page.getByRole("link", { name: `Next: ${BASICS[1]}` }).click();
+    await expect(
+      page.getByRole("heading", { name: BASICS[1]!, exact: true }),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(editorOf(page)).toBeVisible({ timeout: 60_000 });
+    await page.context().setOffline(true);
+    await submit(page, RIGHT);
+    await expect(
+      page.getByText("will be sent when you are back online"),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(
+      page.getByRole("heading", { name: "Solved", exact: true }),
+    ).toHaveCount(0);
+    await page.context().setOffline(false);
+    await expect(
+      page.getByRole("heading", { name: "Solved", exact: true }),
+    ).toBeVisible({ timeout: 60_000 });
+  });
+
   await test.step("cannot open the challenge's own problems yet", async () => {
     await page.goto(lab(0));
     await expect(
