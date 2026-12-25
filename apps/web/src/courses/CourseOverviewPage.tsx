@@ -1611,6 +1611,11 @@ function CoursePurchaseSection({
               code: couponCodeInput,
               busy: couponBusy,
               onOpen: () => {
+                // A link's answer landing late must not take the field away;
+                // it is asked for again once the field closes.
+                if (!appliedCoupon && !isPaymentBusy) {
+                  linkAttemptRef.current = null;
+                }
                 setCouponInputOpen(true);
                 setCouponError(null);
               },
