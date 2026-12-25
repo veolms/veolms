@@ -91,6 +91,8 @@ export function createCampaignTrackingService({
     visit: Visit,
     { userId, visitorId }: { userId: string | null; visitorId: string },
   ): Promise<{ offer: LinkOffer | null; counted: boolean }> {
+    // Visits saved in one batch must keep the order they arrived in.
+    const arrivedAt = new Date();
     const message = visit.message ? await readMessage(visit.message) : null;
     const link = visit.linkId
       ? await repository.findActiveLink(database, visit.linkId)
@@ -129,6 +131,7 @@ export function createCampaignTrackingService({
         whatsapp_template_id: templateId,
         whatsapp_campaign_id: message?.campaignId ?? null,
         marketing_email_id: message?.emailId ?? null,
+        created_at: arrivedAt,
       });
     } catch (error) {
       // The visitor still gets the offer.
