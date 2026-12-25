@@ -533,7 +533,10 @@ export function migrateVideoCodecStorage(): void {
   if ((readJson<number>(STORAGE_VERSION_KEY) ?? 0) >= STORAGE_VERSION) return;
   // Lessons were marked after a pause that was taken for a slow picture.
   // Decode errors, and AV1 turned off for them, are kept: those were real.
-  removeStored(FAILED_LESSONS_KEY);
+  writeJson(
+    FAILED_LESSONS_KEY,
+    failedLessons(Date.now(), DECODE_FAILED_LESSONS_KEY),
+  );
   // Links used to set the override for good; nothing else in the app sets it.
   removeStored(OVERRIDE_KEY);
   // AV1 in software is no longer chosen.
