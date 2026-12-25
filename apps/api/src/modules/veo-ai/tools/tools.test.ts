@@ -37,6 +37,7 @@ await test("a confirm job's services hold no method that writes", () => {
   assert.deepEqual(Object.keys(readServices).sort(), [
     "assertCanManage",
     "courseService",
+    "deletedPart",
     "lessonFlags",
     "lessonQuizId",
     "livePrompts",

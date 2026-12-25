@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { permissions as ALL_PERMISSIONS } from "@veolms/contracts";
+import {
+  permissions as ALL_PERMISSIONS,
+  VEO_AI_DOOR_KIND,
+} from "@veolms/contracts";
 import { z } from "zod";
 import { VEO_AI_TOOLS } from "../tools/tools.ts";
 import { defineTool, type AnyTool } from "../tools/registry.ts";
@@ -31,7 +34,27 @@ await test("the tool list an AI app is given stays under 6,000 tokens", () => {
   }
   assert.deepEqual(
     listTools(admin).map((tool) => tool.name),
-    MCP_DOORS.filter((door) => VEO_AI_TOOLS.some((job) => job.door === door)),
+    MCP_DOORS.filter(
+      (door) =>
+        VEO_AI_DOOR_KIND[door] === "read" &&
+        VEO_AI_TOOLS.some((job) => job.door === door),
+    ),
+    "a connection that may only read sees no door that changes",
+  );
+  const full = VEO_AI_TOOLS.filter((job) =>
+    jobAllowed(
+      job,
+      {},
+      { permissions: ALL_PERMISSIONS, academyPermissions: ALL_PERMISSIONS },
+    ),
+  );
+  const tools = listTools(full);
+  const tokens = Math.ceil(JSON.stringify(tools).length / 4);
+  assert.ok(tokens < 6000, `with every right: ${tokens}`);
+  assert.equal(
+    tools.find((tool) => tool.name === "courses_change")!.annotations
+      ?.readOnlyHint,
+    false,
   );
 });
 
@@ -92,6 +115,8 @@ await test("help names the actions, or one action's input with an example that f
   assert.throws(() => doorHelp([fake], "nope"), /There is no action/u);
   for (const job of VEO_AI_TOOLS.filter((item) => item.action && item.help))
     assert.ok(job.input.safeParse(job.help!.example).success, job.name);
-  for (const job of VEO_AI_TOOLS.filter((item) => item.door === "courses_read"))
+  for (const job of VEO_AI_TOOLS.filter((item) =>
+    /^courses_(?:read|change)$/u.test(item.door),
+  ))
     assert.ok(job.help, `${job.name} has no help`);
 });

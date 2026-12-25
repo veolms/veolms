@@ -127,3 +127,38 @@ export async function findStaffName(
     .executeTakeFirstOrThrow();
   return row.display_name;
 }
+
+/** A deleted section, lesson or file of this course. */
+export async function findDeletedPart(
+  database: DatabaseExecutor,
+  courseId: string,
+  kind: "section" | "lesson" | "resource",
+  id: string,
+): Promise<{ title: string; shown: boolean } | undefined> {
+  if (kind === "section") {
+    const section = await database
+      .selectFrom("course_sections")
+      .select("title")
+      .where("id", "=", id)
+      .where("course_id", "=", courseId)
+      .where("deleted_at", "is not", null)
+      .executeTakeFirst();
+    return section && { title: section.title, shown: true };
+  }
+  if (kind === "lesson")
+    return await database
+      .selectFrom("course_lessons")
+      .select(["title", "is_published as shown"])
+      .where("id", "=", id)
+      .where("course_id", "=", courseId)
+      .where("deleted_at", "is not", null)
+      .executeTakeFirst();
+  return await database
+    .selectFrom("lesson_resources as file")
+    .innerJoin("course_lessons as lesson", "lesson.id", "file.lesson_id")
+    .select(["file.title", "lesson.is_published as shown"])
+    .where("file.id", "=", id)
+    .where("lesson.course_id", "=", courseId)
+    .where("file.deleted_at", "is not", null)
+    .executeTakeFirst();
+}

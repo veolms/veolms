@@ -2,6 +2,11 @@ import type { Permission } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import { sql, type Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
+import { COURSE_ADMIN_ACTIONS } from "../actions/course-admin.actions.ts";
+import { COURSE_EXTRAS_ACTIONS } from "../actions/course-extras.actions.ts";
+import { COURSE_ACTIONS } from "../actions/course.actions.ts";
+import { LESSON_ACTIONS } from "../actions/lesson.actions.ts";
+import { MEDIA_ACTIONS } from "../actions/media.actions.ts";
 import { createAuthorizationService } from "../../authorization/authorization.service.ts";
 import { assertCanManageCourse } from "../../quizzes/shared/quiz.types.ts";
 import { doorsOf, jobAllowed } from "../mcp/doors.ts";
@@ -42,6 +47,7 @@ import { claimCall, finishCall } from "./tool-calls.repository.ts";
 import { codesFor } from "./learner-codes.repository.ts";
 import { createPendingActionService } from "../confirm/pending-actions.service.ts";
 import {
+  findDeletedPart,
   findLessonQuizId,
   findStaffName,
   listLessonFlags,
@@ -82,6 +88,11 @@ export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
     coursesStaticPageStatus,
     coursesBin,
     coursesShortLinks,
+    ...COURSE_ACTIONS,
+    ...LESSON_ACTIONS,
+    ...COURSE_EXTRAS_ACTIONS,
+    ...COURSE_ADMIN_ACTIONS,
+    ...MEDIA_ACTIONS,
   ];
 
 // shortcut: every save in this process waits for the one before it, on any
@@ -101,6 +112,7 @@ export function createToolRunnerDeps(
     | "pendingActions"
     | "staffCard"
     | "readAs"
+    | "deletedPart"
   >,
 ): ToolRunnerDeps<ToolServices, ReadToolServices> & {
   /** The jobs this person may use through this connection, now. */
@@ -133,6 +145,16 @@ export function createToolRunnerDeps(
     pendingActions,
     // Only `get` goes along: a look must not be able to change anything.
     readAs: (actor) => ({ get: built.actAs(actor).get }),
+    deletedPart: async (courseId, kind, id) => {
+      const part = await findDeletedPart(database, courseId, kind, id);
+      if (!part)
+        throw new AppError(
+          404,
+          "NOT_DELETED",
+          `This course has no deleted ${kind} with that id.`,
+        );
+      return part;
+    },
     staffCard: async (actor) => {
       const [staffName, jobs] = await Promise.all([
         findStaffName(database, actor.id),
@@ -194,6 +216,7 @@ export function createToolRunnerDeps(
     assertCanManage: services.assertCanManage,
     lessonQuizId: services.lessonQuizId,
     readAs: services.readAs,
+    deletedPart: services.deletedPart,
   };
   return {
     assertAllowed,

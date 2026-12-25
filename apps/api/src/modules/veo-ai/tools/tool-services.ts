@@ -43,6 +43,12 @@ export interface ToolServices extends LectureContextDeps {
   actAs: ActAs;
   /** The same, for looking only. */
   readAs: (actor: ToolActor) => AppReader;
+  /** A deleted part of this course, and whether learners saw it; 404. */
+  deletedPart: (
+    courseId: string,
+    kind: "section" | "lesson" | "resource",
+    id: string,
+  ) => Promise<{ title: string; shown: boolean }>;
   /** For the `courses_read` door: the editors' services, reads only. */
   reads: CourseReads;
   /** The person's requests that wait for their Confirm. */
@@ -66,7 +72,12 @@ export interface ToolServices extends LectureContextDeps {
  */
 export type ReadToolServices = Pick<
   ToolServices,
-  "lessonFlags" | "livePrompts" | "assertCanManage" | "lessonQuizId" | "readAs"
+  | "lessonFlags"
+  | "livePrompts"
+  | "assertCanManage"
+  | "lessonQuizId"
+  | "readAs"
+  | "deletedPart"
 > & {
   courseService: Pick<
     ToolServices["courseService"],

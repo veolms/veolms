@@ -5,88 +5,19 @@
  */
 import "./setup/mcp-env.ts";
 import assert from "node:assert/strict";
-import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { clearAllCaches } from "@veolms/api-core";
-import { grantPlatformRole } from "@veolms/database";
 
-import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
-import {
-  signedInAdmin,
-  signedUpLearner,
-  startFlowApp,
-} from "./setup/flow-app.ts";
+import { startFlowApp } from "./setup/flow-app.ts";
 import { createCourse } from "./setup/flow-courses.ts";
-import { enrolTotp } from "./setup/flow-mfa.ts";
+import { startMcp } from "./setup/flow-mcp.ts";
 
-const { createAiConnectionService } =
-  await import("../../src/modules/auth/ai-connections/ai-connections.service.ts");
-const { createSessionService } =
-  await import("../../src/modules/auth/session/session.service.ts");
 const { createPendingActionService } =
   await import("../../src/modules/veo-ai/confirm/pending-actions.service.ts");
 
 const flow = await startFlowApp();
-const admin = await signedInAdmin(flow);
-await admin.patch("/v1/platform/settings", { security: { allowAiApps: true } });
-const connections = createAiConnectionService({
-  database: flow.database,
-  sessionService: createSessionService({ database: flow.database }),
-});
-await flow.app.listen({ host: "127.0.0.1", port: 0 });
-const address = new URL(
-  `http://127.0.0.1:${(flow.app.server.address() as AddressInfo).port}/mcp`,
-);
-
-const opened: Client[] = [];
-
-/** A staff person whose AI app is connected with a key. */
-async function connected(
-  label: string,
-  role: "admin" | "instructor" | "course_manager" | "analytics_viewer",
-) {
-  const { userId, learner } = await signedUpLearner(flow, label);
-  await grantPlatformRole(flow.database, {
-    userId,
-    roleId: SYSTEM_ROLES[role].id,
-  });
-  clearAllCaches();
-  const browser = flow.visitor();
-  await browser.signIn(learner.email);
-  await enrolTotp(browser);
-  const { key, connection } = await connections.createKey(
-    {
-      userId,
-      appName: "Test app",
-      scopes: ["procodrr.read", "procodrr.write", "procodrr.confirm"],
-      mfaAt: new Date(),
-    },
-    flow.database,
-  );
-  const client = new Client({ name: "flow", version: "1" });
-  await client.connect(
-    new StreamableHTTPClientTransport(address, {
-      requestInit: { headers: { authorization: `Bearer ${key}` } },
-    }),
-  );
-  opened.push(client);
-  /** One tool call: its text, read as JSON when it is. */
-  const call = async (name: string, args: Record<string, unknown> = {}) => {
-    const result = await client.callTool({ name, arguments: args });
-    const { text } = (result.content as { text: string }[])[0]!;
-    let json: unknown;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = undefined;
-    }
-    return { isError: result.isError === true, text, json };
-  };
-  return { userId, connectionId: connection.id, client, call };
-}
+const { admin, connections, address, connected, close } = await startMcp(flow);
 
 const teacher = await connected("mcpteacher", "instructor");
 const boss = await connected("mcpboss", "admin");
@@ -139,10 +70,11 @@ const PLAIN = [
   "get_lecture_material",
   "get_confusion_summary",
   "get_house_standard",
+  "courses_change",
   "courses_read",
 ];
 
-await test("the app is offered the reading tools, and told how to start", async () => {
+await test("the app is offered the reading tools and the course changes, and told how to start", async () => {
   const { tools } = await boss.client.listTools();
   assert.deepEqual(
     tools.map((tool) => tool.name),
@@ -316,5 +248,5 @@ await test("after it is ended, the app's next call is signed out", async () => {
   );
 });
 
-for (const client of opened) await client.close();
+await close();
 await flow.close();

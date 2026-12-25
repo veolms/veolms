@@ -35,6 +35,8 @@ export interface Look {
   after?: Record<string, Json>;
   /** Told on the page, and not part of what must stay the same. */
   warning?: string;
+  /** The version the calls must send back; not part of what was shown. */
+  version?: number;
 }
 
 /** What `look` may read with. */
@@ -63,6 +65,12 @@ export interface ActionSpec<In> {
   perDay?: { limit: number; by: "person" | "course" };
   look: (context: LookContext, input: In) => Promise<Look>;
   calls: (input: In, look: Look) => Call[] | Promise<Call[]>;
+  /** What the AI gets back; without these, only that it is done and the id
+   * of what was made. A confirmed action never answers more than that. */
+  answer?: (answers: readonly unknown[]) => unknown;
+  output?: z.ZodType;
+  /** The answer holds text of others: it is given as data. */
+  untrusted?: boolean;
   /** What takes it back, from the answers of the calls that were done. */
   undo?: (input: In, answers: readonly unknown[]) => Call[];
 }
@@ -144,58 +152,77 @@ function draftOf<In>(
   };
 }
 
+/** A change gets the services that write; a confirm job only looks. */
+type ActionJob<In> =
+  | (ToolDefinition<In, unknown, ToolServices> & { kind: "change" })
+  | (ToolDefinition<In, PendingActionDraft, ReadToolServices> & {
+      kind: "confirm";
+    });
+
 /** An action as a job of the registry: checked, limited and audited there. */
-export function defineAction<In>(
-  spec: ActionSpec<In>,
-): ToolDefinition<In, unknown, ToolServices> & { kind: "change" | "confirm" } {
+export function defineAction<In>(spec: ActionSpec<In>): ActionJob<In> {
   const lookNow = (
     services: ReadToolServices,
     actor: ToolActor,
     input: In,
   ): Promise<Look> => spec.look(contextFor(services, actor), input);
-  const asksAlways = spec.mode === "confirm";
-  return {
+  /** The request to confirm. The calls are built too: one that cannot run is
+   * refused now, not at the click. */
+  const draft = async (input: In, look: Look) => {
+    await spec.calls(input, look);
+    return draftOf(spec, input, look);
+  };
+  const common = {
     name: nameOf(spec),
-    kind: asksAlways ? "confirm" : "change",
     door: spec.door,
     action: spec.action,
     help: { does: spec.does, example: spec.example },
     // The registry checks the course, and the routes it calls check it all.
-    ownership: { by: "registry" },
-    untrusted: false,
+    ownership: { by: "registry" } as const,
+    untrusted: spec.untrusted ?? false,
     input: spec.input,
-    output: asksAlways ? pendingActionDraftSchema : veoAiActionDoneSchema,
     permission: spec.permission,
     platformWide: spec.platformWide,
     perDay: spec.perDay,
     spec,
     courseOf: courseIdOf,
-    touches: (_input, output) =>
-      (output as { id?: string }).id ? [(output as { id: string }).id] : [],
+  };
+  if (spec.mode === "confirm")
+    return {
+      ...common,
+      kind: "confirm",
+      output: pendingActionDraftSchema,
+      run: async (services, actor, input) =>
+        await draft(input, await lookNow(services, actor, input)),
+    };
+  return {
+    ...common,
+    kind: "change",
+    output: spec.output ?? veoAiActionDoneSchema,
+    touches: (_input, output) => {
+      const { id } = output as { id?: string };
+      return id ? [id] : [];
+    },
     asks:
       spec.mode === "live"
         ? async (services, actor, input) => {
             const look = await lookNow(services, actor, input);
-            if (!look.live) return null;
-            await spec.calls(input, look);
-            return draftOf(spec, input, look);
+            return look.live ? await draft(input, look) : null;
           }
         : undefined,
     run: async (services, actor, input) => {
       const look = await lookNow(services, actor, input);
-      // Built before asking too: a request that cannot run is refused now.
-      const calls = await spec.calls(input, look);
-      if (asksAlways) return draftOf(spec, input, look);
       if (spec.mode === "live" && look.live)
         throw new AppError(
           409,
           "CONFIRM_NEEDED",
           "Learners can see this now. Ask again, and it waits for a Confirm.",
         );
+      const calls = await spec.calls(input, look);
       const api = services.actAs(actor);
       const answers: unknown[] = [];
       for (const call of calls) answers.push(await api.send(call));
-      return doneWith(answers);
+      return spec.answer?.(answers) ?? doneWith(answers);
     },
   };
 }

@@ -20,6 +20,7 @@ import {
   startFlowApp,
 } from "./setup/flow-app.ts";
 import { createCourse } from "./setup/flow-courses.ts";
+import { takeABreak } from "./setup/flow-tool-calls.ts";
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 
 // App modules load after the flow setup has pointed the settings at the
@@ -130,6 +131,13 @@ Object.assign(onA, {
   courses_upload_status: { mediaId: mediaA },
   courses_static_page_status: { courseId: courseA.id },
 });
+// Every action on a course: its own example, aimed at A's course.
+for (const tool of VEO_AI_TOOLS)
+  if (tool.spec && tool.name in onA === false)
+    onA[tool.name] = {
+      ...(tool.help!.example as object),
+      courseId: courseA.id,
+    };
 const ID_FIELDS = [
   "courseId",
   "lessonId",
@@ -156,6 +164,7 @@ await test("creator B is refused every job on creator A's things; nothing is mad
     .select("id")
     .execute();
   for (const tool of takesId) {
+    await takeABreak(flow, creatorB.userId);
     const response = await asB.post(
       `/v1/veo-ai/tools/${tool.name}`,
       onA[tool.name],
