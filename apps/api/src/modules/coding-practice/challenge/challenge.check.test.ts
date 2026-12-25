@@ -31,7 +31,7 @@ const lab = (facts: CourseFacts, i: number) =>
   [...facts.assignments.values()][i]!;
 const OTHER_ID = "90000000-0000-4000-8000-000000000001";
 
-test("the sample is a valid file with no errors and no warnings", () => {
+void test("the sample is a valid file with no errors and no warnings", () => {
   const def = sampleDefinition();
   assert.ok(challengeDefinitionSchema.safeParse(def).success);
   assert.deepEqual(checkChallengeDefinition(def, sampleFacts(def)), {
@@ -304,7 +304,7 @@ const ERRORS: Case[] = [
 ];
 
 for (const [name, change, path, message] of ERRORS) {
-  test(`error: ${name}`, () => {
+  void test(`error: ${name}`, () => {
     const { errors } = check(change);
     assert.ok(
       errors.some((e) => e.path === path && message.test(e.message)),
@@ -417,7 +417,7 @@ const WARNINGS: Case[] = [
 ];
 
 for (const [name, change, path, message] of WARNINGS) {
-  test(`warning: ${name}`, () => {
+  void test(`warning: ${name}`, () => {
     const { errors, warnings } = check(change);
     assert.deepEqual(errors, []);
     assert.ok(
@@ -427,7 +427,7 @@ for (const [name, change, path, message] of WARNINGS) {
   });
 }
 
-test("a pattern name inside a longer word, or on a shown problem, is fine", () => {
+void test("a pattern name inside a longer word, or on a shown problem, is fine", () => {
   const { warnings } = check((_, f) => {
     lab(f, 3).title = "Tally boardroom";
     lab(f, 0).title = "Tally board";
@@ -435,12 +435,12 @@ test("a pattern name inside a longer word, or on a shown problem, is fine", () =
   assert.deepEqual(warnings, []);
 });
 
-test("an ungraded hidden lab does not help find its pattern", () => {
+void test("an ungraded hidden lab does not help find its pattern", () => {
   const { warnings } = check((_, f) => (lab(f, 10).kind = "web"));
   assert.ok(warnings.some((w) => w.path === "/patterns/3"));
 });
 
-test("defaultPickOptions: tops up to 3 with patterns of no later phase", () => {
+void test("defaultPickOptions: tops up to 3 with patterns of no later phase", () => {
   const def = sampleDefinition();
   assert.deepEqual(defaultPickOptions(def, item(def, 0)), [
     "tally",
@@ -449,7 +449,7 @@ test("defaultPickOptions: tops up to 3 with patterns of no later phase", () => {
   ]);
 });
 
-test("defaultPickOptions: the right one and 5 of all the earlier ones, per problem", () => {
+void test("defaultPickOptions: the right one and 5 of all the earlier ones, per problem", () => {
   const def = sampleDefinition();
   const keys = Array.from({ length: 12 }, (_, i) => `p${i + 1}`);
   def.patterns = keys.map((key) => ({ ...def.patterns[0]!, key }));
@@ -486,7 +486,7 @@ test("defaultPickOptions: the right one and 5 of all the earlier ones, per probl
   );
 });
 
-test("defaultPickOptions: a pattern check draws on its whole phase", () => {
+void test("defaultPickOptions: a pattern check draws on its whole phase", () => {
   const def = sampleDefinition();
   def.items = def.items.filter((i) => i.day === 3);
   def.patterns.unshift({ ...def.patterns[0]!, key: "spare" });
@@ -497,7 +497,7 @@ test("defaultPickOptions: a pattern check draws on its whole phase", () => {
   ]);
 });
 
-test("a later phase may openly practise an earlier phase's pattern", () => {
+void test("a later phase may openly practise an earlier phase's pattern", () => {
   const { errors } = check((d) => (item(d, 9).patternKey = "tally"));
   assert.deepEqual(errors, []);
 });
@@ -519,7 +519,7 @@ function checkBefore(
 const beforeFact = (facts: BeforeFacts, n: number) =>
   facts.labs.get(beforeLab(n))!;
 
-test("a course before Day 1 with groups, days and questions is clean", () => {
+void test("a course before Day 1 with groups, days and questions is clean", () => {
   const clean = { errors: [], warnings: [] };
   assert.deepEqual(checkBefore(), clean);
   assert.deepEqual(checkBefore(undefined, { publishing: true }), clean);
@@ -609,7 +609,7 @@ const BEFORE_ERRORS: [
 ];
 
 for (const [name, change, path, message] of BEFORE_ERRORS) {
-  test(`error in the course before Day 1: ${name}`, () => {
+  void test(`error in the course before Day 1: ${name}`, () => {
     const { errors } = checkBefore(change);
     assert.ok(
       errors.some((e) => e.path === path && message.test(e.message)),
@@ -618,14 +618,14 @@ for (const [name, change, path, message] of BEFORE_ERRORS) {
   });
 }
 
-test("with no question marked for it, there is simply no quick check", () => {
+void test("with no question marked for it, there is simply no quick check", () => {
   const { errors } = checkBefore((before) => {
     for (const question of before.questions) question.quickCheck = false;
   });
   assert.deepEqual(errors, []);
 });
 
-test("an unpublished course before Day 1 may be uploaded, not published", () => {
+void test("an unpublished course before Day 1 may be uploaded, not published", () => {
   const close = (_: Before, facts: BeforeFacts) => (facts.published = false);
   const at = "/prerequisite/courseId";
   const upload = checkBefore(close);
@@ -635,7 +635,7 @@ test("an unpublished course before Day 1 may be uploaded, not published", () => 
   assert.match(publish.errors.find((e) => e.path === at)!.message, /Publish/);
 });
 
-test("publishing counts only questions learners can open", () => {
+void test("publishing counts only questions learners can open", () => {
   const { errors } = checkBefore(
     (_, facts) => {
       for (const lesson of facts.lessons.values()) lesson.published = false;
@@ -645,7 +645,7 @@ test("publishing counts only questions learners can open", () => {
   assert.ok(errors.some((e) => /no questions/.test(e.message)));
 });
 
-test("a lesson with questions that the plan leaves out gets a warning", () => {
+void test("a lesson with questions that the plan leaves out gets a warning", () => {
   const { errors, warnings } = checkBefore((_, facts) => {
     facts.lessons.set(OTHER_ID, { title: "Extra day", published: true });
     facts.labs.set(OTHER_ID, {

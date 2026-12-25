@@ -18,27 +18,27 @@ import {
   withinMock,
 } from "./challenge.rules.ts";
 
-test("localDate: the date in the time zone", () => {
+void test("localDate: the date in the time zone", () => {
   const at = new Date("2026-12-06T20:00:00Z");
   assert.equal(localDate(at, "Asia/Kolkata"), "2026-12-07");
   assert.equal(localDate(at, "America/Los_Angeles"), "2026-12-06");
   assert.equal(localDate(at, "Not/AZone"), "2026-12-06");
 });
 
-test("weekStart: that week's Monday", () => {
+void test("weekStart: that week's Monday", () => {
   assert.equal(weekStart("2026-12-07"), "2026-12-07");
   assert.equal(weekStart("2026-12-13"), "2026-12-07");
   assert.equal(weekStart("2027-01-01"), "2026-12-28");
 });
 
-test("addDays: whole calendar days, also over clock changes and years", () => {
+void test("addDays: whole calendar days, also over clock changes and years", () => {
   assert.equal(addDays("2027-03-13", 1), "2027-03-14");
   assert.equal(addDays("2027-03-14", 1), "2027-03-15");
   assert.equal(addDays("2027-10-31", 1), "2027-11-01");
   assert.equal(addDays("2027-01-01", -1), "2026-12-31");
 });
 
-test("challengeDayNumber: counted from the phase's start", () => {
+void test("challengeDayNumber: counted from the phase's start", () => {
   const first = { startedOn: "2026-12-01", fromDay: 1, toDay: 30 };
   assert.equal(challengeDayNumber(first, "2026-11-30"), 0);
   assert.equal(challengeDayNumber(first, "2026-12-01"), 1);
@@ -50,13 +50,13 @@ test("challengeDayNumber: counted from the phase's start", () => {
   assert.equal(challengeDayNumber(second, "2027-12-01"), 60);
 });
 
-test("challengeDayDate: the learner's date for a day", () => {
+void test("challengeDayDate: the learner's date for a day", () => {
   const phase = { startedOn: "2027-02-01", fromDay: 31 };
   assert.equal(challengeDayDate(phase, 31), "2027-02-01");
   assert.equal(challengeDayDate(phase, 60), "2027-03-02");
 });
 
-test("phaseUnlock: needs the earlier phases complete and enough patterns", () => {
+void test("phaseUnlock: needs the earlier phases complete and enough patterns", () => {
   const unlock = (earlierComplete: boolean, foundInEarlier: number) =>
     phaseUnlock({ earlierComplete, foundInEarlier, minPatternsFound: 10 });
   assert.deepEqual(unlock(true, 10), { canStart: true, missing: [] });
@@ -70,7 +70,7 @@ test("phaseUnlock: needs the earlier phases complete and enough patterns", () =>
   });
 });
 
-test("phaseComplete: pattern checks are not needed, everything else is", () => {
+void test("phaseComplete: pattern checks are not needed, everything else is", () => {
   const items = [
     { assignmentId: "one", isCheck: false },
     { assignmentId: "two-fast", isCheck: false },
@@ -80,7 +80,7 @@ test("phaseComplete: pattern checks are not needed, everything else is", () => {
   assert.equal(phaseComplete(items, new Set(["one", "check"])), false);
 });
 
-test("prerequisite: the smallest count that meets the share", () => {
+void test("prerequisite: the smallest count that meets the share", () => {
   assert.equal(prerequisiteNeeded(235, 100), 235);
   assert.equal(prerequisiteNeeded(235, 80), 188);
   assert.equal(prerequisiteNeeded(3, 50), 2);
@@ -91,7 +91,7 @@ test("prerequisite: the smallest count that meets the share", () => {
   assert.equal(prerequisiteMet(0, 0, 100), false);
 });
 
-test("patternProgress: found only with enough finds", () => {
+void test("patternProgress: found only with enough finds", () => {
   const finds = [{ rightKey: "a" }, { rightKey: "b" }, { rightKey: "b" }];
   assert.deepEqual(
     [...patternProgress(finds, ["a", "b", "c"], 2)],
@@ -103,7 +103,7 @@ test("patternProgress: found only with enough finds", () => {
   );
 });
 
-test("daysDone: every item of the day but its Part 2s", () => {
+void test("daysDone: every item of the day but its Part 2s", () => {
   const item = (
     assignmentId: string,
     day: number,
@@ -113,7 +113,7 @@ test("daysDone: every item of the day but its Part 2s", () => {
   assert.deepEqual([...daysDone(items, new Set(["a", "b"]))], [1]);
 });
 
-test("withinMock: up to and including the end", () => {
+void test("withinMock: up to and including the end", () => {
   const ends = new Date("2026-12-01T10:00:00Z");
   assert.equal(withinMock(new Date("2026-12-01T10:00:00Z"), ends), true);
   assert.equal(withinMock(new Date("2026-12-01T10:00:00.001Z"), ends), false);
@@ -161,7 +161,7 @@ function states(
   );
 }
 
-test("openStates: each item waits for the first earlier one without a pass", () => {
+void test("openStates: each item waits for the first earlier one without a pass", () => {
   assert.deepEqual(states([]), {
     a: "open",
     a2: "a",
@@ -173,7 +173,7 @@ test("openStates: each item waits for the first earlier one without a pass", () 
   });
 });
 
-test("openStates: a Part 2 never blocks, a check waits for it", () => {
+void test("openStates: a Part 2 never blocks, a check waits for it", () => {
   const s = states(["a", "b"]);
   assert.equal(s.a2, "open");
   assert.equal(s.c, "open");
@@ -181,7 +181,7 @@ test("openStates: a Part 2 never blocks, a check waits for it", () => {
   assert.equal(states(["a", "a2", "b", "c"]).check, "open");
 });
 
-test("openStates: a passed item is always open and nobody waits for it", () => {
+void test("openStates: a passed item is always open and nobody waits for it", () => {
   const s = states(["b", "d"], [], ["first"]);
   assert.equal(s.b, "open");
   assert.equal(s.c, "a");
@@ -189,7 +189,7 @@ test("openStates: a passed item is always open and nobody waits for it", () => {
   assert.equal(s.e, "phase");
 });
 
-test("openStates: an unavailable item blocks nothing", () => {
+void test("openStates: an unavailable item blocks nothing", () => {
   const s = states([], ["a"]);
   assert.equal(s.a2, "open");
   assert.equal(s.b, "open");
@@ -197,7 +197,7 @@ test("openStates: an unavailable item blocks nothing", () => {
   assert.equal(states(["a", "b", "c"], ["a2"]).check, "open");
 });
 
-test("openStates: a Part 2 whose Part 1 cannot be opened waits like any other", () => {
+void test("openStates: a Part 2 whose Part 1 cannot be opened waits like any other", () => {
   const row = (
     assignmentId: string,
     day: number,
@@ -228,12 +228,12 @@ test("openStates: a Part 2 whose Part 1 cannot be opened waits like any other", 
   assert.equal(waits(items, ["y"], ["y"]), null, "passed, then unpublished");
 });
 
-test("daysDone: a day with nothing but a Part 2 left is not done", () => {
+void test("daysDone: a day with nothing but a Part 2 left is not done", () => {
   const items = [{ assignmentId: "a2", day: 1, partOneAssignmentId: "a" }];
   assert.deepEqual([...daysDone(items, new Set(["a2"]))], []);
 });
 
-test("a part owns every day until the next one starts; days left over are the finish", () => {
+void test("a part owns every day until the next one starts; days left over are the finish", () => {
   const sections = (items: { day: number; partKey?: string }[]) =>
     sectionsOf({
       phases: [
@@ -262,7 +262,7 @@ test("a part owns every day until the next one starts; days left over are the fi
   );
 });
 
-test("the quick check draws one per group: never drawn first, then not passed", () => {
+void test("the quick check draws one per group: never drawn first, then not passed", () => {
   const pool = [
     { groupKey: "a", assignmentId: "a1", drawn: true, passed: false },
     { groupKey: "a", assignmentId: "a2", drawn: false, passed: true },
