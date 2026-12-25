@@ -307,6 +307,11 @@ export function useSupportDraft(
   const clearOnceSent = useCallback(
     (request: Promise<unknown>) => {
       sendingRef.current = true;
+      const sent = {
+        mode: latestMode.current,
+        markdown: latestDraft.current.markdown,
+        files: latest.current,
+      };
       request.then(
         () => {
           sendingRef.current = false;
@@ -315,13 +320,25 @@ export function useSupportDraft(
         },
         () => {
           sendingRef.current = false;
-          if (!goneRef.current || !keepAs) return;
+          // Refused words are again what they were sent as, whichever kind was
+          // chosen meanwhile. Words changed since stay a team note if either was.
+          const same =
+            latestDraft.current.markdown === sent.markdown &&
+            latest.current === sent.files;
+          const mode =
+            same || sent.mode === "note" ? sent.mode : latestMode.current;
+          if (!goneRef.current) {
+            if (mode !== latestMode.current) setMode(mode);
+            return;
+          }
+          if (!keepAs) return;
+          latestMode.current = mode;
           putAside(true);
           openBoxes.get(keepAs)?.();
         },
       );
     },
-    [keepAs, putAside, reset],
+    [keepAs, putAside, reset, setMode],
   );
 
   const uploading = attachments.some((item) => item.state === "uploading");
