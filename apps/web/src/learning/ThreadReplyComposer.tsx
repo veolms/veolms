@@ -8,7 +8,13 @@ import type { Comment } from "./CommentCard";
 import { CommentFormattingToolbar } from "./CommentFormattingToolbar";
 import { DiscussionAvatar } from "./DiscussionAvatar";
 import { AttachmentComposerPreview } from "./discussion-attachments";
-import { isKeptText, readKept, useAccountKey, writeKept } from "./keptWriting";
+import {
+  isKeptText,
+  readKept,
+  subscribeKept,
+  useAccountKey,
+  writeKept,
+} from "./keptWriting";
 import type { DiscussionFormattingState } from "./discussion-editor/commands";
 import {
   DiscussionEditor,
@@ -28,9 +34,7 @@ import {
 const sendingReplies = new Set<string>();
 
 const keptReply = (key: string) =>
-  createDiscussionDraft(
-    (sendingReplies.has(key) ? null : readKept(key, isKeptText)) ?? "",
-  );
+  sendingReplies.has(key) ? null : readKept(key, isKeptText);
 
 const REPLY_PLACEHOLDER_TEXT = "Write a reply…";
 
@@ -77,7 +81,8 @@ export function ThreadReplyComposer({
   onSubmit: (
     draft: DiscussionDraft,
     attachments?: LocalComposerAttachment[],
-    onCreateFailure?: () => void,
+    /** `postId`: the post's server id, which it may have got meanwhile. */
+    onCreateFailure?: (postId: string) => void,
   ) => Promise<boolean> | boolean;
   courseId?: string;
   /** Set for a viewer who may not reply: the box is shown, and reaching
@@ -90,15 +95,16 @@ export function ThreadReplyComposer({
   // The reply is kept per post for the tab, so closing the panel or opening
   // another lesson does not lose it.
   const entryKey = entry.clientId ?? entry.id;
-  const storageKey = useAccountKey(
-    `veolms-reply-draft-${entry.serverId ?? entryKey}`,
-  );
+  const keyBase = useAccountKey("veolms-reply-draft-");
+  const storageKey = `${keyBase}${entry.serverId ?? entryKey}`;
+  // Where a reply waits that was written before the post had its server id.
+  const earlyKey = `${keyBase}${entryKey}`;
+  const keptDraft = () =>
+    createDiscussionDraft(keptReply(storageKey) ?? keptReply(earlyKey) ?? "");
   // One reply box: this post, for this account. The post's server id may
   // still arrive while a reply is being written.
   const draftOwner = useAccountKey(String(entryKey));
-  const [draft, setDraft] = useState<DiscussionDraft>(() =>
-    keptReply(storageKey),
-  );
+  const [draft, setDraft] = useState<DiscussionDraft>(keptDraft);
   // Swapped while rendering: the editor for another post reads its text as
   // it mounts.
   const [shownOwner, setShownOwner] = useState(draftOwner);
@@ -107,14 +113,11 @@ export function ThreadReplyComposer({
   const [draftRestoreToken, setDraftRestoreToken] = useState(0);
   if (shownOwner !== draftOwner) {
     setShownOwner(draftOwner);
-    setDraft(keptReply(storageKey));
+    setDraft(keptDraft());
     setDraftRestoreToken((current) => current + 1);
   }
-  useEffect(() => {
-    writeKept(storageKey, draft.markdown || null);
-  }, [storageKey, draft]);
   const draftRef = useRef(draft);
-  const entryKeyRef = useRef(entryKey);
+  const draftOwnerRef = useRef(draftOwner);
   const isMountedRef = useRef(false);
   const [replyAttachments, setReplyAttachments] = useState<
     LocalComposerAttachment[]
@@ -148,11 +151,27 @@ export function ThreadReplyComposer({
 
   useEffect(() => {
     draftRef.current = draft;
-  }, [draft]);
+    writeKept(storageKey, draft.markdown || null);
+    if (earlyKey !== storageKey) writeKept(earlyKey, null);
+  }, [storageKey, earlyKey, draft]);
 
   useEffect(() => {
-    entryKeyRef.current = entryKey;
-  }, [entryKey]);
+    draftOwnerRef.current = draftOwner;
+  }, [draftOwner]);
+
+  // A reply refused after its box had gone comes back to this one while
+  // nothing is written here.
+  useEffect(
+    () =>
+      subscribeKept(() => {
+        const returned = keptReply(storageKey);
+        if (!returned || hasDiscussionDraftContent(draftRef.current)) return;
+        draftRef.current = createDiscussionDraft(returned);
+        setDraft(draftRef.current);
+        setDraftRestoreToken((current) => current + 1);
+      }),
+    [storageKey],
+  );
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -174,7 +193,7 @@ export function ThreadReplyComposer({
       return [];
     });
     setSubmitError("");
-  }, [entryKey]);
+  }, [draftOwner]);
 
   useEffect(() => {
     if (!editorController || focusRequest <= 0) return;
@@ -191,26 +210,27 @@ export function ThreadReplyComposer({
     setSubmitError("");
     const submittedDraft = draft;
     const submittedAttachments = replyAttachments;
-    const submittedEntryKey = entryKey;
     // A refused reply is kept again, unless something newer is.
-    const keepAgain = () => {
+    const keepAgain = (key = storageKey) => {
       sendingReplies.delete(storageKey);
-      if (readKept(storageKey, isKeptText) === null)
-        writeKept(storageKey, submittedDraft.markdown || null);
+      if (readKept(key, isKeptText) === null)
+        writeKept(key, submittedDraft.markdown || null);
     };
     const stillHere = () =>
-      isMountedRef.current && entryKeyRef.current === submittedEntryKey;
+      isMountedRef.current && draftOwnerRef.current === draftOwner;
     sendingReplies.add(storageKey);
     // A reply that failed to post used to leave only a toast: the composer
     // had already been emptied, so the text was gone. Put it back, but only
     // into this thread's composer and only while it is still empty, so it
     // never replaces newer input.
-    const restoreSubmittedReply = () => {
-      if (!stillHere()) {
-        keepAgain();
-        return;
-      }
+    const restoreSubmittedReply = (postId: string) => {
+      restoreInThisBox();
+      // Also kept: the box may be about to go to another account.
+      keepAgain(`${keyBase}${postId}`);
+    };
+    const restoreInThisBox = () => {
       if (
+        !stillHere() ||
         hasDiscussionDraftContent(draftRef.current) ||
         replyAttachmentsRef.current.length > 0
       ) {

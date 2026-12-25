@@ -995,7 +995,7 @@ function ThreadSlide({
   const handleAddReply = async (
     draft: DiscussionDraft,
     attachments?: LocalComposerAttachment[],
-    onCreateFailure?: () => void,
+    onCreateFailure?: (postId: string) => void,
   ): Promise<boolean> => {
     if (isBackendMode) {
       const localAttachments = [...(attachments ?? [])];
@@ -1011,17 +1011,22 @@ function ThreadSlide({
         clientId: replyClientId,
         attachments: localAttachments.map(toInteractionAttachment),
         localAttachments,
-        dispatch: (parentServerId, replyPayload) =>
-          createReplyMutation.mutateAsync({
-            ...replyPayload,
-            __serverThreadId: parentServerId,
-            __clientId: replyClientId,
-            __localAttachments: localAttachments,
-          }),
-        onFailure: () => {
-          onCreateFailure?.();
-          onReplyCreateError?.();
+        dispatch: async (parentServerId, replyPayload) => {
+          try {
+            return await createReplyMutation.mutateAsync({
+              ...replyPayload,
+              __serverThreadId: parentServerId,
+              __clientId: replyClientId,
+              __localAttachments: localAttachments,
+            });
+          } catch (error) {
+            // Here, not in `onFailure`: that is not called once the session
+            // has ended, which is one of the ways a reply is refused.
+            onCreateFailure?.(parentServerId);
+            throw error;
+          }
         },
+        onFailure: onReplyCreateError,
       });
       return true;
     }
