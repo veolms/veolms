@@ -124,6 +124,8 @@ export function OrderTableRow({
     <tr
       tabIndex={0}
       aria-selected={selected}
+      // The side panel scrolls the list to the row marked this way.
+      data-open={selected ? "" : undefined}
       aria-label={`Order ${order.orderNumber} by ${learnerName(order)}`}
       onClick={open}
       onKeyDown={(event) => openOnKey(event, open)}
@@ -220,6 +222,7 @@ export function OrderListCard({
       <button
         type="button"
         aria-current={selected || undefined}
+        data-open={selected ? "" : undefined}
         onClick={() => onOpen(order.id)}
         className="item-look flex w-full flex-col gap-2.5 px-4 py-3.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
       >

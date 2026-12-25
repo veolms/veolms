@@ -376,14 +376,14 @@ export function WorkshopForm({
   const canManage = Boolean(user && can("workshop.manage"));
 
   // A change kept in this browser is only compared with a fresh read.
-  const [hadKeptCopy] = useState(
-    () =>
-      isEditMode &&
-      readAutosyncDraftSync({
-        entity: "workshop",
-        entityId: workshopId,
-        scope: "editor",
-      }) !== null,
+  const [keptCopy] = useState(() =>
+    isEditMode
+      ? readAutosyncDraftSync<FormState>({
+          entity: "workshop",
+          entityId: workshopId,
+          scope: "editor",
+        })
+      : null,
   );
   const {
     data: workshop,
@@ -396,7 +396,7 @@ export function WorkshopForm({
     refetchOnMount: "always",
   });
   const readingAgain =
-    hadKeptCopy && isFetchingWorkshop && !isFetchedAfterMount;
+    keptCopy !== null && isFetchingWorkshop && !isFetchedAfterMount;
   const publishCheck = useWorkshopPublishCheck(isEditMode ? workshopId : null, {
     enabled: isEditMode && workshop?.status === "draft",
   });
@@ -471,7 +471,13 @@ export function WorkshopForm({
     enabled: canManage && (!isEditMode || Boolean(workshop)) && !readingAgain,
     // A new workshop has nothing on the server to be written over.
     isKeptCopyStale: isEditMode
-      ? (base, server) => !base || !sameWorkshop(base, server)
+      ? (base, server) =>
+          !base ||
+          !sameWorkshop(base, server) ||
+          // Typed as a draft, published since: autosave no longer sends these.
+          (isPublished &&
+            keptCopy !== null &&
+            !sameSessions(keptCopy.value.sessions, server.sessions))
       : undefined,
     debounceMs: 1_500,
     maxWaitMs: 60_000,
@@ -566,6 +572,14 @@ export function WorkshopForm({
       saved,
     );
   }, [workshopId]);
+
+  /** Its sessions wait for Save where learners would hear of them. */
+  const saveMyCopy = () => {
+    autosync.saveHeldCopy();
+    if (!isPublished) return;
+    setWaitingParts({ sessions: saved.sessions });
+    autosync.mergeFromServer({ sessions: initialForm.sessions });
+  };
 
   const payload = buildPayload(form);
   /** What is missing before it can be saved. */
@@ -818,7 +832,7 @@ export function WorkshopForm({
                 is saved now, newer sessions included.
               </span>
               <div className="flex flex-wrap gap-2">
-                <Button variant="quiet" onClick={autosync.saveHeldCopy}>
+                <Button variant="quiet" onClick={saveMyCopy}>
                   Save my copy
                 </Button>
                 <Button variant="quiet" onClick={autosync.discard}>

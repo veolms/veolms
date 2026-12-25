@@ -15,6 +15,7 @@ import {
   type StorageFileSort,
 } from "@veolms/contracts";
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "../components/Button";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
@@ -530,11 +531,16 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
         </p>
       ) : null}
 
-      <ToastNotification
-        message={failure}
-        type="error"
-        onDismiss={() => setFailure(null)}
-      />
+      {/* On the body: inside the storage sheet it would lie under the file
+          preview. */}
+      {createPortal(
+        <ToastNotification
+          message={failure}
+          type="error"
+          onDismiss={() => setFailure(null)}
+        />,
+        document.body,
+      )}
 
       {files.isLoading ? (
         <div
