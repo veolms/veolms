@@ -32,6 +32,8 @@ import {
   adaptCourseSummaryToCatalogueCourse,
   adaptDeletedCourseToCatalogueCourse,
 } from "../../courses/courseAdapter";
+import { offerPriceMap, withOfferPrice } from "../../courses/offerPrice";
+import { useLinkOffer } from "../../campaign/useLinkOffer";
 import type { NavigationItem } from "../navigation";
 import type { SidebarMode } from "../../settings/settingsPreferences";
 import type { NavigateTo } from "../../routing/navigation";
@@ -231,6 +233,9 @@ export function useCatalogueView({
   // The prices in force: never the ones the list was built with (see
   // liveCoursePrices.ts).
   const coursePrices = useCoursePrices();
+  // And what the coupon of the link that brought the visitor takes off them.
+  const linkOffer = useLinkOffer();
+  const offerPrices = useMemo(() => offerPriceMap(linkOffer), [linkOffer]);
 
   const allCourses = useMemo(() => {
     if (effectiveRole !== "creator") {
@@ -297,6 +302,16 @@ export function useCatalogueView({
           viewerStatePending: !learnerStateKnown,
           viewerStateFailed: learnerStateFailed,
           ...(priceStatus ? { priceStatus } : {}),
+          ...(price.status === "known"
+            ? {
+                pricing: withOfferPrice(
+                  course.pricing,
+                  price.pricing,
+                  offerPrices?.get(summary.id),
+                  linkOffer?.coupon?.code,
+                ),
+              }
+            : {}),
         };
       });
     }
@@ -313,6 +328,8 @@ export function useCatalogueView({
     enrollmentFilter,
     enrolledCoursesData,
     coursePrices,
+    linkOffer?.coupon?.code,
+    offerPrices,
     learnerStateFailed,
     learnerStateKnown,
     signedIn,
