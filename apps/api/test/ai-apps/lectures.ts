@@ -56,3 +56,17 @@ export function saidBetween({ lines }: Lecture, from: number, to: number) {
     .map((line) => line.text)
     .join(" ");
 }
+
+/** Lectures that teach nothing to test. */
+export const WELCOME = asLecture(
+  "Welcome to the course",
+  "00:00 Hello and welcome, I am so happy that you are here with me.\n00:20 In this course we go from the first line of Node.js to a server that real people use.\n00:45 Take your time, ask questions under the videos, and see you in the next one.",
+);
+export const INSTALL = asLecture(
+  "Install Node.js",
+  "00:00 Before we write anything, let us put Node.js on your computer.\n00:25 Open the website, take the version that says LTS, and click through the installer.\n01:10 Type node dash dash version in the terminal, and if you see a number, you are done.",
+);
+export const THANKS = asLecture(
+  "Thank you",
+  "00:00 That was it, you made it to the end, and I am proud of you.\n00:20 Thank you for watching, show me what you build, and goodbye for now.",
+);

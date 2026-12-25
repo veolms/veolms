@@ -15,15 +15,31 @@ export interface RecordedCall {
   /** Where a cut answer went on. */
   from: number;
   isError: boolean;
+  /** What the app was told. */
   text: string;
+  /** What our server said, where a shape changed it. */
+  serverSaid?: string;
 }
 
-interface Rpc {
+export interface Rpc {
+  jsonrpc?: "2.0";
   id?: string | number;
   method?: string;
   params?: { name?: string; arguments?: Record<string, unknown> };
-  result?: { isError?: boolean; content?: { text?: string }[] };
+  result?: {
+    isError?: boolean;
+    content?: { type?: string; text?: string }[];
+    [other: string]: unknown;
+  };
   error?: { message?: string };
+}
+
+/** Changes what an app sees of us: used by the benchmark. */
+export interface Shape {
+  /** What goes on to the server, or at once the answer. */
+  ask(asked: Rpc): { pass: Rpc } | { answer: Rpc };
+  /** What the app gets of the server's answer. */
+  answer(asked: Rpc, answer: Rpc): Rpc;
 }
 
 const PASSED_ON = [
@@ -42,6 +58,11 @@ const messages = (body: string): Rpc[] => {
   }
 };
 
+const textOf = (answer: Rpc | undefined) =>
+  answer?.result?.content?.map((part) => part.text ?? "").join("") ??
+  answer?.error?.message ??
+  "";
+
 function recorded(asked: Rpc, answers: Rpc[]): RecordedCall {
   const { action, input, from, ...rest } = asked.params?.arguments ?? {};
   const answer = answers.find((one) => one.id === asked.id);
@@ -54,14 +75,11 @@ function recorded(asked: Rpc, answers: Rpc[]): RecordedCall {
         : rest,
     from: typeof from === "number" ? from : 0,
     isError: !answer?.result || answer.result.isError === true,
-    text:
-      answer?.result?.content?.map((part) => part.text ?? "").join("") ??
-      answer?.error?.message ??
-      "",
+    text: textOf(answer),
   };
 }
 
-export async function startRecorder(target: URL) {
+export async function startRecorder(target: URL, shape?: Shape) {
   let calls: RecordedCall[] = [];
   const server = http.createServer((request, response) => {
     void (async () => {
@@ -73,11 +91,38 @@ export async function startRecorder(target: URL) {
         const value = request.headers[name];
         if (typeof value === "string") headers.set(name, value);
       }
-      const answer = await fetch(target, {
-        method: request.method,
-        headers,
-        ...(request.method === "POST" ? { body } : {}),
-      });
+      const send = async (what: string) =>
+        await fetch(target, {
+          method: request.method,
+          headers,
+          ...(request.method === "POST" ? { body: what } : {}),
+        });
+      const [first] = messages(body);
+      if (shape && first) {
+        const step = shape.ask(first);
+        let said: Rpc | undefined;
+        if ("pass" in step) {
+          const answer = await send(JSON.stringify(step.pass));
+          [said] = messages(await answer.text());
+          // A note without an answer, or a refusal at the door.
+          if (!said || !answer.ok) {
+            response.writeHead(answer.status);
+            response.end(said && JSON.stringify(said));
+            return;
+          }
+        }
+        const told =
+          "answer" in step ? step.answer : shape.answer(first, said!);
+        if (first.method === "tools/call")
+          calls.push({
+            ...recorded(first, [told]),
+            ...(said ? { serverSaid: textOf(said) } : {}),
+          });
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify(told));
+        return;
+      }
+      const answer = await send(body);
       const text = await answer.text();
       const answers = messages(text);
       for (const asked of messages(body))

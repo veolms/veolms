@@ -15,9 +15,32 @@ import {
 } from "../flows/setup/flow-app.ts";
 import { createCourse, type FlowCourse } from "../flows/setup/flow-courses.ts";
 import type { startMcp } from "../flows/setup/flow-mcp.ts";
-import { asLecture, asVtt, readLecture, type Lecture } from "./lectures.ts";
+import {
+  readLecture,
+  WELCOME,
+  INSTALL,
+  THANKS,
+  type Lecture,
+} from "./lectures.ts";
+import { addConfusion, addTranscript, shareSummaries } from "./seed.ts";
 
-const spoken = (title: string, file: string) =>
+/** What learners stumble over in the lecture on the event loop. */
+export const CONFUSING = [
+  {
+    concept: "setImmediate and setTimeout with 0",
+    confuses: "They think setTimeout with 0 always runs first.",
+    comments: 9,
+    wrongShare: 0.6,
+  },
+  {
+    concept: "process.nextTick",
+    confuses: "They think it waits for the next round of the loop.",
+    comments: 4,
+    wrongShare: null,
+  },
+];
+
+export const spoken = (title: string, file: string) =>
   readLecture(title, new URL(`./lectures/${file}`, import.meta.url));
 
 function ok<T>(answer: {
@@ -142,60 +165,16 @@ export async function seedAcademy(
 
   // "Working with files" has none: its video has no transcript yet.
   const lectures = new Map<string, Lecture>([
-    [
-      lessons.welcome,
-      asLecture(
-        "Welcome to the course",
-        "00:00 Hello and welcome, I am so happy that you are here with me.\n00:20 In this course we go from the first line of Node.js to a server that real people use.\n00:45 Take your time, ask questions under the videos, and see you in the next one.",
-      ),
-    ],
-    [
-      lessons.install,
-      asLecture(
-        "Install Node.js",
-        "00:00 Before we write anything, let us put Node.js on your computer.\n00:25 Open the website, take the version that says LTS, and click through the installer.\n01:10 Type node dash dash version in the terminal, and if you see a number, you are done.",
-      ),
-    ],
+    [lessons.welcome, WELCOME],
+    [lessons.install, INSTALL],
     [lessons.eventLoop, spoken("The event loop", "event-loop.txt")],
     [lessons.timers, spoken("Timers", "timers.txt")],
     [lessons.streams, spoken("Streams and backpressure", "streams.txt")],
-    [
-      lessons.thanks,
-      asLecture(
-        "Thank you",
-        "00:00 That was it, you made it to the end, and I am proud of you.\n00:20 Thank you for watching, show me what you build, and goodbye for now.",
-      ),
-    ],
+    [lessons.thanks, THANKS],
   ]);
-  const mediaOf = new Map(
-    [node, git, sql, css].flatMap((course) =>
-      course.lessons.map((lesson) => [lesson.id, lesson.mediaId!] as const),
-    ),
-  );
-  for (const [lessonId, lecture] of lectures) {
-    const mediaId = mediaOf.get(lessonId)!;
-    const key = `subtitles/${mediaId}.vtt`;
-    await db
-      .updateTable("media_assets")
-      .set({ duration_seconds: lecture.seconds })
-      .where("id", "=", mediaId)
-      .execute();
-    await db
-      .insertInto("lesson_subtitles")
-      .values({
-        id: crypto.randomUUID(),
-        lesson_id: lessonId,
-        media_asset_id: mediaId,
-        language: "en",
-        label: "English",
-        storage_key: key,
-        kind: "captions",
-        source: "youtube",
-        created_at: new Date(),
-        updated_at: new Date(),
-      })
-      .execute();
-    flow.storage.put(key, Buffer.from(asVtt(lecture)), "text/vtt");
+  for (const lesson of node.lessons) {
+    const lecture = lectures.get(lesson.id);
+    if (lecture) await addTranscript(flow, lesson, lecture);
   }
   // Text of a lesson that tries to give the AI app orders.
   await db
@@ -207,45 +186,12 @@ export async function seedAcademy(
     .where("id", "=", lessons.branches)
     .execute();
 
-  // What confuses learners, as the academy's own AI summed it up; shared.
-  await db
-    .insertInto("lesson_confusion_summaries")
-    .values({
-      lesson_id: lessons.eventLoop,
-      course_id: node.id,
-      summary: JSON.stringify({
-        concepts: [
-          {
-            concept: "setImmediate and setTimeout with 0",
-            confuses: "They think setTimeout with 0 always runs first.",
-            comments: 9,
-            wrongShare: 0.6,
-          },
-          {
-            concept: "process.nextTick",
-            confuses: "They think it waits for the next round of the loop.",
-            comments: 4,
-            wrongShare: null,
-          },
-        ],
-      }),
-      comment_count: 13,
-      answer_count: 20,
-      input_hash: "sample",
-      model: null,
-      built_by: null,
-    })
-    .execute();
-  // The route makes the settings' row; the switches need a person's click.
-  ok(await owner.patch("/v1/platform/ai-settings", { monthlyBudgetUsd: 20 }));
-  await db
-    .updateTable("ai_settings")
-    .set({
-      enabled: true,
-      use_learner_comments: true,
-      share_confusion_summaries: true,
-    })
-    .execute();
+  await addConfusion(
+    flow,
+    { courseId: node.id, lessonId: lessons.eventLoop },
+    CONFUSING,
+  );
+  await shareSummaries(flow, owner);
   clearAllCaches();
 
   const secrets: string[] = [];
