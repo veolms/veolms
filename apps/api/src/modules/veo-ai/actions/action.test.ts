@@ -60,6 +60,7 @@ function setup(course: { live: boolean; title?: string; toolDay?: number }) {
   const services = {
     actAs: () => api,
     readAs: () => ({ get: api.get }),
+    justSent: async () => [],
   } as unknown as ToolServices;
   const run = (action: string, scopes?: string[], input: object = {}) =>
     runTool<ToolServices, ReadToolServices>(
@@ -212,9 +213,14 @@ await test("a long title full of emoji is cut between two of them", async () => 
       mode: "confirm",
       look: async () => ({ says: start + "😀".repeat(3000) }),
       calls: () => [],
-    }).run({ readAs: () => ({}) } as never, { id: COURSE, roles: [] }, {}, {
-      via: "mcp",
-    } as never)) as PendingActionDraft;
+    }).run(
+      { readAs: () => ({}), justSent: async () => [] } as never,
+      { id: COURSE, roles: [] },
+      {},
+      {
+        via: "mcp",
+      } as never,
+    )) as PendingActionDraft;
     assert.ok(summary.isWellFormed() && pageSummary.isWellFormed());
   }
 });

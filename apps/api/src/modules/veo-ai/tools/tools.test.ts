@@ -32,6 +32,7 @@ await test("a confirm job's services hold no method that writes", () => {
     },
     quizAssignments: { assign: unused },
     actAs: () => ({ get: unused, send: unused }),
+    runEstimate: unused,
   } as unknown as Parameters<typeof createToolRunnerDeps>[1];
   const { readServices } = createToolRunnerDeps({} as Kysely<Database>, built);
   assert.deepEqual(Object.keys(readServices).sort(), [
@@ -39,11 +40,13 @@ await test("a confirm job's services hold no method that writes", () => {
     "courseService",
     "deletedPart",
     "fileName",
+    "justSent",
     "lessonFlags",
     "lessonQuizId",
     "livePrompts",
     "openImports",
     "readAs",
+    "runEstimate",
   ]);
   assert.deepEqual(Object.keys(readServices.readAs({ id: "x", roles: [] })), [
     "get",

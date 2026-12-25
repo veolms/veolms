@@ -7,6 +7,7 @@ import { COURSE_EXTRAS_ACTIONS } from "../actions/course-extras.actions.ts";
 import { COURSE_ACTIONS } from "../actions/course.actions.ts";
 import { LESSON_ACTIONS } from "../actions/lesson.actions.ts";
 import { MEDIA_ACTIONS } from "../actions/media.actions.ts";
+import { TEACHING_ACTIONS } from "../actions/teaching.actions.ts";
 import { createAuthorizationService } from "../../authorization/authorization.service.ts";
 import { assertCanManageCourse } from "../../quizzes/shared/quiz.types.ts";
 import { doorsOf, jobAllowed } from "../mcp/doors.ts";
@@ -37,19 +38,22 @@ import {
 } from "./course-read.tools.ts";
 import { getCourseOutline, listMyCourses } from "./courses.tools.ts";
 import { getConfusionSummary, getLectureMaterial } from "./lecture.tools.ts";
-import {
-  checkQuizTool,
-  getHouseStandard,
-  saveQuizDraft,
-} from "./quiz.tools.ts";
+import { getHouseStandard } from "./house-standard.ts";
+import { checkQuizTool, saveQuizDraft } from "./quiz.tools.ts";
 import type { AnyTool, ToolActor, ToolRunnerDeps } from "./registry.ts";
 import { claimCall, finishCall } from "./tool-calls.repository.ts";
 import { codesFor } from "./learner-codes.repository.ts";
 import { createPendingActionService } from "../confirm/pending-actions.service.ts";
+import { TEACHING_READS } from "./teaching-read.tools.ts";
+import { checkLab, saveLabDraft } from "./lab.tools.ts";
+import { checkNote, saveNoteDraft } from "./note.tools.ts";
+import { readTranscript } from "../context/lecture-context.ts";
+import { deleteDraft, insertDraft } from "../drafts/drafts.repository.ts";
 import {
   findDeletedPart,
   findFileName,
   isPartSoldAlone,
+  listJustSent,
   listOpenImports,
   findLessonQuizId,
   findStaffName,
@@ -96,6 +100,12 @@ export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
     ...COURSE_EXTRAS_ACTIONS,
     ...COURSE_ADMIN_ACTIONS,
     ...MEDIA_ACTIONS,
+    ...TEACHING_READS,
+    ...TEACHING_ACTIONS,
+    checkNote,
+    saveNoteDraft,
+    checkLab,
+    saveLabDraft,
   ];
 
 // shortcut: every save in this process waits for the one before it, on any
@@ -118,6 +128,10 @@ export function createToolRunnerDeps(
     | "deletedPart"
     | "fileName"
     | "openImports"
+    | "justSent"
+    | "transcript"
+    | "keepDraft"
+    | "dropDraft"
   >,
 ): ToolRunnerDeps<ToolServices, ReadToolServices> & {
   /** The jobs this person may use through this connection, now. */
@@ -163,6 +177,7 @@ export function createToolRunnerDeps(
     fileName: (courseId, mediaId, userId) =>
       findFileName(database, courseId, mediaId, userId),
     openImports: (courseId) => listOpenImports(database, courseId),
+    justSent: (mediaIds, userId) => listJustSent(database, mediaIds, userId),
     staffCard: async (actor) => {
       const [staffName, jobs] = await Promise.all([
         findStaffName(database, actor.id),
@@ -178,6 +193,19 @@ export function createToolRunnerDeps(
       ]);
       return [...live.map((question) => question.prompt), ...latest];
     },
+    transcript: async (courseId, lessonId) => {
+      const lesson = await built.courseService.findLessonById(
+        courseId,
+        lessonId,
+      );
+      return await readTranscript(
+        built,
+        lessonId,
+        lesson?.content_media_id ?? null,
+      );
+    },
+    keepDraft: (actor, draft) => insertDraft(database, actor, draft),
+    dropDraft: (id) => deleteDraft(database, id),
     lessonQuizId: (courseId, lessonId) =>
       findLessonQuizId(database, courseId, lessonId),
     assertCanManage: async (actor, courseId, permission) => {
@@ -235,6 +263,8 @@ export function createToolRunnerDeps(
     deletedPart: services.deletedPart,
     fileName: services.fileName,
     openImports: services.openImports,
+    justSent: services.justSent,
+    runEstimate: services.runEstimate,
   };
   return {
     assertAllowed,

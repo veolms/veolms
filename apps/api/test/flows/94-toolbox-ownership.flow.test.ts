@@ -106,11 +106,13 @@ const onA: Record<string, Record<string, unknown>> = {
   check_quiz: {
     courseId: courseA.id,
     lessonId: quizLesson,
+    withoutTranscript: true,
     questions: [{ ...question, prompt: "A fresh question?" }],
   },
   save_quiz_draft: {
     courseId: courseA.id,
     lessonId: emptyLesson,
+    withoutTranscript: true,
     questions: [{ ...question, prompt: "A fresh question?" }],
   },
 };
@@ -131,13 +133,28 @@ Object.assign(onA, {
   courses_upload_status: { mediaId: mediaA },
   courses_static_page_status: { courseId: courseA.id },
 });
-// Every action on a course: its own example, aimed at A's course.
+// Every action, and every other job with an example: aimed at A's things.
+const labOfA = await admin.post<{ id: string }>(
+  `/v1/courses/${courseA.id}/coding-exercises`,
+  { lessonId: quizLesson, title: "A's lab", kind: "node" },
+);
+assert.equal(labOfA.status, 201, JSON.stringify(labOfA.body));
+const idsOfA = {
+  courseId: courseA.id,
+  lessonId: quizLesson,
+  quizId: created.body.data!.id,
+  labId: labOfA.body.data!.id,
+};
 for (const tool of VEO_AI_TOOLS)
-  if (tool.spec && tool.name in onA === false)
+  if (tool.help && tool.name in onA === false) {
+    const example = tool.help.example as object;
     onA[tool.name] = {
-      ...(tool.help!.example as object),
-      courseId: courseA.id,
+      ...example,
+      ...Object.fromEntries(
+        Object.entries(idsOfA).filter(([key]) => key in example),
+      ),
     };
+  }
 const ID_FIELDS = [
   "courseId",
   "lessonId",

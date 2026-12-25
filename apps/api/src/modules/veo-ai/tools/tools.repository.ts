@@ -1,6 +1,7 @@
 import type { DatabaseExecutor } from "@veolms/database";
 import { OPEN_IMPORT_STATUSES } from "../../media/youtube-import/youtube-import.repository.ts";
 import type { LessonFlags } from "./tool-services.ts";
+import { UPLOAD_ADDRESS_MINUTES } from "./tool-services.ts";
 
 /** Which of these lessons have subtitles, notes, a quiz, a lab. */
 export async function listLessonFlags(
@@ -253,4 +254,35 @@ export async function listOpenImports(
     .where("status", "in", OPEN_IMPORT_STATUSES)
     .execute();
   return rows.flatMap((row) => (row.lesson_id ? [row.lesson_id] : []));
+}
+
+/** The names of those files an AI app of this person got an upload address
+ * for, while that address can still be used. */
+export async function listJustSent(
+  database: DatabaseExecutor,
+  mediaIds: readonly string[],
+  userId: string,
+): Promise<string[]> {
+  if (mediaIds.length === 0) return [];
+  const calls = await database
+    .selectFrom("veo_ai_tool_calls")
+    .select("touched_ids")
+    .where("user_id", "=", userId)
+    .where("action", "=", "upload_link")
+    .where(
+      "created_at",
+      ">",
+      new Date(Date.now() - UPLOAD_ADDRESS_MINUTES * 60_000),
+    )
+    .execute();
+  const sent = calls
+    .flatMap((call) => call.touched_ids)
+    .filter((id) => mediaIds.includes(id));
+  if (sent.length === 0) return [];
+  const files = await database
+    .selectFrom("media_assets")
+    .select("original_filename")
+    .where("id", "in", sent)
+    .execute();
+  return files.map((file) => file.original_filename);
 }

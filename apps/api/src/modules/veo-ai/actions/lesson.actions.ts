@@ -261,6 +261,8 @@ const clearLessonContent = defineAction({
   input: z.strictObject({ ...ofLesson, kind: lessonContentKindSchema }),
   permission: "lesson.content.update",
   mode: "confirm",
+  proof: true,
+  removes: true,
   look: async (context, input) => {
     const { live, called, before } = await contentLook(context, input);
     if (before.mediaId === null && before.body === null)
@@ -373,6 +375,7 @@ const deleteLesson = defineAction({
   input: z.strictObject({ ...ofCourse, lessonIds: idList }),
   permission: "lesson.delete",
   mode: "confirm",
+  removes: true,
   look: async (context, { courseId, lessonIds }) => {
     const now = await readCourse(context, courseId);
     const lessons = lessonsIn(now, lessonIds);
@@ -461,6 +464,7 @@ const removeResource = defineAction({
   input: z.strictObject({ ...ofCourse, resourceIds: idList }),
   permission: "course.curriculum.update",
   mode: "confirm",
+  removes: true,
   look: async (context, { courseId, resourceIds }) => {
     const now = await readCourse(context, courseId);
     const files = resourcesIn(now, resourceIds);

@@ -3,12 +3,8 @@ import { test } from "node:test";
 import type { CreateQuizQuestionRequest } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
 import { WRITING_STYLE } from "../recipes/writing-style.ts";
-import {
-  checkQuiz,
-  checkQuizTool,
-  getHouseStandard,
-  saveQuizDraft,
-} from "./quiz.tools.ts";
+import { checkQuiz, checkQuizTool, saveQuizDraft } from "./quiz.tools.ts";
+import { getHouseStandard } from "./house-standard.ts";
 import type { ToolServices } from "./tool-services.ts";
 
 const actor = { id: "11111111-1111-4111-8111-111111111111", roles: ["admin"] };
@@ -21,7 +17,10 @@ const question = (
   prompt: string,
   rightCount = 1,
   type: CreateQuizQuestionRequest["questionType"] = "single_choice",
-): CreateQuizQuestionRequest => ({
+): CreateQuizQuestionRequest & {
+  source?: { from: string; to: string };
+} => ({
+  source: { from: "0:10", to: "0:50" },
   questionType: type,
   prompt,
   points: 1,
@@ -31,9 +30,17 @@ const question = (
   })),
 });
 
-function fakes(over: { quizId?: string | null; denied?: string } = {}) {
+function fakes(
+  over: { quizId?: string | null; denied?: string; lines?: unknown[] } = {},
+) {
   const calls: string[] = [];
+  const kept: unknown[] = [];
   const services = {
+    transcript: async () => over.lines ?? [{ from: 0, to: 60, text: "Timers" }],
+    keepDraft: async (_actor: unknown, draft: unknown) => {
+      kept.push(draft);
+      return "kept";
+    },
     assertCanManage: async (
       _actor: unknown,
       _courseId: string,
@@ -69,6 +76,7 @@ function fakes(over: { quizId?: string | null; denied?: string } = {}) {
         quizId: string,
         payload: { prompt: string },
       ) => {
+        assert.ok(!("source" in payload), "learners' data has no source");
         calls.push(`add:${quizId}:${payload.prompt}`);
         return { id: quizId };
       },
@@ -85,7 +93,7 @@ function fakes(over: { quizId?: string | null; denied?: string } = {}) {
       },
     },
   } as unknown as ToolServices;
-  return { services, calls };
+  return { services, calls, kept };
 }
 
 await test("get_house_standard gives the quiz rules in plain words and the writing style", async () => {
@@ -231,4 +239,61 @@ await test("save_quiz_draft on a lecture with no quiz checks quiz.publish before
     );
     assert.deepEqual(calls, [], denied);
   }
+});
+
+await test("a question says which part of the video it comes from, and the draft keeps it", async () => {
+  const { source: _source, ...bare } = question("Fresh one?");
+  const input = { courseId: COURSE, lessonId: LESSON };
+  const missing = fakes();
+  const refused = await saveQuizDraft.run(
+    missing.services,
+    actor,
+    { ...input, questions: [question("Right?"), bare] },
+    via,
+  );
+  assert.equal(refused.saved, false);
+  assert.deepEqual(
+    refused.check.errors.map((issue) => issue.index),
+    [1],
+  );
+  assert.deepEqual([...missing.calls, ...missing.kept], []);
+
+  const right = fakes({ quizId: "live-quiz" });
+  await saveQuizDraft.run(
+    right.services,
+    actor,
+    { ...input, questions: [question("Right?")] },
+    via,
+  );
+  assert.deepEqual(right.kept, [
+    {
+      kind: "quiz",
+      ...input,
+      itemId: "live-quiz",
+      withoutTranscript: false,
+      sources: [{ item: "Right?", from: 10, to: 50 }],
+    },
+  ]);
+});
+
+await test("a lecture with no transcript is written only when the person asked for it", async () => {
+  const input = {
+    courseId: COURSE,
+    lessonId: LESSON,
+    questions: [question("Fresh one?")],
+  };
+  const { services, kept } = fakes({ lines: [] });
+  const refused = await saveQuizDraft.run(services, actor, input, via);
+  assert.match(refused.check.errors[0]!.message, /no transcript yet/u);
+  const saved = await saveQuizDraft.run(
+    services,
+    actor,
+    { ...input, withoutTranscript: true },
+    via,
+  );
+  assert.equal(saved.saved, true);
+  assert.equal(
+    (kept[0] as { withoutTranscript: boolean }).withoutTranscript,
+    true,
+  );
 });

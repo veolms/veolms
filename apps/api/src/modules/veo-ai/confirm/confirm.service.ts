@@ -2,7 +2,7 @@ import type {
   AiAction,
   AiActionDetail,
   AiActionsResponse,
-  FreshProof,
+  ConfirmAiActionRequest,
   VeoAiDoor,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
@@ -12,7 +12,13 @@ import { AppError } from "../../../lib/errors.ts";
 import type { AiConnectionService } from "../../auth/ai-connections/ai-connections.service.ts";
 import type { ProofCheck } from "../../auth/ai-connections/fresh-proof.ts";
 import type { PlatformSettingsService } from "../../platform/index.ts";
-import { changesOf, contextFor, stampOf } from "../actions/action.ts";
+import {
+  changesOf,
+  contextFor,
+  stampOf,
+  type LabRun,
+  type Look,
+} from "../actions/action.ts";
 import type { Call } from "../actions/act-as.ts";
 import { findJob, type ToolActor } from "../tools/registry.ts";
 import type { VeoAiRunnerDeps } from "../tools/runner-deps.ts";
@@ -21,6 +27,24 @@ import type { PendingActionService } from "./pending-actions.service.ts";
 
 /** Undo works this long after the click (chat-first design 5.3). */
 export const UNDO_MINUTES = 10;
+
+/** A lab goes to learners only when its own answer passes its tests, as run
+ * just now in the person's browser. The request keeps waiting otherwise. */
+function checkLabRun({ runs }: Look, labRun: LabRun | undefined): void {
+  if (!runs) return;
+  if (labRun?.suiteHash !== runs.suiteHash)
+    throw new AppError(
+      400,
+      "LAB_RUN_NEEDED",
+      "Run the lab's tests on this page first.",
+    );
+  if (!labRun.solutionPassed)
+    throw new AppError(
+      409,
+      "LAB_ANSWER_FAILS",
+      "The lab's own answer does not pass its tests. Change the lab first.",
+    );
+}
 
 /** The person at the browser, who clicks. */
 export interface Clicker {
@@ -85,7 +109,11 @@ export function createConfirmService({
   }
 
   /** The request's action as it would run now, for this person. */
-  async function prepare(row: repo.PendingRow, actor: ToolActor) {
+  async function prepare(
+    row: repo.PendingRow,
+    actor: ToolActor,
+    labRun?: LabRun,
+  ) {
     const spec = findJob(jobs.tools, row.door as VeoAiDoor, row.action)?.spec;
     const input = spec?.input.safeParse(row.input);
     if (!spec || !input?.success)
@@ -97,7 +125,7 @@ export function createConfirmService({
       contextFor(jobs.readServices, actor),
       input.data,
     );
-    const calls = await spec.calls(input.data, look);
+    const calls = await spec.calls(input.data, look, labRun);
     return {
       look,
       calls,
@@ -144,7 +172,12 @@ export function createConfirmService({
   /** The whole request, exactly as it will be applied. */
   async function detail(clicker: Clicker, id: string): Promise<AiActionDetail> {
     const row = await pending.get(clicker, id);
-    const shown = { changes: [], warning: null, changed: false };
+    const shown = {
+      changes: [],
+      warning: null,
+      changed: false,
+      runsLab: null,
+    };
     if (row.state !== "waiting") return { ...present(row), ...shown };
     await repo.markSeen(database, row.id, now());
     try {
@@ -157,6 +190,7 @@ export function createConfirmService({
         changes: changesOf(look, calls) as AiActionDetail["changes"],
         warning: look.warning ?? null,
         changed,
+        runsLab: look.runs?.labId ?? null,
       };
     } catch (error) {
       // Gone, or no longer theirs: it cannot be confirmed any more.
@@ -179,7 +213,7 @@ export function createConfirmService({
   async function confirm(
     clicker: Clicker,
     id: string,
-    proof: FreshProof | undefined,
+    { proof, labRun }: ConfirmAiActionRequest = {},
   ): Promise<AiAction> {
     const row = await waitingRow(clicker, id);
     if (!(await platformSettings.allowsAiApps()))
@@ -210,7 +244,7 @@ export function createConfirmService({
     const actor = actorOf(clicker, row);
     let ready;
     try {
-      ready = await prepare(row, actor);
+      ready = await prepare(row, actor, labRun);
       if (ready.changed)
         throw refuse(
           "CONFIRM_CHANGED",
@@ -225,6 +259,8 @@ export function createConfirmService({
         });
       throw error;
     }
+
+    checkLabRun(ready.look, labRun);
 
     // From here on it never runs a second time, whatever happens.
     if (

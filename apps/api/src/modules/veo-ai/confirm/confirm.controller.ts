@@ -20,8 +20,7 @@ export const createConfirmController = (service: ConfirmService) => ({
       Params: AiActionParams;
       Body: ConfirmAiActionRequest;
     }>,
-  ) =>
-    service.confirm(clickerOf(request), request.params.id, request.body.proof),
+  ) => service.confirm(clickerOf(request), request.params.id, request.body),
   cancel: (request: ById) =>
     service.cancel(clickerOf(request), request.params.id),
   undo: (request: ById) => service.undo(clickerOf(request), request.params.id),

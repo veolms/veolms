@@ -318,6 +318,7 @@ const deleteCategory = defineAction({
   permission: "category.manage",
   platformWide: true,
   mode: "confirm",
+  proof: true,
   look: async ({ api }, { categoryId }) => {
     const all = (await api.get("/categories")) as Category[];
     const category = all.find((one) => one.id === categoryId);
@@ -482,6 +483,7 @@ const deleteShortLink = defineAction({
   example: { linkId: EXAMPLE },
   input: z.strictObject({ linkId: id }),
   mode: "confirm",
+  proof: true,
   look: async (context, { linkId }) => {
     const { path, destination } = await linkNow(context, linkId);
     return {

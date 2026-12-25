@@ -1,7 +1,11 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import {
   CallToolRequestSchema,
+  ErrorCode,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
   ListToolsRequestSchema,
+  McpError,
   type CallToolResult,
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -18,6 +22,7 @@ import {
   MCP_GUIDE,
   noAction,
 } from "./doors.ts";
+import { MCP_PROMPTS, promptText } from "./prompts.ts";
 
 const fromSchema = z.int().min(0).default(0);
 const doorCallSchema = z.strictObject({
@@ -38,7 +43,7 @@ export function createMcpServer({
 }): Server {
   const server = new Server(
     { name: "procodrr", version: "1.0.0" },
-    { capabilities: { tools: {} }, instructions: MCP_GUIDE },
+    { capabilities: { tools: {}, prompts: {} }, instructions: MCP_GUIDE },
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
@@ -49,6 +54,19 @@ export function createMcpServer({
       // The SDK sends a thrown error's own message to the app.
       throw new Error(errorText(error));
     }
+  });
+
+  server.setRequestHandler(ListPromptsRequestSchema, () => ({
+    prompts: MCP_PROMPTS,
+  }));
+  server.setRequestHandler(GetPromptRequestSchema, ({ params }) => {
+    const text = promptText(params.name, params.arguments ?? {});
+    if (text === undefined)
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        "There is no prompt of that name.",
+      );
+    return { messages: [{ role: "user", content: { type: "text", text } }] };
   });
 
   server.setRequestHandler(

@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  codingExerciseKindSchema,
+  updateCodingExerciseRequestSchema,
+} from "./coding-practice.ts";
+import { lessonNoteDocSchema } from "./course/lesson-notes.ts";
 import { createQuizQuestionRequestSchema } from "./quiz.ts";
 
 const uuid = z.uuid();
@@ -112,6 +117,8 @@ export const getLectureMaterialOutputSchema = z.object({
   number: z.number().int(),
   /** Little to write from: no subtitles and few notes. */
   thin: z.boolean(),
+  /** False: the video's words are not there; the text holds the notes only. */
+  hasTranscript: z.boolean(),
   text: z.string(),
 });
 
@@ -129,11 +136,12 @@ export const getConfusionSummaryOutputSchema = z.object({
   builtAt: z.string().nullable(),
 });
 
+const draftKindSchema = z.enum(["quiz", "note", "lab"]);
 export const getHouseStandardInputSchema = z.strictObject({
-  kind: z.literal("quiz"),
+  kind: draftKindSchema,
 });
 export const getHouseStandardOutputSchema = z.object({
-  kind: z.literal("quiz"),
+  kind: draftKindSchema,
   /** What blocks a save. */
   floor: z.array(z.string()),
   /** What is shown to the teacher, not blocking. */
@@ -153,10 +161,25 @@ export const veoAiGateResultSchema = z.object({
   warnings: z.array(gateIssueSchema),
 });
 
+/** The part of the video an item comes from: `12:40`, or `1:02:05`. */
+export const draftSourceSchema = z.strictObject({
+  from: z.string().max(12),
+  to: z.string().max(12),
+});
+export type DraftSource = z.infer<typeof draftSourceSchema>;
+/** Each item needs its source; the gate says which one has none. */
+const source = draftSourceSchema.optional();
+/** Only when the lecture has no transcript and the person asked for it. */
+const withoutTranscript = z.boolean().optional();
+
 export const checkQuizInputSchema = z.strictObject({
   courseId: uuid,
   lessonId: uuid,
-  questions: z.array(createQuizQuestionRequestSchema).min(1).max(50),
+  questions: z
+    .array(createQuizQuestionRequestSchema.extend({ source }))
+    .min(1)
+    .max(50),
+  withoutTranscript,
 });
 export const checkQuizOutputSchema = veoAiGateResultSchema;
 
@@ -169,6 +192,63 @@ export const saveQuizDraftOutputSchema = z.object({
   /** The draft quiz the questions went to; null when nothing was saved. */
   quizId: uuid.nullable(),
   check: veoAiGateResultSchema,
+});
+
+export const checkNoteInputSchema = z.strictObject({
+  courseId: uuid,
+  lessonId: uuid,
+  /** The whole note: it takes the place of the draft that is there. */
+  doc: lessonNoteDocSchema,
+  /** For each heading or idea at the top of the note: its part of the video. */
+  sections: z
+    .array(
+      z.strictObject({
+        heading: z.string().max(1000),
+        source: draftSourceSchema,
+      }),
+    )
+    .max(200),
+  withoutTranscript,
+});
+export type CheckNoteInput = z.infer<typeof checkNoteInputSchema>;
+export const saveNoteDraftOutputSchema = z.object({
+  saved: z.boolean(),
+  check: veoAiGateResultSchema,
+});
+
+const labContent = updateCodingExerciseRequestSchema.shape;
+export const checkLabInputSchema = z.strictObject({
+  courseId: uuid,
+  lessonId: uuid,
+  title: labContent.title.unwrap(),
+  kind: codingExerciseKindSchema,
+  difficulty: labContent.difficulty.unwrap(),
+  estimatedMinutes: labContent.estimatedMinutes.unwrap(),
+  topics: labContent.topics.unwrap(),
+  statement: labContent.statement.unwrap(),
+  starterFiles: labContent.starterFiles.unwrap(),
+  solutionFiles: labContent.solutionFiles.unwrap(),
+  entry: labContent.entry.unwrap(),
+  tests: labContent.tests.unwrap(),
+  hints: labContent.hints.unwrap(),
+  editorial: labContent.editorial.unwrap(),
+  /** What the lab practises, each with its part of the video. */
+  steps: z
+    .array(z.strictObject({ name: z.string().min(1).max(300), source }))
+    .max(50),
+  withoutTranscript,
+});
+export type CheckLabInput = z.infer<typeof checkLabInputSchema>;
+export type VeoAiLabDraft = CheckLabInput;
+export const saveLabDraftInputSchema = checkLabInputSchema.extend({
+  /** Changes this lab of the lesson instead of making a new one. */
+  labId: uuid.optional(),
+});
+export const saveLabDraftOutputSchema = z.object({
+  saved: z.boolean(),
+  labId: uuid.nullable(),
+  check: veoAiGateResultSchema,
+  next: z.string().optional(),
 });
 
 export type SaveQuizDraftInput = z.infer<typeof saveQuizDraftInputSchema>;

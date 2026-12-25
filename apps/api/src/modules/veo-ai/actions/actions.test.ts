@@ -3,20 +3,26 @@ import { test } from "node:test";
 import type { ToolActor } from "../tools/registry.ts";
 import type { ReadToolServices } from "../tools/tool-services.ts";
 import { VEO_AI_TOOLS } from "../tools/tools.ts";
+import { contextFor } from "./action.ts";
 
 const ID = "3f0c8a52-6a0e-4c53-9d0b-2b1d7a4f9e11";
+/** The file in the lesson. */
+const FILE = "7d0c8a52-6a0e-4c53-9d0b-2b1d7a4f9e22";
 const actor: ToolActor = { id: ID, roles: [] };
 const actions = VEO_AI_TOOLS.filter((tool) => tool.spec);
 
 /** Our API with one course in this state; it can only be read. */
-const services = (status: string): ReadToolServices => {
+const services = (
+  status: string,
+  over: Record<string, unknown> = {},
+): ReadToolServices => {
   const text = { schemaVersion: 1, blocks: [] };
-  const resource = { id: ID, mediaAssetId: ID, title: "Slides" };
+  const resource = { id: ID, mediaAssetId: FILE, title: "Slides" };
   const lesson = {
     id: ID,
     title: "Timers",
     contentType: "video",
-    contentMediaId: ID,
+    contentMediaId: FILE,
     isPublished: true,
     isPreview: false,
     detailsVersion: 1,
@@ -24,6 +30,39 @@ const services = (status: string): ReadToolServices => {
     contents: [],
   };
   const course = { id: ID, title: "Node", status, version: 3 };
+  const quiz = {
+    id: ID,
+    title: "Timers",
+    status,
+    versions: [
+      { id: ID, versionNumber: 1, publishedAt: "2026-12-01", questionCount: 1 },
+      { id: FILE, versionNumber: 2, publishedAt: null, questionCount: null },
+    ],
+    editableVersion: {
+      id: FILE,
+      instructions: null,
+      publishedAt: null,
+      questions: [{ id: ID, prompt: "How long?", options: [] }],
+    },
+    assignments: [
+      {
+        id: ID,
+        quizVersionId: FILE,
+        courseId: ID,
+        lessonId: ID,
+        required: true,
+      },
+    ],
+    learnerAttemptCount: 0,
+  };
+  const lab = {
+    id: ID,
+    title: "Add",
+    kind: "function",
+    status,
+    editable: { suiteHash: "h", publishedAt: null, statement: "Add." },
+    assignments: [{ id: ID, courseId: ID, lessonId: ID, noteOnly: false }],
+  };
   const answers: Record<string, unknown> = {
     editor: {
       course,
@@ -53,22 +92,54 @@ const services = (status: string): ReadToolServices => {
     "forensic-watermark": { enabled: false },
     categories: [{ id: ID, name: "Backend" }],
     mine: { courses: [course] },
-    courses: { courses: [course], nextCursor: null },
+    courses: {
+      courses: [course],
+      nextCursor: null,
+      thresholdPercent: 95,
+      thresholdSource: "academy",
+      courseNote: null,
+    },
+    quizzes: quiz,
+    "coding-exercises": lab,
+    "quiz-assignments": [],
+    "quiz-pricing": { pricingType: "free", price: 0, salePrice: null },
+    latest: {
+      job: {
+        id: ID,
+        status: "running",
+        items: [{ quiz: { id: ID, title: "Timers", status: "draft" } }],
+      },
+    },
+    settings: { thresholdPercent: 95, autoIssue: false },
+    designs: { items: [{ id: ID, name: "Blue", kind: "upload" }] },
     links: { links: [{ id: ID, path: "/a", destination: "/b" }] },
+    ...over,
   };
   return {
     readAs: () => ({
       get: async (path: string) =>
+        // The last word of the path, or the one before an id.
         answers[path.split("?")[0]!.split("/").at(-1)!] ??
+        answers[path.split("?")[0]!.split("/").at(-2)!] ??
         assert.fail(`nothing answers ${path}`),
     }),
     deletedPart: async () => ({ title: "Timers", shown: true }),
     fileName: async () => "timers.mp4",
     openImports: async () => [],
+    justSent: async () => [],
+    runEstimate: async () => ({
+      lectures: 3,
+      quizzes: 3,
+      codingAtMost: 1,
+      lowInr: 10,
+      highInr: 40,
+      model: "Sonnet",
+      blocked: null,
+    }),
   } as unknown as ReadToolServices;
 };
 const statusFor = (action: string | undefined) =>
-  action === "unpublish_course" || action === "notify_learners"
+  ["unpublish_course", "notify_learners", "place_quiz"].includes(action ?? "")
     ? "published"
     : "draft";
 
@@ -113,7 +184,7 @@ await test("an action learners may see at once asks on a published course, and n
   }
 });
 
-await test("what costs money or gives access asks for proof of the person", () => {
+await test("money, access and deletes that cannot be undone ask for proof of the person", () => {
   assert.deepEqual(
     actions
       .filter((tool) => tool.spec!.proof)
@@ -122,11 +193,125 @@ await test("what costs money or gives access asks for proof of the person", () =
     [
       "add_linked_course",
       "add_partial_offer",
+      "ai_run_start",
+      "cancel_processing",
+      "clear_lesson_content",
+      "delete_category",
+      "delete_design",
+      "delete_include_option",
       "delete_partial_offer",
+      "delete_short_link",
       "edit_partial_offer",
+      "quiz_pass_price",
       "remove_linked_course",
+      "remove_quiz_from_lesson",
       "set_access_rules",
       "set_price",
     ],
   );
+});
+
+await test("what the page says cannot be undone asks for proof", async () => {
+  for (const tool of actions.filter((one) => one.kind === "confirm")) {
+    const { summary, proof } = (await tool.run(
+      services(statusFor(tool.action)) as never,
+      actor,
+      tool.input.parse(tool.help!.example) as never,
+      { via: "mcp" } as never,
+    )) as { summary: string; proof: boolean };
+    if (/cannot be undone/u.test(summary)) assert.ok(proof, tool.name);
+  }
+});
+
+await test("a file that can still be swapped is not shown to learners, but can be taken away", async () => {
+  const justSent = {
+    ...services("published"),
+    justSent: async (ids: readonly string[]) =>
+      ids.includes(FILE) ? ["timers.mp4"] : [],
+  } as unknown as ReadToolServices;
+  const ask = async (name: string) => {
+    const tool = actions.find((one) => one.action === name)!;
+    const example = tool.help!.example as Record<string, unknown>;
+    const input = tool.input.parse({
+      ...example,
+      ...("mediaId" in example ? { mediaId: FILE } : {}),
+      ...("mediaAssetId" in example ? { mediaAssetId: FILE } : {}),
+    }) as never;
+    return tool.asks
+      ? await tool.asks(justSent, actor, input)
+      : await tool.run(justSent as never, actor, input, {
+          via: "mcp",
+        } as never);
+  };
+  for (const name of ["set_lesson_content", "add_resource", "publish_lesson"])
+    await assert.rejects(ask(name), { code: "FILE_JUST_SENT" }, name);
+  for (const name of [
+    "hide_lesson",
+    "delete_lesson",
+    "clear_lesson_content",
+    "cancel_processing",
+  ])
+    assert.ok(await ask(name), name);
+});
+
+const lookAt = async (
+  action: string,
+  input: Record<string, unknown>,
+  over: Record<string, unknown>,
+) =>
+  await actions
+    .find((tool) => tool.action === action)!
+    .spec!.look(contextFor(services("published", over), actor), {
+      courseId: ID,
+      ...input,
+    } as never);
+const courseWith = (sections: unknown[]) => ({
+  editor: {
+    course: { id: ID, title: "Node", status: "published", version: 3 },
+    sections,
+  },
+});
+
+await test("a part somebody bought is not deleted", async () => {
+  const part = { courseId: ID, title: "Part", learnerCount: 1, orderCount: 0 };
+  await assert.rejects(
+    lookAt(
+      "delete_partial_offer",
+      { partialCourseId: ID },
+      { "partial-access": { items: [part] } },
+    ),
+    { code: "PARTIAL_ACCESS_IN_USE" },
+  );
+});
+
+await test("a lesson that comes from another section is named", async () => {
+  const [here, there] = [ID.replace("3", "4"), ID.replace("3", "5")];
+  const look = await lookAt(
+    "reorder_lessons",
+    { sectionId: ID, orderedLessonIds: [there, here] },
+    courseWith([
+      { id: ID, title: "One", lessons: [{ id: here, title: "Here" }] },
+      { id: here, title: "Two", lessons: [{ id: there, title: "There" }] },
+    ]),
+  );
+  assert.match(look.says, /from another section: lesson "There"/u);
+});
+
+await test("a lesson's first file warns that learners have to finish it again", async () => {
+  const give = (contentMediaId: string | null) =>
+    lookAt(
+      "set_lesson_content",
+      { lessonId: ID, kind: "video", mediaId: ID },
+      courseWith([
+        {
+          id: ID,
+          title: "One",
+          lessons: [
+            { id: ID, title: "A", contentType: "video", contentMediaId },
+          ],
+        },
+      ]),
+    );
+  assert.match((await give(null)).warning!, /do it again/u);
+  assert.equal((await give(ID)).warning, undefined);
 });

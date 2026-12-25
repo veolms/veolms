@@ -101,7 +101,7 @@ await test("a job that changes things is not allowed on a connection that may on
   };
   assert.equal(jobAllowed(save, READ_ONLY, all), false);
   assert.equal(jobAllowed(save, { scopes: ["procodrr.write"] }, all), true);
-  assert.ok(!MCP_DOORS.includes("save_draft" as never));
+  assert.ok(MCP_DOORS.includes("save_draft"));
 });
 
 await test("help names the actions, or one action's input with an example that fits it", () => {

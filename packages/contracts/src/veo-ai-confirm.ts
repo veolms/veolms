@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { publishCodingExerciseRequestSchema } from "./coding-practice.ts";
 import { freshProofSchema } from "./ai-connections.ts";
 import { pendingActionStateSchema, veoAiDoorSchema } from "./veo-ai.ts";
 
@@ -44,6 +45,8 @@ export const aiActionDetailSchema = aiActionSchema.extend({
   warning: z.string().nullable(),
   /** It changed since the AI asked: confirming is refused. */
   changed: z.boolean(),
+  /** This lab's tests run on the page first; `labRun` takes what they found. */
+  runsLab: z.uuid().nullable(),
 });
 export type AiActionDetail = z.infer<typeof aiActionDetailSchema>;
 
@@ -52,6 +55,7 @@ export type AiActionParams = z.infer<typeof aiActionParamsSchema>;
 
 export const confirmAiActionRequestSchema = z.strictObject({
   proof: freshProofSchema.optional(),
+  labRun: publishCodingExerciseRequestSchema.optional(),
 });
 export type ConfirmAiActionRequest = z.output<
   typeof confirmAiActionRequestSchema

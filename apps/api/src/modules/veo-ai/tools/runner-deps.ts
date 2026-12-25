@@ -27,6 +27,8 @@ export function createVeoAiRunnerDeps(
       confusion: built.confusion,
       quizAuthoring: built.quizAuthoring,
       quizAssignments: built.quizAssignments,
+      codingAuthoring: built.codingAuthoring,
+      runEstimate: built.jobs.estimate,
     }),
     logger,
   };

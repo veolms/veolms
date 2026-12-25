@@ -3,11 +3,15 @@ import type { Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import type { AppServices } from "../../../services/index.ts";
 import type { CourseService } from "../../courses/course/course.service.ts";
+import {
+  transcriptText,
+  vttToLines,
+  type TranscriptLine,
+} from "./transcript.ts";
 
 /** How much of each source goes to the AI. */
 const COURSE_TEXT_CHARS = 1_500;
 const LECTURE_TEXT_CHARS = 10_000;
-const TRANSCRIPT_CHARS = 16_000;
 /** A subtitle file larger than this is not read (a very long video). */
 const TRANSCRIPT_MAX_BYTES = 1_500_000;
 /** Lectures listed before and after this one. */
@@ -30,7 +34,10 @@ export interface LectureContext {
   number: number;
   /** True when there is little to write questions from. */
   thin: boolean;
-  /** The text the AI reads. */
+  /** What the teacher says in the video, line by line; empty without subtitles. */
+  transcript: TranscriptLine[];
+  hasTranscript: boolean;
+  /** The text the AI reads, the whole transcript in it. */
   text: string;
 }
 
@@ -39,30 +46,11 @@ const clip = (text: string | null | undefined, chars: number) => {
   return value.length > chars ? `${value.slice(0, chars)}\n[…cut]` : value;
 };
 
-/**
- * WebVTT to plain speech: no header, cue numbers, timings or tags, and a
- * line said twice in a row (rolling captions) kept once.
- */
-export function vttToText(vtt: string) {
-  const lines: string[] = [];
-  for (const raw of vtt.replace(/\r/g, "").split("\n")) {
-    const line = raw.trim();
-    if (!line) continue;
-    if (/^WEBVTT/u.test(line) || /^(NOTE|STYLE|REGION)\b/u.test(line)) continue;
-    if (/-->/u.test(line)) continue;
-    if (/^\d+$/u.test(line)) continue;
-    const text = line
-      .replace(/<[^>]+>/gu, "")
-      .replace(/&nbsp;/gu, " ")
-      .replace(/&amp;/gu, "&")
-      .replace(/&lt;/gu, "<")
-      .replace(/&gt;/gu, ">")
-      .replace(/\s+/gu, " ")
-      .trim();
-    if (text && lines.at(-1) !== text) lines.push(text);
-  }
-  return lines.join(" ");
-}
+/** WebVTT to plain speech, without the times. */
+export const vttToText = (vtt: string): string =>
+  vttToLines(vtt)
+    .map((line) => line.text)
+    .join(" ");
 
 async function readText(
   storage: AppServices["storage"],
@@ -90,36 +78,31 @@ async function readText(
 }
 
 /**
- * What the lecture's video says, from its subtitles (English first), when
- * it has any. Nothing when there are none or they cannot be read: the AI
- * then works from the title and the written notes.
+ * What the lecture's video says, from its subtitles (English first); empty
+ * when it has none.
  */
-async function readTranscript(
-  deps: LectureContextDeps,
+export async function readTranscript(
+  deps: Pick<LectureContextDeps, "database" | "storage">,
   lessonId: string,
   mediaId: string | null,
-) {
-  if (!mediaId || !deps.storage) return "";
-  try {
-    const tracks = await deps.database
-      .selectFrom("lesson_subtitles")
-      .select(["language", "storage_key"])
-      .where("lesson_id", "=", lessonId)
-      .where("media_asset_id", "=", mediaId)
-      .execute();
-    const track =
-      tracks.find((item) => item.language.toLowerCase().startsWith("en")) ??
-      tracks[0];
-    if (!track) return "";
-    const vtt = await readText(
-      deps.storage,
-      track.storage_key,
-      TRANSCRIPT_MAX_BYTES,
-    );
-    return vtt ? vttToText(vtt) : "";
-  } catch {
-    return "";
-  }
+): Promise<TranscriptLine[]> {
+  if (!mediaId || !deps.storage) return [];
+  const tracks = await deps.database
+    .selectFrom("lesson_subtitles")
+    .select(["language", "storage_key"])
+    .where("lesson_id", "=", lessonId)
+    .where("media_asset_id", "=", mediaId)
+    .execute();
+  const track =
+    tracks.find((item) => item.language.toLowerCase().startsWith("en")) ??
+    tracks[0];
+  if (!track) return [];
+  const vtt = await readText(
+    deps.storage,
+    track.storage_key,
+    TRANSCRIPT_MAX_BYTES,
+  );
+  return vtt ? vttToLines(vtt) : [];
 }
 
 /**
@@ -164,11 +147,12 @@ export async function buildLectureContext(
   } catch {
     notes = lesson.description ?? "";
   }
+  // When they cannot be read, the AI works from the title and the notes.
   const transcript = await readTranscript(
     deps,
     lesson.id,
     lesson.content_media_id ?? null,
-  );
+  ).catch((): TranscriptLine[] => []);
 
   const before = lessons
     .slice(Math.max(0, index - NEIGHBOURS), index)
@@ -176,7 +160,8 @@ export async function buildLectureContext(
   const after = lessons
     .slice(index + 1, index + 1 + NEIGHBOURS)
     .map((item) => `- ${item.title}`);
-  const thin = notes.trim().length < 200 && transcript.length < 400;
+  const spoken = transcriptText(transcript);
+  const thin = notes.trim().length < 200 && spoken.length < 400;
 
   return {
     courseTitle: course.title,
@@ -184,6 +169,8 @@ export async function buildLectureContext(
     sectionTitle: section?.title ?? null,
     number: index + 1,
     thin,
+    transcript,
+    hasTranscript: transcript.length > 0,
     text: [
       `# Course: ${course.title}`,
       clip(course.short_description, 400),
@@ -199,9 +186,9 @@ export async function buildLectureContext(
         ? `\nLectures after it (NOT taught yet: do not ask about them):\n${after.join("\n")}`
         : "",
       `\n## The lecture's notes / description\n${clip(notes, LECTURE_TEXT_CHARS) || "(none written)"}`,
-      transcript
-        ? `\n## What the teacher says in the video (from its subtitles)\n${clip(transcript, TRANSCRIPT_CHARS)}`
-        : "\n(The video has no subtitles: work from the title and the notes.)",
+      spoken
+        ? `\n## What the teacher says in the video (from its subtitles; [minutes:seconds] is the time in the video)\nThis is the source of truth: where the notes say something else, this is right.\n${spoken}`
+        : "\n(This lecture has no transcript yet: work from the title and the notes.)",
     ]
       .filter(Boolean)
       .join("\n"),

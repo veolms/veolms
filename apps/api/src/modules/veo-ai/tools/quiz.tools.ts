@@ -1,22 +1,16 @@
 import {
   checkQuizInputSchema,
   checkQuizOutputSchema,
-  getHouseStandardInputSchema,
-  getHouseStandardOutputSchema,
   saveQuizDraftInputSchema,
   saveQuizDraftOutputSchema,
+  type CheckQuizInput,
   type CreateQuizQuestionRequest,
 } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
 import { validateQuestionPayload } from "../../quizzes/authoring/authoring.service.ts";
 import type { GateIssue, GateResult } from "../gates/gate.ts";
-import {
-  checkQuizDraft,
-  LONGER_BY_CHARS,
-  MIN_SAME_PLACE,
-  SAME_PLACE_SHARE,
-} from "../gates/quiz-gate.ts";
-import { WRITING_STYLE } from "../recipes/writing-style.ts";
+import { checkQuizDraft } from "../gates/quiz-gate.ts";
+import { checkSources, keptSources } from "../gates/sources.ts";
 import { requireLesson } from "./lecture.tools.ts";
 import { defineTool } from "./registry.ts";
 import type { ToolServices } from "./tool-services.ts";
@@ -59,47 +53,48 @@ export function checkQuiz(
   return { ok: errors.length === 0, errors, warnings: gate.warnings };
 }
 
-/** The public quiz rules in plain words, and the shared writing style. */
-export const getHouseStandard = defineTool({
-  name: "get_house_standard",
-  kind: "read",
-  untrusted: false,
-  door: "get_house_standard",
-  ownership: { by: "none", why: "fixed house rules; no academy data" },
-  input: getHouseStandardInputSchema,
-  output: getHouseStandardOutputSchema,
-  permission: "course.read",
-  courseOf: () => null,
-  run: async () => ({
-    kind: "quiz" as const,
-    floor: [
-      "A single-choice question has exactly one correct option.",
-      "A multiple-choice question has at least one correct option.",
-      "A true/false question has exactly two options, one correct.",
-      "No question repeats a question this lecture's quiz already has, published or still a draft (case, quotes and end punctuation do not count).",
-      "A question whose code uses process.nextTick and promises together says whether the file is CommonJS (require) or an ES module (import): the print order differs.",
-    ],
-    warnings: [
-      `The right answer sits in the same place (for example option A) in more than ${SAME_PLACE_SHARE * 100}% of the single-choice questions (and in ${MIN_SAME_PLACE} or more of them).`,
-      `The right option is much longer than the wrong ones (nearly twice as long, and ${LONGER_BY_CHARS} or more characters longer).`,
-    ],
-    guidance: [
-      "Ask only about what this lecture and the lectures before it teach.",
-      "Each wrong option is a mistake a learner really makes.",
-      "Each question has a short explanation of why the right answer is right.",
-    ],
-    writingStyle: WRITING_STYLE,
-  }),
-});
+const EXAMPLE = "3f0c8a52-6a0e-4c53-9d0b-2b1d7a4f9e11";
+const example: CheckQuizInput = {
+  courseId: EXAMPLE,
+  lessonId: EXAMPLE,
+  questions: [
+    {
+      questionType: "single_choice",
+      prompt: "How long does setTimeout(run, 100) wait?",
+      points: 1,
+      options: [
+        { text: "At least 100 ms", isCorrect: true },
+        { text: "Exactly 100 ms", isCorrect: false },
+      ],
+      explanation: "Other work can hold it up.",
+      source: { from: "12:40", to: "14:05" },
+    },
+  ],
+};
 
 async function checkForLesson(
   services: ToolServices,
-  input: { courseId: string; lessonId: string },
-  questions: readonly CreateQuizQuestionRequest[],
+  { courseId, lessonId, questions, withoutTranscript }: CheckQuizInput,
 ) {
-  const lesson = await requireLesson(services, input.courseId, input.lessonId);
-  const live = await services.livePrompts(input.courseId, input.lessonId);
-  return { lesson, check: checkQuiz(questions, live) };
+  const lesson = await requireLesson(services, courseId, lessonId);
+  const [live, transcript] = await Promise.all([
+    services.livePrompts(courseId, lessonId),
+    services.transcript(courseId, lessonId),
+  ]);
+  const check = checkQuiz(questions, live);
+  const errors = [
+    ...checkSources(
+      questions.map(({ source }, index) => ({
+        index,
+        name: `Question ${index + 1}`,
+        source,
+      })),
+      transcript,
+      withoutTranscript,
+    ),
+    ...check.errors,
+  ].sort((left, right) => (left.index ?? -1) - (right.index ?? -1));
+  return { lesson, check: { ...check, ok: errors.length === 0, errors } };
 }
 
 /** Runs the quiz gate on drafted questions for a lecture. Saves nothing. */
@@ -109,13 +104,17 @@ export const checkQuizTool = defineTool({
   untrusted: false,
   door: "check_draft",
   action: "quiz",
+  help: {
+    does: "Check drafted quiz questions against the rules. Saves nothing.",
+    example,
+  },
   ownership: { by: "registry" },
   input: checkQuizInputSchema,
   output: checkQuizOutputSchema,
   permission: "quiz.create",
   courseOf: (input) => input.courseId,
   run: async (services: ToolServices, _actor, input) =>
-    (await checkForLesson(services, input, input.questions)).check,
+    (await checkForLesson(services, input)).check,
 });
 
 /**
@@ -131,6 +130,10 @@ export const saveQuizDraft = defineTool({
   untrusted: false,
   door: "save_draft",
   action: "quiz",
+  help: {
+    does: "Check questions and add them to the lesson's quiz as a draft (a new hidden quiz when it has none).",
+    example,
+  },
   ownership: { by: "registry" },
   touches: (_input, output) => (output.quizId ? [output.quizId] : []),
   input: saveQuizDraftInputSchema,
@@ -139,19 +142,31 @@ export const saveQuizDraft = defineTool({
   courseOf: (input) => input.courseId,
   run: async (services: ToolServices, actor, input) => {
     // The AI's option ids mean nothing here, and a repeated one fails the insert.
-    const questions = input.questions.map((question, position) => ({
-      ...question,
-      options: question.options.map(({ id: _id, ...option }) => option),
-      position: question.position ?? position,
-    }));
+    const questions = input.questions.map(
+      ({ source: _source, ...question }, position) => ({
+        ...question,
+        options: question.options.map(({ id: _id, ...option }) => option),
+        position: question.position ?? position,
+      }),
+    );
+    const keep = (quizId: string) =>
+      services.keepDraft(actor, {
+        kind: "quiz",
+        courseId: input.courseId,
+        lessonId: input.lessonId,
+        itemId: quizId,
+        withoutTranscript: input.withoutTranscript ?? false,
+        sources: keptSources(
+          input.questions.map(({ prompt, source }) => ({
+            item: prompt,
+            source,
+          })),
+        ),
+      });
     // Two saves on one lecture take turns, so the second finds the first's
     // quiz, and its repeat check sees the first's questions.
     return await services.oneSaveAtATime(input.lessonId, async () => {
-      const { lesson, check } = await checkForLesson(
-        services,
-        input,
-        input.questions,
-      );
+      const { lesson, check } = await checkForLesson(services, input);
       if (!check.ok) return { saved: false, quizId: null, check };
 
       const existing = await services.lessonQuizId(
@@ -173,6 +188,7 @@ export const saveQuizDraft = defineTool({
             ...question,
             position: undefined,
           });
+        await keep(existing);
         return { saved: true, quizId: existing, check };
       }
 
@@ -205,6 +221,7 @@ export const saveQuizDraft = defineTool({
           input.lessonId,
           { quizVersionId: version.id },
         );
+      await keep(created.id);
       return { saved: true, quizId: created.id, check };
     });
   },

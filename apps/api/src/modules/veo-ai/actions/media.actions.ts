@@ -181,11 +181,15 @@ const processing = (spec: {
   mode?: "confirm";
   warning?: string;
   permission?: Permission;
+  /** The video is lost for good. */
+  loses?: boolean;
 }) =>
   defineAction({
     ...ownFile,
     ...(spec.permission ? { permission: spec.permission } : {}),
     mode: spec.mode ?? "change",
+    proof: spec.loses,
+    removes: spec.loses,
     action: spec.action,
     does: spec.does,
     example: { courseId: EXAMPLE, mediaId: EXAMPLE },
@@ -255,6 +259,7 @@ export const MEDIA_ACTIONS = [
     does: "Stop the processing of a video; the video is lost and has to be sent again.",
     says: "Stop the processing of",
     path: "transcode/cancel",
+    loses: true,
     mode: "confirm",
     warning:
       "The video is removed, also from a lesson where it already plays. It has to be sent again.",

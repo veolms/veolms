@@ -46,6 +46,23 @@ export interface VeoAiToolCallTable {
   finished_at: Date | null;
 }
 
+/** One draft an AI app saved: which part of the video each item is from. */
+export interface VeoAiDraftTable {
+  id: Generated<string>;
+  user_id: string;
+  connection_id: string | null;
+  kind: "quiz" | "note" | "lab";
+  course_id: string;
+  lesson_id: string;
+  item_id: string;
+  /** `[{ item, from, to }]`, in seconds of the video. */
+  sources: ColumnType<unknown, string, string>;
+  without_transcript: boolean;
+  /** The notes draft it replaced; kept for a lesson's newest saves only. */
+  previous: ColumnType<unknown, string | null, string | null>;
+  created_at: Generated<Date>;
+}
+
 /** One staff person's stand-in code for one learner (`L-K7QF2M`). */
 export interface LearnerCodeTable {
   staff_id: string;

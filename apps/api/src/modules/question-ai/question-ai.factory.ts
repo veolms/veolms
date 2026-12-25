@@ -52,15 +52,16 @@ export function createQuestionAiServices(input: {
     authService: auth.authService,
   });
   const quizAi = createQuizAiService({ ...contextDeps, ai, confusion });
+  const codingAuthoring = createCodingAuthoringService({
+    ...shared,
+    activityCredit: createLearningActivityCredit({
+      database: input.database,
+    }),
+  });
   const codingAi = createCodingAiService({
     database: input.database,
     ai,
-    authoring: createCodingAuthoringService({
-      ...shared,
-      activityCredit: createLearningActivityCredit({
-        database: input.database,
-      }),
-    }),
+    authoring: codingAuthoring,
     courseService,
   });
   const quizAuthoring = createQuizAuthoringService(shared);
@@ -82,5 +83,6 @@ export function createQuestionAiServices(input: {
     confusion,
     quizAuthoring,
     quizAssignments,
+    codingAuthoring,
   };
 }

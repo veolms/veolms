@@ -1,11 +1,15 @@
 import type { Permission } from "@veolms/contracts";
 import type { AssignmentService } from "../../quizzes/assignments/assignment.service.ts";
 import type { AuthoringService as QuizAuthoringService } from "../../quizzes/authoring/authoring.service.ts";
+import type { CodingAuthoringService } from "../../coding-practice/authoring/authoring.service.ts";
+import type { QuestionJobsService } from "../../question-ai/question-jobs.service.ts";
 import type { CourseService } from "../../courses/course/course.service.ts";
 import type { PendingActionService } from "../confirm/pending-actions.service.ts";
 import type { ConfusionService } from "../confusion/confusion.service.ts";
 import type { LectureContextDeps } from "../context/lecture-context.ts";
 import type { ActAs, AppReader } from "../actions/act-as.ts";
+import type { TranscriptLine } from "../context/transcript.ts";
+import type { KeptDraft } from "../drafts/drafts.repository.ts";
 import type { CourseReads } from "./course-reads.ts";
 import type { ToolActor } from "./registry.ts";
 
@@ -17,6 +21,10 @@ export interface LessonFlags {
   labs: Set<string>;
 }
 
+/** How long an upload address can be used: five minutes, and one to spare for
+ * a file that was on its way. */
+export const UPLOAD_ADDRESS_MINUTES = 6;
+
 /** The services the VeoAI tools use: the ones the editors already use. */
 export interface ToolServices extends LectureContextDeps {
   courseService: LectureContextDeps["courseService"] &
@@ -27,6 +35,7 @@ export interface ToolServices extends LectureContextDeps {
     "createQuizWithQuestions" | "publish" | "addQuestion"
   >;
   quizAssignments: Pick<AssignmentService, "assign">;
+  codingAuthoring: Pick<CodingAuthoringService, "createExercise">;
   lessonFlags: (lessonIds: readonly string[]) => Promise<LessonFlags>;
   /**
    * Prompts the lecture's quiz already has: what learners meet now and its
@@ -57,6 +66,10 @@ export interface ToolServices extends LectureContextDeps {
   ) => Promise<string | undefined>;
   /** Lessons of this course a YouTube video is on its way into. */
   openImports: (courseId: string) => Promise<string[]>;
+  /** The names of those files that the person's AI app may still replace. */
+  justSent: (mediaIds: readonly string[], userId: string) => Promise<string[]>;
+  /** What an AI run for a whole course would write and cost. */
+  runEstimate: QuestionJobsService["estimate"];
   /** For the `courses_read` door: the editors' services, reads only. */
   reads: CourseReads;
   /** The person's requests that wait for their Confirm. */
@@ -66,6 +79,11 @@ export interface ToolServices extends LectureContextDeps {
     staffName: string;
     doors: { door: string; actions: string[] }[];
   }>;
+  /** What the lecture's video says, line by line; empty without subtitles. */
+  transcript: (courseId: string, lessonId: string) => Promise<TranscriptLine[]>;
+  /** Keeps where a saved draft came from; the row's id. */
+  keepDraft: (actor: ToolActor, draft: KeptDraft) => Promise<string>;
+  dropDraft: (id: string) => Promise<void>;
   /** The quiz attached to the lecture, if any. */
   lessonQuizId: (courseId: string, lessonId: string) => Promise<string | null>;
   /** Runs `work` while no other save on this lecture runs (two saves take turns). */
@@ -88,6 +106,8 @@ export type ReadToolServices = Pick<
   | "deletedPart"
   | "fileName"
   | "openImports"
+  | "justSent"
+  | "runEstimate"
 > & {
   courseService: Pick<
     ToolServices["courseService"],

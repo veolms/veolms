@@ -19,10 +19,12 @@ import type { AuthoringService as QuizAuthoringService } from "../quizzes/author
 import { assertCanManageCourse } from "../quizzes/shared/quiz.types.ts";
 import {
   buildLectureContext,
+  type LectureContext,
   type LectureContextDeps,
 } from "./lecture-context.ts";
 import type { QuizAiService } from "./quiz-ai.service.ts";
 import * as repo from "./question-jobs.repository.ts";
+import { worthWriting } from "./worth-writing.ts";
 
 type Actor = { id: string; roles: readonly string[] };
 
@@ -38,6 +40,21 @@ const CODING_GATE_SCHEMA = {
     reason: { type: "string" },
   },
 } as const;
+
+/** The first look at a lecture whose title leaves it open. */
+const FIRST_LOOK_SYSTEM = `You help the teacher of an online programming course decide whether one lecture teaches something worth a quiz or an exercise. Say no for welcome and introduction videos, course overviews, "what you will learn", setup and installation, thank-you and goodbye videos, and announcements. Say yes when it teaches a topic, also when its title starts with "Introduction to". Judge from the title, the length and how the teacher opens. When unsure, say yes.`;
+const FIRST_LOOK_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["worthIt", "reason"],
+  properties: {
+    worthIt: { type: "boolean" },
+    reason: { type: "string" },
+  },
+} as const;
+/** How much of the lecture's start the first look reads, in seconds. */
+const FIRST_LOOK_SECONDS = 120;
+const LEFT_OUT = "It looks like a welcome, setup or thank-you lecture.";
 
 const noop = () => undefined;
 
@@ -78,16 +95,17 @@ function planFor(
 
 /**
  * Tokens a lecture takes, low and high: a short lecture with few notes,
- * and one with long notes and a long video (its text is capped). Thinking
+ * and one with long notes and a long video of about an hour (all of it is read). Thinking
  * counts as output. Measured against the usage ledger, rounded up.
  */
 const TOKENS = {
-  quizIn: [3_000, 9_000],
+  quizIn: [3_000, 20_000],
   quizOutBase: [1_500, 2_200],
   quizOutPerQuestion: 220,
-  gateIn: [3_000, 9_000],
+  gateIn: [3_000, 20_000],
   gateOut: 400,
-  codingIn: [6_500, 12_000],
+  firstLookIn: [300, 1_000],
+  codingIn: [6_500, 23_000],
   codingOut: [5_000, 9_000],
 } as const;
 /** Share of lectures that get a coding question, low and high. */
@@ -237,7 +255,8 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
     );
     const chosen = new Set(settings.sectionIds);
     const skipped = new Set(settings.skipLessonIds);
-    const lessons = [...content.lessons]
+    const addedBack = new Set(settings.addBackLessonIds);
+    const planned = [...content.lessons]
       .filter((lesson) => lesson.content_type !== "quiz")
       .filter((lesson) => chosen.size === 0 || chosen.has(lesson.section_id))
       .filter((lesson) => !skipped.has(lesson.id))
@@ -250,7 +269,16 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
           (sectionOrder.get(a.section_id) ?? 1e9) -
             (sectionOrder.get(b.section_id) ?? 1e9) || a.position - b.position,
       );
-    return { settings, course, lessons };
+    const isLeftOut = (lesson: { id: string; title: string }) =>
+      !addedBack.has(lesson.id) && worthWriting(lesson.title) === "no";
+    return {
+      settings,
+      course,
+      planned,
+      lessons: planned.filter((lesson) => !isLeftOut(lesson)),
+      leftOut: planned.filter(isLeftOut),
+      addedBack,
+    };
   }
 
   /**
@@ -262,7 +290,11 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
     courseId: string,
     raw: StartQuestionGenerationRequest,
   ): Promise<QuestionGenerationEstimate> {
-    const { settings, lessons } = await planLectures(actor, courseId, raw);
+    const { settings, lessons, leftOut, addedBack } = await planLectures(
+      actor,
+      courseId,
+      raw,
+    );
     const tier = await ai.tierInfo(settings.quality, settings.effort);
     const gate = await ai.tierInfo(GATE_TIER, "low");
     const price = tier.model;
@@ -281,7 +313,15 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
     const cost = [0, 0];
     for (const lesson of lessons) {
       const plan = planFor(settings, lesson.section_id);
+      const looked =
+        !addedBack.has(lesson.id) && worthWriting(lesson.title) === "unsure";
       for (const bound of [0, 1] as const) {
+        if (looked)
+          cost[bound]! += usd(
+            gatePrice,
+            TOKENS.firstLookIn[bound],
+            TOKENS.gateOut,
+          );
         if (plan.quizzes)
           cost[bound]! += usd(
             price,
@@ -322,6 +362,11 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
       provider: tier.providerLabel,
       effort: tier.effort ?? settings.effort ?? "medium",
       blocked: tier.blocked ?? gate.blocked,
+      leftOut: leftOut.map((lesson) => ({
+        lessonId: lesson.id,
+        title: lesson.title,
+        reason: LEFT_OUT,
+      })),
     };
   }
 
@@ -331,7 +376,11 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
     courseId: string,
     raw: StartQuestionGenerationRequest,
   ) {
-    const { settings, lessons } = await planLectures(actor, courseId, raw);
+    const { settings, planned, lessons } = await planLectures(
+      actor,
+      courseId,
+      raw,
+    );
     if (
       !settings.quizzes &&
       !settings.coding &&
@@ -379,11 +428,11 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
           created_by: actor.id,
           status: "queued",
           settings: settings as never,
-          total_items: lessons.length,
+          total_items: planned.length,
         });
         await repo.insertItems(
           trx,
-          lessons.map((lesson, index) => ({
+          planned.map((lesson, index) => ({
             job_id: inserted.id,
             lesson_id: lesson.id,
             position: index + 1,
@@ -513,6 +562,53 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
     }
   }
 
+  /** Why a run writes nothing for this lecture, or null when it does. */
+  async function leftOutReason(
+    actor: Actor,
+    { lessonTitle, transcript }: LectureContext,
+    signal: AbortSignal,
+    subjectId: string,
+  ): Promise<string | null> {
+    const verdict = worthWriting(lessonTitle);
+    if (verdict !== "unsure") return verdict === "no" ? LEFT_OUT : null;
+    const minutes = Math.round((transcript.at(-1)?.to ?? 0) / 60);
+    const opening = transcript
+      .filter((line) => line.from < FIRST_LOOK_SECONDS)
+      .map((line) => line.text)
+      .join(" ");
+    const { text } = await ai.runJson({
+      feature: "course.questions",
+      userId: actor.id,
+      subjectId,
+      tier: GATE_TIER,
+      system: FIRST_LOOK_SYSTEM,
+      user: [
+        `Title: ${lessonTitle}`,
+        minutes > 0 ? `Length: about ${minutes} minutes` : "",
+        opening
+          ? `How the teacher opens:\n${opening}`
+          : "There is no transcript.",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      schema: FIRST_LOOK_SCHEMA as unknown as Record<string, unknown>,
+      maxTokens: 2_000,
+      effort: "low",
+      signal,
+      background: true,
+    });
+    try {
+      const look = JSON.parse(text) as { worthIt?: unknown; reason?: unknown };
+      if (look.worthIt !== false) return null;
+      return typeof look.reason === "string" && look.reason.trim()
+        ? look.reason.trim().slice(0, 300)
+        : LEFT_OUT;
+    } catch {
+      // An answer nobody can read leaves nothing out.
+      return null;
+    }
+  }
+
   /**
    * One lecture: a draft quiz, attached to the lecture as a draft (hidden,
    * no notification), and a draft coding question where it fits. Errors
@@ -582,6 +678,21 @@ export function createQuestionJobsService(options: QuestionJobsOptions) {
       job.course_id,
       item.lesson_id,
     );
+    // A lecture tried again keeps the yes of its first look.
+    const reason =
+      settings.addBackLessonIds.includes(item.lesson_id) ||
+      item.quiz_id ||
+      item.coding_exercise_id
+        ? null
+        : await leftOutReason(actor, context, signal, job.id);
+    if (reason) {
+      await repo.updateItem(database, item.id, {
+        status: "skipped",
+        message: `Left out: ${reason}`,
+      });
+      await repo.countOn(database, job.id, { done: 1, skipped: 1 });
+      return;
+    }
     const notes: string[] = [];
     let quizId = item.quiz_id;
     let exerciseId = item.coding_exercise_id;

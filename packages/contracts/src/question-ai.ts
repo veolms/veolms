@@ -166,6 +166,11 @@ export const questionGenerationSettingsSchema = z.strictObject({
   sections: z.array(questionGenerationSectionPlanSchema).max(200).default([]),
   /** Lectures left out of the run. */
   skipLessonIds: z.array(uuid).max(5_000).default([]),
+  /**
+   * Lectures written for although their title says welcome, setup or
+   * thank-you: a run leaves those out by itself.
+   */
+  addBackLessonIds: z.array(uuid).max(5_000).default([]),
   /** The run stops before it spends more than this (US dollars). */
   maxCostUsd: z.number().positive().max(1_000).nullable().default(null),
   /**
@@ -274,6 +279,14 @@ export const questionGenerationEstimateSchema = z.strictObject({
   effort: aiEffortSchema,
   /** The model's provider has no key yet: the run cannot start. */
   blocked: z.string().nullable(),
+  /** Lectures with nothing to test; `addBackLessonIds` adds one back. */
+  leftOut: z.array(
+    z.strictObject({
+      lessonId: uuid,
+      title: z.string(),
+      reason: z.string(),
+    }),
+  ),
 });
 export type QuestionGenerationEstimate = z.infer<
   typeof questionGenerationEstimateSchema

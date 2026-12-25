@@ -140,6 +140,7 @@ const save = (
   call<{ saved: boolean; quizId: string | null }>(client, "save_quiz_draft", {
     courseId,
     lessonId,
+    withoutTranscript: true,
     questions,
   });
 
@@ -335,6 +336,7 @@ await test("a draft that repeats a live question is refused with the gate's erro
     {
       courseId: courseA.id,
       lessonId: quizLesson,
+      withoutTranscript: true,
       questions: [question("What does setTimeout do")],
     },
   );
@@ -348,6 +350,7 @@ await test("a draft that repeats a live question is refused with the gate's erro
   }>(instructor, "save_quiz_draft", {
     courseId: courseA.id,
     lessonId: quizLesson,
+    withoutTranscript: true,
     questions: [question("Why is a timer late?"), question(LIVE_PROMPT)],
   });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
@@ -382,6 +385,7 @@ await test("a good draft is saved as a draft; the published quiz stays as learne
     {
       courseId: courseA.id,
       lessonId: quizLesson,
+      withoutTranscript: true,
       questions: [question("Why is a timer late?")],
     },
   );
@@ -437,6 +441,7 @@ await test("a good draft is saved as a draft; the published quiz stays as learne
       courseId: courseA.id,
       lessonId: emptyLesson,
       title: "Event loop check",
+      withoutTranscript: true,
       questions: [question("Which phase runs timers?")],
     },
   );
@@ -474,6 +479,7 @@ await test("saving the same questions again is refused: the lecture's draft coun
     const input = {
       courseId: courseA.id,
       lessonId,
+      withoutTranscript: true,
       questions: [question(prompt)],
     };
     const checked = await call<{ ok: boolean }>(
@@ -495,7 +501,11 @@ await test("saving the same questions again is refused: the lecture's draft coun
 
 await test("prints each job's answer size on the seeded course (no limit)", async () => {
   const lecture = { courseId: courseA.id, lessonId: quizLesson };
-  const draft = { ...lecture, questions: [question(LIVE_PROMPT)] };
+  const draft = {
+    ...lecture,
+    withoutTranscript: true,
+    questions: [question(LIVE_PROMPT)],
+  };
   const calls: [string, Record<string, unknown>][] = [
     ["list_my_courses", {}],
     ["get_course_outline", { courseId: courseA.id }],
@@ -559,6 +569,7 @@ await test("owning a course is not enough to save a quiz: the quiz permissions a
   const saved = await call(editor, "save_quiz_draft", {
     courseId: own.id,
     lessonId: own.lessons[0]!.id,
+    withoutTranscript: true,
     questions: [question("What is a thumbnail?")],
   });
   assert.equal(saved.status, 403, JSON.stringify(saved.body));
@@ -580,6 +591,7 @@ await test("two saves on one lecture at the same moment leave one quiz", async (
         {
           courseId: fresh.id,
           lessonId,
+          withoutTranscript: true,
           questions: [question(prompt)],
         },
       ),

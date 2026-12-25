@@ -9,6 +9,8 @@ const base = {
   sectionTitle: null,
   number: 1,
   thin: false,
+  transcript: [],
+  hasTranscript: false,
   text: "# Course: C",
 };
 

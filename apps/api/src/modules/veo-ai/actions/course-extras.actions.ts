@@ -139,6 +139,7 @@ const deleteNotes = defineAction({
   input: z.strictObject(ofLesson),
   permission: "lesson.content.update",
   mode: "confirm",
+  removes: true,
   look: async (context, input) => {
     const { live, called, draft } = await notesLook(context, input);
     return {
@@ -347,6 +348,7 @@ const deleteIncludeOption = defineAction({
   example: { optionId: EXAMPLE },
   input: z.strictObject({ optionId: id }),
   mode: "confirm",
+  proof: true,
   look: async (context, { optionId }) => {
     const { text } = await optionNow(context, optionId);
     return {

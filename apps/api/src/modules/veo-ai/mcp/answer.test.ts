@@ -61,3 +61,11 @@ await test("only our own refusals are passed on in words", () => {
     "Something went wrong.",
   );
 });
+
+await test("a refused input names its rules, but not a whole book of them", () => {
+  const wrong = new AppError(400, "VALIDATION_ERROR", "Not valid.");
+  assert.match(errorText(wrong, { type: "object" }), /"type":"object"/u);
+  const long = errorText(wrong, { rules: "x".repeat(30_000) });
+  assert.ok(long.length < 500);
+  assert.match(long, /help/u);
+});

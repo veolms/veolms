@@ -40,7 +40,11 @@ await test("door and action name one job only", () => {
     findJob(VEO_AI_TOOLS, "list_my_courses")?.name,
     "list_my_courses",
   );
-  assert.equal(findJob(VEO_AI_TOOLS, "check_draft", "note"), undefined);
+  for (const door of ["check_draft", "save_draft"] as const)
+    assert.deepEqual(
+      jobsOf(VEO_AI_TOOLS, door).map((tool) => tool.action),
+      ["quiz", "note", "lab"],
+    );
   assert.deepEqual(
     jobsOf(VEO_AI_TOOLS, "courses_read").map((tool) => tool.action),
     [

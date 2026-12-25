@@ -413,11 +413,46 @@ await test("a file sent from the computer ends up in a draft lesson; other peopl
     resourceId: file!.id,
   });
   assert.equal((await files()).length, 1);
-  await asks(boss, "clear_lesson_content", {
-    courseId: draft.id,
-    lessonId: draft.lessons[0]!.id,
-    kind: "image",
+  await asks(
+    boss,
+    "clear_lesson_content",
+    {
+      courseId: draft.id,
+      lessonId: draft.lessons[0]!.id,
+      kind: "image",
+    },
+    { proof: true },
+  );
+});
+
+await test("a file goes to learners only once its upload address is dead", async () => {
+  const sender = await connected("buildsender", "admin");
+  const shown = await createCourse(flow, {
+    lessons: [{ title: "First" }, { title: "Second", video: "none" }],
   });
+  const at = { courseId: shown.id };
+  const link = await change(sender, "upload_link", { ...at, ...picture });
+  flow.storage.upload(link.uploadUrl as string);
+  const mediaId = link.mediaId as string;
+  const direct = (action: string, input: object) =>
+    sender.call("courses_change", { action, input: { ...at, ...input } });
+  assert.equal((await direct("upload_done", { mediaId })).isError, false);
+  const content = {
+    lessonId: shown.lessons[1]!.id,
+    kind: "image",
+    mediaId,
+  };
+  const early = await direct("set_lesson_content", content);
+  assert.match(early.text, /^FILE_JUST_SENT.*map\.png/su);
+  await takeABreak(flow, sender.userId);
+  const id = await asks(
+    sender,
+    "set_lesson_content",
+    { ...at, ...content },
+    { click: false },
+  );
+  const { body } = await sender.browser.get(`/v1/ai-actions/${id}`);
+  assert.match(JSON.stringify(body), /map\.png/u, "the page names the file");
 });
 
 await test("a file too big, or a page stored in public, is refused before any address is given", async () => {
@@ -577,11 +612,11 @@ await test("the card, the ready-made lines, categories, order and links are kept
 
   const optionId = await now(keeper, "add_include_option", { text: "Ready" });
   await now(keeper, "edit_include_option", { optionId, text: "Ready made" });
-  await asks(keeper, "delete_include_option", { optionId });
+  await asks(keeper, "delete_include_option", { optionId }, { proof: true });
   const categoryId = await now(keeper, "add_category", {
     name: `Kept ${process.pid}`,
   });
-  await asks(keeper, "delete_category", { categoryId });
+  await asks(keeper, "delete_category", { categoryId }, { proof: true });
   const all = (
     await admin.get<{ courses: { id: string }[] }>("/v1/courses/mine")
   ).body.data!.courses.map((course) => course.id);
@@ -598,7 +633,7 @@ await test("the card, the ready-made lines, categories, order and links are kept
     keepStorage: false,
   });
   await asks(keeper, "edit_short_link", { linkId, isActive: false });
-  await asks(keeper, "delete_short_link", { linkId });
+  await asks(keeper, "delete_short_link", { linkId }, { proof: true });
   await change(keeper, "retry_static_page", at);
 });
 

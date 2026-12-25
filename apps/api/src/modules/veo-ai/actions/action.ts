@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   pendingActionDraftSchema,
   veoAiActionDoneSchema,
+  type publishCodingExerciseRequestSchema,
   type PendingActionDraft,
   type Permission,
   type VeoAiDoor,
@@ -9,7 +10,11 @@ import {
 import type { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
 import type { ToolActor, ToolDefinition } from "../tools/registry.ts";
-import type { ReadToolServices, ToolServices } from "../tools/tool-services.ts";
+import {
+  UPLOAD_ADDRESS_MINUTES,
+  type ReadToolServices,
+  type ToolServices,
+} from "../tools/tool-services.ts";
 import type { AppReader, Call } from "./act-as.ts";
 
 type Json =
@@ -38,7 +43,12 @@ export interface Look {
   warning?: string;
   /** The version the calls must send back; not part of what was shown. */
   version?: number;
+  /** A lab whose tests the person's browser runs before the click counts. */
+  runs?: { labId: string; suiteHash: string };
 }
+
+/** What the author's browser found when it ran a lab's tests. */
+export type LabRun = z.infer<typeof publishCodingExerciseRequestSchema>;
 
 /** What `look` may read with. */
 export interface LookContext {
@@ -61,11 +71,16 @@ export interface ActionSpec<In> {
   permission: Permission;
   platformWide?: boolean;
   mode: "change" | "confirm" | "live";
-  /** Confirm asks again for proof of the person: money and access. */
+  /** Confirm asks again for proof of the person: money, access and what
+   * cannot be undone. */
   proof?: boolean;
+  /** It only takes something away, so a file sent a moment ago is no risk. */
+  removes?: boolean;
   perDay?: { limit: number; by: "person" | "course" };
   look: (context: LookContext, input: In) => Promise<Look>;
-  calls: (input: In, look: Look) => Call[] | Promise<Call[]>;
+  /** `labRun`: what the browser found, at the click of an action that `runs`
+   * a lab. */
+  calls: (input: In, look: Look, labRun?: LabRun) => Call[] | Promise<Call[]>;
   /** What the AI gets back; without these, only that it is done and the id
    * of what was made. A confirmed action never answers more than that. */
   answer?: (answers: readonly unknown[]) => unknown;
@@ -156,6 +171,27 @@ function draftOf<In>(
   };
 }
 
+/** Every id in it, whatever its field is called. */
+const idsIn = (value: unknown): string[] =>
+  JSON.stringify(value).match(/[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}/giu) ??
+  [];
+
+/** Refused while the app could still send another file to the same address:
+ * the person would confirm one file and learners would get the other. */
+async function filesAreFinal(
+  { justSent }: ReadToolServices,
+  actor: ToolActor,
+  shown: unknown,
+): Promise<void> {
+  const names = await justSent(idsIn(shown), actor.id);
+  if (names.length)
+    throw new AppError(
+      409,
+      "FILE_JUST_SENT",
+      `Sent only a moment ago: ${names.join(", ")}. Ask again in ${UPLOAD_ADDRESS_MINUTES} minutes; until then it could still be replaced.`,
+    );
+}
+
 /** A change gets the services that write; a confirm job only looks. */
 type ActionJob<In> =
   | (ToolDefinition<In, unknown, ToolServices> & { kind: "change" })
@@ -172,8 +208,15 @@ export function defineAction<In>(spec: ActionSpec<In>): ActionJob<In> {
   ): Promise<Look> => spec.look(contextFor(services, actor), input);
   /** The request to confirm. The calls are built too: one that cannot run is
    * refused now, not at the click. */
-  const draft = async (input: In, look: Look) => {
+  const draft = async (
+    services: ReadToolServices,
+    actor: ToolActor,
+    input: In,
+    look: Look,
+  ) => {
     await spec.calls(input, look);
+    if (!spec.removes)
+      await filesAreFinal(services, actor, [input, look.before, look.after]);
     return draftOf(spec, input, look);
   };
   const common = {
@@ -181,8 +224,11 @@ export function defineAction<In>(spec: ActionSpec<In>): ActionJob<In> {
     door: spec.door,
     action: spec.action,
     help: { does: spec.does, example: spec.example },
-    // The registry checks the course, and the routes it calls check it all.
-    ownership: { by: "registry" } as const,
+    // The registry checks a named course, and the routes check it all.
+    ownership:
+      courseIdOf(spec.example) === null
+        ? ({ by: "job", where: "our own routes check the person" } as const)
+        : ({ by: "registry" } as const),
     untrusted: spec.untrusted ?? false,
     input: spec.input,
     permission: spec.permission,
@@ -197,21 +243,26 @@ export function defineAction<In>(spec: ActionSpec<In>): ActionJob<In> {
       kind: "confirm",
       output: pendingActionDraftSchema,
       run: async (services, actor, input) =>
-        await draft(input, await lookNow(services, actor, input)),
+        await draft(
+          services,
+          actor,
+          input,
+          await lookNow(services, actor, input),
+        ),
     };
   return {
     ...common,
     kind: "change",
     output: spec.output ?? veoAiActionDoneSchema,
     touches: (_input, output) => {
-      const { id } = output as { id?: string };
-      return id ? [id] : [];
+      const { id, mediaId } = output as { id?: string; mediaId?: string };
+      return [id, mediaId].filter((one) => one !== undefined);
     },
     asks:
       spec.mode === "live"
         ? async (services, actor, input) => {
             const look = await lookNow(services, actor, input);
-            return look.live ? await draft(input, look) : null;
+            return look.live ? await draft(services, actor, input, look) : null;
           }
         : undefined,
     run: async (services, actor, input) => {

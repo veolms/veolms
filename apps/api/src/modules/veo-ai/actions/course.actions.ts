@@ -220,6 +220,7 @@ const deleteCourse = defineAction({
   input: z.strictObject(ofCourse),
   permission: "course.delete",
   mode: "confirm",
+  removes: true,
   look: async (context, { courseId }) => {
     const now = await readCourse(context, courseId);
     return {
@@ -332,6 +333,7 @@ const deleteSection = defineAction({
   input: z.strictObject({ ...ofCourse, sectionIds: idList }),
   permission: "course.curriculum.update",
   mode: "confirm",
+  removes: true,
   look: async (context, { courseId, sectionIds }) => {
     const now = await readCourse(context, courseId);
     const sections = sectionsIn(now, sectionIds);

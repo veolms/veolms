@@ -70,8 +70,12 @@ const PLAIN = [
   "get_lecture_material",
   "get_confusion_summary",
   "get_house_standard",
+  "check_draft",
+  "save_draft",
   "courses_change",
   "courses_read",
+  "teaching_change",
+  "teaching_read",
 ];
 
 await test("the app is offered the reading tools and the course changes, and told how to start", async () => {
@@ -99,8 +103,19 @@ await test("whoami names the person, their roles and what they may use", async (
   );
 });
 
+await test("the app offers ready-made requests to start from", async () => {
+  const { prompts } = await boss.client.listPrompts();
+  assert.equal(prompts.length, 6);
+  const { messages } = await boss.client.getPrompt({
+    name: "write_notes",
+    arguments: { lesson: "Timers" },
+  });
+  assert.match(JSON.stringify(messages), /get_lecture_material/u);
+  await assert.rejects(boss.client.getPrompt({ name: "nothing" }));
+});
+
 await test("a job that is not offered yet is refused by name", async () => {
-  for (const name of ["save_draft", "check_draft", "save_quiz_draft"]) {
+  for (const name of ["money_read", "team_change", "save_quiz_draft"]) {
     const answer = await teacher.call(name, { action: "quiz", input: {} });
     assert.equal(answer.isError, true, name);
     assert.match(answer.text, /There is no tool/u);

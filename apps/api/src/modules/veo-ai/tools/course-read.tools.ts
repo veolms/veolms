@@ -310,7 +310,8 @@ export const coursesLessonContent = defineTool({
   },
 });
 
-const draftOf = (
+/** The lesson's notes draft; null when it has none. */
+export const draftOf = (
   { reads }: ToolServices,
   actor: ToolActor,
   input: { courseId: string; lessonId: string },

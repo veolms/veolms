@@ -292,6 +292,7 @@ import type {
   VeoAiToolCallTable,
   LearnerCodeTable,
   PendingActionTable,
+  VeoAiDraftTable,
   AiAuthCodeTable,
   AiClientTable,
   AiConnectionTable,
@@ -544,6 +545,7 @@ export interface Database {
   veo_ai_tool_calls: VeoAiToolCallTable;
   learner_codes: LearnerCodeTable;
   pending_actions: PendingActionTable;
+  veo_ai_drafts: VeoAiDraftTable;
   // VeoAI: staff's own AI apps, connected by a browser sign-in or a key
   ai_clients: AiClientTable;
   ai_auth_codes: AiAuthCodeTable;

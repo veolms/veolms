@@ -3,6 +3,9 @@ import { AppError } from "../../../lib/errors.ts";
 /** Characters in one answer; the rest comes with `from`. */
 export const ANSWER_LENGTH = 20_000;
 
+/** Longer rules than this are not repeated in every refusal. */
+const LONGEST_RULES = 8_000;
+
 /** The answer from character `from` on, saying how to get what is left. */
 export function cutAnswer(text: string, from = 0): string {
   if (from > 0 && from >= text.length) return "[nothing more]";
@@ -24,9 +27,13 @@ export function errorText(error: unknown, inputSchema?: unknown): string {
   const issues = (error.issues ?? []).map(
     (issue) => `\n- ${issue.path}: ${issue.message}`,
   );
-  const shape =
+  const rules =
     error.code === "VALIDATION_ERROR" && inputSchema
-      ? `\nThe input must fit: ${JSON.stringify(inputSchema)}`
+      ? JSON.stringify(inputSchema)
       : "";
+  const shape =
+    rules.length > LONGEST_RULES
+      ? '\nFor the whole input, call this tool with action "help" and input { "about": "<action>" }.'
+      : rules && `\nThe input must fit: ${rules}`;
   return `${error.code}: ${error.message}${issues.join("")}${shape}`;
 }
