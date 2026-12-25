@@ -443,6 +443,7 @@ function CoursePurchaseSection({
   const linkAttemptRef = useRef<{
     key: string;
     accepted: Promise<string | undefined>;
+    pending: boolean;
   } | null>(null);
   // The applied coupon, when the page applied it for a link.
   const linkAppliedRef = useRef<string | null>(null);
@@ -497,6 +498,8 @@ function CoursePurchaseSection({
     couponTotalIsStale,
     payableAmount,
     previewCheckout,
+    // An answer asked for as another viewer is dropped and asked again.
+    user?.id,
   ]);
 
   const basePrice = pricing?.price ?? "Free";
@@ -684,6 +687,8 @@ function CoursePurchaseSection({
     if (!code || pricePending) return Promise.resolve(undefined);
     setCouponBusy(true);
     setCouponError(null);
+    // The buyer's code wins over a link's that is still being asked about.
+    if (linkAttemptRef.current?.pending) linkAttemptRef.current = null;
     // A code tried while another is applied (it was pasted on the page)
     // does not take the applied one off unless it is good; a refusal says
     // that the applied one is still there.
@@ -691,9 +696,16 @@ function CoursePurchaseSection({
       ? ` ${appliedCoupon.code} is still applied.`
       : "";
 
+    const askedBy = authStore.getState().user?.id;
     const request = askAboutCoupon(code).then((answer) => {
-      // A newer code may be on its way by now; its request stays.
-      if (couponRequestRef.current === request) couponRequestRef.current = null;
+      // Superseded, or asked for as another viewer: it changes nothing.
+      if (
+        couponRequestRef.current !== request ||
+        authStore.getState().user?.id !== askedBy
+      ) {
+        return undefined;
+      }
+      couponRequestRef.current = null;
       setCouponBusy(false);
       if (!("coupon" in answer)) {
         setCouponError(answer.message + stillApplied);
@@ -709,6 +721,21 @@ function CoursePurchaseSection({
     couponRequestRef.current = request;
     return request;
   };
+
+  // A code still being asked about is left behind: its answer changes nothing.
+  const dropCouponRequest = () => {
+    couponRequestRef.current = null;
+    setCouponBusy(false);
+  };
+  // The same when the viewer changes. Kept above the effects that apply a
+  // code for the new viewer, so it runs before them.
+  const couponViewerRef = useRef(user?.id);
+  useEffect(() => {
+    // Only on a change: development runs the effects twice on mount.
+    if (couponViewerRef.current === user?.id) return;
+    couponViewerRef.current = user?.id;
+    dropCouponRequest();
+  }, [user?.id]);
 
   // The coupon of the link that brought the visitor (see linkOfferStore.ts),
   // signed in or not, unless the buyer has chosen another one or the address
@@ -733,11 +760,18 @@ function CoursePurchaseSection({
     if (linkAttemptRef.current?.key === key) {
       return linkAttemptRef.current.accepted;
     }
+    const askedBy = authStore.getState().user?.id;
     const attempt = {
       key,
+      pending: true,
       accepted: askAboutCoupon(code).then((answer) => {
+        attempt.pending = false;
         // The buyer chose, or a newer link was opened, meanwhile.
         if (linkAttemptRef.current !== attempt) return undefined;
+        if (authStore.getState().user?.id !== askedBy) {
+          linkAttemptRef.current = null;
+          return undefined;
+        }
         if ("coupon" in answer) {
           linkAppliedRef.current = code;
           setAppliedCoupon(answer.coupon);
@@ -786,6 +820,7 @@ function CoursePurchaseSection({
     // Taken off by the buyer: a link's offer does not put it back.
     forgetLinkOffer();
     settleCouponChoice(null);
+    dropCouponRequest();
     setAppliedCoupon(null);
     setCouponError(null);
     setCouponCodeInput("");
@@ -1315,6 +1350,8 @@ function CoursePurchaseSection({
     if (!linkOfferCode || !mayUseLinkOffer()) return;
     // Not while paying: the order being made would not have the coupon.
     if (couponInputOpen || couponBusy || isPaymentBusy) return;
+    // Nor beside a code of the buyer's asked for a moment ago.
+    if (couponRequestRef.current) return;
     if (!showApplyCoupon || isPreview || pricePending || !viewerKnown) return;
     void applyLinkCoupon(linkOfferCode);
   });
