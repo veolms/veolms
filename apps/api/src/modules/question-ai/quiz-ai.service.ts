@@ -32,6 +32,23 @@ import {
 /** Room for thinking plus up to fifteen questions with explanations. */
 const MAX_TOKENS = 24_000;
 
+/** The most questions of one list the AI is told not to repeat... */
+const LIST_QUESTIONS = 40;
+/** ...how much of each, so that one with a long piece of code still counts... */
+const LIST_PROMPT_CHARS = 1_000;
+/** ...and of all together (about 5,000 tokens). */
+const LIST_CHARS = 20_000;
+
+/** Questions the AI must not repeat, one after the other, within a budget. */
+function promptList(prompts: readonly string[]) {
+  let room = LIST_CHARS;
+  return prompts
+    .slice(0, LIST_QUESTIONS)
+    .map((prompt) => `- ${prompt.slice(0, LIST_PROMPT_CHARS)}`)
+    .filter((line) => (room -= line.length) >= 0)
+    .join("\n");
+}
+
 type Emit = (event: QuizAiStreamEvent) => void;
 type Actor = { id: string; roles: readonly string[] };
 
@@ -105,6 +122,9 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
     } = {},
   ): Promise<DraftedQuiz> {
     const livePrompts = run.livePrompts ?? [];
+    // The editor sends the published questions along: each is listed once.
+    const listed = new Set(request.existingPrompts?.map((p) => p.trim()));
+    const alsoLive = livePrompts.filter((prompt) => !listed.has(prompt.trim()));
     const wanted = [
       `\n# What to write`,
       `Number of questions: ${request.count}`,
@@ -114,16 +134,10 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
         ? `The teacher's own note (follow it): ${request.guidance}`
         : "",
       request.existingPrompts?.length
-        ? `\nThe quiz already has these questions; do not repeat them:\n${request.existingPrompts
-            .slice(0, 40)
-            .map((prompt) => `- ${prompt.slice(0, 200)}`)
-            .join("\n")}`
+        ? `\nThe quiz already has these questions; do not repeat them:\n${promptList(request.existingPrompts)}`
         : "",
-      livePrompts.length
-        ? `\nThis lecture's published quizzes already ask these; do not repeat them:\n${livePrompts
-            .slice(0, 40)
-            .map((prompt) => `- ${prompt.slice(0, 200)}`)
-            .join("\n")}`
+      alsoLive.length
+        ? `\nThis lecture's published quizzes already ask these; do not repeat them:\n${promptList(alsoLive)}`
         : "",
     ]
       .filter(Boolean)
@@ -184,12 +198,12 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
         ],
       });
       // The gate's floor (the same check_quiz a teacher's own assistant
-      // uses): a question the lecture already has is not kept, and the AI
-      // is asked for another in its place.
+      // uses): a question the lecture already has, or one with two right
+      // answers, is not kept, and the AI is asked for another in its place.
       const gate = checkQuiz(converted.questions, livePrompts);
-      const repeated = new Set(gate.errors.map((issue) => issue.index));
+      const refused = new Set(gate.errors.map((issue) => issue.index));
       const accepted = converted.questions.filter(
-        (_, index) => !repeated.has(index),
+        (_, index) => !refused.has(index),
       );
       const problems = [
         ...converted.problems,
@@ -217,9 +231,7 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
         .map((problem) => `- ${problem}`)
         .join(
           "\n",
-        )}\n\nThe questions already accepted (do not repeat them):\n${best.questions
-        .map((question) => `- ${question.prompt.slice(0, 200)}`)
-        .join("\n")}\n\nReturn JSON with only the ${missing} new question(s).`;
+        )}\n\nThe questions already accepted (do not repeat them):\n${promptList(best.questions.map((question) => question.prompt))}\n\nReturn JSON with only the ${missing} new question(s).`;
     }
     if (best.questions.length === 0 && !best.summary)
       throw new AppError(

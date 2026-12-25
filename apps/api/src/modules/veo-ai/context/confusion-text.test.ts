@@ -62,3 +62,14 @@ await test("one comment, quiz results alone, and neither", () => {
     "- X: Y.",
   ]);
 });
+
+await test("the part names only what it was made from", () => {
+  const madeFrom = (comments: number, wrongShare: number | null) =>
+    withConfusion(base, {
+      builtAt: null,
+      concepts: [{ concept: "X", confuses: "Y.", comments, wrongShare }],
+    }).text.match(/\(Made from (.*?)\. It is/)?.[1];
+  assert.equal(madeFrom(0, 0.5), "quiz results");
+  assert.equal(madeFrom(2, null), "learners' comments");
+  assert.equal(madeFrom(2, 0.5), "learners' comments and quiz results");
+});

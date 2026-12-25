@@ -12,9 +12,9 @@ export interface QuizDraftQuestion {
   options: readonly { text: string; isCorrect: boolean }[];
 }
 
-/** Below this many single-choice questions a pattern is chance. */
-export const MIN_FOR_PLACE = 4;
-/** The right answer in one place in more than this share is a pattern. */
+/** The right answer in one place fewer times than this is chance. */
+export const MIN_SAME_PLACE = 3;
+/** ...and it is a pattern in more than this share of the questions. */
 export const SAME_PLACE_SHARE = 0.6;
 /** A right option this many times the others' mean length stands out... */
 export const LONGER_RATIO = 1.8;
@@ -39,6 +39,22 @@ export function samePrompt(left: string, right: string): boolean {
   return normalise(left) === normalise(right);
 }
 
+/** Both queues in one piece of code: `nextTick(` and a promise callback. */
+const TICK_AND_PROMISE =
+  /(?=[\s\S]*nextTick\()(?=[\s\S]*(?:\.then\(|queueMicrotask\(|\bawait\s))/u;
+/** Words or code that say whether the file is CommonJS or an ES module. */
+const NAMES_MODULE_TYPE =
+  /common\s?js|\bmodules?\b|\besm\b|\.[cm]js\b|\brequire\(|^\s*import\s/imu;
+
+/**
+ * At the top of a CommonJS file nextTick callbacks run before promise
+ * callbacks; in an ES module the promise callbacks come first. Code with
+ * both has two right answers until the question names the kind of file.
+ */
+function hidesModuleType(prompt: string) {
+  return TICK_AND_PROMISE.test(prompt) && !NAMES_MODULE_TYPE.test(prompt);
+}
+
 const letter = (place: number) => String.fromCharCode(65 + place);
 
 export function checkQuizDraft(
@@ -59,6 +75,12 @@ export function checkQuizDraft(
       errors.push({
         index,
         message: `${at} repeats a question this lecture already has.`,
+      });
+
+    if (hidesModuleType(question.prompt))
+      errors.push({
+        index,
+        message: `${at} has code that prints another order in a CommonJS file than in an ES module. Say in the question whether it is CommonJS (require) or an ES module (import).`,
       });
 
     const right = question.options.filter((option) => option.isCorrect);
@@ -84,16 +106,14 @@ export function checkQuizDraft(
     }
   });
 
-  if (singleChoice >= MIN_FOR_PLACE) {
-    const [place, count] = [...places.entries()].sort(
-      (left, right) => right[1] - left[1],
-    )[0]!;
-    if (count / singleChoice > SAME_PLACE_SHARE)
-      warnings.unshift({
-        index: null,
-        message: `The right answer is option ${letter(place)} in ${count} of ${singleChoice} single-choice questions.`,
-      });
-  }
+  const [place, count] = [...places.entries()].sort(
+    (left, right) => right[1] - left[1],
+  )[0] ?? [0, 0];
+  if (count >= MIN_SAME_PLACE && count / singleChoice > SAME_PLACE_SHARE)
+    warnings.unshift({
+      index: null,
+      message: `The right answer is option ${letter(place)} in ${count} of ${singleChoice} single-choice questions.`,
+    });
 
   return { ok: errors.length === 0, errors, warnings };
 }

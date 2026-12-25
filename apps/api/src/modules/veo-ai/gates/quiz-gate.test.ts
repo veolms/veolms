@@ -71,16 +71,48 @@ await test("the same place in 3 of 5 is not yet a pattern; 4 of 5 is", () => {
   ]);
 });
 
-await test("three single-choice questions are too few to warn", () => {
-  const three = Array.from({ length: 3 }, (_, n) =>
-    question(`Q${n}`, { rightAt: 0 }),
+await test("a normal press writes three: all three in one place warn, two do not", () => {
+  const draft = (rightAt: number[]) =>
+    checkQuizDraft(
+      rightAt.map((at, n) => question(`Q${n}`, { rightAt: at })),
+      { livePrompts: [] },
+    ).warnings.map((issue) => issue.message);
+  assert.deepEqual(draft([0, 0, 0]), [
+    "The right answer is option A in 3 of 3 single-choice questions.",
+  ]);
+  assert.deepEqual(draft([0, 0, 1]), []);
+  assert.deepEqual(draft([0, 0]), []);
+});
+
+const ORDER_CODE =
+  "```js\nPromise.resolve().then(() => console.log('a'));\nprocess.nextTick(() => console.log('b'));\n```";
+
+await test("code whose print order differs between require and import files must say which it is", () => {
+  const errors = (prompt: string) =>
+    checkQuizDraft([question(prompt)], { livePrompts: [] }).errors;
+  assert.match(
+    errors(`What does this code print?\n\n${ORDER_CODE}`)[0]!.message,
+    /^Question 1 .*CommonJS.*ES module/,
   );
-  assert.deepEqual(checkQuizDraft(three, { livePrompts: [] }).warnings, []);
+  for (const named of [
+    `In a CommonJS file, what does this print?\n\n${ORDER_CODE}`,
+    `In an ES module, what does this print?\n\n${ORDER_CODE}`,
+    `What does \`app.mjs\` print?\n\n${ORDER_CODE}`,
+    ORDER_CODE.replace("js\n", "js\nconst fs = require('fs');\n"),
+    ORDER_CODE.replace("js\n", "js\nimport fs from 'fs';\n"),
+  ])
+    assert.deepEqual(errors(named), [], named);
+  // Only one of the two queues: the same in both kinds of file.
+  assert.deepEqual(errors("```js\nprocess.nextTick(() => {});\n```"), []);
+  assert.deepEqual(
+    errors("Which queue is emptied first, nextTick or promises?"),
+    [],
+  );
 });
 
 await test("true/false and multiple-choice questions are not counted for the place", () => {
   const mixed = [
-    ...Array.from({ length: 3 }, (_, n) => question(`Q${n}`, { rightAt: 0 })),
+    ...Array.from({ length: 2 }, (_, n) => question(`Q${n}`, { rightAt: 0 })),
     ...Array.from({ length: 4 }, (_, n) =>
       question(`T${n}`, {
         type: "true_false",

@@ -10,6 +10,7 @@ import { EyeSlashIcon } from "@phosphor-icons/react/EyeSlash";
 import { FileText } from "@phosphor-icons/react/FileText";
 import { ListBullets } from "@phosphor-icons/react/ListBullets";
 import { Question } from "@phosphor-icons/react/Question";
+import { markdownToPlainText } from "../../learning/discussion-editor/types";
 import { useUpdateQuizQuestion } from "../../services/quizzes/quizzes.mutations";
 import { type DescribedSelectOption } from "../../components/lesson-editor/DescribedSelect";
 import {
@@ -193,6 +194,45 @@ export function getQuestionTypeMeta(type: QuizQuestionType) {
 export function stripHtml(html: string) {
   return html.replace(/<[^>]*>/g, "").trim();
 }
+
+/** A piece of a question's text: words, or a block of code as it was typed. */
+export type QuestionTextPart = { text: string; code: boolean };
+
+/**
+ * A question's words without their formatting marks. Code stays as it is:
+ * "i < 3; i++" is not an HTML tag, and "a * b" is not bold.
+ */
+export function questionTextParts(prompt: string): QuestionTextPart[] {
+  const code: QuestionTextPart[] = [];
+  const marked = prompt.replace(
+    /```[^\n]*\n([\s\S]*?)```|`([^`\n]+)`/g,
+    (_all, block?: string, inline?: string) => {
+      code.push({
+        text: block?.trimEnd() ?? inline ?? "",
+        code: block !== undefined,
+      });
+      return `\uE000${code.length - 1}\uE001`;
+    },
+  );
+  const parts: QuestionTextPart[] = [];
+  markdownToPlainText(stripHtml(marked))
+    .split(/\uE000(\d+)\uE001/)
+    .forEach((piece, at) => {
+      const part = at % 2 ? code[Number(piece)]! : { text: piece, code: false };
+      const last = parts.at(-1);
+      if (part.code || !last || last.code) parts.push({ ...part });
+      else last.text += part.text;
+    });
+  return parts
+    .map((part) => (part.code ? part : { ...part, text: part.text.trim() }))
+    .filter((part) => part.text);
+}
+
+/** The same as one plain text, for a row or a name. */
+export const questionPlainText = (prompt: string) =>
+  questionTextParts(prompt)
+    .map((part) => part.text)
+    .join("\n");
 
 export type FeedbackMode = "after_submit" | "after_attempt" | "never";
 
