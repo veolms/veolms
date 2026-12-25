@@ -233,6 +233,34 @@ test("the first words, taken back while others are being saved, are kept", async
   await expect(page.getByText("A comment to take back!!")).toHaveCount(0);
 });
 
+test("the first words are saved again although the panel still shows them as the saved ones", async ({
+  page,
+  academy,
+}) => {
+  await openOwnCommentInPanel(page, academy, "A comment to take back");
+  const finishSaving = await saveSlowlyInPanel(page, "!!");
+  await typeAtEnd(page, "");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await expect(editBox(page)).toHaveText("A comment to take back");
+  // The page reads the saved comment again, slowly.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/v1\//u, async (route) => {
+    if (route.request().method() === "GET") await held;
+    await route.fallback();
+  });
+  await finishSaving();
+  const again = page.waitForRequest((request) => request.method() === "PATCH");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await again;
+  answer();
+  await expect(editBox(page)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("A comment to take back").first()).toBeVisible();
+  await expect(page.getByText("A comment to take back!!")).toHaveCount(0);
+});
+
 test("a discussion being deleted is not deleted a second time", async ({
   page,
   academy,
@@ -675,6 +703,12 @@ test("a reply edited in the list and in its thread at once has one text", async 
   await expect(
     page.getByText(/^My answer, from the thread too again!?, then the list$/u),
   ).toBeVisible();
+
+  // This form has followed the other one before: opened again, it has the
+  // keyboard again.
+  await answer.getByRole("button", { name: /^More actions for/u }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await expect(forms).toBeFocused();
 });
 
 test("a refused reply does not land beside a file chosen for the next one", async ({
@@ -716,6 +750,14 @@ test("a refused reply does not land beside a file chosen for the next one", asyn
   await page.waitForTimeout(500);
   await expect(file).toBeVisible();
   expect(await replyBox(page).textContent()).not.toContain("The first reply");
+  expect(
+    await page.evaluate(
+      () =>
+        Object.values({ ...sessionStorage }).filter((kept) =>
+          kept.includes("The first reply"),
+        ).length,
+    ),
+  ).toBe(1);
 
   // It waits until the next one is sent, and is not lost to it.
   await page.unrouteAll({ behavior: "ignoreErrors" });

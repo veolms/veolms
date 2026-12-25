@@ -1680,7 +1680,8 @@ function CoursePurchaseSection({
               applied: appliedCoupon ? { code: appliedCoupon.code } : null,
               isOpen: couponInputOpen,
               code: couponCodeInput,
-              busy: couponBusy,
+              // Not while paying: the order being made would not have it.
+              busy: couponBusy || isPaymentBusy,
               onOpen: () => {
                 // A link's answer landing late must not take the field away;
                 // it is asked for again once the field closes.

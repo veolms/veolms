@@ -36,6 +36,7 @@ export function useKeptReplyEdit(reply: CommentReply) {
     setText((now) => {
       const value = typeof next === "function" ? next(now) : next;
       if (now === null || value === null) held.current = value;
+      if (now === null) setEditor(({ round }) => ({ round, focus: true }));
       return value;
     });
   /** Typed in this form. Typed over older words, the newer ones show first. */

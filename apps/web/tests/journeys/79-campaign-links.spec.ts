@@ -197,3 +197,46 @@ test("a link's coupon the account has used up stops the purchase and says so", a
   ).toBeEnabled();
   expect(orders).toBe(0);
 });
+
+test("no other coupon can be entered while Pay waits for the link's one", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const coupon = await createCoupon(page);
+  const link = await createLink(page, {
+    destination: "/courses",
+    couponCode: coupon.code,
+  });
+  const course = await academy.createCourse({ price: 900 });
+  await academy.signedInLearner("pays_early");
+
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let asked = 0;
+  await page.route(/\/v1\/checkout\/preview$/u, async (route) => {
+    asked += 1;
+    await held;
+    await route.continue();
+  });
+  const order = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/checkout/orders"),
+  );
+  await page.goto(`/courses/${course.slug}/overview?vl=${link.id}`);
+  const pay = page
+    .getByRole("region", { name: "Course pricing and enrollment" })
+    .getByRole("button", { name: "Pay Now" });
+  await expect(pay).toBeEnabled({ timeout: 60_000 });
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await pay.click();
+  await page.getByRole("button", { name: "Have a coupon?" }).first().click();
+  await expect(
+    page.getByRole("textbox", { name: "Coupon code" }).first(),
+  ).toBeDisabled();
+
+  answer();
+  expect((await order).postDataJSON()).toMatchObject({
+    couponCode: coupon.code,
+  });
+});
