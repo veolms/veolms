@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { OfferBanner } from "../campaign/OfferBanner";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
 import {
   CourseCatalogueEmptyState,
@@ -117,7 +118,17 @@ export interface CourseCatalogueProps {
   deletingCourseIds?: ReadonlySet<string>;
 }
 
-export function CourseCatalogue({
+/** The course list, under the bar with the offer of a link that led here. */
+export function CourseCatalogue(props: CourseCatalogueProps) {
+  return (
+    <>
+      <OfferBanner managing={props.role !== "student"} />
+      <CourseList {...props} />
+    </>
+  );
+}
+
+function CourseList({
   activeSection,
   role,
   isAdmin = false,
