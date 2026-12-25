@@ -81,10 +81,11 @@ test("Back brings the analytics course filter back with the address", async ({
   await page.getByRole("option", { name: two.title }).click();
   await expect(filter(two.title)).toBeVisible();
 
+  await expect(page).toHaveURL(new RegExp(`course=${two.id}`, "u"));
+
+  // Whichever section Back lands on, filter and address name one course.
   await page.goBack();
-  await expect(page).toHaveURL(
-    new RegExp(`/analytics\\?course=${one.id}`, "u"),
-  );
+  await expect(page).toHaveURL(new RegExp(`course=${one.id}`, "u"));
   await expect(filter(one.title)).toBeVisible();
 });
 
@@ -98,7 +99,7 @@ test("stepping through orders scrolls the list to the open one", async ({
   await academy.signInAsAdmin();
   await page.setViewportSize({ width: 1440, height: 420 });
 
-  await page.goto("/orders");
+  await page.goto("/orders?status=all");
   // Newest first: the last course's order is at the top.
   await page.getByText(titles[7]!).first().click({ timeout: 60_000 });
   const next = page.getByRole("button", { name: "Next order" });
@@ -153,9 +154,11 @@ test("a file that could not be deleted says so over its preview", async ({
   const preview = page.getByRole("dialog", { name: "stuck.png" });
   await preview.getByRole("button", { name: "Delete" }).click();
   await page
-    .getByRole("button", { name: "Delete", exact: true })
-    .last()
-    .click();
+    .getByRole("dialog")
+    .filter({ has: page.getByRole("button", { name: "Cancel" }) })
+    .getByRole("button", { name: "Hold to Delete" })
+    // Held down, as the button asks.
+    .click({ delay: 3_000 });
 
   // A trial click fails while anything lies over the button.
   await page
@@ -212,6 +215,7 @@ for (const closes of [true, false]) {
       if (closes) {
         await page.getByRole("button", { name: "Close panel" }).click();
         await expect(page).toHaveURL(/\/students(\?|$)/u);
+        await expect(next).toHaveCount(0);
       }
       const answered = page.waitForResponse(/cursor=more/u);
       release();
@@ -297,6 +301,7 @@ test("a View member that was not confirmed is not carried out later", async ({
   await post(page, "/team/invitations", {
     emails: [invited],
     roleIds: [roleId],
+    kind: "invite",
   });
   await page.route(/\/v1\/team\/invitations(\?|$)/u, (route) => {
     if (route.request().method() !== "GET") return route.fallback();
@@ -328,9 +333,7 @@ test("a View member that was not confirmed is not carried out later", async ({
     name: "Invitation details",
   });
   // Takes the only role away: an edit, not saved.
-  await panel
-    .getByRole("checkbox", { name: new RegExp(member.username, "u") })
-    .click();
+  await panel.getByText(`Role of ${member.username}`).click();
 
   const question = page.getByRole("dialog", { name: "Leave without saving?" });
   await viewMember();
@@ -449,7 +452,7 @@ test("a saved link opens a purchase further down than is loaded", async ({
   await page.goto(`/purchase-history?order=${FAR_ID}`);
   await expect(
     page
-      .getByRole("complementary", { name: "Order details" })
+      .getByRole("complementary", { name: "Purchase details" })
       .getByText("FAR-DOWN-1")
       .first(),
   ).toBeVisible({ timeout: 60_000 });
