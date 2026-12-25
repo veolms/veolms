@@ -149,9 +149,10 @@ export function enoughSignal(input: SignalInput): boolean {
 }
 
 /**
- * No summary yet, an old one, enough new comments since it was built, or
- * one made without comments (none then, or the switch was off) when there
- * are now enough to read.
+ * No summary yet, an old one, enough new comments since it was built, one
+ * made without comments (none then, or the switch was off) when there are
+ * now enough to read, or one made from a comment that is hidden or deleted
+ * now.
  */
 export function isStale(
   row: { built_at: Date; comment_count: number } | undefined,
@@ -163,6 +164,9 @@ export function isStale(
   if (ageMs > CONFUSION.staleDays * 24 * 60 * 60 * 1_000) return true;
   if (row.comment_count === 0 && commentsNow >= CONFUSION.minComments)
     return true;
+  // shortcut: seen by the count, so a hidden comment made up for by a new one
+  // waits for the next rebuild; keep the comments' ids if that matters.
+  if (commentsNow < row.comment_count) return true;
   return commentsNow - row.comment_count >= CONFUSION.newComments;
 }
 
@@ -171,7 +175,7 @@ export function isStale(
  * (not JSON, or no list of concepts) gives null: that is a failed answer,
  * not "nothing confuses them", and must not be stored. Names are removed
  * once more, the texts are cut, and the counts are held to what the
- * signals can support.
+ * signals can support: together never more comments than there are.
  */
 export function parseSummary(
   json: string,
@@ -188,6 +192,7 @@ export function parseSummary(
   if (!Array.isArray(raw)) return null;
 
   const concepts: ConfusionConcept[] = [];
+  let commentsLeft = input.comments.length;
   for (const item of raw) {
     if (concepts.length >= CONFUSION.maxConcepts) break;
     if (!item || typeof item !== "object") continue;
@@ -202,11 +207,13 @@ export function parseSummary(
       .slice(0, CONFUSES_CHARS);
     if (!concept || !confuses) continue;
     const count = Math.trunc(Number(entry.comments)) || 0;
+    const comments = Math.max(0, Math.min(commentsLeft, count));
+    commentsLeft -= comments;
     const question = Math.trunc(Number(entry.question)) || 0;
     concepts.push({
       concept,
       confuses,
-      comments: Math.max(0, Math.min(input.comments.length, count)),
+      comments,
       wrongShare: input.questions[question - 1]?.wrongShare ?? null,
     });
   }

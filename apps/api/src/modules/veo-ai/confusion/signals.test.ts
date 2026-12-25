@@ -144,6 +144,13 @@ await test("isStale: no row, 14 days, 5 new comments", () => {
   );
 });
 
+await test("isStale: a comment it was made from was hidden or deleted since", () => {
+  const now = new Date("2026-12-20T00:00:00Z");
+  const row = { built_at: new Date("2026-12-19T00:00:00Z"), comment_count: 6 };
+  assert.equal(isStale(row, now, 6), false);
+  assert.equal(isStale(row, now, 5), true);
+});
+
 await test("isStale: a summary made without comments, once there are enough", () => {
   const now = new Date("2026-12-20T00:00:00Z");
   const row = { built_at: new Date("2026-12-19T00:00:00Z"), comment_count: 0 };
@@ -183,6 +190,25 @@ await test("parseSummary never throws, caps at 6, scrubs, maps the wrong share",
   assert.equal(out[1]!.wrongShare, null);
   assert.equal(out[0]!.comments, 3);
   assert.ok(!out[0]!.confuses.includes("Riya"));
+});
+
+await test("parseSummary: the points together never count more comments than there are", () => {
+  const out = parseSummary(
+    JSON.stringify({
+      concepts: [1, 2, 2, 1].map((comments, n) => ({
+        concept: `C${n}`,
+        confuses: "They mix it up",
+        comments,
+        question: 0,
+      })),
+    }),
+    { comments: [c(), c(), c(), c(), c()], questions: [] },
+    [],
+  )!;
+  assert.deepEqual(
+    out.map((concept) => concept.comments),
+    [1, 2, 2, 0],
+  );
 });
 
 await test("parseSummary cuts long texts", () => {
