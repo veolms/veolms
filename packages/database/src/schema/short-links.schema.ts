@@ -14,6 +14,19 @@ export interface ShortLinkTable {
   keep_storage: Generated<boolean>;
   visit_count: ColumnType<string, string | undefined, string>;
   last_visited_at: Date | null;
+  /** What staff call it; null shows its path. */
+  name: string | null;
+  /** Where it is shared: a `VisitChannel` (contracts). */
+  channel: string | null;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  utm_content: string | null;
+  /** Applied by itself for whoever opens the link. */
+  coupon_id: string | null;
+  celebration: "poppers" | "ribbons" | "sparkles" | "none" | null;
+  offer_title: string | null;
+  offer_message: string | null;
   created_by: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
