@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
 import http from "node:http";
+import net from "node:net";
 import { createInterface } from "node:readline";
 import { test, type TestContext } from "node:test";
 
@@ -33,6 +34,7 @@ async function startServer(t: TestContext) {
 
   return {
     line,
+    port: Number(port),
     url: (path: string) => `http://127.0.0.1:${port}${path}`,
     shutdown: () => child.send("shutdown"),
     /** How the process ended, and how long after this call. */
@@ -80,6 +82,40 @@ await test("a request in progress is answered in full", async (t) => {
   const { code, lines } = await server.ended();
 
   assert.deepEqual(await answer, { status: 200, body: "answered" });
+  assert.equal(code, 0);
+  assert.ok(lines.includes("hook-ran"));
+});
+
+// A connection can be handed to a process just before it is told to stop,
+// with the request still on its way.
+await test("a connection accepted before the shutdown is answered", async (t) => {
+  const server = await startServer(t);
+  const sockets = Array.from({ length: 20 }, () => {
+    const socket = net.connect(server.port, "127.0.0.1");
+    // A cut connection shows as an empty answer below.
+    socket.on("error", () => {});
+    t.after(() => socket.destroy());
+    return socket;
+  });
+  const answers = sockets.map(async (socket) => {
+    let answer = "";
+    socket.setEncoding("utf8").on("data", (data) => (answer += data));
+    await new Promise((resolve) => socket.once("close", resolve));
+    return answer;
+  });
+  await server.line(`connection ${sockets.length}`);
+
+  server.shutdown();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  for (const socket of sockets) {
+    socket.write("GET /quick HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+  }
+
+  const full = (await Promise.all(answers)).filter((answer) =>
+    /^HTTP\/1\.1 200 [\s\S]*answered$/.test(answer),
+  );
+  assert.equal(full.length, sockets.length);
+  const { code, lines } = await server.ended();
   assert.equal(code, 0);
   assert.ok(lines.includes("hook-ran"));
 });
