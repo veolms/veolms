@@ -1,0 +1,49 @@
+/**
+ * The process server-shutdown.test.ts starts and stops: a small app run by
+ * startApiServer. What happens to it is written to stdout synchronously, so
+ * that no line is lost when the process exits.
+ */
+import { writeSync } from "node:fs";
+
+import Fastify from "fastify";
+
+import { startApiServer } from "../../../packages/api-core/src/server.ts";
+
+const report = (line: string) => {
+  writeSync(1, `${line}\n`);
+};
+
+const app = Fastify();
+
+// Written the way the API's event streams are: hijacked and never ended.
+app.get("/stream", (_request, reply) => {
+  reply.hijack();
+  reply.raw.writeHead(200, { "Content-Type": "text/event-stream" });
+  reply.raw.write(": open\n\n");
+});
+
+app.get("/slow", async () => {
+  report("slow-started");
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  return "answered";
+});
+
+app.get("/throw", async () => {
+  setImmediate(() => {
+    throw new Error("thrown on purpose");
+  });
+  return "ok";
+});
+
+app.addHook("onListen", async () => {
+  const address = app.server.address();
+  if (address && typeof address === "object") report(`port ${address.port}`);
+});
+app.addHook("onClose", async () => report("hook-ran"));
+
+await startApiServer({
+  app,
+  database: { destroy: async () => report("database-closed") },
+  host: "127.0.0.1",
+  port: 0,
+});

@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import http from "node:http";
+import { createInterface } from "node:readline";
+import { test, type TestContext } from "node:test";
+
+async function startServer(t: TestContext) {
+  const child = fork(new URL("./server-shutdown.fixture.ts", import.meta.url), {
+    execArgv: [],
+    stdio: ["ignore", "pipe", "inherit", "ipc"],
+  });
+  t.after(() => child.kill("SIGKILL"));
+  const exited = once(child, "exit");
+
+  const lines: string[] = [];
+  const waiting: (() => void)[] = [];
+  createInterface({ input: child.stdout! }).on("line", (line) => {
+    lines.push(line);
+    for (const check of waiting) check();
+  });
+  const line = (start: string) =>
+    new Promise<string>((resolve) => {
+      const check = () => {
+        const found = lines.find((each) => each.startsWith(start));
+        if (found) resolve(found);
+      };
+      waiting.push(check);
+      check();
+    });
+
+  const port = (await line("port ")).slice("port ".length);
+
+  return {
+    line,
+    url: (path: string) => `http://127.0.0.1:${port}${path}`,
+    shutdown: () => child.send("shutdown"),
+    /** How the process ended, and how long after this call. */
+    async ended() {
+      const from = Date.now();
+      const [code] = await exited;
+      if (!child.stdout!.readableEnded) await once(child.stdout!, "end");
+      return { code, ms: Date.now() - from, lines };
+    },
+  };
+}
+
+function get(url: string) {
+  return new Promise<http.IncomingMessage>((resolve, reject) => {
+    http.get(url, resolve).on("error", reject);
+  });
+}
+
+await test("an open event stream does not keep the app from closing", async (t) => {
+  const server = await startServer(t);
+  const stream = await get(server.url("/stream"));
+  // The server cuts the stream off.
+  stream.on("error", () => {});
+  stream.resume();
+
+  server.shutdown();
+  const { code, ms, lines } = await server.ended();
+
+  assert.equal(code, 0);
+  assert.ok(lines.includes("hook-ran"), "the onClose hooks ran");
+  assert.ok(lines.includes("database-closed"), "the database was closed");
+  assert.ok(ms < 9000, `took ${ms} ms`);
+});
+
+await test("a request in progress is answered in full", async (t) => {
+  const server = await startServer(t);
+  const answer = get(server.url("/slow")).then(async (response) => {
+    let body = "";
+    for await (const chunk of response) body += chunk;
+    return { status: response.statusCode, body };
+  });
+  await server.line("slow-started");
+
+  server.shutdown();
+  const { code, lines } = await server.ended();
+
+  assert.deepEqual(await answer, { status: 200, body: "answered" });
+  assert.equal(code, 0);
+  assert.ok(lines.includes("hook-ran"));
+});
+
+await test("with no requests it closes at once", async (t) => {
+  const server = await startServer(t);
+
+  server.shutdown();
+  const { code, ms, lines } = await server.ended();
+
+  assert.equal(code, 0);
+  assert.ok(lines.includes("hook-ran"));
+  assert.ok(ms < 2000, `took ${ms} ms`);
+});
+
+await test("an uncaught exception closes the app and exits 1", async (t) => {
+  const server = await startServer(t);
+  (await get(server.url("/throw"))).resume();
+
+  const { code, lines } = await server.ended();
+
+  assert.equal(code, 1);
+  assert.ok(lines.includes("hook-ran"));
+  assert.ok(lines.includes("database-closed"));
+});
