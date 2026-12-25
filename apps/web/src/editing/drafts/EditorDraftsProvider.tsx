@@ -119,7 +119,8 @@ export interface EditorDraftsContextValue {
   keep(): void;
   discard(): void;
   useMine(): void;
-  keepTheirs(): void;
+  /** Deletes these clashing records: the ones the person was shown. */
+  keepTheirs(shown: readonly KeptRecord[]): void;
 }
 
 const EditorDraftsContext = createContext<EditorDraftsContextValue | null>(
@@ -556,9 +557,12 @@ export function EditorDraftsProvider({
     [settleAnswer],
   );
 
-  const keepTheirs = useCallback(() => {
-    for (const record of clashesRef.current.values()) throwAway(record.key);
-    setClashes(new Map());
+  const keepTheirs = useCallback((shown: readonly KeptRecord[]) => {
+    for (const record of shown) throwAway(record.key);
+    setClashes(
+      (previous) =>
+        new Map([...previous].filter(([, record]) => !shown.includes(record))),
+    );
   }, []);
 
   const value = useMemo<EditorDraftsContextValue | null>(
