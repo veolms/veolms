@@ -79,6 +79,7 @@ export async function read(
       finishCall: async () => {},
       createPending: async () => assert.fail("a read never asks to confirm"),
       codesFor: async () => new Map(),
+      codesOfUsernames: async () => new Map(),
       assertAllowed: async (_actor, permission, platformWide) =>
         check(permission, platformWide ? "whole academy" : "platform"),
       assertCanManage: async (_actor, id, permission) => check(permission, id),

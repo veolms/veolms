@@ -50,6 +50,7 @@ import type { AnyTool, ToolActor, ToolRunnerDeps } from "./registry.ts";
 import { claimCall, finishCall } from "./tool-calls.repository.ts";
 import {
   codesFor,
+  learnersAmong,
   idsOfUsernames,
   learnerOf,
   usernamesLike,
@@ -292,6 +293,8 @@ export function createToolRunnerDeps(
     justSent: services.justSent,
     runEstimate: services.runEstimate,
     learner: services.learner,
+    learnersAmong: services.learnersAmong,
+    assertShownWhole: services.assertShownWhole,
   };
   return {
     assertAllowed,
@@ -305,5 +308,14 @@ export function createToolRunnerDeps(
     assertCanManage: services.assertCanManage,
     createPending: pendingActions.create,
     codesFor: (staffId, learnerIds) => codesFor(database, staffId, learnerIds),
+    codesOfUsernames: async (staffId, usernames) => {
+      const found = await learnersAmong(database, { usernames });
+      const codes = await codesFor(
+        database,
+        staffId,
+        found.map((one) => one.id),
+      );
+      return new Map(found.map((one) => [one.username, codes.get(one.id)!]));
+    },
   };
 }

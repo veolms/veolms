@@ -107,6 +107,7 @@ function setup(
         next: "Ask the person to confirm.",
       };
     },
+    codesOfUsernames: async () => new Map([["riya", "L-AAAAAA"]]),
     codesFor: async (staffId, ids) =>
       new Map(
         ids.map((id) => [id, `L-${staffId.slice(0, 1)}${id.slice(0, 5)}`]),

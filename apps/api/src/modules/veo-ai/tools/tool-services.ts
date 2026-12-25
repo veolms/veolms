@@ -76,6 +76,11 @@ export interface ToolServices extends LectureContextDeps {
   idsOfUsernames: (
     usernames: readonly string[],
   ) => Promise<Map<string, string>>;
+  /** Those of these accounts that are learners, helper accounts too. */
+  learnersAmong: (ids: readonly string[]) => Promise<Set<string>>;
+  /** 409 when an AI app reads this text with something hidden: what it sends
+   * back must not replace it. */
+  assertShownWhole: (text: string | null | undefined) => Promise<void>;
   /** What an AI run for a whole course would write and cost. */
   runEstimate: QuestionJobsService["estimate"];
   /** For the `courses_read` door: the editors' services, reads only. */
@@ -117,6 +122,8 @@ export type ReadToolServices = Pick<
   | "justSent"
   | "runEstimate"
   | "learner"
+  | "learnersAmong"
+  | "assertShownWhole"
 > & {
   courseService: Pick<
     ToolServices["courseService"],

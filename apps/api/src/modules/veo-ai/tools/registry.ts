@@ -16,6 +16,7 @@ import { AppError } from "../../../lib/errors.ts";
 import type { ActionSpec } from "../actions/action.ts";
 import type { ReadToolServices } from "./tool-services.ts";
 import { safeError, toLearnerCodes } from "./learner-codes.ts";
+import { scrubbed } from "./staff-text.ts";
 
 /** Calls one person may make in a minute, all tools together. */
 export const TOOL_CALLS_PER_MINUTE = 30;
@@ -202,6 +203,12 @@ export interface ToolRunnerDeps<Services, ReadServices = Services> {
   codesFor: (
     staffId: string,
     learnerIds: readonly string[],
+  ) => Promise<Map<string, string>>;
+  /** This staff person's codes for those of these usernames (in small
+   * letters) that are learners'. */
+  codesOfUsernames: (
+    staffId: string,
+    usernames: readonly string[],
   ) => Promise<Map<string, string>>;
   /** 403 when the actor lacks the permission (a job that reaches no course). */
   assertAllowed: (
@@ -423,6 +430,11 @@ export async function runTool<Services, ReadServices>(
     output = await toLearnerCodes(output, (ids) =>
       deps.codesFor(actor.id, ids),
     );
+    // Elsewhere a text can be a lesson's: hiding part of it would spoil it.
+    if (/^(?:comms|team)_/u.test(tool.door ?? ""))
+      output = await scrubbed(output, (names) =>
+        deps.codesOfUsernames(actor.id, names),
+      );
   } catch (error) {
     if (error !== limited) await finish(outcomeOf(error));
     throw safeError(error);

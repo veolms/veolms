@@ -95,6 +95,7 @@ function setup(course: { live: boolean; title?: string; toolDay?: number }) {
           };
         },
         codesFor: async () => new Map(),
+        codesOfUsernames: async () => new Map(),
         assertAllowed: async () => {},
         assertCanManage: async () => {},
       },

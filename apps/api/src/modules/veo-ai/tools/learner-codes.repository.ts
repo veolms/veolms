@@ -1,5 +1,6 @@
 import type { DatabaseExecutor } from "@veolms/database";
 import { sql } from "kysely";
+import { STUDENT_ROLE, TA_ROLE } from "../../auth/index.ts";
 import { newLearnerCode } from "./learner-codes.ts";
 
 /**
@@ -129,4 +130,52 @@ export async function idsOfUsernames(
     .where("username", "in", [...usernames])
     .execute();
   return new Map(rows.map((row) => [row.username, row.id]));
+}
+
+/** Which of these accounts are learners: no role but student or helper
+ * account. Usernames in small letters. */
+export async function learnersAmong(
+  database: DatabaseExecutor,
+  by: { usernames: readonly string[] } | { ids: readonly string[] },
+): Promise<{ id: string; username: string }[]> {
+  const wanted = "ids" in by ? by.ids : by.usernames;
+  if (wanted.length === 0) return [];
+  return await database
+    .selectFrom("users")
+    .select((eb) => ["id", eb.fn<string>("lower", ["username"]).as("username")])
+    .where((eb) =>
+      "ids" in by
+        ? eb("id", "in", [...wanted])
+        : eb(eb.fn("lower", ["username"]), "in", [...wanted]),
+    )
+    .where(({ not, exists, selectFrom }) =>
+      not(
+        exists(
+          selectFrom("user_roles")
+            .innerJoin("roles", "roles.id", "user_roles.role_id")
+            .select("roles.id")
+            .whereRef("user_roles.user_id", "=", "users.id")
+            .where("roles.name", "not in", [STUDENT_ROLE, TA_ROLE]),
+        ),
+      ),
+    )
+    .where(({ not, exists, selectFrom }) =>
+      not(
+        exists(
+          selectFrom("role_assignments")
+            .innerJoin("roles", "roles.id", "role_assignments.role_id")
+            .select("roles.id")
+            .whereRef("role_assignments.user_id", "=", "users.id")
+            .where("role_assignments.scope_type", "=", "platform")
+            .where("roles.name", "not in", [STUDENT_ROLE, TA_ROLE])
+            .where((eb) =>
+              eb.or([
+                eb("role_assignments.expires_at", "is", null),
+                eb("role_assignments.expires_at", ">", new Date()),
+              ]),
+            ),
+        ),
+      ),
+    )
+    .execute();
 }
