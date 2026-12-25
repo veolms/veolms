@@ -14,6 +14,8 @@ import { sql, type Kysely } from "kysely";
  * - `coding_quick_checks`: a learner's tries at the check that opens Day 1
  *   without the course before it. `questions` holds what was drawn, so an
  *   import that changes the pool does not change a check in progress.
+ *   `finished_zone` is the learner's time zone when they ended it: the next
+ *   try opens on the day after, there, whatever zone they choose later.
  * - `learning_threads.coding_assignment_id`: a discussion of one lab.
  */
 export async function up(database: Kysely<unknown>): Promise<void> {
@@ -157,6 +159,7 @@ export async function up(database: Kysely<unknown>): Promise<void> {
       questions jsonb not null,
       started_at timestamptz not null,
       finished_at timestamptz,
+      finished_zone text,
       passed boolean not null default false,
       check (not passed or finished_at is not null)
     )

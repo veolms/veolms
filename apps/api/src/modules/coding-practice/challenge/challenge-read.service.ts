@@ -173,7 +173,7 @@ export function createChallengeRead({
       board.def,
       prerequisite && hidden ? { ...prerequisite, course: null } : prerequisite,
       lessons === null ||
-        [...prerequisite!.lessons.keys()].some((id) => lessons.has(id)),
+        [...(prerequisite?.lessons.keys() ?? [])].some((id) => lessons.has(id)),
     );
   }
 

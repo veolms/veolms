@@ -306,7 +306,9 @@ await test("a hidden pattern is not told before the learner passes, and the pick
   assert.ok(!JSON.stringify(rest).includes(SECRET));
 
   /** The home, lab header, both lab lists and the patterns page. */
-  async function assertPatternKept() {
+  async function assertPatternKept(
+    ownPick: { key: string; name: string } | null,
+  ) {
     const me = await home(client);
     const mine = viewsOf(me, B);
     assert.ok(mine.length > 0, "the home lists the hidden problem");
@@ -315,7 +317,11 @@ await test("a hidden pattern is not told before the learner passes, and the pick
     const top = await header(client, B);
     assert.equal(top.item.pattern, null);
     assert.equal(top.revealedPattern, null);
-    assert.ok(!JSON.stringify(top).includes(SECRET));
+    // Their own words back, and not whether they were right.
+    const { pick: locked, ...others } = top;
+    assert.deepEqual(locked, ownPick);
+    assert.equal(top.pickWasRight, null);
+    assert.ok(!JSON.stringify(others).includes(SECRET));
 
     for (const url of [
       `/v1/courses/${course.id}/practice`,
@@ -333,7 +339,7 @@ await test("a hidden pattern is not told before the learner passes, and the pick
     );
     assert.equal(viewsOf(patterns, B).length, 0);
   }
-  await assertPatternKept();
+  await assertPatternKept(null);
 
   refused(await pick(client, "bb", "Too short."), 400);
   refused(await openLab(client, B), 409, "CHALLENGE_PICK_REQUIRED");
@@ -345,7 +351,7 @@ await test("a hidden pattern is not told before the learner passes, and the pick
   refused(await pick(client, "aa"), 409, "CHALLENGE_PICK_LOCKED");
 
   assert.deepEqual(ok(await openLab(client, B)).exercise.topics, []);
-  await assertPatternKept();
+  await assertPatternKept({ key: "bb", name: SECRET });
 
   await solve(client, B);
   const after = await header(client, B);
@@ -353,6 +359,16 @@ await test("a hidden pattern is not told before the learner passes, and the pick
   assert.equal(after.pickWasRight, true);
   assert.equal((await home(client)).patterns.found, 1);
   assert.deepEqual(ok(await openLab(client, B)).exercise.topics, [SECRET]);
+});
+
+await test("a wrong pick is told back as picked, with no word of the right one", async () => {
+  const { client } = await newLearner();
+  await solve(client, A);
+  ok(await pick(client, "aa"));
+  const top = await header(client, B);
+  assert.deepEqual(top.pick, { key: "aa", name: "Two Pointers" });
+  assert.equal(top.pickWasRight, null);
+  assert.ok(!JSON.stringify(top).includes(SECRET));
 });
 
 /** Claimed a pass on wrong code for B; only its right pass on A counts. */

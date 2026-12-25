@@ -49,7 +49,7 @@ export function createQuickCheck({
   } = options;
   const { practisableLessons } = createLessonAccess(options);
 
-  async function load(actor: CodingActor, slug: string) {
+  async function loadAsStored(actor: CodingActor, slug: string) {
     const { challenge, definition } = await gates.requireChallenge(actor, slug);
     const wanted = definition.prerequisite;
     const before =
@@ -67,13 +67,10 @@ export function createQuickCheck({
     );
     return { challenge, wanted, before, groupOf };
   }
-  type Loaded = NonNullable<Awaited<ReturnType<typeof load>>>;
+  type Loaded = NonNullable<Awaited<ReturnType<typeof loadAsStored>>>;
 
-  /** What may be drawn for this learner now. */
-  async function poolOf(
-    actor: CodingActor,
-    { wanted, before, groupOf }: Loaded,
-  ) {
+  /** The questions this learner can open now and our server can check. */
+  async function openQuestions(actor: CodingActor, { before }: Loaded) {
     if (before.course?.status !== "published") return [];
     let open: Set<string> | null;
     try {
@@ -82,6 +79,14 @@ export function createQuickCheck({
       if (error instanceof AppError) return [];
       throw error;
     }
+    return before.questions.filter(
+      (row) => isServerGraded(row) && (open?.has(row.lesson_id) ?? true),
+    );
+  }
+
+  /** What may be drawn for this learner now. */
+  async function poolOf(actor: CodingActor, loaded: Loaded) {
+    const { wanted, before, groupOf } = loaded;
     const marked = new Set(
       wanted.questions
         .filter((question) => question.quickCheck)
@@ -92,13 +97,8 @@ export function createQuickCheck({
         check.questions.map((question) => question.assignmentId),
       ),
     );
-    return before.questions
-      .filter(
-        (row) =>
-          marked.has(row.assignment_id) &&
-          isServerGraded(row) &&
-          (open?.has(row.lesson_id) ?? true),
-      )
+    return (await openQuestions(actor, loaded))
+      .filter((row) => marked.has(row.assignment_id))
       .map((row) => ({
         groupKey: groupOf.get(row.lesson_id)!,
         assignmentId: row.assignment_id,
@@ -110,6 +110,57 @@ export function createQuickCheck({
 
   const runningOf = (before: Prerequisite) =>
     before.checks.find((check) => check.finished_at === null);
+
+  /**
+   * Staff may take a question away while a check asks it. Another of its group
+   * takes its place; a group with none left is no longer asked. A check with
+   * nothing left to ask is taken back, so the learner keeps their day.
+   */
+  async function load(
+    actor: CodingActor,
+    slug: string,
+  ): Promise<Loaded | null> {
+    const loaded = await loadAsStored(actor, slug);
+    const running = loaded && runningOf(loaded.before);
+    if (!running) return loaded;
+    const open = await openQuestions(actor, loaded);
+    const { byLab } = await checkResults(database, actor.id, running);
+    const gone = running.questions.filter(
+      ({ assignmentId }) =>
+        !byLab.get(assignmentId)?.passed &&
+        !open.some((row) => row.assignment_id === assignmentId),
+    );
+    if (gone.length === 0) return loaded;
+
+    const asked = new Set(running.questions.map((row) => row.assignmentId));
+    const pool = (await poolOf(actor, loaded)).filter(
+      (row) => !asked.has(row.assignmentId),
+    );
+    const questions = running.questions.flatMap((question) =>
+      gone.includes(question)
+        ? (drawQuickCheck([question.groupKey], pool, (n) =>
+            crypto.randomInt(n),
+          ) ?? [])
+        : [question],
+    );
+    // Without the course nothing can be passed any more, whatever was.
+    const asks = questions.some(({ assignmentId }) =>
+      open.some((row) => row.assignment_id === assignmentId),
+    );
+    if (!asks) await repo.deleteRunningCheck(database, running.id);
+    else if (
+      questions.every(({ assignmentId }) => byLab.get(assignmentId)?.passed)
+    )
+      await database.transaction().execute(async (trx) => {
+        await repo.replaceCheckQuestions(trx, running, questions);
+        await repo.finishQuickCheck(trx, running.id, {
+          passed: true,
+          finishedAt: clock.now(),
+        });
+      });
+    else await repo.replaceCheckQuestions(database, running, questions);
+    return await loadAsStored(actor, slug);
+  }
 
   async function present(
     actor: CodingActor,
@@ -178,7 +229,9 @@ export function createQuickCheck({
     if (topics.some(({ key }) => !pool.some((row) => row.groupKey === key)))
       return { ...base, missed };
     if (last) {
-      const zone = await activityCredit.timeZone(database, actor.id);
+      const zone =
+        last.finished_zone ??
+        (await activityCredit.timeZone(database, actor.id));
       const nextTryOn = addDays(localDate(last.finished_at!, zone), 1);
       if (localDate(clock.now(), zone) < nextTryOn)
         return { ...base, status: "tomorrow", nextTryOn, missed };
@@ -269,6 +322,7 @@ export function createQuickCheck({
     await repo.finishQuickCheck(database, running.id, {
       passed: allPassed,
       finishedAt: clock.now(),
+      zone: await activityCredit.timeZone(database, actor.id),
     });
     return await read(actor, slug);
   }

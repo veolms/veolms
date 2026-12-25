@@ -251,6 +251,46 @@ export function listCourseLabs(db: DatabaseExecutor, courseId: string) {
     .execute();
 }
 
+/** Those of these labs whose exercise is placed a second time. */
+export async function listLabsPlacedTwice(
+  db: DatabaseExecutor,
+  assignmentIds: readonly string[],
+): Promise<string[]> {
+  if (assignmentIds.length === 0) return [];
+  const rows = await db
+    .selectFrom("coding_assignments as a")
+    .innerJoin("coding_assignments as other", (join) =>
+      join
+        .onRef("other.exercise_id", "=", "a.exercise_id")
+        .onRef("other.id", "!=", "a.id"),
+    )
+    .select("a.id")
+    .distinct()
+    .where("a.id", "in", [...assignmentIds])
+    .execute();
+  return rows.map((row) => row.id);
+}
+
+/** Whether a published challenge is of this course, or starts with it. */
+export async function isCourseOfChallenge(
+  db: DatabaseExecutor,
+  courseId: string,
+): Promise<boolean> {
+  const row = await db
+    .selectFrom("coding_challenges")
+    .select("id")
+    .where("status", "=", "published")
+    .where((eb) =>
+      eb.or([
+        eb("course_id", "=", courseId),
+        eb(sql<string>`definition->'prerequisite'->>'courseId'`, "=", courseId),
+      ]),
+    )
+    .limit(1)
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
 /* ------------------------------------------------------------ learner facts */
 
 /** What the learner has done on each item of the challenge. */
@@ -690,6 +730,7 @@ const quickChecks = (db: DatabaseExecutor) =>
       sql<CodingQuickCheckQuestion[]>`q.questions`.as("questions"),
       "q.started_at",
       "q.finished_at",
+      "q.finished_zone",
       "q.passed",
     ]);
 
@@ -761,6 +802,7 @@ export async function insertQuickCheck(
       questions: toJson(input.questions),
       started_at: input.startedAt,
       finished_at: null,
+      finished_zone: null,
     })
     .onConflict((conflict) =>
       conflict
@@ -776,11 +818,39 @@ export async function insertQuickCheck(
 export async function finishQuickCheck(
   db: DatabaseExecutor,
   id: string,
-  input: { passed: boolean; finishedAt: Date },
+  input: { passed: boolean; finishedAt: Date; zone?: string },
 ) {
   await db
     .updateTable("coding_quick_checks")
-    .set({ passed: input.passed, finished_at: input.finishedAt })
+    .set({
+      passed: input.passed,
+      finished_at: input.finishedAt,
+      finished_zone: input.zone ?? null,
+    })
+    .where("id", "=", id)
+    .where("finished_at", "is", null)
+    .execute();
+}
+
+/** Changes what a running check asks, unless it changed or ended meanwhile. */
+export async function replaceCheckQuestions(
+  db: DatabaseExecutor,
+  check: Pick<QuickCheckRow, "id" | "questions">,
+  questions: CodingQuickCheckQuestion[],
+) {
+  await db
+    .updateTable("coding_quick_checks")
+    .set({ questions: toJson(questions) })
+    .where("id", "=", check.id)
+    .where("finished_at", "is", null)
+    .where("questions", "=", toJson(check.questions))
+    .execute();
+}
+
+/** Takes back a running check nobody can pass: the try does not count. */
+export async function deleteRunningCheck(db: DatabaseExecutor, id: string) {
+  await db
+    .deleteFrom("coding_quick_checks")
     .where("id", "=", id)
     .where("finished_at", "is", null)
     .execute();

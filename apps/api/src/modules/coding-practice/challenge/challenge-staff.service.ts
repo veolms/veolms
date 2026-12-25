@@ -54,6 +54,21 @@ const namedLabs = (def: ChallengeDefinition) =>
     })),
   );
 
+/** And the questions a quick check may ask. */
+const heldBackLabs = (def: ChallengeDefinition) => [
+  ...namedLabs(def),
+  ...(def.prerequisite?.questions ?? []).flatMap((question, i) =>
+    question.quickCheck
+      ? [
+          {
+            assignmentId: question.assignmentId,
+            path: `/prerequisite/questions/${i}/assignmentId`,
+          },
+        ]
+      : [],
+  ),
+];
+
 function parseDefinition(body: unknown) {
   const parsed = challengeDefinitionSchema.safeParse(body, {
     reportInput: true,
@@ -248,7 +263,8 @@ export function createChallengeStaffService({
     options?: { publishing: boolean },
   ): Promise<ChallengeImportReport> {
     const labs = namedLabs(def);
-    const [facts, sameSlug, taken, started] = await Promise.all([
+    const heldBack = heldBackLabs(def);
+    const [facts, sameSlug, taken, started, twice] = await Promise.all([
       courseFacts(course, def),
       repo.findChallengeBySlug(database, def.slug),
       repo.listTakenAssignments(
@@ -257,6 +273,10 @@ export function createChallengeStaffService({
         labs.map((lab) => lab.assignmentId),
       ),
       repo.listStartedPhaseKeys(database, course.id),
+      repo.listLabsPlacedTwice(
+        database,
+        heldBack.map((lab) => lab.assignmentId),
+      ),
     ]);
     const report = checkChallengeDefinition(def, facts, options);
     for (const key of started)
@@ -270,6 +290,14 @@ export function createChallengeStaffService({
     for (const lab of labs)
       if (taken.includes(lab.assignmentId))
         report.errors.push(labTaken(lab.path));
+    // The other copy would show its hints and its answer.
+    for (const lab of heldBack)
+      if (twice.includes(lab.assignmentId))
+        report.errors.push({
+          path: lab.path,
+          message:
+            "This lab is in a second place too, and learners could read its hints and answer there. Keep it on one lesson only.",
+        });
     return report;
   }
 

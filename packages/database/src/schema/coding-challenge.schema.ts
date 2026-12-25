@@ -106,5 +106,7 @@ export interface CodingQuickCheckTable {
   questions: Json;
   started_at: Date;
   finished_at: Date | null;
+  /** Their time zone when they ended it; null when the last pass did. */
+  finished_zone: string | null;
   passed: Generated<boolean>;
 }

@@ -427,14 +427,14 @@ export async function countSubmissions(
 
 /**
  * Whether any learner has work saved on the assignment: code kept for later
- * (a draft) or practice time and progress (a learner state). Deleting the
+ * (a draft), practice time and progress (a learner state), or a post about it. Deleting the
  * assignment would erase it.
  */
 export async function hasLearnerWork(
   database: DatabaseExecutor,
   assignmentId: string,
 ) {
-  const [draft, state] = await Promise.all([
+  const [draft, state, post] = await Promise.all([
     database
       .selectFrom("coding_drafts")
       .select("assignment_id")
@@ -447,8 +447,14 @@ export async function hasLearnerWork(
       .where("assignment_id", "=", assignmentId)
       .limit(1)
       .executeTakeFirst(),
+    database
+      .selectFrom("learning_threads")
+      .select("id")
+      .where("coding_assignment_id", "=", assignmentId)
+      .limit(1)
+      .executeTakeFirst(),
   ]);
-  return Boolean(draft || state);
+  return Boolean(draft || state || post);
 }
 
 /**
