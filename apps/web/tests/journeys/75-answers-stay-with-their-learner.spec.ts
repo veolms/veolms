@@ -2,7 +2,8 @@
  * What a learner answered is theirs and is counted: a quiz whose own attempt
  * list does not load starts no new try, a quiz handed in without a connection
  * waits for the newest answers, and code typed on a shared computer is not
- * handed to the next learner, nor lost when its account is not known.
+ * handed to the next learner, nor kept as theirs when they sign in beside it,
+ * nor lost when its account is not known.
  */
 import type { Page } from "@playwright/test";
 
@@ -143,6 +144,15 @@ test("a quiz stays open when the connection drops while the page gets other part
   await expect(page.getByRole("menuitem", { name: "Logout" })).toBeVisible();
 });
 
+/** All code this browser keeps for coding labs. */
+const keptCode = (page: Page) =>
+  page.evaluate(() =>
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith("veolms:coding-draft:"))
+      .map((key) => localStorage.getItem(key))
+      .join("\n"),
+  );
+
 /** A coding lab on a course's first lesson, and how its page is opened. */
 async function doubleItLab(page: Page, academy: Academy) {
   const course = await academy.createCourse({ pricing: "free" });
@@ -270,7 +280,9 @@ test("code kept before drafts had an account is shown, and stays until it is kep
   });
   await openLab();
   await expect(code).toContainText("typed on the train");
-  await page.waitForTimeout(6_000);
+  // Longer than the save to the server waits (4 seconds), by the page's own
+  // timers: a slow page is late with both.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 6_000)));
   expect(sent).toEqual([]);
   expect(await oldCopy()).toContain("typed on the train");
 
@@ -293,4 +305,52 @@ test("code kept before drafts had an account is shown, and stays until it is kep
   expect(await oldCopy()).toContain("typed on the train");
   await openLab();
   await expect(code).toContainText("typed on the train");
+});
+
+test("code on screen is not kept once another account signed in beside it", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, code, openLab } = await doubleItLab(page, academy);
+  const next = await academy.createLearner("labbeside");
+  await academy.giveCourse(next, course);
+  const first = await academy.signedInLearner("labopen");
+  await academy.giveCourse(first, course);
+  await openLab();
+  await code.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText("// by the first learner\n");
+  await expect.poll(() => keptCode(page)).toContain("by the first learner");
+  await page.waitForResponse(
+    (reply) =>
+      reply.request().method() === "PUT" && /\/draft$/u.test(reply.url()),
+  );
+
+  // The next learner signs in in another tab; this one is told.
+  await context.clearCookies();
+  await academy.signInAs(next);
+  const account = page.waitForResponse((reply) =>
+    /\/v1\/auth\/me(?:\?|$)/u.test(reply.url()),
+  );
+  await page.evaluate(() =>
+    window.dispatchEvent(new StorageEvent("storage", { key: null })),
+  );
+  await account;
+  await expect(code).toContainText("by the first learner");
+
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && /\/draft$/u.test(request.url()))
+      sent.push(request.url());
+  });
+  await code.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText("// by the next learner\n");
+  await expect(code).toContainText("by the next learner");
+  // Longer than the save to the server waits (4 seconds).
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 6_000)));
+  expect(sent).toEqual([]);
+  expect(await keptCode(page)).not.toContain("by the next learner");
 });

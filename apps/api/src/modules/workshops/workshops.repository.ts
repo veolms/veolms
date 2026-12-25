@@ -1072,6 +1072,7 @@ export async function countAllLearners(
 export async function countCourseLearners(
   database: DatabaseExecutor,
   courseIds: readonly string[],
+  now: Date,
 ): Promise<Map<string, number>> {
   if (courseIds.length === 0) return new Map();
   const rows = await database
@@ -1082,7 +1083,7 @@ export async function countCourseLearners(
     .where((eb) =>
       eb.or([
         eb("access_expires_at", "is", null),
-        eb("access_expires_at", ">", new Date()),
+        eb("access_expires_at", ">", now),
       ]),
     )
     .groupBy("course_id")
@@ -1094,6 +1095,7 @@ export async function countCourseLearners(
 export async function countGuestsOutsideCourse(
   database: DatabaseExecutor,
   workshopIds: readonly string[],
+  now: Date,
 ): Promise<Map<string, number>> {
   if (workshopIds.length === 0) return new Map();
   const rows = await database
@@ -1114,7 +1116,7 @@ export async function countGuestsOutsideCourse(
             .where((inner) =>
               inner.or([
                 inner("e.access_expires_at", "is", null),
-                inner("e.access_expires_at", ">", new Date()),
+                inner("e.access_expires_at", ">", now),
               ]),
             ),
         ),

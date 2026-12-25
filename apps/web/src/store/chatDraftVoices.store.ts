@@ -114,15 +114,18 @@ function claim(clientId: string): Promise<boolean> {
   if (typeof navigator === "undefined" || !("locks" in navigator))
     return Promise.resolve(true);
   return new Promise((resolve) => {
-    void navigator.locks.request(
-      `veolms-chat-draft-voice:${clientId}`,
-      { ifAvailable: true },
-      (lock) => {
-        resolve(Boolean(lock));
-        if (!lock) return undefined;
-        return new Promise<void>((release) => claims.set(clientId, release));
-      },
-    );
+    navigator.locks
+      .request(
+        `veolms-chat-draft-voice:${clientId}`,
+        { ifAvailable: true },
+        (lock) => {
+          resolve(Boolean(lock));
+          if (!lock) return undefined;
+          return new Promise<void>((release) => claims.set(clientId, release));
+        },
+      )
+      // Refused: as without locks. The server keeps one message per id.
+      .catch(() => resolve(true));
   });
 }
 
@@ -141,6 +144,8 @@ async function take(voice: DraftVoice): Promise<boolean> {
   if (!account || voices.get(voice.roomId) !== voice) return false;
   await writing;
   const claimed = await claim(voice.clientId);
+  // Pressed twice: the first press is sending it, and takes it off the screen.
+  if (!claimed && claims.has(voice.clientId)) return false;
   const kept =
     claimed && stored.has(voice.clientId)
       ? await chatCacheGetPrefixed<DraftVoice>(

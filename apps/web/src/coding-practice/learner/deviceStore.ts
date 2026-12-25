@@ -112,27 +112,32 @@ export function writeDeviceDraft(
     if (old !== null) removed.push([key, old]);
     store.removeItem(key);
   };
-  // Oldest out first, by count and by size.
-  let total = index.reduce((sum, entry) => sum + entry.size, 0);
-  while (
-    index.length > MAX_DRAFTS ||
-    (total > MAX_TOTAL_CHARS && index.length > 1)
-  ) {
-    const dropped = index.pop()!;
-    total -= dropped.size;
-    drop(dropped);
-  }
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      store.setItem(DRAFT_PREFIX + id, text);
-      writeIndex(index);
-      return;
-    } catch {
-      // Quota: drop the oldest other draft and try again.
-      const dropped = index.length > 1 ? index.pop() : undefined;
-      if (!dropped) break;
+  // Storage that throws must not fail the save this follows.
+  try {
+    // Oldest out first, by count and by size.
+    let total = index.reduce((sum, entry) => sum + entry.size, 0);
+    while (
+      index.length > MAX_DRAFTS ||
+      (total > MAX_TOTAL_CHARS && index.length > 1)
+    ) {
+      const dropped = index.pop()!;
+      total -= dropped.size;
       drop(dropped);
     }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        store.setItem(DRAFT_PREFIX + id, text);
+        writeIndex(index);
+        return;
+      } catch {
+        // Quota: drop the oldest other draft and try again.
+        const dropped = index.length > 1 ? index.pop() : undefined;
+        if (!dropped) break;
+        drop(dropped);
+      }
+    }
+  } catch {
+    /* storage is blocked: undone below as far as it lets us */
   }
   // Not stored after all: nothing had to make room for it.
   try {

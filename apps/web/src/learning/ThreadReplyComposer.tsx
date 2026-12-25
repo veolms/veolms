@@ -22,7 +22,6 @@ import {
 } from "./discussion-editor/DiscussionEditor";
 import {
   createDiscussionDraft,
-  createEmptyDiscussionDraft,
   hasDiscussionDraftContent,
   type DiscussionDraft,
 } from "./discussion-editor/types";
@@ -99,8 +98,15 @@ export function ThreadReplyComposer({
   const storageKey = `${keyBase}${entry.serverId ?? entryKey}`;
   // Where a reply waits that was written before the post had its server id.
   const earlyKey = `${keyBase}${entryKey}`;
+  // A refused reply waits here while another one is in the box.
+  const waitingKey = `${storageKey}-waiting`;
   const keptDraft = () =>
-    createDiscussionDraft(keptReply(storageKey) ?? keptReply(earlyKey) ?? "");
+    createDiscussionDraft(
+      keptReply(storageKey) ??
+        keptReply(earlyKey) ??
+        keptReply(waitingKey) ??
+        "",
+    );
   // One reply box: this post, for this account. The post's server id may
   // still arrive while a reply is being written.
   const draftOwner = useAccountKey(String(entryKey));
@@ -153,24 +159,32 @@ export function ThreadReplyComposer({
     draftRef.current = draft;
     writeKept(storageKey, draft.markdown || null);
     if (earlyKey !== storageKey) writeKept(earlyKey, null);
-  }, [storageKey, earlyKey, draft]);
+    // In the box now: it waits no more.
+    if (draft.markdown && draft.markdown === keptReply(waitingKey))
+      writeKept(waitingKey, null);
+  }, [storageKey, earlyKey, waitingKey, draft]);
 
   useEffect(() => {
     draftOwnerRef.current = draftOwner;
   }, [draftOwner]);
 
   // A reply refused after its box had gone comes back to this one while
-  // nothing is written here.
+  // nothing is written here and no file is chosen for another reply.
   useEffect(
     () =>
       subscribeKept(() => {
         const returned = keptReply(storageKey);
         if (!returned || hasDiscussionDraftContent(draftRef.current)) return;
+        if (replyAttachmentsRef.current.length > 0) {
+          writeKept(waitingKey, returned);
+          writeKept(storageKey, null);
+          return;
+        }
         draftRef.current = createDiscussionDraft(returned);
         setDraft(draftRef.current);
         setDraftRestoreToken((current) => current + 1);
       }),
-    [storageKey],
+    [storageKey, waitingKey],
   );
 
   useEffect(() => {
@@ -213,8 +227,10 @@ export function ThreadReplyComposer({
     // A refused reply is kept again, unless something newer is.
     const keepAgain = (key = storageKey) => {
       sendingReplies.delete(storageKey);
-      if (readKept(key, isKeptText) === null)
-        writeKept(key, submittedDraft.markdown || null);
+      const newer = readKept(key, isKeptText);
+      if (newer === null) writeKept(key, submittedDraft.markdown || null);
+      else if (newer !== submittedDraft.markdown)
+        writeKept(`${key}-waiting`, submittedDraft.markdown);
     };
     const stillHere = () =>
       isMountedRef.current && draftOwnerRef.current === draftOwner;
@@ -269,9 +285,12 @@ export function ThreadReplyComposer({
       if (readKept(storageKey, isKeptText) === submittedDraft.markdown)
         writeKept(storageKey, null);
       if (stillHere()) {
-        setDraft(createEmptyDiscussionDraft());
+        // One refused while this one was written comes next.
+        const waiting = keptReply(waitingKey);
+        setDraft(createDiscussionDraft(waiting ?? ""));
         setReplyAttachments([]);
-        setComposerKey((k) => k + 1);
+        if (waiting) setDraftRestoreToken((current) => current + 1);
+        else setComposerKey((k) => k + 1);
         setSubmitError("");
       }
     } catch {

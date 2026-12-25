@@ -621,7 +621,9 @@ export function WorkshopForm({
     const { sessions, isPaid, priceRupees, hasCapacity, capacity, ...rest } =
       changes;
     const seats = { hasCapacity, capacity };
-    const seatsWait = form.isPaid && !saved.isPaid;
+    // One that waits already is replaced, whatever was saved elsewhere since.
+    const seatsWait =
+      waitingParts.capacity !== undefined || (form.isPaid && !saved.isPaid);
     const given = <T extends object>(parts: T) =>
       Object.fromEntries(
         Object.entries(parts).filter(([, value]) => value !== undefined),

@@ -1741,9 +1741,18 @@ export function createLiveService(dependencies: {
           return false;
         },
       );
-      // Stays "live", so the next Cancel or the reminder worker closes it.
+      // Noted as "live" (again, if an old token reopened it), so the next
+      // Cancel or the reminder worker closes it.
       // An ordinary class is over for its teacher all the same.
-      if (!closed && options.cancelled) return;
+      if (!closed && options.cancelled) {
+        await database
+          .updateTable("workshop_sessions")
+          .set({ live_state: "live", updated_at: new Date() })
+          .where("id", "=", session.id)
+          .where("live_state", "!=", "live")
+          .execute();
+        return;
+      }
     }
     const now = new Date();
     await database

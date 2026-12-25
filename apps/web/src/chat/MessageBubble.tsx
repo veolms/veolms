@@ -227,6 +227,7 @@ export const MessageBubble = memo(function MessageBubble({
   const shownBody = collapsed
     ? closeCutCode(
         message.body.slice(0, LONG_MESSAGE_CHARS).replace(/\s+\S*$/, ""),
+        message.body,
       )
     : message.body;
   const bigEmoji = emojiOnlyCount(message.body);

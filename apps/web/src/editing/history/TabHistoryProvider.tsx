@@ -21,7 +21,11 @@ import {
   lessonNotesKeys,
   lessonNotesService,
 } from "../../services/lesson-notes";
-import { quizKeys, quizzesService } from "../../services/quizzes";
+import {
+  quizKeys,
+  quizzesService,
+  refreshQuizQuestions,
+} from "../../services/quizzes";
 import { EDITOR_HISTORY_SESSION_KEY_PREFIX } from "../../store/accountBrowserState";
 import { useAuthStore } from "../../store/auth.store";
 import { sameValue } from "../drafts";
@@ -591,9 +595,7 @@ export function TabHistoryProvider({ children }: TabHistoryProviderProps) {
           } else {
             await quizzesService.deleteQuestion(quizId, questionId);
           }
-          await queryClient.invalidateQueries({
-            queryKey: quizKeys.detail(quizId),
-          });
+          await refreshQuizQuestions(queryClient, quizId);
           return { ok: true };
         } catch (error) {
           return { ok: false, reason: getApiError(error).message };
@@ -615,9 +617,7 @@ export function TabHistoryProvider({ children }: TabHistoryProviderProps) {
           } else {
             await quizzesService.restoreQuestion(quizId, questionId);
           }
-          await queryClient.invalidateQueries({
-            queryKey: quizKeys.detail(quizId),
-          });
+          await refreshQuizQuestions(queryClient, quizId);
           return { ok: true };
         } catch (error) {
           return { ok: false, reason: getApiError(error).message };

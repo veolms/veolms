@@ -65,6 +65,7 @@ const SettingsJsonMonacoEditor = lazy(
 
 const SETTINGS_THEME_NAME = "My theme";
 
+const EXPORT_FAILED = "Could not export settings.json — ";
 /** Stable identity keeps the editor's marker effect from running needlessly. */
 const NO_ISSUES: readonly SettingsValidationIssue[] = [];
 
@@ -369,6 +370,7 @@ export default function SettingsJsonEditor({
     const requestAccount = accountIdRef.current;
     const requestGeneration = draftGenerationRef.current;
     const shownError = actionError;
+    const startedOn = loadedKeyRef.current;
     setActionError(null);
     setNotice(null);
     // Counts as loaded: otherwise the answer moves the saved baseline under a
@@ -406,8 +408,10 @@ export default function SettingsJsonEditor({
       load();
       return;
     }
-    // Cancel leaves the page as it was, message and button included.
-    setActionError(shownError);
+    // Cancel leaves the page as it was, message and button included, unless a
+    // save answered meanwhile: its error is newer, its success ends the old one.
+    if (loadedKeyRef.current === startedOn)
+      setActionError((shown) => shown ?? shownError);
     askFirst(
       {
         title: "Load the latest version?",
@@ -536,12 +540,15 @@ export default function SettingsJsonEditor({
       setNotice(null);
       setActionError(
         first
-          ? `Could not export settings.json — ${first.path}: ${first.message}`
-          : "Could not export settings.json — it is not a valid theme document.",
+          ? `${EXPORT_FAILED}${first.path}: ${first.message}`
+          : `${EXPORT_FAILED}it is not a valid theme document.`,
       );
       return;
     }
-    setActionError(null);
+    // Only its own message: a refused save keeps "Load latest" beside it.
+    setActionError((shown) =>
+      shown?.startsWith(EXPORT_FAILED) ? null : shown,
+    );
     const url = URL.createObjectURL(
       new Blob([serializeSettingsDraft(latest.draft)], {
         type: "application/json",
@@ -562,6 +569,8 @@ export default function SettingsJsonEditor({
   const loadSettingsFile = async (file: File) => {
     const requestAccount = accountIdRef.current;
     const generation = (draftGenerationRef.current += 1);
+    const shownError = actionError;
+    const startedOn = loadedKeyRef.current;
     setActionError(null);
     setNotice(null);
     if (file.size > SETTINGS_DOCUMENT_MAX_BYTES) {
@@ -607,6 +616,7 @@ export default function SettingsJsonEditor({
     const next = serializeSettingsDraft(imported.draft);
     const load = () => {
       if (!isCurrentAccount(requestAccount)) return;
+      setActionError(null);
       textRef.current = next;
       replaceExternalText(next);
       setNotice("Loaded settings.json. Apply to save it.");
@@ -616,6 +626,10 @@ export default function SettingsJsonEditor({
       load();
       return;
     }
+    // Cancel leaves the page as it was, message and button included, unless a
+    // save answered meanwhile: its error is newer, its success ends the old one.
+    if (loadedKeyRef.current === startedOn)
+      setActionError((shown) => shown ?? shownError);
     askFirst(
       {
         title: "Replace your unsaved changes?",

@@ -4,6 +4,7 @@ import type {
   MarketingDayCounts,
   MarketingOverview,
   MarketingPeriod,
+  MarketingSources,
 } from "@veolms/contracts";
 import {
   DEFAULT_MARKETING_PERIOD,
@@ -38,7 +39,10 @@ import { PageHeading } from "../components/PageHeading";
 import { cn } from "../lib/utils";
 import { formatCurrency } from "../orders/orderHelpers";
 import type { NavigateTo } from "../routing/navigation";
-import { useMarketingAnalytics } from "../services/marketing";
+import {
+  useMarketingAnalytics,
+  useMarketingSources,
+} from "../services/marketing";
 import { ThemedSelect } from "../ThemedSelect";
 import { surfaceClass } from "../workshops/workshopHelpers";
 import { orderCount, percentOf } from "./campaign/ResultsCard";
@@ -53,6 +57,8 @@ import {
 } from "./marketingHelpers";
 import { PERIOD_OPTIONS } from "./MarketingOverviewCard";
 import { NumbersSkeleton } from "./MarketingSkeletons";
+import { sourceSections } from "./sources/sourceExport";
+import { BuyerSources } from "./sources/BuyerSources";
 import {
   CardHeader,
   EmptyState,
@@ -96,7 +102,9 @@ const MEASURES = [
   label: string;
 }[];
 
-const FILTER_KEYS = ["days"] as const;
+const FILTER_KEYS = ["days", "channel"] as const;
+
+const CLICK_ORDERS = "Ordered within 7 days of a click";
 
 const isChannelUsed = ({ sent, failed }: MarketingOverview) =>
   sent + failed > 0;
@@ -169,6 +177,9 @@ function ChannelCard({
               { label: "Orders", value: sales.orders, icon: icon(ShoppingBag) },
             ].map((row) => ({ ...row, tone }))}
           />
+          <p className="-mt-2 mb-0 text-xs text-(--muted)">
+            Orders: {CLICK_ORDERS.toLowerCase()}.
+          </p>
           <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
             {facts.map((fact) => (
               <div key={fact.label} className="min-w-0">
@@ -273,7 +284,11 @@ const BEST_COLUMNS: DataTableColumn<MarketingBestCampaign>[] = [
   },
 ];
 
-function download({ days, best }: Analytics, period: MarketingPeriod) {
+function download(
+  { days, best }: Analytics,
+  sources: MarketingSources | undefined,
+  period: MarketingPeriod,
+) {
   const channels = ["email", "whatsapp"] as const;
   downloadCsv(`marketing-last-${period}-days.csv`, [
     {
@@ -303,6 +318,7 @@ function download({ days, best }: Analytics, period: MarketingPeriod) {
         row.sales.orders,
       ]),
     },
+    ...(sources ? sourceSections(sources) : []),
   ]);
 }
 
@@ -359,7 +375,10 @@ function Numbers({ data, days }: { data: Analytics; days: MarketingPeriod }) {
         aria-label="Best campaigns"
         className={cn(surfaceClass, "min-w-0")}
       >
-        <CardHeader title="Best campaigns" description="Most clicked first." />
+        <CardHeader
+          title="Best campaigns"
+          description={`Most clicked first. ${CLICK_ORDERS}.`}
+        />
         <div className="px-4 py-2 sm:px-7 sm:pb-4">
           <DataTable
             rows={data.best}
@@ -372,7 +391,7 @@ function Numbers({ data, days }: { data: Analytics; days: MarketingPeriod }) {
   );
 }
 
-/** Email and WhatsApp side by side (`/marketing/analytics`). */
+/** Where buyers come from, then email and WhatsApp side by side. */
 export function MarketingAnalytics({
   onNavigatePage,
 }: {
@@ -384,11 +403,13 @@ export function MarketingAnalytics({
     DEFAULT_MARKETING_PERIOD;
   const analytics = useMarketingAnalytics(days);
   const { data } = analytics;
+  const sources = useMarketingSources(days);
+  const stale = analytics.isPlaceholderData || sources.isPlaceholderData;
   return (
     <main
       className="mx-auto grid w-full max-w-[1800px] gap-5"
       aria-labelledby="marketing-analytics-title"
-      aria-busy={analytics.isPlaceholderData}
+      aria-busy={stale}
     >
       <header
         className={cn(
@@ -414,14 +435,21 @@ export function MarketingAnalytics({
           </div>
           <Button
             variant="quiet"
-            disabled={!data || analytics.isPlaceholderData}
-            onClick={() => data && download(data, days)}
+            disabled={!data || stale || sources.isPending}
+            onClick={() => data && download(data, sources.data, days)}
           >
             <Download size={16} />
             CSV
           </Button>
         </div>
       </header>
+      <BuyerSources
+        query={sources}
+        days={days}
+        channel={values.channel}
+        onChannel={(channel) => setValues({ channel })}
+        onNavigatePage={onNavigatePage}
+      />
       {data ? (
         <div
           className={cn(

@@ -247,9 +247,12 @@ test("an assistant's name is shown as it is written, dollar signs too", async ({
     if (!response) return route.abort();
     if (!response.headers()["content-type"]?.includes("application/json"))
       return route.fulfill({ response });
+    // An answer the page has moved on from can no longer be read.
+    const body = await response.text().catch(() => null);
+    if (body === null) return route.abort();
     return route.fulfill({
       response,
-      body: (await response.text()).replaceAll('"Claude"', () => '"Cost $$"'),
+      body: body.replaceAll('"Claude"', () => '"Cost $$"'),
     });
   });
   await page.goto("/chat");

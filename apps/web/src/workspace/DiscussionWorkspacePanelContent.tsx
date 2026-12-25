@@ -226,7 +226,8 @@ function PanelEditForm({
   const draft = createDiscussionDraft(text);
   const change = (next: string) => {
     setText(next);
-    writeKept(keptKey, next === initialContent ? null : next);
+    // Back to the first words while others are being saved is a change too.
+    writeKept(keptKey, next === initialContent && !saving ? null : next);
   };
   const save = () => {
     const content = draft.markdown.trim();
@@ -1351,11 +1352,7 @@ export function DiscussionPanelContent({
             replyFlash
               ? "after:opacity-100 after:duration-200"
               : "after:opacity-0 after:duration-700"
-          } ${
-            variant === "phone"
-              ? "pb-[max(0.75rem,var(--app-safe-area-bottom,0px))]"
-              : ""
-          }`}
+          } ${variant === "phone" ? "pb-3" : ""}`}
         >
           {isLocked ? (
             <p className="m-0 flex items-center justify-center gap-2 px-4 py-4 text-xs font-semibold text-(--muted)">

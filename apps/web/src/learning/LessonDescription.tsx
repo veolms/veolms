@@ -20,6 +20,43 @@ const DESCRIPTION_LINK_TEXT = "font-normal text-(--accent-ink,var(--accent))";
 const DESCRIPTION_PREVIEW_LINE_COUNT = 2;
 
 /**
+ * `*text*` and `_text_` without their marks. One pass over the line: a mark
+ * that finds no partner ends the search for its kind, so none is searched
+ * for twice.
+ */
+function withoutEmphasis(text: string) {
+  const unpaired = new Set<string>();
+  let shown = "";
+  let from = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    const mark = text[at]!;
+    if (
+      (mark !== "*" && mark !== "_") ||
+      unpaired.has(mark) ||
+      (at > 0 && (at === from || /\w/.test(text[at - 1]!))) ||
+      !/\S/.test(text[at + 1] ?? " ")
+    )
+      continue;
+    let end = at + 2;
+    while (
+      end < text.length &&
+      (text[end] !== mark ||
+        /\s/.test(text[end - 1]!) ||
+        /\w/.test(text[end + 1] ?? " "))
+    )
+      end += 1;
+    if (end >= text.length) {
+      unpaired.add(mark);
+      continue;
+    }
+    shown += text.slice(from, at) + text.slice(at + 1, end);
+    from = end + 1;
+    at = end;
+  }
+  return shown + text.slice(from);
+}
+
+/**
  * The collapsed preview keeps the description's own line breaks: each
  * written line gets one row, and only the first couple are shown.
  */
@@ -35,17 +72,18 @@ function getDescriptionPreviewLines(markdown: string) {
         .map((part, index) =>
           index % 2
             ? part
-            : part
-                // Linear however it is typed: the text stops at the next
-                // bracket, and the address can be read one way only (with
-                // at most one pair of brackets in it).
-                .replace(
-                  /!?\[([^\][]*)\]\((?:[^()\s]*\([^()\s]*\))?[^()]*\)/g,
-                  "$1",
-                )
-                .replace(/\*\*|~~/g, "")
-                // No lookbehind: Safari before iOS 16.4 rejects the script.
-                .replace(/(^|\W)([*_])(?=\S)(.*?\S)\2(?!\w)/g, "$1$3"),
+            : withoutEmphasis(
+                part
+                  // Linear however it is typed: the text stops at the next
+                  // bracket, an escaped one (`\[`) is part of it and starts
+                  // no link, and the address can be read one way only (with
+                  // at most one pair of brackets in it).
+                  .replace(
+                    /\\.|!?\[((?:\\.|[^\][\\])*)\]\((?:[^()\s]*\([^()\s]*\))?[^()]*\)/g,
+                    (found, label?: string) => label ?? found,
+                  )
+                  .replace(/\*\*|~~/g, ""),
+              ),
         )
         .join("")
         .trim(),
