@@ -5,6 +5,7 @@
  */
 import type { Page } from "@playwright/test";
 
+import { shortId } from "../../src/components/addressIds";
 import { API } from "./support/chatFiles";
 import { expect, test } from "./support/test";
 
@@ -71,7 +72,7 @@ test("a search, filters, an order and an open coupon survive a reload, Back and 
 
   await row(page, `${word}B`).click();
   await expect(codeField(page)).toHaveValue(`${word}B`);
-  const left = `/coupons/${id}${filters}`;
+  const left = `/coupons/${shortId(id)}${filters}`;
   await expect.poll(() => addressOf(page)).toBe(left);
 
   const asLeft = async (coupon: boolean) => {

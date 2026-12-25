@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { CouponSort } from "@veolms/contracts";
 import type { MultiSelectValue } from "../components/MultiSelectFilter";
+import { shortId } from "../components/addressIds";
 import { useCouponsList } from "../services/coupons";
 import {
   ADDRESS_KEYS,
@@ -94,7 +95,7 @@ export function useCouponsFilter({
   const [address, setAddress] = useAddressFilters(ADDRESS_NAMES, {
     path:
       openCoupon && openCoupon !== "create"
-        ? `/coupons/${openCoupon}`
+        ? `/coupons/${shortId(openCoupon)}`
         : "/coupons",
     list: "/coupons",
   });

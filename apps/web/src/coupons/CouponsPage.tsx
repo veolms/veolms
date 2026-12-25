@@ -17,6 +17,7 @@ import { CouponFiltersBar } from "./CouponFiltersBar";
 import { CouponsTable } from "./CouponsTable";
 import { CouponsAccessDenied } from "./CouponsAccessDenied";
 import { SidePanel } from "../components/SidePanel";
+import { shortId } from "../components/addressIds";
 import { withKeepScroll } from "../shell/applicationScroll";
 import { CouponForm, couponOpening } from "./CouponForm";
 import { useCompactList } from "./useCompactList";
@@ -75,7 +76,7 @@ export function CouponsPage({
     search.delete("courseId");
     void navigate(
       {
-        pathname: id ? `/coupons/${id}` : "/coupons",
+        pathname: id ? `/coupons/${shortId(id)}` : "/coupons",
         search: search.toString(),
       },
       { replace: openCoupon !== null, state: withKeepScroll(null) },

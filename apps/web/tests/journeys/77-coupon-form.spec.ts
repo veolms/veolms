@@ -7,6 +7,7 @@
 import type { Page } from "@playwright/test";
 
 import { PORTS, WEB_URL } from "./support/ports";
+import { shortId } from "../../src/components/addressIds";
 import { expect, test } from "./support/test";
 
 const API = `http://127.0.0.1:${PORTS.api}/v1`;
@@ -126,7 +127,9 @@ test("a slow save leaves the coupon opened meanwhile open", async ({
   await expect(page.getByText(`${first.code} updated.`)).toBeVisible();
   // Closing it was the very next thing the page did.
   await page.waitForTimeout(500);
-  await expect(page).toHaveURL(new RegExp(`/coupons/${second.id}$`, "u"));
+  await expect(page).toHaveURL(
+    new RegExp(`/coupons/${shortId(second.id)}$`, "u"),
+  );
   await expect(codeField(page)).toHaveValue(second.code);
 });
 
@@ -316,7 +319,7 @@ test("a coupon pressed again in the moment it closes after its save can be used"
   });
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText(`${code} updated.`)).toBeVisible();
-  await expect(page).toHaveURL(new RegExp(`/coupons/${id}$`, "u"));
+  await expect(page).toHaveURL(new RegExp(`/coupons/${shortId(id)}$`, "u"));
   await expect(
     page.getByRole("button", { name: "Save changes" }),
   ).toBeEnabled();
