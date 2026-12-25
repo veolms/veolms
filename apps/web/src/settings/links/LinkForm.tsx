@@ -270,6 +270,19 @@ export function LinkForm({
     ? coupon.restrictedCourseIds
     : null;
   const couponStatus = listed && getCouponStatus(listed);
+  // As the server words the offer: the opened course's own rate, or the
+  // highest saving on a page that shows every course.
+  const ownRate =
+    course &&
+    coupon?.discountRules.find(
+      (rule) => rule.targetType === "course" && rule.targetId === course.id,
+    );
+  const upToPercent = (!course && listed?.upToPercent) || null;
+  const offerTerms = listed && {
+    discountType: upToPercent ? null : (ownRate ?? listed).discountType,
+    discountValue: upToPercent ? null : (ownRate ?? listed).discountValue,
+    upToPercent,
+  };
   const wrongCourse =
     course &&
     coupon &&
@@ -463,8 +476,10 @@ export function LinkForm({
                   listed
                     ? {
                         code: listed.code,
-                        discountType: listed.discountType,
-                        discountValue: listed.discountValue,
+                        discountType: offerTerms!.discountType,
+                        discountValue: offerTerms!.discountValue,
+                        upToPercent: offerTerms!.upToPercent,
+                        coursePrices: [],
                         expiresAt: new Date(listed.expiresAt).toISOString(),
                         courseIds,
                         state:
