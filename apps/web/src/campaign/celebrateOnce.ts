@@ -1,6 +1,6 @@
 import type { LinkOffer } from "@veolms/contracts";
 
-import { playCelebration } from "./celebrations";
+import { playCelebration, type CelebrationFrom } from "./celebrations";
 
 /** The links already celebrated in this browser, newest last. */
 const CELEBRATED_KEY = "veolms-link-celebrated-v1";
@@ -32,6 +32,7 @@ function takeFirstCelebration(linkId: string): boolean {
 export function celebrateOnce(
   offer: LinkOffer,
   origin: HTMLElement | null,
+  from?: CelebrationFrom,
 ): (() => void) | undefined {
   const works = !offer.coupon || offer.coupon.state === "active";
   if (
@@ -42,5 +43,5 @@ export function celebrateOnce(
   ) {
     return undefined;
   }
-  return playCelebration(offer.celebration, { origin });
+  return playCelebration(offer.celebration, { origin, from });
 }

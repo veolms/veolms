@@ -46,12 +46,16 @@ function OfferPreview({
   // From the card: the effect is then drawn above this pop-up.
   // As on the visitor's page: no effect for a coupon that does not work.
   const works = !offer.coupon || offer.coupon.state === "active";
+  const asBar = aboveCourses && works && Boolean(offer.coupon);
   useEffect(
     () =>
       works
-        ? playCelebration(offer.celebration, { origin: cardRef.current })
+        ? playCelebration(offer.celebration, {
+            origin: cardRef.current,
+            from: asBar ? "sides" : "card",
+          })
         : undefined,
-    [offer.celebration, works],
+    [offer.celebration, works, asBar],
   );
 
   return createPortal(
@@ -64,9 +68,12 @@ function OfferPreview({
       tabIndex={-1}
       onClick={(event) => event.target === event.currentTarget && onClose()}
     >
-      {aboveCourses && works && offer.coupon ? (
-        <div ref={cardRef} className="w-full max-w-3xl">
-          <OfferBannerView offer={{ ...offer, coupon: offer.coupon }} />
+      {asBar && offer.coupon ? (
+        <div ref={cardRef} className="w-full max-w-5xl">
+          <OfferBannerView
+            offer={{ ...offer, coupon: offer.coupon }}
+            onClose={onClose}
+          />
         </div>
       ) : (
         <div ref={cardRef} className="flex w-full max-w-104">

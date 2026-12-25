@@ -1,10 +1,8 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
-import { GiftIcon as Gift } from "@phosphor-icons/react/Gift";
-import { TicketIcon as Ticket } from "@phosphor-icons/react/Ticket";
 import type { LinkOffer } from "@veolms/contracts";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { AccentGlow } from "../components/AccentGlow";
+import { LivePill, PageTopBar } from "../components/PageTopBar";
 import {
   couponCalendarDaysLeft,
   formatCouponDate,
@@ -26,64 +24,47 @@ function endOf(expiresAt: string): string {
     : `Ends ${formatCouponDate(expiresAt)}`;
 }
 
-/** The message above the courses. Also the preview on the staff's screens. */
+/**
+ * The message above the courses, in the bar a live class has at the top of a
+ * page. Also the preview on the staff's screens.
+ */
 export function OfferBannerView({
   offer,
+  onClose,
 }: {
   offer: Pick<LinkOffer, "title" | "message"> & { coupon: OfferCoupon };
+  onClose: () => void;
 }) {
   const { coupon } = offer;
   return (
-    <div className="@container relative isolate overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] text-(--text)">
-      <AccentGlow />
-      <div className="flex flex-col gap-3.5 p-4 @2xl:flex-row @2xl:items-center @2xl:justify-between @2xl:gap-6 @2xl:px-6 @2xl:py-5">
-        <div className="flex min-w-0 items-start gap-3 @2xl:items-center @2xl:gap-4">
-          <span
-            aria-hidden="true"
-            className="grid size-11 shrink-0 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-(--accent) @2xl:size-14 @2xl:rounded-2xl"
-          >
-            <Gift weight="duotone" className="size-6.5 @2xl:size-8" />
-          </span>
-          <div className="min-w-0 flex-1 wrap-break-word">
-            <p className="text-lg leading-snug font-bold tracking-tight @2xl:text-xl">
-              {offer.title}
-            </p>
-            {offer.message && (
-              <p className="mt-0.5 text-sm text-balance text-(--text-secondary) @2xl:text-[0.95rem]">
-                {offer.message}
-              </p>
-            )}
-          </div>
-        </div>
-        <div className="shrink-0 @2xl:text-right">
-          <p className="text-[1.75rem] leading-tight font-extrabold tracking-tight text-(--accent) @2xl:text-[2rem]">
-            {offerSaving(coupon)}
-          </p>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.8125rem] text-(--text-secondary) @2xl:justify-end">
-            <span className="inline-flex items-center gap-1 font-semibold text-(--text)">
-              <Ticket
-                size={16}
-                weight="fill"
-                aria-hidden="true"
-                className="text-(--accent)"
-              />
-              {coupon.code}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <CheckCircle
-                size={15}
-                weight="fill"
-                aria-hidden="true"
-                className="text-(--success)"
-              />
-              Applied to the prices below
-            </span>
-            <span>{endOf(coupon.expiresAt)}</span>
-          </p>
-        </div>
-      </div>
-    </div>
+    <PageTopBar live onClose={onClose}>
+      <LivePill>{offerSaving(coupon)}</LivePill>
+      <p className="flex min-w-0 flex-1 items-center gap-2.5">
+        <span className="max-w-full shrink-0 truncate text-[15px] font-semibold text-(--text) sm:text-base">
+          {offer.title}
+        </span>
+        <span className="hidden min-w-0 truncate text-[13px] text-(--muted) md:inline">
+          {offer.message ? `${offer.message} · ` : ""}
+          {endOf(coupon.expiresAt)}
+        </span>
+      </p>
+      <span className="hidden h-9 shrink-0 items-center gap-1.5 rounded-xl bg-(--success)/15 px-3 text-[13px] font-semibold text-[color-mix(in_srgb,var(--success)_72%,var(--text))] sm:inline-flex">
+        <CheckCircle size={16} weight="fill" aria-hidden="true" />
+        {coupon.code} applied
+      </span>
+    </PageTopBar>
   );
+}
+
+/** Closed for this visit; opening the link another day shows it again. */
+const closedKey = (linkId: string) => `veolms-offer-closed:${linkId}`;
+
+function readClosed(linkId: string): boolean {
+  try {
+    return window.sessionStorage.getItem(closedKey(linkId)) === "1";
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -96,28 +77,39 @@ export function OfferBanner({ managing }: { managing: boolean }) {
   const offer = managing ? null : current;
   const coupon = offer?.coupon;
   const ref = useRef<HTMLDivElement>(null);
+  const [closedLink, setClosedLink] = useState<string | null>(null);
+  const shown =
+    offer && coupon && closedLink !== offer.linkId && !readClosed(offer.linkId);
 
   useEffect(() => {
     setListOfferDisplay(managing ? "card" : "list");
     return () => setListOfferDisplay(null);
   }, [managing]);
   useEffect(
-    () => (offer ? celebrateOnce(offer, ref.current) : undefined),
+    () => (offer ? celebrateOnce(offer, ref.current, "sides") : undefined),
     [offer],
   );
 
+  const close = () => {
+    if (!offer) return;
+    setClosedLink(offer.linkId);
+    try {
+      window.sessionStorage.setItem(closedKey(offer.linkId), "1");
+    } catch {
+      // Closed until the page loads again.
+    }
+  };
+
   return (
-    <div
-      role="status"
-      data-link-offer-banner={offer && coupon ? "" : undefined}
-      className="max-[640px]:px-(--application-page-inline-gutter)"
-    >
-      {offer && coupon && (
-        <div
-          ref={ref}
-          className="mb-5 animate-in fade-in slide-in-from-top-2 duration-300 motion-reduce:animate-none"
-        >
-          <OfferBannerView offer={{ ...offer, coupon }} />
+    <div role="status" data-link-offer-banner={shown ? "" : undefined}>
+      {shown && (
+        <div className="-mt-(--application-page-block-start) mb-5 pt-(--application-page-inset-top) min-[641px]:-mx-(--application-page-inline-gutter)">
+          <div
+            ref={ref}
+            className="animate-in fade-in slide-in-from-top-2 duration-300 motion-reduce:animate-none"
+          >
+            <OfferBannerView offer={{ ...offer, coupon }} onClose={close} />
+          </div>
         </div>
       )}
     </div>
