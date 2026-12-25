@@ -49,6 +49,7 @@ const mine = (over: Record<string, unknown> = {}) => ({
       lessonTitle: "Lesson",
       courseTitle: "Course",
       maxAttempts: 2,
+      passPercentage: 50,
       availableFrom: null,
       availableUntil: null,
       activeAttemptId: null,
@@ -79,6 +80,8 @@ const attempt = (over: Record<string, unknown> = {}) => ({
     question(Q2, 2),
   ],
   answers: {},
+  passPercentage: 50,
+  lastTry: null,
   ...over,
 });
 const result = (over: Record<string, unknown> = {}) => ({
@@ -87,6 +90,8 @@ const result = (over: Record<string, unknown> = {}) => ({
   score: 1,
   maxScore: 2,
   percentage: 50,
+  passPercentage: 50,
+  previousAttempt: null,
   passed: true,
   status: "graded",
   feedbackMode: "after_submit",
