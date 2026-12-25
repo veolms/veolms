@@ -21,9 +21,9 @@ export function linkAddress(link: Pick<ShortLink, "path">): string {
   return `${siteOrigin()}${link.path}`;
 }
 
-/** The destination without its scheme, for compact display. */
-export function shortDestination(destination: string): string {
-  return destination.replace(/^https:\/\//u, "").replace(/\/$/u, "");
+/** Only a link to our own page can count visitors, orders and sales. */
+export function opensOwnPage(link: Pick<ShortLink, "destination">): boolean {
+  return link.destination.startsWith("/");
 }
 
 export function modeLabel(link: Pick<ShortLink, "mode" | "redirectStatus">) {

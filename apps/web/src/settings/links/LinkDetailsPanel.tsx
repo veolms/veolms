@@ -7,10 +7,11 @@ import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
 import { DEFAULT_OFFER_TITLE, type ShortLink } from "@veolms/contracts";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { MfaQrCode } from "../../auth/MfaQrCode";
 import { Button } from "../../components/Button";
+import { useModalLayer } from "../../components/layers/useModalLayer";
 import {
   SlideOverPanel,
   SlideOverStepButtons,
@@ -19,11 +20,17 @@ import { TimeAgo } from "../../components/TimeAgo";
 import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
 import { getApiError } from "../../lib/api-error";
 import { CHANNEL_LOOKS } from "../../marketing/sources/channels";
+import { scheduleActiveLayerRestoration } from "../../navigation/useBackDismiss";
 import { formatCurrency } from "../../orders/orderHelpers";
 import { useDeleteShortLink, useUpdateShortLink } from "../../services/links";
 import { LinkStatusBadge, LinkTypeBadge, useCopiedText } from "./LinkBadges";
 import { LinkForm } from "./LinkForm";
-import { formatLinkDate, linkAddress, linkIconButtonClass } from "./linkStyles";
+import {
+  formatLinkDate,
+  linkAddress,
+  linkIconButtonClass,
+  opensOwnPage,
+} from "./linkStyles";
 
 const sectionLabel =
   "mb-1.5 text-[11px] font-bold tracking-wider text-(--muted) uppercase";
@@ -136,8 +143,11 @@ function ShareAddress({
         </a>
       </div>
       {/* White around it, so a phone can scan it in a dark theme too. */}
-      <div className="w-fit rounded-xl bg-white p-3 leading-none">
-        <MfaQrCode value={address} size={128} />
+      <div
+        aria-hidden="true"
+        className="w-fit rounded-xl bg-white p-3 leading-none"
+      >
+        <MfaQrCode value={address} size={160} />
       </div>
     </div>
   );
@@ -155,26 +165,29 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * A link's details in the drawer, as a student's are: the address to share,
- * what it gives and what came of it; pause or resume, edit (the form takes
- * the drawer's place) and delete. The previous and next buttons step through
- * the table.
+ * The Links drawer: the new-link form, or a link's details with previous and
+ * next buttons to step through the table. It stays mounted from one link to
+ * the next, so it has one Back entry, and on closing the focus returns to
+ * what opened it.
  */
-export function LinkDetailsPanel({
+export function LinkDrawer({
   link,
   justCopied,
   editing,
   onEdit,
   onEditDone,
+  onCreated,
   onClose,
   step,
 }: {
-  link: ShortLink;
+  /** None for a new link. */
+  link: ShortLink | undefined;
   /** It was just made, and its address copied. */
   justCopied: boolean;
   editing: boolean;
   onEdit: () => void;
   onEditDone: () => void;
+  onCreated: (link: ShortLink, copy?: Promise<boolean>) => void;
   onClose: () => void;
   step: {
     hasPrev: boolean;
@@ -182,6 +195,71 @@ export function LinkDetailsPanel({
     onPrev: () => void;
     onNext: () => void;
   };
+}) {
+  const panelRef = useRef<HTMLElement>(null);
+  useModalLayer(panelRef, onClose);
+  // The address changed under the drawer: its Back entry goes on top again.
+  useEffect(scheduleActiveLayerRestoration, [link?.id]);
+
+  return (
+    <SlideOverPanel
+      panelRef={panelRef}
+      className="max-w-[500px] outline-none"
+      label={link ? `Link ${link.path}` : "New link"}
+      title={
+        link
+          ? (link.name ?? <span className="font-mono">{link.path}</span>)
+          : "New link"
+      }
+      onClose={onClose}
+      headerActions={
+        link && !editing ? <SlideOverStepButtons {...step} noun="link" /> : null
+      }
+      headerContent={
+        link && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <LinkTypeBadge link={link} />
+            <LinkStatusBadge isActive={link.isActive} />
+          </div>
+        )
+      }
+    >
+      {link ? (
+        <LinkDetails
+          key={link.id}
+          link={link}
+          justCopied={justCopied}
+          editing={editing}
+          onEdit={onEdit}
+          onEditDone={onEditDone}
+          onClose={onClose}
+        />
+      ) : (
+        <LinkForm onCancel={onClose} onSaved={onCreated} />
+      )}
+    </SlideOverPanel>
+  );
+}
+
+/**
+ * A link's details, as a student's are: the address to share, what it gives
+ * and what came of it; pause or resume, edit (the form takes their place) and
+ * delete.
+ */
+function LinkDetails({
+  link,
+  justCopied,
+  editing,
+  onEdit,
+  onEditDone,
+  onClose,
+}: {
+  link: ShortLink;
+  justCopied: boolean;
+  editing: boolean;
+  onEdit: () => void;
+  onEditDone: () => void;
+  onClose: () => void;
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -206,20 +284,7 @@ export function LinkDetailsPanel({
   };
 
   return (
-    <SlideOverPanel
-      label={`Link ${link.path}`}
-      title={link.name ?? <span className="font-mono">{link.path}</span>}
-      onClose={onClose}
-      headerActions={
-        editing ? null : <SlideOverStepButtons {...step} noun="link" />
-      }
-      headerContent={
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <LinkTypeBadge link={link} />
-          <LinkStatusBadge isActive={link.isActive} />
-        </div>
-      }
-    >
+    <>
       {editing ? (
         <LinkForm
           key={link.id}
@@ -242,27 +307,31 @@ export function LinkDetailsPanel({
                   {link.visitCount.toLocaleString()}
                 </span>
               </Stat>
-              <Stat label="Visitors">
-                <span className="font-mono">
-                  {results.visitors.toLocaleString()}
-                </span>
-              </Stat>
-              <Stat label="Orders">
-                <span className="font-mono">
-                  {results.orders.toLocaleString()}
-                </span>
-                {results.freeOrders > 0 && (
-                  <span className="ml-1.5 text-xs font-normal text-(--muted)">
-                    +{results.freeOrders.toLocaleString()} free
-                  </span>
-                )}
-              </Stat>
-              {results.amount !== null && (
-                <Stat label="Sales">
-                  <span className="font-mono">
-                    {formatCurrency(results.amount, results.currency)}
-                  </span>
-                </Stat>
+              {opensOwnPage(link) && (
+                <>
+                  <Stat label="Visitors">
+                    <span className="font-mono">
+                      {results.visitors.toLocaleString()}
+                    </span>
+                  </Stat>
+                  <Stat label="Orders">
+                    <span className="font-mono">
+                      {results.orders.toLocaleString()}
+                    </span>
+                    {results.freeOrders > 0 && (
+                      <span className="ml-1.5 text-xs font-normal text-(--muted)">
+                        +{results.freeOrders.toLocaleString()} free
+                      </span>
+                    )}
+                  </Stat>
+                  {results.amount !== null && (
+                    <Stat label="Sales">
+                      <span className="font-mono">
+                        {formatCurrency(results.amount, results.currency)}
+                      </span>
+                    </Stat>
+                  )}
+                </>
               )}
             </div>
 
@@ -360,12 +429,13 @@ export function LinkDetailsPanel({
         onClose={() => setConfirmingDelete(false)}
         onConfirm={() => {
           setConfirmingDelete(false);
-          remove.mutate(link.id, {
-            onSuccess: onClose,
-            onError: (caught) => setError(getApiError(caught).message),
-          });
+          // Not `mutate`'s callbacks: the refreshed list removes these
+          // details before they would run.
+          void remove
+            .mutateAsync(link.id)
+            .then(onClose, (caught) => setError(getApiError(caught).message));
         }}
       />
-    </SlideOverPanel>
+    </>
   );
 }

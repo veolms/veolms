@@ -1,14 +1,14 @@
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
-import type { ShortLink, ShortLinkResults } from "@veolms/contracts";
+import type { ShortLink } from "@veolms/contracts";
 import type { KeyboardEvent } from "react";
 
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { CHANNEL_LOOKS } from "../../marketing/sources/channels";
 import { formatCurrency } from "../../orders/orderHelpers";
 import { LinkStatusBadge, useCopiedText } from "./LinkBadges";
-import { linkAddress, linkIconButtonClass } from "./linkStyles";
+import { linkAddress, linkIconButtonClass, opensOwnPage } from "./linkStyles";
 
 // One grid for the header and the rows, from the container's width (the
 // table stacks into cards when the panel is narrow). Sales is a column only
@@ -26,9 +26,13 @@ const numberCell = `${wideCell} text-right font-mono font-semibold text-(--text)
 const plural = (count: number, one: string) =>
   `${count.toLocaleString()} ${count === 1 ? one : `${one}s`}`;
 
-/** "12 visitors · 3 orders · ₹2,997", as a phone's row says it. */
-function resultsLine({ visitors, orders, amount, currency }: ShortLinkResults) {
+/** "20 clicks · 12 visitors · 3 orders · ₹2,997", as a phone's row says it. */
+function resultsLine(link: ShortLink) {
+  const clicks = plural(link.visitCount, "click");
+  if (!opensOwnPage(link)) return clicks;
+  const { visitors, orders, amount, currency } = link.results;
   return [
+    clicks,
     plural(visitors, "visitor"),
     plural(orders, "order"),
     amount === null ? null : formatCurrency(amount, currency),
@@ -60,6 +64,7 @@ function LinkRow({
     }
   };
   const { results } = link;
+  const counted = opensOwnPage(link);
   const channel = link.channel ? CHANNEL_LOOKS[link.channel] : null;
 
   return (
@@ -125,20 +130,20 @@ function LinkRow({
         {link.visitCount.toLocaleString()}
       </div>
       <div role="cell" className={numberCell}>
-        {results.visitors.toLocaleString()}
+        {counted ? results.visitors.toLocaleString() : "–"}
       </div>
       <div role="cell" className={numberCell}>
-        {results.orders.toLocaleString()}
+        {counted ? results.orders.toLocaleString() : "–"}
       </div>
       {showSales && (
         <div role="cell" className={numberCell}>
-          {results.amount === null
+          {!counted || results.amount === null
             ? "–"
             : formatCurrency(results.amount, results.currency)}
         </div>
       )}
       <div role="cell" className={`${cell} text-xs text-(--muted)`}>
-        <span className="@3xl/links:hidden">{resultsLine(results)}</span>
+        <span className="@3xl/links:hidden">{resultsLine(link)}</span>
         <CaretRight
           size={16}
           weight="bold"

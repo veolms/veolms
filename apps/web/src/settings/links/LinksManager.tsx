@@ -8,21 +8,21 @@ import {
   elevatedCardClasses,
   ElevatedCard,
 } from "../../components/ElevatedCard";
-import { SlideOverPanel } from "../../components/SlideOverPanel";
 import { getApiError } from "../../lib/api-error";
 import { RowsSkeleton } from "../../marketing/MarketingSkeletons";
+import { beneathBackEntry } from "../../navigation/useBackDismiss";
 import { formatCurrency } from "../../orders/orderHelpers";
 import { useAddressFilters } from "../../marketing/useAddressFilters";
 import { useCapabilities } from "../../services/authorization";
 import { useShortLinks } from "../../services/links";
-import { LinkDetailsPanel } from "./LinkDetailsPanel";
+import { LinkDrawer } from "./LinkDetailsPanel";
 import { LinkFiltersBar } from "./LinkFiltersBar";
-import { LinkForm } from "./LinkForm";
 import {
   DEFAULT_LINK_FILTERS,
   filterLinks,
   type LinkFilters,
 } from "./linkFilters";
+import { linkAddress } from "./linkStyles";
 import { LinksTable } from "./LinksTable";
 
 /** The address says which link is open (`?link=<id>`, or `new`). */
@@ -88,8 +88,8 @@ export function LinksManager({
   const [filters, setFilters] = useState<LinkFilters>(DEFAULT_LINK_FILTERS);
   const [{ link: opened }, setAddress] = useAddressFilters(ADDRESS_KEYS);
   const [editing, setEditing] = useState(false);
-  /** The link just made, whose address is now on the clipboard. */
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  /** The address of the link just made, now on the clipboard. */
+  const [copied, setCopied] = useState<string | null>(null);
 
   const all = links.data?.links;
   const shown = useMemo(
@@ -110,14 +110,17 @@ export function LinksManager({
 
   const open = (id: string) => {
     setEditing(false);
+    setCopied(null);
     setAddress({ link: id });
   };
-  const close = () => open("");
+  // With the drawer open, the address changes beneath its own Back entry.
+  const moveDrawerTo = (id: string) => beneathBackEntry(() => open(id));
+  const close = () => moveDrawerTo("");
   const openLink = all?.find((link) => link.id === opened);
   const openIndex = openLink ? shown.indexOf(openLink) : -1;
   const stepTo = (index: number) => {
     const next = shown[index];
-    if (next) open(next.id);
+    if (next) moveDrawerTo(next.id);
   };
   const newButton = (
     <Button className={newLinkButtonClass} onClick={() => open(NEW)}>
@@ -169,26 +172,21 @@ export function LinksManager({
         </>
       )}
 
-      {opened === NEW && (
-        <SlideOverPanel label="New link" title="New link" onClose={close}>
-          <LinkForm
-            onCancel={close}
-            onSaved={(saved, copy) => {
-              open(saved.id);
-              void copy?.then((done) => done && setCopiedId(saved.id));
-            }}
-          />
-        </SlideOverPanel>
-      )}
-
-      {openLink && (
-        <LinkDetailsPanel
-          key={openLink.id}
+      {(opened === NEW || openLink) && (
+        <LinkDrawer
           link={openLink}
-          justCopied={copiedId === openLink.id}
+          justCopied={
+            openLink !== undefined && copied === linkAddress(openLink)
+          }
           editing={editing}
           onEdit={() => setEditing(true)}
           onEditDone={() => setEditing(false)}
+          onCreated={(saved, copy) =>
+            beneathBackEntry(() => {
+              open(saved.id);
+              void copy?.then((done) => done && setCopied(linkAddress(saved)));
+            })
+          }
           onClose={close}
           step={{
             hasPrev: openIndex > 0,
