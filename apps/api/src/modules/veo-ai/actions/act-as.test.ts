@@ -71,7 +71,11 @@ async function build() {
     app,
     release,
     inside,
-    api: actAs({ id: person.id, connectionId: "c-1" }, { ip: "203.0.113.9" }),
+    api: actAs({
+      id: person.id,
+      connectionId: "c-1",
+      ip: "203.0.113.9",
+    }),
     actAs,
   };
 }

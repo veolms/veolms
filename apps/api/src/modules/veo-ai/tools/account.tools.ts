@@ -47,6 +47,8 @@ export const checkConfirm = defineTool({
         action: row.action,
         state: row.state,
         summary: row.chat_summary,
+        id: row.result?.id,
+        error: row.result?.error,
         createdAt: row.created_at.toISOString(),
         expiresAt: row.expires_at.toISOString(),
       })),

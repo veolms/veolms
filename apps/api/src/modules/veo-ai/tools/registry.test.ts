@@ -88,6 +88,8 @@ function setup(
         connectionMinute: mine.length,
         connectionDay: (over.connectionDay ?? 0) + mine.length,
         connectionChanges: mine.filter((item) => item.kind !== "read").length,
+        toolDay: 0,
+        toolCourseDay: 0,
       };
     },
     finishCall: async (id, outcome, touched) => {
@@ -100,6 +102,7 @@ function setup(
         status: "waiting_for_confirm" as const,
         confirmId: "66666666-6666-4666-8666-666666666666",
         summary: request.summary,
+        link: "https://x.test/confirm/1",
         expiresAt: "2026-12-23T10:00:00.000Z",
         next: "Ask the person to confirm.",
       };

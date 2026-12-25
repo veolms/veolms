@@ -1,7 +1,7 @@
 /**
  * Pending actions (chat-first design 5.2, 5.3): what a connected AI app
- * asked a person to confirm. P1 saves and reads them; the Confirm page and
- * route that run them come in P3.
+ * asked a person to confirm. Saved and read here; confirm.service.ts runs
+ * them after the person's click.
  */
 import type {
   PendingActionAnswer,
@@ -11,6 +11,8 @@ import type {
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { z } from "zod";
+import { config } from "../../../config.ts";
+import { createOutboxService } from "../../../events/outbox.service.ts";
 import { AppError } from "../../../lib/errors.ts";
 import * as repo from "./pending-actions.repository.ts";
 
@@ -21,6 +23,11 @@ export { cancelWaitingOf } from "./pending-actions.repository.ts";
 export const CONFIRM_EXPIRY_HOURS = 24;
 /** Open requests one person may have at once (6.4). */
 export const OPEN_CONFIRMS_LIMIT = 30;
+
+/** A request still running after this long was cut off. */
+const CUT_OFF_MS = 10 * 60_000;
+
+const outbox = createOutboxService();
 
 export interface PendingActor {
   id: string;
@@ -64,6 +71,20 @@ export function createPendingActionService(options: {
       },
       at,
       OPEN_CONFIRMS_LIMIT,
+      // On the phone too: the chat's text, which names no learner.
+      (trx, { id, appName }) =>
+        outbox.publish(trx, {
+          type: "ai.confirm_asked",
+          version: 1,
+          dedupeKey: `ai.confirm_asked:${id}`,
+          occurredAt: at,
+          payload: {
+            recipientUserId: actor.id,
+            confirmId: id,
+            appName,
+            summary: request.summary,
+          },
+        }),
     );
     if (!saved)
       throw new AppError(
@@ -75,15 +96,28 @@ export function createPendingActionService(options: {
       status: "waiting_for_confirm",
       confirmId: saved.id,
       summary: request.summary,
+      link: `${config.WEB_URL.replace(/\/$/u, "")}/confirm/${saved.id}`,
       expiresAt: saved.expires_at.toISOString(),
-      next: "Tell the person to confirm it in ProCodrr. Then call check_confirm with this confirmId.",
+      next: "Tell the person to open the link and click Confirm. Then call check_confirm with this confirmId.",
     };
+  }
+
+  /** Ends what is overdue or was cut off, before anything is read. */
+  async function settle(userId: string): Promise<void> {
+    const at = now();
+    await repo.expireDue(database, userId, at);
+    await repo.failCutOff(
+      database,
+      userId,
+      new Date(at.getTime() - CUT_OFF_MS),
+      "It was cut off while it ran, so it may be partly done. Look before you ask again.",
+    );
   }
 
   /** The person's own request; any other id is not found. */
   async function get(actor: PendingActor, id: string) {
     if (!z.uuid().safeParse(id).success) throw notFound();
-    await repo.expireDue(database, actor.id, now());
+    await settle(actor.id);
     const row = await repo.findForUser(database, actor.id, id);
     if (!row) throw notFound();
     return row;
@@ -91,15 +125,22 @@ export function createPendingActionService(options: {
 
   /** The person's requests still waiting, newest first. */
   async function listOpen(actor: PendingActor) {
-    await repo.expireDue(database, actor.id, now());
+    await settle(actor.id);
     return await repo.listWaiting(database, actor.id);
+  }
+
+  /** The newest ones decided in the last 24 hours. */
+  async function listRecent(actor: PendingActor) {
+    await settle(actor.id);
+    const since = new Date(now().getTime() - 24 * 3_600_000);
+    return await repo.listDecided(database, actor.id, since, 20);
   }
 
   /** False when the thing changed after the AI asked: the click must refuse. */
   const isCurrent = (row: { stamp: string | null }, stamp: string | null) =>
     row.stamp === stamp;
 
-  return { create, get, listOpen, isCurrent };
+  return { create, get, listOpen, listRecent, isCurrent };
 }
 
 export type PendingActionService = ReturnType<

@@ -15,6 +15,7 @@ export type NotificationTemplateKey =
   | "auth.mfa_enabled"
   | "auth.passkey_added"
   | "auth.ai_app_connected"
+  | "ai.confirm_asked"
   | "auth.session_revoked"
   | "auth.account_deactivated"
   | "user.mentioned"

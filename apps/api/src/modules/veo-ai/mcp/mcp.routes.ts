@@ -27,7 +27,7 @@ const mcpRoutes: RoutePlugin = async (app, options) => {
     database: options.database,
     sessionService,
   });
-  const deps = createVeoAiRunnerDeps(options, app.log);
+  const deps = createVeoAiRunnerDeps(app, options);
 
   const refuse = (
     reply: FastifyReply,
@@ -83,7 +83,10 @@ const mcpRoutes: RoutePlugin = async (app, options) => {
           "Connected AI apps are turned off.",
         );
 
-      const server = createMcpServer({ deps, actor: caller.actor });
+      const server = createMcpServer({
+        deps,
+        actor: { ...caller.actor, ip: request.ip },
+      });
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

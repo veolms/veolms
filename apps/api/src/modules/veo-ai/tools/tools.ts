@@ -100,6 +100,7 @@ export function createToolRunnerDeps(
     | "oneSaveAtATime"
     | "pendingActions"
     | "staffCard"
+    | "readAs"
   >,
 ): ToolRunnerDeps<ToolServices, ReadToolServices> & {
   /** The jobs this person may use through this connection, now. */
@@ -130,6 +131,8 @@ export function createToolRunnerDeps(
   const services: ToolServices = {
     ...built,
     pendingActions,
+    // Only `get` goes along: a look must not be able to change anything.
+    readAs: (actor) => ({ get: built.actAs(actor).get }),
     staffCard: async (actor) => {
       const [staffName, jobs] = await Promise.all([
         findStaffName(database, actor.id),
@@ -190,6 +193,7 @@ export function createToolRunnerDeps(
     livePrompts: services.livePrompts,
     assertCanManage: services.assertCanManage,
     lessonQuizId: services.lessonQuizId,
+    readAs: services.readAs,
   };
   return {
     assertAllowed,

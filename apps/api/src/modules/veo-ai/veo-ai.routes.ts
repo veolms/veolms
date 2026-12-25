@@ -15,9 +15,7 @@ const tags = ["VeoAI"];
  */
 const veoAiRoutes: RoutePlugin = async (app, options) => {
   const { requires } = createPermissionPreHandlers(options.database);
-  const controller = createVeoAiController(
-    createVeoAiRunnerDeps(options, app.log),
-  );
+  const controller = createVeoAiController(createVeoAiRunnerDeps(app, options));
 
   app.post(
     "/veo-ai/tools/:name",

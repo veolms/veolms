@@ -8,12 +8,13 @@ import {
   type Permission,
   type VeoAiDoor,
   type VeoAiToolKind,
-  type VeoAiToolName,
   type VeoAiToolOutcome,
 } from "@veolms/contracts";
 import type { FastifyBaseLogger } from "fastify";
 import type { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
+import type { ActionSpec } from "../actions/action.ts";
+import type { ReadToolServices } from "./tool-services.ts";
 import { safeError, toLearnerCodes } from "./learner-codes.ts";
 
 /** Calls one person may make in a minute, all tools together. */
@@ -34,6 +35,8 @@ export interface ToolActor {
   connectionId?: string | null;
   /** What the connection may do; absent for the app itself (everything). */
   scopes?: readonly string[];
+  /** Where the call came from, for the limits and logs of our own routes. */
+  ip?: string;
 }
 
 /**
@@ -59,7 +62,7 @@ type ToolRun<In, Out, Services> = (
  * It never reads the request: the app's route and MCP later both call it.
  */
 export interface ToolDefinition<In, Out, Services> {
-  name: VeoAiToolName;
+  name: string;
   kind: VeoAiToolKind;
   /** The tool or door an AI app reaches it through. */
   door: VeoAiDoor;
@@ -88,6 +91,19 @@ export interface ToolDefinition<In, Out, Services> {
   courseOf: (input: In) => string | null;
   /** Ids besides the course that the call touched, for the audit row. */
   touches?: (input: In, output: Out) => string[];
+  /**
+   * For a change learners might see at once: the request to confirm, or null
+   * when it may simply run. Needs the confirm or the change right to match.
+   */
+  asks?: (
+    services: ReadToolServices,
+    actor: ToolActor,
+    input: In,
+  ) => Promise<PendingActionDraft | null>;
+  /** How often one person may do it in 24 hours, in all or on one course. */
+  perDay?: { limit: number; by: "person" | "course" };
+  /** Of an action: what the Confirm click looks at and runs again. */
+  spec?: ActionSpec<In>;
   run: ToolRun<In, Out, Services>;
 }
 
@@ -129,7 +145,7 @@ export function jobsOf<T extends { door: VeoAiDoor }>(
 
 export interface ToolCallRow {
   user_id: string;
-  tool: VeoAiToolName;
+  tool: string;
   door: VeoAiDoor;
   action: string | null;
   kind: VeoAiToolKind;
@@ -152,6 +168,10 @@ export interface ToolCallCounts {
   connectionMinute: number;
   connectionDay: number;
   connectionChanges: number;
+  /** Calls of this same tool in the last 24 hours that were not refused: on
+   * any course, and on this call's course. */
+  toolDay: number;
+  toolCourseDay: number;
 }
 
 export interface ToolRunnerDeps<Services, ReadServices = Services> {
@@ -207,9 +227,14 @@ const tooMany = (message: string) =>
 /** Which limit, if any, the call is over: the person's, then the connection's. */
 function limitError(
   counts: ToolCallCounts,
-  kind: VeoAiToolKind,
+  { kind, perDay }: Pick<AnyTool<never>, "kind" | "perDay">,
   connected: boolean,
 ) {
+  const today = perDay?.by === "course" ? counts.toolCourseDay : counts.toolDay;
+  if (perDay && today >= perDay.limit)
+    return tooMany(
+      `At most ${perDay.limit} of these in 24 hours${perDay.by === "course" ? " on one course" : ""}. Try again tomorrow, or do it in ProCodrr.`,
+    );
   if (counts.day >= TOOL_CALLS_PER_DAY)
     return tooMany(
       `Too many VeoAI tool calls: at most ${TOOL_CALLS_PER_DAY.toLocaleString("en")} in 24 hours. Try again in a few hours, as older calls drop out of the 24 hours.`,
@@ -266,6 +291,19 @@ export function mayUseKind(
   return !needed || !actor.scopes || actor.scopes.includes(needed.scope);
 }
 
+/** The same for a job; one that runs or asks is listed for either right. */
+export const mayUseTool = (
+  actor: Pick<ToolActor, "scopes">,
+  tool: { kind: VeoAiToolKind; asks?: unknown },
+): boolean =>
+  mayUseKind(actor, tool.kind) ||
+  (tool.asks !== undefined && mayUseKind(actor, "confirm"));
+
+function assertScope(actor: ToolActor, kind: VeoAiToolKind): void {
+  if (!mayUseKind(actor, kind))
+    throw new AppError(403, "VEO_AI_SCOPE", SCOPE_OF_KIND[kind]!.refusal);
+}
+
 /** A person's mistake (bad input, no right, too many calls) or ours. */
 const outcomeOf = (error: unknown): VeoAiToolOutcome =>
   error instanceof AppError && error.statusCode < 500 ? "refused" : "failed";
@@ -320,19 +358,14 @@ export async function runTool<Services, ReadServices>(
     });
 
   let output: unknown;
-  const limited = limitError(claim, tool.kind, Boolean(actor.connectionId));
+  const limited = limitError(claim, tool, Boolean(actor.connectionId));
   try {
     // Limits first: a blocked app sending bad input is still "limited".
     if (limited) {
       await finish("limited");
       throw limited;
     }
-    if (!mayUseKind(actor, tool.kind))
-      throw new AppError(
-        403,
-        "VEO_AI_SCOPE",
-        SCOPE_OF_KIND[tool.kind]!.refusal,
-      );
+    if (!mayUseTool(actor, tool)) assertScope(actor, tool.kind);
     if (!parsed.success)
       throw new AppError(
         400,
@@ -352,15 +385,23 @@ export async function runTool<Services, ReadServices>(
     else await deps.assertCanManage(actor, courseId, tool.permission);
 
     const call = { via };
-    output = tool.output.parse(
-      tool.kind === "confirm"
-        ? await tool.run(deps.readServices, actor, parsed.data, call)
-        : await tool.run(deps.services, actor, parsed.data, call),
-    );
-    touched.push(...(tool.touches?.(parsed.data, output) ?? []));
-    // A confirm job only describes the action; the runner saves it as waiting.
-    if (tool.kind === "confirm") {
-      const draft = pendingActionDraftSchema.parse(output);
+    // A job that asks only describes the action; it is saved as waiting here.
+    let draft: PendingActionDraft | null = null;
+    if (tool.kind === "confirm")
+      draft = pendingActionDraftSchema.parse(
+        tool.output.parse(
+          await tool.run(deps.readServices, actor, parsed.data, call),
+        ),
+      );
+    else if (tool.asks)
+      draft = await tool.asks(
+        deps.readServices as ReadToolServices,
+        actor,
+        parsed.data,
+      );
+    if (tool.asks) assertScope(actor, draft ? "confirm" : tool.kind);
+    if (draft) {
+      touched.push(...(tool.touches?.(parsed.data, draft) ?? []));
       // Only the course the permission was checked on may be asked about.
       if (draft.courseId !== courseId)
         throw new Error(
@@ -373,6 +414,11 @@ export async function runTool<Services, ReadServices>(
       });
       touched.push(answer.confirmId);
       output = answer;
+    } else if (tool.kind !== "confirm") {
+      output = tool.output.parse(
+        await tool.run(deps.services, actor, parsed.data, call),
+      );
+      touched.push(...(tool.touches?.(parsed.data, output) ?? []));
     }
     output = await toLearnerCodes(output, (ids) =>
       deps.codesFor(actor.id, ids),

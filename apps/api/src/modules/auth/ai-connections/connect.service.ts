@@ -4,7 +4,6 @@ import type {
   AiConsentPreviewResponse,
   AiConsentRequest,
   CreateAiKeyRequest,
-  FreshProof,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
@@ -14,6 +13,7 @@ import type { MfaService } from "../mfa/mfa.service.ts";
 import type { OAuthService } from "../oauth-server/oauth-server.service.ts";
 import type { AiConnectionService } from "./ai-connections.service.ts";
 import { publishConnected } from "./connected-notice.ts";
+import { createProofCheck } from "./fresh-proof.ts";
 
 const REFUSALS = {
   switched_off: ["AI_APPS_OFF", "Connected AI apps are turned off."],
@@ -71,20 +71,11 @@ export function createConnectService({
     throw new AppError(403, code, message);
   }
 
-  /** The passkey or code check of this moment; a wrong one throws. */
-  async function checkProof(
-    session: { userId: string; sessionId: string },
-    proof: FreshProof,
-  ): Promise<Date> {
-    if (proof.kind === "code")
-      await mfaService.verifyTotpCode({ ...session, code: proof.code });
-    else
-      await mfaService.verifyPasskeyLogin({
-        ...session,
-        response: proof.response,
-      });
+  const verifyProof = createProofCheck(mfaService);
+  const checkProof = async (...proof: Parameters<typeof verifyProof>) => {
+    await verifyProof(...proof);
     return new Date();
-  }
+  };
 
   async function makeKey(
     session: { userId: string; sessionId: string },

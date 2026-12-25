@@ -20,6 +20,8 @@ export async function claimCall(
   const minuteAgo = new Date(now.getTime() - MINUTE_MS);
   // Null matches nothing: a call from the app counts for no connection.
   const ofConnection = sql`connection_id = ${row.connection_id}::uuid`;
+  // One still running counts, so calls sent at once cannot pass the limit.
+  const ofTool = sql`tool = ${row.tool} and outcome <> 'refused'`;
   return await database.transaction().execute(async (trx) => {
     await sql`select pg_advisory_xact_lock(hashtext(${`veolms:veo-ai-tool-calls:${row.user_id}`}))`.execute(
       trx,
@@ -43,6 +45,10 @@ export async function claimCall(
         sql<string>`count(*) filter (where ${ofConnection} and created_at > ${minuteAgo} and kind <> 'read')`.as(
           "connection_changes",
         ),
+        sql<string>`count(*) filter (where ${ofTool})`.as("tool_day"),
+        sql<string>`count(*) filter (where ${ofTool} and course_id = ${row.course_id}::uuid)`.as(
+          "tool_course_day",
+        ),
       ])
       .where("user_id", "=", row.user_id)
       .where("created_at", ">", new Date(now.getTime() - DAY_MS))
@@ -61,6 +67,8 @@ export async function claimCall(
       connectionMinute: Number(counted.connection_minute),
       connectionDay: Number(counted.connection_day),
       connectionChanges: Number(counted.connection_changes),
+      toolDay: Number(counted.tool_day),
+      toolCourseDay: Number(counted.tool_course_day),
     };
   });
 }

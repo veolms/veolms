@@ -73,6 +73,8 @@ export async function read(
         connectionMinute: 0,
         connectionDay: 0,
         connectionChanges: 0,
+        toolDay: 0,
+        toolCourseDay: 0,
       }),
       finishCall: async () => {},
       createPending: async () => assert.fail("a read never asks to confirm"),

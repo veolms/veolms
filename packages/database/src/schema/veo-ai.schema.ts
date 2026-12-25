@@ -73,8 +73,21 @@ export interface PendingActionTable {
   chat_summary: string;
   page_summary: string;
   proof_asked: Generated<boolean>;
-  state: Generated<"waiting" | "done" | "cancelled" | "expired" | "failed">;
-  result: unknown;
+  state: Generated<
+    | "waiting"
+    | "running"
+    | "done"
+    | "cancelled"
+    | "expired"
+    | "failed"
+    | "undone"
+  >;
+  /** How it ended: the made thing's id, an error's words, the way back. */
+  result: ColumnType<
+    { id?: string; error?: string; undo?: unknown[] } | null,
+    string | null | undefined,
+    string | null
+  >;
   created_at: Generated<Date>;
   expires_at: Date;
   seen_at: Date | null;

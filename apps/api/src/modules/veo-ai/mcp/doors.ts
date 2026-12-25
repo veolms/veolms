@@ -1,9 +1,13 @@
 /** What an AI app is offered on `/mcp`: which tools, and how they read. */
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
-import type { CapabilitiesResponse, VeoAiDoor } from "@veolms/contracts";
+import {
+  VEO_AI_DOOR_KIND,
+  type CapabilitiesResponse,
+  type VeoAiDoor,
+} from "@veolms/contracts";
 import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
-import { mayUseKind, type AnyTool, type ToolActor } from "../tools/registry.ts";
+import { mayUseTool, type AnyTool, type ToolActor } from "../tools/registry.ts";
 import type { ReadToolServices, ToolServices } from "../tools/tool-services.ts";
 
 type Job = AnyTool<ToolServices, ReadToolServices>;
@@ -39,7 +43,7 @@ export function jobAllowed(
   actor: Pick<ToolActor, "scopes">,
   granted: { [Key in keyof CapabilitiesResponse]: readonly string[] },
 ): boolean {
-  if (!mayUseKind(actor, job.kind)) return false;
+  if (!mayUseTool(actor, job)) return false;
   if (job.permission === null) return true;
   return (
     job.platformWide ? granted.academyPermissions : granted.permissions
@@ -94,7 +98,7 @@ export function listTools(jobs: readonly Job[]): Tool[] {
     return {
       name: door,
       description: DOOR_TEXT[door],
-      annotations: { readOnlyHint: true },
+      annotations: { readOnlyHint: VEO_AI_DOOR_KIND[door] === "read" },
       inputSchema,
     };
   });

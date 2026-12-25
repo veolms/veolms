@@ -5,6 +5,7 @@ import type { CourseService } from "../../courses/course/course.service.ts";
 import type { PendingActionService } from "../confirm/pending-actions.service.ts";
 import type { ConfusionService } from "../confusion/confusion.service.ts";
 import type { LectureContextDeps } from "../context/lecture-context.ts";
+import type { ActAs, AppReader } from "../actions/act-as.ts";
 import type { CourseReads } from "./course-reads.ts";
 import type { ToolActor } from "./registry.ts";
 
@@ -38,6 +39,10 @@ export interface ToolServices extends LectureContextDeps {
     courseId: string,
     permission: Permission,
   ) => Promise<void>;
+  /** Our own API as the person: how every action changes something. */
+  actAs: ActAs;
+  /** The same, for looking only. */
+  readAs: (actor: ToolActor) => AppReader;
   /** For the `courses_read` door: the editors' services, reads only. */
   reads: CourseReads;
   /** The person's requests that wait for their Confirm. */
@@ -61,7 +66,7 @@ export interface ToolServices extends LectureContextDeps {
  */
 export type ReadToolServices = Pick<
   ToolServices,
-  "lessonFlags" | "livePrompts" | "assertCanManage" | "lessonQuizId"
+  "lessonFlags" | "livePrompts" | "assertCanManage" | "lessonQuizId" | "readAs"
 > & {
   courseService: Pick<
     ToolServices["courseService"],

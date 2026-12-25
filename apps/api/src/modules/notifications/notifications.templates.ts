@@ -470,6 +470,12 @@ export function renderNotificationTemplate(
       };
       break;
     }
+    case "ai.confirm_asked":
+      inApp = {
+        title: `${stringValue(data, "appName") || "Your AI"} asks you to confirm`,
+        body: stringValue(data, "summary"),
+      };
+      break;
     case "auth.session_revoked":
       inApp = {
         title: "Session revoked",

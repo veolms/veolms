@@ -4,45 +4,6 @@ import { createQuizQuestionRequestSchema } from "./quiz.ts";
 const uuid = z.uuid();
 
 /**
- * VeoAI tools: small, permission-checked jobs that read a course and save
- * drafts. The app calls them through one staff route now; a teacher's own
- * assistant (MCP) calls the same jobs later. Every result is a draft a
- * person publishes: there is no publish tool and no delete tool.
- */
-export const veoAiToolNameSchema = z.enum([
-  "whoami",
-  "check_confirm",
-  "list_my_courses",
-  "get_course_outline",
-  "get_lecture_material",
-  "get_confusion_summary",
-  "get_house_standard",
-  "check_quiz",
-  "save_quiz_draft",
-  "courses_open",
-  "courses_catalogue",
-  "courses_public_page",
-  "courses_home_preview",
-  "courses_check_before_publish",
-  "courses_preview",
-  "courses_uses",
-  "courses_lesson_content",
-  "courses_notes_draft",
-  "courses_notes_link_options",
-  "courses_content_link",
-  "courses_settings",
-  "courses_access_and_price",
-  "courses_include_options",
-  "courses_categories",
-  "courses_media_status",
-  "courses_upload_status",
-  "courses_static_page_status",
-  "courses_bin",
-  "courses_short_links",
-]);
-export type VeoAiToolName = z.infer<typeof veoAiToolNameSchema>;
-
-/**
  * What a person's own AI app sees (chat-first design, section 4): nine
  * plain tools and fifteen doors, one per area and kind. A door takes
  * `{ action, input }`; each action is one toolbox job.
@@ -248,6 +209,8 @@ export const pendingActionAnswerSchema = z.object({
   status: z.literal("waiting_for_confirm"),
   confirmId: uuid,
   summary: z.string(),
+  /** The page in ProCodrr where the person sees it in full and confirms. */
+  link: z.string(),
   expiresAt: z.string(),
   next: z.string(),
 });
@@ -255,10 +218,12 @@ export type PendingActionAnswer = z.infer<typeof pendingActionAnswerSchema>;
 
 export const pendingActionStateSchema = z.enum([
   "waiting",
+  "running",
   "done",
   "cancelled",
   "expired",
   "failed",
+  "undone",
 ]);
 export type PendingActionState = z.infer<typeof pendingActionStateSchema>;
 
@@ -274,8 +239,19 @@ export const checkConfirmOutputSchema = z.object({
       action: z.string(),
       state: pendingActionStateSchema,
       summary: z.string(),
+      /** What it made, once done. */
+      id: uuid.optional(),
+      /** Why it failed. */
+      error: z.string().optional(),
       createdAt: z.string(),
       expiresAt: z.string(),
     }),
   ),
 });
+
+/** What a change gives back: the id of what it made, if anything. */
+export const veoAiActionDoneSchema = z.object({
+  done: z.literal(true),
+  id: uuid.optional(),
+});
+export type VeoAiActionDone = z.infer<typeof veoAiActionDoneSchema>;

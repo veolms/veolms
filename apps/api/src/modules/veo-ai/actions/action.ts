@@ -1,0 +1,201 @@
+import crypto from "node:crypto";
+import {
+  pendingActionDraftSchema,
+  veoAiActionDoneSchema,
+  type PendingActionDraft,
+  type Permission,
+  type VeoAiDoor,
+} from "@veolms/contracts";
+import type { z } from "zod";
+import { AppError } from "../../../lib/errors.ts";
+import type { ToolActor, ToolDefinition } from "../tools/registry.ts";
+import type { ReadToolServices, ToolServices } from "../tools/tool-services.ts";
+import type { AppReader, Call } from "./act-as.ts";
+
+type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly Json[]
+  | { readonly [key: string]: Json };
+
+/** The thing an action touches, as it is right now. */
+export interface Look {
+  /** What will happen, for the chat: no learner names, only codes. */
+  says: string;
+  /** The same with real names, for our own page; `says` when left out. */
+  page?: string;
+  /** Learners can see it. */
+  live?: boolean;
+  /** What the action changes, as it is now. */
+  before?: Record<string, Json>;
+  /** What it will be, when the calls' own fields do not say it. */
+  after?: Record<string, Json>;
+  /** Told on the page, and not part of what must stay the same. */
+  warning?: string;
+}
+
+/** What `look` may read with. */
+export interface LookContext {
+  api: AppReader;
+  actor: ToolActor;
+  services: ReadToolServices;
+}
+
+/**
+ * One thing an AI app may change: how it looks now, and the calls to our own
+ * routes that do it. `change` runs at once; `confirm` always waits for the
+ * person's click; `live` waits only when learners can see the thing.
+ */
+export interface ActionSpec<In> {
+  door: VeoAiDoor;
+  action: string;
+  does: string;
+  example: In;
+  input: z.ZodType<In>;
+  permission: Permission;
+  platformWide?: boolean;
+  mode: "change" | "confirm" | "live";
+  /** Confirm asks again for proof of the person: money and access. */
+  proof?: boolean;
+  perDay?: { limit: number; by: "person" | "course" };
+  look: (context: LookContext, input: In) => Promise<Look>;
+  calls: (input: In, look: Look) => Call[] | Promise<Call[]>;
+  /** What takes it back, from the answers of the calls that were done. */
+  undo?: (input: In, answers: readonly unknown[]) => Call[];
+}
+
+/** `courses_change` + `edit_course` is `courses_edit_course`. */
+const nameOf = (spec: { door: VeoAiDoor; action: string }) =>
+  `${spec.door.replace(/_change$/u, "")}_${spec.action}`;
+
+const courseIdOf = (input: unknown): string | null =>
+  (input as { courseId?: string }).courseId ?? null;
+
+export const contextFor = (
+  services: ReadToolServices,
+  actor: ToolActor,
+): LookContext => ({ api: services.readAs(actor), actor, services });
+
+/** Same content, same text: keys in order, absent keys left out. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join()}]`;
+  if (value && typeof value === "object")
+    return `{${Object.entries(value)
+      .filter(([, inner]) => inner !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : 1))
+      .map(([key, inner]) => `${JSON.stringify(key)}:${canonical(inner)}`)
+      .join()}}`;
+  return JSON.stringify(value ?? null);
+}
+
+/** The fingerprint a Confirm click compares: what the person was shown. */
+export const stampOf = ({ says, page, live, before }: Look): string =>
+  crypto
+    .createHash("sha256")
+    .update(canonical({ says, page, live: live ?? false, before }))
+    .digest("hex");
+
+/** What our page shows line by line: each field that changes. */
+export function changesOf(look: Look, calls: readonly Call[]) {
+  const before = look.before ?? {};
+  const after =
+    look.after ??
+    Object.fromEntries(
+      calls
+        .flatMap((call) => Object.entries(call.body ?? {}))
+        .filter(([key]) => key !== "version" && !key.startsWith("expected")),
+    );
+  const fields = Object.keys(after).length ? after : before;
+  return Object.keys(fields)
+    .map((field) => ({
+      field,
+      before: before[field] ?? null,
+      after: after[field] ?? null,
+    }))
+    .filter((line) => canonical(line.before) !== canonical(line.after));
+}
+
+const doneWith = (answers: readonly unknown[]) => {
+  const { id } = (answers.at(-1) ?? {}) as { id?: unknown };
+  return {
+    done: true as const,
+    ...(typeof id === "string" ? { id } : {}),
+  };
+};
+
+const shorten = (text: string, length: number) =>
+  text.length > length ? `${text.slice(0, length - 1)}…` : text;
+
+function draftOf<In>(
+  spec: ActionSpec<In>,
+  input: In,
+  look: Look,
+): PendingActionDraft {
+  return {
+    courseId: courseIdOf(input),
+    input: input as Record<string, unknown>,
+    stamp: stampOf(look),
+    summary: shorten(look.says, 500),
+    pageSummary: shorten(look.page ?? look.says, 4000),
+    proof: spec.proof ?? false,
+  };
+}
+
+/** An action as a job of the registry: checked, limited and audited there. */
+export function defineAction<In>(
+  spec: ActionSpec<In>,
+): ToolDefinition<In, unknown, ToolServices> & { kind: "change" | "confirm" } {
+  const lookNow = (
+    services: ReadToolServices,
+    actor: ToolActor,
+    input: In,
+  ): Promise<Look> => spec.look(contextFor(services, actor), input);
+  const asksAlways = spec.mode === "confirm";
+  return {
+    name: nameOf(spec),
+    kind: asksAlways ? "confirm" : "change",
+    door: spec.door,
+    action: spec.action,
+    help: { does: spec.does, example: spec.example },
+    // The registry checks the course, and the routes it calls check it all.
+    ownership: { by: "registry" },
+    untrusted: false,
+    input: spec.input,
+    output: asksAlways ? pendingActionDraftSchema : veoAiActionDoneSchema,
+    permission: spec.permission,
+    platformWide: spec.platformWide,
+    perDay: spec.perDay,
+    spec,
+    courseOf: courseIdOf,
+    touches: (_input, output) =>
+      (output as { id?: string }).id ? [(output as { id: string }).id] : [],
+    asks:
+      spec.mode === "live"
+        ? async (services, actor, input) => {
+            const look = await lookNow(services, actor, input);
+            if (!look.live) return null;
+            await spec.calls(input, look);
+            return draftOf(spec, input, look);
+          }
+        : undefined,
+    run: async (services, actor, input) => {
+      const look = await lookNow(services, actor, input);
+      // Built before asking too: a request that cannot run is refused now.
+      const calls = await spec.calls(input, look);
+      if (asksAlways) return draftOf(spec, input, look);
+      if (spec.mode === "live" && look.live)
+        throw new AppError(
+          409,
+          "CONFIRM_NEEDED",
+          "Learners can see this now. Ask again, and it waits for a Confirm.",
+        );
+      const api = services.actAs(actor);
+      const answers: unknown[] = [];
+      for (const call of calls) answers.push(await api.send(call));
+      return doneWith(answers);
+    },
+  };
+}

@@ -20,9 +20,11 @@ export interface AppCaller extends AppReader {
 export interface ActingPerson {
   id: string;
   connectionId?: string | null;
+  /** Where the request came from, for the routes' own limits and logs. */
+  ip?: string;
 }
 
-export type ActAs = (person: ActingPerson, from?: { ip?: string }) => AppCaller;
+export type ActAs = (person: ActingPerson) => AppCaller;
 
 /**
  * Calls our own routes in this process as a person. An AI app's change is
@@ -37,7 +39,7 @@ export function createActAs({
   /** The person as they are now; null when they may no longer act. */
   loadUser: (userId: string) => Promise<AuthenticatedUserContext | null>;
 }): ActAs {
-  return (person, from) => {
+  return (person) => {
     async function call(
       method: Call["method"] | "GET",
       path: string,
@@ -66,7 +68,7 @@ export function createActAs({
           await app.inject({
             method,
             url: `/v1${path}`,
-            remoteAddress: from?.ip,
+            remoteAddress: person.ip,
             ...(body ? { payload: body } : {}),
           }),
       );

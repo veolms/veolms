@@ -11,7 +11,7 @@ export function createVeoAiController(
       const user = request.user!;
       return await runTool(
         deps,
-        { id: user.id, roles: user.roles },
+        { id: user.id, roles: user.roles, ip: request.ip },
         (request.params as { name: string }).name,
         request.body ?? {},
         "app",
