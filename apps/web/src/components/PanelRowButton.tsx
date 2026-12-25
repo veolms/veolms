@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 
 /** The line at the left edge of the row that is open, for a `relative` row. */
 export const openRowLineClasses =
@@ -28,5 +29,20 @@ export function PanelRowButton({
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * At the right end of a row: it opens beside the list. Only a sign. It stays
+ * outside the row's `relative` parts, so that a press on it reaches the row.
+ */
+export function PanelRowArrow() {
+  return (
+    <CaretRight
+      size={14}
+      weight="bold"
+      aria-hidden="true"
+      className="shrink-0 text-(--muted)"
+    />
   );
 }

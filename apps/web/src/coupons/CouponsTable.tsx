@@ -6,6 +6,7 @@ import { Button } from "../components/Button";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import {
   openRowLineClasses,
+  PanelRowArrow,
   PanelRowButton,
 } from "../components/PanelRowButton";
 import { ToggleSwitch } from "../components/ToggleSwitch";
@@ -184,6 +185,7 @@ export function CouponsTable({
                   />
                 ) : null}
               </div>
+              {onEditCoupon ? <PanelRowArrow /> : null}
             </li>
           );
         })}
