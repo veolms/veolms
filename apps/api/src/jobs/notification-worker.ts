@@ -21,6 +21,8 @@ import {
 } from "../modules/notifications/index.ts";
 import { createWorkshopInviteBuilder } from "../modules/workshops/workshop-invites.ts";
 import {
+  forgetWorkshopReminder,
+  isCancelledMeeting,
   listAllLearnerUserIds,
   isWorkshopReminderCurrent,
   listWorkshopAudienceUserIds,
@@ -113,6 +115,10 @@ try {
         ),
       isWorkshopReminderCurrent: (reminder) =>
         isWorkshopReminderCurrent(database, reminder),
+      forgetWorkshopReminder: (reminder) =>
+        forgetWorkshopReminder(database, reminder),
+      isCancelledMeeting: (workshopId) =>
+        isCancelledMeeting(database, workshopId),
       listAllLearnerUserIds: () => listAllLearnerUserIds(database),
       listPermissionHolderUserIds: (permissionKey) =>
         listPlatformPermissionHolderIds(database, permissionKey),

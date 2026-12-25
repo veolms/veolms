@@ -146,6 +146,14 @@ export interface NotificationHandlerDependencies {
     sessionId: string;
     startsAt: string;
   }): Promise<boolean>;
+  /** Lets a reminder that was not sent be queued again for the same start. */
+  forgetWorkshopReminder?(reminder: {
+    sessionId: string;
+    startsAt: string;
+    window: string;
+  }): Promise<void>;
+  /** True once a meeting was called off: nobody is invited to it any more. */
+  isCancelledMeeting?(workshopId: string): Promise<boolean>;
   /** Every learner on the platform, for a workshop announced to everyone. */
   listAllLearnerUserIds?(): Promise<string[]>;
   /** Team members whose roles grant this permission across the platform. */

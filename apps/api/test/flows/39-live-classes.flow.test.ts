@@ -824,6 +824,19 @@ async function openMeeting(title: string) {
   };
 }
 
+/** One round of the reminder worker, which closes cancelled meetings' rooms. */
+async function closeLeftRooms() {
+  const { liveServiceFor } =
+    await import("../../src/modules/live/live.factory.ts");
+  const { WorkshopReminderWorker } =
+    await import("../../src/modules/workshops/workshop-reminder.worker.ts");
+  const service = liveServiceFor(flow.app, flow);
+  await new WorkshopReminderWorker({
+    database: flow.database,
+    closeCancelledRooms: () => service.closeCancelledRooms(),
+  }).runCycle();
+}
+
 await test("a room the live server would not close is closed by the next Cancel, or by the reminder worker", async () => {
   const again = await openMeeting("Cancelled twice");
   const left = await openMeeting("Cancelled once");
@@ -845,15 +858,7 @@ await test("a room the live server would not close is closed by the next Cancel,
   assert.equal(await again.state(), "ended");
 
   assert.ok(livekit.rooms.has(left.room));
-  const { liveServiceFor } =
-    await import("../../src/modules/live/live.factory.ts");
-  const { WorkshopReminderWorker } =
-    await import("../../src/modules/workshops/workshop-reminder.worker.ts");
-  const service = liveServiceFor(flow.app, flow);
-  await new WorkshopReminderWorker({
-    database: flow.database,
-    closeCancelledRooms: () => service.closeCancelledRooms(),
-  }).runCycle();
+  await closeLeftRooms();
   assert.ok(!livekit.rooms.has(left.room), "closed by the worker");
   assert.equal(await left.state(), "ended");
 });
@@ -910,6 +915,21 @@ await test("a token from before the cancellation doesn't bring the room back", a
   });
   assert.equal(told.status, 200, JSON.stringify(told.body));
   assert.ok(!livekit.rooms.has(meeting.room));
+
+  // Again, and this time the live server does not close it when asked.
+  livekit.rooms.set(meeting.room, new Map());
+  livekit.connect(meeting.room, meeting.guest.userId, "live");
+  livekit.failing.add("RoomService/DeleteRoom");
+  await liveWebhook({
+    event: "participant_joined",
+    room: { name: meeting.room, numParticipants: 1 },
+    participant: { identity: meeting.guest.userId },
+  });
+  livekit.failing.clear();
+  assert.ok(livekit.rooms.has(meeting.room));
+  await closeLeftRooms();
+  assert.ok(!livekit.rooms.has(meeting.room), "closed by the worker");
+  assert.equal(await meeting.state(), "ended");
 });
 
 await test("Join doesn't open a new room while a meeting is being ended", async () => {
