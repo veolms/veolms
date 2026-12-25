@@ -179,6 +179,55 @@ test("closing the payment window charges nothing: the course stays locked, and t
   await expectWholeCourseOpen(page, course);
 });
 
+test("a payment found after its window was closed is waited for once, also when 'Pay Now' is pressed again", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({ price: 599 });
+  await academy.signedInLearner("late_payment");
+  // The server keeps the order of a closed window: its payment may still
+  // come. Stood in, as the test gateway knows of none.
+  await page.route(/\/checkout\/orders\/[^/]+\/release$/u, (route) =>
+    route.fulfill({
+      json: { success: true, data: { released: false, status: "pending" } },
+    }),
+  );
+  let charged = false;
+  let opens = false;
+  let looks = 0;
+  await page.route(/\/v1\/orders\/[^/?]+$/u, async (route) => {
+    looks += 1;
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data.status = opens ? "paid" : "pending";
+    await route.fulfill({ response, json: body });
+  });
+  await page.route(/\/checkout\/orders$/u, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (charged) body.data.order.status = "paid";
+    await route.fulfill({ response, json: body });
+  });
+
+  await openCoursePage(page, course);
+  await pricing(page).getByRole("button", { name: "Pay Now" }).click();
+  await paymentWindow(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(pricing(page)).toContainText(
+    "The payment window closed before we heard back from it.",
+  );
+
+  charged = true;
+  await pricing(page).getByRole("button", { name: "Pay Now" }).click();
+  await expect(pricing(page)).toContainText("Payment received");
+  // One look at the order every five seconds, not two.
+  looks = 0;
+  await page.waitForTimeout(11_000);
+  expect(looks).toBeLessThanOrEqual(3);
+
+  opens = true;
+  await expect(page).toHaveURL(new RegExp(`/learn/${course.slug}`, "u"));
+});
+
 test("a free course: 'Enroll for Free' opens every lesson at once, with no payment window", async ({
   page,
   academy,

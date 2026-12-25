@@ -344,6 +344,30 @@ await test("a course workshop counts the guests who are not in the course", asyn
     assert.ok(added.status < 300, JSON.stringify(added.body));
   }
   assert.equal(await invited(), learners + 1);
+
+  // Whoever's access runs out is one or the other at any moment, never both.
+  const { countCourseLearners, countGuestsOutsideCourse } =
+    await import("../../src/modules/workshops/workshops.repository.ts");
+  const counted = async (now: Date) => [
+    (await countCourseLearners(flow.database, [course.id], now)).get(course.id),
+    (await countGuestsOutsideCourse(flow.database, [mixed.id], now)).get(
+      mixed.id,
+    ),
+  ];
+  const expiry = new Date(Date.now() + 60 * 60_000);
+  const enrollment = flow.database
+    .updateTable("enrollments")
+    .where("course_id", "=", course.id)
+    .where("user_id", "=", learner.userId);
+  await enrollment.set({ access_expires_at: expiry }).execute();
+  const [inCourse = 0, guests = 0] = await counted(
+    new Date(expiry.getTime() - 1),
+  );
+  assert.deepEqual(await counted(expiry), [
+    inCourse - 1 || undefined,
+    guests + 1,
+  ]);
+  await enrollment.set({ access_expires_at: null }).execute();
 });
 
 await test("the same list sent twice at once emails each person once", async () => {

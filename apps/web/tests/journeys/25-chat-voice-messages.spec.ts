@@ -226,6 +226,37 @@ async function leaveWhileRecording(page: Page, seconds: number) {
   ).toHaveCount(0);
 }
 
+/**
+ * The recording left behind is on the device. The browser hands it over after
+ * the chat has gone, later on a busy machine, and a page closed before that
+ * has nothing to keep.
+ */
+async function recordingKept(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const request = indexedDB.open("veolms-chat-cache");
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        if (!db.objectStoreNames.contains("entries")) return 0;
+        const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+          const request = db
+            .transaction("entries")
+            .objectStore("entries")
+            .getAllKeys();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        db.close();
+        return keys.filter((key) => String(key).includes(":draft-voice:"))
+          .length;
+      }),
+    )
+    .toBeGreaterThan(0);
+}
+
 test("a recording that met the limit as the chat was left waits in its chat", async ({
   page,
   context,
@@ -294,6 +325,7 @@ test("playing a waiting recording takes over from a sent voice message", async (
     expect(sent.ok(), await sent.text()).toBe(true);
   }
   await leaveWhileRecording(page, 2);
+  await recordingKept(page);
   await page.goto(`/chat/${roomId}`);
   await expect(waitingIn(page)).toBeVisible();
 
@@ -331,6 +363,7 @@ test("a waiting recording this device cannot queue stays until it is delivered, 
   });
   const roomId = await openGroupChat(page, academy);
   await leaveWhileRecording(page, 2);
+  await recordingKept(page);
   await page.goto(`/chat/${roomId}`);
   store.holdUploads = true;
   const uploading = page.waitForRequest(
@@ -470,7 +503,7 @@ test("a waiting recording sent from two tabs at once goes once, and the other ta
   await keepChatFiles(context);
   const roomId = await openGroupChat(page, academy);
   await leaveWhileRecording(page, 1.5);
-  await page.waitForTimeout(500);
+  await recordingKept(page);
   await page.close();
   await holdKeptReads(context);
   const tabs = [await context.newPage(), await context.newPage()];
@@ -509,6 +542,71 @@ test("a waiting recording sent from two tabs at once goes once, and the other ta
   expect(await serverVoiceMessages(tabs[0]!, roomId)).toHaveLength(1);
 });
 
+test("a waiting recording whose Send is pressed twice is sent", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await holdKeptReads(context);
+  const roomId = await openGroupChat(page, academy);
+  await giveReads(page);
+  await leaveWhileRecording(page, 1.5);
+  await recordingKept(page);
+  await page.goto(`/chat/${roomId}`);
+  await giveReads(page);
+  await expect(waitingIn(page)).toBeVisible();
+  // The second press comes while the first still looks the recording up.
+  await page.evaluate(() =>
+    (window as unknown as { holdReads: () => void }).holdReads(),
+  );
+  await waitingIn(page)
+    .getByRole("button", { name: "Send voice message" })
+    .dblclick();
+  await page.waitForTimeout(500);
+  await giveReads(page);
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  await expect(waitingIn(page)).toHaveCount(0);
+});
+
+test("a waiting recording is sent though the browser refuses its lock", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await context.addInitScript(() => {
+    const request = LockManager.prototype.request as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    LockManager.prototype.request = function (
+      this: LockManager,
+      ...args: unknown[]
+    ) {
+      return String(args[0]).startsWith("veolms-chat-draft-voice:")
+        ? Promise.reject(new DOMException("Refused", "SecurityError"))
+        : request.apply(this, args);
+    } as typeof LockManager.prototype.request;
+  });
+  const roomId = await openGroupChat(page, academy);
+  await leaveWhileRecording(page, 1.5);
+  await recordingKept(page);
+  await page.goto(`/chat/${roomId}`);
+  await waitingIn(page)
+    .getByRole("button", { name: "Send voice message" })
+    .click();
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  await expect(waitingIn(page)).toHaveCount(0);
+});
+
 test("sending a recording does not delete a newer one another tab left in the chat", async ({
   page,
   context,
@@ -523,6 +621,7 @@ test("sending a recording does not delete a newer one another tab left in the ch
     other.getByRole("button", { name: "Record voice message" }),
   ).toBeVisible();
   await leaveWhileRecording(page, 1.5);
+  await recordingKept(page);
   await page.goto(`/chat/${roomId}`);
   await expect(waitingIn(page)).toBeVisible();
   await leaveWhileRecording(other, 1.5);
@@ -556,7 +655,7 @@ test("a recording deleted while the kept ones are still being read stays deleted
   await keepChatFiles(context);
   const roomId = await openGroupChat(page, academy);
   await leaveWhileRecording(page, 1.5);
-  await page.waitForTimeout(500);
+  await recordingKept(page);
   await holdKeptReads(context);
   await page.goto(`/chat/${roomId}`);
   // The kept one is not here yet: a newer one takes its place, and goes.

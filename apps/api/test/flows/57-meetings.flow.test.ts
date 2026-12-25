@@ -164,8 +164,12 @@ const { createNotificationProcessor } =
   await import("../../src/modules/notifications/index.ts");
 const { createWorkshopInviteBuilder } =
   await import("../../src/modules/workshops/workshop-invites.ts");
-const { isWorkshopReminderCurrent, listWorkshopAudienceUserIds } =
-  await import("../../src/modules/workshops/workshop-audience.ts");
+const {
+  forgetWorkshopReminder,
+  isCancelledMeeting,
+  isWorkshopReminderCurrent,
+  listWorkshopAudienceUserIds,
+} = await import("../../src/modules/workshops/workshop-audience.ts");
 
 const quiet = {
   level: "silent",
@@ -198,6 +202,11 @@ const worker = createNotificationProcessor({
     isWorkshopReminderCurrent: (
       reminder: Parameters<typeof isWorkshopReminderCurrent>[1],
     ) => isWorkshopReminderCurrent(flow.database, reminder),
+    forgetWorkshopReminder: (
+      reminder: Parameters<typeof forgetWorkshopReminder>[1],
+    ) => forgetWorkshopReminder(flow.database, reminder),
+    isCancelledMeeting: (workshopId: string) =>
+      isCancelledMeeting(flow.database, workshopId),
   },
   recipients: {
     findRecipient: async (id: string) => {
@@ -662,15 +671,34 @@ await test("a reminder still waiting when its meeting is moved or cancelled is n
   assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
   await runWorker();
 
-  const reminded = await flow.database
-    .selectFrom("notifications")
-    .select("deep_link")
-    .where("recipient_user_id", "=", guest.userId)
-    .where("type", "=", "workshop.reminder")
-    .execute();
+  const reminded = async () =>
+    (
+      await flow.database
+        .selectFrom("notifications")
+        .select("deep_link")
+        .where("recipient_user_id", "=", guest.userId)
+        .where("type", "=", "workshop.reminder")
+        .execute()
+    )
+      .map((notice) => notice.deep_link)
+      .sort();
+  const keptLink = `/workshops/${kept.workshop.slug}`;
+  assert.deepEqual(await reminded(), [keptLink]);
+
+  // Back at the old time: reminded now, and nobody a second time.
+  const back = await admin.patch(`/v1/meetings/${moved.workshop.id}`, {
+    startsAt: moved.workshop.sessions[0]!.startsAt,
+  });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  for (let round = 0; round < 2; round += 1) {
+    await reminders.publishDue(
+      new Date(laterToday(2).getTime() - 23 * 60 * 60_000),
+    );
+    await runWorker();
+  }
   assert.deepEqual(
-    reminded.map((notice) => notice.deep_link),
-    [`/workshops/${kept.workshop.slug}`],
+    await reminded(),
+    [keptLink, `/workshops/${moved.workshop.slug}`].sort(),
   );
 });
 
@@ -693,7 +721,7 @@ await test("only a calendar entry that was really sent is moved or taken away", 
     [undefined],
   );
 
-  // Cancelled before the invitation went out: no entry is made at all.
+  // Cancelled before the invitation went out: only the cancellation is told.
   const early = await signedUpLearner(flow, "meetearly");
   const created = await admin.post<Meeting>("/v1/meetings", {
     title: "Off at once",
@@ -704,10 +732,19 @@ await test("only a calendar entry that was really sent is moved or taken away", 
   });
   await admin.post(`/v1/meetings/${created.body.data!.workshop.id}/cancel`);
   await runWorker();
-  assert.deepEqual(mailsFor(early.learner.email, "Off at once").map(methodOf), [
-    undefined,
-    undefined,
-  ]);
+  const told = mailsFor(early.learner.email, "Off at once");
+  assert.deepEqual(told.map(methodOf), [undefined]);
+  assert.match(told[0]!.text, /was cancelled/);
+  const inApp = await flow.database
+    .selectFrom("notifications")
+    .select("type")
+    .where("recipient_user_id", "=", early.userId)
+    .where("type", "like", "workshop.%")
+    .execute();
+  assert.deepEqual(
+    inApp.map((notice) => notice.type),
+    ["workshop.updated"],
+  );
 });
 
 await test("nobody is invited to a meeting that is cancelled in the same moment", async () => {

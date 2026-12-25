@@ -59,7 +59,12 @@ export async function saveHomePageSettings(
       conflict.column("id").doUpdateSet({
         settings: sql`${settings}::jsonb`,
         updated_by: input.updatedBy,
-        updated_at: sql`current_timestamp`,
+        // The version a stale save is told by: read in whole milliseconds, so
+        // two saves within one still have to differ.
+        updated_at: sql`greatest(
+          current_timestamp,
+          home_page_settings.updated_at + interval '1 millisecond'
+        )`,
       }),
     )
     .returning(["settings", "updated_at"])

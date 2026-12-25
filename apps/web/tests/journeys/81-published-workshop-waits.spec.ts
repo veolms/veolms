@@ -237,3 +237,71 @@ test("an old copy waiting for a choice does not stop signing out, unsaved work d
   await expect(saveMyCopy).toBeVisible();
   await expect(title).toHaveValue("Named in this browser");
 });
+
+test("a seat limit typed again while another admin sets a price is the one that is saved", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const learner = await academy.createLearner("seated");
+  await academy.signInAsAdmin();
+  const startsAt = new Date(Date.now() + 8 * 24 * 60 * 60_000);
+  const made = await page.request.post(API, {
+    data: {
+      title: "Gets a price",
+      summary: "A live session.",
+      sessions: [
+        {
+          startsAt: startsAt.toISOString(),
+          endsAt: new Date(startsAt.getTime() + 60 * 60_000).toISOString(),
+          timeZone: "Asia/Kolkata",
+          delivery: "live",
+        },
+      ],
+    },
+  });
+  expect(made.ok(), await made.text()).toBe(true);
+  const { id } = (await made.json()).data as WorkshopAdmin;
+  const address = `${API}/${id}`;
+  const published = await page.request.post(`${address}/publish`, {
+    data: { announce: false },
+  });
+  expect(published.ok(), await published.text()).toBe(true);
+
+  await page.goto(`/workshops/${id}/edit`);
+  await page.getByRole("button", { name: /^More options/u }).click();
+  await page.getByRole("switch", { name: "Paid workshop" }).click();
+  const seats = page.getByRole("spinbutton", { name: "Number of seats" });
+  await page.getByRole("spinbutton", { name: "Price in rupees" }).fill("499");
+  await seats.fill("10");
+  await expect(page.getByText("The new price is not out yet")).toBeVisible();
+
+  // Someone else sets a price; adding a person here reads the workshop again.
+  const priced = await page.request.patch(address, {
+    data: { priceMinor: 29_900 },
+  });
+  expect(priced.ok(), await priced.text()).toBe(true);
+  await page.getByRole("tab", { name: "People" }).click();
+  await page
+    .getByRole("textbox", { name: "Email of the account to add" })
+    .fill(learner.email);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText("1 person")).toBeVisible();
+  await page.getByRole("tab", { name: "Setup" }).click();
+  await expect(page.getByText(/299.* becomes .*499/u)).toBeVisible();
+
+  await seats.fill("25");
+  await expect(seats).toHaveValue("25");
+  await page.getByRole("button", { name: /^Save/u }).click();
+  await expect
+    .poll(
+      async () => {
+        const { capacity, priceMinor } = (
+          await (await page.request.get(address)).json()
+        ).data as WorkshopAdmin;
+        return { capacity, priceMinor };
+      },
+      { timeout: 30_000 },
+    )
+    .toEqual({ capacity: 25, priceMinor: 49_900 });
+});

@@ -74,7 +74,17 @@ async function installFakeBridge(page: Page, files: unknown) {
           });
         } else if (operation === "invoke" && payload.path === "editor:runLab") {
           w["__runs"] = Number(w["__runs"] ?? 0) + 1;
-          reply({ type: "reply", operation, id, status: "success" });
+          reply(
+            w["__runFails"]
+              ? {
+                  type: "reply",
+                  operation,
+                  id,
+                  status: "error",
+                  error: { code: "FAILED", message: "No terminal" },
+                }
+              : { type: "reply", operation, id, status: "success" },
+          );
         } else if (
           operation === "invoke" &&
           payload.path === "editor:readLabFiles" &&
@@ -211,6 +221,73 @@ test("Run after a check that could not read the files keeps saying why", async (
     .toBe(1);
   await expect(results).toContainText("The lab folder is gone");
   await expect(results).not.toContainText("Sending your result…");
+});
+
+test("a failed Run leaves the check's result, and only a refusal closes the lab", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { assignmentId } = await setUpLab(academy, "labrun_runfails");
+  await installFakeBridge(page, [{ path: "index.js", content: WRONG }]);
+
+  await page.goto(`/editor/lab-run?assignment=${assignmentId}`);
+  const check = page.getByRole("button", {
+    name: "Check my answer",
+    exact: true,
+  });
+  const verdict = page.getByRole("heading", { name: "Wrong Answer" });
+  await expect(check).toBeEnabled({ timeout: 60_000 });
+  await check.click();
+  await expect(verdict).toBeVisible({ timeout: 60_000 });
+
+  await page.evaluate(() => {
+    (window as unknown as Record<string, unknown>)["__runFails"] = true;
+  });
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(
+    page.getByText("The lab could not be run. Try again."),
+  ).toBeVisible();
+  await expect(verdict).toBeVisible();
+
+  // The lab is read again when the connection comes back after a while (its
+  // copy is good for a minute).
+  const lab = new RegExp(`/coding-assignments/${assignmentId}(?:\\?|$)`, "u");
+  let reads = 0;
+  let answer: "lost" | "refused" = "lost";
+  await page.route(lab, (route) => {
+    reads += 1;
+    return answer === "lost"
+      ? route.abort("failed")
+      : route.fulfill({
+          status: 403,
+          json: {
+            success: false,
+            error: { code: "FORBIDDEN", message: "You left this course." },
+          },
+        });
+  });
+  const reconnect = async () => {
+    const before = reads;
+    await page.evaluate(() => {
+      const now = Date.now;
+      Date.now = () => now() + 10 * 60_000;
+    });
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await expect.poll(() => reads).toBeGreaterThan(before);
+  };
+  await reconnect();
+  // Asked three times before it is given up.
+  await expect.poll(() => reads, { timeout: 20_000 }).toBe(3);
+  await expect(verdict).toBeVisible();
+
+  answer = "refused";
+  await reconnect();
+  await expect(
+    page.getByRole("heading", { name: "This lab did not open" }),
+  ).toBeVisible();
 });
 
 test("edits to read-only or extra files are reported in one line", async ({

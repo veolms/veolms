@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
+import { runBackgroundScopes } from "@veolms/api-core";
 import { config } from "./config.ts";
 import type { AppServices } from "./services/index.ts";
 import { systemClock, type Clock } from "./lib/clock.ts";
@@ -24,6 +25,8 @@ import { createMediaService } from "./modules/media/media.service.ts";
 import { createAuthorizationService } from "./modules/authorization/authorization.service.ts";
 import { createWorkshopInviteBuilder } from "./modules/workshops/workshop-invites.ts";
 import {
+  forgetWorkshopReminder,
+  isCancelledMeeting,
   listAllLearnerUserIds,
   isWorkshopReminderCurrent,
   listWorkshopAudienceUserIds,
@@ -44,6 +47,10 @@ import {
 } from "./modules/chat/index.ts";
 import { createTaskReminders } from "./modules/tasks/tasks.reminder.ts";
 import { createStorageService } from "./modules/storage/index.ts";
+import {
+  purgeOldVisits,
+  VISITS_PAST_KEEPING,
+} from "./modules/campaign-tracking/index.ts";
 import { createWhatsAppService } from "./modules/whatsapp/index.ts";
 import {
   createWhatsAppCampaignSender,
@@ -189,6 +196,8 @@ export function registerBackgroundJobs(
       ? startStorageRecount(app, database)
       : null;
 
+  const stopVisitCleanup = startVisitCleanup(app, database);
+
   // "Import from YouTube": off unless an operator turns it on, because it
   // downloads and packages video on this host.
   let stopYoutubeImportWorker: (() => Promise<void>) | null = null;
@@ -272,6 +281,7 @@ export function registerBackgroundJobs(
     await stopChatRetention?.();
     await stopChatTaskReminders?.();
     await stopStorageRecount?.();
+    await stopVisitCleanup();
     await stopWhatsAppSweep?.();
     await stopWhatsAppCampaigns?.();
     await stopYoutubeImportWorker?.();
@@ -556,6 +566,60 @@ function startStorageRecount(
     runCycle,
     config.STORAGE_RECOUNT_INTERVAL_MINUTES * 60 * 1000,
   );
+  timer.unref();
+
+  return async () => {
+    stopped = true;
+    clearTimeout(first);
+    clearInterval(timer);
+    await activeCycle;
+  };
+}
+
+const VISIT_CLEANUP_JOB = "site-visit-cleanup";
+const VISIT_CLEANUP_FIRST_RUN_MS = 10 * 60 * 1000;
+const VISIT_CLEANUP_BATCH = 5_000;
+
+/**
+ * Once a day, deletes visits older than 13 months, a few thousand at a time.
+ * Every instance runs its own timer; that is safe (each batch only removes
+ * rows still there).
+ */
+function startVisitCleanup(
+  app: FastifyInstance,
+  database: Kysely<Database>,
+): () => Promise<void> {
+  let stopped = false;
+  let activeCycle: Promise<void> | null = null;
+
+  const runCycle = () => {
+    if (stopped || activeCycle) return;
+    activeCycle = (async () => {
+      try {
+        await runBackgroundScopes(
+          VISIT_CLEANUP_JOB,
+          async () => {
+            let deleted: number;
+            do {
+              deleted = await purgeOldVisits(database, VISIT_CLEANUP_BATCH);
+            } while (!stopped && deleted === VISIT_CLEANUP_BATCH);
+          },
+          { table: "site_visits", due: VISITS_PAST_KEEPING },
+        );
+      } catch (error) {
+        app.log.error(
+          { err: error, job: VISIT_CLEANUP_JOB },
+          "Visit clean-up failed",
+        );
+      }
+    })().finally(() => {
+      activeCycle = null;
+    });
+  };
+
+  const first = setTimeout(runCycle, VISIT_CLEANUP_FIRST_RUN_MS);
+  first.unref();
+  const timer = setInterval(runCycle, DAY_MS);
   timer.unref();
 
   return async () => {
@@ -910,6 +974,10 @@ function startInlineNotificationLoop(
         ),
       isWorkshopReminderCurrent: (reminder) =>
         isWorkshopReminderCurrent(database, reminder),
+      forgetWorkshopReminder: (reminder) =>
+        forgetWorkshopReminder(database, reminder),
+      isCancelledMeeting: (workshopId) =>
+        isCancelledMeeting(database, workshopId),
       listAllLearnerUserIds: () => listAllLearnerUserIds(database),
       listPermissionHolderUserIds: (permissionKey) =>
         listPlatformPermissionHolderIds(database, permissionKey),
