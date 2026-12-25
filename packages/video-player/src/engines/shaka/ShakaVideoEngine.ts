@@ -36,6 +36,7 @@ import {
   evaluateCodecSpeedCapability,
   isHandheldDevice,
   noteAv1Failure,
+  videoCodecSettled,
   preferredVideoCodecs,
   queryPlaybackCodecCapability,
   videoCodecOverride,
@@ -3132,6 +3133,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     markPlayback("shaka-load", { id: source.id });
 
     try {
+      await videoCodecSettled();
+      if (!this.isCurrentOperation(generation)) return;
       // Prepared out of sight (a hovered or next lesson): switch to it.
       if (clean) markPlayback("clean-load", { interruptions });
       const standbySession = clean ? null : await this.readyStandbyFor(source);

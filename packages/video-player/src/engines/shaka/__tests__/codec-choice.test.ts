@@ -23,6 +23,7 @@ import {
   readOverrideFromAddress,
   resetVideoCodecChoiceForTests,
   setVideoCodecOverride,
+  videoCodecSettled,
   type MediaCapabilityInfoLike,
 } from "../codec-choice";
 import {
@@ -413,6 +414,72 @@ describe("browsers where Shaka decrypts lessons in page script", () => {
       assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
     });
   }
+});
+
+describe("waiting for the first codec answer", () => {
+  const never = () => new Promise<MediaCapabilityInfoLike>(() => undefined);
+  const WINDOWS_CHROME = {
+    vendor: "Google Inc.",
+    platform: "Win32",
+    userAgent:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+  };
+  async function waited(): Promise<number> {
+    const start = performance.now();
+    await videoCodecSettled();
+    return performance.now() - start;
+  }
+  const DAY_MS = 24 * 3600 * 1000;
+
+  it("does not wait when the codec is already known", async () => {
+    browser(WINDOWS_CHROME, never);
+    deviceDecided("av1");
+    assert.ok((await waited()) < 100, "a fresh decision");
+
+    store.clear();
+    resetVideoCodecChoiceForTests();
+    setVideoCodecOverride("h264");
+    assert.ok((await waited()) < 100, "the override");
+
+    store.clear();
+    store.set("veolms.av1Off", JSON.stringify({ at: Date.now() }));
+    assert.ok((await waited()) < 100, "AV1 turned off");
+
+    store.clear();
+    browser(IPHONE_SAFARI, never);
+    assert.ok((await waited()) < 100, "decryption in page script");
+  });
+
+  it("waits for a late answer", async () => {
+    browser(WINDOWS_CHROME, async () => {
+      await new Promise((done) => setTimeout(done, 60));
+      return AV1_IN_HARDWARE;
+    });
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+    await videoCodecSettled();
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+
+  it("waits for the new answer when the stored one is too old", async () => {
+    browser(WINDOWS_CHROME);
+    store.set(
+      "veolms.videoCodec",
+      JSON.stringify({
+        choice: "h264",
+        reason: "not-supported",
+        at: Date.now() - 8 * DAY_MS,
+      }),
+    );
+    await videoCodecSettled();
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+
+  it("goes on without an answer after a quarter of a second", async () => {
+    browser(WINDOWS_CHROME, never);
+    const ms = await waited();
+    assert.ok(ms > 200 && ms < 1_000, `waited ${ms} ms`);
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+  });
 });
 
 describe("AV1 that fails to decode", () => {

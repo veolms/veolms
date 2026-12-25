@@ -21,6 +21,7 @@ import {
   startEarlyShakaPreload,
   type EarlyShakaPreloadSession,
 } from "../shaka-early-preload";
+import { resetVideoCodecChoiceForTests } from "../codec-choice";
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -33,8 +34,16 @@ class StandInPlayer {
   }
   /** The video this player was given to preload. */
   loading: string | null = null;
+  /** The video codecs it was set to prefer when that began. */
+  loadingCodecs: string[] = [];
+  private preferredVideo: { codec: string }[] = [];
+  configure(configuration: { preferredVideo?: { codec: string }[] }) {
+    this.preferredVideo = configuration.preferredVideo ?? this.preferredVideo;
+    return true;
+  }
   async preload(src: string) {
     this.loading = src;
+    this.loadingCodecs = this.preferredVideo.map(({ codec }) => codec);
     return { destroy: async () => undefined };
   }
   async destroy() {
@@ -139,6 +148,34 @@ it("two overlapping preloads never leave one lesson's video under another lesson
   assert.deepEqual(slot.mismatches, []);
   for (const session of [for19, for21]) {
     if (session?.player) assert.equal(holding(session), session.manifestUrl);
+  }
+});
+
+it("the first preload on a device waits for the browser's answer about AV1", async () => {
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      mediaCapabilities: {
+        decodingInfo: async () => {
+          await sleep(40);
+          return { supported: true, smooth: true, powerEfficient: true };
+        },
+      },
+    },
+  });
+  resetVideoCodecChoiceForTests();
+  try {
+    const session = await startEarlyShakaPreload(lesson(1), {
+      runtimeLoader: shakaLoadsAfter(0),
+    });
+    const player = session?.player as unknown as StandInPlayer;
+    assert.equal(player.loading, lesson(1).src);
+    assert.deepEqual(player.loadingCodecs, ["av01", "avc1"]);
+  } finally {
+    if (navigator) Object.defineProperty(globalThis, "navigator", navigator);
+    resetVideoCodecChoiceForTests();
   }
 });
 
