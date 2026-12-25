@@ -36,7 +36,7 @@ const CRITICAL_MARKER = "data-critical-css";
 const DEFERRED_MARKER = "data-deferred-style";
 const RAW_TEXT_ELEMENTS = new Set(["script", "style", "textarea", "title"]);
 
-class PageError extends Error {}
+export class PageError extends Error {}
 
 // ---------------------------------------------------------------------------
 // HTML scanning
@@ -94,8 +94,11 @@ const readAttributes = (html, start) => {
   return null;
 };
 
-/** Every start tag of the document, with raw-text element contents skipped. */
-const scanElements = (html) => {
+/**
+ * Every start tag of the document, with raw-text element contents skipped.
+ * `throughHead`: stop once `</head>` is read.
+ */
+const scanElements = (html, { throughHead = false } = {}) => {
   const elements = [];
   let index = 0;
   while (index < html.length) {
@@ -125,6 +128,7 @@ const scanElements = (html) => {
         stop: close + 1,
       });
       index = close + 1;
+      if (throughHead && elements.at(-1).tag === "head") break;
       continue;
     }
     const tagMatch = /^[a-zA-Z][^\s/>]*/u.exec(
@@ -184,7 +188,7 @@ const addScriptTokens = (script, tokens) => {
   }
 };
 
-const collectPageTokens = (elements) => {
+export const collectPageTokens = (elements) => {
   const tokens = {
     tags: new Set(),
     ids: new Set(),
@@ -544,15 +548,13 @@ const stylesheetPath = (clientDirectory, href) => {
   return resolved;
 };
 
-const processPage = async ({
-  clientDirectory,
-  pagePath,
-  stylesheets,
-  sharedTokens,
-  sharedCriticalCss,
-}) => {
-  const html = await readFile(pagePath, "utf8");
-  const elements = scanElements(html);
+/**
+ * Where a page's deferred stylesheets are, from one reading of it. The plan
+ * holds offsets and its own copies of a few strings, not the page: a
+ * lesson page is read, set aside and read again once the CSS of all of them
+ * is known. Null for a page processed before.
+ */
+const planPage = (html, elements) => {
   const head = findHead(elements);
   const headElements = elements.filter(
     (item) => item.start >= head.start && item.stop <= head.end,
@@ -567,7 +569,7 @@ const processPage = async ({
         ),
     )
   ) {
-    return { alreadyDone: true };
+    return null;
   }
 
   const stylesheetLinks = headElements.filter(
@@ -603,48 +605,74 @@ const processPage = async ({
     throw new PageError("no styles-*.css stylesheet link in <head>");
   }
 
-  const tokens = sharedTokens ?? collectPageTokens(elements);
+  return {
+    // How far `</head>` is from the end of the page.
+    afterHead: html.length - head.end,
+    links: deferred.map((link) => ({
+      start: link.start,
+      stop: link.stop,
+      href: ownCopy(attribute(link, "href")),
+      attributes: link.attributes.map(({ name, value }) => ({
+        name: ownCopy(name),
+        value: ownCopy(value),
+      })),
+    })),
+  };
+};
+
+/** One reading of a page: its plan and the names its markup uses. */
+export const readPage = (html) => {
+  const elements = scanElements(html);
+  const plan = planPage(html, elements);
+  return { plan, tokens: plan ? collectPageTokens(elements) : null };
+};
+
+/** A stylesheet of the build, parsed once and kept in `stylesheets`. */
+const loadStylesheet = async (clientDirectory, href, stylesheets) => {
+  const filePath = stylesheetPath(clientDirectory, href);
+  let stylesheet = stylesheets.get(filePath);
+  if (!stylesheet) {
+    let source;
+    try {
+      source = await readFile(filePath, "utf8");
+    } catch {
+      throw new PageError(`stylesheet ${href} does not exist in the build`);
+    }
+    stylesheet = {
+      root: postcss.parse(source, { from: filePath }),
+      bytes: Buffer.byteLength(source),
+      gzipBytes: gzipSync(source).length,
+    };
+    stylesheets.set(filePath, stylesheet);
+  }
+  return stylesheet;
+};
+
+/** What a stylesheet gives the pages that use `tokens`. */
+export const pickCriticalCss = async (
+  clientDirectory,
+  href,
+  stylesheets,
+  tokens,
+) => {
+  const stylesheet = await loadStylesheet(clientDirectory, href, stylesheets);
+  const css = extractCriticalCss(stylesheet.root, tokens);
+  if (/<\/style/iu.test(css)) {
+    throw new PageError(`the CSS from ${href} contains "</style"`);
+  }
+  return {
+    css,
+    gzipBytes: gzipSync(css).length,
+    deferredBytes: stylesheet.bytes,
+    deferredGzipBytes: stylesheet.gzipBytes,
+  };
+};
+
+/** The page with each planned stylesheet inlined (`critical`: by href). */
+export const applyCriticalCss = (html, plan, critical) => {
   let output = html;
-  let inlinedBytes = 0;
-  let inlinedGzipBytes = 0;
-  let deferredBytes = 0;
-  let deferredGzipBytes = 0;
-
   // Replace from the end so earlier offsets stay valid.
-  for (const link of [...deferred].reverse()) {
-    const href = attribute(link, "href");
-    const filePath = stylesheetPath(clientDirectory, href);
-    let stylesheet = stylesheets.get(filePath);
-    if (!stylesheet) {
-      let source;
-      try {
-        source = await readFile(filePath, "utf8");
-      } catch {
-        throw new PageError(`stylesheet ${href} does not exist in the build`);
-      }
-      stylesheet = {
-        root: postcss.parse(source, { from: filePath }),
-        bytes: Buffer.byteLength(source),
-        gzipBytes: gzipSync(source).length,
-      };
-      stylesheets.set(filePath, stylesheet);
-    }
-    // Pages that share their tokens share what is taken from each sheet.
-    let critical = sharedTokens ? sharedCriticalCss.get(filePath) : undefined;
-    if (!critical) {
-      const css = extractCriticalCss(stylesheet.root, tokens);
-      critical = { css, gzipBytes: gzipSync(css).length };
-      if (sharedTokens) sharedCriticalCss.set(filePath, critical);
-    }
-    const criticalCss = critical.css;
-    if (/<\/style/iu.test(criticalCss)) {
-      throw new PageError(`the CSS from ${href} contains "</style"`);
-    }
-    inlinedBytes += Buffer.byteLength(criticalCss);
-    inlinedGzipBytes += critical.gzipBytes;
-    deferredBytes += stylesheet.bytes;
-    deferredGzipBytes += stylesheet.gzipBytes;
-
+  for (const link of [...plan.links].reverse()) {
     const otherAttributes = link.attributes
       .filter(
         ({ name }) =>
@@ -654,34 +682,97 @@ const processPage = async ({
         value === "" ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`,
       )
       .join("");
-    const safeHref = escapeAttribute(href);
+    const safeHref = escapeAttribute(link.href);
     const replacement =
-      `<style ${CRITICAL_MARKER}="${safeHref}">${criticalCss}</style>` +
+      `<style ${CRITICAL_MARKER}="${safeHref}">${critical.get(link.href).css}</style>` +
       `<link rel="stylesheet" href="${safeHref}"${otherAttributes} media="print" ${DEFERRED_MARKER}="" onload="this.media='all'"/>` +
       `<noscript><link rel="stylesheet" href="${safeHref}"${otherAttributes}/></noscript>`;
     output =
       output.slice(0, link.start) + replacement + output.slice(link.stop);
   }
 
-  // The result must still parse with the same head.
-  findHead(scanElements(output));
-  await writeFile(pagePath, output);
+  // The result must still parse with the same head. Only the head changed,
+  // so reading up to its end is enough: what follows was read before.
+  const head = findHead(scanElements(output, { throughHead: true }));
+  if (output.length - head.end !== plan.afterHead) {
+    throw new PageError("</head> moved while the CSS was inlined");
+  }
+  return output;
+};
 
-  return {
-    alreadyDone: false,
-    inlinedBytes,
-    inlinedGzipBytes,
-    deferredBytes,
-    deferredGzipBytes,
-    deferredCount: deferred.length,
+const processPage = async ({
+  clientDirectory,
+  pagePath,
+  stylesheets,
+  shared,
+}) => {
+  const html = await readFile(pagePath, "utf8");
+  const { plan, tokens } = readPage(html);
+  if (!plan) return { alreadyDone: true };
+
+  // Pages that share their tokens share what is taken from each sheet.
+  const critical = shared?.critical ?? new Map();
+  for (const { href } of plan.links) {
+    if (critical.has(href)) continue;
+    critical.set(
+      href,
+      await pickCriticalCss(
+        clientDirectory,
+        href,
+        stylesheets,
+        shared?.tokens ?? tokens,
+      ),
+    );
+  }
+  await writeFile(pagePath, applyCriticalCss(html, plan, critical));
+  return { alreadyDone: false, ...summarizeCriticalCss(plan, critical) };
+};
+
+export const summarizeCriticalCss = (plan, critical) => {
+  const totals = {
+    inlinedBytes: 0,
+    inlinedGzipBytes: 0,
+    deferredBytes: 0,
+    deferredGzipBytes: 0,
+    deferredCount: plan.links.length,
   };
+  for (const { href } of plan.links) {
+    const picked = critical.get(href);
+    totals.inlinedBytes += Buffer.byteLength(picked.css);
+    totals.inlinedGzipBytes += picked.gzipBytes;
+    totals.deferredBytes += picked.deferredBytes;
+    totals.deferredGzipBytes += picked.deferredGzipBytes;
+  }
+  return totals;
 };
 
 /** A string of its own, not a view into the larger string it was cut from. */
-const ownCopy = (text) => Buffer.from(text, "utf8").toString("utf8");
+export const ownCopy = (text) => Buffer.from(text, "utf8").toString("utf8");
+
+export const createTokens = () => ({
+  tags: new Set(),
+  ids: new Set(),
+  classes: new Set(),
+  attributes: new Set(),
+});
+
+/** Adds one set of names to another. */
+export const addTokens = (into, from) => {
+  for (const kind of Object.keys(into)) {
+    for (const token of from[kind]) {
+      // A token is a slice of its page's HTML, and V8 keeps the whole
+      // page alive behind a slice: kept as it is, every lesson page of a
+      // course stayed in memory (the Node.js course's 686 pages ran a
+      // refresh out of memory). A copy keeps only the token.
+      if (!into[kind].has(token)) into[kind].add(ownCopy(token));
+    }
+  }
+  return into;
+};
 
 /** A course's lesson pages: `learn/<course>/<lesson>/index.html`. */
-const isLessonPage = (page) => /^learn\/[^/]+\/[^/]+\/index\.html$/u.test(page);
+export const isLessonPage = (page) =>
+  /^learn\/[^/]+\/[^/]+\/index\.html$/u.test(page);
 
 /**
  * Every lesson page is the same screen with another lesson in it, and a
@@ -690,26 +781,13 @@ const isLessonPage = (page) => /^learn\/[^/]+\/[^/]+\/index\.html$/u.test(page);
  * of everything any of them uses instead, picked out once: a little more
  * than one page needs, and the same for each.
  */
-const collectSharedTokens = async (root, pages) => {
-  const shared = {
-    tags: new Set(),
-    ids: new Set(),
-    classes: new Set(),
-    attributes: new Set(),
-  };
+const collectSharedTokens = async (pages) => {
+  const shared = createTokens();
   for (const pagePath of pages) {
-    const tokens = collectPageTokens(
-      scanElements(await readFile(pagePath, "utf8")),
+    addTokens(
+      shared,
+      collectPageTokens(scanElements(await readFile(pagePath, "utf8"))),
     );
-    for (const kind of Object.keys(shared)) {
-      for (const token of tokens[kind]) {
-        // A token is a slice of its page's HTML, and V8 keeps the whole
-        // page alive behind a slice: kept as it is, every lesson page of a
-        // course stayed in memory (the Node.js course's 686 pages ran a
-        // refresh out of memory). A copy keeps only the token.
-        if (!shared[kind].has(token)) shared[kind].add(ownCopy(token));
-      }
-    }
   }
   return shared;
 };
@@ -733,9 +811,8 @@ export async function inlineCriticalCss(
     isLessonPage(relative(pagePath)),
   );
   const lessonTokens =
-    lessonPages.length > 1
-      ? await collectSharedTokens(root, lessonPages)
-      : undefined;
+    lessonPages.length > 1 ? await collectSharedTokens(lessonPages) : undefined;
+  // Picked once per stylesheet for all lesson pages.
   const lessonCriticalCss = new Map();
   const stylesheets = new Map();
   for (const pagePath of pages) {
@@ -747,8 +824,9 @@ export async function inlineCriticalCss(
         clientDirectory: root,
         pagePath,
         stylesheets,
-        sharedTokens: shared ? lessonTokens : undefined,
-        sharedCriticalCss: lessonCriticalCss,
+        shared: shared
+          ? { tokens: lessonTokens, critical: lessonCriticalCss }
+          : undefined,
       });
     } catch (error) {
       if (error instanceof PageError) {
