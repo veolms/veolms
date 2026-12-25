@@ -132,6 +132,101 @@ test("a note refused after its report was opened again comes back as a note", as
   await expect(panel.getByRole("button", { name: "Add note" })).toBeEnabled();
 });
 
+/** Messages wait at the server's door until `refuse` turns the next away. */
+async function holdMessages(page: Page) {
+  const waiting: (() => void)[] = [];
+  await page.route(
+    /\/support\/tickets\/[^/]+\/messages(?:\?|$)/u,
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await new Promise<void>((answer) => waiting.push(answer));
+      return route.abort();
+    },
+  );
+  return {
+    sent: () => expect.poll(() => waiting.length).toBeGreaterThan(0),
+    refuse: async () => {
+      const failed = page.waitForEvent("requestfailed", (request) =>
+        /\/messages(?:\?|$)/u.test(request.url()),
+      );
+      waiting.shift()!();
+      await failed;
+    },
+  };
+}
+
+test("refused words come back as what they were sent as, whatever was chosen meanwhile", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { panel, heading, note, open, first, second } = await openTwoReports(
+    page,
+    context,
+    academy,
+    "refused_modes",
+  );
+  const { sent, refuse } = await holdMessages(page);
+  const reply = panel.getByRole("textbox", { name: "Your reply" });
+  const tab = (name: string) => panel.getByRole("tab", { name });
+  const away = async () => {
+    await open(second.content);
+    await expect(heading(second.content)).toBeVisible();
+  };
+  const back = async () => {
+    await open(first.content);
+    await expect(heading(first.content)).toBeVisible();
+  };
+
+  // A note, left with the other kind chosen: never a reply to the student.
+  await tab("Internal note").click();
+  await note.click();
+  await page.keyboard.type(NOTE);
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await sent();
+  await tab("Reply to student").click();
+  await away();
+  await refuse();
+  await back();
+  await expect(note).toContainText(NOTE);
+
+  // The same with the report still open.
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await sent();
+  await tab("Reply to student").click();
+  await expect(reply).toContainText(NOTE);
+  await refuse();
+  await expect(note).toContainText(NOTE);
+
+  // Words half written while it is on its way keep their own kind.
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await sent();
+  await away();
+  await back();
+  await tab("Reply to student").click();
+  await reply.click();
+  await page.keyboard.type("Dear learner");
+  await away();
+  await refuse();
+  await back();
+  await expect(reply).toContainText("Dear learner");
+  await expect(reply).not.toContainText(NOTE);
+
+  // And a reply, left with the note chosen, is still a reply.
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+  await sent();
+  await tab("Internal note").click();
+  await away();
+  await refuse();
+  await back();
+  // The note refused before it waited longer: it is shown first.
+  await expect(note).toContainText(NOTE);
+  await expect(note).not.toContainText("Dear learner");
+  await page.unroute(/\/support\/tickets\/[^/]+\/messages(?:\?|$)/u);
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await expect(reply).toContainText("Dear learner");
+});
+
 test("unsaved text of a legal page is asked about first", async ({
   page,
   academy,

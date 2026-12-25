@@ -51,6 +51,10 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   const ownerRef = useRef(userId);
   ownerRef.current ??= userId;
   const owner = ownerRef.current;
+  // Another account signed in, in another tab: this code is not theirs, so it
+  // is kept neither under the first account nor on the server, now theirs.
+  const keepsNothing = useRef(preview);
+  keepsNothing.current = preview || Boolean(userId && userId !== owner);
 
   const initial = useMemo(() => {
     const server = lesson.draft;
@@ -122,14 +126,14 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
 
   const keepOnDevice = useCallback(
     (current: CodingFile[]) =>
-      preview ||
+      keepsNothing.current ||
       writeDeviceDraft(owner, assignmentId, {
         versionId,
         files: editableOnly(current),
         savedAt: Date.now(),
         serverAt: serverAt.current || undefined,
       }),
-    [owner, assignmentId, versionId, preview],
+    [owner, assignmentId, versionId],
   );
 
   // Kept on the device a moment after every change.
@@ -149,6 +153,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   useEffect(() => {
     if (preview) return undefined;
     const timer = window.setTimeout(() => {
+      if (keepsNothing.current) return;
       const current = editableOnly(filesRef.current);
       const text = JSON.stringify(current);
       if (saving.current) return;
@@ -189,7 +194,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   }, [assignmentId, versionId, files, keepOnDevice, preview]);
 
   const flushToServer = useCallback(() => {
-    if (preview) return;
+    if (keepsNothing.current) return;
     const current = JSON.stringify(editableOnly(filesRef.current));
     if (current === serverSnapshot.current) return;
     serverSnapshot.current = current;
@@ -197,7 +202,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
       versionId,
       files: editableOnly(filesRef.current),
     });
-  }, [assignmentId, versionId, preview]);
+  }, [assignmentId, versionId]);
 
   // Leaving the lesson, closing the tab, or switching apps on a phone.
   useEffect(() => {
