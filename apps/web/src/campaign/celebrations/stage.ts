@@ -37,6 +37,16 @@ export interface Scene {
 const layerFor = (origin: HTMLElement | null) =>
   origin?.closest("dialog, [role='dialog']") ? "1300" : "49";
 
+/**
+ * The page beside the sidebar. The frame has no box of its own on a phone and
+ * in the edge-to-edge layout (`display: contents`); the page in it has one.
+ */
+function pageArea(): HTMLElement | undefined {
+  const frame = document.querySelector<HTMLElement>(".courses-main-frame");
+  const page = document.querySelector<HTMLElement>(".courses-main");
+  return [frame, page].find((element) => element?.offsetWidth) ?? undefined;
+}
+
 const radiusOf = (value: string) => Number.parseFloat(value) || 0;
 
 /** A rounded rectangle, also for browsers without `roundRect`. */
@@ -61,7 +71,7 @@ export function createStage(origin: HTMLElement | null) {
   const context = canvas.getContext("2d");
   if (!context) return undefined;
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
-  const area = document.querySelector<HTMLElement>(".courses-main-frame");
+  const area = pageArea();
   const areaStyle = area ? getComputedStyle(area) : undefined;
   const corners = [
     radiusOf(areaStyle?.borderTopLeftRadius ?? ""),
