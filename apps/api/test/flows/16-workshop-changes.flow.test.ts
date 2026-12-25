@@ -13,6 +13,8 @@ import {
   startFlowApp,
   type FlowClient,
 } from "./setup/flow-app.ts";
+import { createCourse } from "./setup/flow-courses.ts";
+import { whileWorkshopChanges } from "./setup/row-lock.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -240,6 +242,41 @@ await test("a new time saved with a new price tells whom the workshop was for", 
   // The number that stood on the Save button.
   assert.equal(told.length, before.body.data?.invitedCount);
   assert.ok(told.length > 0);
+});
+
+await test("a new time saved while a colleague changes the course tells that course's learners", async () => {
+  const workshop = await publishedWorkshop(admin, "Two editors");
+  const course = await createCourse(flow, { pricing: "free" });
+  const session = workshop.sessions[0]!;
+  const start = new Date(new Date(session.startsAt).getTime() + DAY);
+  const saved = await whileWorkshopChanges(
+    flow.database,
+    workshop.id,
+    (trx) =>
+      trx
+        .updateTable("workshops")
+        .set({ course_id: course.id })
+        .where("id", "=", workshop.id)
+        .execute(),
+    () =>
+      admin.patch(`/v1/workshops/admin/${workshop.id}`, {
+        sessions: [
+          {
+            id: session.id,
+            startsAt: start.toISOString(),
+            endsAt: new Date(start.getTime() + HOUR).toISOString(),
+            timeZone: session.timeZone,
+            joinUrl: "https://meet.google.com/chg-test-abc",
+          },
+        ],
+      }),
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const [event] = await updates(workshop.id);
+  assert.deepEqual(
+    (event!.payload as { audienceBefore: unknown }).audienceBefore,
+    { courseId: course.id, priceMinor: null },
+  );
 });
 
 await flow.close();

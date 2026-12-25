@@ -16,6 +16,7 @@ import {
 } from "./modules/commerce/webhooks/payment-event.queue.ts";
 import { CommerceFulfillmentScheduler } from "./modules/commerce/fulfillment/fulfillment.scheduler.ts";
 import { LearningReminderWorker } from "./modules/learning-progress/learning-reminder.worker.ts";
+import { liveServiceFor } from "./modules/live/live.factory.ts";
 import { WorkshopReminderWorker } from "./modules/workshops/workshop-reminder.worker.ts";
 import { createWorkshopsService } from "./modules/workshops/workshops.service.ts";
 import { createMarketingSender } from "./modules/marketing/marketing-sender.ts";
@@ -24,6 +25,7 @@ import { createAuthorizationService } from "./modules/authorization/authorizatio
 import { createWorkshopInviteBuilder } from "./modules/workshops/workshop-invites.ts";
 import {
   listAllLearnerUserIds,
+  isWorkshopReminderCurrent,
   listWorkshopAudienceUserIds,
 } from "./modules/workshops/workshop-audience.ts";
 import { listPlatformPermissionHolderIds } from "./modules/authorization/authorization.repository.ts";
@@ -138,10 +140,12 @@ export function registerBackgroundJobs(
     authorization: createAuthorizationService(database),
     paymentGateways: services.paymentGateways,
   });
+  const live = liveServiceFor(app, { database, services });
   const workshopReminderWorker = new WorkshopReminderWorker({
     database,
     logger: app.log,
     markReadyRecordings: (now) => workshopsService.markReadyRecordings(now),
+    closeCancelledRooms: () => live.closeCancelledRooms(),
   });
   workshopReminderWorker.start();
 
@@ -904,6 +908,8 @@ function startInlineNotificationLoop(
           (courseId) => audience.listActiveUserIdsForCourse(courseId),
           before,
         ),
+      isWorkshopReminderCurrent: (reminder) =>
+        isWorkshopReminderCurrent(database, reminder),
       listAllLearnerUserIds: () => listAllLearnerUserIds(database),
       listPermissionHolderUserIds: (permissionKey) =>
         listPlatformPermissionHolderIds(database, permissionKey),

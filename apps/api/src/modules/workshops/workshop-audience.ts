@@ -43,6 +43,21 @@ export async function listWorkshopAudienceUserIds(
   return [...everyone];
 }
 
+/** Whether a queued reminder is still true: published, starting then. */
+export async function isWorkshopReminderCurrent(
+  database: DatabaseExecutor,
+  reminder: { workshopId: string; sessionId: string; startsAt: string },
+): Promise<boolean> {
+  const [workshop, session] = await Promise.all([
+    repository.findWorkshopById(database, reminder.workshopId),
+    repository.findSession(database, reminder.workshopId, reminder.sessionId),
+  ]);
+  return (
+    workshop?.status === "published" &&
+    session?.starts_at.getTime() === Date.parse(reminder.startsAt)
+  );
+}
+
 /** Every learner on the platform (see `listAllLearnerUserIds`). */
 export async function listAllLearnerUserIds(
   database: DatabaseExecutor,

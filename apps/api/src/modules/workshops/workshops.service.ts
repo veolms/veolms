@@ -145,6 +145,10 @@ export interface WorkshopsService {
     session: repository.WorkshopSessionRow;
     isHost: boolean;
   }>;
+  /** Whether this is a meeting that was cancelled, read now. */
+  isCancelledMeeting(workshopId: string): Promise<boolean>;
+  /** Sessions of cancelled meetings whose room still runs. */
+  listCancelledMeetingRooms(): Promise<string[]>;
   /** Attach (or clear) a session's recording; registrants are told once it is ready. */
   setRecording(
     workshopId: string,
@@ -281,6 +285,10 @@ function importDecider(lookup: {
 
 function notFound(): AppError {
   return new AppError(404, "WORKSHOP_NOT_FOUND", "Workshop not found.");
+}
+
+export function meetingCancelled(): AppError {
+  return new AppError(409, "WORKSHOP_CANCELLED", "This meeting was cancelled.");
 }
 
 export function createWorkshopsService({
@@ -555,6 +563,11 @@ export function createWorkshopsService({
     if (input.resources !== undefined) patch.resources = input.resources;
 
     await database.transaction().execute(async (trx) => {
+      // Whom it was for and when it was are read under the lock, so another
+      // save can't slip in between them and this one.
+      await repository.lockWorkshop(trx, workshopId);
+      const current = await repository.findWorkshopById(trx, workshopId);
+      if (!current) throw notFound();
       if (Object.keys(patch).length > 0 || input.sessions) {
         await repository.updateWorkshop(trx, workshopId, patch, now);
       }
@@ -565,7 +578,7 @@ export function createWorkshopsService({
         await repository.replaceSessions(trx, workshopId, writes, now);
         // Registrants planned around the old times: a published
         // workshop whose sessions moved tells them once per save.
-        if (existing.status === "published" && sessionsMoved(before, writes)) {
+        if (current.status === "published" && sessionsMoved(before, writes)) {
           const next =
             writes.find((write) => write.ends_at.getTime() > now.getTime()) ??
             writes[0];
@@ -576,8 +589,8 @@ export function createWorkshopsService({
             occurredAt: now,
             payload: {
               workshopId,
-              workshopSlug: existing.slug,
-              workshopTitle: patch.title ?? existing.title,
+              workshopSlug: current.slug,
+              workshopTitle: patch.title ?? current.title,
               change: "rescheduled",
               reason: null,
               refunding: false,
@@ -585,8 +598,8 @@ export function createWorkshopsService({
               endsAt: next ? next.ends_at.toISOString() : null,
               timeZone: next?.time_zone ?? null,
               audienceBefore: {
-                courseId: existing.course_id,
-                priceMinor: existing.price_minor,
+                courseId: current.course_id,
+                priceMinor: current.price_minor,
               },
             },
           });
@@ -1229,11 +1242,7 @@ export function createWorkshopsService({
     if (!session) throw notFound();
     // A cancelled meeting's link is shut, for its host too.
     if (workshop.kind === "meeting" && workshop.status === "cancelled") {
-      throw new AppError(
-        409,
-        "WORKSHOP_CANCELLED",
-        "This meeting was cancelled.",
-      );
+      throw meetingCancelled();
     }
     const isHost = workshop.host_user_id === userId;
     if (isHost || options.staff) return { workshop, session, isHost };
@@ -1265,6 +1274,12 @@ export function createWorkshopsService({
     }
     if (!attendance.registration) {
       await database.transaction().execute(async (trx) => {
+        if (
+          workshop.kind === "meeting" &&
+          (await repository.lockWorkshop(trx, workshopId)) === "cancelled"
+        ) {
+          throw meetingCancelled();
+        }
         await createRegistration(trx, {
           workshop,
           userId,
@@ -1438,6 +1453,9 @@ export function createWorkshopsService({
     );
     if (!existing || existing.cancelled_at) {
       await database.transaction().execute(async (trx) => {
+        if ((await repository.lockWorkshop(trx, workshopId)) === "cancelled") {
+          throw reasonError("cancelled");
+        }
         await createRegistration(trx, {
           workshop: row,
           userId,
@@ -1561,7 +1579,9 @@ export function createWorkshopsService({
       const isNew = await database.transaction().execute(async (trx) => {
         // The same list may be on its way twice (a retry after a timeout):
         // each person is emailed once.
-        await repository.lockWorkshop(trx, workshopId);
+        if ((await repository.lockWorkshop(trx, workshopId)) === "cancelled") {
+          throw reasonError("cancelled");
+        }
         const existing = await repository.findRegistration(
           trx,
           workshopId,
@@ -1881,6 +1901,10 @@ export function createWorkshopsService({
     calendar,
     join,
     liveAccess,
+    isCancelledMeeting: (workshopId) =>
+      repository.isCancelledMeeting(database, workshopId),
+    listCancelledMeetingRooms: () =>
+      repository.listCancelledMeetingRooms(database),
     setRecording,
     markReadyRecordings,
     recordingPlayback,

@@ -140,6 +140,12 @@ export interface NotificationHandlerDependencies {
     workshopId: string,
     before?: { courseId: string | null; priceMinor: number | null },
   ): Promise<string[]>;
+  /** False once a session was moved, cancelled or taken off the site. */
+  isWorkshopReminderCurrent?(reminder: {
+    workshopId: string;
+    sessionId: string;
+    startsAt: string;
+  }): Promise<boolean>;
   /** Every learner on the platform, for a workshop announced to everyone. */
   listAllLearnerUserIds?(): Promise<string[]>;
   /** Team members whose roles grant this permission across the platform. */

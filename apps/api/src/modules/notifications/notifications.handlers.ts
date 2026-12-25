@@ -853,6 +853,10 @@ const notificationHandlers: Record<string, NotificationHandler> = {
   },
   "workshop.reminder": async (payload, dependencies) => {
     const event = workshopReminderEventSchema.parse(payload);
+    // It may have been moved or cancelled while the reminder waited.
+    if ((await dependencies.isWorkshopReminderCurrent?.(event)) === false) {
+      return [];
+    }
     const recipientUserIds =
       (await dependencies.listWorkshopRegistrantUserIds?.(event.workshopId)) ??
       [];

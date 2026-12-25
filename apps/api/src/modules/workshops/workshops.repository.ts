@@ -428,17 +428,17 @@ const listAggregates = (now: Date) => [
   sql<string | null>`(
     select s.id from workshop_sessions s
     where s.workshop_id = workshops.id and s.ends_at > ${now}
-    order by s.starts_at asc limit 1
+    order by s.starts_at asc, s.id asc limit 1
   )`.as("next_session_id"),
   sql<Date | null>`(
     select s.ends_at from workshop_sessions s
     where s.workshop_id = workshops.id and s.ends_at > ${now}
-    order by s.starts_at asc limit 1
+    order by s.starts_at asc, s.id asc limit 1
   )`.as("next_session_ends_at"),
   sql<WorkshopSessionDelivery | null>`(
     select s.delivery from workshop_sessions s
     where s.workshop_id = workshops.id and s.ends_at > ${now}
-    order by s.starts_at asc limit 1
+    order by s.starts_at asc, s.id asc limit 1
   )`.as("next_session_delivery"),
   sql<number>`(
     select count(*)::int from workshop_sessions s where s.workshop_id = workshops.id
@@ -542,17 +542,47 @@ export async function findRegistration(
     .executeTakeFirst();
 }
 
-/** Locks the workshop row for the rest of the transaction. */
+/** Locks the workshop row for the rest of the transaction; its status now. */
 export async function lockWorkshop(
   database: DatabaseExecutor,
   workshopId: string,
-): Promise<void> {
-  await database
+): Promise<WorkshopRow["status"] | undefined> {
+  const row = await database
+    .selectFrom("workshops")
+    .select("status")
+    .where("id", "=", workshopId)
+    .forUpdate()
+    .executeTakeFirst();
+  return row?.status;
+}
+
+export async function isCancelledMeeting(
+  database: DatabaseExecutor,
+  workshopId: string,
+): Promise<boolean> {
+  const row = await database
     .selectFrom("workshops")
     .select("id")
     .where("id", "=", workshopId)
-    .forUpdate()
+    .where("kind", "=", "meeting")
+    .where("status", "=", "cancelled")
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/** Sessions of cancelled meetings whose room still runs. */
+export async function listCancelledMeetingRooms(
+  database: DatabaseExecutor,
+): Promise<string[]> {
+  const rows = await database
+    .selectFrom("workshop_sessions as s")
+    .innerJoin("workshops as w", "w.id", "s.workshop_id")
+    .select("s.id")
+    .where("s.live_state", "=", "live")
+    .where("w.kind", "=", "meeting")
+    .where("w.status", "=", "cancelled")
     .execute();
+  return rows.map((row) => row.id);
 }
 
 export async function countActiveRegistrations(

@@ -377,7 +377,7 @@ export async function createNotification(
   return existing.id;
 }
 
-/** Which of these people were emailed a calendar entry for this workshop. */
+/** Which of these people were sent a calendar entry for this workshop. */
 export async function listCalendarInvitedUserIds(
   database: DatabaseExecutor,
   workshopId: string,
@@ -390,6 +390,7 @@ export async function listCalendarInvitedUserIds(
     .distinct()
     .where("n.recipient_user_id", "in", [...userIds])
     .where("d.channel", "=", "email")
+    .where("d.status", "=", "sent")
     .where(sql<string>`d.payload->'calendar'->>'workshopId'`, "=", workshopId)
     .execute();
   return new Set(rows.map((row) => row.recipient_user_id));

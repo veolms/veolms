@@ -22,6 +22,7 @@ import {
 import { createWorkshopInviteBuilder } from "../modules/workshops/workshop-invites.ts";
 import {
   listAllLearnerUserIds,
+  isWorkshopReminderCurrent,
   listWorkshopAudienceUserIds,
 } from "../modules/workshops/workshop-audience.ts";
 import { listPlatformPermissionHolderIds } from "../modules/authorization/authorization.repository.ts";
@@ -110,6 +111,8 @@ try {
           (courseId) => audience.listActiveUserIdsForCourse(courseId),
           before,
         ),
+      isWorkshopReminderCurrent: (reminder) =>
+        isWorkshopReminderCurrent(database, reminder),
       listAllLearnerUserIds: () => listAllLearnerUserIds(database),
       listPermissionHolderUserIds: (permissionKey) =>
         listPlatformPermissionHolderIds(database, permissionKey),
