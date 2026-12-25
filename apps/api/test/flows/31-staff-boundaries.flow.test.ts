@@ -238,6 +238,13 @@ await test("a discussion hidden while the home page is saved stays hidden", asyn
   }
   assert.deepEqual((await hidden()).slice(-2), [first, second], "both kept");
 
+  // Adding reads the comment first, within the same turn.
+  const unknown = await admin.post(
+    `/v1/home/page-settings/discussions/${crypto.randomUUID()}`,
+    { action: "add" },
+  );
+  assert.equal(unknown.body.error?.code, "DISCUSSION_NOT_PUBLIC");
+
   const third = crypto.randomUUID();
   const { updatedAt } = await read();
   const [, saved] = await whileWritesWait(hide(third), () =>
