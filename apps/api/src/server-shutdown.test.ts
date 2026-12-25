@@ -106,7 +106,7 @@ await test("a connection accepted before the shutdown is answered", async (t) =>
   await server.line(`connection ${sockets.length}`);
 
   server.shutdown();
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await server.line("stopping");
   for (const socket of sockets) {
     socket.write("GET /quick HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
   }
