@@ -243,7 +243,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
   const found = byPhone ? student.phoneNo : student.email;
 
   const profile = (
-    <span className="min-w-0 justify-self-start">
+    <span className="max-w-full min-w-0 justify-self-start">
       <StudentProfilePopup
         student={student}
         onMessage={onMessageStudent}
