@@ -77,10 +77,13 @@ export function formatCouponAmount(coupon: {
     : formatRupees(coupon.discountValue);
 }
 
-/** "25% off" or "₹750 off". */
+/** "25% off", "₹750 off", or "Up to 55% off" when courses' rates differ. */
 export function formatCouponDiscount(
-  coupon: Parameters<typeof formatCouponAmount>[0],
+  coupon: Parameters<typeof formatCouponAmount>[0] & {
+    upToPercent?: number | null;
+  },
 ) {
+  if (coupon.upToPercent) return `Up to ${coupon.upToPercent}% off`;
   return `${formatCouponAmount(coupon)} off`;
 }
 

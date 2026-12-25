@@ -231,6 +231,24 @@ function presentPricingSummary(row: StoredPricingFacts): CoursePricingSummary {
       };
 }
 
+/** Every published course with the price in force, from the shared cache. */
+export async function listPublishedCoursePrices(
+  database: Kysely<Database>,
+): Promise<Array<{ id: string; pricing: CoursePricingSummary }>> {
+  const rows = await fetchPublishedAccessFacts(database);
+  return rows.map((row) => ({
+    id: row.id,
+    pricing: presentPricingSummary(row),
+  }));
+}
+
+const fetchPublishedAccessFacts = (database: Kysely<Database>) =>
+  publishedAccessFacts.fetch(
+    "published",
+    () => courseRepo.listCourseAccessFacts(database, { published: true }),
+    { tags: [cacheTags.catalog, cacheTags.site] },
+  );
+
 /**
  * The same rule, on the same stored values, as the course overview's
  * `canSelfEnroll`, so a card, the page it opens and the access answers
@@ -1826,11 +1844,7 @@ export function createCourseService({
   ): Promise<CourseAccessFacts[]> {
     const rows =
       "published" in filter
-        ? await publishedAccessFacts.fetch(
-            "published",
-            () => courseRepo.listCourseAccessFacts(database, filter),
-            { tags: [cacheTags.catalog, cacheTags.site] },
-          )
+        ? await fetchPublishedAccessFacts(database)
         : await courseRepo.listCourseAccessFacts(database, filter);
     return rows.map((row) => {
       const pricing = presentPricingSummary(row);

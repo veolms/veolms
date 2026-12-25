@@ -25,6 +25,8 @@ export interface SceneSetup {
   /** Half the pieces on a weak device. */
   share: number;
   phone: boolean;
+  /** The card is a bar across the page: nothing can come from its ends. */
+  fromSides: boolean;
 }
 
 export interface Scene {

@@ -1,11 +1,39 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
+  LinkOffer,
+  LinkOfferResponse,
   RecordVisitRequest,
   RecordVisitResponse,
 } from "@veolms/contracts";
 
 import { isClientError, type ApiError } from "../../lib/api-error";
+import { useAuthStore } from "../../store/auth.store";
 import { visitsService } from "./visits.service";
+
+/** Per person: a coupon someone has used up works for the next one. */
+const linkOfferKey = (linkId: string | undefined, userId: string | undefined) =>
+  ["visits", "link-offer", linkId, userId ?? null] as const;
+
+export function useCurrentLinkOffer(linkId: string | undefined) {
+  const userId = useAuthStore((state) => state.user?.id);
+  return useQuery<LinkOfferResponse, ApiError>({
+    queryKey: linkOfferKey(linkId, userId),
+    queryFn: () => visitsService.offer(linkId!),
+    enabled: linkId !== undefined,
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Keeps an offer the visit's answer brought, so it is not asked again. */
+export function useKnowLinkOffer() {
+  const queryClient = useQueryClient();
+  const userId = useAuthStore((state) => state.user?.id);
+  return (offer: LinkOffer) =>
+    queryClient.setQueryData<LinkOfferResponse>(
+      linkOfferKey(offer.linkId, userId),
+      { offer },
+    );
+}
 
 export function useRecordVisit() {
   return useMutation<RecordVisitResponse, ApiError, RecordVisitRequest>({

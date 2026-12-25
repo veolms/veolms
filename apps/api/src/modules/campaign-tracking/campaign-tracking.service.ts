@@ -89,6 +89,15 @@ export function createCampaignTrackingService({
     };
   }
 
+  /** What a link opened before gives this person now. */
+  async function currentOffer(
+    linkId: string,
+    userId: string | null,
+  ): Promise<LinkOffer | null> {
+    const link = await repository.findActiveLink(database, linkId);
+    return link ? await findOffer(database, link, userId) : null;
+  }
+
   async function recordVisit(
     visit: Visit,
     { userId, visitorId }: { userId: string | null; visitorId: string },
@@ -153,7 +162,7 @@ export function createCampaignTrackingService({
     );
   }
 
-  return { recordVisit, claimVisits };
+  return { recordVisit, currentOffer, claimVisits };
 }
 
 export type CampaignTrackingService = ReturnType<
