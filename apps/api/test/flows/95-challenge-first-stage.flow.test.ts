@@ -25,6 +25,7 @@ import {
 } from "./setup/flow-app.ts";
 import type { FlowClient, FlowResponse } from "./setup/flow-app.ts";
 import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
+import { clearAllCaches } from "@veolms/api-core";
 import { createLab, editorTokenFor } from "./setup/flow-labs.ts";
 import { createTestClock } from "./setup/test-clock.ts";
 
@@ -541,6 +542,47 @@ await test("the wait after a missed check cannot be skipped by choosing another 
   const later = await quickCheck(client);
   assert.deepEqual([later.status, later.nextTryOn], ["tomorrow", nextTryOn]);
   refused(await client.post(checkUrl), 409, "CHALLENGE_QUICK_CHECK_CLOSED");
+});
+
+await test("finishing minutes before midnight does not open the next try minutes later", async () => {
+  const client = await newLearner();
+  const minute = 60_000;
+  const day = 24 * 60 * minute;
+  try {
+    ahead = day - (Date.now() % day) - 10 * minute;
+    await startCheck(client);
+    assert.equal((await finishCheck(client)).status, "tomorrow");
+    ahead += 20 * minute;
+    assert.equal((await quickCheck(client)).status, "tomorrow");
+    ahead += 9 * 60 * minute;
+    assert.equal((await quickCheck(client)).status, "ready");
+  } finally {
+    ahead = 0;
+  }
+});
+
+await test("a learner who loses the course during a check keeps the check's questions", async () => {
+  const { client, userId } = await signedUpLearner(flow);
+  ok(await enrollForFree(client, main));
+  const asked = (await startCheck(client)).running!.questions.map(
+    (q) => q.assignmentId,
+  );
+  await solve(client, asked[0]!);
+  const access = (access_type: "everyone" | "restricted") =>
+    flow.database
+      .updateTable("course_access_rules")
+      .set({ access_type })
+      .where("course_id", "=", before.id)
+      .execute();
+  try {
+    await access("restricted");
+    clearAllCaches();
+    assert.notEqual((await openLab(client, asked[1]!)).status, 200, userId);
+    assert.deepEqual(await askedNow(client), asked);
+  } finally {
+    await access("everyone");
+    clearAllCaches();
+  }
 });
 
 await test("the extension cannot ask about a question of a running check, on the lesson or on the question", async () => {

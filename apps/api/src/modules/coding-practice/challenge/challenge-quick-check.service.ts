@@ -24,6 +24,9 @@ import { addDays, drawQuickCheck, localDate } from "./challenge.rules.ts";
 const refusal = (message: string) =>
   new AppError(409, "CHALLENGE_QUICK_CHECK_CLOSED", message);
 
+/** The least time between two tries, whatever the date is where they are. */
+const MIN_WAIT_MS = 8 * 60 * 60_000;
+
 const NONE: ChallengeQuickCheckResponse = {
   status: "unavailable",
   nextTryOn: null,
@@ -123,7 +126,13 @@ export function createQuickCheck({
     const loaded = await loadAsStored(actor, slug);
     const running = loaded && runningOf(loaded.before);
     if (!running) return loaded;
-    const open = await openQuestions(actor, loaded);
+    // What staff offer, not what this learner can open: losing access must
+    // not drop the questions they could not pass.
+    const { course } = loaded.before;
+    const open =
+      course?.status === "published"
+        ? loaded.before.questions.filter(isServerGraded)
+        : [];
     const { byLab } = await checkResults(database, actor.id, running);
     const gone = running.questions.filter(
       ({ assignmentId }) =>
@@ -152,11 +161,12 @@ export function createQuickCheck({
       questions.every(({ assignmentId }) => byLab.get(assignmentId)?.passed)
     )
       await database.transaction().execute(async (trx) => {
-        await repo.replaceCheckQuestions(trx, running, questions);
-        await repo.finishQuickCheck(trx, running.id, {
-          passed: true,
-          finishedAt: clock.now(),
-        });
+        // Another request may have changed the check first: that one counts.
+        if (await repo.replaceCheckQuestions(trx, running, questions))
+          await repo.finishQuickCheck(trx, running.id, {
+            passed: true,
+            finishedAt: clock.now(),
+          });
       });
     else await repo.replaceCheckQuestions(database, running, questions);
     return await loadAsStored(actor, slug);
@@ -233,7 +243,10 @@ export function createQuickCheck({
         last.finished_zone ??
         (await activityCredit.timeZone(database, actor.id));
       const nextTryOn = addDays(localDate(last.finished_at!, zone), 1);
-      if (localDate(clock.now(), zone) < nextTryOn)
+      // The gap is for a zone chosen just before the end, minutes to midnight.
+      const rested =
+        clock.now().getTime() - last.finished_at!.getTime() >= MIN_WAIT_MS;
+      if (localDate(clock.now(), zone) < nextTryOn || !rested)
         return { ...base, status: "tomorrow", nextTryOn, missed };
     }
     return { ...base, status: "ready", missed };

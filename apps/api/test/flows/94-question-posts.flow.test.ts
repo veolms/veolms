@@ -541,6 +541,19 @@ await test("whoever may post about a question may add a picture and mention peop
     ok(await mention(visitor, `&codingAssignmentId=${A}`)).users[0]?.username,
     reader.learner.username,
   );
+  // A paid course shows its people to nobody who has not bought it.
+  const paid = await createCourse(flow, {
+    price: 900,
+    lessons: [{ preview: true }],
+  });
+  const sample = (
+    await createLab(flow, admin, paid, paid.lessons[0]!.id, "A free sample")
+  ).assignmentId;
+  assert.equal((await list(visitor, sample)).access.state, "covered");
+  const people = await visitor.get(
+    `/v1/interactions/users/autocomplete?courseId=${paid.id}&query=reader&codingAssignmentId=${sample}`,
+  );
+  assert.equal(people.status, 403, JSON.stringify(people.body));
   // On the lesson itself they still have to join first.
   assert.equal((await picture(visitor, {})).status, 403);
   assert.equal((await mention(visitor)).status, 403);
@@ -623,6 +636,9 @@ await test("a question asked from VS Code belongs to its problem, and a challeng
   const seen = JSON.stringify(await list(other, A));
   assert.ok(seen.includes(asked.id) && !seen.includes("myVsCodeAnswer"));
   await notFound(flow.visitor(), `/v1/threads/${asked.id}`);
+
+  const comment = await ask(threadsUrl(A), { kind: "comment" });
+  assert.equal(comment.status, 400, JSON.stringify(comment.body));
 
   const hidden = await ask(threadsUrl(B));
   assert.equal(hidden.status, 409, JSON.stringify(hidden.body));

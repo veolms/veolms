@@ -9,6 +9,7 @@ import type {
   ToggleLikeResponse,
   UserAutocompleteItem,
 } from "@veolms/contracts";
+import { isOpenFreeCourse } from "../../../access/index.ts";
 import { httpError } from "../../../../lib/errors.ts";
 import { withWriteTransaction } from "../shared/discussion.mentions.ts";
 import {
@@ -462,6 +463,12 @@ export function createEngagementsService({
 
       // Only someone who may post in the course may look its people up: the
       // list exists to mention them, and mentioning requires posting.
+      // On a question of a free course anyone may post, joined or not; the
+      // people of a paid course are shown to its own learners only.
+      const open = await discussionRepo.findCourseAccessState(
+        db,
+        input.courseId,
+      );
       const question = input.codingAssignmentId
         ? await courseAccess.assertCanPostAboutQuestion(
             db,
@@ -469,7 +476,11 @@ export function createEngagementsService({
             input.codingAssignmentId,
           )
         : null;
-      if (question?.courseId !== input.courseId) {
+      if (
+        question?.courseId !== input.courseId ||
+        !open ||
+        !isOpenFreeCourse(open)
+      ) {
         await courseAccess.assertCanParticipateInCourse(
           db,
           actor,

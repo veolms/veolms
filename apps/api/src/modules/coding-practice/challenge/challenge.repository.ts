@@ -832,19 +832,20 @@ export async function finishQuickCheck(
     .execute();
 }
 
-/** Changes what a running check asks, unless it changed or ended meanwhile. */
+/** Changes what a running check asks. False when it changed or ended meanwhile. */
 export async function replaceCheckQuestions(
   db: DatabaseExecutor,
   check: Pick<QuickCheckRow, "id" | "questions">,
   questions: CodingQuickCheckQuestion[],
-) {
-  await db
+): Promise<boolean> {
+  const { numUpdatedRows } = await db
     .updateTable("coding_quick_checks")
     .set({ questions: toJson(questions) })
     .where("id", "=", check.id)
     .where("finished_at", "is", null)
     .where("questions", "=", toJson(check.questions))
-    .execute();
+    .executeTakeFirst();
+  return numUpdatedRows > 0n;
 }
 
 /** Takes back a running check nobody can pass: the try does not count. */

@@ -89,6 +89,15 @@ export interface ThreadsController {
   ): Promise<void>;
 }
 
+function assertEditorAsks(kind: string | undefined) {
+  if (kind !== "question" && kind !== "qna")
+    throw httpError(
+      400,
+      "INVALID_THREAD_KIND",
+      "Only a question can be posted from the editor.",
+    );
+}
+
 export function createThreadsController({
   database,
   service,
@@ -105,12 +114,7 @@ export function createThreadsController({
 
       // The extension's token asks questions only; comments and the rest need the website.
       if (request.editorBearer && !request.session) {
-        if (body.kind !== "question" && body.kind !== "qna")
-          throw httpError(
-            400,
-            "INVALID_THREAD_KIND",
-            "Only a question can be posted from the editor.",
-          );
+        assertEditorAsks(body.kind);
         // It sends the learner's code, which a lesson's post shows to everyone.
         if (await isCourseOfChallenge(database, courseId))
           throw DiscussionErrors.askAboutQuestionInstead();
@@ -140,6 +144,8 @@ export function createThreadsController({
     async createQuestionThread(request, reply) {
       const user = request.user!;
       const { assignmentId } = request.params;
+      if (request.editorBearer && !request.session)
+        assertEditorAsks(request.body.kind);
       const thread = await service.createQuestionThread(
         database,
         discussionActor(user),
