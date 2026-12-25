@@ -431,15 +431,17 @@ export function useAutosync<TValue, TServerValue = TValue>({
         baselineRef.current = initialValue;
         setBaseline(initialValue);
         setValueInternally(draft.value);
-        markAutosyncDraftDirty(keyRef.current);
         // Only as the editor opens: later reads are of this sitting's typing.
         if (
           loadedKeyRef.current !== draftKey &&
           staleRef.current?.(draft.base, initialValue)
         ) {
           holdCopy(true);
+          // It stays stored until a choice is made: signing out need not wait.
+          markAutosyncDraftClean(keyRef.current);
           setStatus("idle");
         } else {
+          markAutosyncDraftDirty(keyRef.current);
           setStatus(browserIsOnline() ? "pending" : "offline");
           scheduleRef.current(0);
         }
@@ -473,6 +475,8 @@ export function useAutosync<TValue, TServerValue = TValue>({
   useEffect(() => {
     onlineManager.setOnline(browserIsOnline());
     return onlineManager.subscribe((online) => {
+      // A held copy is not on its way anywhere, with or without a connection.
+      if (heldRef.current) return;
       if (!online) {
         if (!equalRef.current(valueRef.current, baselineRef.current)) {
           clearTimers();

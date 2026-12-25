@@ -1,6 +1,7 @@
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 
+import { useAuthStore } from "../store/auth.store";
 import { ConfirmActionModal } from "./ConfirmActionModal";
 
 export interface Question {
@@ -38,6 +39,10 @@ export function AskFirstHost() {
     () => asked,
     () => null,
   );
+  // Asked of one account, so never answered as another: signing in as someone
+  // else in another tab takes the question away.
+  const accountId = useAuthStore((state) => state.user?.id);
+  useEffect(() => () => show(null), [accountId]);
   if (!question) return null;
   return (
     <ConfirmActionModal
