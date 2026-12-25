@@ -974,8 +974,8 @@ function startInlineNotificationLoop(
         ),
       isWorkshopReminderCurrent: (reminder) =>
         isWorkshopReminderCurrent(database, reminder),
-      forgetWorkshopReminder: (reminder) =>
-        forgetWorkshopReminder(database, reminder),
+      forgetWorkshopReminder: (claim) =>
+        forgetWorkshopReminder(database, claim),
       isCancelledMeeting: (workshopId) =>
         isCancelledMeeting(database, workshopId),
       listAllLearnerUserIds: () => listAllLearnerUserIds(database),

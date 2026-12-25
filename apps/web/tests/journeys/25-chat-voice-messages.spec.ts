@@ -542,6 +542,60 @@ test("a waiting recording sent from two tabs at once goes once, and the other ta
   expect(await serverVoiceMessages(tabs[0]!, roomId)).toHaveLength(1);
 });
 
+test("a waiting recording another tab is sending stays here, and goes once if that tab closes", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const store = await keepChatFiles(context);
+  // The queue of messages on their way cannot be written, so the recording is
+  // the sending tab's until it is delivered.
+  await context.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, version) {
+      if (name === "veolms-chat-outbox") throw new Error("No space");
+      return open.call(this, name, version);
+    };
+  });
+  const roomId = await openGroupChat(page, academy);
+  await leaveWhileRecording(page, 1.5);
+  await recordingKept(page);
+  await page.goto(`/chat/${roomId}`);
+  await expect(waitingIn(page)).toBeVisible();
+  const other = await context.newPage();
+  await other.goto(`/chat/${roomId}`);
+  await expect(waitingIn(other)).toBeVisible();
+
+  store.holdUploads = true;
+  const uploading = other.waitForRequest(
+    (request) =>
+      request.method() === "PUT" &&
+      request.url().startsWith("http://127.0.0.1:9/"),
+  );
+  const send = { name: "Send voice message" };
+  await waitingIn(other).getByRole("button", send).click();
+  await uploading;
+  await waitingIn(page).getByRole("button", send).click();
+  await expect(
+    page.getByText("That recording was already sent or deleted."),
+  ).toBeVisible();
+  await expect(waitingIn(page)).toBeVisible();
+
+  // The other tab goes before it is delivered: this one sends it.
+  await other.close();
+  store.holdUploads = false;
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(0);
+  await waitingIn(page).getByRole("button", send).click();
+  await expect(waitingIn(page)).toBeHidden();
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length, {
+      timeout: 30_000,
+    })
+    .toBe(1);
+  await page.waitForTimeout(3_000);
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
+});
+
 test("a waiting recording whose Send is pressed twice is sent", async ({
   page,
   context,
