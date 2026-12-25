@@ -28,6 +28,7 @@ import { createTrackingToken } from "../../src/modules/marketing/marketing-track
 import { courseUrl } from "../../src/modules/marketing/marketing-render.ts";
 import { createLinkToken } from "../../src/modules/whatsapp-marketing/campaign-links.ts";
 import { purgeOldVisits } from "../../src/modules/campaign-tracking/index.ts";
+import { SURPLUS_CAPTURE_ERROR_CODE } from "../../src/modules/commerce/payments/surplus-payment.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -760,7 +761,7 @@ test("two people on one phone keep their own visits and orders", async () => {
     .where("short_link_id", "in", [linkA.id, linkB.id])
     .orderBy("created_at")
     .execute();
-  assert.equal(visits[0]!.visitor_id, visits[1]!.visitor_id);
+  assert.notEqual(visits[0]!.visitor_id, visits[1]!.visitor_id);
   assert.deepEqual(
     visits.map((visit) => [visit.short_link_id, visit.user_id]),
     [
@@ -768,6 +769,86 @@ test("two people on one phone keep their own visits and orders", async () => {
       [linkB.id, b.userId],
     ],
   );
+
+  // A is back on the phone after B: the order is still A's own link's.
+  ok(await phone.post("/v1/auth/logout"));
+  ok(await phone.signIn(a.learner.email));
+  const later = await buy(phone, await createCourse(flow, { price: 360 }));
+  assert.equal((await sourceOf(later.orderId))?.short_link_id, linkA.id);
+});
+
+test("a link without a channel still gets its order", async () => {
+  const link = await createLink({});
+  const guest = flow.visitor();
+  ok(await arrive(guest, `/courses?vl=${link.id}`));
+  await signUp(guest);
+  const { orderId } = await buy(
+    guest,
+    await createCourse(flow, { price: 300 }),
+  );
+  const source = await sourceOf(orderId);
+  assert.equal(source?.short_link_id, link.id);
+  assert.equal(source?.channel, "other");
+});
+
+test("a returned extra payment and foreign money leave the sales right", async () => {
+  const link = await createLink({ channel: "facebook" });
+  const amountOf = async () =>
+    ok(await admin.get<{ links: ShortLink[] }>("/v1/links")).links.find(
+      (item) => item.id === link.id,
+    )!.results;
+  const guest = flow.visitor();
+  await followLink(guest, link);
+  await signUp(guest);
+  const first = await buy(guest, await createCourse(flow, { price: 700 }));
+  assert.equal((await amountOf()).amount, 70_000);
+
+  // Paid twice: the second payment went back by itself.
+  const paymentId = randomUUID();
+  await flow.database
+    .insertInto("payments")
+    .values({
+      id: paymentId,
+      order_id: first.orderId,
+      gateway_provider: "razorpay",
+      gateway_order_id: `order_${paymentId}`,
+      amount: 70_000,
+      status: "failed",
+      error_code: SURPLUS_CAPTURE_ERROR_CODE,
+    } as never)
+    .execute();
+  await flow.database
+    .insertInto("refunds")
+    .values({
+      id: randomUUID(),
+      order_id: first.orderId,
+      payment_id: paymentId,
+      amount: 70_000,
+      status: "processed",
+    } as never)
+    .execute();
+  assert.equal((await amountOf()).amount, 70_000);
+
+  // Dollars are an order, never so many rupees.
+  const second = await buy(guest, await createCourse(flow, { price: 800 }));
+  await sql`
+    update orders set currency = 'USD', settlement_currency = null,
+      settlement_amount = null
+    where id = ${second.orderId}
+  `.execute(flow.database);
+  const { orders, amount, currency } = await amountOf();
+  assert.deepEqual([orders, amount, currency], [2, 70_000, "INR"]);
+});
+
+test("the page kept with a visit has no secret in it", async () => {
+  const guest = flow.visitor();
+  ok(await arrive(guest, "/invite/very-secret-token?utm_source=newsletter"));
+  const { landing_path: page } = await flow.database
+    .selectFrom("site_visits")
+    .select("landing_path")
+    .where("visitor_id", "=", guest.cookies.get("veo_visit")!.split(".")[0]!)
+    .executeTakeFirstOrThrow();
+  assert.equal(page, "/invite");
 });
 
 test("the clean-up deletes visits older than 13 months and keeps order sources", async () => {
