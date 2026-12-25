@@ -96,3 +96,111 @@ test("Discard also removes the text another closed tab left in the same box", as
   await expect(restoredNotice(again)).toHaveCount(0);
   await expect(description(again)).not.toContainText("Words typed");
 });
+
+test("text discarded in one tab is not put back by another that was still reading it", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse();
+  await academy.signInAsAdmin();
+  const lessonId = course.lessons[0]!.id;
+  const partOf = (lesson: string) =>
+    `/courses/${course.id}/edit/lessons/${lesson}?part=description`;
+  const context = page.context();
+
+  // ------- a tab goes away before its text is in the database: it leaves a copy
+  await page.goto(partOf(lessonId));
+  await expect(description(page)).toBeVisible({ timeout: 90_000 });
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (stores, mode, options) {
+      if (mode === "readwrite") throw new Error("The disk is busy.");
+      return transaction.call(this, stores, mode, options);
+    };
+  });
+  await description(page).click();
+  await page.keyboard.type(FIRST);
+  // Hidden, as a tab is on its way out (see 57-notes-typed-before-reload).
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          Object.defineProperty(document, "visibilityState", {
+            configurable: true,
+            get: () => "hidden",
+          });
+          document.dispatchEvent(new Event("visibilitychange"));
+          return JSON.stringify(Object.entries(localStorage));
+        }),
+      STORED,
+    )
+    .toContain(FIRST);
+  await page.close();
+
+  // ------------- another lesson's tab finds the copy, and its database is slow
+  const slow = await context.newPage();
+  await slow.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    const state = window as unknown as { asked?: true; answer: () => void };
+    const answered = new Promise<void>((resolve) => {
+      state.answer = resolve;
+    });
+    IDBFactory.prototype.open = function (name, version) {
+      if (name !== "veolms-editor-drafts")
+        return open.call(this, name, version);
+      state.asked = true;
+      const late = {} as { result: IDBDatabase } & Pick<
+        IDBOpenDBRequest,
+        "onsuccess"
+      >;
+      void answered.then(() => {
+        const real = open.call(this, name, version);
+        real.onsuccess = (event) => {
+          late.result = real.result;
+          late.onsuccess?.call(real, event);
+        };
+      });
+      return late as IDBOpenDBRequest;
+    };
+  });
+  await slow.goto(partOf(course.lessons[1]!.id));
+  await slow.waitForFunction(() => "asked" in window, undefined, {
+    timeout: 90_000,
+  });
+
+  // ------------------------------ the lesson's own tab: offered, then discarded
+  const again = await context.newPage();
+  await again.goto(partOf(lessonId));
+  const answerSlowTab = () =>
+    slow.evaluate(() => (window as unknown as { answer: () => void }).answer());
+  // Either this tab waits for the slow one, or it offers the text before it:
+  // the slow tab's late answer must do no harm in both.
+  const offeredFirst = await restoredNotice(again)
+    .waitFor({ timeout: 30_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  if (!offeredFirst) await answerSlowTab();
+  await expect(restoredNotice(again)).toBeVisible({ timeout: 90_000 });
+  await expect(description(again)).toContainText(FIRST);
+  await again.getByRole("button", { name: "Discard", exact: true }).click();
+  await again
+    .getByRole("dialog", { name: "Discard your unsaved changes?" })
+    .getByRole("button", { name: "Discard", exact: true })
+    .click();
+  await expect
+    .poll(() => storedDrafts(again, lessonId, DESCRIPTION), STORED)
+    .toEqual([]);
+  if (offeredFirst) await answerSlowTab();
+
+  // The slow tab has read its kept work once its own typing is stored.
+  await expect(description(slow)).toBeVisible({ timeout: 90_000 });
+  await description(slow).click();
+  await slow.keyboard.type(AFTER_RELOAD);
+  await expect
+    .poll(() => storedDrafts(again, course.lessons[1]!.id, DESCRIPTION), STORED)
+    .toContainEqual(expect.stringContaining(AFTER_RELOAD));
+  expect(await storedDrafts(again, lessonId, DESCRIPTION)).toEqual([]);
+});

@@ -152,3 +152,88 @@ test("a time typed before the workshop was published waits for Save, not lost", 
   await expect.poll(minutes, { timeout: 30_000 }).toBe(120);
   await expect(page.getByText("The new time is not out yet")).toBeHidden();
 });
+
+test("an old copy waiting for a choice does not stop signing out, unsaved work does", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await academy.signInAsAdmin();
+  const startsAt = new Date(Date.now() + 7 * 24 * 60 * 60_000);
+  const made = await page.request.post(API, {
+    data: {
+      title: "Named at first",
+      summary: "A live session.",
+      sessions: [
+        {
+          startsAt: startsAt.toISOString(),
+          endsAt: new Date(startsAt.getTime() + 60 * 60_000).toISOString(),
+          timeZone: "Asia/Kolkata",
+          delivery: "live",
+        },
+      ],
+    },
+  });
+  expect(made.ok(), await made.text()).toBe(true);
+  const { id } = (await made.json()).data as WorkshopAdmin;
+  const address = `${API}/${id}`;
+  const title = page.getByLabel(/^Title/u);
+  const signOutButton = page.getByRole("button", {
+    name: "Sign out",
+    exact: true,
+  });
+  const signOut = async () => {
+    await page.goto("/settings/account");
+    await signOutButton.click();
+    const ask = page.getByRole("dialog", { name: "Sign out?" });
+    await ask.getByRole("button", { name: "Sign out" }).click();
+    await expect(ask).toBeHidden();
+  };
+
+  // Typed while nothing reaches the server: kept in this browser only.
+  const saves = `**/v1/workshops/admin/${id}`;
+  await page.route(saves, (route) =>
+    route.request().method() === "PATCH" ? route.abort() : route.fallback(),
+  );
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto(`/workshops/${id}/edit`);
+  await expect(title).toHaveValue("Named at first");
+  await title.fill("Named in this browser");
+  await expect
+    .poll(() =>
+      page.evaluate(() => JSON.stringify(Object.entries(localStorage))),
+    )
+    .toContain("Named in this browser");
+
+  // Real unsaved work: signing out waits for it.
+  await signOut();
+  await page.goto("/settings/account");
+  await expect(signOutButton).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Login/u })).toHaveCount(0);
+
+  // Saved over elsewhere: the copy is now an old one, and waits for a choice.
+  await page.unroute(saves);
+  const renamed = await page.request.patch(address, {
+    data: { title: "Named elsewhere" },
+  });
+  expect(renamed.ok(), await renamed.text()).toBe(true);
+  await page.goto(`/workshops/${id}/edit`);
+  const saveMyCopy = page.getByRole("button", { name: "Save my copy" });
+  await expect(saveMyCopy).toBeVisible();
+
+  // It is not being saved, whatever the connection does.
+  await page.context().setOffline(true);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+  await page.context().setOffline(false);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+  await expect(page.getByText("Saving…")).toHaveCount(0);
+
+  await signOut();
+  await expect(page.getByRole("button", { name: /^Login/u })).toBeVisible();
+
+  // Signed in again, the copy is still there to choose.
+  await academy.signInAsAdmin();
+  await page.goto(`/workshops/${id}/edit`);
+  await expect(saveMyCopy).toBeVisible();
+  await expect(title).toHaveValue("Named in this browser");
+});

@@ -1,5 +1,5 @@
 import { storageUnavailable, writeBatch } from "./draftDb";
-import { isTabAlive, tabId } from "./tabLock";
+import { isTabAlive, oneTabAtATime, tabId } from "./tabLock";
 import type { KeptRecord } from "./types";
 
 /** While values keep changing, at most one write this often. */
@@ -81,16 +81,20 @@ export async function takeLeft(): Promise<void> {
     for (const name of names) {
       // A tab only hidden writes its own.
       if (await isTabAlive(name.slice(LEFT_PREFIX.length))) continue;
-      // Oldest first, so a key's newest entry is the one that stays.
-      const left = new Map<string, KeptRecord | null>(
-        JSON.parse(localStorage.getItem(name) ?? "[]"),
-      );
-      const stored = await writeBatch(
-        [...left.values()].filter((record) => record !== null),
-        [...left].filter(([, record]) => !record).map(([key]) => key),
-        false,
-      );
-      if (stored) localStorage.removeItem(name);
+      // Read only once it is this tab's turn: a copy another tab has put back
+      // is gone by then, and what was discarded since must not return.
+      await oneTabAtATime(name, async () => {
+        // Oldest first, so a key's newest entry is the one that stays.
+        const left = new Map<string, KeptRecord | null>(
+          JSON.parse(localStorage.getItem(name) ?? "[]"),
+        );
+        const stored = await writeBatch(
+          [...left.values()].filter((record) => record !== null),
+          [...left].filter(([, record]) => !record).map(([key]) => key),
+          false,
+        );
+        if (stored) localStorage.removeItem(name);
+      });
     }
   } catch {
     // Unreadable or no storage: the page opens with what the database has.
