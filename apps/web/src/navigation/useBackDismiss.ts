@@ -29,6 +29,71 @@ const getOverlayHistoryEntryId = (state: unknown) => {
   return typeof entryId === "string" ? entryId : null;
 };
 
+/** The position of the page's own entry, under the layers' entries. */
+let pageIndex = 0;
+/** What was written to a layer's entry and has not reached the page's yet. */
+let writtenAbove: {
+  index: number;
+  state: Record<string, unknown>;
+  url: string;
+} | null = null;
+
+const getHistoryIndex = () => {
+  const { idx } = (window.history.state ?? {}) as { idx?: unknown };
+  return typeof idx === "number" ? idx : -1;
+};
+
+/**
+ * A filter chosen in an open menu replaces the address while the menu's own
+ * entry is on top. The entry stays the menu's, and the new address goes down
+ * to the page with the next step back; without this the old address stayed
+ * under it, as one more stop for Back per choice.
+ *
+ * Called before the router starts: the browser calls the listeners on
+ * `window` in the order they were added, and the router must read the new
+ * address, not the old one.
+ */
+export const handAddressDownFromLayers = () => {
+  const { history, location } = window;
+  // On `history` itself: the router and the pages write to it directly.
+  const replaceState = history.replaceState.bind(history);
+  history.replaceState = (state: unknown, unused, url) => {
+    const entryId = getOverlayHistoryEntryId(history.state);
+    const samePage =
+      url == null || new URL(url, location.href).pathname === location.pathname;
+    if (entryId === null || !samePage) {
+      // Not for a page opened above it: Back from there still comes past.
+      if (writtenAbove && getHistoryIndex() <= writtenAbove.index)
+        writtenAbove = null;
+      replaceState(state, unused, url);
+      return;
+    }
+    const written = { ...(state as Record<string, unknown> | null) };
+    delete written[OVERLAY_HISTORY_STATE_KEY];
+    replaceState(
+      { ...written, [OVERLAY_HISTORY_STATE_KEY]: entryId },
+      unused,
+      url,
+    );
+    writtenAbove = {
+      index: getHistoryIndex(),
+      state: written,
+      url: location.href,
+    };
+  };
+
+  window.addEventListener("popstate", () => {
+    const index = getHistoryIndex();
+    if (!writtenAbove || index >= writtenAbove.index) return;
+    const { state, url } = writtenAbove;
+    writtenAbove = null;
+    // On another layer's entry (a window under its menu) it is kept again,
+    // for the next step. More than one step at a time comes down as well.
+    if (index >= pageIndex && new URL(url).pathname === location.pathname)
+      history.replaceState({ ...state, idx: index }, "", url);
+  });
+};
+
 const scheduleStaleEntryCleanup = () => {
   if (staleEntryCleanupFrame !== null) return;
 
@@ -54,6 +119,11 @@ const getTopmostActiveLayer = () => {
  */
 const layerHistoryState = (historyState: object, entryId: string) => {
   const idx = (historyState as { idx?: unknown }).idx;
+  if (
+    typeof idx === "number" &&
+    getOverlayHistoryEntryId(historyState) === null
+  )
+    pageIndex = idx;
   return {
     ...historyState,
     ...(typeof idx === "number" ? { idx: idx + 1 } : {}),
