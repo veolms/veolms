@@ -54,24 +54,31 @@ export function markTabReported(): void {
 
 /** Null when this page load is not a visit. */
 export function readArrival(): Arrival | null {
+  // The page a sign-in window comes back to.
+  if (/^\/auth\/callback\/?$/.test(window.location.pathname)) return null;
+
+  const params = new URLSearchParams(window.location.search);
+  const linkId = params.get(VISIT_LINK_PARAM);
+  const message = params.get(VISIT_MESSAGE_PARAM);
+
   const [navigation] = performance.getEntriesByType(
     "navigation",
   ) as PerformanceNavigationTiming[];
-  if (navigation?.type === "reload" || navigation?.type === "back_forward") {
-    return null;
-  }
-
   const host = readReferrerHost();
-  if (
+  const otherSite =
     host &&
-    RETURN_HOSTS.some((own) => host === own || host.endsWith(`.${own}`))
-  ) {
-    return null;
-  }
-  const insideTheSite = host === window.location.hostname;
-  const otherSite = host && !insideTheSite ? host : null;
+    host !== window.location.hostname &&
+    !RETURN_HOSTS.some((own) => host === own || host.endsWith(`.${own}`))
+      ? host
+      : null;
+  const goingOn =
+    (host && !otherSite) ||
+    navigation?.type === "reload" ||
+    navigation?.type === "back_forward";
+  // These two are taken out of the address once the server has the visit:
+  // still there, it was never recorded (a reload on a slow phone).
+  if (goingOn && !linkId && !message) return null;
 
-  const params = new URLSearchParams(window.location.search);
   const utm = {
     source: params.get("utm_source"),
     medium: params.get("utm_medium"),
@@ -80,11 +87,9 @@ export function readArrival(): Arrival | null {
     term: params.get("utm_term"),
   };
   const hasUtm = Object.values(utm).some(Boolean);
-  const linkId = params.get(VISIT_LINK_PARAM);
-  const message = params.get(VISIT_MESSAGE_PARAM);
 
   const direct = !otherSite && !hasUtm && !linkId && !message;
-  if (direct && (insideTheSite || tabHasReported())) return null;
+  if (direct && tabHasReported()) return null;
 
   return {
     direct,

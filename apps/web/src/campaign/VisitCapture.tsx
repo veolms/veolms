@@ -6,6 +6,7 @@ import {
   type LinkOffer,
 } from "@veolms/contracts";
 
+import { isClientError, type ApiError } from "../lib/api-error";
 import { useCurrentUser } from "../services/auth";
 import { useClaimVisits, useRecordVisit } from "../services/visits";
 import { authStore } from "../store/auth.store";
@@ -48,7 +49,7 @@ let reported = false;
  * waits for the answer, and a failure changes nothing for the visitor.
  */
 export function VisitCapture() {
-  const { pathname, search, hash, state } = useLocation();
+  const { pathname, search, state } = useLocation();
   const navigate = useNavigate();
   const { data: user } = useCurrentUser();
   const { mutateAsync: record } = useRecordVisit();
@@ -59,9 +60,14 @@ export function VisitCapture() {
     pathname: string;
   } | null>(null);
 
-  // A copied address must not carry someone's message; `utm_*` stay.
+  // The server has the visit (or will never take it).
+  const [settled, setSettled] = useState(false);
+
+  // A copied address must not carry someone's message; `utm_*` stay. Read
+  // from the window: the router's own copy can be a moment behind.
   const removeVisitParams = useEffectEvent(() => {
-    const params = new URLSearchParams(search);
+    const { pathname: path, search: query, hash } = window.location;
+    const params = new URLSearchParams(query);
     if (!params.has(VISIT_LINK_PARAM) && !params.has(VISIT_MESSAGE_PARAM)) {
       return;
     }
@@ -69,7 +75,7 @@ export function VisitCapture() {
     params.delete(VISIT_MESSAGE_PARAM);
     const next = params.toString();
     void navigate(
-      { pathname, search: next ? `?${next}` : "", hash },
+      { pathname: path, search: next ? `?${next}` : "", hash },
       { replace: true, preventScrollReset: true, state },
     );
   });
@@ -85,14 +91,23 @@ export function VisitCapture() {
     const signedOut = !authStore.getState().user;
     record(found.body)
       .then(({ offer }) => {
+        setSettled(true);
         if (signedOut) writeClaimPending(true);
         if (!offer) return;
         keepLinkOffer(offer);
         showOffer(offer);
       })
-      .catch(() => undefined);
-    removeVisitParams();
+      .catch((error: ApiError) => {
+        // After a lost connection they stay, so a reload tries again.
+        if (isClientError(error)) setSettled(true);
+      });
   });
+
+  // On every change of the address: a page that tidies its own parameters
+  // at the same moment can put these back.
+  useEffect(() => {
+    if (settled) removeVisitParams();
+  }, [settled, search]);
 
   useEffect(() => {
     if (reported) return undefined;
