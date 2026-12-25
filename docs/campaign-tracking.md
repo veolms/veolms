@@ -30,6 +30,8 @@ With no such visit it is "Direct or unknown".
   credit. Once paid it never changes.
 - It counts in reports once the order is paid, by the day it was paid. A
   refunded order drops out; what was refunded of an order is taken off.
+- Sales are added up in rupees only: an order settled or paid in another
+  currency counts as an order and adds no amount.
 - Paid orders and free ones (free course, coupon for all of it) are counted
   apart.
 - Orders from before this existed have no source and are left out; the page
@@ -55,7 +57,8 @@ The same order can be in several of those.
    - Never a visit: moves inside the site, a reload, a return from a payment or
      sign-in page.
 3. **The API names the channel**, in this order: the signed message, the link's
-   channel, `utm_source`/`utm_medium`, the referrer, else direct. `vm` is
+   channel, `utm_source`/`utm_medium`, the referrer; with none of these,
+   "other" for a visit through a link or with any UTM tag, else direct. `vm` is
    signed; `vl` is looked up; `utm_*` are anyone's words, so they are only
    labels.
 4. **The visitor is remembered** by `veo_visit`: a random id, signed, HttpOnly,
@@ -63,7 +66,9 @@ The same order can be in several of those.
    by scripts to 7 days.
 5. **Signing in ties the visits to the account** (`POST /v1/visits/claim`), so
    an order from another device is credited too. A visit from a message is tied
-   to the person it was sent to at once.
+   to the person it was sent to at once, so a friend who opens a forwarded
+   message signed out counts for that person until the friend's own later visit.
+   Signing out forgets the browser's id.
 6. **The order copies its source** inside the order's transaction, behind a
    savepoint: when that fails it is logged and the order goes on.
 
@@ -97,8 +102,9 @@ suggestion of a code.
 
 Codes can be guessed: a coupon on a link is public. Limits belong on the coupon.
 
-A campaign link is always a temporary redirect (302). Browsers keep a permanent
-one (301) for good, so a later change or pause would not reach them.
+A link to a page of our own is always a temporary redirect (302), whatever was
+chosen for it; 301 is for other sites only. Browsers keep a permanent one for
+good, so a later change or pause would not reach them.
 
 ## Privacy
 
