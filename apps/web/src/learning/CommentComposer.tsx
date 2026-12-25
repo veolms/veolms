@@ -222,7 +222,7 @@ export function CommentComposer({
             />
           )}
           {attachmentError && (
-            <p role="alert" className="px-3 pb-2 text-xs text-red-500">
+            <p role="alert" className="px-3 pb-2 text-xs text-(--danger)">
               {attachmentError}
             </p>
           )}

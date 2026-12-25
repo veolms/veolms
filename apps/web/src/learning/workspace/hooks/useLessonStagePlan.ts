@@ -365,8 +365,15 @@ export function useLessonStagePlan({
       if (stage.kind === "locked") {
         return stage.reason === "login" ? loginPrompt : accessPrompt;
       }
-      return stage.kind === "retry"
-        ? { ...stage, onAction: retryLessonDescription }
+      if (stage.kind === "retry") {
+        return { ...stage, onAction: retryLessonDescription };
+      }
+      // A picture lesson's text may be public while its file is not.
+      return "article" in stage
+        ? {
+            ...stage,
+            refusedPrompts: { 401: loginPrompt, 403: accessPrompt },
+          }
         : stage;
     }
 

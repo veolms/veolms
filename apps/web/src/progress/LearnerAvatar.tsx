@@ -50,7 +50,7 @@ export function LearnerAvatar({
   return (
     <span
       aria-hidden="true"
-      className={`${sizeClasses[size]} flex shrink-0 items-center justify-center rounded-full border border-(--text)/10 bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))] font-bold text-(--accent) shadow-xs`}
+      className={`${sizeClasses[size]} flex shrink-0 items-center justify-center rounded-full border border-(--text)/10 bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))] font-bold text-(--accent-ink,var(--accent)) shadow-xs`}
     >
       {initialsOf(learner)}
     </span>

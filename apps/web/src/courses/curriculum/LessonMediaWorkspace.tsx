@@ -636,7 +636,10 @@ export function LessonMediaWorkspace({
           <VideoProcessingStage secondsLeft={videoProcessing.secondsLeft} />
         ) : null}
         {videoPreviewUnavailableText && !previewFile && hasMediaAttached ? (
-          <div className="relative flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center">
+          <div
+            data-dark-surface=""
+            className="relative flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center"
+          >
             {thumbnailUrl ? (
               <img
                 src={thumbnailUrl}

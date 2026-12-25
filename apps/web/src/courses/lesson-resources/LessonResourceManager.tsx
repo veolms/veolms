@@ -189,7 +189,7 @@ export function LessonResourceManager({
           <span className="min-w-0 truncate text-(--text)">
             Uploading {uploadFileName}
           </span>
-          <span className="shrink-0 font-semibold tabular-nums text-(--accent)">
+          <span className="shrink-0 font-semibold tabular-nums text-(--accent-ink,var(--accent))">
             {uploadProgress}%
           </span>
         </div>
@@ -399,7 +399,7 @@ export function LessonResourceManager({
               : "border-[color-mix(in_srgb,var(--text)_18%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,var(--surface))] hover:border-[color-mix(in_srgb,var(--accent)_52%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))]"
           }`}
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent)">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))">
             {isUploading ? (
               <CircleNotch size={18} className="animate-spin" />
             ) : (

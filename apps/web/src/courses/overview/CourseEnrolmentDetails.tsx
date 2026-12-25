@@ -17,7 +17,7 @@ export const enrolmentPanelClasses =
 export const enrolmentListClasses =
   "grid gap-4 text-[0.9rem] @2xl/price:grid-cols-3 @2xl/price:gap-6";
 export const enrolmentNeutralTileClasses =
-  "bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent)";
+  "bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))";
 export const enrolmentPaceTileClasses =
   "bg-violet-500/12 text-violet-600 dark:text-violet-400";
 /** The row that stands out while access is ending. */
@@ -31,7 +31,7 @@ export const enrolmentLabelClasses = "text-[0.78rem] text-(--muted)";
 export const enrolmentValueClasses = "font-semibold text-(--text)";
 export const enrolmentNoteClasses = "mt-0.5 text-[0.78rem] text-(--muted)";
 export const invoiceLinkClasses =
-  "text-(--accent) underline underline-offset-2";
+  "text-(--accent-ink,var(--accent)) underline underline-offset-2";
 
 interface CourseEnrolmentDetailsProps {
   enrollment: CourseAccessEnrollment;

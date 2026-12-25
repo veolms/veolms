@@ -42,6 +42,9 @@ export type LessonParticipationState = "pending" | "granted" | "denied";
 
 export interface EditingEntry {
   id: string | number;
+  serverId?: string;
+  /** The text the edit started from (`writtenText`). */
+  original: string;
   draft: DiscussionDraft;
   entryKind: DiscussionEntryKind;
   visibility: DiscussionVisibility;

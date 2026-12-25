@@ -84,7 +84,7 @@ export function CreatorHeartButton({
           celebrateLike(badgeRef.current);
         }
       }}
-      className={`inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-full px-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-(--accent) ${
+      className={`relative tap-area inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-full px-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-(--accent) ${
         heart
           ? "hover:bg-[color-mix(in_srgb,#ff3b5c_12%,transparent)]"
           : "text-(--muted) hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-[#ff3b5c]"

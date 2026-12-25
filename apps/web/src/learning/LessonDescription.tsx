@@ -28,8 +28,23 @@ function getDescriptionPreviewLines(markdown: string) {
     .split(/\r?\n/)
     .map((line) =>
       line
-        .replace(/^[#\s>*-]+/, "")
-        .replace(/[`*_[\]()]/g, "")
+        .replace(/^(?:[#\s>-]|\*(?=\s|[\s*]*$))+/, "")
+        // Only Markdown's own marks go. Code between backticks (the odd
+        // parts) stays as written.
+        .split(/`([^`]*)`/)
+        .map((part, index) =>
+          index % 2
+            ? part
+            : part
+                .replace(
+                  /!?\[([^\]]*)\]\([^()\s]*(?:\([^()\s]*\))?[^()]*\)/g,
+                  "$1",
+                )
+                .replace(/\*\*|~~/g, "")
+                // No lookbehind: Safari before iOS 16.4 rejects the script.
+                .replace(/(^|\W)([*_])(?=\S)(.*?\S)\2(?!\w)/g, "$1$3"),
+        )
+        .join("")
         .trim(),
     )
     .filter((line) => line.length > 0);
@@ -246,7 +261,7 @@ export function LessonDescription({
             aria-controls={contentId}
             aria-label="Show less of the lesson description"
             onClick={() => collapse()}
-            className={`inline rounded-lg pl-0 ml-0 pr-1 ${DESCRIPTION_LINK_TEXT} transition-colors hover:text-(--accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)`}
+            className={`inline rounded-lg pl-0 ml-0 pr-1 ${DESCRIPTION_LINK_TEXT} transition-colors hover:text-(--accent-ink,var(--accent)) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)`}
           >
             Show less
           </button>

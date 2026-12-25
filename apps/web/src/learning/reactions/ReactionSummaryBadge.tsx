@@ -34,7 +34,7 @@ export function ReactionSummaryBadge({
         totalCount === 1 ? "reaction" : "reactions"
       }`}
       title="View who reacted"
-      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium text-(--muted) transition-colors hover:bg-(--surface-sunken) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) ${className}`}
     >
       <span className="flex items-center -space-x-1">
         {displayReactions.map((reaction, idx) => {

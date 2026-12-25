@@ -8,16 +8,29 @@ import type { Comment } from "./CommentCard";
 import { CommentFormattingToolbar } from "./CommentFormattingToolbar";
 import { DiscussionAvatar } from "./DiscussionAvatar";
 import { AttachmentComposerPreview } from "./discussion-attachments";
+import { isKeptText, readKept, useAccountKey, writeKept } from "./keptWriting";
 import type { DiscussionFormattingState } from "./discussion-editor/commands";
 import {
   DiscussionEditor,
   type DiscussionEditorController,
 } from "./discussion-editor/DiscussionEditor";
 import {
+  createDiscussionDraft,
   createEmptyDiscussionDraft,
   hasDiscussionDraftContent,
   type DiscussionDraft,
 } from "./discussion-editor/types";
+
+/**
+ * Replies on their way. Their box opened again meanwhile starts empty, so
+ * nothing is offered to send a second time.
+ */
+const sendingReplies = new Set<string>();
+
+const keptReply = (key: string) =>
+  createDiscussionDraft(
+    (sendingReplies.has(key) ? null : readKept(key, isKeptText)) ?? "",
+  );
 
 const REPLY_PLACEHOLDER_TEXT = "Write a reply…";
 
@@ -55,7 +68,7 @@ export function ThreadReplyComposer({
   className = THREAD_REPLY_COMPOSER_CLASSES,
 }: {
   /** The post replied to: what the composer is reset and labelled by. */
-  entry: Pick<Comment, "id" | "clientId" | "name">;
+  entry: Pick<Comment, "id" | "clientId" | "serverId" | "name">;
   currentUser?: { name: string; avatar: string };
   focusRequest: number;
   editorReady: boolean;
@@ -74,14 +87,33 @@ export function ThreadReplyComposer({
   className?: string;
 }) {
   const [composerKey, setComposerKey] = useState(0);
-  const [draft, setDraft] = useState<DiscussionDraft>(
-    createEmptyDiscussionDraft,
-  );
-  const draftRef = useRef(draft);
-  // The editor reads its text only when it mounts, so a reply put back after
-  // a failed post is shown by giving the editor a fresh identity.
-  const [draftRestoreToken, setDraftRestoreToken] = useState(0);
+  // The reply is kept per post for the tab, so closing the panel or opening
+  // another lesson does not lose it.
   const entryKey = entry.clientId ?? entry.id;
+  const storageKey = useAccountKey(
+    `veolms-reply-draft-${entry.serverId ?? entryKey}`,
+  );
+  // One reply box: this post, for this account. The post's server id may
+  // still arrive while a reply is being written.
+  const draftOwner = useAccountKey(String(entryKey));
+  const [draft, setDraft] = useState<DiscussionDraft>(() =>
+    keptReply(storageKey),
+  );
+  // Swapped while rendering: the editor for another post reads its text as
+  // it mounts.
+  const [shownOwner, setShownOwner] = useState(draftOwner);
+  // The editor reads its text only when it mounts, so text put in from here
+  // (a kept reply, a failed post) is shown by giving it a fresh identity.
+  const [draftRestoreToken, setDraftRestoreToken] = useState(0);
+  if (shownOwner !== draftOwner) {
+    setShownOwner(draftOwner);
+    setDraft(keptReply(storageKey));
+    setDraftRestoreToken((current) => current + 1);
+  }
+  useEffect(() => {
+    writeKept(storageKey, draft.markdown || null);
+  }, [storageKey, draft]);
+  const draftRef = useRef(draft);
   const entryKeyRef = useRef(entryKey);
   const isMountedRef = useRef(false);
   const [replyAttachments, setReplyAttachments] = useState<
@@ -137,12 +169,10 @@ export function ThreadReplyComposer({
   );
 
   useEffect(() => {
-    setDraft(createEmptyDiscussionDraft());
     setReplyAttachments((current) => {
       current.forEach(revokeLocalAttachmentPreview);
       return [];
     });
-    setComposerKey(0);
     setSubmitError("");
   }, [entryKey]);
 
@@ -162,14 +192,25 @@ export function ThreadReplyComposer({
     const submittedDraft = draft;
     const submittedAttachments = replyAttachments;
     const submittedEntryKey = entryKey;
+    // A refused reply is kept again, unless something newer is.
+    const keepAgain = () => {
+      sendingReplies.delete(storageKey);
+      if (readKept(storageKey, isKeptText) === null)
+        writeKept(storageKey, submittedDraft.markdown || null);
+    };
+    const stillHere = () =>
+      isMountedRef.current && entryKeyRef.current === submittedEntryKey;
+    sendingReplies.add(storageKey);
     // A reply that failed to post used to leave only a toast: the composer
     // had already been emptied, so the text was gone. Put it back, but only
     // into this thread's composer and only while it is still empty, so it
     // never replaces newer input.
     const restoreSubmittedReply = () => {
+      if (!stillHere()) {
+        keepAgain();
+        return;
+      }
       if (
-        !isMountedRef.current ||
-        entryKeyRef.current !== submittedEntryKey ||
         hasDiscussionDraftContent(draftRef.current) ||
         replyAttachmentsRef.current.length > 0
       ) {
@@ -198,16 +239,25 @@ export function ThreadReplyComposer({
         replyAttachments,
         restoreSubmittedReply,
       );
-      if (success) {
+      if (!success) {
+        keepAgain();
+        if (stillHere())
+          setSubmitError("Couldn't post your reply. Please try again.");
+        return;
+      }
+      sendingReplies.delete(storageKey);
+      if (readKept(storageKey, isKeptText) === submittedDraft.markdown)
+        writeKept(storageKey, null);
+      if (stillHere()) {
         setDraft(createEmptyDiscussionDraft());
         setReplyAttachments([]);
         setComposerKey((k) => k + 1);
         setSubmitError("");
-      } else {
-        setSubmitError("Couldn't post your reply. Please try again.");
       }
     } catch {
-      setSubmitError("Couldn't post your reply. Please try again.");
+      keepAgain();
+      if (stillHere())
+        setSubmitError("Couldn't post your reply. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -243,7 +293,15 @@ export function ThreadReplyComposer({
   );
 
   return (
-    <div data-thread-reply-composer className={className}>
+    <div
+      data-thread-reply-composer
+      data-unsaved-writing={
+        (!onGuestIntent &&
+          (hasDiscussionDraftContent(draft) || replyAttachments.length > 0)) ||
+        undefined
+      }
+      className={className}
+    >
       {editorMounted ? (
         <DiscussionEditor
           documentId={
@@ -284,7 +342,7 @@ export function ThreadReplyComposer({
         }}
       />
       {submitError && (
-        <p role="alert" className="px-3 pt-1 text-xs text-red-500">
+        <p role="alert" className="px-3 pt-1 text-xs text-(--danger)">
           {submitError}
         </p>
       )}

@@ -26,8 +26,11 @@ import {
 } from "../../../components/lesson-editor/useStoredLayoutState";
 import { useEdgeResize } from "../../../components/lesson-editor/useEdgeResize";
 import { getCoursePlayerPath } from "../../../learning/coursePlayerNavigation";
+import { getApiError, isFinalRefusal } from "../../../lib/api-error";
+import { quizzesStartedFor } from "../../../quizzes/quizBuilderDraft";
 import { QuizSwitcher } from "../../../quizzes/part/QuizSwitcher";
 import { useRefreshNoteLinks } from "../../../services/lesson-notes";
+import { useQuiz } from "../../../services/quizzes";
 import { useLessonQuizzes, type LessonQuizItem } from "../useLessonQuizzes";
 
 // The quiz builder is large: fetched when the Quiz part first opens.
@@ -162,26 +165,71 @@ export function LessonQuizPart({
   const keptQuizIds = keptQuizRecords.map(
     (record) => record.path.slice("quiz:".length).split(".")[0],
   );
+  // The lesson's quiz is attached only on Save as draft or Publish. Left
+  // before that, saved or not, it is opened again: one with work kept first.
+  // Decided once, when the server has answered: undefined until then.
+  const drafts = useEditorDrafts();
+  const [started, setStarted] = useState<string | null>();
+  const [notStarted, setNotStarted] = useState<readonly string[]>([]);
+  const notThis = (id: string) => setNotStarted((ids) => [...ids, id]);
+  const candidate =
+    started !== undefined || isLoading || isError || (drafts && !drafts.ready)
+      ? undefined
+      : (!hasLessonQuiz &&
+          drafts &&
+          quizzesStartedFor(drafts.userId, lessonId)
+            .filter(
+              (id) =>
+                !notStarted.includes(id) &&
+                !items.some((item) => item.quizId === id),
+            )
+            .sort(
+              (a, b) =>
+                Number(keptQuizIds.includes(b)) -
+                Number(keptQuizIds.includes(a)),
+            )[0]) ||
+        null;
+  const startedQuiz = useQuiz(candidate);
+  if (candidate === null) setStarted(null);
+  else if (candidate && startedQuiz.data) {
+    // Only a published quiz can be on a lesson, so a published one may have
+    // been taken off on purpose: it does not come back by itself.
+    if (startedQuiz.data.versions.some((version) => version.publishedAt))
+      notThis(candidate);
+    else setStarted(candidate);
+  } else if (
+    candidate &&
+    startedQuiz.error &&
+    isFinalRefusal(getApiError(startedQuiz.error).status)
+  )
+    notThis(candidate);
+  const startedFailed = Boolean(candidate && startedQuiz.isError);
+  const deciding = !hasLessonQuiz && started === undefined;
   // Kept work of a quiz no longer on the lesson: the "was deleted" line.
-  const setAside = useEditorDrafts()?.setAside;
+  const setAside = drafts?.setAside;
   useEffect(() => {
-    if (isLoading || !setAside) return;
+    if (isLoading || isError || started === undefined || !setAside) return;
     const known = new Set(items.map((item) => item.quizId));
+    if (started) known.add(started);
     setAside(
       keptQuizRecords.filter(
         (record) =>
           !known.has(record.path.slice("quiz:".length).split(".")[0]!),
       ),
     );
-  }, [isLoading, items, keptQuizRecords, setAside]);
+  }, [isError, isLoading, items, keptQuizRecords, setAside, started]);
   const keptItem = items.find((item) => keptQuizIds.includes(item.quizId));
-  const keptQuiz = keptItem ? keyOf(keptItem) : undefined;
+  const keptQuiz = started
+    ? LESSON_QUIZ
+    : keptItem
+      ? keyOf(keptItem)
+      : undefined;
   // Chosen for good: the record leaves the list once it is put back.
   if (chosen === null && keptQuiz) setChosen(keptQuiz);
   const active =
     chosen === LESSON_QUIZ || (chosen !== null && keys.includes(chosen))
       ? chosen
-      : (keys[0] ?? (isLoading || isError ? null : LESSON_QUIZ));
+      : (keys[0] ?? (isLoading || isError || deciding ? null : LESSON_QUIZ));
   const [opened, setOpened] = useState<readonly string[]>([]);
   // A lesson with no quiz shows a blank one; the quiz is only made on the
   // server once the person touches it. A delete starts that over.
@@ -239,7 +287,7 @@ export function LessonQuizPart({
   const published = items.filter((item) => item.status === "published").length;
   // The lesson's own quiz, until it has one: a row to write it in, beside
   // the quizzes its notes use.
-  const lessonRow = !isLoading && !isError && !hasLessonQuiz;
+  const lessonRow = !isLoading && !isError && !hasLessonQuiz && !deciding;
 
   const switcherItems = [
     ...(lessonRow
@@ -342,8 +390,10 @@ export function LessonQuizPart({
           />
         </div>
       ) : null}
-      {isLoading && !active ? FALLBACK : null}
-      {isError ? (
+      {(isLoading || (deciding && !isError && !startedFailed)) && !active
+        ? FALLBACK
+        : null}
+      {isError || startedFailed ? (
         <div className="px-5 py-6 xl:px-7">
           <div
             role="alert"
@@ -352,7 +402,13 @@ export function LessonQuizPart({
             <strong className="text-[calc(0.94rem*var(--le-scale,1))] text-(--text)">
               The quizzes could not be loaded
             </strong>
-            <Button variant="helper" elevation="flat" onClick={refetch}>
+            <Button
+              variant="helper"
+              elevation="flat"
+              onClick={
+                startedFailed ? () => void startedQuiz.refetch() : refetch
+              }
+            >
               Try again
             </Button>
           </div>
@@ -382,11 +438,13 @@ export function LessonQuizPart({
                 phoneLayout
                 saveMode="page"
                 deferNewQuiz={!touched}
+                initialQuizId={started}
                 active={shown && key === active}
                 courseId={courseId}
                 lessonId={lessonId}
                 lessonTitle={lessonTitle}
                 onQuizDeleted={() => {
+                  setStarted(null);
                   setTouched(false);
                   setBlankRound((round) => round + 1);
                   setOpened((current) =>

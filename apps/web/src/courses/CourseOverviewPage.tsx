@@ -87,7 +87,7 @@ import {
   useCheckoutPreview,
   useAwaitPaidOrder,
   useCreateCheckoutOrder,
-  useReleaseCheckoutOrder,
+  useClosedPaymentWindow,
   useVerifyPayment,
 } from "../services/payments";
 import { useCurrentUser } from "../services/auth";
@@ -338,7 +338,7 @@ function CoursePurchaseSection({
   const checkoutIntentRef = useRef<{ intent: string; key: string } | null>(
     null,
   );
-  const releaseOrder = useReleaseCheckoutOrder();
+  const closedWindow = useClosedPaymentWindow();
   const verify = useVerifyPayment();
   const awaitPaidOrder = useAwaitPaidOrder();
   const paymentConfirmationRef = useRef<AbortController | null>(null);
@@ -719,20 +719,13 @@ function CoursePurchaseSection({
    * paying twice.
    */
   const followUpUnansweredClose = async (orderId: string) => {
-    paymentConfirmationRef.current?.abort();
-    const confirmation = new AbortController();
-    paymentConfirmationRef.current = confirmation;
-
     setIsPaymentBusy(false);
     setPaymentNotice(null);
     setPaymentError(
       "The payment window closed before we heard back from it. If your payment went through, this course will unlock by itself within a few minutes, so please check Purchase History before paying again.",
     );
 
-    const paid = await awaitPaidOrder(orderId, confirmation.signal);
-    if (confirmation.signal.aborted) return;
-    paymentConfirmationRef.current = null;
-    if (paid) {
+    if (await closedWindow.watch(orderId)) {
       trackPaidEnrollment(orderId);
       setPaymentError(null);
       onNavigatePage?.(
@@ -850,14 +843,12 @@ function CoursePurchaseSection({
       // order had expired): the window closing afterwards is not a
       // cancellation, and the order is not let go a second time.
       let paymentRefunded = false;
-      const releaseThisOrder = () =>
-        void releaseOrder
-          .mutateAsync(order.order.id)
-          .then((result) => {
-            if (result.released) checkoutIntentRef.current = null;
-          })
-          .catch(() => undefined)
-          .finally(() => setIsPaymentBusy(false));
+      const releaseThisOrder = async () => {
+        const result = await closedWindow.release(order.order.id);
+        if (result.released) checkoutIntentRef.current = null;
+        setIsPaymentBusy(false);
+        return result.mayStillArrive;
+      };
 
       // The gateway the server chose for this buyer (by their country):
       // Razorpay in India, Dodo Payments elsewhere.
@@ -878,6 +869,7 @@ function CoursePurchaseSection({
         },
         {
           onPaid: async (proof) => {
+            closedWindow.stopWatching();
             trackAnalyticsEvent("payment_result", {
               courseId: course.id,
               orderId: order.order.id,
@@ -920,10 +912,15 @@ function CoursePurchaseSection({
               orderId: order.order.id,
               outcome: "dismissed",
             });
-            setPaymentError(
-              "The payment window was closed before the payment was completed. You can try again whenever you are ready.",
-            );
-            releaseThisOrder();
+            void releaseThisOrder().then((mayStillArrive) => {
+              if (mayStillArrive) {
+                void followUpUnansweredClose(order.order.id);
+                return;
+              }
+              setPaymentError(
+                "The payment window was closed before the payment was completed. You can try again whenever you are ready.",
+              );
+            });
           },
           // The window never came up, so nothing can have been paid in it:
           // the order is let go and the button given back with the reason.
@@ -934,7 +931,7 @@ function CoursePurchaseSection({
               outcome: "blocked",
             });
             setPaymentError(message);
-            releaseThisOrder();
+            void releaseThisOrder();
           },
           onClosedUnanswered: () => {
             if (!paymentRefunded) void followUpUnansweredClose(order.order.id);
@@ -1215,7 +1212,7 @@ function CoursePurchaseSection({
           <Heart
             size="1.15em"
             weight="fill"
-            className="shrink-0 text-rose-300"
+            className="shrink-0"
             aria-hidden="true"
           />
         );
@@ -1248,7 +1245,7 @@ function CoursePurchaseSection({
           <Heart
             size="1.15em"
             weight="fill"
-            className="shrink-0 text-rose-300"
+            className="shrink-0"
             aria-hidden="true"
           />
         );

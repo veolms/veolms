@@ -28,7 +28,7 @@ import {
   type InteractionCapabilities,
 } from "../discussionFeed";
 import { DiscussionEmptyState } from "../DiscussionEmptyState";
-import { DiscussionLoadError } from "../DiscussionLoadError";
+import { LoadError } from "../../components/LoadError";
 import { LessonDescription } from "../LessonDescription";
 import type {
   DiscussionDraft,
@@ -74,6 +74,10 @@ interface ThreadSurfaceProps {
   entryKind: DiscussionEntryKind;
   visibility: DiscussionVisibility;
   editingEntryId: string | number | null;
+  /** Goes up each time Edit is pressed, to open the editor again. */
+  editOpenRequest?: number;
+  /** The open edit differs from the saved text. */
+  editUnsaved?: boolean;
   notice: string;
   entryFilter: DiscussionEntryFilter;
   /**
@@ -294,6 +298,8 @@ export function ThreadSurface({
   entryKind,
   visibility,
   editingEntryId,
+  editOpenRequest = 0,
+  editUnsaved = false,
   notice,
   entryFilter,
   selectedEntryFilter = entryFilter,
@@ -503,6 +509,13 @@ export function ThreadSurface({
     if (editingEntryId !== null) onCancelEdit();
   }, [editingEntryId, onCancelEdit]);
 
+  // A press or swipe elsewhere only puts the composer away while an edit has
+  // unsaved words; its close button and Escape still cancel the edit.
+  const dismissComposer = useCallback(() => {
+    if (editUnsaved) setComposerMode("collapsed");
+    else closeComposer();
+  }, [closeComposer, editUnsaved]);
+
   const openMobileComposer = useCallback(() => {
     const geometry = getMobileComposerViewportGeometry();
     setMobileComposerCollapsedSnapPoint(geometry.collapsedSnapPoint);
@@ -545,7 +558,7 @@ export function ThreadSurface({
       });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [editingEntryId, isPhone, openMobileComposer]);
+  }, [editingEntryId, editOpenRequest, isPhone, openMobileComposer]);
 
   useEffect(() => {
     if (!isPhone || composerMode !== "mobile") {
@@ -609,13 +622,13 @@ export function ThreadSurface({
         return;
       }
       if (document.querySelector('[role="listbox"]')) return;
-      closeComposer();
+      dismissComposer();
     };
 
     document.addEventListener("pointerdown", closeOnOutsidePointer, true);
     return () =>
       document.removeEventListener("pointerdown", closeOnOutsidePointer, true);
-  }, [closeComposer, composerMode]);
+  }, [composerMode, dismissComposer]);
 
   const newEntryDocumentId =
     draftRestoreToken === 0
@@ -1111,9 +1124,9 @@ export function ThreadSurface({
   ) : isAllInitialLoading ? (
     discussionLoadingWithLinkedEntry
   ) : // A failed list keeps its message while it is asked for again (see
-  // `DiscussionLoadError`), so it is checked before the loading state.
+  // `LoadError`), so it is checked before the loading state.
   entryFilter === "note" && isNotesError && entries.length === 0 ? (
-    <DiscussionLoadError
+    <LoadError
       subject="your notes"
       testId="learning-notes-error"
       onRetry={onRetryNotes}
@@ -1122,7 +1135,7 @@ export function ThreadSurface({
   ) : entryFilter === "note" && isNotesLoading && entries.length === 0 ? (
     discussionLoadingContent
   ) : entryFilter !== "note" && isThreadsError && entries.length === 0 ? (
-    <DiscussionLoadError
+    <LoadError
       subject="the discussion"
       testId="learning-threads-error"
       onRetry={onRetryThreads}
@@ -1416,7 +1429,7 @@ export function ThreadSurface({
           open={composerMode === "mobile"}
           onOpenChange={(open) => {
             if (open) openMobileComposer();
-            else closeComposer();
+            else dismissComposer();
           }}
           modal={false}
           snapPoints={mobileComposerSnapPoints}

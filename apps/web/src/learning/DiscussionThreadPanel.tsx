@@ -34,6 +34,7 @@ import {
   DrawerTitle,
 } from "../components/ui/drawer";
 import {
+  AcceptedAnswerBadge,
   CommentActionMenu,
   InlineEditForm,
   shareDiscussionEntry,
@@ -90,6 +91,7 @@ import {
   hasDiscussionDraftContent,
   type DiscussionDraft,
 } from "./discussion-editor/types";
+import { useKeptReplyEdit } from "./useKeptReplyEdit";
 import { SurfaceTopRightAccentGlow } from "./SurfaceTopRightAccentGlow";
 import { ThreadReplyComposer } from "./ThreadReplyComposer";
 import { CreatorHeartButton } from "./CreatorHeartButton";
@@ -99,6 +101,7 @@ import { useReplyHeartMutation } from "../services/learning-interactions/thread-
 import type { LessonParticipationState } from "./Discussion";
 import { TimeAgo } from "../components/TimeAgo";
 import { cheerLike } from "../components/likeFeedback";
+import { XIcon as X } from "@phosphor-icons/react/X";
 
 const THREAD_PANEL_MIN_HEIGHT = 360;
 const THREAD_PANEL_PHONE_QUERY = "(max-width: 639px)";
@@ -586,6 +589,16 @@ export function DiscussionThreadPanel({
           <DrawerDescription className="sr-only">
             Read the selected lesson discussion and write a reply.
           </DrawerDescription>
+          {isPhone && (
+            <button
+              type="button"
+              aria-label="Close discussion thread"
+              onClick={() => onOpenChange(false)}
+              className="grid size-10 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+            >
+              <X size={22} weight="bold" aria-hidden="true" />
+            </button>
+          )}
           {!isPhone && (
             <button
               type="button"
@@ -1028,6 +1041,7 @@ function ThreadSlide({
   const handleEditReply = async (
     replyId: string | number,
     draft: DiscussionDraft,
+    onRefused?: () => void,
   ): Promise<boolean> => {
     if (isBackend) {
       const reply = replies.find(
@@ -1054,7 +1068,10 @@ function ThreadSlide({
             },
           },
         });
-        void request.catch(() => onReplyEditError?.());
+        void request.catch(() => {
+          onRefused?.();
+          onReplyEditError?.();
+        });
         return true;
       } catch {
         return false;
@@ -1151,6 +1168,14 @@ function ThreadSlide({
   // Guests get the same reply box as everyone else; reaching for it asks
   // them to log in (or get access) instead of opening the editor.
   const needsParticipationAccess = !entry.isLocked && !canParticipate;
+  // As in the list: likes stay on show, and pressing one asks to sign in or
+  // join (nothing while access is still being checked).
+  const likeParticipation =
+    canParticipate || !onParticipationAction
+      ? undefined
+      : participationState === "pending"
+        ? () => {}
+        : onParticipationAction;
   const participationPromptText = getParticipationPromptText(
     participationState,
     participationActionLabel,
@@ -1170,6 +1195,7 @@ function ThreadSlide({
           entry={entry}
           isBackendMode={isBackendMode}
           canParticipate={canParticipate}
+          onParticipationRequired={likeParticipation}
           canLock={canLock}
           canModerate={Boolean(canModerate)}
           courseId={courseId}
@@ -1228,6 +1254,11 @@ function ThreadSlide({
                 reply={reply}
                 isBackendMode={isBackendMode}
                 isQuestion={isQuestion}
+                isAccepted={
+                  Boolean(entry.acceptedAnswerId) &&
+                  entry.acceptedAnswerId ===
+                    String(getServerEntityId(reply) ?? reply.id)
+                }
                 canAcceptAnswer={canAcceptAnswer}
                 onToggleAcceptReply={(replyId, accepted) =>
                   onToggleAcceptReply?.(
@@ -1237,7 +1268,7 @@ function ThreadSlide({
                     getServerEntityId(reply),
                   )
                 }
-                onReply={entry.isLocked ? () => {} : focusComposer}
+                onReply={entry.isLocked ? undefined : focusComposer}
                 onEdit={handleEditReply}
                 onDelete={handleDeleteReply}
                 onLikeReply={handleLikeReply}
@@ -1246,6 +1277,7 @@ function ThreadSlide({
                 onCopyTextNotice={onCopyTextNotice}
                 courseId={courseId}
                 canParticipate={canParticipate}
+                onParticipationRequired={likeParticipation}
                 canHeart={
                   Boolean(canModerate) &&
                   !isNote &&
@@ -1344,6 +1376,7 @@ function ThreadRootEntry({
   entry,
   isBackendMode = false,
   canParticipate = true,
+  onParticipationRequired,
   canLock = false,
   canModerate = false,
   courseId,
@@ -1361,6 +1394,8 @@ function ThreadRootEntry({
   entry: Comment;
   isBackendMode?: boolean;
   canParticipate?: boolean;
+  /** Asks a viewer who may not react to sign in or join. */
+  onParticipationRequired?: () => void;
   canLock?: boolean;
   /** Course staff: may give the creator's heart. */
   canModerate?: boolean;
@@ -1580,9 +1615,11 @@ function ThreadRootEntry({
             </div>
           ) : null}
           <div className="mt-2 flex min-h-9 items-center gap-3 text-xs text-(--muted) sm:text-sm">
-            {canParticipate && (
+            {(canParticipate || onParticipationRequired) && (
               <div className="inline-flex items-center gap-1.5">
                 <ReactionButton
+                  canParticipate={canParticipate}
+                  onParticipationRequired={onParticipationRequired}
                   liked={isEntryLiked}
                   userReaction={activeUserReaction}
                   count={activeLikes}
@@ -1663,8 +1700,10 @@ function ThreadReplyEntry({
   reply,
   isBackendMode = false,
   canParticipate = true,
+  onParticipationRequired,
   isQuestion = false,
   canAcceptAnswer = false,
+  isAccepted = false,
   onToggleAcceptReply,
   onReply,
   onEdit,
@@ -1684,17 +1723,22 @@ function ThreadReplyEntry({
   threadServerId?: string;
   isBackendMode?: boolean;
   canParticipate?: boolean;
+  /** Asks a viewer who may not react to sign in or join. */
+  onParticipationRequired?: () => void;
   isQuestion?: boolean;
   canAcceptAnswer?: boolean;
+  isAccepted?: boolean;
   onToggleAcceptReply?: (
     replyId: string | number,
     accepted: boolean,
     serverReplyId?: string,
   ) => void;
-  onReply: () => void;
+  /** Absent in a locked conversation: no reply arrow. */
+  onReply?: () => void;
   onEdit: (
     replyId: string | number,
     draft: DiscussionDraft,
+    onRefused?: () => void,
   ) => Promise<boolean>;
   onDelete: (replyId: string | number) => Promise<boolean>;
   onLikeReply: (
@@ -1749,14 +1793,12 @@ function ThreadReplyEntry({
       ? localTopReactions
       : (reply.topReactions ?? (activeLikes > 0 ? ["like"] : []));
 
-  const [editing, setEditing] = useState(false);
-  const [editDraft, setEditDraft] = useState(
-    reply.content ?? createDiscussionDraft(reply.text),
-  );
   const [isUpdating, setIsUpdating] = useState(false);
   const [updateError, setUpdateError] = useState("");
   const replyClientId = getClientEntityId(reply);
   const replyServerId = getServerEntityId(reply);
+  const { editing, editDraft, editUnsaved, setEditText, putEditBack } =
+    useKeptReplyEdit(reply);
   const [whoReactedOpen, setWhoReactedOpen] = useState(false);
   const deletion = useOptimisticDeletion("reply", replyClientId, replyServerId);
   const isEditing = optimisticEditCoordinator.isEditing("reply", replyClientId);
@@ -1773,9 +1815,13 @@ function ThreadReplyEntry({
     setIsUpdating(true);
     setUpdateError("");
     try {
-      const success = await onEdit(reply.id, editDraft);
+      const submitted = editDraft.markdown || editDraft.plainText.trim();
+      const success = await onEdit(reply.id, editDraft, () => {
+        putEditBack(submitted);
+        setUpdateError("Failed to update reply. Please try again.");
+      });
       if (success) {
-        setEditing(false);
+        setEditText(null);
       } else {
         setUpdateError("Failed to update reply. Please try again.");
       }
@@ -1823,6 +1869,7 @@ function ThreadReplyEntry({
                       {reply.name}
                     </ProfileLink>
                   </h3>
+                  {isAccepted ? <AcceptedAnswerBadge /> : null}
                   {reply.badge && (
                     <span className="rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-400">
                       {reply.badge}
@@ -1840,6 +1887,11 @@ function ThreadReplyEntry({
                 <CommentActionMenu
                   name={reply.name}
                   kind="reply"
+                  canAcceptAnswer={canAcceptAnswer}
+                  isAccepted={isAccepted}
+                  onToggleAccept={() =>
+                    onToggleAcceptReply?.(reply.id, !isAccepted)
+                  }
                   textToCopy={reply.content?.markdown ?? reply.text}
                   onCopyTextNotice={onCopyTextNotice}
                   isOwn={Boolean(reply.isOwn)}
@@ -1851,12 +1903,12 @@ function ThreadReplyEntry({
                     canParticipate &&
                     (!isBackendMode || (Boolean(replyServerId) && !isEditing))
                   }
-                  onEdit={() => {
-                    setEditDraft(
-                      reply.content ?? createDiscussionDraft(reply.text),
-                    );
-                    setEditing(true);
-                  }}
+                  onEdit={() =>
+                    setEditText(
+                      (current) =>
+                        current ?? reply.content?.markdown ?? reply.text,
+                    )
+                  }
                   onShare={() =>
                     shareDiscussionEntry(reply.id, reply.name, reply.text, {
                       parentThreadId: parentId,
@@ -1877,25 +1929,22 @@ function ThreadReplyEntry({
                 />
               </div>
               {editing && canParticipate ? (
-                <div>
+                <div data-unsaved-writing={editUnsaved || undefined}>
                   <InlineEditForm
                     documentId={`thread-reply-edit-${reply.id}`}
                     label={`Edit reply by ${reply.name}`}
                     value={editDraft}
                     courseId={courseId}
                     mentionsEnabled={true}
-                    onChange={setEditDraft}
+                    onChange={(value) => setEditText(value.markdown)}
                     onCancel={() => {
-                      setEditDraft(
-                        reply.content ?? createDiscussionDraft(reply.text),
-                      );
-                      setEditing(false);
+                      setEditText(null);
                       setUpdateError("");
                     }}
                     onSave={saveEdit}
                   />
                   {updateError && (
-                    <p role="alert" className="mt-1 text-xs text-red-500">
+                    <p role="alert" className="mt-1 text-xs text-(--danger)">
                       {updateError}
                     </p>
                   )}
@@ -1915,9 +1964,11 @@ function ThreadReplyEntry({
                 <DiscussionAttachmentsList attachments={reply.attachments} />
               )}
               <div className="mt-1.5 flex min-h-9 items-center gap-4 text-xs text-(--muted) sm:text-sm">
-                {canParticipate && (
+                {(canParticipate || onParticipationRequired) && (
                   <div className="inline-flex items-center gap-1.5">
                     <ReactionButton
+                      canParticipate={canParticipate}
+                      onParticipationRequired={onParticipationRequired}
                       liked={isReplyLiked}
                       userReaction={activeUserReaction}
                       count={activeLikes}
@@ -1960,7 +2011,7 @@ function ThreadReplyEntry({
                     )}
                   </div>
                 )}
-                {canParticipate && (
+                {canParticipate && onReply && (
                   <button
                     type="button"
                     aria-label="Reply"
