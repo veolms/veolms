@@ -2,7 +2,9 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { DatabaseExecutor } from "@veolms/database";
 import type {
   CreateLearningThreadRequest,
+  CreateQuestionThreadRequest,
   ListLearningThreadsQuery,
+  ListQuestionThreadsQuery,
   UpdateLearningThreadRequest,
 } from "@veolms/contracts";
 import type { ThreadsService } from "./threads.service.ts";
@@ -30,6 +32,22 @@ export interface ThreadsController {
   listHubThreads(
     request: FastifyRequest<{
       Querystring: ListLearningThreadsQuery;
+    }>,
+    reply: FastifyReply,
+  ): Promise<void>;
+
+  createQuestionThread(
+    request: FastifyRequest<{
+      Params: { assignmentId: string };
+      Body: CreateQuestionThreadRequest;
+    }>,
+    reply: FastifyReply,
+  ): Promise<void>;
+
+  listQuestionThreads(
+    request: FastifyRequest<{
+      Params: { assignmentId: string };
+      Querystring: ListQuestionThreadsQuery;
     }>,
     reply: FastifyReply,
   ): Promise<void>;
@@ -115,6 +133,38 @@ export function createThreadsController({
         details: { courseId, lessonId, kind: body.kind ?? null },
       });
       return reply.status(201).send(thread);
+    },
+
+    async createQuestionThread(request, reply) {
+      const user = request.user!;
+      const { assignmentId } = request.params;
+      const thread = await service.createQuestionThread(
+        database,
+        discussionActor(user),
+        assignmentId,
+        request.body,
+      );
+
+      await audit.recordIfTa(user, "discussion.thread_created", {
+        type: "thread",
+        id: thread.id,
+        details: {
+          courseId: thread.courseId,
+          assignmentId,
+          kind: thread.kind,
+        },
+      });
+      return reply.status(201).send(thread);
+    },
+
+    async listQuestionThreads(request, reply) {
+      const result = await service.listQuestionThreads(
+        database,
+        discussionActor(request.user!),
+        request.params.assignmentId,
+        request.query,
+      );
+      return reply.status(200).send(result);
     },
 
     async listLessonThreads(request, reply) {

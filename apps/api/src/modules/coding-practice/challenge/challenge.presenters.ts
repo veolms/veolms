@@ -1,12 +1,12 @@
 import type {
   AssignmentChallengeResponse,
+  ChallengeBasicsResponse,
   ChallengeDefinition,
   ChallengeItemState,
   ChallengeItemView,
   ChallengeMeResponse,
   ChallengeOverviewResponse,
   ChallengePatternsResponse,
-  ChallengePrerequisiteState,
   CodingDifficulty,
   CodingExerciseKind,
   CourseChallengeResponse,
@@ -18,6 +18,7 @@ import {
   phaseDone,
   ruleItem,
   type LearnerProgress,
+  type Prerequisite,
 } from "./challenge.progress.ts";
 import {
   addDays,
@@ -27,6 +28,7 @@ import {
   openStates,
   patternProgress,
   phaseUnlock,
+  sectionsOf,
   weekStart,
 } from "./challenge.rules.ts";
 
@@ -175,8 +177,41 @@ function patternTiles(board: Board) {
       key: p.key,
       name: p.name,
       picture: p.picture ?? null,
+      icon: p.icon ?? null,
       ...found.get(p.key)!,
     }));
+}
+
+function sectionViews({ def, progress, unavailable }: Board) {
+  return sectionsOf(def).map(({ phaseKey, partKey, fromDay, toDay }) => {
+    const own = progress.items.filter(
+      (item) =>
+        item.day !== null &&
+        item.day >= fromDay &&
+        item.day <= toDay &&
+        item.part_one_assignment_id === null &&
+        !unavailable.has(item.assignment_id),
+    );
+    const part = def.parts.find((p) => p.key === partKey);
+    return {
+      phaseKey,
+      part: part
+        ? {
+            key: part.key,
+            name: part.name,
+            shortName: part.shortName ?? null,
+            icon: part.icon ?? null,
+            job: part.job,
+            worksText: part.worksText,
+          }
+        : null,
+      fromDay,
+      toDay,
+      passed: own.filter((item) => progress.confirmed.has(item.assignment_id))
+        .length,
+      total: own.length,
+    };
+  });
 }
 
 /** Not found yet, the most finds first; ties stay in the file's order. */
@@ -312,7 +347,9 @@ export interface MeInput {
   streak: number;
   learning: ReadonlyMap<string, LearningDay>;
   timeZone: string;
-  prerequisite: ChallengePrerequisiteState | null;
+  prerequisite: Prerequisite | null;
+  /** Staff are told why the course before Day 1 keeps it closed. */
+  isManager: boolean;
   completions: { phase_key: string; completed_at: Date }[];
   mockStarts: { day: number; started_at: Date; ends_at: Date }[];
 }
@@ -417,7 +454,11 @@ export function presentMe(board: Board, input: MeInput): ChallengeMeResponse {
     days,
     today,
     goalSeconds: input.goalSeconds,
-    prerequisite: input.prerequisite,
+    prerequisite: input.prerequisite && {
+      ...input.prerequisite.state,
+      problem: input.isManager ? input.prerequisite.problem : null,
+    },
+    sections: sectionViews(board),
     upNext: next
       ? {
           item: board.view(next),
@@ -453,6 +494,9 @@ export function presentMe(board: Board, input: MeInput): ChallengeMeResponse {
       .map((entry) => {
         const date = dateOfDay(board, entry.day);
         const day = learned(date);
+        const items = progress.items
+          .filter((item) => item.day === entry.day)
+          .toSorted(byPlan);
         return {
           day: entry.day,
           phaseKey: phaseOfDay(def, entry.day).key,
@@ -463,10 +507,10 @@ export function presentMe(board: Board, input: MeInput): ChallengeMeResponse {
           goalMet: day.goalMet,
           learnedSeconds: day.seconds,
           done: done.has(entry.day),
-          otherItems: progress.items
-            .filter((i) => i.day === entry.day && i.part_key === null)
-            .toSorted(byPlan)
+          otherItems: items
+            .filter((item) => item.part_key === null)
             .map(board.view),
+          items: items.map(board.view),
         };
       }),
     week: {
@@ -544,6 +588,8 @@ export function presentAssignment(
     slug: string;
     assignmentId: string;
     mockStarts: MeInput["mockStarts"];
+    /** The course's published lessons, by id. */
+    lessons: ReadonlyMap<string, { title: string }>;
   },
 ): NonNullable<AssignmentChallengeResponse["challenge"]> | null {
   const { def, progress } = board;
@@ -600,6 +646,117 @@ export function presentAssignment(
         .find((m) => entry?.kind === "mock" && m.day === entry.day)
         ?.ends_at.toISOString() ?? null,
     solutionViewed: Boolean(state?.solutionViewedAt),
+    ideaLesson: ideaLesson(board, item, input.lessons),
+  };
+}
+
+/**
+ * The first lesson that openly teaches the problem's pattern. Null while the
+ * pattern is hidden from this learner: the lesson's title would name it.
+ */
+function ideaLesson(
+  board: Board,
+  item: Item,
+  lessons: ReadonlyMap<string, { title: string }>,
+) {
+  const { def, progress } = board;
+  const pattern = board.patternOf(item);
+  if (!pattern) return null;
+  const days = new Set(
+    progress.items
+      .filter(
+        (other) =>
+          other.pattern_key === pattern.key && !hidesPattern(progress, other),
+      )
+      .map((other) => other.day),
+  );
+  const lessonId = def.dayPlan
+    .toSorted((a, b) => a.day - b.day)
+    .find((entry) => entry.kind === "learn" && days.has(entry.day))?.lessonId;
+  const lesson = lessonId && lessons.get(lessonId);
+  return lesson ? { lessonId, title: lesson.title } : null;
+}
+
+/** The course before Day 1 as the first stage; `open`: may be opened now. */
+export function presentBasics(
+  def: ChallengeDefinition,
+  prerequisite: Prerequisite | null,
+  open: boolean,
+): ChallengeBasicsResponse {
+  const wanted = def.prerequisite;
+  if (!wanted || !prerequisite?.course)
+    return {
+      course: null,
+      open: false,
+      passed: 0,
+      total: 0,
+      days: prerequisite?.state.days ?? 0,
+      groups: [],
+    };
+  const { course, state, lessons, questions, checks } = prerequisite;
+  const known = new Map(wanted.questions.map((q) => [q.assignmentId, q]));
+  const inCheck = new Set(
+    checks
+      .find((check) => check.finished_at === null)
+      ?.questions.map((question) => question.assignmentId),
+  );
+  const question = (row: (typeof questions)[number]) => {
+    const extra = known.get(row.assignment_id);
+    const held = inCheck.has(row.assignment_id);
+    return {
+      assignmentId: row.assignment_id,
+      title: row.title,
+      difficulty: row.difficulty as CodingDifficulty,
+      kind: row.kind as CodingExerciseKind,
+      estimatedMinutes: row.estimated_minutes,
+      passed: row.first_passed_at !== null,
+      homework: extra?.homework ?? false,
+      inQuickCheck: held,
+      idea: held ? null : (extra?.idea ?? null),
+      answerAt: held ? null : (extra?.answerAt ?? null),
+    };
+  };
+  const place = new Map(wanted.questions.map((q, i) => [q.assignmentId, i]));
+  return {
+    course: { id: course.id, slug: course.slug, title: course.title },
+    open,
+    passed: state.passed,
+    total: state.total,
+    days: state.days,
+    groups: wanted.groups.map((group) => {
+      const own = wanted.dayPlan
+        .filter((entry) => entry.groupKey === group.key)
+        .flatMap(({ day, lessonId }) => {
+          const lesson = lessons.get(lessonId);
+          return lesson
+            ? [
+                {
+                  day,
+                  lessonId,
+                  title: lesson.title,
+                  // The file's order, then any it does not mention.
+                  questions: questions
+                    .filter((row) => row.lesson_id === lessonId)
+                    .toSorted(
+                      (a, b) =>
+                        (place.get(a.assignment_id) ?? Infinity) -
+                          (place.get(b.assignment_id) ?? Infinity) || 0,
+                    )
+                    .map(question),
+                },
+              ]
+            : [];
+        });
+      const all = own.flatMap((lesson) => lesson.questions);
+      return {
+        key: group.key,
+        name: group.name,
+        icon: group.icon ?? null,
+        passed: all.filter((entry) => entry.passed).length,
+        total: all.length,
+        lessons: own,
+      };
+    }),
   };
 }
 

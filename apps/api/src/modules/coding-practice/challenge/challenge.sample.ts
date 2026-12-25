@@ -13,6 +13,10 @@ const lesson = (day: number) => uuid(1, day);
 const CHECKS_LESSON = uuid(1, 99);
 const lab = (n: number) => uuid(2, n);
 const COURSE = uuid(3, 1);
+const BEFORE = uuid(3, 2);
+/** Lessons and labs of the made-up course that comes before Day 1. */
+export const beforeLesson = (n: number) => uuid(1, 200 + n);
+export const beforeLab = (n: number) => uuid(2, 200 + n);
 
 const pattern = (key: string, phaseKey: string, name: string) => ({
   key,
@@ -24,6 +28,8 @@ const pattern = (key: string, phaseKey: string, name: string) => ({
   example: "A tiny example.",
   realWork: "Where it shows up.",
 });
+
+type Prerequisite = NonNullable<ChallengeDefinition["prerequisite"]>;
 
 type ItemRow = [
   day: number,
@@ -139,6 +145,45 @@ export function sampleDefinition(
   return { ...definition, ...overrides };
 }
 
+/** Two groups over three days, four questions a group, any may be drawn. */
+export function samplePrerequisite(
+  overrides: Partial<Prerequisite> = {},
+): Prerequisite {
+  return {
+    courseId: BEFORE,
+    minPassedPercent: 100,
+    groups: [
+      { key: "steps", name: "First steps", icon: "code" },
+      { key: "sums", name: "Sums", icon: "hash" },
+    ],
+    dayPlan: [
+      { day: 1, lessonId: beforeLesson(1), groupKey: "steps" },
+      { day: 2, lessonId: beforeLesson(2), groupKey: "sums" },
+      { day: 3, lessonId: beforeLesson(3), groupKey: "sums" },
+    ],
+    questions: BEFORE_LABS.map(([, homework], i) => ({
+      assignmentId: beforeLab(i + 1),
+      homework,
+      quickCheck: true,
+      idea: { from: 60 * i, to: 60 * i + 30 },
+      answerAt: 1000 + i,
+    })),
+    ...overrides,
+  };
+}
+
+/** The lesson of each question, and whether it is homework. */
+const BEFORE_LABS: [lesson: number, homework: boolean][] = [
+  [1, false],
+  [1, false],
+  [1, false],
+  [1, true],
+  [2, false],
+  [2, false],
+  [3, false],
+  [3, true],
+];
+
 /** The course as it would look if every lab of `def` were in its right place. */
 export function sampleFacts(def: ChallengeDefinition): CourseFacts {
   const lessonOfDay = new Map(def.dayPlan.map((d) => [d.day, d.lessonId]));
@@ -156,7 +201,28 @@ export function sampleFacts(def: ChallengeDefinition): CourseFacts {
   ];
   return {
     courseId: COURSE,
-    prerequisiteCourseExists: true,
+    prerequisite: def.prerequisite
+      ? {
+          published: true,
+          lessons: new Map(
+            [1, 2, 3].map((n) => [
+              beforeLesson(n),
+              { title: `Before, lesson ${n}`, published: true },
+            ]),
+          ),
+          labs: new Map(
+            BEFORE_LABS.map(([n], i) => [
+              beforeLab(i + 1),
+              {
+                lessonId: beforeLesson(n),
+                title: `Before, question ${i + 1}`,
+                published: true,
+                serverGraded: true,
+              },
+            ]),
+          ),
+        }
+      : null,
     lessons: new Map([
       ...def.dayPlan.map(
         (d) => [d.lessonId, { title: `Day ${d.day} lesson` }] as const,

@@ -244,7 +244,10 @@ export function createStorageRepository() {
               where t.id = l.target_id
             )
             when 'reply' then (
-              select coalesce(t.title, tc.title) from learning_replies rp
+              -- Someone else's title may name a coding problem's answer.
+              select case when t.coding_assignment_id is null
+                then coalesce(t.title, tc.title) else tc.title end
+              from learning_replies rp
               join learning_threads t on t.id = rp.thread_id
               left join courses tc on tc.id = t.course_id
               where rp.id = l.target_id

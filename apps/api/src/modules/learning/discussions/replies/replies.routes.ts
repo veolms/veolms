@@ -12,6 +12,7 @@ import {
 import { errorResponse } from "../../../../lib/errors.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
+import { createRouteDiscussionAccess } from "../shared/question-discussion-access.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
 import { createThreadsRepository } from "../threads/threads.repository.ts";
 import { createRepliesController } from "./replies.controller.ts";
@@ -26,6 +27,7 @@ const repliesRoutes: RoutePlugin = async (app, options) => {
   const service = createRepliesService({
     threadsRepo,
     repliesRepo,
+    courseAccess: createRouteDiscussionAccess(options),
     storage: options.services.storage,
   });
   const controller = createRepliesController({

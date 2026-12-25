@@ -114,6 +114,12 @@ export interface DiscussionRepository {
     courseId: string,
   ): Promise<CourseAccessStateRow | undefined>;
 
+  /** The course of a coding question somebody has posted about. */
+  findPostedQuestion(
+    db: DatabaseExecutor,
+    assignmentId: string,
+  ): Promise<{ courseId: string; lessonId: string | null } | undefined>;
+
   listCreatedCourseIds(
     db: DatabaseExecutor,
     creatorId: string,
@@ -269,6 +275,14 @@ export function createDiscussionRepository(): DiscussionRepository {
           "p.pricing_type",
         ])
         .where("c.id", "=", courseId)
+        .executeTakeFirst();
+    },
+
+    async findPostedQuestion(db, assignmentId) {
+      return db
+        .selectFrom("learning_threads")
+        .select(["course_id as courseId", "lesson_id as lessonId"])
+        .where("coding_assignment_id", "=", assignmentId)
         .executeTakeFirst();
     },
 

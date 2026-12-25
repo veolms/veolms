@@ -26,6 +26,8 @@ export interface LearningThreadTable {
   academy_id: string;
   course_id: string;
   lesson_id: string | null;
+  /** Set on a post about one coding question; it shows with that question. */
+  coding_assignment_id: Generated<string | null>;
   user_id: string;
   kind: DiscussionEntryKind;
   title: string | null;

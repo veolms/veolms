@@ -91,3 +91,20 @@ export interface CodingChallengePickTable {
   locked_at: Date;
   found_at: Date | null;
 }
+
+/** One question of a quick check, as it was drawn. */
+export interface CodingQuickCheckQuestion {
+  groupKey: string;
+  assignmentId: string;
+}
+
+/** A learner's try at the check that opens Day 1. One runs at a time. */
+export interface CodingQuickCheckTable {
+  id: string;
+  user_id: string;
+  challenge_id: string;
+  questions: Json;
+  started_at: Date;
+  finished_at: Date | null;
+  passed: Generated<boolean>;
+}

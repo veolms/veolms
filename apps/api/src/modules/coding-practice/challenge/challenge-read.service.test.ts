@@ -23,7 +23,13 @@ import {
 import { createChallengeRead } from "./challenge-read.service.ts";
 import { dayCount } from "./challenge.presenters.ts";
 import { addDays } from "./challenge.rules.ts";
-import { sampleDefinition, sampleFacts } from "./challenge.sample.ts";
+import {
+  beforeLab,
+  beforeLesson,
+  sampleDefinition,
+  sampleFacts,
+  samplePrerequisite,
+} from "./challenge.sample.ts";
 
 /* A made-up world over `sampleDefinition()`, answered by a fake database. */
 
@@ -56,6 +62,7 @@ interface World {
   picks: Record<number, { found: boolean }>;
   completed: string[];
   prerequisite?: { passed: number; total: number };
+  checks?: unknown[];
   learned: Record<string, { seconds: number; goalMet: boolean }>;
   /** Labs, by number, that are not published. */
   unpublished?: number[];
@@ -194,8 +201,18 @@ function setup(w: World) {
         completed_at: at(1),
       }));
     if (has('from "coding_challenge_mock_starts"')) return [];
-    if (has("count(s.first_passed_at)"))
-      return [w.prerequisite ?? { passed: 0, total: 0 }];
+    if (has('"s"."first_passed_at"') && has('"e"."title"'))
+      return Array.from({ length: w.prerequisite?.total ?? 0 }, (_, i) => ({
+        assignment_id: beforeLab(i + 1),
+        lesson_id: beforeLesson(i < 4 ? 1 : 2),
+        title: `Question ${i + 1}`,
+        kind: "function",
+        difficulty: "easy",
+        estimated_minutes: 10,
+        first_passed_at: i < w.prerequisite!.passed ? at(1) : null,
+        has_tests: true,
+      }));
+    if (has('from "coding_quick_checks"')) return w.checks ?? [];
     if (has('from "coding_assignments" as "a"')) {
       const item = items.find((i) => i.assignment_id === parameters[0]);
       return item ? [{ course_id: COURSE_ID, lesson_id: item.lesson_id }] : [];
@@ -236,14 +253,17 @@ function setup(w: World) {
       },
     ]),
   );
-  const lessons = [...sampleFacts(w.definition).lessons.keys()].map(
-    (lessonId) => ({
-      id: lessonId,
-      is_published: true,
-      is_preview: false,
-      section_id: "s",
-    }),
-  );
+  const lessons = [
+    ...sampleFacts(w.definition).lessons.keys(),
+    beforeLesson(1),
+    beforeLesson(2),
+  ].map((lessonId) => ({
+    id: lessonId,
+    title: `Lesson ${lessonId}`,
+    is_published: true,
+    is_preview: false,
+    section_id: "s",
+  }));
   const read = createChallengeRead({
     database,
     courseService: {
@@ -301,7 +321,10 @@ void test("not started: Day 1's first problem is open and next, nothing else", a
 
 void test("a course before Day 1 that is not passed locks everything", async () => {
   const definition = sampleDefinition({
-    prerequisite: { courseId: BEFORE_ID, minPassedPercent: 50 },
+    prerequisite: samplePrerequisite({
+      courseId: BEFORE_ID,
+      minPassedPercent: 50,
+    }),
   });
   const { response, view } = await me(
     world({ definition, prerequisite: { passed: 1, total: 4 } }),
@@ -313,7 +336,9 @@ void test("a course before Day 1 that is not passed locks everything", async () 
     passed: 1,
     total: 4,
     needed: 2,
+    days: 3,
     met: false,
+    problem: null,
   });
   assert.equal(response.upNext, null);
   assert.equal(view(1).state, "locked");
@@ -322,7 +347,7 @@ void test("a course before Day 1 that is not passed locks everything", async () 
 
 void test("labs added to the course before Day 1 never lock out someone solving", async () => {
   const definition = sampleDefinition({
-    prerequisite: { courseId: BEFORE_ID, minPassedPercent: 100 },
+    prerequisite: samplePrerequisite({ courseId: BEFORE_ID }),
   });
   const { response, view } = await me(
     world({

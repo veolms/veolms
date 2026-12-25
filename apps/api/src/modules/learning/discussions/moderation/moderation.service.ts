@@ -24,6 +24,7 @@ import { createAccessService } from "../../../access/index.ts";
 import { DiscussionErrors } from "../shared/discussion.errors.ts";
 import {
   createDiscussionAccess,
+  type DiscussionAccess,
   type DiscussionActor,
 } from "../shared/discussion.access.ts";
 import {
@@ -225,13 +226,14 @@ export function createModerationService({
   repliesRepo,
   notesRepo = createNotesRepository(),
   moderationRepo,
+  courseAccess = createDiscussionAccess(),
 }: {
+  courseAccess?: DiscussionAccess;
   threadsRepo: ThreadsRepository;
   repliesRepo: RepliesRepository;
   notesRepo?: NotesRepository;
   moderationRepo: ModerationRepository;
 }): ModerationService {
-  const courseAccess = createDiscussionAccess();
   const access = createAccessService();
   const outbox = createDiscussionOutbox();
   const discussionRepo = createDiscussionRepository();
@@ -296,9 +298,10 @@ export function createModerationService({
     actor: DiscussionActor,
     thread: Parameters<typeof courseAccess.assertCanAccessThread>[2],
     label: string,
+    reply?: { userId: string },
   ): Promise<void> {
     try {
-      await courseAccess.assertCanAccessThread(db, actor, thread);
+      await courseAccess.assertCanAccessThread(db, actor, thread, reply);
     } catch {
       throw httpError(404, "TARGET_NOT_FOUND", `Reported ${label} not found`);
     }
@@ -334,7 +337,7 @@ export function createModerationService({
         if (!thread) {
           throw httpError(404, "TARGET_NOT_FOUND", "Reported reply not found");
         }
-        await assertReporterCanSee(db, actor, thread, "reply");
+        await assertReporterCanSee(db, actor, thread, "reply", reply);
         courseId = thread.courseId;
       } else if (input.targetType === "note") {
         const note = await notesRepo.findNoteAccessTarget(db, input.targetId);

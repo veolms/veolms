@@ -1,3 +1,4 @@
+import { LockIcon } from "@phosphor-icons/react/Lock";
 import type { DescriptionChapterDeclaration } from "@veolms/video-player";
 import React, { createContext, useContext, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -644,6 +645,15 @@ function MarkdownImage({ src, alt }: React.ComponentProps<"img">) {
   );
 }
 
+function CoveredCode() {
+  return (
+    <span className="my-2 flex items-center gap-2 rounded-[10px] bg-[repeating-linear-gradient(-45deg,color-mix(in_srgb,var(--text)_5%,transparent)_0_8px,color-mix(in_srgb,var(--text)_9%,transparent)_8px_16px)] px-[15px] py-[13px] text-sm font-semibold text-(--muted)">
+      <LockIcon size={17} weight="fill" aria-hidden="true" />
+      Code, covered until you solve it
+    </span>
+  );
+}
+
 // How each Markdown element is drawn. These are made once, here, and not
 // inside `DiscussionMarkdown`: React treats a renderer that is a new function
 // as a different kind of element, so it threw away and rebuilt every
@@ -660,6 +670,8 @@ const MARKDOWN_COMPONENTS: Components = {
   code: ({ className: codeClassName, children }) => {
     const code = String(children).replace(/\n$/, "");
     const language = /language-([^\s]+)/.exec(codeClassName ?? "")?.[1];
+    // The server leaves this empty fence where a post's code was.
+    if (language === "covered") return <CoveredCode />;
     if (!language && !code.includes("\n")) {
       return (
         <code className="rounded bg-[color-mix(in_srgb,var(--text)_9%,transparent)] px-1.5 py-0.5 font-mono text-[0.9em] text-(--text)">

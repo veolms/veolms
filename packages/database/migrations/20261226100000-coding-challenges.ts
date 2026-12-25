@@ -11,6 +11,10 @@ import { sql, type Kysely } from "kysely";
  *   picks therefore name their lab without a foreign key: they outlive it.
  * - `coding_exercise_versions.slow_solution_files`: the slow answer a lab
  *   with generated inputs needs to be published.
+ * - `coding_quick_checks`: a learner's tries at the check that opens Day 1
+ *   without the course before it. `questions` holds what was drawn, so an
+ *   import that changes the pool does not change a check in progress.
+ * - `learning_threads.coding_assignment_id`: a discussion of one lab.
  */
 export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
@@ -143,10 +147,52 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     create index coding_challenge_picks_challenge_idx
       on coding_challenge_picks (challenge_id, user_id)
   `.execute(database);
+
+  await sql`
+    create table coding_quick_checks (
+      id uuid primary key,
+      user_id uuid not null references users (id) on delete cascade,
+      challenge_id uuid not null
+        references coding_challenges (id) on delete cascade,
+      questions jsonb not null,
+      started_at timestamptz not null,
+      finished_at timestamptz,
+      passed boolean not null default false,
+      check (not passed or finished_at is not null)
+    )
+  `.execute(database);
+  await sql`
+    create unique index coding_quick_checks_running_idx
+      on coding_quick_checks (user_id, challenge_id)
+      where finished_at is null
+  `.execute(database);
+  await sql`
+    create index coding_quick_checks_learner_idx
+      on coding_quick_checks (user_id, challenge_id, started_at)
+  `.execute(database);
+
+  await sql`
+    alter table learning_threads
+      add column coding_assignment_id uuid
+        references coding_assignments (id) on delete cascade
+  `.execute(database);
+  await sql`
+    create index learning_threads_coding_assignment_idx
+      on learning_threads (coding_assignment_id, created_at)
+      where coding_assignment_id is not null
+  `.execute(database);
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
+  // Its posts would otherwise turn up among the lesson's own.
+  await sql`
+    delete from learning_threads where coding_assignment_id is not null
+  `.execute(database);
+  await sql`
+    alter table learning_threads drop column coding_assignment_id
+  `.execute(database);
   for (const table of [
+    "coding_quick_checks",
     "coding_challenge_picks",
     "coding_challenge_solves",
     "coding_challenge_mock_starts",

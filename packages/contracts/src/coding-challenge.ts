@@ -76,10 +76,41 @@ export const challengePictureSchema = z.enum([
   "grid",
 ]);
 
+/** The icons a pattern, a part or a group can show, named by their shape. */
+export const challengeIconSchema = z.enum([
+  "arrows-inward",
+  "book",
+  "brackets",
+  "bug",
+  "chart-bars",
+  "code",
+  "coins",
+  "flow",
+  "gauge",
+  "graph",
+  "grid",
+  "hash",
+  "link",
+  "magnifier",
+  "map",
+  "queue",
+  "ranking",
+  "rows",
+  "sigma",
+  "sort",
+  "stack",
+  "text",
+  "tray",
+  "tree",
+  "undo",
+]);
+
 export const challengePatternSchema = z.strictObject({
   key,
   phaseKey: key,
   name: shortText,
+  /** Left out: a plain one is shown. */
+  icon: challengeIconSchema.optional(),
   /** Left out: its number is shown instead. */
   picture: challengePictureSchema.optional(),
   /** Heading the pattern is listed under, such as "Start here". */
@@ -96,6 +127,9 @@ export const challengePartSchema = z.strictObject({
   key,
   projectKey: key,
   name: shortText,
+  /** For the narrow steps of the Climb. Left out: the name. */
+  shortName: z.string().trim().min(1).max(24).optional(),
+  icon: challengeIconSchema.optional(),
   /** One line: what this part of the project does. */
   job: lineText,
   /** Shown as "Now that it works". */
@@ -142,6 +176,51 @@ export const challengePatternCheckSchema = z.strictObject({
   pickOptions: pickOptions.optional(),
 });
 
+/** A place in a video, in seconds. */
+const second = z.number().int().min(0).max(86_400);
+
+/**
+ * The course that comes before Day 1, as the challenge's first stage. It stays
+ * its own course: this only says how its lessons and questions are shown here.
+ */
+export const challengePrerequisiteSchema = z.strictObject({
+  courseId: z.uuid(),
+  minPassedPercent: z.number().int().min(1).max(100).default(100),
+  /** The sections of the stage, in order. */
+  groups: z
+    .array(
+      z.strictObject({
+        key,
+        name: shortText,
+        icon: challengeIconSchema.optional(),
+      }),
+    )
+    .min(1)
+    .max(20),
+  /** One entry per lesson, in order. A day can have two lessons. */
+  dayPlan: z
+    .array(z.strictObject({ day, lessonId: z.uuid(), groupKey: key }))
+    .min(1)
+    .max(MAX_DAYS),
+  /** What the course itself cannot say about a question; the rest stay out. */
+  questions: z
+    .array(
+      z.strictObject({
+        assignmentId: z.uuid(),
+        /** Listed under "Homework", after the class questions. */
+        homework: z.boolean().default(false),
+        /** The part of the day's video that explains the idea. */
+        idea: z.strictObject({ from: second, to: second }).optional(),
+        /** Where the video solves it. */
+        answerAt: second.optional(),
+        /** May be drawn for the quick check. */
+        quickCheck: z.boolean().default(false),
+      }),
+    )
+    .max(600)
+    .default([]),
+});
+
 export const challengeDefinitionSchema = z.strictObject({
   slug: key,
   title: shortText,
@@ -159,12 +238,7 @@ export const challengeDefinitionSchema = z.strictObject({
     .max(6),
   settings: challengeSettingsSchema.prefault({}),
   /** Another course whose labs come before Day 1. */
-  prerequisite: z
-    .strictObject({
-      courseId: z.uuid(),
-      minPassedPercent: z.number().int().min(1).max(100).default(100),
-    })
-    .optional(),
+  prerequisite: challengePrerequisiteSchema.optional(),
   phases: z.array(challengePhaseSchema).min(1).max(4),
   projects: z
     .array(z.strictObject({ key, name: shortText, description: markdown }))
@@ -340,16 +414,51 @@ export const challengeDayViewSchema = z.strictObject({
   done: z.boolean(),
   /** Problems of the day that belong to no part of the project. */
   otherItems: z.array(challengeItemViewSchema),
+  /** Every problem of the day, in order. */
+  items: z.array(challengeItemViewSchema),
 });
 
 export const challengePrerequisiteStateSchema = z.strictObject({
   courseId: z.uuid(),
-  courseTitle: z.string(),
-  courseSlug: z.string(),
+  /** Null when the course is gone: then nobody new gets past it. */
+  courseTitle: z.string().nullable(),
+  courseSlug: z.string().nullable(),
   passed: z.number().int(),
   total: z.number().int(),
   needed: z.number().int(),
+  /** The number of its last day here ("21 Days"). */
+  days: z.number().int(),
   met: z.boolean(),
+});
+/** Why nobody can get past the course before Day 1; only staff are told. */
+export const challengePrerequisiteProblemSchema = z.enum([
+  "course_missing",
+  "no_questions",
+  "not_published",
+]);
+
+/**
+ * Days that belong together, over which the list, the climb and the counts
+ * agree. `total` counts every problem a learner can open, review days too;
+ * a "make it fast" is the same problem again and is not counted.
+ */
+export const challengeSectionSchema = z.strictObject({
+  phaseKey: z.string(),
+  /** Null: the days after the last part, or a phase without parts. */
+  part: z
+    .strictObject({
+      key: z.string(),
+      name: z.string(),
+      shortName: z.string().nullable(),
+      icon: challengeIconSchema.nullable(),
+      job: z.string(),
+      worksText: z.string(),
+    })
+    .nullable(),
+  fromDay: z.number().int(),
+  toDay: z.number().int(),
+  passed: z.number().int(),
+  total: z.number().int(),
 });
 
 const closestPatternSchema = z.strictObject({
@@ -372,7 +481,10 @@ export const challengeMeResponseSchema = z.strictObject({
   days: z.number().int(),
   today: isoDay,
   goalSeconds: z.number().int(),
-  prerequisite: challengePrerequisiteStateSchema.nullable(),
+  prerequisite: challengePrerequisiteStateSchema
+    .extend({ problem: challengePrerequisiteProblemSchema.nullable() })
+    .nullable(),
+  sections: z.array(challengeSectionSchema),
   upNext: z
     .strictObject({
       item: challengeItemViewSchema,
@@ -418,6 +530,7 @@ export const challengeMeResponseSchema = z.strictObject({
     tiles: z.array(
       patternRefSchema.extend({
         picture: pictureOrNull,
+        icon: challengeIconSchema.nullable(),
         finds: z.number().int(),
         found: z.boolean(),
       }),
@@ -521,7 +634,110 @@ export const assignmentChallengeResponseSchema = z.strictObject({
       pickWasRight: z.boolean().nullable(),
       mockEndsAt: z.iso.datetime().nullable(),
       solutionViewed: z.boolean(),
+      /** The lesson that teaches the pattern, once the learner may know it. */
+      ideaLesson: z
+        .strictObject({ lessonId: z.uuid(), title: z.string() })
+        .nullable(),
     })
+    .nullable(),
+});
+
+/** The course before Day 1, laid out as the challenge's first stage. */
+export const challengeBasicsResponseSchema = z.strictObject({
+  course: z
+    .strictObject({ id: z.uuid(), slug: z.string(), title: z.string() })
+    .nullable(),
+  /** Whether this learner may open its lessons now. */
+  open: z.boolean(),
+  passed: z.number().int(),
+  total: z.number().int(),
+  days: z.number().int(),
+  groups: z.array(
+    z.strictObject({
+      key: z.string(),
+      name: z.string(),
+      icon: challengeIconSchema.nullable(),
+      passed: z.number().int(),
+      total: z.number().int(),
+      lessons: z.array(
+        z.strictObject({
+          day: z.number().int(),
+          lessonId: z.uuid(),
+          title: z.string(),
+          questions: z.array(
+            z.strictObject({
+              assignmentId: z.uuid(),
+              title: z.string(),
+              difficulty: codingDifficultySchema,
+              kind: codingExerciseKindSchema,
+              estimatedMinutes: z.number().int(),
+              passed: z.boolean(),
+              homework: z.boolean(),
+              /** In the learner's running quick check: no help is given. */
+              inQuickCheck: z.boolean(),
+              idea: z.strictObject({ from: second, to: second }).nullable(),
+              answerAt: second.nullable(),
+            }),
+          ),
+        }),
+      ),
+    }),
+  ),
+});
+
+/**
+ * The quick check: one question per group of the course before Day 1. Passing
+ * all of them on our server opens Day 1. The questions are told only once the
+ * check runs.
+ */
+export const challengeQuickCheckResponseSchema = z.strictObject({
+  /**
+   * `not_needed`: Day 1 is open already. `unavailable`: there is none for this
+   * learner now. `tomorrow`: a new try opens on `nextTryOn`.
+   */
+  status: z.enum([
+    "ready",
+    "running",
+    "tomorrow",
+    "passed",
+    "not_needed",
+    "unavailable",
+  ]),
+  nextTryOn: isoDay.nullable(),
+  topics: z.array(
+    z.strictObject({
+      key: z.string(),
+      name: z.string(),
+      icon: challengeIconSchema.nullable(),
+    }),
+  ),
+  /** About how long it takes. */
+  minutes: z.number().int(),
+  running: z
+    .strictObject({
+      startedAt: z.iso.datetime(),
+      questions: z.array(
+        z.strictObject({
+          assignmentId: z.uuid(),
+          groupKey: z.string(),
+          title: z.string(),
+          difficulty: codingDifficultySchema,
+          estimatedMinutes: z.number().int(),
+          state: z.enum(["passed", "pending_check", "not_yet"]),
+          tries: z.number().int(),
+        }),
+      ),
+    })
+    .nullable(),
+  /** After a check that was not passed: which topics, and where they are. */
+  missed: z
+    .array(
+      z.strictObject({
+        groupKey: z.string(),
+        name: z.string(),
+        days: z.array(z.number().int()),
+      }),
+    )
     .nullable(),
 });
 
@@ -562,6 +778,7 @@ export const CHALLENGE_ERROR_CODES = {
   mockStart: "CHALLENGE_MOCK_START_REQUIRED",
   pickRequired: "CHALLENGE_PICK_REQUIRED",
   pickLocked: "CHALLENGE_PICK_LOCKED",
+  quickCheck: "CHALLENGE_QUICK_CHECK_RUNNING",
 } as const;
 
 const doorBase = { slug: z.string(), challengeTitle: z.string() };
@@ -636,6 +853,17 @@ export type ChallengePartView = z.infer<typeof challengePartViewSchema>;
 export type ChallengeDayView = z.infer<typeof challengeDayViewSchema>;
 export type ChallengePrerequisiteState = z.infer<
   typeof challengePrerequisiteStateSchema
+>;
+export type ChallengeIcon = z.infer<typeof challengeIconSchema>;
+export type ChallengePrerequisiteProblem = z.infer<
+  typeof challengePrerequisiteProblemSchema
+>;
+export type ChallengeSection = z.infer<typeof challengeSectionSchema>;
+export type ChallengeBasicsResponse = z.infer<
+  typeof challengeBasicsResponseSchema
+>;
+export type ChallengeQuickCheckResponse = z.infer<
+  typeof challengeQuickCheckResponseSchema
 >;
 export type ChallengeMeResponse = z.infer<typeof challengeMeResponseSchema>;
 export type ChallengePatternsResponse = z.infer<

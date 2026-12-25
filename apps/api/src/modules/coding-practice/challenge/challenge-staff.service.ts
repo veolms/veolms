@@ -26,6 +26,7 @@ import {
   defaultPickOptions,
   type CourseFacts,
 } from "./challenge.check.ts";
+import { isServerGraded } from "./challenge.progress.ts";
 import * as repo from "./challenge.repository.ts";
 
 const MAX_SCHEMA_ERRORS = 100;
@@ -154,6 +155,40 @@ export function createChallengeStaffService({
     return challenge;
   }
 
+  async function prerequisiteFacts(
+    courseId: string,
+  ): Promise<CourseFacts["prerequisite"]> {
+    const course = await courseService.findCourseById(courseId);
+    if (!course || course.deleted_at) return null;
+    const { lessons } = await courseService.getCourseContent(course);
+    const labs = await repo.listCourseLabs(database, course.id);
+    return {
+      published: course.status === "published",
+      lessons: new Map(
+        lessons.map((lesson) => [
+          lesson.id,
+          { title: lesson.title, published: lesson.is_published },
+        ]),
+      ),
+      labs: new Map(
+        labs
+          .filter((lab) => !lab.note_only)
+          .map((lab) => [
+            lab.assignment_id,
+            {
+              lessonId: lab.lesson_id,
+              title: lab.title,
+              published: lab.pinned_version_id !== null,
+              serverGraded: isServerGraded({
+                kind: lab.kind,
+                has_tests: hasTests(readContent(lab).tests),
+              }),
+            },
+          ]),
+      ),
+    };
+  }
+
   async function courseFacts(
     course: Course,
     def: ChallengeDefinition,
@@ -162,13 +197,11 @@ export function createChallengeStaffService({
     const [content, labs, prerequisite] = await Promise.all([
       courseService.getCourseContent(course),
       repo.listCourseLabs(database, course.id),
-      prerequisiteId ? courseService.findCourseById(prerequisiteId) : null,
+      prerequisiteId ? prerequisiteFacts(prerequisiteId) : null,
     ]);
     return {
       courseId: course.id,
-      prerequisiteCourseExists: Boolean(
-        prerequisite && !prerequisite.deleted_at,
-      ),
+      prerequisite,
       lessons: new Map(
         content.lessons.map((lesson) => [lesson.id, { title: lesson.title }]),
       ),
@@ -212,6 +245,7 @@ export function createChallengeStaffService({
   async function check(
     course: Course,
     def: ChallengeDefinition,
+    options?: { publishing: boolean },
   ): Promise<ChallengeImportReport> {
     const labs = namedLabs(def);
     const [facts, sameSlug, taken, started] = await Promise.all([
@@ -224,7 +258,7 @@ export function createChallengeStaffService({
       ),
       repo.listStartedPhaseKeys(database, course.id),
     ]);
-    const report = checkChallengeDefinition(def, facts);
+    const report = checkChallengeDefinition(def, facts, options);
     for (const key of started)
       if (!def.phases.some((phase) => phase.key === key))
         report.errors.push({
@@ -298,7 +332,7 @@ export function createChallengeStaffService({
       challenge.definition,
     );
     if (!definition) return { saved: false, report: unreadable };
-    const report = await check(course, definition);
+    const report = await check(course, definition, { publishing: true });
     if (report.errors.length > 0) return { saved: false, report };
     await repo.setStatus(database, challenge.id, "published", new Date());
     return { saved: true, report };

@@ -1,5 +1,6 @@
 import type {
   AssignmentChallengeResponse,
+  ChallengeBasicsResponse,
   ChallengeMeResponse,
   ChallengeOverviewResponse,
   ChallengePatternsResponse,
@@ -19,6 +20,7 @@ import type { CodingActor } from "../shared/coding.types.ts";
 import {
   buildBoard,
   presentAssignment,
+  presentBasics,
   presentContext,
   presentCourseLink,
   presentDayStatus,
@@ -72,7 +74,7 @@ export function createChallengeRead({
       database,
       courseService,
       userId,
-      def,
+      { id: challenge.id, definition: def },
       progress,
     );
     // One read covers today in any zone, this week and every started day.
@@ -87,24 +89,26 @@ export function createChallengeRead({
     const board = buildBoard({
       def,
       progress,
-      prerequisiteMet: prerequisite?.met ?? true,
+      prerequisiteMet: prerequisite?.state.met ?? true,
       today: learning.today,
     });
     return { board, course, learning, prerequisite };
   }
 
-  /** A draft is for whoever manages the course's coding: `open` is null. */
-  async function mayRead(actor: CodingActor, challenge: Challenge) {
+  /** Null when they may not read it: a draft is for whoever manages it. */
+  async function readerOf(actor: CodingActor, challenge: Challenge) {
     const open = await access.practisableLessons(actor, challenge.course_id);
-    return challenge.status === "published" || open === null;
+    const isManager = open === null;
+    return challenge.status === "published" || isManager ? { isManager } : null;
   }
 
   async function loadForLearner(actor: CodingActor, slug: string) {
     const challenge = await repo.findChallengeBySlug(database, slug);
-    if (!challenge || !(await mayRead(actor, challenge))) throw notFound();
+    const reader = challenge && (await readerOf(actor, challenge));
+    if (!reader) throw notFound();
     const loaded = await load(actor.id, challenge);
     if (!loaded) throw notFound();
-    return { challenge, ...loaded };
+    return { challenge, ...reader, ...loaded };
   }
 
   async function overview(slug: string): Promise<ChallengeOverviewResponse> {
@@ -130,7 +134,7 @@ export function createChallengeRead({
     actor: CodingActor,
     slug: string,
   ): Promise<ChallengeMeResponse> {
-    const { challenge, board, course, learning, prerequisite } =
+    const { challenge, board, course, learning, prerequisite, isManager } =
       await loadForLearner(actor, slug);
     const [completions, mockStarts] = await Promise.all([
       repo.listCompletions(database, actor.id, challenge.id),
@@ -144,9 +148,33 @@ export function createChallengeRead({
       learning: learning.days,
       timeZone: learning.timeZone,
       prerequisite,
+      isManager,
       completions,
       mockStarts,
     });
+  }
+
+  /** The course before Day 1, laid out as the challenge's first stage. */
+  async function basics(
+    actor: CodingActor,
+    slug: string,
+  ): Promise<ChallengeBasicsResponse> {
+    const { board, prerequisite } = await loadForLearner(actor, slug);
+    const course = prerequisite?.course;
+    // Null: they manage it. A course nobody may open yet is not told of.
+    const lessons = course
+      ? await access.practisableLessons(actor, course.id).catch((error) => {
+          if (error instanceof AppError) return new Set<string>();
+          throw error;
+        })
+      : new Set<string>();
+    const hidden = course?.status !== "published" && lessons !== null;
+    return presentBasics(
+      board.def,
+      prerequisite && hidden ? { ...prerequisite, course: null } : prerequisite,
+      lessons === null ||
+        [...prerequisite!.lessons.keys()].some((id) => lessons.has(id)),
+    );
   }
 
   async function patterns(
@@ -174,11 +202,17 @@ export function createChallengeRead({
       return { challenge: null };
     const loaded = await load(actor.id, challenge);
     if (!loaded) return { challenge: null };
+    const { lessons } = await courseService.getCourseContent(loaded.course);
     return {
       challenge: presentAssignment(loaded.board, {
         slug: challenge.slug,
         assignmentId,
         mockStarts: await repo.listMockStarts(database, actor.id, challenge.id),
+        lessons: new Map(
+          lessons
+            .filter((lesson) => lesson.is_published)
+            .map((lesson) => [lesson.id, lesson]),
+        ),
       }),
     };
   }
@@ -202,7 +236,10 @@ export function createChallengeRead({
   ): Promise<CourseChallengeResponse> {
     const challenge = await repo.findChallengeByCourse(database, courseId);
     // The link leads to the overview, which a draft does not have.
-    if (challenge?.status !== "published" || !(await mayRead(actor, challenge)))
+    if (
+      challenge?.status !== "published" ||
+      !(await readerOf(actor, challenge))
+    )
       return { challenge: null };
     const { today } = await learningDays.read(actor.id);
     return { challenge: await courseLink(actor.id, challenge, today) };
@@ -307,6 +344,7 @@ export function createChallengeRead({
   return {
     overview,
     me,
+    basics,
     patterns,
     assignmentChallenge,
     courseChallenge,

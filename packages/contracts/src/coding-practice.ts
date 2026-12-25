@@ -501,6 +501,10 @@ export const codingLessonSchema = z.strictObject({
     serverCases: z
       .array(z.strictObject({ id: shortId, name: z.string() }))
       .optional(),
+    /**
+     * All of them, in order. One that needs more failed submits says only
+     * that: its text stays on the server.
+     */
     hints: z.array(codingHintSchema),
     settings: codingSettingsSchema,
     suiteHash: z.string(),
@@ -522,6 +526,15 @@ export const codingLessonSchema = z.strictObject({
    * saved or recorded.
    */
   preview: z.boolean().optional(),
+  /** Set while it is in the learner's quick check: hints and answer wait. */
+  quickCheck: z
+    .strictObject({ slug: z.string(), title: z.string() })
+    .optional(),
+});
+
+/** The hints again after a failed submit: more of them may be open now. */
+export const codingHintsResponseSchema = z.strictObject({
+  hints: z.array(codingHintSchema),
 });
 
 /** Seconds of coding since the last save (tab visible, recently typed). */
@@ -870,6 +883,7 @@ export type PublishCodingExerciseRequest = z.infer<
 export type CodingLanguage = z.infer<typeof codingLanguageSchema>;
 export type CodingLearnerState = z.infer<typeof codingLearnerStateSchema>;
 export type CodingLesson = z.infer<typeof codingLessonSchema>;
+export type CodingHintsResponse = z.infer<typeof codingHintsResponseSchema>;
 export type SaveCodingDraftRequest = z.infer<
   typeof saveCodingDraftRequestSchema
 >;

@@ -1,11 +1,13 @@
 import { z } from "zod";
 import {
   assignmentChallengeResponseSchema,
+  challengeBasicsResponseSchema,
   challengeEnrolmentSchema,
   challengeMeResponseSchema,
   challengeMockStartSchema,
   challengeOverviewResponseSchema,
   challengePatternsResponseSchema,
+  challengeQuickCheckResponseSchema,
   courseChallengeResponseSchema,
   myChallengesResponseSchema,
   patternPickRequestSchema,
@@ -22,6 +24,7 @@ import { errorResponse } from "../../../lib/errors.ts";
 import { jsonResponse } from "../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { createChallengeGates } from "./challenge-gates.service.ts";
+import { createQuickCheck } from "./challenge-quick-check.service.ts";
 import { createChallengeRead } from "./challenge-read.service.ts";
 import { createChallengeController } from "./challenge.controller.ts";
 
@@ -44,8 +47,10 @@ const challengeRoutes: RoutePlugin = async (app, options) => {
     accessService: createAccessService(),
     activityCredit: createLearningActivityCredit({ database, clock }),
   };
+  const gates = createChallengeGates(shared);
   const controller = createChallengeController({
-    gates: createChallengeGates(shared),
+    gates,
+    quickCheck: createQuickCheck({ ...shared, gates }),
     read: createChallengeRead({
       ...shared,
       learningDays: createLearningDays({ database, clock }),
@@ -108,6 +113,69 @@ const challengeRoutes: RoutePlugin = async (app, options) => {
       preHandler: learner,
     },
     controller.me,
+  );
+  app.get(
+    "/challenges/:slug/basics",
+    {
+      schema: {
+        operationId: "getChallengeBasics",
+        tags,
+        summary: "The course before Day 1, as the challenge's first stage",
+        params: slugParams,
+        response: {
+          200: jsonResponse("The first stage", challengeBasicsResponseSchema),
+          ...errors,
+        },
+      },
+      preHandler: learner,
+    },
+    controller.basics,
+  );
+  const quickCheckResponse = {
+    200: jsonResponse("The quick check", challengeQuickCheckResponseSchema),
+    ...errors,
+  };
+  app.get(
+    "/challenges/:slug/quick-check",
+    {
+      schema: {
+        operationId: "getChallengeQuickCheck",
+        tags,
+        summary: "The check that opens Day 1 without the course before it",
+        params: slugParams,
+        response: quickCheckResponse,
+      },
+      preHandler: learner,
+    },
+    controller.quickCheck,
+  );
+  app.post(
+    "/challenges/:slug/quick-check",
+    {
+      schema: {
+        operationId: "startChallengeQuickCheck",
+        tags,
+        summary: "Start the quick check: the server draws its questions",
+        params: slugParams,
+        response: quickCheckResponse,
+      },
+      preHandler: learner,
+    },
+    controller.startQuickCheck,
+  );
+  app.post(
+    "/challenges/:slug/quick-check/finish",
+    {
+      schema: {
+        operationId: "finishChallengeQuickCheck",
+        tags,
+        summary: "End the quick check; says which topics were missed",
+        params: slugParams,
+        response: quickCheckResponse,
+      },
+      preHandler: learner,
+    },
+    controller.finishQuickCheck,
   );
   app.get(
     "/challenges/:slug/patterns/me",

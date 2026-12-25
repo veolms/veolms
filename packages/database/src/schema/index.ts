@@ -284,6 +284,7 @@ import type {
   CodingChallengeItemTable,
   CodingChallengeMockStartTable,
   CodingChallengePickTable,
+  CodingQuickCheckTable,
   CodingChallengeSolveTable,
   CodingChallengeTable,
 } from "./coding-challenge.schema.ts";
@@ -545,6 +546,7 @@ export interface Database {
   coding_challenge_mock_starts: CodingChallengeMockStartTable;
   coding_challenge_solves: CodingChallengeSolveTable;
   coding_challenge_picks: CodingChallengePickTable;
+  coding_quick_checks: CodingQuickCheckTable;
 
   // AI features (shared settings and the usage ledger)
   ai_settings: AiSettingsTable;

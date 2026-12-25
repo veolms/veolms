@@ -9,7 +9,13 @@ import {
   defaultPickOptions,
   type CourseFacts,
 } from "./challenge.check.ts";
-import { sampleDefinition, sampleFacts } from "./challenge.sample.ts";
+import {
+  beforeLab,
+  beforeLesson,
+  sampleDefinition,
+  sampleFacts,
+  samplePrerequisite,
+} from "./challenge.sample.ts";
 
 type Change = (def: ChallengeDefinition, facts: CourseFacts) => unknown;
 
@@ -276,19 +282,24 @@ const ERRORS: Case[] = [
   ],
   [
     "this course as prerequisite",
-    (d, f) =>
-      (d.prerequisite = { courseId: f.courseId, minPassedPercent: 100 }),
+    (d, f) => (d.prerequisite = samplePrerequisite({ courseId: f.courseId })),
     "/prerequisite/courseId",
     /this same course/,
   ],
   [
     "a prerequisite that does not exist",
-    (d, f) => (
-      (d.prerequisite = { courseId: OTHER_ID, minPassedPercent: 100 }),
-      (f.prerequisiteCourseExists = false)
-    ),
+    (d) => (d.prerequisite = samplePrerequisite()),
     "/prerequisite/courseId",
     /does not exist/,
+  ],
+  [
+    "two parts that start on the same day",
+    (d) => (
+      d.parts.push({ ...d.parts[0]!, key: "till", name: "Till" }),
+      (item(d, 2).partKey = "till")
+    ),
+    "/parts/2",
+    /both start on day 1/,
   ],
 ];
 
@@ -489,4 +500,159 @@ test("defaultPickOptions: a pattern check draws on its whole phase", () => {
 test("a later phase may openly practise an earlier phase's pattern", () => {
   const { errors } = check((d) => (item(d, 9).patternKey = "tally"));
   assert.deepEqual(errors, []);
+});
+
+/* ------------------------------------------------- the course before Day 1 */
+
+type Before = NonNullable<ChallengeDefinition["prerequisite"]>;
+type BeforeFacts = NonNullable<CourseFacts["prerequisite"]>;
+
+function checkBefore(
+  change: (before: Before, facts: BeforeFacts) => unknown = () => {},
+  options?: { publishing: boolean },
+) {
+  const def = sampleDefinition({ prerequisite: samplePrerequisite() });
+  const facts = sampleFacts(def);
+  change(def.prerequisite!, facts.prerequisite!);
+  return checkChallengeDefinition(def, facts, options);
+}
+const beforeFact = (facts: BeforeFacts, n: number) =>
+  facts.labs.get(beforeLab(n))!;
+
+test("a course before Day 1 with groups, days and questions is clean", () => {
+  const clean = { errors: [], warnings: [] };
+  assert.deepEqual(checkBefore(), clean);
+  assert.deepEqual(checkBefore(undefined, { publishing: true }), clean);
+});
+
+const BEFORE_ERRORS: [
+  name: string,
+  change: (before: Before, facts: BeforeFacts) => unknown,
+  path: string,
+  message: RegExp,
+][] = [
+  [
+    "a course with no questions at all",
+    (b, f) => (f.labs.clear(), (b.questions = [])),
+    "/prerequisite/courseId",
+    /no questions/,
+  ],
+  [
+    "a group key used twice",
+    (b) => (b.groups[1]!.key = "steps"),
+    "/prerequisite/groups/1/key",
+    /used twice/,
+  ],
+  [
+    "a group with no lesson",
+    (b) => b.groups.push({ key: "empty", name: "Empty" }),
+    "/prerequisite/groups/2",
+    /has no lesson/,
+  ],
+  [
+    "a lesson of another course",
+    (b) => (b.dayPlan[1]!.lessonId = OTHER_ID),
+    "/prerequisite/dayPlan/1/lessonId",
+    /not in that course/,
+  ],
+  [
+    "a lesson listed twice",
+    (b) => (b.dayPlan[2]!.lessonId = beforeLesson(2)),
+    "/prerequisite/dayPlan/2/lessonId",
+    /listed twice/,
+  ],
+  [
+    "an unknown group",
+    (b) => (b.dayPlan[1]!.groupKey = "nope"),
+    "/prerequisite/dayPlan/1/groupKey",
+    /no group "nope"/,
+  ],
+  [
+    "days out of order",
+    (b) => (b.dayPlan[2]!.day = 1),
+    "/prerequisite/dayPlan/2/day",
+    /in order/,
+  ],
+  [
+    "a question of no planned lesson",
+    (b) => (b.questions[0]!.assignmentId = OTHER_ID),
+    "/prerequisite/questions/0/assignmentId",
+    /not in one of these lessons/,
+  ],
+  [
+    "a question listed twice",
+    (b) => (b.questions[1]!.assignmentId = beforeLab(1)),
+    "/prerequisite/questions/1/assignmentId",
+    /listed twice/,
+  ],
+  [
+    "a clip that ends before it starts",
+    (b) => (b.questions[1]!.idea = { from: 90, to: 90 }),
+    "/prerequisite/questions/1/idea",
+    /ends before it starts/,
+  ],
+  [
+    "a quick check question our server cannot check",
+    (_, f) => (beforeFact(f, 1).serverGraded = false),
+    "/prerequisite/questions/0/quickCheck",
+    /server cannot check/,
+  ],
+  [
+    "a group with too few questions for the quick check",
+    (b) => (
+      (b.questions[4]!.quickCheck = false),
+      (b.questions[5]!.quickCheck = false)
+    ),
+    "/prerequisite/groups/1",
+    /at least 3/,
+  ],
+];
+
+for (const [name, change, path, message] of BEFORE_ERRORS) {
+  test(`error in the course before Day 1: ${name}`, () => {
+    const { errors } = checkBefore(change);
+    assert.ok(
+      errors.some((e) => e.path === path && message.test(e.message)),
+      JSON.stringify(errors),
+    );
+  });
+}
+
+test("with no question marked for it, there is simply no quick check", () => {
+  const { errors } = checkBefore((before) => {
+    for (const question of before.questions) question.quickCheck = false;
+  });
+  assert.deepEqual(errors, []);
+});
+
+test("an unpublished course before Day 1 may be uploaded, not published", () => {
+  const close = (_: Before, facts: BeforeFacts) => (facts.published = false);
+  const at = "/prerequisite/courseId";
+  const upload = checkBefore(close);
+  assert.deepEqual(upload.errors, []);
+  assert.ok(upload.warnings.some((w) => w.path === at));
+  const publish = checkBefore(close, { publishing: true });
+  assert.match(publish.errors.find((e) => e.path === at)!.message, /Publish/);
+});
+
+test("publishing counts only questions learners can open", () => {
+  const { errors } = checkBefore(
+    (_, facts) => {
+      for (const lesson of facts.lessons.values()) lesson.published = false;
+    },
+    { publishing: true },
+  );
+  assert.ok(errors.some((e) => /no questions/.test(e.message)));
+});
+
+test("a lesson with questions that the plan leaves out gets a warning", () => {
+  const { errors, warnings } = checkBefore((_, facts) => {
+    facts.lessons.set(OTHER_ID, { title: "Extra day", published: true });
+    facts.labs.set(OTHER_ID, {
+      ...beforeFact(facts, 1),
+      lessonId: OTHER_ID,
+    });
+  });
+  assert.deepEqual(errors, []);
+  assert.ok(warnings.some((w) => /Extra day/.test(w.message)));
 });

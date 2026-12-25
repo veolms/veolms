@@ -82,12 +82,17 @@ export interface RepliesRepository {
   listRepliesByThreadId(
     db: DatabaseExecutor,
     threadId: string,
-    options: ListLearningRepliesQuery & { pageCursor?: DiscussionListCursor },
+    options: ListLearningRepliesQuery & {
+      pageCursor?: DiscussionListCursor;
+      /** Only this person's replies. */
+      onlyUserId?: string;
+    },
   ): Promise<ReplyRowWithAuthor[]>;
 
   countRepliesByThreadId(
     db: DatabaseExecutor,
     threadId: string,
+    onlyUserId?: string,
   ): Promise<number>;
 
   updateReply(
@@ -235,6 +240,10 @@ export function createRepliesRepository(): RepliesRepository {
         .where("r.thread_id", "=", threadId)
         .where("r.status", "=", "active");
 
+      if (options.onlyUserId) {
+        query = query.where("r.user_id", "=", options.onlyUserId);
+      }
+
       if (options.pageCursor) {
         const cursor = options.pageCursor;
         const accepted = cursor.isAccepted === true;
@@ -273,13 +282,14 @@ export function createRepliesRepository(): RepliesRepository {
       return rows as ReplyRowWithAuthor[];
     },
 
-    async countRepliesByThreadId(db, threadId) {
-      const row = await db
+    async countRepliesByThreadId(db, threadId, onlyUserId) {
+      let query = db
         .selectFrom("learning_replies")
         .select(sql<number>`count(*)::int`.as("count"))
         .where("thread_id", "=", threadId)
-        .where("status", "=", "active")
-        .executeTakeFirst();
+        .where("status", "=", "active");
+      if (onlyUserId) query = query.where("user_id", "=", onlyUserId);
+      const row = await query.executeTakeFirst();
       return Number(row?.count ?? 0);
     },
 

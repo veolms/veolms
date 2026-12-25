@@ -29,7 +29,13 @@ import type { AppError } from "../../../lib/errors.ts";
 import { createLearnerService } from "../learner/learner.service.ts";
 import { createChallengeGates } from "./challenge-gates.service.ts";
 import { defaultPickOptions } from "./challenge.check.ts";
-import { sampleDefinition, sampleFacts } from "./challenge.sample.ts";
+import {
+  beforeLab,
+  beforeLesson,
+  sampleDefinition,
+  sampleFacts,
+  samplePrerequisite,
+} from "./challenge.sample.ts";
 
 const sample = sampleDefinition();
 const facts = sampleFacts(sample);
@@ -127,6 +133,7 @@ function setup(overrides: Partial<ChallengeDefinition> = {}) {
     drafts: [] as Row[],
     submissions: [] as Row[],
     warmUp: { passed: 0, total: 0 },
+    checks: [] as Row[],
     solutionPolicy: "after_pass",
   };
   const queries: CompiledQuery[] = [];
@@ -336,7 +343,13 @@ function setup(overrides: Partial<ChallengeDefinition> = {}) {
       return mine(state.completions, p[0]);
     if (from("coding_challenge_solves")) return mine(state.solves, p[0]);
 
-    if (starts('select count(*)::int as "total"')) return [{ ...state.warmUp }];
+    if (from("coding_assignments") && p.includes(WARM_UP))
+      return Array.from({ length: state.warmUp.total }, (_, i) => ({
+        assignment_id: beforeLab(i + 1),
+        lesson_id: beforeLesson(1),
+        first_passed_at: i < state.warmUp.passed ? now : null,
+      }));
+    if (from("coding_quick_checks")) return state.checks;
     if (from("coding_exercise_versions"))
       return [
         {
@@ -439,16 +452,31 @@ function setup(overrides: Partial<ChallengeDefinition> = {}) {
 
   const courses: Row[] = [
     { id: COURSE, creator_id: staff.id, title: "Run", slug: "run" },
-    { id: WARM_UP, creator_id: staff.id, title: "Warm up", slug: "warm-up" },
+    {
+      id: WARM_UP,
+      creator_id: staff.id,
+      title: "Warm up",
+      slug: "warm-up",
+      status: "published",
+    },
   ];
   const courseService = {
     findCourseById: async (id: string) =>
       courses.find((course) => course.id === id) as never,
     findLessonById: async (_course: string, id: string) =>
       state.lessons.find((lesson) => lesson.id === id) as never,
-    getCourseContent: async () =>
+    getCourseContent: async ({ id }: { id: string }) =>
       ({
-        lessons: state.lessons,
+        lessons:
+          id === WARM_UP
+            ? [1, 2, 3].map((n) => ({
+                id: beforeLesson(n),
+                title: `Warm up ${n}`,
+                section_id: "section",
+                is_published: true,
+                is_preview: false,
+              }))
+            : state.lessons,
         sections: [{ id: "section", title: "All", position: 1 }],
         pricing: { pricing_type: "paid" },
         accessRule: { access_type: "restricted" },
@@ -494,6 +522,7 @@ function setup(overrides: Partial<ChallengeDefinition> = {}) {
   };
   return {
     state,
+    courses,
     database,
     queries,
     gates,
@@ -543,27 +572,32 @@ const waitsFor = async (promise: Promise<unknown>) =>
 
 /* ---------------------------------------------------------------- the order */
 
-void test("a lab outside any challenge costs one lookup, a manager none", async () => {
+const NOTHING_HELD = {
+  hideTopics: false,
+  partOneFiles: null,
+  quickCheck: null,
+  answerAfterPass: false,
+};
+
+void test("a lab outside any challenge costs two lookups, a manager none", async () => {
   const { gates, queries, open } = setup();
-  assert.deepEqual(await open(OTHER), {
-    hideTopics: false,
-    partOneFiles: null,
-  });
-  assert.equal(queries.length, 1);
+  assert.deepEqual(await open(OTHER), NOTHING_HELD);
+  // Its challenge, and a quick check that may be holding it.
+  assert.equal(queries.length, 2);
   await gates.openLab(staff, D2_TALLY!, { isManager: true });
-  assert.equal(queries.length, 1);
+  assert.equal(queries.length, 2);
 });
 
 void test("staff are never gated, enrolled or credited", async () => {
   const { gates, state, writes } = setup({
-    prerequisite: { courseId: WARM_UP, minPassedPercent: 100 },
+    prerequisite: samplePrerequisite({ courseId: WARM_UP }),
   });
   state.warmUp = { passed: 0, total: 5 };
   for (const id of [TWINS!, M_TALLY!, LADDER!, CHECK!])
-    assert.deepEqual(await gates.openLab(staff, id, { isManager: true }), {
-      hideTopics: false,
-      partOneFiles: null,
-    });
+    assert.deepEqual(
+      await gates.openLab(staff, id, { isManager: true }),
+      NOTHING_HELD,
+    );
   assert.deepEqual(writes(), []);
 });
 
@@ -637,7 +671,7 @@ void test("an unavailable earlier item does not block", async () => {
 
 void test("a passed item stays open wherever a later import puts it", async () => {
   const { state, open, pass, writes } = setup({
-    prerequisite: { courseId: WARM_UP, minPassedPercent: 100 },
+    prerequisite: samplePrerequisite({ courseId: WARM_UP }),
   });
   state.warmUp = { passed: 0, total: 5 };
   pass([TWINS!, M_TALLY!]);
@@ -656,7 +690,7 @@ void test("a passed item stays open wherever a later import puts it", async () =
 
 void test("every item waits for the prerequisite", async () => {
   const { state, gates, open, writes } = setup({
-    prerequisite: { courseId: WARM_UP, minPassedPercent: 100 },
+    prerequisite: samplePrerequisite({ courseId: WARM_UP }),
   });
   state.warmUp = { passed: 4, total: 5 };
   for (const id of [P1!, TWINS!, D2_TALLY!, LADDER!, CHECK!]) {
@@ -671,9 +705,49 @@ void test("every item waits for the prerequisite", async () => {
   await open(P1!);
 });
 
+void test("a first course that is gone or has no questions keeps Day 1 closed", async () => {
+  const before = { prerequisite: samplePrerequisite({ courseId: WARM_UP }) };
+  const empty = setup(before);
+  empty.state.warmUp = { passed: 0, total: 0 };
+  const details = await refused(empty.open(P1!), CODES.prerequisite);
+  assert.deepEqual([details.total, details.met], [0, false]);
+
+  const gone = setup(before);
+  gone.state.warmUp = { passed: 5, total: 5 };
+  gone.courses[1]!.deleted_at = new Date();
+  assert.equal(
+    (await refused(gone.open(P1!), CODES.prerequisite)).courseTitle,
+    null,
+  );
+  assert.deepEqual(gone.writes(), []);
+});
+
+void test("whoever passed the quick check stays in, whatever happens to that course", async () => {
+  const { state, courses, open } = setup({
+    prerequisite: samplePrerequisite({ courseId: WARM_UP }),
+  });
+  state.checks = [{ questions: [], finished_at: new Date(), passed: true }];
+  await open(P1!);
+  courses[1]!.deleted_at = new Date();
+  state.enrolments = [];
+  await open(P1!);
+  state.checks = [{ questions: [], finished_at: new Date(), passed: false }];
+  state.enrolments = [];
+  await refused(open(P1!), CODES.prerequisite);
+});
+
+void test("the answer of a mock or final day waits for a pass, others follow the lab", async () => {
+  const { state, open, pass } = setup();
+  pass([P1!, M_TALLY!, FINAL_A!]);
+  state.enrolments = [];
+  assert.equal((await open(P1!)).answerAfterPass, false);
+  assert.equal((await open(M_TALLY!)).answerAfterPass, true);
+  assert.equal((await open(FINAL_A!)).answerAfterPass, true);
+});
+
 void test("someone already solving is not asked for the prerequisite again", async () => {
   const { state, open, pass } = setup({
-    prerequisite: { courseId: WARM_UP, minPassedPercent: 100 },
+    prerequisite: samplePrerequisite({ courseId: WARM_UP }),
   });
   state.warmUp = { passed: 5, total: 5 };
   await open(P1!);
@@ -684,7 +758,7 @@ void test("someone already solving is not asked for the prerequisite again", asy
 
 void test("a planned start with no pass still needs the prerequisite", async () => {
   const { gates, database, state, open } = setup({
-    prerequisite: { courseId: WARM_UP, minPassedPercent: 100 },
+    prerequisite: samplePrerequisite({ courseId: WARM_UP }),
   });
   state.warmUp = { passed: 4, total: 5 };
   await gates.planStart(database, learner.id, CHALLENGE, "2027-01-04");
@@ -1359,7 +1433,7 @@ void test("a Part 2 with no Part 1 to open waits its turn, without crashing", as
 
 void test("a mock's clock needs the course before Day 1", async () => {
   const { gates, state, pass } = setup({
-    prerequisite: { courseId: WARM_UP, minPassedPercent: 100 },
+    prerequisite: samplePrerequisite({ courseId: WARM_UP }),
   });
   state.warmUp = { passed: 0, total: 5 };
   pass([M_TALLY!]);

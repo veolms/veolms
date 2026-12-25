@@ -146,6 +146,8 @@ export const learningThreadSchema = z.object({
   id: z.uuid(),
   courseId: z.uuid(),
   lessonId: z.uuid().nullable().optional(),
+  /** Set only on a post about a coding question. */
+  codingAssignmentId: z.uuid().optional(),
   author: discussionAuthorSchema,
   kind: discussionEntryKindSchema,
   title: z.string().max(255).nullable().optional(),
@@ -164,6 +166,8 @@ export const learningThreadSchema = z.object({
   isBookmarked: z.boolean().optional(),
   isFollowing: z.boolean().optional(),
   isOwn: z.boolean().optional(),
+  /** Pieces of code (and pictures) left out until the question is solved. */
+  coveredParts: z.number().int().positive().optional(),
   ...threadMarksShape,
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -333,6 +337,9 @@ export const workspaceDiscussionItemSchema = z.object({
   lessonTitle: z.string().nullable().optional(),
   /** The lesson's number in its course, 1 to the last, across sections. */
   lessonNumber: z.number().int().positive().nullable().optional(),
+  /** Set only on a row about a coding question: it opens that problem. */
+  codingAssignmentId: z.uuid().optional(),
+  courseSlug: z.string().optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   author: workspaceDiscussionAuthorSchema,
   status: questionStateSchema.optional(),

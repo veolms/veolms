@@ -68,12 +68,85 @@ export function prerequisiteNeeded(total: number, percent: number): number {
   return Math.ceil((total * percent) / 100);
 }
 
+/** Nothing to pass is a mistake in the course, so it counts as not passed. */
 export function prerequisiteMet(
   passed: number,
   total: number,
   minPassedPercent: number,
 ): boolean {
-  return passed >= prerequisiteNeeded(total, minPassedPercent);
+  return total > 0 && passed >= prerequisiteNeeded(total, minPassedPercent);
+}
+
+export interface ChallengeSection {
+  phaseKey: string;
+  /** Null: the last days, after every part, or a phase without parts. */
+  partKey: string | null;
+  fromDay: number;
+  toDay: number;
+}
+
+/**
+ * Which days belong together. A part owns every problem from its first day
+ * until the next part starts, review days too; the last part ends with its own
+ * last problem. The list, the climb and the counts all use these ranges.
+ */
+export function sectionsOf(def: {
+  phases: { key: string; fromDay: number; toDay: number }[];
+  items: { day: number; partKey?: string }[];
+}): ChallengeSection[] {
+  return def.phases.flatMap(({ key: phaseKey, fromDay, toDay }) => {
+    const spans = new Map<string, { first: number; last: number }>();
+    for (const { day, partKey } of def.items) {
+      if (partKey === undefined || day < fromDay || day > toDay) continue;
+      const span = spans.get(partKey);
+      spans.set(partKey, {
+        first: Math.min(day, span?.first ?? day),
+        last: Math.max(day, span?.last ?? day),
+      });
+    }
+    const parts = [...spans].sort(([, a], [, b]) => a.first - b.first);
+    const sections: ChallengeSection[] = parts.map(([partKey, span], i) => ({
+      phaseKey,
+      partKey,
+      fromDay: i === 0 ? fromDay : span.first,
+      toDay: (parts[i + 1]?.[1].first ?? span.last + 1) - 1,
+    }));
+    const next = (sections.at(-1)?.toDay ?? fromDay - 1) + 1;
+    if (next <= toDay)
+      sections.push({ phaseKey, partKey: null, fromDay: next, toDay });
+    return sections;
+  });
+}
+
+export interface QuickCheckCandidate {
+  groupKey: string;
+  assignmentId: string;
+  /** In an earlier check of this learner. */
+  drawn: boolean;
+  passed: boolean;
+}
+
+/**
+ * One question for each group, or null when a group has none. `pick(n)` gives
+ * a number below n.
+ */
+export function drawQuickCheck(
+  groupKeys: readonly string[],
+  pool: readonly QuickCheckCandidate[],
+  pick: (n: number) => number,
+): { groupKey: string; assignmentId: string }[] | null {
+  const drawn = groupKeys.flatMap((groupKey) => {
+    const own = pool.filter((row) => row.groupKey === groupKey);
+    const fresh = own.filter((row) => !row.drawn);
+    const from = fresh.length > 0 ? fresh : own;
+    const open = from.filter((row) => !row.passed);
+    const choice = open.length > 0 ? open : from;
+    if (choice.length === 0) return [];
+    return [
+      { groupKey, assignmentId: choice[pick(choice.length)]!.assignmentId },
+    ];
+  });
+  return drawn.length === groupKeys.length ? drawn : null;
 }
 
 export function patternProgress(

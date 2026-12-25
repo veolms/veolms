@@ -246,6 +246,10 @@ interface CommentCardProps {
    */
   linkedHighlight?: LinkedCommentHighlight | null;
   constrainToContainer?: boolean;
+  /** Opens the replies, as when a reply is being written outside the card. */
+  showReplies?: boolean;
+  /** The post's own address, where the page's address does not lead to it. */
+  shareUrl?: string;
 }
 
 export interface LinkedCommentHighlight {
@@ -292,6 +296,8 @@ export const CommentCard = React.memo(function CommentCard({
   showHighlightedLabel = false,
   linkedHighlight = null,
   constrainToContainer = false,
+  showReplies = false,
+  shareUrl,
 }: CommentCardProps) {
   const articleRef = useRef<HTMLElement>(null);
   // Where the press that ends in a click began. A press that travelled
@@ -496,6 +502,9 @@ export const CommentCard = React.memo(function CommentCard({
   useEffect(() => {
     if (linkedReplyId) setRepliesOpen(true);
   }, [linkedReplyId]);
+  useEffect(() => {
+    if (showReplies) setRepliesOpen(true);
+  }, [showReplies]);
   // A search that found replies in this comment opens them the same way, so
   // each result shows what matched without opening anything. The words are
   // highlighted in them like in the comment.
@@ -990,7 +999,10 @@ export const CommentCard = React.memo(function CommentCard({
                           serverId,
                           comment.name,
                           comment.text,
-                          { isNote: comment.entryKind === "note" },
+                          {
+                            isNote: comment.entryKind === "note",
+                            url: shareUrl,
+                          },
                         )
                       : undefined
                   }
@@ -1308,6 +1320,7 @@ export const CommentCard = React.memo(function CommentCard({
                     onSeekToTimestamp={onSeekToTimestamp}
                     onCopyTextNotice={onCopyTextNotice}
                     parentThreadId={comment.id}
+                    shareUrl={shareUrl}
                     courseId={courseId}
                     isLinked={Boolean(
                       linkedReplyId &&
@@ -1419,6 +1432,8 @@ interface ReplyCardProps {
   threadServerId?: string;
   /** Opens the thread the reply is in (a triple tap). */
   onOpenThread?: () => void;
+  /** See CommentCard's: the post's own address. */
+  shareUrl?: string;
 }
 
 function ReplyCard({
@@ -1443,6 +1458,7 @@ function ReplyCard({
   canHeart = false,
   threadServerId,
   onOpenThread,
+  shareUrl,
 }: ReplyCardProps) {
   // Double tap likes the reply, triple tap opens its thread.
   const tapGestures = useCommentTapGestures({ onOpenThread });
@@ -1603,6 +1619,9 @@ function ReplyCard({
                   onShare={() =>
                     shareDiscussionEntry(reply.id, reply.name, reply.text, {
                       parentThreadId,
+                      url:
+                        shareUrl &&
+                        `${shareUrl}&reply=${replyServerId ?? reply.id}`,
                     })
                   }
                   canDelete={
@@ -2200,9 +2219,11 @@ export async function shareDiscussionEntry(
   // not open (an embedded browser, most desktop Firefox) or hangs (Windows),
   // the link is copied instead.
   if (!options?.parentThreadId) {
-    const link = options?.isNote
-      ? getHighlightedNoteUrl(entryId)
-      : getHighlightedCommentUrl(entryId);
+    const link = options?.url
+      ? new URL(options.url, window.location.origin).toString()
+      : options?.isNote
+        ? getHighlightedNoteUrl(entryId)
+        : getHighlightedCommentUrl(entryId);
     if (canOpenShareSheet()) {
       try {
         await navigator.share({

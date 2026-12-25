@@ -285,16 +285,57 @@ export function authorMatchesSql(userIdColumn: string, pattern: string) {
   )`;
 }
 
+/** Who is searching, and the courses whose every post they read as staff. */
+export interface SearchViewer {
+  userId?: string;
+  staffCourseIds?: readonly string[] | "all";
+}
+
+/**
+ * A thread about a coding question shows with its question only. Lists hold
+ * it for nobody but the staff of its course.
+ */
+export function notAboutAQuestionSql(
+  assignmentColumn: string,
+  courseColumn: string,
+  staffCourseIds: SearchViewer["staffCourseIds"],
+) {
+  if (staffCourseIds === "all") return sql<boolean>`true`;
+  const none = sql<boolean>`${sql.raw(assignmentColumn)} is null`;
+  if (!staffCourseIds?.length) return none;
+  return sql<boolean>`(${none} or ${sql.raw(courseColumn)} in (${sql.join([...staffCourseIds])}))`;
+}
+
+/**
+ * A reply a search may look at: on a question's thread only the searcher's
+ * own, for the rest may hold code they are not to see.
+ */
+function searchableReplySql(viewer: SearchViewer) {
+  return sql<boolean>`(
+    sr.user_id = ${viewer.userId ?? null}
+    or exists (
+      select 1 from learning_threads q
+      where q.id = sr.thread_id
+        and ${notAboutAQuestionSql("q.coding_assignment_id", "q.course_id", viewer.staffCourseIds)}
+    )
+  )`;
+}
+
 /**
  * The thread in `threadIdColumn` has a reply (at any depth) whose text, or
  * whose author's name or username, matches the pattern.
  */
-export function threadRepliesMatchSql(threadIdColumn: string, pattern: string) {
+export function threadRepliesMatchSql(
+  threadIdColumn: string,
+  pattern: string,
+  viewer: SearchViewer,
+) {
   return sql<boolean>`exists (
     select 1 from learning_replies sr
     left join users sru on sru.id = sr.user_id and sru.is_deleted = false
     where sr.thread_id = ${sql.ref(threadIdColumn)}
       and sr.status = 'active'
+      and ${searchableReplySql(viewer)}
       and (
         lower(sr.plain_text) like ${pattern}
         or lower(coalesce(sru.display_name, '')) like ${pattern}
@@ -312,6 +353,7 @@ export async function findFirstMatchingReplies(
   db: DatabaseExecutor,
   threadIds: readonly string[],
   pattern: string,
+  viewer: SearchViewer,
 ): Promise<
   Map<
     string,
@@ -350,6 +392,7 @@ export async function findFirstMatchingReplies(
     left join users sru on sru.id = sr.user_id and sru.is_deleted = false
     where sr.thread_id in (${sql.join(threadIds.map((id) => sql`${id}`))})
       and sr.status = 'active'
+      and ${searchableReplySql(viewer)}
       and (
         lower(sr.plain_text) like ${pattern}
         or lower(coalesce(sru.display_name, '')) like ${pattern}

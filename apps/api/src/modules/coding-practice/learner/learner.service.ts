@@ -4,6 +4,7 @@ import type {
   CodingDifficulty,
   CodingExerciseKind,
   CodingFile,
+  CodingHintsResponse,
   CodingLesson,
   CodingTestResult,
   EditorLabFiles,
@@ -16,14 +17,17 @@ import type {
   SubmitCodingRequest,
   SubmitCodingResponse,
 } from "@veolms/contracts";
-import { CODING_LIMITS } from "@veolms/contracts";
+import { CHALLENGE_ERROR_CODES, CODING_LIMITS } from "@veolms/contracts";
 import { createCache } from "@veolms/api-core";
 import { openAttempt, SealError } from "@veolms/code-checker/seal";
 import { withLocalCommit, type DatabaseExecutor } from "@veolms/database";
 import { AppError } from "../../../lib/errors.ts";
 import type { StreakThresholdPolicy } from "../../platform/index.ts";
 import { createLearningSignalService } from "../../notifications/learning-signal.service.ts";
-import { createChallengeGates } from "../challenge/challenge-gates.service.ts";
+import {
+  createChallengeGates,
+  type LabGate,
+} from "../challenge/challenge-gates.service.ts";
 import { createChallengeSolves } from "../challenge/challenge-solves.service.ts";
 import { buildCheckInput } from "../check/check-input.ts";
 import {
@@ -34,6 +38,7 @@ import {
 import type { SealingKeys } from "../check/sealing-keys.ts";
 import * as repo from "../shared/coding.repository.ts";
 import {
+  learnerHints,
   presentChecked,
   presentState,
   presentSubmission,
@@ -408,6 +413,50 @@ export function createLearnerService(options: LearnerServiceOptions) {
     };
   }
 
+  /**
+   * The lab with the answer rule that holds for it now: none during a quick
+   * check, only after a pass on a mock or final day.
+   */
+  function heldAnswer<T extends Pick<AssignmentRow, "solution_policy">>(
+    assignment: T,
+    gate: LabGate,
+  ): T {
+    if (gate.quickCheck) return { ...assignment, solution_policy: "never" };
+    return gate.answerAfterPass && assignment.solution_policy !== "never"
+      ? { ...assignment, solution_policy: "after_pass" }
+      : assignment;
+  }
+
+  /** The hints open to the learner now; asked again after a failed submit. */
+  async function hints(
+    actor: CodingActor,
+    assignmentId: string,
+  ): Promise<CodingHintsResponse> {
+    const assignment = await requireAssignment(assignmentId);
+    const { isManager } = await requireLessonAccess(actor, assignment);
+    const gate = await gates.openLab(actor, assignment.id, {
+      isManager,
+      starts: false,
+    });
+    const [{ content }, state] = await Promise.all([
+      loadVersion(assignment.exercise_version_id),
+      repo.findLearnerState(database, actor.id, assignment.id),
+    ]);
+    return {
+      hints: hintsFor(content, state ?? null, gate, isManager),
+    };
+  }
+
+  function hintsFor(
+    content: CodingContent,
+    state: Parameters<typeof learnerHints>[1],
+    gate: LabGate,
+    isManager: boolean,
+  ) {
+    if (gate.quickCheck) return [];
+    return isManager ? content.hints : learnerHints(content.hints, state);
+  }
+
   /** One practice exercise with the learner's state and newest code. */
   async function getPractice(
     actor: CodingActor,
@@ -418,13 +467,13 @@ export function createLearnerService(options: LearnerServiceOptions) {
     const live = await repo.findAssignment(database, assignmentId);
     // Not published yet: staff see it as a preview; others, not found.
     if (!live) return await previewPractice(actor, assignmentId);
-    const assignment = live;
-    const { isManager } = await requireLessonAccess(actor, assignment);
+    const { isManager } = await requireLessonAccess(actor, live);
     // Lesson pages load their labs ahead of time: a read starts no challenge.
-    const gate = await gates.openLab(actor, assignment.id, {
+    const gate = await gates.openLab(actor, live.id, {
       isManager,
       starts: false,
     });
+    const assignment = heldAnswer(live, gate);
     const [{ row: version, content }, exercise, state, code] =
       await Promise.all([
         loadVersion(assignment.exercise_version_id),
@@ -461,7 +510,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
         supportFiles: learnerSupportFiles(content),
         entry: content.entry,
         ...learnerTests(content.tests),
-        hints: content.hints,
+        hints: hintsFor(content, state ?? null, gate, isManager),
         settings: content.settings,
         suiteHash: version.suite_hash,
         topics: gate.hideTopics ? [] : (exercise.topics ?? []),
@@ -477,6 +526,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
             updatedAt: code.updated_at.toISOString(),
           }
         : givenDraft(gate.partOneFiles, assignment.exercise_version_id),
+      ...(gate.quickCheck ? { quickCheck: gate.quickCheck } : {}),
     };
   }
 
@@ -1066,8 +1116,8 @@ export function createLearnerService(options: LearnerServiceOptions) {
     if (earlier) return earlier;
     // Before the attempt is timed: a start the gate makes must not be later
     // than its received_at, or this pass would not count.
-    await gates.openLab(actor, assignment.id, { isManager });
-    return await recordChecked(actor, assignment, {
+    const gate = await gates.openLab(actor, assignment.id, { isManager });
+    return await recordChecked(actor, heldAnswer(assignment, gate), {
       source: "website",
       attemptId: payload.attemptId ?? null,
       versionId: payload.versionId,
@@ -1117,8 +1167,8 @@ export function createLearnerService(options: LearnerServiceOptions) {
       plain.attemptId,
     );
     if (earlier) return earlier;
-    await gates.openLab(actor, assignment.id, { isManager });
-    return await recordChecked(actor, assignment, {
+    const gate = await gates.openLab(actor, assignment.id, { isManager });
+    return await recordChecked(actor, heldAnswer(assignment, gate), {
       source: "editor",
       attemptId: plain.attemptId,
       versionId: plain.versionId,
@@ -1195,9 +1245,15 @@ export function createLearnerService(options: LearnerServiceOptions) {
         state: { ...presentState(row, null), solutionAvailable: true },
       };
     }
-    const assignment = live;
-    const { isManager } = await requireLessonAccess(actor, assignment);
-    await gates.openLab(actor, assignment.id, { isManager });
+    const { isManager } = await requireLessonAccess(actor, live);
+    const gate = await gates.openLab(actor, live.id, { isManager });
+    if (gate.quickCheck)
+      throw new AppError(
+        409,
+        CHALLENGE_ERROR_CODES.quickCheck,
+        "This question is in your quick check. Its answer opens when the check ends.",
+      );
+    const assignment = heldAnswer(live, gate);
     const current = await repo.findLearnerState(
       database,
       actor.id,
@@ -1386,6 +1442,7 @@ export function createLearnerService(options: LearnerServiceOptions) {
     listCoursePractice,
     listLecturePractice,
     getPractice,
+    hints,
     editorLabFiles,
     saveDraft,
     submit,

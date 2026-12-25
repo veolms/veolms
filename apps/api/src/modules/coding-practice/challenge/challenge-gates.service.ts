@@ -53,6 +53,10 @@ export interface LabGate {
   hideTopics: boolean;
   /** For a "make it fast" lab: the learner's passing Part 1 code. */
   partOneFiles: CodingFile[] | null;
+  /** Set while the lab is in the learner's running quick check: no help. */
+  quickCheck: { slug: string; title: string } | null;
+  /** Mock and final days: the answer opens once passed, whatever the lab says. */
+  answerAfterPass: boolean;
 }
 
 export type PlanStartResult =
@@ -67,7 +71,12 @@ interface Challenge {
 
 type Item = LearnerProgress["items"][number];
 
-const NOTHING_HELD: LabGate = { hideTopics: false, partOneFiles: null };
+const NOTHING_HELD: LabGate = {
+  hideTopics: false,
+  partOneFiles: null,
+  quickCheck: null,
+  answerAfterPass: false,
+};
 
 const notFound = () =>
   new AppError(404, "CHALLENGE_NOT_FOUND", "Challenge not found.");
@@ -161,18 +170,20 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
 
   /* --------------------------------------------------------------- the doors */
 
-  function prerequisite(
+  async function prerequisite(
     userId: string,
+    { id }: Challenge,
     definition: ChallengeDefinition,
     progress: LearnerProgress,
   ) {
-    return loadPrerequisite(
+    const loaded = await loadPrerequisite(
       database,
       courseService,
       userId,
-      definition,
+      { id, definition },
       progress,
     );
+    return loaded?.state;
   }
 
   async function requirePrerequisite(
@@ -181,11 +192,13 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
     definition: ChallengeDefinition,
     progress: LearnerProgress,
   ) {
-    const state = await prerequisite(userId, definition, progress);
+    const state = await prerequisite(userId, challenge, definition, progress);
     if (!state || state.met) return;
     throw refusal(
       CODES.prerequisite,
-      `Finish ${state.courseTitle} first: ${state.passed} of ${state.needed} labs passed.`,
+      state.courseTitle && state.total > 0
+        ? `Finish ${state.courseTitle} first: ${state.passed} of ${state.needed} labs passed.`
+        : "The course that comes first is not open right now, so this cannot open yet.",
       {
         ...state,
         slug: challenge.slug,
@@ -285,7 +298,8 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
       if (
         starts &&
         progress.enrolments.length === 0 &&
-        (await prerequisite(userId, definition, progress))?.met !== false
+        (await prerequisite(userId, challenge, definition, progress))?.met !==
+          false
       )
         await enrol(userId, challenge.id, definition);
       return { passed };
@@ -411,7 +425,23 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
   ): Promise<LabGate> {
     if (isManager) return NOTHING_HELD;
     const row = await repo.findChallengeOfAssignment(database, assignmentId);
-    if (row?.status !== "published") return NOTHING_HELD;
+    if (!row) {
+      // A lab of the course before the challenge may be in a quick check.
+      const check = await repo.findRunningCheck(
+        database,
+        actor.id,
+        assignmentId,
+      );
+      return {
+        ...NOTHING_HELD,
+        // Without the course in the file there is no page to finish it on.
+        quickCheck:
+          check && readDefinition(check).prerequisite
+            ? { slug: check.slug, title: readDefinition(check).title }
+            : null,
+      };
+    }
+    if (row.status !== "published") return NOTHING_HELD;
     const definition = readDefinition(row);
     const progress = await loadLearnerProgress(database, row.id, actor.id);
     const item = progress.items.find(
@@ -437,7 +467,10 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
       )
         throw await pickRequired(row, definition, item);
     }
+    const kind = definition.dayPlan.find((day) => day.day === item.day)?.kind;
     return {
+      quickCheck: null,
+      answerAfterPass: kind === "mock" || kind === "final",
       hideTopics: patternSecret(progress, item),
       partOneFiles: item.part_one_assignment_id
         ? await partOneFiles(
@@ -784,6 +817,7 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
   }
 
   return {
+    requireChallenge,
     openLab,
     hiddenTopics,
     start,

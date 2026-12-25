@@ -10,6 +10,7 @@ import {
   type OutboxService,
 } from "../../../events/outbox.service.ts";
 import {
+  checkResults,
   isServerGraded,
   loadLearnerProgress,
   phaseDone,
@@ -131,6 +132,20 @@ export function createChallengeSolves({
     });
   }
 
+  /** The last pass of a quick check ends it: the next days are open for good. */
+  async function finishCheckIfPassed(
+    trx: DatabaseExecutor,
+    userId: string,
+    assignmentId: string,
+  ) {
+    const check = await repo.lockRunningCheck(trx, userId, assignmentId);
+    if (!check || !(await checkResults(trx, userId, check)).allPassed) return;
+    await repo.finishQuickCheck(trx, check.id, {
+      passed: true,
+      finishedAt: new Date(),
+    });
+  }
+
   return {
     /** For settle(), in its transaction, after a pass was recorded. */
     async onPass(
@@ -141,6 +156,8 @@ export function createChallengeSolves({
       if (!submission || submission.status !== "checked" || !submission.passed)
         return;
       const { user_id: userId, assignment_id: assignmentId } = submission;
+      if (submission.server_rerun)
+        await finishCheckIfPassed(trx, userId, assignmentId);
       const challenge = await repo.findChallengeOfAssignment(trx, assignmentId);
       if (!challenge || challenge.status !== "published") return;
       const definition = readDefinition(challenge);

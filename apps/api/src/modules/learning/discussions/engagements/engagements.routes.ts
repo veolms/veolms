@@ -15,6 +15,7 @@ import { errorResponse } from "../../../../lib/errors.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
+import { createRouteDiscussionAccess } from "../shared/question-discussion-access.ts";
 import { createNotesRepository } from "../notes/notes.repository.ts";
 import { createRepliesRepository } from "../replies/replies.repository.ts";
 import { createThreadsRepository } from "../threads/threads.repository.ts";
@@ -34,6 +35,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
     repliesRepo,
     notesRepo,
     engagementsRepo,
+    courseAccess: createRouteDiscussionAccess(options),
   });
   const controller = createEngagementsController({
     database: options.database,

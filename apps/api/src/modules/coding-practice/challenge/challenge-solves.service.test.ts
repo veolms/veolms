@@ -308,6 +308,7 @@ function setup() {
       }));
     if (sql.includes('from "coding_challenge_picks"')) return state.picks;
     if (sql.includes('from "coding_challenge_mock_starts"')) return state.mocks;
+    if (sql.includes('from "coding_quick_checks"')) return [];
     throw new Error(`Unexpected query: ${sql}`);
   }
 

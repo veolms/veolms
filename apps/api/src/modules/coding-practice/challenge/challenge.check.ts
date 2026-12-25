@@ -8,10 +8,26 @@ import type {
   CodingExerciseKind,
 } from "@veolms/contracts";
 
+type Prerequisite = NonNullable<ChallengeDefinition["prerequisite"]>;
+
 /** What the course holds, for checking a challenge file against it. */
 export type CourseFacts = {
   courseId: string;
-  prerequisiteCourseExists: boolean;
+  /** The course the file names as the one before Day 1; null when gone. */
+  prerequisite: {
+    published: boolean;
+    lessons: Map<string, { title: string; published: boolean }>;
+    /** Its labs learners practise, by assignment id. */
+    labs: Map<
+      string,
+      {
+        lessonId: string;
+        title: string;
+        published: boolean;
+        serverGraded: boolean;
+      }
+    >;
+  } | null;
   lessons: Map<string, { title: string }>;
   /** The course's labs by assignment id. */
   assignments: Map<
@@ -30,6 +46,128 @@ export type CourseFacts = {
     }
   >;
 };
+
+/** How many questions of each group the quick check needs to draw from. */
+const QUICK_CHECK_POOL = 3;
+
+type Report = (path: string, message: string) => void;
+
+/**
+ * The course before Day 1. `publishing`: what learners cannot open counts for
+ * nothing, and a course they cannot open is refused.
+ */
+function checkPrerequisite(
+  { groups, dayPlan, questions }: Prerequisite,
+  course: NonNullable<CourseFacts["prerequisite"]>,
+  publishing: boolean,
+  error: Report,
+  warn: Report,
+) {
+  const at = "/prerequisite";
+  if (!course.published)
+    (publishing ? error : warn)(
+      `${at}/courseId`,
+      "The course before Day 1 is not published. Publish it first, or nobody can start.",
+    );
+
+  const seenGroups = new Set<string>();
+  groups.forEach(({ key, name }, i) => {
+    if (seenGroups.has(key))
+      error(
+        `${at}/groups/${i}/key`,
+        `The key "${key}" is used twice. Give each one its own key.`,
+      );
+    seenGroups.add(key);
+    if (!dayPlan.some((entry) => entry.groupKey === key))
+      error(
+        `${at}/groups/${i}`,
+        `The group "${name}" has no lesson. Give it one in dayPlan or remove it.`,
+      );
+  });
+
+  const groupOfLesson = new Map<string, string>();
+  dayPlan.forEach((entry, i) => {
+    const path = `${at}/dayPlan/${i}`;
+    if (!course.lessons.has(entry.lessonId))
+      error(
+        `${path}/lessonId`,
+        "This lesson is not in that course. Use one of its lessons.",
+      );
+    if (groupOfLesson.has(entry.lessonId))
+      error(`${path}/lessonId`, "This lesson is listed twice. Keep it once.");
+    groupOfLesson.set(entry.lessonId, entry.groupKey);
+    if (!seenGroups.has(entry.groupKey))
+      error(
+        `${path}/groupKey`,
+        `There is no group "${entry.groupKey}". Add it to groups or use another key.`,
+      );
+    if (entry.day < (dayPlan[i - 1]?.day ?? 0))
+      error(`${path}/day`, "List the lessons in order of their days.");
+  });
+
+  const open = (lab: { lessonId: string; published: boolean }) =>
+    !publishing ||
+    (lab.published && course.lessons.get(lab.lessonId)?.published === true);
+  const planned = [...course.labs.values()].filter((lab) =>
+    groupOfLesson.has(lab.lessonId),
+  );
+  if (!planned.some(open))
+    error(
+      `${at}/courseId`,
+      publishing
+        ? "The course before Day 1 has no questions learners can open. Publish its lessons and questions first."
+        : "The course before Day 1 has no questions in these lessons, so nobody could finish it. Add its questions first.",
+    );
+  for (const [lessonId, { title }] of course.lessons)
+    if (
+      !groupOfLesson.has(lessonId) &&
+      [...course.labs.values()].some((lab) => lab.lessonId === lessonId)
+    )
+      warn(
+        `${at}/dayPlan`,
+        `The lesson "${title}" has questions but no day here, so they do not count. Add it to dayPlan.`,
+      );
+
+  const seen = new Set<string>();
+  const pool = new Map<string, number>();
+  questions.forEach((question, i) => {
+    const path = `${at}/questions/${i}`;
+    if (seen.has(question.assignmentId))
+      error(
+        `${path}/assignmentId`,
+        "This question is listed twice. Keep it once.",
+      );
+    seen.add(question.assignmentId);
+    const { idea } = question;
+    if (idea && idea.to <= idea.from)
+      error(`${path}/idea`, "This clip ends before it starts. Fix the times.");
+    const lab = course.labs.get(question.assignmentId);
+    const group = lab && groupOfLesson.get(lab.lessonId);
+    if (!lab || group === undefined) {
+      error(
+        `${path}/assignmentId`,
+        "This question is not in one of these lessons. Use a question of a lesson in dayPlan.",
+      );
+      return;
+    }
+    if (!question.quickCheck) return;
+    if (!lab.serverGraded)
+      error(
+        `${path}/quickCheck`,
+        `Our server cannot check "${lab.title}", so it cannot be in the quick check. Use a function or Node question with tests.`,
+      );
+    if (open(lab)) pool.set(group, (pool.get(group) ?? 0) + 1);
+  });
+  if (questions.some((question) => question.quickCheck))
+    groups.forEach(({ key, name }, i) => {
+      const count = pool.get(key) ?? 0;
+      if (count < QUICK_CHECK_POOL)
+        error(
+          `${at}/groups/${i}`,
+          `The quick check needs at least ${QUICK_CHECK_POOL} questions of "${name}" to draw from, and has ${count}. Mark more with quickCheck.`,
+        );
+    });
+}
 
 const phaseIndexOfDay = (def: ChallengeDefinition, day: number) =>
   def.phases.findIndex((phase) => day >= phase.fromDay && day <= phase.toDay);
@@ -96,6 +234,7 @@ function mentions(text: string, name: string) {
 export function checkChallengeDefinition(
   def: ChallengeDefinition,
   facts: CourseFacts,
+  { publishing = false }: { publishing?: boolean } = {},
 ): ChallengeImportReport {
   const errors: ChallengeImportMessage[] = [];
   const warnings: ChallengeImportMessage[] = [];
@@ -194,6 +333,21 @@ export function checkChallengeDefinition(
         `The part "${part.name}" is of a project that no phase builds. Give a phase that project, or move the part.`,
       );
     }
+  });
+
+  // Each part owns the days from its first one on, so two cannot share it.
+  const partStarts = new Map<number, string>();
+  def.parts.forEach((part, i) => {
+    const own = def.items.filter((item) => item.partKey === part.key);
+    if (own.length === 0) return;
+    const first = Math.min(...own.map((item) => item.day));
+    const other = partStarts.get(first);
+    if (other !== undefined)
+      error(
+        `/parts/${i}`,
+        `The parts "${other}" and "${part.name}" both start on day ${first}. Each part needs its own first day.`,
+      );
+    partStarts.set(first, part.name);
   });
 
   const days = new Map<number, ChallengeDefinition["dayPlan"][number]>();
@@ -461,8 +615,16 @@ export function checkChallengeDefinition(
         at,
         "The prerequisite is this same course. Choose another course or remove it.",
       );
-    } else if (!facts.prerequisiteCourseExists) {
+    } else if (!facts.prerequisite) {
       error(at, "The prerequisite course does not exist. Check the id.");
+    } else {
+      checkPrerequisite(
+        prerequisite,
+        facts.prerequisite,
+        publishing,
+        error,
+        warn,
+      );
     }
   }
 

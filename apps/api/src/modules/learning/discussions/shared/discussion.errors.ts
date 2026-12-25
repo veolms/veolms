@@ -11,6 +11,13 @@ export const DiscussionErrors = {
   threadNotFound() {
     return httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
   },
+  questionDiscussionClosed() {
+    return httpError(
+      409,
+      "DISCUSSION_CLOSED",
+      "You cannot post about this problem right now.",
+    );
+  },
   replyNotFound() {
     return httpError(404, "REPLY_NOT_FOUND", "Reply not found");
   },

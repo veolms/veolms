@@ -1,0 +1,279 @@
+import crypto from "node:crypto";
+import type {
+  ChallengeQuickCheckResponse,
+  CodingDifficulty,
+} from "@veolms/contracts";
+import { AppError } from "../../../lib/errors.ts";
+import { systemClock } from "../../../lib/clock.ts";
+import { createLessonAccess } from "../learner/lesson-access.ts";
+import type { CodingActor } from "../shared/coding.types.ts";
+import type {
+  ChallengeGates,
+  ChallengeGatesOptions,
+} from "./challenge-gates.service.ts";
+import {
+  checkResults,
+  isServerGraded,
+  loadLearnerProgress,
+  loadPrerequisite,
+  type Prerequisite,
+} from "./challenge.progress.ts";
+import * as repo from "./challenge.repository.ts";
+import { addDays, drawQuickCheck, localDate } from "./challenge.rules.ts";
+
+const refusal = (message: string) =>
+  new AppError(409, "CHALLENGE_QUICK_CHECK_CLOSED", message);
+
+const NONE: ChallengeQuickCheckResponse = {
+  status: "unavailable",
+  nextTryOn: null,
+  topics: [],
+  minutes: 0,
+  running: null,
+  missed: null,
+};
+
+/**
+ * The way past the course before Day 1 for a learner who knows it already: one
+ * question of each group, all to be passed on our server after the start.
+ */
+export function createQuickCheck({
+  gates,
+  ...options
+}: ChallengeGatesOptions & { gates: ChallengeGates }) {
+  const {
+    database,
+    courseService,
+    activityCredit,
+    clock = systemClock,
+  } = options;
+  const { practisableLessons } = createLessonAccess(options);
+
+  async function load(actor: CodingActor, slug: string) {
+    const { challenge, definition } = await gates.requireChallenge(actor, slug);
+    const wanted = definition.prerequisite;
+    const before =
+      wanted &&
+      (await loadPrerequisite(
+        database,
+        courseService,
+        actor.id,
+        { id: challenge.id, definition },
+        await loadLearnerProgress(database, challenge.id, actor.id),
+      ));
+    if (!wanted || !before) return null;
+    const groupOf = new Map(
+      wanted.dayPlan.map((entry) => [entry.lessonId, entry.groupKey]),
+    );
+    return { challenge, wanted, before, groupOf };
+  }
+  type Loaded = NonNullable<Awaited<ReturnType<typeof load>>>;
+
+  /** What may be drawn for this learner now. */
+  async function poolOf(
+    actor: CodingActor,
+    { wanted, before, groupOf }: Loaded,
+  ) {
+    if (before.course?.status !== "published") return [];
+    let open: Set<string> | null;
+    try {
+      open = await practisableLessons(actor, before.course.id);
+    } catch (error) {
+      if (error instanceof AppError) return [];
+      throw error;
+    }
+    const marked = new Set(
+      wanted.questions
+        .filter((question) => question.quickCheck)
+        .map((question) => question.assignmentId),
+    );
+    const drawn = new Set(
+      before.checks.flatMap((check) =>
+        check.questions.map((question) => question.assignmentId),
+      ),
+    );
+    return before.questions
+      .filter(
+        (row) =>
+          marked.has(row.assignment_id) &&
+          isServerGraded(row) &&
+          (open?.has(row.lesson_id) ?? true),
+      )
+      .map((row) => ({
+        groupKey: groupOf.get(row.lesson_id)!,
+        assignmentId: row.assignment_id,
+        drawn: drawn.has(row.assignment_id),
+        passed: row.first_passed_at !== null,
+        minutes: row.estimated_minutes,
+      }));
+  }
+
+  const runningOf = (before: Prerequisite) =>
+    before.checks.find((check) => check.finished_at === null);
+
+  async function present(
+    actor: CodingActor,
+    loaded: Loaded,
+  ): Promise<ChallengeQuickCheckResponse> {
+    const { wanted, before } = loaded;
+    const topics = wanted.groups.map(({ key, name, icon }) => ({
+      key,
+      name,
+      icon: icon ?? null,
+    }));
+    const pool = await poolOf(actor, loaded);
+    // The usual length of a draw: each group's own average.
+    const minutes = Math.round(
+      topics.reduce((sum, { key }) => {
+        const own = pool.filter((row) => row.groupKey === key);
+        return (
+          sum +
+          own.reduce((total, row) => total + row.minutes, 0) /
+            Math.max(1, own.length)
+        );
+      }, 0),
+    );
+    const base = { ...NONE, topics, minutes };
+
+    const running = runningOf(before);
+    if (running) {
+      const { byLab } = await checkResults(database, actor.id, running);
+      return {
+        ...base,
+        status: "running",
+        running: {
+          startedAt: running.started_at.toISOString(),
+          questions: running.questions.flatMap(({ groupKey, assignmentId }) => {
+            const row = before.questions.find(
+              (question) => question.assignment_id === assignmentId,
+            );
+            const result = byLab.get(assignmentId);
+            return row
+              ? [
+                  {
+                    assignmentId,
+                    groupKey,
+                    title: row.title,
+                    difficulty: row.difficulty as CodingDifficulty,
+                    estimatedMinutes: row.estimated_minutes,
+                    state: result?.passed
+                      ? ("passed" as const)
+                      : result?.pending
+                        ? ("pending_check" as const)
+                        : ("not_yet" as const),
+                    tries: result?.tries ?? 0,
+                  },
+                ]
+              : [];
+          }),
+        },
+      };
+    }
+    if (before.checks.some((check) => check.passed))
+      return { ...base, status: "passed" };
+    if (before.state.met) return { ...base, status: "not_needed" };
+
+    const last = before.checks[0];
+    const missed = last ? await missedTopics(actor.id, last, loaded) : null;
+    if (topics.some(({ key }) => !pool.some((row) => row.groupKey === key)))
+      return { ...base, missed };
+    if (last) {
+      const zone = await activityCredit.timeZone(database, actor.id);
+      const nextTryOn = addDays(localDate(last.finished_at!, zone), 1);
+      if (localDate(clock.now(), zone) < nextTryOn)
+        return { ...base, status: "tomorrow", nextTryOn, missed };
+    }
+    return { ...base, status: "ready", missed };
+  }
+
+  async function missedTopics(
+    userId: string,
+    check: repo.QuickCheckRow,
+    { wanted }: Loaded,
+  ) {
+    const { byLab } = await checkResults(database, userId, check);
+    return check.questions
+      .filter(({ assignmentId }) => !byLab.get(assignmentId)?.passed)
+      .map(({ groupKey }) => ({
+        groupKey,
+        name:
+          wanted.groups.find((group) => group.key === groupKey)?.name ??
+          groupKey,
+        days: [
+          ...new Set(
+            wanted.dayPlan
+              .filter((entry) => entry.groupKey === groupKey)
+              .map((entry) => entry.day),
+          ),
+        ],
+      }));
+  }
+
+  async function read(
+    actor: CodingActor,
+    slug: string,
+  ): Promise<ChallengeQuickCheckResponse> {
+    const loaded = await load(actor, slug);
+    return loaded ? await present(actor, loaded) : NONE;
+  }
+
+  async function start(
+    actor: CodingActor,
+    slug: string,
+  ): Promise<ChallengeQuickCheckResponse> {
+    const loaded = await load(actor, slug);
+    const now = loaded ? await present(actor, loaded) : NONE;
+    if (now.status === "running") return now;
+    if (!loaded || now.status !== "ready")
+      throw refusal(
+        now.status === "tomorrow"
+          ? "The next try opens tomorrow, with other questions."
+          : now.status === "unavailable"
+            ? "There is no quick check right now."
+            : "You do not need the quick check: the next days are open.",
+      );
+    const questions = drawQuickCheck(
+      loaded.wanted.groups.map((group) => group.key),
+      await poolOf(actor, loaded),
+      (n) => crypto.randomInt(n),
+    );
+    if (!questions) throw refusal("There is no quick check right now.");
+    // False when another window started one just now: that one runs.
+    await repo.insertQuickCheck(database, {
+      id: crypto.randomUUID(),
+      userId: actor.id,
+      challengeId: loaded.challenge.id,
+      questions,
+      startedAt: clock.now(),
+    });
+    return await read(actor, slug);
+  }
+
+  /** Ends the check. With every question passed it has ended by itself. */
+  async function finish(
+    actor: CodingActor,
+    slug: string,
+  ): Promise<ChallengeQuickCheckResponse> {
+    const loaded = await load(actor, slug);
+    const running = loaded && runningOf(loaded.before);
+    if (!running) return await read(actor, slug);
+    const { byLab, allPassed } = await checkResults(
+      database,
+      actor.id,
+      running,
+    );
+    if ([...byLab.values()].some((row) => row.pending && !row.passed))
+      throw refusal(
+        "Our server is still checking one of your answers. Finish in a moment.",
+      );
+    await repo.finishQuickCheck(database, running.id, {
+      passed: allPassed,
+      finishedAt: clock.now(),
+    });
+    return await read(actor, slug);
+  }
+
+  return { read, start, finish };
+}
+
+export type QuickCheck = ReturnType<typeof createQuickCheck>;

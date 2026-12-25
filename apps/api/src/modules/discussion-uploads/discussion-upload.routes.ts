@@ -13,7 +13,6 @@ import {
 } from "../learning/discussions/shared/discussion.constants.ts";
 import { createDiscussionPermissions } from "../learning/discussions/shared/discussion.permissions.ts";
 import {
-  createDiscussionAccess,
   discussionActor,
   type DiscussionActor,
 } from "../learning/discussions/shared/discussion.access.ts";
@@ -25,6 +24,7 @@ import { createAttachmentsService } from "../learning/discussions/attachments/at
 import { readDiscussionAttachmentUploadContext } from "../learning/discussions/attachments/attachment-upload-context.ts";
 import { createNotesRepository } from "../learning/discussions/notes/notes.repository.ts";
 import { createRepliesRepository } from "../learning/discussions/replies/replies.repository.ts";
+import { createRouteDiscussionAccess } from "../learning/discussions/shared/question-discussion-access.ts";
 import { createThreadsRepository } from "../learning/discussions/threads/threads.repository.ts";
 import {
   createDiscussionUploadStore,
@@ -49,7 +49,7 @@ const discussionUploadRoutes: RoutePlugin = async (app, options) => {
   const threadsRepo = createThreadsRepository();
   const repliesRepo = createRepliesRepository();
   const notesRepo = createNotesRepository();
-  const discussionAccess = createDiscussionAccess();
+  const discussionAccess = createRouteDiscussionAccess(options);
 
   async function isAuthorizedToReadAttachment(
     db: DatabaseExecutor,
@@ -69,8 +69,13 @@ const discussionUploadRoutes: RoutePlugin = async (app, options) => {
           attachment.targetId,
         );
         if (!thread) return false;
-        await discussionAccess.assertCanAccessThread(db, actor, thread);
-        return true;
+        // A covered post's pictures may hold the answer.
+        const view = await discussionAccess.assertCanAccessThread(
+          db,
+          actor,
+          thread,
+        );
+        return view === "full";
       }
 
       if (attachment.targetType === "reply") {
@@ -78,7 +83,13 @@ const discussionUploadRoutes: RoutePlugin = async (app, options) => {
         if (!reply) return false;
         const thread = await threadsRepo.findThreadById(db, reply.threadId);
         if (!thread) return false;
-        await discussionAccess.assertCanAccessThread(db, actor, thread);
+        const view = await discussionAccess.assertCanAccessThread(
+          db,
+          actor,
+          thread,
+          reply,
+        );
+        if (view !== "full") return false;
         // A hidden or removed reply keeps its attachment row, so the reply's
         // own state decides: only course staff still see it.
         if (reply.status !== "active") {

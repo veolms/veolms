@@ -10,8 +10,10 @@ import {
   patternProgress,
   phaseComplete,
   phaseUnlock,
+  drawQuickCheck,
   prerequisiteMet,
   prerequisiteNeeded,
+  sectionsOf,
   weekStart,
   withinMock,
 } from "./challenge.rules.ts";
@@ -85,7 +87,8 @@ test("prerequisite: the smallest count that meets the share", () => {
   assert.equal(prerequisiteNeeded(0, 100), 0);
   assert.equal(prerequisiteMet(234, 235, 100), false);
   assert.equal(prerequisiteMet(235, 235, 100), true);
-  assert.equal(prerequisiteMet(0, 0, 100), true);
+  // A course with nothing to solve is a mistake, never a pass.
+  assert.equal(prerequisiteMet(0, 0, 100), false);
 });
 
 test("patternProgress: found only with enough finds", () => {
@@ -228,4 +231,57 @@ test("openStates: a Part 2 whose Part 1 cannot be opened waits like any other", 
 test("daysDone: a day with nothing but a Part 2 left is not done", () => {
   const items = [{ assignmentId: "a2", day: 1, partOneAssignmentId: "a" }];
   assert.deepEqual([...daysDone(items, new Set(["a2"]))], []);
+});
+
+test("a part owns every day until the next one starts; days left over are the finish", () => {
+  const sections = (items: { day: number; partKey?: string }[]) =>
+    sectionsOf({
+      phases: [
+        { key: "one", fromDay: 1, toDay: 10 },
+        { key: "two", fromDay: 11, toDay: 12 },
+      ],
+      items,
+    }).map((s) => [s.phaseKey, s.partKey, s.fromDay, s.toDay]);
+  assert.deepEqual(
+    sections([
+      { day: 2, partKey: "a" },
+      { day: 4, partKey: "a" },
+      { day: 5 }, // a review day: still the first part's
+      { day: 6, partKey: "b" },
+      { day: 7 },
+      { day: 8, partKey: "b" },
+      { day: 9 },
+      { day: 11 },
+    ]),
+    [
+      ["one", "a", 1, 5],
+      ["one", "b", 6, 8],
+      ["one", null, 9, 10],
+      ["two", null, 11, 12],
+    ],
+  );
+});
+
+test("the quick check draws one per group: never drawn first, then not passed", () => {
+  const pool = [
+    { groupKey: "a", assignmentId: "a1", drawn: true, passed: false },
+    { groupKey: "a", assignmentId: "a2", drawn: false, passed: true },
+    { groupKey: "a", assignmentId: "a3", drawn: true, passed: true },
+    { groupKey: "b", assignmentId: "b1", drawn: false, passed: true },
+    { groupKey: "b", assignmentId: "b2", drawn: false, passed: false },
+    { groupKey: "b", assignmentId: "b3", drawn: false, passed: false },
+  ];
+  const last = (n: number) => n - 1;
+  assert.deepEqual(drawQuickCheck(["a", "b"], pool, last), [
+    { groupKey: "a", assignmentId: "a2" },
+    { groupKey: "b", assignmentId: "b3" },
+  ]);
+  assert.equal(
+    drawQuickCheck(["a", "b"], pool, () => 0)![1]!.assignmentId,
+    "b2",
+  );
+  // Everything was drawn before: it starts over rather than refuse.
+  const all = pool.map((row) => ({ ...row, drawn: true }));
+  assert.equal(drawQuickCheck(["a"], all, last)![0]!.assignmentId, "a1");
+  assert.equal(drawQuickCheck(["a", "c"], pool, last), null);
 });

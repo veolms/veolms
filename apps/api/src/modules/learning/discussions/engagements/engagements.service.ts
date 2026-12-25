@@ -13,10 +13,12 @@ import { httpError } from "../../../../lib/errors.ts";
 import { withWriteTransaction } from "../shared/discussion.mentions.ts";
 import {
   createDiscussionAccess,
+  type DiscussionAccess,
   type DiscussionActor,
 } from "../shared/discussion.access.ts";
 import { createDiscussionRepository } from "../shared/discussion.repository.ts";
 import {
+  assertCanReadThread,
   createLessonDiscussionAccess,
   type LessonDiscussionAccess,
 } from "../shared/lesson-discussion-access.ts";
@@ -92,14 +94,15 @@ export function createEngagementsService({
   notesRepo = createNotesRepository(),
   engagementsRepo,
   lessonAccess = createLessonDiscussionAccess(),
+  courseAccess = createDiscussionAccess(),
 }: {
   threadsRepo: ThreadsRepository;
   repliesRepo: RepliesRepository;
   notesRepo?: NotesRepository;
   engagementsRepo: EngagementsRepository;
   lessonAccess?: LessonDiscussionAccess;
+  courseAccess?: DiscussionAccess;
 }): EngagementsService {
-  const courseAccess = createDiscussionAccess();
   const discussionRepo = createDiscussionRepository();
 
   return {
@@ -114,11 +117,7 @@ export function createEngagementsService({
               "Discussion thread not found",
             );
           }
-          await courseAccess.assertCanParticipateInCourse(
-            trx,
-            actor,
-            thread.courseId,
-          );
+          await courseAccess.assertCanParticipateInThread(trx, actor, thread);
           await courseAccess.assertCanAccessThread(trx, actor, thread);
           courseAccess.assertThreadIsActive(thread);
           await courseAccess.assertNotSuspended(
@@ -140,12 +139,8 @@ export function createEngagementsService({
               "Discussion thread not found",
             );
           }
-          await courseAccess.assertCanParticipateInCourse(
-            trx,
-            actor,
-            thread.courseId,
-          );
-          await courseAccess.assertCanAccessThread(trx, actor, thread);
+          await courseAccess.assertCanParticipateInThread(trx, actor, thread);
+          await courseAccess.assertCanAccessThread(trx, actor, thread, reply);
           courseAccess.assertThreadIsActive(thread);
           courseAccess.assertReplyIsActive(reply);
           await courseAccess.assertNotSuspended(
@@ -227,34 +222,12 @@ export function createEngagementsService({
           );
         }
 
-        const lessonReadAccess = row.lessonId
-          ? await lessonAccess.assertCanReadLesson(db, {
-              courseId: row.courseId,
-              lessonId: row.lessonId,
-              actor,
-            })
-          : null;
-        if (lessonReadAccess?.canReadPrivateState) {
-          courseAccess.assertThreadVisibleToMember(
-            actor!,
-            row,
-            lessonReadAccess.canModerate,
-          );
-        } else if (lessonReadAccess) {
-          courseAccess.assertThreadIsActive(row);
-          if (row.visibility !== "public") {
-            throw httpError(
-              404,
-              "THREAD_NOT_FOUND",
-              "Discussion thread not found",
-            );
-          }
-        } else {
-          if (!actor) {
-            throw DiscussionErrors.unauthorized();
-          }
-          await courseAccess.assertCanAccessThread(db, actor, row);
-        }
+        await assertCanReadThread(
+          db,
+          { lessonAccess, courseAccess },
+          actor,
+          row,
+        );
       } else if (targetType === "reply") {
         const reply = await repliesRepo.findReplyById(db, targetId);
         if (!reply) {
@@ -271,34 +244,13 @@ export function createEngagementsService({
           );
         }
 
-        const lessonReadAccess = thread.lessonId
-          ? await lessonAccess.assertCanReadLesson(db, {
-              courseId: thread.courseId,
-              lessonId: thread.lessonId,
-              actor,
-            })
-          : null;
-        if (lessonReadAccess?.canReadPrivateState) {
-          courseAccess.assertThreadVisibleToMember(
-            actor!,
-            thread,
-            lessonReadAccess.canModerate,
-          );
-        } else if (lessonReadAccess) {
-          courseAccess.assertThreadIsActive(thread);
-          if (thread.visibility !== "public") {
-            throw httpError(
-              404,
-              "THREAD_NOT_FOUND",
-              "Discussion thread not found",
-            );
-          }
-        } else {
-          if (!actor) {
-            throw DiscussionErrors.unauthorized();
-          }
-          await courseAccess.assertCanAccessThread(db, actor, thread);
-        }
+        await assertCanReadThread(
+          db,
+          { lessonAccess, courseAccess },
+          actor,
+          thread,
+          reply,
+        );
       } else if (targetType === "note") {
         const note = await notesRepo.findNoteAccessTarget(db, targetId);
         if (!note) {
@@ -333,11 +285,7 @@ export function createEngagementsService({
       if (!thread) {
         throw httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
       }
-      await courseAccess.assertCanParticipateInCourse(
-        db,
-        actor,
-        thread.courseId,
-      );
+      await courseAccess.assertCanParticipateInThread(db, actor, thread);
       await courseAccess.assertCanAccessThread(db, actor, thread);
       courseAccess.assertThreadIsActive(thread);
       await courseAccess.assertNotSuspended(
@@ -412,11 +360,7 @@ export function createEngagementsService({
             "Discussion thread not found",
           );
         }
-        await courseAccess.assertCanParticipateInCourse(
-          trx,
-          actor,
-          thread.courseId,
-        );
+        await courseAccess.assertCanParticipateInThread(trx, actor, thread);
         await courseAccess.assertCanAccessThread(trx, actor, thread);
         courseAccess.assertThreadIsActive(thread);
 
@@ -456,11 +400,7 @@ export function createEngagementsService({
       if (!thread) {
         throw httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
       }
-      await courseAccess.assertCanParticipateInCourse(
-        db,
-        actor,
-        thread.courseId,
-      );
+      await courseAccess.assertCanParticipateInThread(db, actor, thread);
       await courseAccess.assertCanAccessThread(db, actor, thread);
       courseAccess.assertThreadIsActive(thread);
       await courseAccess.assertNotSuspended(

@@ -5,10 +5,20 @@ import type {
   CodingChallengeMockStartTable,
   CodingChallengePickTable,
   CodingChallengeSolveTable,
+  CodingQuickCheckQuestion,
   DatabaseExecutor,
 } from "@veolms/database";
 import { sql, type Insertable, type RawBuilder } from "kysely";
 import { toJson } from "../shared/coding.repository.ts";
+
+/** The same rule as hasTests() in coding.suite, for the version `v`. */
+const hasTests = sql<boolean>`coalesce(
+  case v.tests->>'format'
+    when 'cases' then jsonb_array_length(v.tests->'cases') > 0
+    else btrim(v.tests->>'source', E' \t\r\n') <> ''
+  end,
+  false
+)`;
 
 /** A `date` column as YYYY-MM-DD: the driver would make a local-midnight Date. */
 const isoDate = (column: string): RawBuilder<string> =>
@@ -196,14 +206,7 @@ export function listItemsWithLabs(db: DatabaseExecutor, challengeId: string) {
       "e.topics",
       "v.entry",
       sql<boolean>`e.deleted_at is not null`.as("deleted"),
-      // The same rule as hasTests() in coding.suite.
-      sql<boolean>`coalesce(
-        case v.tests->>'format'
-          when 'cases' then jsonb_array_length(v.tests->'cases') > 0
-          else btrim(v.tests->>'source', E' \t\r\n') <> ''
-        end,
-        false
-      )`.as("has_tests"),
+      hasTests.as("has_tests"),
     ])
     .where("i.challenge_id", "=", challengeId)
     .orderBy("i.is_check")
@@ -237,6 +240,7 @@ export function listCourseLabs(db: DatabaseExecutor, courseId: string) {
       "a.id as assignment_id",
       "a.lesson_id",
       "a.exercise_version_id as pinned_version_id",
+      "a.note_only",
       "e.title",
       "e.kind",
     ])
@@ -618,32 +622,44 @@ export function listSolvesForRewards(
 
 /* ------------------------------------------------- prerequisite, submission */
 
-/** The course's practice labs in these lessons, and how many are passed. */
-export async function countCoursePasses(
+/** The published questions of these lessons, with how far the learner got. */
+export async function listCourseQuestions(
   db: DatabaseExecutor,
   userId: string,
   courseId: string,
   lessonIds: readonly string[],
-): Promise<{ passed: number; total: number }> {
-  if (lessonIds.length === 0) return { passed: 0, total: 0 };
-  const row = await db
+) {
+  if (lessonIds.length === 0) return [];
+  return await db
     .selectFrom("coding_assignments as a")
     .innerJoin("coding_exercises as e", "e.id", "a.exercise_id")
+    .innerJoin("coding_exercise_versions as v", "v.id", "a.exercise_version_id")
     .leftJoin("coding_learner_states as s", (join) =>
       join.onRef("s.assignment_id", "=", "a.id").on("s.user_id", "=", userId),
     )
     .select([
-      sql<number>`count(*)::int`.as("total"),
-      sql<number>`count(s.first_passed_at)::int`.as("passed"),
+      "a.id as assignment_id",
+      "a.lesson_id",
+      "e.title",
+      "e.kind",
+      "e.difficulty",
+      "e.estimated_minutes",
+      "s.first_passed_at",
+      hasTests.as("has_tests"),
     ])
     .where("a.course_id", "=", courseId)
     .where("a.lesson_id", "in", [...lessonIds])
-    .where("a.exercise_version_id", "is not", null)
     .where("a.note_only", "=", false)
     .where("e.deleted_at", "is", null)
-    .executeTakeFirstOrThrow();
-  return { passed: row.passed, total: row.total };
+    .orderBy("a.created_at")
+    .orderBy("a.id")
+    .$narrowType<{ lesson_id: string }>()
+    .execute();
 }
+
+export type CourseQuestionRow = Awaited<
+  ReturnType<typeof listCourseQuestions>
+>[number];
 
 export function findSubmissionForSolve(
   db: DatabaseExecutor,
@@ -661,4 +677,142 @@ export function findSubmissionForSolve(
     ])
     .where("id", "=", submissionId)
     .executeTakeFirst();
+}
+
+/* ------------------------------------------------------------- quick check */
+
+const quickChecks = (db: DatabaseExecutor) =>
+  db
+    .selectFrom("coding_quick_checks as q")
+    .select([
+      "q.id",
+      "q.challenge_id",
+      sql<CodingQuickCheckQuestion[]>`q.questions`.as("questions"),
+      "q.started_at",
+      "q.finished_at",
+      "q.passed",
+    ]);
+
+const holds = (assignmentId: string) =>
+  sql<boolean>`q.questions @> ${JSON.stringify([{ assignmentId }])}::jsonb`;
+
+/** The learner's checks, newest first. */
+export function listQuickChecks(
+  db: DatabaseExecutor,
+  userId: string,
+  challengeId: string,
+) {
+  return quickChecks(db)
+    .where("q.user_id", "=", userId)
+    .where("q.challenge_id", "=", challengeId)
+    .orderBy("q.started_at", "desc")
+    .execute();
+}
+
+export type QuickCheckRow = Awaited<ReturnType<typeof listQuickChecks>>[number];
+
+/** The running check that holds this lab, with its published challenge. */
+export function findRunningCheck(
+  db: DatabaseExecutor,
+  userId: string,
+  assignmentId: string,
+) {
+  return quickChecks(db)
+    .innerJoin("coding_challenges as c", "c.id", "q.challenge_id")
+    .select(["c.slug", "c.definition"])
+    .where("q.user_id", "=", userId)
+    .where("q.finished_at", "is", null)
+    .where("c.status", "=", "published")
+    .where(holds(assignmentId))
+    .executeTakeFirst();
+}
+
+/** The running check that holds this lab, locked: its last pass ends it. */
+export function lockRunningCheck(
+  db: DatabaseExecutor,
+  userId: string,
+  assignmentId: string,
+) {
+  return quickChecks(db)
+    .where("q.user_id", "=", userId)
+    .where("q.finished_at", "is", null)
+    .where(holds(assignmentId))
+    .forUpdate()
+    .executeTakeFirst();
+}
+
+/** False when one is running already: a second click, or another window. */
+export async function insertQuickCheck(
+  db: DatabaseExecutor,
+  input: {
+    id: string;
+    userId: string;
+    challengeId: string;
+    questions: CodingQuickCheckQuestion[];
+    startedAt: Date;
+  },
+): Promise<boolean> {
+  const row = await db
+    .insertInto("coding_quick_checks")
+    .values({
+      id: input.id,
+      user_id: input.userId,
+      challenge_id: input.challengeId,
+      questions: toJson(input.questions),
+      started_at: input.startedAt,
+      finished_at: null,
+    })
+    .onConflict((conflict) =>
+      conflict
+        .columns(["user_id", "challenge_id"])
+        .where("finished_at", "is", null)
+        .doNothing(),
+    )
+    .returning("id")
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
+export async function finishQuickCheck(
+  db: DatabaseExecutor,
+  id: string,
+  input: { passed: boolean; finishedAt: Date },
+) {
+  await db
+    .updateTable("coding_quick_checks")
+    .set({ passed: input.passed, finished_at: input.finishedAt })
+    .where("id", "=", id)
+    .where("finished_at", "is", null)
+    .execute();
+}
+
+/** The learner's tries at these labs while the check ran. */
+export async function listCheckResults(
+  db: DatabaseExecutor,
+  userId: string,
+  assignmentIds: readonly string[],
+  startedAt: Date,
+  finishedAt: Date | null,
+) {
+  if (assignmentIds.length === 0) return [];
+  return await db
+    .selectFrom("coding_submissions")
+    .select([
+      "assignment_id",
+      sql<boolean>`bool_or(status = 'checked' and passed and server_rerun)`.as(
+        "passed",
+      ),
+      sql<boolean>`bool_or(status = 'checking' and client_passed)`.as(
+        "pending",
+      ),
+      sql<number>`count(*)::int`.as("tries"),
+    ])
+    .where("user_id", "=", userId)
+    .where("assignment_id", "in", [...assignmentIds])
+    .where("received_at", ">=", startedAt)
+    .$if(finishedAt !== null, (query) =>
+      query.where("received_at", "<=", finishedAt!),
+    )
+    .groupBy("assignment_id")
+    .execute();
 }

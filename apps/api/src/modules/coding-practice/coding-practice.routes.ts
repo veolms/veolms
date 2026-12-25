@@ -6,6 +6,7 @@ import {
   codingAssignmentAnalyticsSchema,
   codingAssignmentSchema,
   codingExerciseSchema,
+  codingHintsResponseSchema,
   codingLessonSchema,
   codingPracticeStatsSchema,
   practiceCoursesResponseSchema,
@@ -337,6 +338,26 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
       ],
     },
     controller.getPractice,
+  );
+  app.get(
+    "/coding-assignments/:assignmentId/hints",
+    {
+      schema: {
+        operationId: "getCodingHints",
+        tags,
+        summary: "The hints open to the learner now",
+        params: assignmentParams,
+        response: {
+          200: jsonResponse("The hints", codingHintsResponseSchema),
+          ...errors,
+        },
+      },
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
+    },
+    controller.hints,
   );
   app.put(
     "/coding-assignments/:assignmentId/draft",

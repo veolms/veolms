@@ -1,5 +1,6 @@
 import type {
   ChallengeDefinition,
+  ChallengePrerequisiteProblem,
   ChallengePrerequisiteState,
 } from "@veolms/contracts";
 import type { DatabaseExecutor } from "@veolms/database";
@@ -8,6 +9,7 @@ import * as repo from "./challenge.repository.ts";
 import {
   daysDone,
   phaseComplete,
+  prerequisiteMet,
   prerequisiteNeeded,
 } from "./challenge.rules.ts";
 
@@ -147,39 +149,97 @@ export const patternSecret = (
     (id) => id !== null && progress.states.get(id)?.firstPassedAt,
   );
 
+/** How each question of a check went. Only passes our server ran count. */
+export async function checkResults(
+  db: DatabaseExecutor,
+  userId: string,
+  check: Pick<repo.QuickCheckRow, "questions" | "started_at" | "finished_at">,
+) {
+  const rows = await repo.listCheckResults(
+    db,
+    userId,
+    check.questions.map((question) => question.assignmentId),
+    check.started_at,
+    check.finished_at,
+  );
+  const byLab = new Map(rows.map((row) => [row.assignment_id, row]));
+  return {
+    byLab,
+    allPassed: check.questions.every(
+      (question) => byLab.get(question.assignmentId)?.passed === true,
+    ),
+  };
+}
+
+export interface Prerequisite {
+  state: ChallengePrerequisiteState;
+  /** Why nobody can finish it, for staff. */
+  problem: ChallengePrerequisiteProblem | null;
+  course: Awaited<ReturnType<CourseService["findCourseById"]>> | null;
+  /** The planned lessons learners can open, by id. */
+  lessons: Map<string, { title: string }>;
+  /** Their questions: the ones the stage shows and the counts are of. */
+  questions: repo.CourseQuestionRow[];
+  /** The learner's quick checks, newest first. */
+  checks: repo.QuickCheckRow[];
+}
+
 /**
- * The course before Day 1, for one learner; null when there is none or it is
- * gone. It guards Day 1 only: someone already solving the challenge stays in
- * when staff add labs to that course.
+ * The course before Day 1, for one learner; null when the challenge has none.
+ * A course that is gone or has no questions keeps Day 1 closed. It guards
+ * Day 1 only: someone already solving the challenge stays in when staff add
+ * labs to that course, and so does whoever passed the quick check.
  */
 export async function loadPrerequisite(
   db: DatabaseExecutor,
   courseService: Pick<CourseService, "findCourseById" | "getCourseContent">,
   userId: string,
-  definition: ChallengeDefinition,
+  challenge: { id: string; definition: ChallengeDefinition },
   progress: Pick<LearnerProgress, "startedPhases" | "passed">,
-): Promise<ChallengePrerequisiteState | null> {
-  const wanted = definition.prerequisite;
-  const course =
-    wanted && (await courseService.findCourseById(wanted.courseId));
-  if (!course || course.deleted_at) return null;
-  const { lessons } = await courseService.getCourseContent(course);
-  const { passed, total } = await repo.countCoursePasses(
-    db,
-    userId,
-    course.id,
-    lessons.filter((lesson) => lesson.is_published).map((lesson) => lesson.id),
+): Promise<Prerequisite | null> {
+  const wanted = challenge.definition.prerequisite;
+  if (!wanted) return null;
+  const found = await courseService.findCourseById(wanted.courseId);
+  const course = found && !found.deleted_at ? found : null;
+  const planned = new Set(wanted.dayPlan.map((entry) => entry.lessonId));
+  const content = course && (await courseService.getCourseContent(course));
+  const lessons = new Map(
+    (content?.lessons ?? [])
+      .filter((lesson) => lesson.is_published && planned.has(lesson.id))
+      .map((lesson) => [lesson.id, { title: lesson.title }]),
   );
-  const needed = prerequisiteNeeded(total, wanted.minPassedPercent);
+  const [questions, checks] = [
+    await repo.listCourseQuestions(db, userId, wanted.courseId, [
+      ...lessons.keys(),
+    ]),
+    await repo.listQuickChecks(db, userId, challenge.id),
+  ];
+  const total = questions.length;
+  const passed = questions.filter((row) => row.first_passed_at).length;
   return {
-    courseId: course.id,
-    courseTitle: course.title,
-    courseSlug: course.slug,
-    passed,
-    total,
-    needed,
-    met:
-      passed >= needed ||
-      (progress.startedPhases.size > 0 && progress.passed.size > 0),
+    state: {
+      courseId: wanted.courseId,
+      courseTitle: course?.title ?? null,
+      courseSlug: course?.slug ?? null,
+      passed,
+      total,
+      needed: prerequisiteNeeded(total, wanted.minPassedPercent),
+      days: Math.max(...wanted.dayPlan.map((entry) => entry.day)),
+      met:
+        prerequisiteMet(passed, total, wanted.minPassedPercent) ||
+        checks.some((check) => check.passed) ||
+        (progress.startedPhases.size > 0 && progress.passed.size > 0),
+    },
+    problem: !course
+      ? "course_missing"
+      : course.status !== "published"
+        ? "not_published"
+        : total === 0
+          ? "no_questions"
+          : null,
+    course,
+    lessons,
+    questions,
+    checks,
   };
 }

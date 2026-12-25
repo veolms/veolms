@@ -110,6 +110,29 @@ export function presentAssignment(row: AssignmentRow): CodingAssignment {
   };
 }
 
+/** Whether the learner may read the hint: enough failed submits, or passed. */
+const hintOpen = (
+  hint: CodingHint,
+  state: Pick<StateRow, "first_passed_at" | "failed_attempts_count"> | null,
+) =>
+  Boolean(state?.first_passed_at) ||
+  (state?.failed_attempts_count ?? 0) >= hint.unlockAfterFailedSubmits;
+
+/**
+ * The hints as a learner gets them. A closed one keeps its place and says how
+ * many failed submits it needs; its own text never leaves the server. What
+ * stands there instead is only read by a page that did not ask again.
+ */
+export const learnerHints = (
+  hints: readonly CodingHint[],
+  state: Pick<StateRow, "first_passed_at" | "failed_attempts_count"> | null,
+): CodingHint[] =>
+  hints.map((hint) =>
+    hintOpen(hint, state)
+      ? hint
+      : { ...hint, body: "This hint is open now. Reload the page to read it." },
+  );
+
 /** Whether the learner may fetch the solution now. */
 export function solutionAllowed(
   assignment: Pick<

@@ -186,6 +186,7 @@ export function createDiscussionsFeedRepository(): DiscussionsFeedRepository {
         and t.course_id = ${options.courseId}
         and t.lesson_id = ${options.lessonId}
         and t.status = 'active'
+        and t.coding_assignment_id is null
         and ${kindPredicate}
         and ${discussionVisibilityPredicate(
           "t",
