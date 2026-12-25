@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import {
+  offerCelebrationSchema,
+  utmValueSchema,
+  visitChannelSchema,
+} from "./campaign-tracking.ts";
+
 /**
  * Links: short addresses on the site's own domain (docs/short-links.md).
  *
@@ -62,8 +68,43 @@ const pathInputSchema = z
     "The address on this site, such as `/nodejs`. Case does not matter. Empty: a free short path is chosen.",
   );
 
-export const shortLinkSchema = z.object({
+/**
+ * What makes a link a campaign link. Only for a page on this site, which is
+ * where visits are seen and a coupon can apply.
+ */
+const campaignFieldsSchema = z.object({
+  name: z.string().trim().min(1).max(120).nullable(),
+  /** Where it is shared; its visits and orders count for this channel. */
+  channel: visitChannelSchema.exclude(["direct"]).nullable(),
+  utmSource: utmValueSchema.nullable(),
+  utmMedium: utmValueSchema.nullable(),
+  utmCampaign: utmValueSchema.nullable(),
+  utmContent: utmValueSchema.nullable(),
+  /** The code of a coupon that applies by itself. */
+  couponCode: z.string().trim().toUpperCase().min(1).max(50).nullable(),
+  celebration: offerCelebrationSchema.nullable(),
+  /** Null shows the standard words. */
+  offerTitle: z.string().trim().min(1).max(80).nullable(),
+  offerMessage: z.string().trim().min(1).max(240).nullable(),
+});
+
+/** What came of a link since it was made. */
+export const shortLinkResultsSchema = z.object({
+  /** Different people who opened its page. */
+  visitors: z.number().int(),
+  /** Paid orders credited to it. */
+  orders: z.number().int(),
+  /** Joined for free, or with a coupon that covers all of it. */
+  freeOrders: z.number().int(),
+  /** In the smallest unit (paise); null for staff who may not see sales. */
+  amount: z.number().int().nullable(),
+  currency: z.string(),
+});
+export type ShortLinkResults = z.output<typeof shortLinkResultsSchema>;
+
+export const shortLinkSchema = campaignFieldsSchema.extend({
   id: z.uuid(),
+  results: shortLinkResultsSchema,
   path: z.string(),
   destination: z.string(),
   mode: shortLinkModeSchema,
@@ -91,6 +132,7 @@ export const createShortLinkRequestSchema = z.object({
   mode: shortLinkModeSchema.default("redirect"),
   redirectStatus: shortLinkRedirectStatusSchema.default(302),
   keepStorage: keepStorageSchema.default(false),
+  ...campaignFieldsSchema.partial().shape,
 });
 export type CreateShortLinkRequest = z.input<
   typeof createShortLinkRequestSchema
@@ -104,6 +146,7 @@ export const updateShortLinkRequestSchema = z
     redirectStatus: shortLinkRedirectStatusSchema,
     keepStorage: keepStorageSchema,
     isActive: z.boolean(),
+    ...campaignFieldsSchema.shape,
   })
   .partial();
 export type UpdateShortLinkRequest = z.input<

@@ -244,11 +244,16 @@ async function attemptSetup(label: string) {
     suiteHash,
     ids,
     /** The website's submit: the code, and what the learner's own run said. */
-    website: (code: string, claimedPassed = true, attemptId?: string) =>
+    website: (
+      code: string,
+      claimedPassed = true,
+      /** Null: a page loaded before attempt ids sends none. */
+      attemptId: string | null = crypto.randomUUID(),
+    ) =>
       client.post<Answer>(
         `/v1/coding-assignments/${lab.assignmentId}/submissions`,
         {
-          attemptId,
+          attemptId: attemptId ?? undefined,
           versionId,
           suiteHash,
           files: [{ path: "index.js", content: code }],
@@ -494,6 +499,23 @@ await test("a sealed attempt from the extension token is opened, checked and ans
     history.body.data!.submissions.map((s) => [s.status, s.source]),
     [["checked", "editor"]],
   );
+});
+
+await test("a page loaded before attempt ids gets only the answer fields it knows", async () => {
+  const setup = await attemptSetup("oldpage");
+  // Its reader refuses unknown fields and would send the same submit again.
+  const answer = await setup.website(PASSING_CODE, true, null);
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  assert.deepEqual(Object.keys(answer.body.data!).sort(), [
+    "firstPass",
+    "passed",
+    "passedCount",
+    "state",
+    "submissionId",
+    "totalCount",
+  ]);
+  assert.equal(answer.body.data!.passed, true);
+  assert.equal(answer.body.data!.firstPass, true);
 });
 
 await test("the same attempt id twice stores one submission and answers the same result", async () => {
