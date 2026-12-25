@@ -7,12 +7,16 @@ import type {
 import type { DatabaseExecutor } from "@veolms/database";
 import { sql, type RawBuilder } from "kysely";
 
+import { SURPLUS_CAPTURE_ERROR_CODE } from "../commerce/payments/surplus-payment.ts";
+
 /**
  * Visitors and what they bought, by channel, link and WhatsApp template
  * (docs/campaign-tracking.md). Short links show the same figures.
  */
 
 const TOP_ROWS = 50;
+/** Sales are added up in this currency only: amounts of two do not add. */
+const SALES_CURRENCY = "INR";
 
 type SourceColumn = "channel" | "short_link_id" | "whatsapp_template_id";
 
@@ -22,13 +26,13 @@ interface ResultRow {
   orders: string;
   free_orders: string;
   amount: string;
-  currency: string | null;
 }
 
 /**
- * `(key, visitors, orders, free_orders, amount, currency)` per value of
- * `column`. Visitors count by when they came, orders by when they were paid.
- * An order brought what it was settled for, less the share refunded.
+ * `(key, visitors, orders, free_orders, amount)` per value of `column`.
+ * Visitors count by when they came, orders by when they were paid. An order
+ * brought what it was settled for, less the share refunded; a returned extra
+ * payment is no refund of it.
  */
 function resultsBy(
   column: SourceColumn,
@@ -56,15 +60,20 @@ function resultsBy(
           coalesce(o.settlement_amount, o.total_amount)::numeric
           * greatest(o.total_amount - coalesce(f.refunded, 0), 0)
           / nullif(o.total_amount, 0)
-        )) as amount,
-        min(coalesce(o.settlement_currency, o.currency))
-          filter (where o.total_amount > 0) as currency
+        )) filter (
+          where coalesce(o.settlement_currency, o.currency) = ${SALES_CURRENCY}
+        ) as amount
       from order_sources s
       join orders o on o.id = s.order_id
         and o.status in ('paid', 'partially_refunded')
       left join lateral (
-        select sum(amount) as refunded from refunds
-        where order_id = o.id and status = 'processed'
+        select sum(r.amount) as refunded from refunds r
+        where r.order_id = o.id and r.status = 'processed'
+          and not exists (
+            select 1 from payments xp
+            where xp.id = r.payment_id
+              and xp.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
+          )
       ) f on true
       where ${picked(`s.${column}`)} ${within("o.paid_at")}
       group by 1
@@ -72,7 +81,7 @@ function resultsBy(
     select key, coalesce(v.visitors, 0) as visitors,
       coalesce(b.orders, 0) as orders,
       coalesce(b.free_orders, 0) as free_orders,
-      coalesce(b.amount, 0) as amount, b.currency
+      coalesce(b.amount, 0) as amount
     from visited v
     full join bought b using (key)
   `;
@@ -85,7 +94,7 @@ const resultsOf = (row: ResultRow): SourceResults => ({
   sales: {
     orders: Number(row.orders),
     amount: Number(row.amount),
-    currency: row.currency ?? "INR",
+    currency: SALES_CURRENCY,
   },
   freeOrders: Number(row.free_orders),
 });
@@ -95,7 +104,7 @@ export const NO_LINK_RESULTS: ShortLinkResults & { amount: number } = {
   orders: 0,
   freeOrders: 0,
   amount: 0,
-  currency: "INR",
+  currency: SALES_CURRENCY,
 };
 
 /** Since each link was made. Ones with nothing yet are left out. */
