@@ -7,7 +7,8 @@
 //
 // A full build (build-performance.mjs) does the same as its last step.
 // VEO_LESSON_WORKERS: processes (default 2, or 1 on a one-core machine).
-// VEO_PRERENDER_CONCURRENCY: pages each process renders at once (default 1).
+// VEO_PRERENDER_CONCURRENCY: pages rendered at once by all processes together,
+//   shared out between them (at least 1 each; default 1 each).
 // STATIC_BUILD_API_URL: the public API, the one the build was made with.
 //
 // Every lesson page is given the critical CSS of everything any of them uses
@@ -46,6 +47,7 @@ import {
   NO_LESSONS_FLAG,
   ONLY_LESSONS_PREFIX,
   readLessonScope,
+  renderConcurrencyShares,
   splitIntoShards,
 } from "./lesson-page-plan.mjs";
 import { markStartScripts, pageImports } from "./mark-start-scripts.mjs";
@@ -184,8 +186,12 @@ export async function buildLessonPages({
     lessonWorkerCount(environment.VEO_LESSON_WORKERS),
   );
   const workers = shards.map(() => startWorker(environment));
+  const concurrency = renderConcurrencyShares(
+    workers.length,
+    environment.VEO_PRERENDER_CONCURRENCY,
+  );
   console.log(
-    `Lesson pages: ${paths.length} pages in ${workers.length} processes.`,
+    `Lesson pages: ${paths.length} pages in ${workers.length} processes, ${concurrency.join(" + ")} rendered at once.`,
   );
   const imports = new Set();
   try {
@@ -195,6 +201,7 @@ export async function buildLessonPages({
         worker.ask({
           type: "render",
           paths: shards[index],
+          concurrency: concurrency[index],
           clientDirectory,
           stagingDirectory,
           alignment,
@@ -336,7 +343,7 @@ function createWorker() {
 
   async function render(message) {
     job = message;
-    const { paths, clientDirectory, stagingDirectory } = job;
+    const { paths, concurrency, clientDirectory, stagingDirectory } = job;
     const { handler } = await loadPageHandler(
       path.dirname(clientDirectory),
       paths,
@@ -345,10 +352,6 @@ function createWorker() {
     const hrefs = new Set();
     const imports = new Set();
     const stylesheets = new Map();
-    const concurrency = Math.max(
-      1,
-      Number(process.env.VEO_PRERENDER_CONCURRENCY) || 1,
-    );
     await mapWithConcurrency(paths, concurrency, async (pathname) => {
       const { data, html } = await renderInTime(handler, pathname);
       const files = pageFiles(stagingDirectory, pathname);

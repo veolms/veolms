@@ -79,6 +79,26 @@ export function lessonWorkerCount(
 }
 
 /**
+ * Pages each process renders at once. `VEO_PRERENDER_CONCURRENCY` is the
+ * total over all of them: it is how hard the build may press the live API,
+ * whatever the number of processes. Each process renders at least one, so
+ * the total is passed only when there are more processes than it. Unset:
+ * one each.
+ */
+export function renderConcurrencyShares(
+  processes,
+  configured = process.env.VEO_PRERENDER_CONCURRENCY,
+) {
+  const total = Math.floor(Number(configured)) || processes;
+  return Array.from({ length: processes }, (_, index) =>
+    Math.max(
+      1,
+      Math.floor(total / processes) + (index < total % processes ? 1 : 0),
+    ),
+  );
+}
+
+/**
  * The items in at most `count` runs of near-equal length, in order: a
  * course's lessons stay together, so few processes read its curriculum.
  */
