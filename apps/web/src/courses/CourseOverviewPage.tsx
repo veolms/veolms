@@ -1300,7 +1300,8 @@ function CoursePurchaseSection({
   // and waits while the buyer has the coupon field open.
   const applyLinkOffer = useEffectEvent(() => {
     if (!linkOfferCode || !mayUseLinkOffer()) return;
-    if (couponInputOpen || couponBusy) return;
+    // Not while paying: the order being made would not have the coupon.
+    if (couponInputOpen || couponBusy || isPaymentBusy) return;
     if (!showApplyCoupon || isPreview || pricePending || !viewerKnown) return;
     void applyLinkCoupon(linkOfferCode);
   });
@@ -1314,6 +1315,7 @@ function CoursePurchaseSection({
     viewerKnown,
     couponInputOpen,
     couponBusy,
+    isPaymentBusy,
     location.search,
   ]);
   // The link's card says whether this page has applied its coupon.
