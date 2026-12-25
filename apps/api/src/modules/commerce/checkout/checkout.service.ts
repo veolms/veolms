@@ -12,9 +12,10 @@ import {
   type ReleaseCheckoutOrderResponse,
 } from "@veolms/contracts";
 import type { Database, DatabaseExecutor as Executor } from "@veolms/database";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import { config } from "../../../config.ts";
+import { recordOrderSource } from "../../campaign-tracking/index.ts";
 import * as courseRepo from "../../courses/course/course.repository.ts";
 import { CommerceErrors } from "../shared/commerce.errors.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
@@ -103,6 +104,8 @@ export interface CheckoutContext {
    * prices is charged (`pricingRegionForCountry`).
    */
   country?: string | null;
+  /** The browser's visit cookie, to say where the order came from. */
+  visitorId?: string | null;
 }
 
 export interface CheckoutServiceOptions {
@@ -115,6 +118,7 @@ export interface CheckoutServiceOptions {
   autoRefundExtraPayments?: boolean;
   /** See `MANUAL_PAYMENT_BLOCK_DAYS`. */
   manualPaymentBlockDays?: number;
+  logger?: { error(details: object, message: string): void };
 }
 
 export function createCheckoutService({
@@ -122,6 +126,7 @@ export function createCheckoutService({
   paymentGateways,
   autoRefundExtraPayments = config.AUTO_REFUND_EXTRA_PAYMENTS,
   manualPaymentBlockDays = config.MANUAL_PAYMENT_BLOCK_DAYS,
+  logger = console,
   pricingService = createPricingService({ database }),
   paymentService = createPaymentService({
     database,
@@ -570,6 +575,34 @@ export function createCheckoutService({
     };
   }
 
+  /**
+   * Notes where an unpaid order came from. Never a reason for a sale to
+   * fail: a failure is rolled back to here and logged.
+   */
+  async function noteOrderSource(
+    trx: Executor,
+    orderId: string,
+    userId: string,
+    context: CheckoutContext,
+  ): Promise<void> {
+    await sql`savepoint order_source`.execute(trx);
+    try {
+      await recordOrderSource(trx, {
+        orderId,
+        userId,
+        visitorId: context.visitorId ?? null,
+        now: new Date(),
+      });
+      await sql`release savepoint order_source`.execute(trx);
+    } catch (error) {
+      await sql`rollback to savepoint order_source`.execute(trx);
+      logger.error(
+        { err: error, orderId },
+        "The order's source was not recorded",
+      );
+    }
+  }
+
   /** What an order is for, as the buyer knows it. */
   async function orderTitle(orderId: string, executor: Executor = database) {
     const items = await orderRepo.listOrderItems(executor, orderId);
@@ -750,6 +783,9 @@ export function createCheckoutService({
             ) {
               return undefined;
             }
+            if (current.status === "pending") {
+              await noteOrderSource(trx, current.id, user.id, context);
+            }
             return {
               order: current,
               handedOut: await handOutForResume(trx, current),
@@ -842,6 +878,7 @@ export function createCheckoutService({
         await orderRepo.expirePendingOrders(trx, supersededOrderIds, now);
         await orderRepo.cancelUnpaidOrders(trx, cancelledOrderIds, now);
         if (resumableOrder) {
+          await noteOrderSource(trx, resumableOrder.id, user.id, context);
           return {
             resumableOrder,
             handedOut: await handOutForResume(trx, resumableOrder),
@@ -995,6 +1032,8 @@ export function createCheckoutService({
         }));
 
         await orderRepo.insertOrderItems(trx, orderItemRows);
+
+        await noteOrderSource(trx, orderId, user.id, context);
 
         let initialPaymentId: string | undefined;
 
