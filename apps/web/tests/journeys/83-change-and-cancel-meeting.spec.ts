@@ -295,3 +295,41 @@ test("a time changed elsewhere shows in the open form, and saving a new name lea
   ).toBeVisible();
   expect(await length()).toBe(120);
 });
+
+test("a length put back by hand does not undo the one set elsewhere", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const id = await openMeeting(
+    page,
+    "Put back",
+    new Date(Date.now() + 2 * 24 * 60 * 60_000),
+  );
+  const address = `http://127.0.0.1:${PORTS.api}/v1/meetings/${id}`;
+  // The form asks for the meeting again as it opens: that answer is slow.
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  await page.route(/\/v1\/meetings\/[^/]+$/u, async (route) => {
+    if (route.request().method() === "GET") await held;
+    await route.fallback();
+  });
+  await page.getByRole("button", { name: "Change meeting" }).click();
+  const duration = page.getByRole("button", { name: /^Duration/u });
+  for (const length of ["2 hours", "1 hour"]) {
+    await duration.click();
+    await page.getByRole("option", { name: length, exact: true }).click();
+  }
+  await expect(page.getByText("Nothing has changed yet.")).toBeVisible();
+
+  const moved = await page.request.patch(address, {
+    data: { durationMinutes: 180 },
+  });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  letGo();
+  await expect(
+    page.getByRole("button", { name: /^Duration.*3 hours/u }),
+  ).toBeVisible();
+});
