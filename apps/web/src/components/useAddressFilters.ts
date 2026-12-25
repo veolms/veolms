@@ -38,6 +38,19 @@ export const ADDRESS_KEYS = {
   sort: "sort",
 } as const;
 
+const FILTER_NAMES = Object.values(ADDRESS_KEYS);
+
+/** Whether two queries differ in list filters alone: what is open stays open. */
+export function differInFiltersOnly(before: string, after: string) {
+  const rest = (search: string) => {
+    const params = new URLSearchParams(search);
+    for (const name of FILTER_NAMES) params.delete(name);
+    params.sort();
+    return params.toString();
+  };
+  return rest(before) === rest(after);
+}
+
 /**
  * A list's filters, kept in the address so that Back, a reload, a shared link
  * and the menu return to them. A change replaces the entry, as on Orders: Back

@@ -145,6 +145,106 @@ test("a search, filters, an order and an open student survive a reload, Back and
   });
 });
 
+test("a course card's Manage Students opens the list of that course", async ({
+  page,
+  academy,
+}) => {
+  const label = `card${Date.now().toString(36)}`;
+  const given = await academy.createCourse({ title: `Course ${label}` });
+  const learner = await academy.createLearner(label);
+  await academy.giveCourse(learner, given);
+  await academy.signInAsAdmin();
+  await page.goto("/courses");
+  await page
+    .getByRole("searchbox", { name: "Search courses" })
+    .fill(given.title, { timeout: 60_000 });
+  await page
+    .getByRole("button", { name: `Actions for ${given.title}` })
+    .click();
+  await page.getByRole("menuitem", { name: "Manage Students" }).click();
+  await expect
+    .poll(() => addressOf(page))
+    .toBe(`/students?course=${shortId(given.id)}`);
+  await expect(course(page)).toHaveAccessibleName(
+    `Filter by course: ${given.title}`,
+  );
+  await expect(
+    list(page).getByText(learner.displayName, { exact: true }),
+  ).toBeVisible();
+});
+
+test("filtering the list beside Add student does not ask to leave or lose what was typed", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1900, height: 1000 });
+  await page.goto("/students?student=new");
+  const email = page.getByRole("textbox", { name: "Email" });
+  await email.fill("half@typed.test", { timeout: 60_000 });
+  await choose(page, status, "Inactive");
+  await choose(page, sort, "Name (A-Z)");
+  await expect
+    .poll(() => addressOf(page))
+    .toBe("/students?student=new&status=inactive&sort=name");
+  await expect(email).toHaveValue("half@typed.test");
+  // Leaving still asks.
+  await menu(page, "Team").click();
+  await expect(
+    page.getByRole("alertdialog").or(page.getByRole("dialog")),
+  ).toContainText("Leave without saving?");
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("filters survive a reload, Back closes the student, and the menu comes back to them", async ({
+    page,
+    academy,
+  }) => {
+    const label = `phone${Date.now().toString(36)}`;
+    const given = await academy.createCourse({ title: `Course ${label}` });
+    const learner = await academy.createLearner(label);
+    await academy.giveCourse(learner, given);
+    await academy.signInAsAdmin();
+    const go = async (name: string) => {
+      const bar = page.getByRole("navigation", { name: /mobile navigation/u });
+      await expect(bar).toBeVisible({ timeout: 60_000 });
+      const inBar = bar.getByRole("link", { name, exact: true });
+      if (await inBar.count()) return inBar.click();
+      await page.getByRole("button", { name: /^You/u }).click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    };
+    await page.goto("/team");
+    await go("Students");
+    await search(page).fill(label);
+    await expect.poll(() => addressOf(page)).toBe(`/students?q=${label}`);
+    await choose(page, status, "Active Learners");
+    await choose(page, sort, "Name (A-Z)");
+    const left = `/students?q=${label}&status=active&sort=name`;
+    await expect.poll(() => addressOf(page)).toBe(left);
+
+    await page.reload();
+    await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
+    await expect(status(page)).toHaveAccessibleName(
+      "Filter by status: Active Learners",
+    );
+    await expect(sort(page)).toHaveAccessibleName("Sort students: Name (A-Z)");
+
+    await list(page).getByText(learner.displayName, { exact: true }).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/students/${learner.username}`));
+    await page.goBack();
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(() => addressOf(page)).toBe(left);
+    await go("Team");
+    await expect(page).toHaveURL(/\/team/u);
+    await go("Students");
+    await expect(search(page)).toHaveValue(label);
+    await expect.poll(() => addressOf(page)).toBe(left);
+  });
+});
+
 test("the next account in the tab does not get the last one's students search", async ({
   page,
   academy,

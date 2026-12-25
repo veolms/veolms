@@ -22,6 +22,7 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 
 import { LeaveGuard } from "../editing/LeaveGuard";
 import { SlideOverFrame } from "./SlideOverPanel";
+import { differInFiltersOnly } from "./useAddressFilters";
 import { SPLIT_FRAME_MAX_WIDTH } from "./splitFrame";
 import {
   SplitFrameGutter,
@@ -694,7 +695,13 @@ export function UnsavedPanelGuard({
     <LeaveGuard
       id="side-panel-unsaved"
       active={unsaved}
-      allows={allows}
+      allows={({ currentLocation, nextLocation, historyAction }) =>
+        // Filtering the list beside the form leaves nothing.
+        (historyAction === "REPLACE" &&
+          currentLocation.pathname === nextLocation.pathname &&
+          differInFiltersOnly(currentLocation.search, nextLocation.search)) ||
+        Boolean(allows?.())
+      }
       title={title}
       description={
         description ??
