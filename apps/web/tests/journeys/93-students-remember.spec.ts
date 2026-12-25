@@ -26,6 +26,12 @@ const addressOf = (page: Page) => {
   return `${pathname}${query}`;
 };
 
+/** The middle of a row may be the email, which copies: press its corner. */
+const openStudent = (page: Page, name: string) =>
+  list(page)
+    .getByRole("row", { name: `View profile of ${name}` })
+    .click({ position: { x: 8, y: 8 } });
+
 /** Student type and Sort: one tick of several, applied by Done. */
 async function choose(page: Page, filter: typeof type, option: string) {
   await filter(page).click();
@@ -54,7 +60,10 @@ test("a search, filters, an order and an open student survive a reload, Back and
   await expect.poll(() => addressOf(page)).toBe(`/students?q=${label}`);
   await course(page).click();
   await page.getByPlaceholder("Search courses...").fill(given.title);
-  await page.getByRole("option", { name: given.title }).click();
+  await page
+    .getByRole("checkbox", { name: given.title })
+    .check({ force: true });
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await choose(page, type, "Free");
   await choose(page, sort, "Name (A-Z)");
   const filters = `?q=${label}&course=${shortId(given.id)}&type=free&sort=name`;
@@ -67,7 +76,7 @@ test("a search, filters, an order and an open student survive a reload, Back and
     await expect.poll(() => addressOf(page)).toBe(`/students${filters}`);
   });
 
-  await list(page).getByText(second.displayName, { exact: true }).click();
+  await openStudent(page, second.displayName);
   await expect(panel(page)).toBeVisible();
   const left = `/students/${second.username}${filters}`;
   await expect.poll(() => addressOf(page)).toBe(left);
@@ -114,7 +123,7 @@ test("a search, filters, an order and an open student survive a reload, Back and
   await test.step("a choice made beside the open student stays after closing, and one Back leaves", async () => {
     await menu(page, "Team").click();
     await menu(page, "Students").click();
-    await list(page).getByText(second.displayName, { exact: true }).click();
+    await openStudent(page, second.displayName);
     await choose(page, sort, "Most Courses");
     await panel(page).click();
     await expect(panel(page)).toHaveCount(0);
@@ -248,7 +257,7 @@ test.describe("on a phone", () => {
     await expect(sort(page)).toHaveAccessibleName("Sort students: Name (A-Z)");
     await page.keyboard.press("Escape");
 
-    await list(page).getByText(learner.displayName, { exact: true }).click();
+    await openStudent(page, learner.displayName);
     await expect(panel(page)).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`/students/${learner.username}`));
     await page.goBack();
@@ -294,5 +303,9 @@ test("the next account in the tab does not get the last one's students search", 
   });
   await menu(page, "Students").click();
   await expect(search(page)).toHaveValue("");
-  await expect(type(page)).toHaveAccessibleName("Student type: All students");
+  // This role may not see payments, so it has no Student type to set.
+  await expect(type(page)).toHaveCount(0);
+  await expect(sort(page)).toHaveAccessibleName(
+    "Sort students: Recently Joined",
+  );
 });
