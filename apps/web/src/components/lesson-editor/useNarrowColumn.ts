@@ -8,13 +8,13 @@ import { useLayoutEffect, useState } from "react";
 export const NARROW_COLUMN_PX = 672;
 
 /**
- * Whether an element's own width is under `NARROW_COLUMN_PX`. With the
+ * Whether an element's own width is under `below` pixels. With the
  * parts list and a settings panel open, a laptop's work column is as narrow
  * as a phone. Use it where the phone layout swaps components (a classes-only
  * change can use `@max-2xl:` on a `@container` instead). Pass `ref` to the
  * element; false until it is measured.
  */
-export function useNarrowColumn() {
+export function useNarrowColumn(below = NARROW_COLUMN_PX) {
   const [element, ref] = useState<HTMLElement | null>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
@@ -22,12 +22,12 @@ export function useNarrowColumn() {
     const measure = () => {
       // A part that is not shown (`hidden`) is 0 wide: keep what it was.
       const width = element.clientWidth;
-      if (width) setNarrow(width < NARROW_COLUMN_PX);
+      if (width) setNarrow(width < below);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [element]);
+  }, [element, below]);
   return { ref, narrow };
 }

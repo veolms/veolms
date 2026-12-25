@@ -60,6 +60,7 @@ export function SlideOverFrame({
   backdropClassName = "bg-black/65 backdrop-blur-xs",
   side = "right",
   layerClassName = "z-50",
+  panelRef,
   children,
 }: {
   label: string;
@@ -72,6 +73,8 @@ export function SlideOverFrame({
   side?: "left" | "right";
   /** Its stacking layer: higher over a full-screen dialog. */
   layerClassName?: string;
+  /** The panel itself, for a caller that looks after its focus. */
+  panelRef?: Ref<HTMLElement>;
   children: ReactNode;
 }) {
   return createPortal(
@@ -87,6 +90,8 @@ export function SlideOverFrame({
           keeps clear of the iPhone's status bar, island and home indicator,
           while its background runs under them (0 where the screen has none). */}
       <aside
+        ref={panelRef}
+        tabIndex={panelRef ? -1 : undefined}
         role="dialog"
         aria-label={label}
         aria-modal="true"
