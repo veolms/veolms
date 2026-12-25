@@ -576,6 +576,25 @@ test("a coupon goes only on a link to this site, by someone who may manage it", 
   assert.equal(moved.body.error?.code, "LINK_OFFER_NEEDS_PAGE");
 });
 
+test("two changes at once cannot put a coupon on a link to another site", async () => {
+  for (let round = 0; round < 8; round += 1) {
+    const link = await createLink({});
+    const answers = await Promise.all([
+      admin.patch(`/v1/links/${link.id}`, {
+        destination: "https://example.com/offer",
+      }),
+      admin.patch(`/v1/links/${link.id}`, { couponCode: offerCoupon.code }),
+    ]);
+    assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 400]);
+    const { destination, coupon_id: couponId } = await flow.database
+      .selectFrom("short_links")
+      .select(["destination", "coupon_id"])
+      .where("id", "=", link.id)
+      .executeTakeFirstOrThrow();
+    assert.ok(destination === "/courses" || couponId === null, destination);
+  }
+});
+
 test("a buyer who saw the link on another device is credited after the claim", async () => {
   const phone = flow.visitor();
   await followLink(phone, offerLink);
