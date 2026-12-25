@@ -385,7 +385,7 @@ export function StudentDetails({
                   type="button"
                   onClick={() => setGrantingCourses(true)}
                   aria-haspopup="dialog"
-                  className={`${squareClasses} flex-1 whitespace-nowrap`}
+                  className={`${squareClasses} flex-1 gap-1.5! px-2! whitespace-nowrap`}
                 >
                   <Plus size={16} weight="bold" className="shrink-0" />
                   Grant course
@@ -485,7 +485,7 @@ export function StudentDetails({
               ))}
             </div>
 
-            <dl className="m-0 flex flex-wrap justify-between gap-2">
+            <dl className="m-0 flex flex-wrap justify-between gap-1.5">
               {(
                 [
                   [
@@ -510,7 +510,7 @@ export function StudentDetails({
               ).map(([label, value, StatIcon, color]) => (
                 <div
                   key={label}
-                  className="grid grid-cols-[auto_auto] items-center gap-x-2.5"
+                  className="grid grid-cols-[auto_auto] items-center gap-x-1.5"
                 >
                   <span
                     aria-hidden="true"
