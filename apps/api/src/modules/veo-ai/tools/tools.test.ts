@@ -49,6 +49,7 @@ await test("a confirm job's services hold no method that writes", () => {
     "livePrompts",
     "openImports",
     "readAs",
+    "refundedSoFar",
     "runEstimate",
     "storedFiles",
   ]);

@@ -19,7 +19,7 @@ import {
 } from "@veolms/contracts";
 import { z } from "zod";
 import { learnerCodeSchema } from "./learner-codes.ts";
-import { byId, queryOf, readsBehind } from "./read-job.ts";
+import { byId, days, queryOf, readsBehind } from "./read-job.ts";
 
 const defineRead = readsBehind("insights_read");
 
@@ -28,6 +28,7 @@ const id = z.uuid();
 const ofCourse = z.strictObject({ courseId: id });
 const ofPlace = z.strictObject({ assignmentId: id });
 const range = z.strictObject({
+  /** Whole days, in UTC. */
   from: z.iso.date().optional(),
   to: z.iso.date().optional(),
   courseId: id.optional(),
@@ -66,7 +67,7 @@ export const INSIGHTS_READS = [
     output: analyticsOverviewResponseSchema,
     permission: "analytics.overview.read",
     read: (api, input) =>
-      api.get(`/analytics/instructor/overview${queryOf(input)}`),
+      api.get(`/analytics/instructor/overview${queryOf(days(input))}`),
   }),
   defineRead({
     action: "revenue",
@@ -76,7 +77,7 @@ export const INSIGHTS_READS = [
     output: analyticsRevenueResponseSchema,
     permission: "analytics.course.read",
     read: (api, input) =>
-      api.get(`/analytics/instructor/revenue${queryOf(input)}`),
+      api.get(`/analytics/instructor/revenue${queryOf(days(input))}`),
   }),
   defineRead({
     action: "courses",
@@ -86,7 +87,7 @@ export const INSIGHTS_READS = [
     output: analyticsCoursesResponseSchema,
     permission: "analytics.course.read",
     read: (api, input) =>
-      api.get(`/analytics/instructor/courses${queryOf(input)}`),
+      api.get(`/analytics/instructor/courses${queryOf(days(input))}`),
   }),
   defineRead({
     action: "course_quizzes",

@@ -57,6 +57,12 @@ export const byId = <Row>(
   idOf: (row: Row) => string,
 ): Row[] => rows.toSorted((a, b) => (idOf(a) < idOf(b) ? -1 : 1));
 
+/** Days `from` and `to` as the routes want them: the last day counts whole. */
+export const days = <In extends { from?: string; to?: string }>({
+  to,
+  ...input
+}: In) => ({ ...input, to: to && `${to}T23:59:59.999Z` });
+
 /** `?a=1&b=2` of what was given; nothing for nothing. */
 export function queryOf(values: Record<string, unknown>): string {
   const given = Object.entries(values).flatMap(([key, value]) =>

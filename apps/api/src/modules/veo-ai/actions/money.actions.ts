@@ -12,12 +12,11 @@ import {
   type Coupon,
   type CourseBundle,
   type ManualPaymentRequest,
-  type Refund,
   type RefundRequest,
 } from "@veolms/contracts";
 import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
-import { readOrder, refundedSoFar } from "../tools/money-read.tools.ts";
+import { readOrder, type OrderNow } from "../tools/money-read.tools.ts";
 import { defineAction, type LookContext } from "./action.ts";
 import { EXAMPLE, id, readCourse } from "./course-looks.ts";
 
@@ -39,22 +38,26 @@ const itemsOf = (order: AdminOrder) =>
   order.items.map((item) => `"${item.titleSnapshot}"`).join(", ");
 const inOrder = (order: AdminOrder, amount: number) =>
   formatMoney(amount, { currency: order.currency });
-const orderBefore = (order: AdminOrder, refunds: readonly Refund[]) => ({
+const orderBefore = ({ order, refunds, refunded }: OrderNow) => ({
   status: order.status,
   paid: inOrder(order, order.totalAmount),
-  refundedBefore: inOrder(order, refundedSoFar(refunds)),
+  refundedBefore: inOrder(order, refunded),
   // A refund that failed in between is a change too.
   refunds: refunds.map((one) => `${one.id} ${one.status}`),
 });
 
+/** What was paid and what went back before, beside the sum on the page. */
+const history = ({ order, refunded }: OrderNow) =>
+  `paid ${inOrder(order, order.totalAmount)}, ${refunded ? inOrder(order, refunded) : "nothing"} went back before`;
+
 /** An order whose money we can give back, and how much of it is left. */
-function refundable(order: AdminOrder, refunds: readonly Refund[]): number {
+function refundable({ order, refunded }: OrderNow): number {
   if (order.admin.payment?.gatewayProvider === "manual")
     throw refuse(
       "PAID_BY_TRANSFER",
       "This was paid by bank or UPI transfer. The person sends the money back and records it in ProCodrr.",
     );
-  const left = order.totalAmount - refundedSoFar(refunds);
+  const left = order.totalAmount - refunded;
   if (
     !["paid", "partially_refunded"].includes(order.status) ||
     order.admin.refundWaiting ||
@@ -78,23 +81,29 @@ const refund = defineAction({
     amount: z.number().int().positive().optional(),
     keepAccess: z.boolean(),
   }),
-  look: async ({ api }, { orderId, amount, keepAccess }) => {
-    const { order, refunds } = await readOrder(api, orderId);
-    const left = refundable(order, refunds);
+  look: async ({ api, services }, { orderId, amount, keepAccess }) => {
+    const now = await readOrder(api, services, orderId);
+    const { order, refunds, refunded } = now;
+    const left = refundable(now);
     const sum = amount ?? left;
     if (sum > left)
       throw refuse(
         "TOO_MUCH",
         `Only ${inOrder(order, left)} of this order is left to give back.`,
       );
-    const what = `Refund ${inOrder(order, sum)} of order ${order.orderNumber}`;
+    if (sum < left && !keepAccess)
+      throw refuse(
+        "ACCESS_STAYS",
+        "Only when the whole money goes back does the learner lose the course. Ask with keepAccess true, or use revoke_access too.",
+      );
+    const what = `Refund ${inOrder(order, sum)} of order ${order.orderNumber} (${history(now)})`;
     return {
       says: `${what} for ${itemsOf(order)}`,
       page: `${what} to ${buyerOf(order)} for ${itemsOf(order)}`,
-      before: orderBefore(order, refunds),
+      before: orderBefore(now),
       after: {
         refund: inOrder(order, sum),
-        refundedInAll: inOrder(order, refundedSoFar(refunds) + sum),
+        refundedInAll: inOrder(order, refunded + sum),
         learnerKeepsAccess: keepAccess,
       },
       warning: "The money goes back at once. This cannot be undone.",
@@ -136,22 +145,23 @@ const reviewRefundRequest = defineAction({
       (input) => input.decision === "reject" || input.keepAccess !== undefined,
       { message: "Say whether they keep access.", path: ["keepAccess"] },
     ),
-  look: async ({ api }, { requestId, decision, keepAccess }) => {
+  look: async ({ api, services }, { requestId, decision, keepAccess }) => {
     const waiting = (await api.get(
       "/refund-requests?status=pending",
     )) as RefundRequest[];
     const request = waiting.find((one) => one.id === requestId);
     if (!request) throw notFound("waiting refund request");
-    const { order, refunds } = await readOrder(api, request.orderId);
+    const now = await readOrder(api, services, request.orderId);
+    const { order } = now;
     const approve = decision === "approve";
-    const sum = approve ? inOrder(order, refundable(order, refunds)) : null;
+    const sum = approve ? inOrder(order, refundable(now)) : null;
     const what = approve
-      ? `Give ${sum} back for order ${order.orderNumber}`
+      ? `Give ${sum} back for order ${order.orderNumber} (${history(now)})`
       : `Say no to the refund asked for order ${order.orderNumber}`;
     return {
       says: `${what} (${itemsOf(order)})`,
       page: `${what} (${itemsOf(order)}), asked by ${buyerOf(order)}`,
-      before: { ...orderBefore(order, refunds), answer: "waiting" },
+      before: { ...orderBefore(now), answer: "waiting" },
       after: approve
         ? { answer: "yes", refund: sum, learnerKeepsAccess: keepAccess }
         : { answer: "no" },
@@ -207,7 +217,7 @@ const verifyOfflinePayment = defineAction({
       warning:
         decision === "verify"
           ? "Look for this reference in your bank first. The learner gets the course at once."
-          : "The learner is told, and does not get the course.",
+          : "The learner does not get the course. Nobody tells them: write to them yourself.",
     };
   },
   calls: ({ requestId, decision }) => [
@@ -273,14 +283,19 @@ async function couponInWords(
   if (fields.perUserLimit !== undefined)
     words.usesPerLearner = fields.perUserLimit;
   if (fields.isActive !== undefined) words.on = fields.isActive;
+  // Limited to courses it works on no bundle, and the other way round.
   if (restrictedCourseIds !== undefined)
     words.courses = restrictedCourseIds?.length
       ? await courseTitles(context, restrictedCourseIds)
-      : "every course";
+      : restrictedBundleIds?.length
+        ? "no course"
+        : "every course";
   if (restrictedBundleIds !== undefined)
     words.bundles = restrictedBundleIds?.length
       ? restrictedBundleIds.map(bundleTitle)
-      : "every bundle";
+      : restrictedCourseIds?.length
+        ? "no bundle"
+        : "every bundle";
   if (discountRules !== undefined)
     words.ownDiscounts = await Promise.all(
       discountRules.map(async (rule) => {
@@ -333,7 +348,13 @@ const couponAdd = defineAction({
       before: {},
       after: await couponInWords(
         context,
-        { restrictedCourseIds: null, restrictedBundleIds: null, ...input },
+        {
+          restrictedCourseIds: null,
+          restrictedBundleIds: null,
+          globalUsageLimit: null,
+          maxDiscountAmount: null,
+          ...input,
+        },
         input.discountType,
       ),
     };
@@ -360,14 +381,32 @@ const couponEdit = defineAction({
       fields.discountType !== undefined || fields.discountValue !== undefined
         ? { discountType: type, discountValue: value }
         : {};
+    // The two lists say together what it works on: both are shown.
+    const works =
+      fields.restrictedCourseIds !== undefined ||
+      fields.restrictedBundleIds !== undefined
+        ? {
+            restrictedCourseIds: now.restrictedCourseIds ?? null,
+            restrictedBundleIds: now.restrictedBundleIds ?? null,
+          }
+        : {};
     return {
       says: `Change the coupon ${now.code}`,
       before: await couponInWords(
         context,
-        { description: null, ...now } as CouponFields,
+        {
+          description: null,
+          restrictedCourseIds: null,
+          restrictedBundleIds: null,
+          ...now,
+        } as CouponFields,
         now.discountType,
       ),
-      after: await couponInWords(context, { ...fields, ...discount }, type),
+      after: await couponInWords(
+        context,
+        { ...works, ...fields, ...discount },
+        type,
+      ),
     };
   },
   calls: ({ couponId, ...body }) => [

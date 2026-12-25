@@ -7,6 +7,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
+import { sql } from "kysely";
+
+import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 
 import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
 import {
@@ -96,6 +99,7 @@ const refused = async (
   await takeABreak(flow, who.userId);
   const answer = await who.call(door, { action, input });
   assert.equal(answer.isError, true, `${action}: ${answer.text}`);
+  noPerson(answer.text, action);
   return answer.text;
 };
 const codeFor = async (who: Who, term: string) =>
@@ -149,6 +153,45 @@ await test("a teacher's list holds only the learners of their own courses", asyn
   assert.ok((all.learners as unknown[]).length >= 2);
   // The order of names would say who is who.
   await refused(boss, "list", { sortBy: "name" });
+});
+
+await test("a code of a learner who left the teacher's course opens nothing, and names nobody", async () => {
+  const learner = await codeFor(teacher, kabir.email);
+  const inOwn = flow.database
+    .updateTable("enrollments")
+    .where("user_id", "=", kabir.userId);
+  await inOwn.set({ course_id: course.id }).execute();
+  assert.match(
+    await refused(teacher, "open", { learner }),
+    /LEARNER_NOT_FOUND/u,
+  );
+  await inOwn.set({ course_id: own.id }).execute();
+});
+
+await test("the way to the next page of learners holds nobody's id", async () => {
+  await sql`
+    with made as (
+      insert into users (id, username, display_name, email)
+      select gen_random_uuid(), 'filler_' || n, 'Filler ' || n, 'filler' || n || '@example.com'
+      from generate_series(1, 60) n returning id
+    )
+    insert into user_roles (user_id, role_id)
+    select id, ${SYSTEM_ROLES.student.id}::uuid from made
+  `.execute(flow.database);
+  const first = await read(boss, "list");
+  const cursor = first.nextCursor as string;
+  assert.ok(cursor);
+  const { rows } = await sql<{ id: string }>`select id from users`.execute(
+    flow.database,
+  );
+  const plain = cursor + Buffer.from(cursor, "base64url").toString("latin1");
+  assert.ok(!rows.some(({ id }) => plain.includes(id)));
+  const next = await read(boss, "list", { cursor });
+  const codes = (page: Input) =>
+    (page.learners as { learnerCode: string }[]).map((one) => one.learnerCode);
+  assert.ok(codes(next).length > 0);
+  assert.ok(!codes(next).some((one) => codes(first).includes(one)));
+  await refused(boss, "list", { cursor: "made-up" });
 });
 
 await test("no read about learners or results says who anyone is", async () => {
@@ -309,6 +352,7 @@ await test("access is given only by the click with a code, and the page has the 
   const { id, page } = await asks("grant_access", given);
   assert.match(page.summary, /Riya Zanzibar/u);
   assert.equal(page.proofNeeded, true);
+  assert.match(page.warning!, /Courses that came with this one/u);
   assert.ok((await click(id)).status >= 400, "no click without a code");
   assert.equal(await mayOpen(), false);
 
@@ -327,6 +371,7 @@ await test("access is given only by the click with a code, and the page has the 
     extension: { kind: "lifetime" },
   });
   assert.match(JSON.stringify(longer.changes), /no end/u);
+  assert.match(longer.warning!, /Courses that came with this one/u);
   assert.match(
     await change("extend_access", {
       ...given,
@@ -337,12 +382,31 @@ await test("access is given only by the click with a code, and the page has the 
   const gone = await confirmed("revoke_access", given);
   assert.match(gone.warning!, /No money goes back/u);
   assert.equal(await mayOpen(), false);
-  await confirmed("restore_access", given);
+  const ends = async (at: Date | null) => {
+    const ofRiya = { user_id: riya.userId, course_id: own.id };
+    await flow.database
+      .updateTable("access_grants")
+      .set({ valid_until: at })
+      .where((eb) => eb.and(ofRiya))
+      .execute();
+    await flow.database
+      .updateTable("enrollments")
+      .set({ access_expires_at: at })
+      .where((eb) => eb.and(ofRiya))
+      .execute();
+  };
+  await ends(new Date(Date.now() - 86_400_000));
+  assert.match(await change("restore_access", given), /ENDED/u);
+  await ends(null);
+  const back = await confirmed("restore_access", given);
+  assert.match(JSON.stringify(back.changes), /no end/u);
   assert.equal(await mayOpen(), true);
 });
 
 await test("a request for space is answered as shown, and uploads are stopped and allowed", async () => {
-  const learner = { learner: riyaCode };
+  // One connection may make sixty calls a minute; the first one is near it.
+  acting = second;
+  const learner = { learner: await codeFor(second, riya.email) };
   const limitBytes = 5 * 1024 ** 3;
   const { id, page } = await asks("approve_storage", {
     ...learner,
@@ -358,18 +422,31 @@ await test("a request for space is answered as shown, and uploads are stopped an
   await riya.client.post("/v1/storage/me/requests", {});
   await confirmed("decline_storage", { ...learner, note: "Not now" });
 
-  await confirmed("block_uploads", { ...learner, reason: "Too many copies" });
+  // A new limit or a block answers what the learner asked: the page says so.
+  await riya.client.post("/v1/storage/me/requests", {});
+  const more = await asks("storage_limit", { ...learner, limitBytes });
+  assert.match(JSON.stringify(more.page.changes), /openRequest/u);
+  await riya.client.post("/v1/storage/me/requests/cancel");
+  await riya.client.post("/v1/storage/me/requests", { note: "Another" });
+  assert.ok((await click(more.id)).body.data?.state !== "done");
+  const stopped = await confirmed("block_uploads", {
+    ...learner,
+    reason: "Too many copies",
+  });
+  assert.match(JSON.stringify(stopped.changes), /declined/u);
   assert.match(await change("block_uploads", learner), /BLOCKED/u);
   await confirmed("unblock_uploads", learner);
   await confirmed("storage_limit", { ...learner, limitBytes: null });
   await confirmed("storage_default", { defaultLimitBytes: limitBytes });
-  const counted = await boss.act("learners_change", "storage_recount", learner);
+  const counted = await second.act(
+    "learners_change",
+    "storage_recount",
+    learner,
+  );
   assert.equal(counted.done, true);
 });
 
 await test("a certificate is given by hand, taken back and made valid again", async () => {
-  // One connection may make sixty calls a minute; the first one is near it.
-  acting = second;
   const riyaCode = await codeFor(second, riya.email);
   const page = await confirmed("issue_certificate", {
     learner: riyaCode,

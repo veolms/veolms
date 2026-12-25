@@ -235,6 +235,26 @@ await test("a request cut off while it ran is told as failed and never runs agai
   assert.equal(await statusOf(course.id), "published");
 });
 
+await test("why it failed is on our own page; the app hears only that it did", async () => {
+  const course = await createCourse(flow);
+  const { confirmId } = await ask("archive_course", { courseId: course.id });
+  const why = 'The payment provider said: "riya@okbank has no account"';
+  await flow.database
+    .updateTable("pending_actions")
+    .set({
+      state: "failed",
+      decided_at: new Date(),
+      result: JSON.stringify({ error: why }),
+    })
+    .where("id", "=", confirmId)
+    .execute();
+  assert.equal((await see(confirmId)).body.data!.error, why);
+  const { text } = await boss.call("check_confirm", { confirmId });
+  assert.match(text, /"state":"failed"/u);
+  assert.match(text, /reason is on the page/u);
+  assert.doesNotMatch(text, /okbank|provider/u);
+});
+
 await test("a request that asks for proof takes a right code at the click", async () => {
   const course = await createCourse(flow);
   const { confirmId } = await ask("archive_course", { courseId: course.id });

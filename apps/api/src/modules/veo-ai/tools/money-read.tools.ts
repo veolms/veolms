@@ -26,8 +26,8 @@ import {
 import { z } from "zod";
 import type { AppReader } from "../actions/act-as.ts";
 import { learnerCodeSchema } from "./learner-codes.ts";
-import { queryOf, readsBehind } from "./read-job.ts";
-import type { ToolServices } from "./tool-services.ts";
+import { days, queryOf, readsBehind } from "./read-job.ts";
+import type { ReadToolServices, ToolServices } from "./tool-services.ts";
 
 const defineRead = readsBehind("money_read");
 
@@ -39,20 +39,20 @@ const nothing = z.strictObject({});
 const PAISE = "Amounts are in paise.";
 const RUPEES = "Amounts are in whole rupees.";
 
-/** What is still to be given back; a refund on its way counts as given. */
-export const refundedSoFar = (refunds: readonly Refund[]): number =>
-  refunds
-    .filter((refund) => refund.status !== "failed")
-    .reduce((sum, refund) => sum + refund.amount, 0);
-
-/** An order as staff see it, with its refunds. */
-export async function readOrder(api: AppReader, orderId: string) {
-  const [order, refunds] = await Promise.all([
+/** An order as staff see it, with its refunds and what went back so far. */
+export async function readOrder(
+  api: AppReader,
+  { refundedSoFar }: Pick<ReadToolServices, "refundedSoFar">,
+  orderId: string,
+) {
+  const [order, refunds, refunded] = await Promise.all([
     api.get(`/orders/${orderId}?view=admin`) as Promise<AdminOrder>,
     api.get(`/refunds/order/${orderId}`) as Promise<Refund[]>,
+    refundedSoFar(orderId),
   ]);
-  return { order, refunds };
+  return { order, refunds, refunded };
 }
+export type OrderNow = Awaited<ReturnType<typeof readOrder>>;
 
 const orderRow = z.object({
   orderId: id,
@@ -130,7 +130,7 @@ export const MONEY_READS = [
     ) => {
       const buyer = learner && (await services.learner(actor.id, learner));
       const page = (await api.get(
-        `/orders${queryOf({ ...filters, view: "admin", limit: 50, search: orderNumber ?? (buyer ? buyer.username : undefined) })}`,
+        `/orders${queryOf({ ...days(filters), view: "admin", limit: 50, search: orderNumber ?? (buyer ? buyer.username : undefined) })}`,
       )) as AdminOrdersListResponse;
       // The route's search takes parts and names too: only the whole counts.
       const orders = page.orders.filter(
@@ -159,7 +159,7 @@ export const MONEY_READS = [
     output: orderStatsResponseSchema,
     permission: "billing.read",
     platformWide: true,
-    read: (api, input) => api.get(`/orders/stats${queryOf(input)}`),
+    read: (api, input) => api.get(`/orders/stats${queryOf(days(input))}`),
   }),
   defineRead({
     action: "open_order",
@@ -179,12 +179,16 @@ export const MONEY_READS = [
     permission: "billing.read",
     platformWide: true,
     read: async (api, { orderId }, { services }) => {
-      const { order, refunds } = await readOrder(api, orderId);
+      const { order, refunds, refunded } = await readOrder(
+        api,
+        services,
+        orderId,
+      );
       return {
         ...rowOf(order, await buyersOf(services, [order])),
         refunds,
         leftToRefund: ["paid", "partially_refunded"].includes(order.status)
-          ? order.totalAmount - refundedSoFar(refunds)
+          ? order.totalAmount - refunded
           : 0,
       };
     },
@@ -290,7 +294,7 @@ export const MONEY_READS = [
   }),
   defineRead({
     action: "coupons",
-    does: `Coupons this person may see, and how often each was used. ${RUPEES}`,
+    does: `Coupons this person may see, and how often each was used. ${RUPEES} Only totalDiscountGiven of the summary is in paise.`,
     example: {},
     input: z.strictObject({
       courseId: id.optional(),
@@ -306,7 +310,6 @@ export const MONEY_READS = [
         }),
       ),
       nextCursor: z.string().nullable(),
-      /** `totalDiscountGiven` is in paise. */
       summary: couponSummarySchema.optional(),
     }),
     permission: "coupon.read",

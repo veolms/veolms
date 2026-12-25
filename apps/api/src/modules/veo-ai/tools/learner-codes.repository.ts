@@ -51,6 +51,7 @@ export interface Learner {
   id: string;
   username: string;
   name: string;
+  email: string | null;
 }
 
 /** The learner behind this staff person's code; none for a closed account. */
@@ -62,7 +63,12 @@ export async function learnerOf(
   const found = await database
     .selectFrom("learner_codes as known")
     .innerJoin("users as learner", "learner.id", "known.learner_id")
-    .select(["learner.id", "learner.username", "learner.display_name as name"])
+    .select([
+      "learner.id",
+      "learner.username",
+      "learner.display_name as name",
+      "learner.email",
+    ])
     .where("known.staff_id", "=", staffId)
     .where("known.code", "=", code)
     .where("learner.is_deleted", "=", false)

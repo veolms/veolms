@@ -25,7 +25,13 @@ import {
 import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
 import { isWhole } from "./learner-codes.repository.ts";
-import { learnerCodeSchema, learnerNotFound } from "./learner-codes.ts";
+import {
+  learnerCodeSchema,
+  learnerNotFound,
+  lockedCursor,
+  openCursor,
+  readStudent,
+} from "./learner-codes.ts";
 import { byId, queryOf, readsBehind } from "./read-job.ts";
 
 const defineRead = readsBehind("learners_read");
@@ -108,9 +114,7 @@ export const LEARNERS_READS = [
     read: async (api, { who }, { services }) => {
       for (const username of await services.usernamesLike(who)) {
         try {
-          const detail = (await api.get(
-            `/students/${encodeURIComponent(username)}`,
-          )) as StudentDetailResponse;
+          const detail = await readStudent(api, username);
           // The route leaves out what this person may not see, and what is
           // left out finds nobody.
           if (isWhole(who, detail.student)) return opened(detail);
@@ -131,7 +135,7 @@ export const LEARNERS_READS = [
       status: z.enum(["all", "active", "completed", "inactive"]).optional(),
       // Not by name: the order would say who is who.
       sortBy: z.enum(["recent", "courses", "progress"]).optional(),
-      cursor: z.string().max(500).optional(),
+      cursor: z.string().max(1500).optional(),
     }),
     output: z.object({
       learners: z.array(z.object({ learnerId: id, ...progress })),
@@ -141,10 +145,11 @@ export const LEARNERS_READS = [
     permission: "student.read",
     read: async (api, input) => {
       const page = (await api.get(
-        `/students${queryOf({ ...input, limit: 50 })}`,
+        `/students${queryOf({ ...input, cursor: openCursor(input.cursor), limit: 50 })}`,
       )) as StudentListResponse;
       return {
         ...page,
+        nextCursor: lockedCursor(page.nextCursor),
         learners: page.students.map((student) => ({
           ...student,
           learnerId: student.id,
@@ -161,11 +166,7 @@ export const LEARNERS_READS = [
     permission: "student.read",
     read: async (api, { learner }, { services, actor }) => {
       const { username } = await services.learner(actor.id, learner);
-      return opened(
-        (await api.get(
-          `/students/${encodeURIComponent(username)}`,
-        )) as StudentDetailResponse,
-      );
+      return opened(await readStudent(api, username));
     },
   }),
   defineRead({
