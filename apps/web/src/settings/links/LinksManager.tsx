@@ -11,6 +11,7 @@ import {
 import { SlideOverPanel } from "../../components/SlideOverPanel";
 import { getApiError } from "../../lib/api-error";
 import { RowsSkeleton } from "../../marketing/MarketingSkeletons";
+import { formatCurrency } from "../../orders/orderHelpers";
 import { useAddressFilters } from "../../marketing/useAddressFilters";
 import { useCapabilities } from "../../services/authorization";
 import { useShortLinks } from "../../services/links";
@@ -29,13 +30,25 @@ const ADDRESS_KEYS = ["link"] as const;
 const NEW = "new";
 
 function Summary({ links }: { links: readonly ShortLink[] }) {
-  const active = links.filter((link) => link.isActive).length;
-  const clicks = links.reduce((total, link) => total + link.visitCount, 0);
+  const total = (of: (link: ShortLink) => number) =>
+    links.reduce((sum, link) => sum + of(link), 0);
+  const sold = links.find((link) => link.results.amount);
   const items = [
-    ["Links", links.length],
-    ["Active", active],
-    ["Paused", links.length - active],
-    ["Clicks", clicks],
+    ["Links", links.length.toLocaleString()],
+    ["Clicks", total((link) => link.visitCount).toLocaleString()],
+    ["Orders", total((link) => link.results.orders).toLocaleString()],
+    // Null for those who may not see sales.
+    ...(links.some((link) => link.results.amount !== null)
+      ? [
+          [
+            "Sales",
+            formatCurrency(
+              total((link) => link.results.amount ?? 0),
+              sold?.results.currency ?? "INR",
+            ),
+          ] as const,
+        ]
+      : []),
   ] as const;
   return (
     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -45,7 +58,7 @@ function Summary({ links }: { links: readonly ShortLink[] }) {
             {label}
           </dt>
           <dd className="mt-0.5 font-mono text-xl font-bold text-(--text)">
-            {value.toLocaleString()}
+            {value}
           </dd>
         </ElevatedCard>
       ))}
