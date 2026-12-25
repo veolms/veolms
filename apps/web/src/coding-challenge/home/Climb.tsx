@@ -66,11 +66,11 @@ function Face() {
 
 const stepWords = (section: Stage["sections"][number], stage: Stage) =>
   section.state === "done"
-    ? stage.basics
+    ? stage.basics || section.finish
       ? "Done"
       : "Working"
     : section.state === "now"
-      ? stage.basics
+      ? stage.basics || section.finish
         ? `${section.passed} of ${section.total}`
         : "Building now"
       : section.finish

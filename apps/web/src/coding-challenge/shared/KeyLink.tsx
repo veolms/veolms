@@ -6,7 +6,7 @@ import { enterKeyClasses } from "../../components/enterKeyClasses";
 import { useEnterKeyAction } from "../../home/learner/useEnterKeyAction";
 import { cn } from "../../lib/utils";
 
-const SIZE = "h-11.5! gap-2.5 px-5! text-base!";
+const SIZE = "h-11.5! gap-2.5 px-5! text-base! font-bold!";
 const EnterSign = () => (
   <ArrowElbowDownLeft
     size={18}

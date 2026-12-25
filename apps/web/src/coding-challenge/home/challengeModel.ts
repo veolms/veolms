@@ -88,11 +88,16 @@ export const LEVELS = {
   hard: "Hard",
 } as const;
 
-/** The day's problems; a "make it fast" is the same problem again. */
+/**
+ * The day's problems that count; a "make it fast" is the same problem again,
+ * and one staff took away is nobody's to solve.
+ */
 export const dayProblems = (me: ChallengeMeResponse, day: number | null) =>
   me.dayPlan
     .find((entry) => entry.day === day)
-    ?.items.filter((item) => !item.partOneAssignmentId) ?? [];
+    ?.items.filter(
+      (item) => !item.partOneAssignmentId && item.state !== "unavailable",
+    ) ?? [];
 
 function itemRow(item: ChallengeItemView, number: number, nowId?: string) {
   const state: RowState =

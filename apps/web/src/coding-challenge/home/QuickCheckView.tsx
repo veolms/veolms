@@ -1,9 +1,11 @@
 import type {
+  ChallengeBasicsResponse,
   ChallengeMeResponse,
   ChallengeQuickCheckResponse,
 } from "@veolms/contracts";
+import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import type { ReactNode } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { Button } from "../../components/Button";
 import { getApiError } from "../../lib/api-error";
 import { formatDay } from "../../progress/progressDates";
@@ -20,9 +22,9 @@ import {
   HUE_CLASS,
   sectionHue,
 } from "../shared/ChallengeIcon";
-import { plural, problemLink, tries } from "../shared/challenge";
+import { plural, problemLink, tries, viewPath } from "../shared/challenge";
 import { KeyButton, KeyLink } from "../shared/KeyLink";
-import type { Stage } from "./challengeModel";
+import { basicsLessons, type Stage } from "./challengeModel";
 import { ItemList, ItemRow } from "./ItemRow";
 import { BELOW } from "./ProblemView";
 import { Watch, WATCH_META, WATCH_TITLE } from "./Watch";
@@ -39,20 +41,21 @@ function dayWords(days: number[]) {
 /** Seven questions that open Day 1 to someone who knows the basics. */
 export function QuickCheckView({
   me,
-  courseSlug,
+  basics,
   opens,
   onClose,
   onList,
   onEnter,
 }: {
   me: ChallengeMeResponse;
-  courseSlug: string | undefined;
+  basics: ChallengeBasicsResponse;
   /** The stage it opens. */
   opens: Stage;
   onClose: () => void;
   onList: () => void;
   onEnter: () => void;
 }) {
+  const courseSlug = basics.course?.slug;
   const check = useQuickCheck(me.slug);
   const start = useStartQuickCheck(me.slug);
   const finish = useFinishQuickCheck(me.slug);
@@ -95,7 +98,7 @@ export function QuickCheckView({
         ) : null}
         <Button
           variant="helper"
-          className="h-11.5!"
+          className="h-11.5! font-bold!"
           disabled={
             finish.isPending ||
             running!.questions.some((one) => one.state === "pending_check")
@@ -108,7 +111,7 @@ export function QuickCheckView({
     );
   else if (status === "passed" || status === "not_needed")
     action = (
-      <Button className="h-11.5! px-5! text-base!" onClick={onEnter}>
+      <Button className="h-11.5! px-5! text-base! font-bold!" onClick={onEnter}>
         Go to {opens.tab}
       </Button>
     );
@@ -150,6 +153,13 @@ export function QuickCheckView({
             note={(key) =>
               dayWords(missed.find((one) => one.groupKey === key)!.days)
             }
+            link={(key) => {
+              const first = basicsLessons({
+                ...basics,
+                groups: basics.groups.filter((group) => group.key === key),
+              })[0];
+              return first && viewPath(me.slug, "video", first.lessonId);
+            }}
           />
         ) : null}
         {running && courseSlug ? (
@@ -296,28 +306,57 @@ function TopicList({
   check,
   only,
   note,
+  link,
 }: {
   title: string;
   check: ChallengeQuickCheckResponse;
   only?: string[];
   note: (key: string) => string;
+  /** Where a row leads; without it a row is only read. */
+  link?: (key: string) => string | undefined;
 }) {
+  const look =
+    "grid min-h-14 grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-3 px-5 text-(--text) no-underline @max-[37.5rem]:px-4";
   return (
     <ItemList title={title}>
       {check.topics
         .filter((topic) => !only || only.includes(topic.key))
-        .map((topic) => (
-          <li
-            key={topic.key}
-            className="grid min-h-14 grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-3 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5 first:border-0 @max-[37.5rem]:px-4"
-          >
-            <span className="[&>svg]:size-5.5">
-              {<TopicIcon topics={check.topics} topicKey={topic.key} />}
-            </span>
-            <b className="text-[0.9375rem] font-semibold">{topic.name}</b>
-            <span className="text-sm text-(--soft)">{note(topic.key)}</span>
-          </li>
-        ))}
+        .map((topic) => {
+          const to = link?.(topic.key);
+          const row = (
+            <>
+              <span className="[&>svg]:size-5.5">
+                <TopicIcon topics={check.topics} topicKey={topic.key} />
+              </span>
+              <b className="text-[0.9375rem] font-semibold">{topic.name}</b>
+              <span className="flex items-center gap-1.5 text-sm text-(--soft)">
+                {note(topic.key)}
+                {to ? (
+                  <CaretRight size={16} weight="bold" aria-hidden="true" />
+                ) : null}
+              </span>
+            </>
+          );
+          return (
+            <li
+              key={topic.key}
+              className="border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] first:border-0"
+            >
+              {to ? (
+                <Link
+                  to={to}
+                  replace
+                  state={{ fromClimb: true }}
+                  className={`${look} hover:bg-[color-mix(in_srgb,var(--text)_5%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)`}
+                >
+                  {row}
+                </Link>
+              ) : (
+                <div className={look}>{row}</div>
+              )}
+            </li>
+          );
+        })}
     </ItemList>
   );
 }

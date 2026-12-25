@@ -11,7 +11,7 @@ import { StageArea } from "./Climb";
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";
 const PILL =
-  "flex min-h-11 items-center gap-1.5 rounded-full border-0 bg-(--main-surface) px-4 text-sm! font-semibold! text-(--text-secondary)";
+  "flex min-h-11 items-center gap-1.5 rounded-full border-0 bg-(--button-helper) px-4 text-sm! font-semibold! text-(--text)";
 
 /** Opens the list where it is a sheet. */
 export function ProblemsButton({ onOpen }: { onOpen: () => void }) {
@@ -92,7 +92,7 @@ export function Watch({
         ) : (
           <nav
             aria-label="Previous and next"
-            className="flex overflow-hidden rounded-full bg-(--main-surface)"
+            className="flex overflow-hidden rounded-full bg-(--button-helper)"
           >
             <Step to={previous} label="Previous" icon={SkipBack} />
             <Step to={next} label="Next" icon={SkipForward} />

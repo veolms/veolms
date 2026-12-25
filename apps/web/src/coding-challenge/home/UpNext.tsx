@@ -158,7 +158,7 @@ export function MockStart({
       action={
         <>
           <Button
-            className="h-11.5! px-5! text-base!"
+            className="h-11.5! px-5! text-base! font-bold!"
             disabled={start.isPending}
             onClick={() =>
               start.mutate(undefined, {
@@ -277,7 +277,7 @@ export function NoticeBox({
   return (
     <ElevatedCard
       aria-label={title}
-      className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4.5 @max-[37.5rem]:px-4 @max-[37.5rem]:[&>a]:w-full"
+      className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4.5 @max-[37.5rem]:px-4 [&>a]:font-bold! [&>button]:font-bold! @max-[37.5rem]:[&>a]:w-full @max-[37.5rem]:[&>button]:w-full"
     >
       <Mark
         size={28}

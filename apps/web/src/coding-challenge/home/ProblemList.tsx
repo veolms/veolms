@@ -74,6 +74,7 @@ export function ProblemList({
   replace?: boolean;
 }) {
   const { stages, current } = model;
+  const [noPicture, setNoPicture] = useState<string>();
   const stage = stages[shown];
   const now = nowRow(model);
   const scroller = useRef<HTMLDivElement>(null);
@@ -164,14 +165,14 @@ export function ProblemList({
           ) : null}
         </div>
         <div className="flex items-center gap-3">
-          {stage.basics && thumbnail ? (
+          {stage.basics && thumbnail && noPicture !== thumbnail ? (
             <img
               src={thumbnail}
               alt=""
               className="h-10.5 w-18 shrink-0 rounded-lg object-cover"
               onError={(event) => {
                 if (!showOriginalThumbnail(event.currentTarget))
-                  event.currentTarget.hidden = true;
+                  setNoPicture(thumbnail);
               }}
             />
           ) : (

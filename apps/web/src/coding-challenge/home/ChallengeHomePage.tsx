@@ -62,7 +62,7 @@ export function ChallengeHomePage() {
   const hasBasics = Boolean(me.data?.prerequisite);
   const basics = useChallengeBasics(slug, { enabled: hasBasics });
   useDocumentTitle(me.data ? `${me.data.title} · ${productName}` : undefined);
-  const ready = me.data && (!hasBasics || basics.data || basics.error);
+  const ready = me.data && (!hasBasics || basics.data);
 
   return (
     <main
@@ -74,7 +74,10 @@ export function ChallengeHomePage() {
         <Home key={slug} me={me.data} basics={basics.data} />
       ) : (
         <div className="p-5.5">
-          <ChallengeState error={me.error} onRetry={() => void me.refetch()} />
+          <ChallengeState
+            error={me.error ?? basics.error}
+            onRetry={() => void (me.error ? me : basics).refetch()}
+          />
         </div>
       )}
     </main>
@@ -344,7 +347,7 @@ function OpenView({
       return (
         <QuickCheckView
           me={me}
-          courseSlug={basics.course?.slug}
+          basics={basics}
           opens={opens}
           onEnter={onEnter}
           {...common}
