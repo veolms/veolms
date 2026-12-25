@@ -24,6 +24,8 @@ export interface AdminMfaSetupProps {
   onDone: () => void;
   onError: (message: string) => void;
   onClearError: () => void;
+  /** Shows a way out on the first screen; the set-up page has no other. */
+  onSignOut?: () => void;
 }
 
 const STEP_LABELS = {
@@ -43,15 +45,17 @@ interface BackupCodesScreenProps {
 
 function BackupCodesScreen({ codes, onContinue }: BackupCodesScreenProps) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
 
   const copyAll = async () => {
     try {
       await navigator.clipboard.writeText(codes.join("\n"));
+      setCopyFailed(false);
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      /* clipboard write error */
+      setCopyFailed(true);
     }
   };
 
@@ -88,7 +92,11 @@ function BackupCodesScreen({ codes, onContinue }: BackupCodesScreenProps) {
             type="button"
           >
             <Icon aria-hidden name="copy" size={16} />
-            {copied ? "Copied!" : "Copy all codes"}
+            {copied
+              ? "Copied!"
+              : copyFailed
+                ? "Couldn't copy"
+                : "Copy all codes"}
           </button>
 
           <button
@@ -123,6 +131,7 @@ export function AdminMfaSetup({
   onDone,
   onError,
   onClearError,
+  onSignOut,
 }: AdminMfaSetupProps) {
   const [screen, setScreen] = useState<Screen>("chooseMethod");
   const [totpSecret, setTotpSecret] = useState("");
@@ -500,6 +509,16 @@ export function AdminMfaSetup({
             </button>
           </>
         )}
+
+        {onSignOut ? (
+          <button
+            className="auth-two-factor__alternate"
+            onClick={onSignOut}
+            type="button"
+          >
+            Sign out
+          </button>
+        ) : null}
       </div>
     </div>
   );

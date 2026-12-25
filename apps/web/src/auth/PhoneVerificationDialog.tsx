@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import { Icon } from "../icons/Icon";
 import {
   usePhoneCodeStatus,
@@ -83,6 +84,7 @@ export default function PhoneVerificationDialog({
   onClose: () => void;
   onVerified: () => void;
 }) {
+  useBackDismiss({ open: true, onDismiss: onClose });
   const [step, setStep] = useState<Step>(() =>
     savedPhoneNo
       ? {

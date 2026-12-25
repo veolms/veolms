@@ -2,12 +2,17 @@ import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import type { ShortLink } from "@veolms/contracts";
 import { useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 
+import { LoadError } from "../../components/LoadError";
 import { Button } from "../../components/Button";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
-import { SlideOverPanel } from "../../components/SlideOverPanel";
+import { InPanelSlot } from "../../components/PanelSlot";
+import { SidePanel, SidePanelHeader } from "../../components/SidePanel";
+import { usePanelItem } from "../../components/usePanelItem";
 import { getApiError } from "../../lib/api-error";
+import { beneathBackEntry } from "../../navigation/useBackDismiss";
 import { useCapabilities } from "../../services/authorization";
 import { useShortLinks } from "../../services/links";
 import { LinkDetailsPanel } from "./LinkDetailsPanel";
@@ -21,8 +26,7 @@ import {
 import { siteHost } from "./linkStyles";
 import { LinksTable } from "./LinksTable";
 
-type Drawer =
-  { kind: "new" } | { kind: "details"; id: string; editing: boolean } | null;
+const NEW_LINK = "new";
 
 function Summary({ links }: { links: readonly ShortLink[] }) {
   const active = links.filter((link) => link.isActive).length;
@@ -56,7 +60,7 @@ const newLinkButtonClass =
  * Settings > Links: short addresses on the site's own domain that redirect
  * to, or show, another page (docs/short-links.md). For staff with
  * `link.manage`. A table with search and filters; a link's details, edit
- * form and the new-link form open in a drawer, as a student's do.
+ * form and the new-link form open in the side panel.
  */
 export function LinksSettings({
   isAuthenticated,
@@ -67,13 +71,15 @@ export function LinksSettings({
   const allowed = isAuthenticated && capabilities.can("link.manage");
   const links = useShortLinks({ enabled: allowed });
   const [filters, setFilters] = useState<LinkFilters>(DEFAULT_LINK_FILTERS);
-  const [drawer, setDrawer] = useState<Drawer>(null);
 
   const all = links.data?.links;
   const shown = useMemo(
     () => (all ? filterLinks(all, filters) : []),
     [all, filters],
   );
+  const panel = usePanelItem("link", shown, (link) => link.id, all);
+  const [searchParams] = useSearchParams();
+  const isNew = searchParams.get("link") === NEW_LINK;
 
   if (!capabilities.isFetched && isAuthenticated) {
     return <CenteredLoadingSpinner label="Loading links" />;
@@ -86,22 +92,13 @@ export function LinksSettings({
     );
   }
 
-  const openLink =
-    drawer?.kind === "details"
-      ? all?.find((link) => link.id === drawer.id)
-      : undefined;
-  const openIndex = openLink ? shown.indexOf(openLink) : -1;
-  const stepTo = (index: number) => {
-    const next = shown[index];
-    if (next) setDrawer({ kind: "details", id: next.id, editing: false });
-  };
-  const openNew = () => setDrawer({ kind: "new" });
+  const openNew = () => panel.open(NEW_LINK);
 
   return (
     <div className="flex flex-col gap-5" aria-label="Links">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent)/12 text-(--accent)">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent))">
             <LinkSimple size={22} weight="duotone" aria-hidden />
           </span>
           <div>
@@ -120,16 +117,23 @@ export function LinksSettings({
 
       {links.isPending ? (
         <CenteredLoadingSpinner label="Loading links" />
-      ) : links.isError ? (
-        <p role="alert" className="text-sm text-rose-500">
-          {getApiError(links.error).message}
-        </p>
+      ) : !links.data ? (
+        <LoadError
+          subject="your links"
+          message="They are safe and still work. Check your connection and try again."
+          error={links.error}
+          onRetry={() => void links.refetch()}
+        />
       ) : links.data.links.length === 0 ? (
         <ElevatedCard
           as="div"
           className="flex flex-col items-center gap-3 px-6 py-10 text-center"
         >
-          <LinkSimple size={32} weight="duotone" className="text-(--accent)" />
+          <LinkSimple
+            size={32}
+            weight="duotone"
+            className="text-(--accent-ink,var(--accent))"
+          />
           <p className="text-sm text-(--muted)">
             No links yet. Make one such as /nodejs for a course&apos;s syllabus.
           </p>
@@ -152,44 +156,41 @@ export function LinksSettings({
           ) : (
             <LinksTable
               links={shown}
-              onOpen={(link) =>
-                setDrawer({ kind: "details", id: link.id, editing: false })
-              }
+              openId={panel.item?.id ?? null}
+              onOpen={(link) => panel.open(link.id)}
             />
           )}
         </>
       )}
 
-      {drawer?.kind === "new" && (
-        <SlideOverPanel
-          label="New link"
-          title="New link"
-          onClose={() => setDrawer(null)}
+      <InPanelSlot>
+        <SidePanel
+          {...panel.props}
+          itemId={isNew ? NEW_LINK : panel.props.itemId}
+          step={isNew ? undefined : panel.props.step}
+          noun="link"
+          storageKey="veolms-link-panel-width"
+          wideList
         >
-          <LinkForm
-            onCancel={() => setDrawer(null)}
-            onSaved={(saved) =>
-              setDrawer({ kind: "details", id: saved.id, editing: false })
-            }
-          />
-        </SlideOverPanel>
-      )}
-
-      {drawer?.kind === "details" && openLink && (
-        <LinkDetailsPanel
-          link={openLink}
-          editing={drawer.editing}
-          onEdit={() => setDrawer({ ...drawer, editing: true })}
-          onEditDone={() => setDrawer({ ...drawer, editing: false })}
-          onClose={() => setDrawer(null)}
-          step={{
-            hasPrev: openIndex > 0,
-            hasNext: openIndex >= 0 && openIndex < shown.length - 1,
-            onPrev: () => stepTo(openIndex - 1),
-            onNext: () => stepTo(openIndex + 1),
-          }}
-        />
-      )}
+          {isNew ? (
+            <>
+              <SidePanelHeader title="New link" />
+              <LinkForm
+                onCancel={() => beneathBackEntry(panel.close)}
+                onSaved={(saved) =>
+                  beneathBackEntry(() => panel.open(saved.id))
+                }
+              />
+            </>
+          ) : panel.item ? (
+            <LinkDetailsPanel
+              key={panel.item.id}
+              link={panel.item}
+              onClose={() => beneathBackEntry(panel.close)}
+            />
+          ) : null}
+        </SidePanel>
+      </InPanelSlot>
     </div>
   );
 }

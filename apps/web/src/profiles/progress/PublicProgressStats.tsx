@@ -181,7 +181,7 @@ export function PublicProgressStats({
           detail={data.longestStreak > 0 ? "Personal Best" : "No best yet"}
         />
         <MetricCard
-          label="Best Study Hour"
+          label="Best Study Day"
           icon={<Star size={24} weight="fill" />}
           tone="green"
           value={data.bestDay ? formatDuration(data.bestDay.seconds) : "—"}

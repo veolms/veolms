@@ -1,4 +1,3 @@
-import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import type { StorageLearner } from "@veolms/contracts";
 import type { KeyboardEvent } from "react";
 
@@ -14,14 +13,16 @@ import {
 // One grid for the header and the rows, from the container's width (the
 // table stacks into cards when the settings panel is narrow).
 const columns =
-  "@3xl/storage:grid-cols-[minmax(200px,1.4fr)_minmax(200px,1.3fr)_minmax(150px,0.9fr)_minmax(110px,0.6fr)_44px]";
+  "@3xl/storage:grid-cols-[minmax(200px,1.4fr)_minmax(200px,1.3fr)_minmax(150px,0.9fr)_minmax(110px,0.6fr)]";
 const cell = "min-w-0 @3xl/storage:px-4 @3xl/storage:py-3.5";
 
 function StudentRow({
   learner,
+  isOpen,
   onOpen,
 }: {
   learner: StorageLearner;
+  isOpen: boolean;
   onOpen: () => void;
 }) {
   const open = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -37,18 +38,19 @@ function StudentRow({
     <div
       role="row"
       tabIndex={0}
+      data-open={isOpen ? "" : undefined}
       aria-label={`Open ${name}'s storage`}
       onClick={onOpen}
       onKeyDown={open}
-      className={`group relative flex cursor-pointer flex-col gap-2.5 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 transition-colors last:border-b-0 hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) @3xl/storage:grid @3xl/storage:items-center @3xl/storage:gap-0 @3xl/storage:p-0 ${columns}`}
+      className={`item-look relative flex cursor-pointer flex-col gap-2.5 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 last:border-b-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) @3xl/storage:grid @3xl/storage:items-center @3xl/storage:gap-0 @3xl/storage:p-0 ${columns}`}
     >
       <div
         role="cell"
-        className={`${cell} flex items-center gap-3 pr-8 @3xl/storage:pl-5`}
+        className={`${cell} flex items-center gap-3 @3xl/storage:pl-5`}
       >
         <StudentStorageAvatar learner={learner} />
         <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold text-(--text) transition-colors group-hover:text-(--accent)">
+          <span className="block truncate text-sm font-semibold text-(--text)">
             {name}
           </span>
           <span className="block truncate text-xs text-(--muted)">
@@ -86,14 +88,6 @@ function StudentRow({
           "Never"
         )}
       </div>
-
-      <div
-        role="cell"
-        className="absolute top-4 right-3 text-(--muted) @3xl/storage:static @3xl/storage:pr-4"
-        aria-hidden="true"
-      >
-        <CaretRight size={16} weight="bold" />
-      </div>
     </div>
   );
 }
@@ -101,9 +95,11 @@ function StudentRow({
 /** One page of students: who they are, space used, what stands out. */
 export function StudentStorageTable({
   learners,
+  openId,
   onOpen,
 }: {
   learners: readonly StorageLearner[];
+  openId: string | null;
   onOpen: (learner: StorageLearner) => void;
 }) {
   return (
@@ -126,14 +122,12 @@ export function StudentStorageTable({
             <div role="columnheader" className="px-4 py-3.5">
               Last upload
             </div>
-            <div role="columnheader" className="px-4 py-3.5">
-              <span className="sr-only">Open</span>
-            </div>
           </div>
           {learners.map((learner) => (
             <StudentRow
               key={learner.userId}
               learner={learner}
+              isOpen={learner.userId === openId}
               onOpen={() => onOpen(learner)}
             />
           ))}

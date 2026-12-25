@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type RefObject,
 } from "react";
 import { Button } from "../../components/Button";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
@@ -25,7 +26,7 @@ import {
   TextField,
   surfaceClass,
 } from "../../home-page-settings/homePageSettingsControls";
-import { useBeforeUnloadWarning } from "../../hooks/useBeforeUnloadWarning";
+import { useUnsavedOnPage } from "../../editing/PageUnsaved";
 import type { LegalDocument } from "../../legal/legalDocument";
 import {
   legalDocumentFromPage,
@@ -110,12 +111,15 @@ export function LegalPageForm({
   name,
   builtIn,
   saved,
+  unsavedRef,
   setNotice,
 }: {
   slug: LegalPageSlug;
   name: string;
   builtIn: LegalDocument;
   saved: LegalPage | null;
+  /** Says whether something typed here is not saved. */
+  unsavedRef: RefObject<boolean>;
   setNotice?: (message: string) => void;
 }) {
   const builtInDraft = useBuiltInDraft(builtIn, !saved);
@@ -164,6 +168,7 @@ export function LegalPageForm({
         builtIn={builtIn}
         start={start}
         saved={saved}
+        unsavedRef={unsavedRef}
         setNotice={setNotice}
       />
     </>
@@ -176,6 +181,7 @@ function LegalPageDraftForm({
   builtIn,
   start,
   saved,
+  unsavedRef,
   setNotice,
 }: {
   slug: LegalPageSlug;
@@ -183,6 +189,8 @@ function LegalPageDraftForm({
   builtIn: LegalDocument;
   start: Draft;
   saved: LegalPage | null;
+  /** Says whether something typed here is not saved. */
+  unsavedRef: RefObject<boolean>;
   setNotice?: (message: string) => void;
 }) {
   const [draft, setDraft] = useState<Draft>(start);
@@ -191,7 +199,13 @@ function LegalPageDraftForm({
   const save = useSaveLegalPage();
 
   const isDirty = !sameDraft(draft, start);
-  useBeforeUnloadWarning(isDirty || save.isPending);
+  useUnsavedOnPage(isDirty || save.isPending);
+  useEffect(() => {
+    unsavedRef.current = isDirty;
+    return () => {
+      unsavedRef.current = false;
+    };
+  }, [isDirty, unsavedRef]);
 
   // The preview and the anchor checks follow the text a moment behind the
   // typing, so a long page stays quick to edit.
@@ -260,7 +274,7 @@ function LegalPageDraftForm({
   const tabClass = (active: boolean) =>
     `flex cursor-pointer items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-[0.82rem] font-bold transition-colors ${
       active
-        ? "border-(--accent) text-(--accent)"
+        ? "border-(--accent) text-(--accent-ink,var(--accent))"
         : "border-transparent text-(--muted) hover:text-(--text)"
     }`;
 
@@ -304,7 +318,7 @@ function LegalPageDraftForm({
           <p className="text-xs font-medium text-(--muted)">
             Search result preview
           </p>
-          <p className="mt-1.5 truncate text-[15px] font-semibold text-(--accent)">
+          <p className="mt-1.5 truncate text-[15px] font-semibold text-(--accent-ink,var(--accent))">
             {draft.title || "Page title"}
           </p>
           <p className="truncate text-xs text-(--muted)">

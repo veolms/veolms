@@ -1,4 +1,3 @@
-import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 import type { ShortLink } from "@veolms/contracts";
@@ -17,17 +16,19 @@ import {
 // One grid for the header and the rows, from the container's width (the
 // table stacks into cards when the settings panel is narrow).
 const columns =
-  "@3xl/links:grid-cols-[minmax(170px,1.1fr)_minmax(200px,1.5fr)_minmax(130px,0.8fr)_minmax(90px,0.55fr)_minmax(110px,0.7fr)_minmax(120px,0.75fr)_88px]";
+  "@3xl/links:grid-cols-[minmax(170px,1.1fr)_minmax(200px,1.5fr)_minmax(130px,0.8fr)_minmax(90px,0.55fr)_minmax(110px,0.7fr)_minmax(120px,0.75fr)_56px]";
 
 const cell = "min-w-0 @3xl/links:px-4 @3xl/links:py-3.5";
 
 function LinkRow({
   link,
+  isOpen,
   copied,
   onCopy,
   onOpen,
 }: {
   link: ShortLink;
+  isOpen: boolean;
   copied: boolean;
   onCopy: () => void;
   onOpen: () => void;
@@ -44,14 +45,15 @@ function LinkRow({
     <div
       role="row"
       tabIndex={0}
+      data-open={isOpen ? "" : undefined}
       aria-label={`Open details of ${link.path}`}
       onClick={onOpen}
       onKeyDown={open}
-      className={`group relative flex cursor-pointer flex-col gap-2 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 transition-colors last:border-b-0 hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) @3xl/links:grid @3xl/links:items-center @3xl/links:gap-0 @3xl/links:p-0 ${columns}`}
+      className={`group item-look relative flex cursor-pointer flex-col gap-2 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 last:border-b-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) @3xl/links:grid @3xl/links:items-center @3xl/links:gap-0 @3xl/links:p-0 ${columns}`}
     >
-      <div role="cell" className={`${cell} pr-20 @3xl/links:pl-5`}>
+      <div role="cell" className={`${cell} pr-12 @3xl/links:pl-5`}>
         <span
-          className={`block truncate font-mono text-sm font-bold transition-colors group-hover:text-(--accent) ${
+          className={`block truncate font-mono text-sm font-bold ${
             link.isActive ? "text-(--text)" : "text-(--muted)"
           }`}
         >
@@ -129,9 +131,6 @@ function LinkRow({
             <Copy size={16} weight="bold" />
           )}
         </button>
-        <span className={linkIconButtonClass} aria-hidden>
-          <CaretRight size={16} weight="bold" />
-        </span>
       </div>
     </div>
   );
@@ -144,9 +143,11 @@ function LinkRow({
  */
 export function LinksTable({
   links,
+  openId,
   onOpen,
 }: {
   links: readonly ShortLink[];
+  openId: string | null;
   onOpen: (link: ShortLink) => void;
 }) {
   const { copied, copy } = useCopiedText();
@@ -185,6 +186,7 @@ export function LinksTable({
             <LinkRow
               key={link.id}
               link={link}
+              isOpen={link.id === openId}
               copied={copied === link.id}
               onCopy={() => void copy(link.id, linkAddress(link))}
               onOpen={() => onOpen(link)}

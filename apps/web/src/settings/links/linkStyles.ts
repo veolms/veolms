@@ -6,7 +6,7 @@ export const linkInputClass =
 
 /** Small square icon buttons in rows and the drawer. */
 export const linkIconButtonClass =
-  "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-default disabled:opacity-50";
+  "relative tap-area inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-default disabled:opacity-50";
 
 /** The site's own address, as links are shown and copied. */
 export function siteOrigin(): string {

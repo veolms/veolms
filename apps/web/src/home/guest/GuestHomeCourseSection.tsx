@@ -19,6 +19,7 @@ import type { NavigateTo } from "../../routing/navigation";
 import { GUEST_HOME_COURSES_PER_SECTION } from "../guestHomeLimits";
 import { GuestHomeSectionHeader } from "./GuestHomeSectionHeader";
 import { guestHomeCourseRowBleed } from "./guestHomeSpacing";
+import { type ToastMessage } from "../../ToastNotification";
 
 /**
  * What the home page's course cards need from the page shell to behave like
@@ -31,7 +32,7 @@ export interface GuestHomeCourseCardActions {
   onOpenCourse: (course: Course, options?: CourseOpenOptions) => void;
   courseMenu: string | null;
   setCourseMenu: (courseId: string | null) => void;
-  setNotice: (notice: string) => void;
+  setNotice: (notice: ToastMessage) => void;
 }
 
 /**

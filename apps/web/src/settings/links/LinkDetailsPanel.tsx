@@ -9,10 +9,7 @@ import type { ShortLink } from "@veolms/contracts";
 import { useState, type ReactNode } from "react";
 
 import { Button } from "../../components/Button";
-import {
-  SlideOverPanel,
-  SlideOverStepButtons,
-} from "../../components/SlideOverPanel";
+import { SidePanelHeader } from "../../components/SidePanel";
 import { TimeAgo } from "../../components/TimeAgo";
 import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
 import { getApiError } from "../../lib/api-error";
@@ -85,30 +82,17 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * A link's details in the drawer, as a student's are: its addresses, visits
- * and who made it; pause or resume, edit (the form takes the drawer's
- * place) and delete. The previous and next buttons step through the table.
+ * A link's details in the side panel: its addresses, visits and who made it;
+ * pause or resume, edit (the form takes their place) and delete.
  */
 export function LinkDetailsPanel({
   link,
-  editing,
-  onEdit,
-  onEditDone,
   onClose,
-  step,
 }: {
   link: ShortLink;
-  editing: boolean;
-  onEdit: () => void;
-  onEditDone: () => void;
   onClose: () => void;
-  step: {
-    hasPrev: boolean;
-    hasNext: boolean;
-    onPrev: () => void;
-    onNext: () => void;
-  };
 }) {
+  const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const update = useUpdateShortLink();
@@ -125,30 +109,21 @@ export function LinkDetailsPanel({
   };
 
   return (
-    <SlideOverPanel
-      label={`Link ${link.path}`}
-      title={<span className="font-mono">{link.path}</span>}
-      onClose={onClose}
-      headerActions={
-        editing ? null : <SlideOverStepButtons {...step} noun="link" />
-      }
-      headerContent={
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <LinkTypeBadge link={link} />
-          <LinkStatusBadge isActive={link.isActive} />
-        </div>
-      }
-    >
+    <>
+      <SidePanelHeader title={<span className="font-mono">{link.path}</span>} />
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pt-4">
+        <LinkTypeBadge link={link} />
+        <LinkStatusBadge isActive={link.isActive} />
+      </div>
       {editing ? (
         <LinkForm
-          key={link.id}
           link={link}
-          onCancel={onEditDone}
-          onSaved={onEditDone}
+          onCancel={() => setEditing(false)}
+          onSaved={() => setEditing(false)}
         />
       ) : (
         <>
-          <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5 sm:p-6">
+          <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5">
             <AddressRow
               label="Short address"
               href={address}
@@ -203,7 +178,7 @@ export function LinkDetailsPanel({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-4 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-4">
             <Button
               variant="danger"
               className="h-10 gap-1.5 rounded-[10px] px-3 text-sm font-semibold"
@@ -228,7 +203,7 @@ export function LinkDetailsPanel({
             </Button>
             <Button
               className="h-10 gap-1.5 rounded-[10px] px-4 text-sm font-semibold"
-              onClick={onEdit}
+              onClick={() => setEditing(true)}
             >
               <PencilSimple size={16} weight="bold" aria-hidden />
               Edit
@@ -251,6 +226,6 @@ export function LinkDetailsPanel({
           });
         }}
       />
-    </SlideOverPanel>
+    </>
   );
 }

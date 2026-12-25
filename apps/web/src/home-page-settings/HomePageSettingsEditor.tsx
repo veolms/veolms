@@ -1,6 +1,10 @@
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import type { HomePageFestiveTheme, HomePageSettings } from "@veolms/contracts";
+import type {
+  HomePageFestiveTheme,
+  HomePageSettings,
+  HomePageSettingsResponse,
+} from "@veolms/contracts";
 import {
   DEFAULT_HOME_PAGE_SETTINGS,
   HOME_PAGE_FESTIVE_MAX_YEAR,
@@ -11,7 +15,7 @@ import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { getFestiveTheme } from "../festive/festiveThemes";
 import { comingYear } from "../festive/newYear";
-import { useBeforeUnloadWarning } from "../hooks/useBeforeUnloadWarning";
+import { useUnsavedOnPage } from "../editing/PageUnsaved";
 import { getApiError } from "../lib/api-error";
 import {
   useHomePageSettings,
@@ -99,19 +103,28 @@ function formatSavedAt(value: string) {
 function HomePageSettingsForm({
   saved,
   savedAt,
+  reload,
   setNotice,
 }: {
   saved: HomePageSettings;
   savedAt: string | null;
+  /** Reads what is saved now. */
+  reload: () => Promise<HomePageSettingsResponse | undefined>;
   setNotice?: (message: string) => void;
 }) {
   const [draft, setDraft] = useState(saved);
   // A newer saved copy (saved in another tab, say) replaces a draft with no
   // edits of its own; a draft with edits is kept, and shows as unsaved.
   const [draftBase, setDraftBase] = useState(saved);
+  // When the copy the draft started from was saved: a save of an older one is
+  // refused.
+  const [draftAt, setDraftAt] = useState(savedAt);
   if (draftBase !== saved) {
     setDraftBase(saved);
     if (JSON.stringify(draft) === JSON.stringify(draftBase)) setDraft(saved);
+  }
+  if (draftAt !== savedAt && JSON.stringify(draft) === JSON.stringify(saved)) {
+    setDraftAt(savedAt);
   }
   const optionsQuery = useHomePageSettingsOptions();
   const updateSettings = useUpdateHomePageSettings();
@@ -121,13 +134,14 @@ function HomePageSettingsForm({
   const isDirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const problem = getBlockingProblem(draft);
   const saving = updateSettings.isPending || saveHeroVideo.isPending;
+  useUnsavedOnPage(isDirty || saving);
   const saveError = updateSettings.isError
-    ? getApiError(updateSettings.error).message
+    ? getApiError(updateSettings.error).code === "HOME_PAGE_CHANGED"
+      ? `${getApiError(updateSettings.error).message} Copy what you need, then press Discard to see the saved page.`
+      : getApiError(updateSettings.error).message
     : saveHeroVideo.isError
       ? `The laptop video could not be saved: ${getApiError(saveHeroVideo.error).message} Save changes to try again.`
       : null;
-
-  useBeforeUnloadWarning(isDirty || saving);
 
   const update = <Key extends keyof HomePageSettings>(
     key: Key,
@@ -141,12 +155,16 @@ function HomePageSettingsForm({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (problem || saving) return;
-    updateSettings.mutate(draft, {
-      onSuccess: (result) => {
-        setDraft(result.settings);
-        setNotice?.("Home page saved.");
+    updateSettings.mutate(
+      { ...draft, expectedUpdatedAt: draftAt },
+      {
+        onSuccess: (result) => {
+          setDraft(result.settings);
+          setDraftAt(result.updatedAt);
+          setNotice?.("Home page saved.");
+        },
       },
-    });
+    );
   };
 
   // A video uploaded or imported for the laptop is saved as soon as it has
@@ -154,18 +172,24 @@ function HomePageSettingsForm({
   // processed, and leaving before "Save changes" would lose it. The other
   // edits stay in the draft, unsaved. Until it is ready, visitors see the
   // default lesson.
-  const chooseUploadedHeroVideo = (
+  // It goes on top of what is saved now, so nothing saved since this tab read
+  // the page is undone.
+  const chooseUploadedHeroVideo = async (
     heroVideo: HomePageSettings["heroVideo"],
   ) => {
     update("heroVideo", heroVideo);
+    const latest = (await reload()) ?? { settings: saved, updatedAt: savedAt };
     saveHeroVideo.mutate(
-      { ...saved, heroVideo },
+      { ...latest.settings, heroVideo, expectedUpdatedAt: latest.updatedAt },
       {
         onSuccess: (result) => {
-          setDraft((current) => ({
-            ...current,
-            heroVideo: result.settings.heroVideo,
-          }));
+          // With no other edits, the draft becomes what is now saved.
+          setDraft((current) =>
+            JSON.stringify(current) === JSON.stringify({ ...saved, heroVideo })
+              ? result.settings
+              : { ...current, heroVideo: result.settings.heroVideo },
+          );
+          setDraftAt((at) => (at === latest.updatedAt ? result.updatedAt : at));
           setNotice?.(
             "Laptop video saved. Visitors see it once it has been processed.",
           );
@@ -477,7 +501,7 @@ function HomePageSettingsForm({
                   : "The home page is using the default content.")}
           </span>
         </p>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 max-sm:ml-auto sm:shrink-0">
           <button
             type="button"
             className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-45"
@@ -499,6 +523,7 @@ function HomePageSettingsForm({
               onClick={() => {
                 updateSettings.reset();
                 setDraft(saved);
+                setDraftAt(savedAt);
               }}
             >
               Discard
@@ -551,6 +576,7 @@ export function HomePageSettingsEditor({
     <HomePageSettingsForm
       saved={settingsQuery.data.settings}
       savedAt={settingsQuery.data.updatedAt}
+      reload={async () => (await settingsQuery.refetch()).data}
       setNotice={setNotice}
     />
   );

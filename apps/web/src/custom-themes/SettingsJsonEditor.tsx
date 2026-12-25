@@ -26,6 +26,7 @@ import { SETTINGS_DOCUMENT_MAX_BYTES } from "@veolms/contracts/settings";
 
 import { Button } from "../components/Button";
 import { getApiError } from "../lib/api-error";
+import { askFirst } from "../shell/askFirst";
 import {
   claimSettingsWriteIntent,
   settingsKeys,
@@ -366,14 +367,15 @@ export default function SettingsJsonEditor({
 
   const reloadLatest = async () => {
     const requestAccount = accountIdRef.current;
-    const requestScope = accountScope(requestAccount);
     const requestGeneration = draftGenerationRef.current;
+    const shownError = actionError;
     setActionError(null);
     setNotice(null);
-    loadedOnceRef.current = null;
+    // Counts as loaded: otherwise the answer moves the saved baseline under a
+    // draft that is kept, and the next save overwrites the newer version.
+    loadedOnceRef.current = accountScope(requestAccount);
     const result = await settingsQuery.refetch();
     if (!isCurrentAccount(requestAccount)) return;
-    loadedOnceRef.current = requestScope;
     // A failed read still carries the older data; it must not replace the draft.
     if (result.isError) {
       setActionError(result.error.message);
@@ -383,19 +385,38 @@ export default function SettingsJsonEditor({
     // Typing or importing while the reload was waiting makes this draft newer
     // than the server answer; keep it instead of replacing it.
     if (draftGenerationRef.current !== requestGeneration) return;
-    if (saved) {
-      loadThemeDocument(
-        saved.settings.methods.theme,
-        `settings:${saved.revision}`,
-        saved.revision,
-      );
+    const load = () => {
+      if (!isCurrentAccount(requestAccount)) return;
+      setActionError(null);
+      if (saved) {
+        loadThemeDocument(
+          saved.settings.methods.theme,
+          `settings:${saved.revision}`,
+          saved.revision,
+        );
+        return;
+      }
+      draftGenerationRef.current += 1;
+      loadedKeyRef.current = null;
+      setLoadedKey(null);
+      setBaseRevision(null);
+      setBaseAttempt((attempt) => attempt + 1);
+    };
+    if (textRef.current === savedTextRef.current) {
+      load();
       return;
     }
-    draftGenerationRef.current += 1;
-    loadedKeyRef.current = null;
-    setLoadedKey(null);
-    setBaseRevision(null);
-    setBaseAttempt((attempt) => attempt + 1);
+    // Cancel leaves the page as it was, message and button included.
+    setActionError(shownError);
+    askFirst(
+      {
+        title: "Load the latest version?",
+        description:
+          "What you typed here is not saved and will be replaced. Export it first to keep it.",
+        confirmLabel: "Load latest",
+      },
+      load,
+    );
   };
 
   const retryBaseDocument = () => {
@@ -584,9 +605,26 @@ export default function SettingsJsonEditor({
       return;
     }
     const next = serializeSettingsDraft(imported.draft);
-    textRef.current = next;
-    replaceExternalText(next);
-    setNotice("Loaded settings.json. Apply to save it.");
+    const load = () => {
+      if (!isCurrentAccount(requestAccount)) return;
+      textRef.current = next;
+      replaceExternalText(next);
+      setNotice("Loaded settings.json. Apply to save it.");
+    };
+    const typed = textRef.current;
+    if (typed === savedTextRef.current || typed === next) {
+      load();
+      return;
+    }
+    askFirst(
+      {
+        title: "Replace your unsaved changes?",
+        description:
+          "What you changed here is not saved. Loading this file replaces it, and it cannot be undone.",
+        confirmLabel: "Replace",
+      },
+      load,
+    );
   };
 
   const handleEditorChange = useCallback((next: string) => {
@@ -714,7 +752,7 @@ export default function SettingsJsonEditor({
                     {problemCount} {problemCount === 1 ? "problem" : "problems"}
                   </button>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[0.62rem] font-bold text-(--accent)">
+                  <span className="inline-flex items-center gap-1 text-[0.62rem] font-bold text-(--accent-ink,var(--accent))">
                     <Check size={9} weight="bold" />
                     Valid
                   </span>
@@ -811,7 +849,7 @@ export default function SettingsJsonEditor({
                 <UploadSimple
                   size={24}
                   weight="bold"
-                  className="text-(--accent)"
+                  className="text-(--accent-ink,var(--accent))"
                   aria-hidden="true"
                 />
                 <p className="m-0 text-[0.9rem] font-bold text-(--text)">
