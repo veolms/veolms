@@ -29,7 +29,7 @@ interface ScoredEmoji {
 }
 
 const EMOJI_QUERY_MAX_CHARS = 40;
-const EMOJI_QUERY_CHARS = /^[\p{L}\p{M}\p{N}_+\-]*$/u;
+const EMOJI_QUERY_PREFIX = /^[\p{L}\p{M}\p{N}_+\-]*/u;
 const EMOJI_SUGGESTION_LIMIT = 8;
 
 const POPULAR_UNIFIED = [
@@ -87,18 +87,25 @@ export function findEmojiShortcode(
   caret: number,
 ): EmojiShortcodeSpan | null {
   if (caret < 0 || caret > value.length) return null;
-  const start = value.lastIndexOf(":", caret - 1);
+  let start = value.lastIndexOf(":", caret - 1);
+  // A colon directly behind the caret can close the preceding shortcode.
+  if (start === caret - 1 && start > 0 && !hasEmojiBoundary(value, start)) {
+    start = value.lastIndexOf(":", start - 1);
+  }
   if (start < 0 || caret <= start) return null;
   if (!hasEmojiBoundary(value, start) || isInsideUrlOrEmail(value, start)) {
     return null;
   }
 
-  const query = value.slice(start + 1, caret);
+  const typed = value.slice(start + 1, start + EMOJI_QUERY_MAX_CHARS + 2);
+  const query = EMOJI_QUERY_PREFIX.exec(typed)?.[0] ?? "";
+  const queryEnd = start + 1 + query.length;
+  const end = value[queryEnd] === ":" ? queryEnd + 1 : queryEnd;
+  if (caret > end) return null;
   if (query.length < 2 || query.length > EMOJI_QUERY_MAX_CHARS) return null;
-  if (!EMOJI_QUERY_CHARS.test(query)) return null;
   if (!/[\p{L}\p{N}]/u.test(query)) return null;
 
-  return { start, end: caret, query };
+  return { start, end, query };
 }
 
 export async function getEmojiSuggestions(
