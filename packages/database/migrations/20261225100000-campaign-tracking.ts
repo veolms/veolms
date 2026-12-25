@@ -70,7 +70,7 @@ export async function up(database: Kysely<unknown>): Promise<void> {
   `.execute(database);
   await sql`
     create index if not exists site_visits_link_idx
-      on site_visits (short_link_id, created_at) where short_link_id is not null
+      on site_visits (short_link_id, visitor_id) where short_link_id is not null
   `.execute(database);
 
   await sql`
