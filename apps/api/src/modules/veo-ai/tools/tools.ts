@@ -59,6 +59,8 @@ import {
 } from "./learner-codes.repository.ts";
 import { createPendingActionService } from "../confirm/pending-actions.service.ts";
 import { hidesNothing } from "./staff-text.ts";
+import { supportTicketNow } from "./support-ticket.repository.ts";
+import { COMMS_ACTIONS } from "../actions/comms.actions.ts";
 import { COMMS_READS } from "./comms-read.tools.ts";
 import { TEACHING_READS } from "./teaching-read.tools.ts";
 import { checkLab, saveLabDraft } from "./lab.tools.ts";
@@ -124,6 +126,7 @@ export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
     ...MONEY_READS,
     ...MONEY_ACTIONS,
     ...COMMS_READS,
+    ...COMMS_ACTIONS,
     ...TEACHING_ACTIONS,
     checkNote,
     saveNoteDraft,
@@ -154,6 +157,7 @@ export function createToolRunnerDeps(
     | "justSent"
     | "storedFiles"
     | "refundedSoFar"
+    | "supportTicket"
     | "learner"
     | "usernamesLike"
     | "idsOfUsernames"
@@ -208,6 +212,7 @@ export function createToolRunnerDeps(
       findFileName(database, courseId, mediaId, userId),
     openImports: (courseId) => listOpenImports(database, courseId),
     justSent: (mediaIds, userId) => listJustSent(database, mediaIds, userId),
+    supportTicket: (ticketId) => supportTicketNow(database, ticketId),
     refundedSoFar: (orderId) => sumOtherCountedRefunds(database, orderId),
     storedFiles: async (mediaIds) => {
       const { storage } = built;
@@ -335,6 +340,7 @@ export function createToolRunnerDeps(
     justSent: services.justSent,
     storedFiles: services.storedFiles,
     refundedSoFar: services.refundedSoFar,
+    supportTicket: services.supportTicket,
     runEstimate: services.runEstimate,
     learner: services.learner,
     learnersAmong: services.learnersAmong,

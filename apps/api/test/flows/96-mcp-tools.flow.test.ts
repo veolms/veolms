@@ -80,6 +80,8 @@ const PLAIN = [
   "learners_change",
   "money_read",
   "money_change",
+  "comms_change",
+  "comms_read",
   "insights_read",
 ];
 

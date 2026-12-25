@@ -1,4 +1,5 @@
 import type { Permission } from "@veolms/contracts";
+import type { SupportTicketNow } from "./support-ticket.repository.ts";
 import type { AssignmentService } from "../../quizzes/assignments/assignment.service.ts";
 import type { AuthoringService as QuizAuthoringService } from "../../quizzes/authoring/authoring.service.ts";
 import type { CodingAuthoringService } from "../../coding-practice/authoring/authoring.service.ts";
@@ -69,6 +70,8 @@ export interface ToolServices extends LectureContextDeps {
   openImports: (courseId: string) => Promise<string[]>;
   /** The names of those files that the person's AI app may still replace. */
   justSent: (mediaIds: readonly string[], userId: string) => Promise<string[]>;
+  /** A support ticket and its messages, without marking it read. */
+  supportTicket: (ticketId: string) => Promise<SupportTicketNow | null>;
   /** What went back of the money an order was paid with, in paise; a refund
    * on its way counts, a second payment sent back does not. */
   refundedSoFar: (orderId: string) => Promise<number>;
@@ -127,6 +130,7 @@ export type ReadToolServices = Pick<
   | "justSent"
   | "storedFiles"
   | "refundedSoFar"
+  | "supportTicket"
   | "runEstimate"
   | "learner"
   | "learnersAmong"

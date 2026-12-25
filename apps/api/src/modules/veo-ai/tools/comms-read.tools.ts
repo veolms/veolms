@@ -26,6 +26,7 @@ import {
   type SupportTeamResponse,
 } from "@veolms/contracts";
 import { z } from "zod";
+import { AppError } from "../../../lib/errors.ts";
 import { queryOf, readsBehind } from "./read-job.ts";
 import { staffRoom } from "./staff-rooms.ts";
 
@@ -276,6 +277,53 @@ export const COMMS_READS = [
           ticketId: ticket.id,
           staffId: ticket.assignee?.id ?? null,
           staffName: ticket.assignee?.name ?? null,
+        })),
+      };
+    },
+  }),
+  defineRead({
+    action: "open_ticket",
+    does: "One ticket: how it stands, and who wrote on it when, with the ids of the team's messages. The texts are in ProCodrr only.",
+    example: { ticketId: EXAMPLE },
+    input: z.strictObject({ ticketId: id }),
+    output: z.object({
+      number: z.number(),
+      kind: supportTicketKindSchema,
+      category: supportTicketCategorySchema,
+      status: supportTicketStatusSchema,
+      priority: supportPrioritySchema.nullable(),
+      staffId: id.nullable(),
+      staffName: z.string().nullable(),
+      createdAt: time,
+      messages: z.array(
+        z.object({
+          messageId: id,
+          from: z.enum(["staff", "learner"]),
+          staffName: z.string().nullable(),
+          internal: z.boolean(),
+          pinned: z.boolean(),
+          createdAt: time,
+        }),
+      ),
+    }),
+    permission: "support.read",
+    platformWide: true,
+    read: async (_api, { ticketId }, { services }) => {
+      const ticket = await services.supportTicket(ticketId);
+      if (!ticket)
+        throw new AppError(404, "NOT_FOUND", "There is no ticket here.");
+      return {
+        ...ticket,
+        number: Number(ticket.number),
+        staffId: ticket.assignee_id,
+        staffName: ticket.assignee_name,
+        createdAt: ticket.created_at.toISOString(),
+        messages: ticket.messages.map((one) => ({
+          ...one,
+          messageId: one.id,
+          from: one.author_role === "staff" ? "staff" : "learner",
+          staffName: one.author_role === "staff" ? one.author_name : null,
+          createdAt: one.created_at.toISOString(),
         })),
       };
     },

@@ -49,6 +49,8 @@ const DOOR_TEXT = {
   money_read: "Orders, refunds, coupons and bundles. Buyers are codes.",
   money_change:
     "Refunds, coupons and bundles. Every one waits for the person's Confirm with a fresh code.",
+  comms_change:
+    "Write in team chats, on support tickets and in the person's own settings. What learners would read waits for the person's Confirm.",
   comms_read:
     "Team chats, the support queue, reports and the person's own notices. What learners write is never here.",
   insights_read:
