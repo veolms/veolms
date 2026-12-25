@@ -10,8 +10,8 @@
  *
  * Here the device decides once, and every lesson follows:
  *   - AV1 where `decodingInfo` says it decodes 1080p in hardware
- *     (`powerEfficient`), or smoothly in software on a computer (not a
- *     phone or tablet: software decoding there costs battery and heat).
+ *     (`powerEfficient`). Not in software, however smooth it says that is:
+ *     older computers then could not keep up, and phones heat up.
  *   - H.264 on Apple's own browsers, where Shaka decrypts locked lessons
  *     in page script and AV1 then does not decode (`decryptsInScript`).
  *   - H.264 everywhere else, and until the check has answered once.
@@ -337,18 +337,10 @@ export function decideVideoCodec(
     : undefined;
   if (!info) return { choice: "h264", reason: "cannot-ask" };
   if (!info.supported) return { choice: "h264", reason: "not-supported" };
-  if (info.powerEfficient) {
-    return {
-      choice: "av1",
-      reason: "hardware",
-      ...(highRateSmooth !== undefined ? { highRateSmooth } : {}),
-    };
-  }
-  if (device.handheld) return { choice: "h264", reason: "software-handheld" };
-  if (!info.smooth) return { choice: "h264", reason: "software-not-smooth" };
+  if (!info.powerEfficient) return { choice: "h264", reason: "software-only" };
   return {
     choice: "av1",
-    reason: "software-computer",
+    reason: "hardware",
     ...(highRateSmooth !== undefined ? { highRateSmooth } : {}),
   };
 }
@@ -396,7 +388,9 @@ function storedDecision(): VideoCodecDecision | null {
   if (
     !stored ||
     (stored.choice !== "av1" && stored.choice !== "h264") ||
-    typeof stored.at !== "number"
+    typeof stored.at !== "number" ||
+    // AV1 in software, as chosen until 25 Dec 2026.
+    stored.reason === "software-computer"
   ) {
     return null;
   }

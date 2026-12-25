@@ -62,18 +62,10 @@ describe("which video codec the device plays", () => {
     assert.equal(decideVideoCodec(hardware, computer).choice, "av1");
   });
 
-  it("AV1 in software only on a computer that plays it smoothly, ignoring randomized cores/memory", () => {
+  it("H.264 where only software decodes AV1, even smoothly on a computer", () => {
     const software = { supported: true, smooth: true, powerEfficient: false };
-    assert.equal(decideVideoCodec(software, computer).choice, "av1");
+    assert.equal(decideVideoCodec(software, computer).choice, "h264");
     assert.equal(decideVideoCodec(software, phone).choice, "h264");
-    // Brave randomizes hardwareConcurrency & deviceMemory; MediaCapabilities drives the choice.
-    assert.equal(
-      decideVideoCodec(
-        { supported: true, smooth: true, powerEfficient: false },
-        { handheld: false },
-      ).choice,
-      "av1",
-    );
     assert.equal(
       decideVideoCodec({ ...software, smooth: false }, computer).choice,
       "h264",
@@ -146,7 +138,7 @@ describe("which video codec the device plays", () => {
           decodingInfo: async () => ({
             supported: true,
             smooth: true,
-            powerEfficient: false,
+            powerEfficient: true,
           }),
         },
       },
@@ -194,6 +186,29 @@ describe("which video codec the device plays", () => {
 
   it("AV1 first, H.264 for lessons that have no AV1, once decided", () => {
     deviceDecided("av1");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+});
+
+describe("a decision stored by an earlier version", () => {
+  it("AV1 in software on a computer is not followed", () => {
+    store.set(
+      "veolms.videoCodec",
+      JSON.stringify({
+        choice: "av1",
+        reason: "software-computer",
+        at: Date.now(),
+      }),
+    );
+    assert.equal(deviceVideoCodec().choice, "h264");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+  });
+
+  it("AV1 in hardware is", () => {
+    store.set(
+      "veolms.videoCodec",
+      JSON.stringify({ choice: "av1", reason: "hardware", at: Date.now() }),
+    );
     assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
   });
 });
