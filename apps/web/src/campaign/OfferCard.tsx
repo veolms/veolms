@@ -108,7 +108,8 @@ export function OfferCardView({
 
 /**
  * The card on the visitor's page, near the top so it never covers the buy
- * bar. The live region is there before its text, so the text is announced.
+ * bar, and to the right on wide screens, clear of the course name. The live
+ * region is there before its text, so the text is announced.
  * It takes no focus, and goes by itself unless pointed at or focused.
  */
 export function OfferCard({
@@ -153,7 +154,7 @@ export function OfferCard({
   return (
     <div
       role="status"
-      className="pointer-events-none fixed inset-x-0 top-[calc(var(--app-inset-top)+4.5rem)] z-[48] flex justify-center pr-[max(1rem,var(--app-inset-right))] pl-[max(1rem,var(--app-inset-left))]"
+      className="pointer-events-none fixed inset-x-0 top-[calc(var(--app-inset-top)+4.5rem)] z-[48] flex justify-center pr-[max(1rem,var(--app-inset-right))] pl-[max(1rem,var(--app-inset-left))] lg:justify-end lg:pr-8"
     >
       {offer && (
         <div
