@@ -77,11 +77,8 @@ describe("lab rows", () => {
       views.map((v) => v.label),
       ["Double it", "Streams", "Page"],
     );
-    // One status mark per row, no per-kind icon: Streams is done, the others are not started.
-    assert.deepEqual(views[0]!.icon, {
-      id: "circle-large-outline",
-      color: "descriptionForeground",
-    });
+    // One status mark per row: Streams is done, the others are not started.
+    assert.deepEqual(views[0]!.icon, { id: "beaker", color: undefined });
     assert.deepEqual(views[1]!.icon, {
       id: "pass-filled",
       color: "testing.iconPassed",
@@ -94,10 +91,7 @@ describe("lab rows", () => {
       views[1]!.resourceUri,
       `veolms-lab:/${streams.assignmentId}?done=1`,
     );
-    assert.deepEqual(views[2]!.icon, {
-      id: "circle-large-outline",
-      color: "descriptionForeground",
-    });
+    assert.deepEqual(views[2]!.icon, { id: "beaker", color: undefined });
     assert.equal(views[2]!.description, "Online");
     assert.equal(views[2]!.resourceUri, undefined);
     assert.equal(model.describe(lessonNode).collapsible, "collapsed");
@@ -115,17 +109,14 @@ describe("lab rows", () => {
     );
   });
 
-  it("a lab with a check result but no pass shows the filled mark", async () => {
+  it("a lab with a check result but no pass shows the coloured beaker", async () => {
     const started = new Set<string>([double.assignmentId]);
     const { model } = setup([withLabs], (_site, a) => started.has(a));
     const { lessonNode } = await dig(model);
     const views = (await model.children(lessonNode))
       .slice(1)
       .map((k) => model.describe(k));
-    assert.deepEqual(views[0]!.icon, {
-      id: "circle-large-filled",
-      color: "focusBorder",
-    });
+    assert.deepEqual(views[0]!.icon, { id: "beaker", color: "focusBorder" });
     // Done wins over started.
     assert.equal(views[1]!.icon?.id, "pass-filled");
   });
@@ -141,7 +132,7 @@ describe("lab rows", () => {
     const views = (await model.children(lessonNode))
       .slice(1)
       .map((k) => model.describe(k));
-    assert.equal(views[0]!.icon?.id, "circle-large-filled");
+    assert.equal(views[0]!.icon?.color, "focusBorder");
     // Done labs and online labs are not looked up.
     assert.deepEqual(asked, [double.assignmentId]);
   });

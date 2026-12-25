@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -16,9 +17,9 @@ import { editorLabFilesSchema, editorOutlineSchema } from "@veolms/contracts";
 
 import { ApiError } from "../api.ts";
 import { findLabFolders } from "../known-folders.ts";
-import { labLocations } from "../lab-layout.ts";
+import { META_DIR, labLocations } from "../lab-layout.ts";
 import { createLabSetup } from "../lab-setup.ts";
-import { readLabState } from "../lab-state.ts";
+import { LAB_STATE_FILE, readLabState } from "../lab-state.ts";
 import { OpenFileError, sha256 } from "../local-fs.ts";
 
 const SITE = "https://learn.example.com";
@@ -150,6 +151,51 @@ describe("lab setup", () => {
     assert.equal(state.lessonId, location.lesson.id);
     assert.deepEqual(state.files, { "index.js": sha256(content) });
     assert.deepEqual(state.readOnly, { "spec.json": sha256("{}") });
+  });
+
+  it("another account gets its own folder; the first one's is found again", async () => {
+    const location = oneLab();
+    const { ensureLab } = setup((id) => filesFor(id));
+    const a = await ensureLab(SITE, root, location, "A");
+    await writeFile(a.entryFile, "A's work");
+    const b = await ensureLab(SITE, root, location, "B");
+    assert.equal(b.folder, `${a.folder}-2`);
+    assert.equal((await readLabState(b.folder))!.account, "B");
+    assert.equal(await readFile(a.entryFile, "utf8"), "A's work");
+    assert.equal((await ensureLab(SITE, root, location, "A")).folder, a.folder);
+    // Signed out, the lab on disk still opens.
+    assert.equal((await ensureLab(SITE, root, location)).folder, a.folder);
+  });
+
+  it("a folder from an older version gets its owner when it is opened, before anything is synced", async () => {
+    const location = oneLab();
+    const { ensureLab, ids } = setup((id) => filesFor(id));
+    const old = await ensureLab(SITE, root, location);
+    assert.equal((await readLabState(old.folder))!.account, undefined);
+    await writeFile(old.entryFile, "A's work");
+    assert.equal(
+      (await ensureLab(SITE, root, location, "A")).folder,
+      old.folder,
+    );
+    assert.equal((await readLabState(old.folder))!.account, "A");
+    assert.equal(await readFile(old.entryFile, "utf8"), "A's work");
+    assert.equal(ids.length, 1); // offline is fine: the site was not asked again
+    const b = await ensureLab(SITE, root, location, "B");
+    assert.equal(b.folder, `${old.folder}-2`);
+  });
+
+  it("an older folder still opens when its owner cannot be written down", async () => {
+    const location = oneLab();
+    const { ensureLab } = setup((id) => filesFor(id));
+    const old = await ensureLab(SITE, root, location);
+    const file = join(old.folder, META_DIR, LAB_STATE_FILE);
+    await chmod(file, 0o444);
+    try {
+      const again = await ensureLab(SITE, root, location, "A");
+      assert.equal(again.folder, old.folder);
+    } finally {
+      await chmod(file, 0o644);
+    }
   });
 
   it("starts from the online draft", async () => {

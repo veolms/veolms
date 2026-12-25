@@ -77,7 +77,7 @@ export function decideSync(input: {
 }
 
 export interface LabSyncDeps {
-  api: Pick<Api, "get" | "put">;
+  api: Pick<Api, "get" | "put"> & Partial<Pick<Api, "account">>;
   now(): number;
   timers: {
     setTimeout(fn: () => void, ms: number): unknown;
@@ -303,6 +303,7 @@ export function createLabSync(deps: LabSyncDeps) {
             ...(activeSeconds > 0 && { activeSeconds }),
           },
           saveCodingDraftResponseSchema,
+          state.account,
         )
         .catch((error: unknown) => {
           deps.active?.giveBack(folder, activeSeconds);
@@ -386,17 +387,25 @@ export function createLabSync(deps: LabSyncDeps) {
   async function reconcile(
     folder: string,
     timeOnly = false,
+    asked?: string,
   ): Promise<Result | Question> {
     const open = questions.get(folder);
     if (open) return { pending: open };
-    const raw = await readLabState(folder);
-    if (!raw) return "none";
+    const stored = await readLabState(folder);
+    if (!stored) return "none";
     try {
+      // The folder's owner, not whoever is signed in: another account's call is refused before it is sent.
+      const account =
+        stored.account ?? asked ?? (await api.account?.(stored.site));
+      const raw = { ...stored, account };
       const data = await api.get(
         raw.site,
         `/editor/labs/${enc(raw.assignmentId)}/files`,
         editorLabFilesSchema,
+        account,
       );
+      // A folder from an older version belongs to the first account that syncs it.
+      if (account !== stored.account) await writeLabState(folder, raw);
       const editable = data.editable.filter((f) => safe(f.path));
       const editablePaths = editable.map((f) => f.path);
       // The web's rule: a draft counts for editable paths only.
@@ -514,8 +523,8 @@ export function createLabSync(deps: LabSyncDeps) {
   }
 
   /** One round for a folder: read, decide, act. A question is returned, not waited on. */
-  const run = (folder: string): Promise<Result | Question> =>
-    locked(folder, () => reconcile(folder));
+  const run = (folder: string, asked?: string): Promise<Result | Question> =>
+    locked(folder, () => reconcile(folder, false, asked));
 
   return {
     /** Sends the coding time while the learner types: the site counts at most two minutes for a first save, and later only the time since the last one. */
@@ -524,9 +533,13 @@ export function createLabSync(deps: LabSyncDeps) {
       await locked(folder, () => reconcile(folder, true));
     },
     /** "blocked": a question is open. "offline": the site could not be reached. "signed-out": a 401. "failed": the site refused. "error": this computer's files. */
-    async check(folder: string, opts: { wait: boolean }): Promise<Result> {
+    async check(
+      folder: string,
+      /** `account`: who asked; a folder that names no owner is synced as them, not as whoever is signed in by now. */
+      opts: { wait: boolean; account?: string },
+    ): Promise<Result> {
       dismissed.delete(folder);
-      const result = await run(folder);
+      const result = await run(folder, opts.account);
       return typeof result === "string"
         ? result
         : opts.wait

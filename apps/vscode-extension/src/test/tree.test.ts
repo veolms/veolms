@@ -5,6 +5,7 @@ import type { z } from "zod";
 
 import { ApiError, WrongAccountError } from "../api.ts";
 import { FLAVOUR } from "../flavour.ts";
+import { decorationFor } from "../lab-results.ts";
 import { createTreeModel, lockMessage, type TreeNode } from "../tree-model.ts";
 
 const SITE = "https://learn.example.com";
@@ -33,6 +34,8 @@ function setup(
     continueRow?: () => Promise<{ title: string; start: boolean } | undefined>;
     sectionNote?: (site: string, sectionId: string) => string | undefined;
     sectionFailed?: (site: string, sectionId: string) => string[];
+    last?: () => unknown;
+    who?: () => string;
   } = {},
 ) {
   const calls: string[] = [];
@@ -64,6 +67,8 @@ function setup(
     sectionNote: opts.sectionNote,
     sectionFailed: opts.sectionFailed,
     fixedSite: opts.fixedSite ?? false,
+    last: opts.last && (async () => opts.last!()),
+    who: opts.who && (async () => opts.who!()),
   } as never);
   return { model, calls };
 }
@@ -101,7 +106,7 @@ describe("tree model", () => {
     assert.equal(await model.viewDescription(), "Asha on learn.example.com");
   });
 
-  it("course and section rows show lessons done out of all lessons", async () => {
+  it("a course row shows its percent once the outline is read; a section its count", async () => {
     const { model } = setup({
       lessons: [
         lesson({ done: true }),
@@ -115,7 +120,11 @@ describe("tree model", () => {
     model.onDidChange((node) => void changed.push(node));
     const [sectionNode] = await model.children(courseNode!);
     assert.deepEqual(changed, [courseNode]);
-    assert.equal(model.describe(courseNode!).description, "1/3");
+    assert.equal(model.describe(courseNode!).description, "33%");
+    assert.equal(
+      model.describe(courseNode!).tooltip,
+      `${course.title}: 1 of 3 lessons done`,
+    );
     assert.equal(model.describe(sectionNode!).description, "1/3");
     assert.equal(model.describe(courseNode!).icon, undefined);
   });
@@ -190,9 +199,9 @@ describe("tree model", () => {
     const [notes, qz] = (await model.children(lessonNodes[3]!)).map((k) =>
       model.describe(k),
     );
-    // VS Code's own icons, in the one quiet colour it gives them.
-    assert.deepEqual(notes!.icon, { id: "book" });
-    assert.deepEqual(qz!.icon, { id: "lightbulb" });
+    // Notes and quiz are told apart by colour as well as shape.
+    assert.deepEqual(notes!.icon, { id: "book", color: "charts.orange" });
+    assert.deepEqual(qz!.icon, { id: "lightbulb", color: "charts.yellow" });
     assert.equal(model.describe(lessonNodes[0]!).collapsible, "none");
     assert.equal(model.describe(lessonNodes[3]!).collapsible, "collapsed");
   });
@@ -317,7 +326,8 @@ describe("tree model", () => {
     assert.equal(changes, 1);
     await dig(model);
     assert.equal(calls.filter((c) => c.endsWith("/outline")).length, 2);
-    assert.equal(calls.filter((c) => c === "/editor/courses").length, 1);
+    // The list is read again too: it carries each course's percent.
+    assert.equal(calls.filter((c) => c === "/editor/courses").length, 2);
   });
 });
 
@@ -464,7 +474,7 @@ describe("a section row's failed downloads", () => {
     const { sectionNode } = await dig(model);
     assert.equal(
       model.describe(sectionNode).tooltip,
-      "Could not download: Sum, Pipe",
+      "Basics. Could not download: Sum, Pipe",
     );
     failed = [];
     assert.equal(model.describe(sectionNode).tooltip, undefined);
@@ -487,8 +497,10 @@ describe("the outline when it must come from the site", () => {
         },
       },
       saved: {
+        readCourses: async () => undefined,
         readOutline: async () => outline,
         writeOutline: async () => {},
+        writeProgress: async () => {},
       },
       who: async () => "alice",
     } as never);
@@ -499,5 +511,326 @@ describe("the outline when it must come from the site", () => {
     );
     offline = false;
     assert.deepEqual(await model.outline(SITE, course.id, true, true), outline);
+  });
+});
+
+describe("the root rows around the current course", () => {
+  const git = { id: id(), title: "Git", slug: "git" };
+  const react = { id: id(), title: "React", slug: "react" };
+  const three = { courses: [git, course, react] };
+  const at = (courseId: string) => () => ({
+    courseId,
+    lessonId: id(),
+    kind: "notes",
+  });
+  const root = `site:${SITE}`;
+
+  it("Continue, then the last opened course expanded, then the others folded away", async () => {
+    const { model } = setup({
+      courses: three,
+      last: at(course.id),
+      continueRow: async () => ({ title: "Loops", start: false }),
+    });
+    const rows = await model.children(undefined);
+    const views = rows.map((r) => model.describe(r));
+    assert.deepEqual(
+      views.map((v) => [v.label, v.collapsible]),
+      [
+        ["Continue: Loops", "none"],
+        ["Node", "expanded"],
+        ["My other courses", "collapsed"],
+      ],
+    );
+    assert.equal(views[2]!.description, "2");
+    const others = await model.children(rows[2]!);
+    const inside = others.map((r) => model.describe(r));
+    assert.deepEqual(
+      inside.map((v) => [v.label, v.collapsible]),
+      [
+        ["Git", "collapsed"],
+        ["React", "collapsed"],
+      ],
+    );
+    assert.equal(views[1]!.id, `${root}/current/c:${course.id}`);
+    assert.equal(inside[0]!.id, `${root}/others/c:${git.id}`);
+    assert.equal(others[0]!.parent, rows[2]);
+    const [section] = await model.children(rows[1]!);
+    assert.ok(model.describe(section!).id.startsWith(`${views[1]!.id}/s:`));
+    assert.equal(section!.parent, rows[1]);
+  });
+
+  it("a last-opened course that left the list counts as none: every course, folded", async () => {
+    const { model } = setup({ courses: three, last: at(id()) });
+    const rows = await model.children(undefined);
+    assert.deepEqual(
+      rows.map((r) => {
+        const v = model.describe(r);
+        return [v.label, v.collapsible, v.id];
+      }),
+      [git, course, react].map((c) => [
+        c.title,
+        "collapsed",
+        `${root}/c:${c.id}`,
+      ]),
+    );
+  });
+
+  it("the only course is the current one, with no row for others", async () => {
+    const { model } = setup();
+    const rows = await model.children(undefined);
+    assert.equal(rows.length, 1);
+    const view = model.describe(rows[0]!);
+    assert.equal(view.collapsible, "expanded");
+    assert.equal(view.id, `${root}/current/c:${course.id}`);
+  });
+});
+
+describe("a course's percent", () => {
+  const percent = async (progress?: { done: number; total: number }) => {
+    const { model } = setup({
+      courses: { courses: [{ ...course, progress }] },
+    });
+    const [row] = await model.children(undefined);
+    const view = model.describe(row!);
+    return [view.description, view.tooltip];
+  };
+
+  it("comes from the list before the outline is read", async () => {
+    assert.deepEqual(await percent({ done: 12, total: 25 }), [
+      "48%",
+      `${course.title}: 12 of 25 lessons done`,
+    ]);
+  });
+
+  it("is never 100% with a lesson left, and never 0% with one done", async () => {
+    assert.equal((await percent({ done: 399, total: 400 }))[0], "99%");
+    assert.equal((await percent({ done: 400, total: 400 }))[0], "100%");
+    assert.equal((await percent({ done: 1, total: 400 }))[0], "1%");
+    assert.equal((await percent({ done: 0, total: 400 }))[0], "0%");
+  });
+
+  it("is not shown with no lessons, or when the server sends none", async () => {
+    assert.deepEqual(await percent({ done: 0, total: 0 }), [
+      undefined,
+      undefined,
+    ]);
+    assert.deepEqual(await percent(), [undefined, undefined]);
+  });
+
+  const listed = (progress: () => { done: number; total: number }) => {
+    let lists = 0;
+    const other = { id: id(), title: "Git", slug: "git" };
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      tokens: {
+        get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+      },
+      api: {
+        get: async (_s: string, path: string, schema: z.ZodType) => {
+          if (path.endsWith("/outline"))
+            return schema.parse({ course: other, sections: [] });
+          lists++;
+          return schema.parse({
+            courses: [course, { ...other, progress: progress() }],
+          });
+        },
+      },
+      last: async () => ({ courseId: course.id, lessonId: id() }),
+    } as never);
+    const others = async () => {
+      const rows = await model.children(undefined);
+      const [git] = await model.children(rows.at(-1)!);
+      return model.describe(git!).description;
+    };
+    return { model, others, other, lists: () => lists };
+  };
+
+  it("takes the server's newer numbers after a refresh", async () => {
+    let done = 1;
+    const t = listed(() => ({ done, total: 10 }));
+    assert.equal(await t.others(), "10%");
+    done = 2;
+    t.model.refresh();
+    assert.equal(await t.others(), "20%");
+  });
+
+  it("a change in a course that is not the current one reads the list again", async () => {
+    let done = 1;
+    const t = listed(() => ({ done, total: 10 }));
+    assert.equal(await t.others(), "10%");
+    done = 2;
+    t.model.refresh(t.other.id);
+    assert.equal(await t.others(), "20%");
+    assert.equal(t.lists(), 2);
+  });
+});
+
+describe("a change in the current course", () => {
+  it("reaches its row even when its lessons are not asked for", async () => {
+    // Collapsed, or the view hidden: VS Code asks for the top level only.
+    const server = {
+      courses: [{ ...course, progress: { done: 0, total: 1 } }],
+    };
+    const { model } = setup({ courses: server });
+    await dig(model);
+    server.courses[0]!.progress = { done: 1, total: 1 };
+    model.refresh(course.id);
+    const [row] = await model.children(undefined);
+    assert.equal(model.describe(row!).description, "100%");
+  });
+});
+
+describe("a finished section", () => {
+  it("is ticked; an empty one is not", async () => {
+    const done = setup({
+      lessons: [lesson({ done: true }), lesson({ done: true })],
+    });
+    const { sectionNode } = await dig(done.model);
+    assert.equal(done.model.describe(sectionNode).description, "2/2 \u2713");
+    const empty = setup({ lessons: [] });
+    const [c] = await empty.model.children(undefined);
+    const [s] = await empty.model.children(c!);
+    assert.equal(empty.model.describe(s!).description, "0/0");
+  });
+});
+
+describe("You are here", () => {
+  const here = lesson({
+    title: "Here",
+    hasNotes: true,
+    quizAssignmentId: id(),
+  });
+  const other = lesson({ title: "Other" });
+  const last =
+    (kind: string, over: Record<string, unknown> = {}) =>
+    () => ({
+      courseId: course.id,
+      lessonId: here.id,
+      kind,
+      ...over,
+    });
+
+  it("is on the lesson that holds the last opened item", async () => {
+    const { model } = setup({ lessons: [here, other], last: last("notes") });
+    const { lessonNodes } = await dig(model);
+    assert.deepEqual(
+      lessonNodes.map((n) => model.describe(n).description),
+      ["You are here", undefined],
+    );
+    const [mark, plain] = lessonNodes.map((n) => model.describe(n).resourceUri);
+    assert.deepEqual(decorationFor(mark!, { get: () => undefined }), {
+      color: "textLink.foreground",
+    });
+    assert.equal(plain, undefined);
+    // A screen reader reads the tooltip in place of the row.
+    assert.equal(model.describe(lessonNodes[0]!).tooltip, "You are here: Here");
+  });
+
+  it("a locked lesson keeps Locked", async () => {
+    const locked = lesson({
+      id: here.id,
+      locked: true,
+      lockReason: "not_in_access",
+    });
+    const { model } = setup({ lessons: [locked], last: last("notes") });
+    const { lessonNodes } = await dig(model);
+    assert.equal(model.describe(lessonNodes[0]!).description, "Locked");
+    // The title stays: a screen reader reads the tooltip in place of the row.
+    assert.match(
+      model.describe(lessonNodes[0]!).tooltip!,
+      new RegExp(`^${model.describe(lessonNodes[0]!).label}\\. `),
+    );
+  });
+
+  /** The ids from the row up to the top, as reveal walks them with getParent. */
+  const chain = (model: ReturnType<typeof setup>["model"], node: TreeNode) => {
+    const ids: string[] = [];
+    for (let n: TreeNode | undefined = node; n; n = n.parent)
+      ids.unshift(model.describe(n).id);
+    return ids;
+  };
+
+  it("finds the opened row, with the ids and parents the tree gives", async () => {
+    for (const kind of ["notes", "quiz"]) {
+      const { model, calls } = setup({
+        lessons: [other, here],
+        last: last(kind),
+      });
+      const row = await model.lastRow();
+      assert.equal(model.describe(row!).label.toLowerCase(), kind);
+      const { courseNode, sectionNode, lessonNodes } = await dig(model);
+      const [kid] = (await model.children(lessonNodes[1]!)).filter(
+        (k) => model.describe(k).label.toLowerCase() === kind,
+      );
+      assert.deepEqual(chain(model, row!), [
+        model.describe(courseNode).id,
+        model.describe(sectionNode).id,
+        model.describe(lessonNodes[1]!).id,
+        model.describe(kid!).id,
+      ]);
+      assert.equal(calls.length, 2);
+    }
+  });
+
+  it("finds a lab's row", async () => {
+    const assignmentId = id();
+    const withLab = {
+      ...here,
+      labs: [{ assignmentId, title: "Sum", kind: "node", done: false }],
+    };
+    const { model } = setup({
+      lessons: [withLab],
+      last: last("lab", { assignmentId }),
+    });
+    const row = await model.lastRow();
+    assert.equal(model.describe(row!).label, "Sum");
+  });
+
+  it("falls back to the lesson when the item left it", async () => {
+    const { model } = setup({
+      lessons: [other],
+      last: () => ({ courseId: course.id, lessonId: other.id, kind: "quiz" }),
+    });
+    const row = await model.lastRow();
+    assert.equal(model.describe(row!).label, "Other");
+  });
+
+  it("reads nothing more when the view draws at the same time", async () => {
+    const { model, calls } = setup({ lessons: [here], last: last("notes") });
+    const drawn = (async () => {
+      const [c] = await model.children(undefined);
+      await model.children(c!);
+    })();
+    const [row] = await Promise.all([model.lastRow(), drawn]);
+    assert.ok(row);
+    assert.deepEqual(calls, [
+      "/editor/courses",
+      `/editor/courses/${course.id}/outline`,
+    ]);
+  });
+
+  it("is nowhere with nothing opened, a course that left, or nobody signed in", async () => {
+    for (const opts of [
+      { last: () => undefined },
+      { last: () => ({ courseId: id(), lessonId: here.id, kind: "notes" }) },
+      { last: last("notes"), signedIn: false },
+    ]) {
+      const { model } = setup({ lessons: [here], ...opts });
+      assert.equal(await model.lastRow(), undefined);
+    }
+  });
+
+  it("is nowhere when the account changes while it is looked for", async () => {
+    let account = "a";
+    const { model } = setup({
+      lessons: [here],
+      who: () => account,
+      last: () => {
+        const item = last("notes")();
+        queueMicrotask(() => (account = "b"));
+        return item;
+      },
+    });
+    assert.equal(await model.lastRow(), undefined);
   });
 });

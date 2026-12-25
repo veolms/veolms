@@ -34,6 +34,13 @@ export interface SavedOutlines {
     courseId: string,
     outline: EditorOutline,
   ): Promise<void>;
+  /** Puts one course's newer count into the saved list, so the list is never behind an outline. */
+  writeProgress(
+    account: string,
+    site: string,
+    courseId: string,
+    progress: NonNullable<EditorCourse["progress"]>,
+  ): Promise<void>;
 }
 
 export function createSavedOutlines(root: string): SavedOutlines {
@@ -56,18 +63,34 @@ export function createSavedOutlines(root: string): SavedOutlines {
     join(dir, `${sha256(`${account}\n${site}`)}.courses.json`);
   const outlineFile = (account: string, site: string, courseId: string) =>
     join(dir, `${sha256(`${account}\n${site}\n${courseId}`)}.json`);
+  const readCourses = async (account: string, site: string) =>
+    (await read(
+      coursesFile(account, site),
+      editorCoursesSchema.shape.courses,
+    )) as EditorCourse[] | undefined;
+  // One write at a time, in the order asked: writeProgress reads the list first, and an older outline must not land last.
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = (job: () => Promise<void>): Promise<void> => {
+    const mine = last.then(job, job);
+    last = mine;
+    return mine;
+  };
   return {
-    async readCourses(account, site) {
-      return (await read(
-        coursesFile(account, site),
-        editorCoursesSchema.shape.courses,
-      )) as EditorCourse[] | undefined;
-    },
+    readCourses,
     writeCourses: (account, site, courses) =>
-      write(coursesFile(account, site), courses),
+      inTurn(() => write(coursesFile(account, site), courses)),
+    writeProgress: (account, site, courseId, progress) =>
+      inTurn(async () => {
+        const list = await readCourses(account, site);
+        const row = list?.find((c) => c.id === courseId);
+        // A list from a server that sends no progress stays as it was sent.
+        if (!row?.progress) return;
+        row.progress = progress;
+        await write(coursesFile(account, site), list);
+      }),
     readOutline: (account, site, courseId) =>
       read(outlineFile(account, site, courseId), editorOutlineSchema),
     writeOutline: (account, site, courseId, outline) =>
-      write(outlineFile(account, site, courseId), outline),
+      inTurn(() => write(outlineFile(account, site, courseId), outline)),
   };
 }

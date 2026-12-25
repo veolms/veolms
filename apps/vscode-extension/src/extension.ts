@@ -21,6 +21,7 @@ import { freePort } from "./run-check.ts";
 import { createAuth } from "./auth.ts";
 import { platformOf } from "./bridge-host.ts";
 import { createDeepLink } from "./deeplink.ts";
+import { createFollow } from "./follow.ts";
 import { openLesson } from "./open-lesson.ts";
 import { createPassedLab } from "./passed-lab.ts";
 import { createDiscovery } from "./discovery.ts";
@@ -165,7 +166,12 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   // Remembered for the account signed in now; the first Continue row reads it back.
   const remember = createRemember({
     who: (site) => tokens.account(site),
-    set: lastOpened.set,
+    set: async (site, account, item) => {
+      await lastOpened.set(site, account, item);
+      // The course list moves "You are here" and goes to the opened row.
+      model.redraw();
+      follow.show();
+    },
   });
   // The last "Download for offline" result per section: shown on its row until VS Code restarts.
   const downloads = createDownloadNotes();
@@ -288,6 +294,10 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     sectionFailed: (site, sectionId) =>
       downloads.get(site, sectionId)?.failed ?? [],
     continueRow: (site, only) => continuing.row(site, only),
+    last: async (site) => {
+      const account = await tokens.account(site);
+      return account === undefined ? undefined : lastOpened.get(site, account);
+    },
     loaded: passedLab.outline,
     sites,
     tokens,
@@ -322,6 +332,16 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   const treeView = vscode.window.createTreeView(id("courses"), {
     treeDataProvider: provider,
   });
+  const follow = createFollow({
+    visible: () => treeView.visible,
+    find: model.lastRow,
+    reveal: (row, focus) =>
+      treeView.reveal(row, { select: true, focus, expand: true }),
+    log: (line) => output.appendLine(line),
+  });
+  context.subscriptions.push(
+    treeView.onDidChangeVisibility(follow.visibilityChanged),
+  );
   const syncDescription = () =>
     void model.viewDescription().then((text) => {
       treeView.description = text;
@@ -675,6 +695,11 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
       openQuiz: (a) => quiz.openQuiz(a),
       openPanel: (a) => panel.open(a),
       quizOpened: (a) => labs.quizOpened(a),
+      outline: (site, courseId, reread) =>
+        model.outline(site, courseId, reread),
+      openLab: (a) => labs.openLab(a),
+      showInfo,
+      showError,
     });
   const deepLink = createDeepLink({
     fixedSite,
@@ -1221,12 +1246,14 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     }),
     vscode.commands.registerCommand(id("runFile"), labs.runFile),
     vscode.commands.registerCommand(id("reload"), () => panel.reload()),
-    vscode.commands.registerCommand(id("showView"), () =>
-      vscode.commands.executeCommand(
+    vscode.commands.registerCommand(id("showView"), async () => {
+      await vscode.commands.executeCommand(
         `workbench.view.extension.${FLAVOUR.name}`,
-      ),
-    ),
+      );
+      follow.show(true);
+    }),
   );
+  follow.show();
   // After the commands are registered: a resumed request can run one of them.
   void labs.resume();
   // This window already had the practice folder open, and another one asked for a lab in it.

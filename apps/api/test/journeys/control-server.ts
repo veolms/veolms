@@ -623,20 +623,30 @@ export function startControlServer(
     // A published function lab on a lesson: the starter code fails its
     // tests and the given answer passes them, as a lab is published.
     "POST /note-labs": async (_url, request) => {
-      const { courseId, lessonId, title, statement, starter, answer, entry } =
-        (await readJson(request)) as {
-          courseId: string;
-          lessonId: string;
-          title: string;
-          statement: string;
-          starter: string;
-          answer: string;
-          entry: { file: string; name: string };
-        };
+      const {
+        courseId,
+        lessonId,
+        title,
+        statement,
+        starter,
+        answer,
+        entry,
+        noteOnly,
+      } = (await readJson(request)) as {
+        courseId: string;
+        lessonId: string;
+        title: string;
+        statement: string;
+        starter: string;
+        answer: string;
+        entry: { file: string; name: string };
+        /** Not in the learners' lab lists: opened from the notes only. */
+        noteOnly?: boolean;
+      };
       const author = await staff();
       const created = await author.post<{ id: string }>(
         `/v1/courses/${courseId}/coding-exercises`,
-        { lessonId, title, kind: "function" },
+        { lessonId, title, kind: "function", noteOnly },
       );
       if (created.status !== 201 || !created.body.data) {
         throw new Error(`Creating the lab answered ${created.status}`);

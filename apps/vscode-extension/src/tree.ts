@@ -27,6 +27,11 @@ export class CoursesTreeProvider
     return this.model.children(node);
   }
 
+  /** For `reveal`. */
+  getParent(node: TreeNode): TreeNode | undefined {
+    return node.parent;
+  }
+
   getTreeItem(node: TreeNode): vscode.TreeItem {
     const view = this.model.describe(node);
     const item = new vscode.TreeItem(view.label, STATES[view.collapsible]);

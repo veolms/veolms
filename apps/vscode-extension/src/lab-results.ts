@@ -1,4 +1,4 @@
-import { LAB_SCHEME, type LabArgs } from "./tree-model.ts";
+import { HERE_SCHEME, LAB_SCHEME, type LabArgs } from "./tree-model.ts";
 
 export interface LabResult {
   passed: number;
@@ -38,17 +38,22 @@ export type LabResults = ReturnType<typeof createLabResults>;
 
 const checks = (n: number) => `${n} ${n === 1 ? "check" : "checks"} failing`;
 
-/** The badge on a lab row in the list: the failing count. A passed lab has its green icon and no second mark. */
+/**
+ * The badge on a lab row in the list: the failing count. A passed lab has its green icon and no second mark.
+ * The lesson the learner is in is written in blue.
+ */
 export function decorationFor(
   uri: string,
   results: Pick<LabResults, "get">,
-): { badge: string; color?: string; tooltip: string } | undefined {
+): { badge?: string; color?: string; tooltip?: string } | undefined {
   let url: URL;
   try {
     url = new URL(uri);
   } catch {
     return undefined;
   }
+  if (url.protocol === `${HERE_SCHEME}:`)
+    return { color: "textLink.foreground" };
   if (url.protocol !== `${LAB_SCHEME}:`) return undefined;
   // VS Code writes the address back with the "=" encoded.
   if (decodeURIComponent(url.search) === "?done=1") return undefined;
