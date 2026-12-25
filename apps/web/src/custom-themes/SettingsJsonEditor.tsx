@@ -210,6 +210,8 @@ export default function SettingsJsonEditor({
   const revertRequestIdRef = useRef(0);
   const renameEditRef = useRef<RenameEdit | null>(null);
   const renameEditIdRef = useRef(0);
+  const editingNameRef = useRef(editingName);
+  editingNameRef.current = editingName;
   // The latest values, for async callbacks that must not compare against the
   // render that started them (a save can finish after more typing).
   const textRef = useRef(text);
@@ -387,6 +389,7 @@ export default function SettingsJsonEditor({
     setNotice(null);
     setActionError(null);
     setSelectedRevisionId(null);
+    setHistoryOpen(false);
     clearRenameEdit();
     setRevertingRevisionId(null);
     setBaseLoading(false);
@@ -992,12 +995,16 @@ export default function SettingsJsonEditor({
       return;
     }
     setRenameError(null);
+    const submittedName = editingName;
     renameSettingsRevision.mutate(
-      { accountId: requestAccount, revisionId, name: editingName },
+      { accountId: requestAccount, revisionId, name: submittedName },
       {
         onSuccess: () => {
           if (renameEditRef.current?.id !== edit.id) return;
           if (!isCurrentAccount(edit.accountId, edit.accountGeneration)) return;
+          // Keep the field open when the learner changed the name again while
+          // this save was in flight; their newest text is what they mean to save.
+          if (editingNameRef.current !== submittedName) return;
           clearRenameEdit();
         },
         onError: (error) => {

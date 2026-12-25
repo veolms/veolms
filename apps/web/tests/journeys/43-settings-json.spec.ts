@@ -493,7 +493,7 @@ test("a stale identity hint cannot supply another account's applied theme", asyn
   expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 });
 
-test("choosing a built-in palette takes over from the applied theme and stays selected after reload", async ({
+test("choosing a built-in palette replaces the applied theme and updates settings.json", async ({
   page,
   academy,
 }) => {
