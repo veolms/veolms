@@ -218,6 +218,33 @@ test("an admin cancels the mention picker with Escape without losing a reply", a
   );
 });
 
+test("a long message shows its link folded, also after a lone ```", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { box } = await openGroupChat(page, request, academy, ["JohnSmith"]);
+  const link = page
+    .getByRole("log", { name: "Messages" })
+    .getByRole("link", { name: "https://example.com/guide" });
+  const code = page.getByRole("log", { name: "Messages" }).locator("pre");
+  const long = "and so on ".repeat(100);
+
+  await box.fill(
+    `Use \`\`\` to start a block. Visit https://example.com/guide ${long}`,
+  );
+  await box.press("Enter");
+  await expect(page.getByRole("button", { name: "Read more" })).toBeVisible();
+  await expect(link).toBeVisible();
+  await expect(code).toHaveCount(0);
+
+  // A block the fold cuts through is still drawn as one.
+  await box.fill(`\`\`\`\n${long}\n\`\`\``);
+  await box.press("Enter");
+  await expect(code).toBeVisible();
+  await expect(page.getByRole("button", { name: "Read more" })).toHaveCount(2);
+});
+
 test("the menu of a message on its way stays open when it is delivered", async ({
   page,
   request,
