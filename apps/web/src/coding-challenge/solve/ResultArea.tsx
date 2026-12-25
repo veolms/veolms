@@ -95,7 +95,10 @@ export function ResultArea({
   if (
     submitted?.serverState === "sending" ||
     submitted?.serverState === "checking"
-  )
+  ) {
+    // The bar above says why it could not be sent, so nothing is being checked.
+    if (["saving", "updated", "error"].includes(work.outcome?.kind ?? ""))
+      return <TestList tests={report.tests} />;
     return (
       <>
         <Heading>
@@ -107,6 +110,7 @@ export function ResultArea({
         </p>
       </>
     );
+  }
   if (submitted?.serverState === "error")
     return <p className={LINE}>{COULD_NOT_CHECK_TEXT}</p>;
   return (

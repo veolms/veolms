@@ -205,6 +205,9 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
   const qc = useQueryClient();
   const userId = useCurrentUser().data?.id;
   return useMutation({
+    // Offline it must fail at once, not wait: useSubmitWithRetry then tells the
+    // learner, keeps the submit on the device and sends it when back online.
+    networkMode: "always",
     mutationFn: (payload: SubmitCodingRequest) =>
       codingPracticeService.submit(lesson!.assignment.id, payload),
     // The list shows the new status at once. For a node or function lab
