@@ -22,6 +22,7 @@ import {
 } from "../../coding-practice/learner/deviceStore";
 import { useDeviceKey } from "../../coding-practice/learner/useDeviceKey";
 import { hintIsOpen } from "../../coding-practice/learner/hints";
+import { HintText } from "../../coding-practice/learner/HintText";
 import { FileViewer } from "../../coding-practice/learner/ProblemPane";
 import { PracticeMarkdown } from "../../coding-practice/shared/PracticeMarkdown";
 import { getApiError } from "../../lib/api-error";
@@ -323,14 +324,11 @@ function HintStep({ lesson }: { lesson: CodingLesson }) {
               {index < shown ? (
                 <div className="rounded-xl bg-(--surface) px-3.75 py-3 text-[0.9375rem]">
                   <b className="block text-sm">Hint {index + 1}</b>
-                  {hint.body ? (
-                    <PracticeMarkdown
-                      text={hint.body}
-                      label={`Hint ${index + 1}`}
-                    />
-                  ) : (
-                    <LoadingSpinnerIcon size={16} />
-                  )}
+                  <HintText
+                    lesson={lesson}
+                    hint={hint}
+                    label={`Hint ${index + 1}`}
+                  />
                 </div>
               ) : !hintIsOpen(hint, lesson.state) ? (
                 <Closed>

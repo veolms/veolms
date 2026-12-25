@@ -30,6 +30,7 @@ import {
 } from "../../services/coding-challenge";
 import { ChallengeState } from "../shared/ChallengeState";
 import { challengePath, plural, viewPath } from "../shared/challenge";
+import { MinutesLeft } from "../shared/MinutesLeft";
 import "../shared/challenge.css";
 import { useLessonFacts, type LessonFacts } from "../video/useLessonFacts";
 import {
@@ -521,6 +522,14 @@ function StageHome({
     );
   } else {
     const planned = me.status === "planned" && me.startsOn;
+    // A timed day has its own clock: no other time beside it.
+    const timed =
+      me.mock &&
+      (me.mock.endsAt ? (
+        <MinutesLeft endsAt={me.mock.endsAt} />
+      ) : me.mock.day === today ? (
+        `Day ${today} is timed`
+      ) : null);
     heading = isCurrent
       ? `Day ${today} of ${phase!.toDay}`
       : stage.done
@@ -538,7 +547,7 @@ function StageHome({
           : stage.done || !isCurrent
             ? `${plural(stage.passed, "problem")} solved`
             : unsolved.length > 0
-              ? `${minutesLeft} min left in Day ${today}`
+              ? (timed ?? `${minutesLeft} min left in Day ${today}`)
               : `Day ${today} is done`}
       </StagePill>
     );
@@ -648,7 +657,7 @@ function QuickCheckBox({ slug, opens }: { slug: string; opens: string }) {
       {data.running
         ? `Solve them all and ${opens} open.`
         : data.status === "tomorrow"
-          ? `Your last try missed some topics. A new one opens ${nextTryText(data.nextTryOn!)}.`
+          ? `Your last try missed some topics. A new one opens ${nextTryText(data.nextTryAt!)}.`
           : `${countWord(data.topics.length)} questions, about ${data.minutes} min. Get them all right and ${opens} open now.`}
     </NoticeBox>
   );

@@ -20,7 +20,6 @@ import { Brick, Facts, Segments } from "../shared/bits";
 import { challengeIcon } from "../shared/ChallengeIcon";
 import { KeyLink } from "../shared/KeyLink";
 import { problemLink, viewPath } from "../shared/challenge";
-import { MinutesLeft } from "../shared/MinutesLeft";
 import {
   clock,
   dayProblems,
@@ -111,7 +110,6 @@ export function UpNextProblem({
             {at < 0
               ? "Part 2: Make it fast"
               : `Problem ${at + 1} of ${problems.length} today`}
-            {mock?.endsAt ? <MinutesLeft endsAt={mock.endsAt} /> : null}
           </>
         ) : (
           `Next up, Day ${item.day}`

@@ -9,13 +9,13 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  Link,
   useLocation,
   useNavigate,
   useParams,
   useSearchParams,
 } from "react-router";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
+import { LockSimpleIcon as Lock } from "@phosphor-icons/react/LockSimple";
 import {
   CHALLENGE_ERROR_CODES,
   challengePickRequiredDetailsSchema,
@@ -39,6 +39,7 @@ import {
 } from "../../coding-challenge/shared/challenge";
 import type { SolveQuestion } from "../../coding-challenge/solve/useSolve";
 import { useCurrentUser } from "../../services/auth";
+import { useDeviceAccount } from "../learner/useDeviceKey";
 import {
   useCodingPractice,
   useCoursePractice,
@@ -113,7 +114,8 @@ export function PracticeQuestionPage() {
     ),
   );
   const account = useCurrentUser();
-  const visit = `${account.data?.id ?? ""}:${questionId}`;
+  const accountId = useDeviceAccount();
+  const visit = `${accountId ?? ""}:${questionId}`;
   // The screen that opened stays: an answer that comes later (the lookup
   // failed at first, and is asked again after a submit) must not take the
   // result, the console or a running check away with it.
@@ -214,7 +216,8 @@ export function PracticeQuestionPage() {
         }
       : null;
 
-  if (!settled && !choosing && practice.data) opened.current = { visit, slug };
+  if (!settled && !choosing && practice.data && accountId)
+    opened.current = { visit, slug };
 
   let body;
   if (choosing || (thread && practice.isLoading))
@@ -257,33 +260,55 @@ export function PracticeQuestionPage() {
     );
   else if (practice.isLoading) body = <Waiting label="Opening the question" />;
   // A failed re-read keeps the question that is open.
-  else if (!practice.data) {
-    const error = getApiError(practice.error);
-    body = (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-        <p className="max-w-md text-sm text-(--text-secondary)">
-          {error.status === 401
-            ? "Sign in to practise."
-            : error.status === 404
-              ? "This question is not available any more."
-              : error.status === 403
-                ? error.message
-                : error.message}
-        </p>
-        {door && home ? (
-          <Link
-            to={home}
-            className="text-sm font-semibold text-(--text) underline"
+  // Nor does it open while nobody knows whose code to keep.
+  else if (!practice.data || !accountId) {
+    const error = getApiError(practice.error ?? account.error);
+    body =
+      home && door ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-(--text)">
+          <Lock
+            size={40}
+            weight="fill"
+            aria-hidden="true"
+            className="mb-1 text-(--muted)"
+          />
+          <h1 className="text-xl font-bold tracking-[-0.015em]">
+            This problem is still closed
+          </h1>
+          <p className="max-w-md text-base text-(--text-secondary)">
+            {error.message}
+          </p>
+          <Button
+            className="mt-3 h-11! px-5! text-base! font-bold!"
+            onClick={() =>
+              returnPath === home && canStepBack(location.state)
+                ? navigate(-1)
+                : navigate(home, { replace: true })
+            }
           >
             Go to the challenge
-          </Link>
-        ) : null}
-        <Button variant="quiet" elevation="flat" onClick={close}>
-          <ArrowLeft size={16} weight="bold" aria-hidden="true" />
-          Back
-        </Button>
-      </div>
-    );
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+          <p className="max-w-md text-sm text-(--text-secondary)">
+            {error.status === 401
+              ? "Sign in to practise."
+              : error.status === 404
+                ? "This question is not available any more."
+                : error.status === 403
+                  ? error.message
+                  : error.message}
+          </p>
+          {practice.data ? (
+            <Button onClick={() => void account.refetch()}>Try again</Button>
+          ) : null}
+          <Button variant="quiet" elevation="flat" onClick={close}>
+            <ArrowLeft size={16} weight="bold" aria-hidden="true" />
+            Back
+          </Button>
+        </div>
+      );
   } else if (solving) {
     body = (
       <Suspense fallback={<Waiting label="Opening the editor" />}>

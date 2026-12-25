@@ -98,6 +98,7 @@ export function useSolve(
     list,
     setList,
     leave,
+    goBack,
     side: {
       assignmentId,
       patternWords: secret

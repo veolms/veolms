@@ -1,5 +1,6 @@
 import type { ChallengePickRequiredDetails } from "@veolms/contracts";
 import { useRef, useState } from "react";
+import { MinutesLeft } from "../shared/MinutesLeft";
 import { PatternPick } from "./PatternPick";
 import { ProblemSide } from "./ProblemSide";
 import { SolveFrame } from "./SolveFrame";
@@ -28,13 +29,18 @@ export function PickScreen({
   const solve = useSolve(question, null, false);
   const panel = useRef<HTMLElement>(null);
   const [view, setView] = useState<"problem" | "pattern">("problem");
-  const item = question.challenge?.item;
+  const { item, mockEndsAt } = question.challenge ?? {};
   return (
     <SolveFrame
       label={details.title}
       panelRef={panel}
       plan={solve.plan}
       onBack={solve.leave}
+      timer={
+        mockEndsAt ? (
+          <MinutesLeft endsAt={mockEndsAt} className="px-3 text-sm" />
+        ) : null
+      }
       onList={solve.me ? () => solve.setList(true) : undefined}
       view={view}
       views={VIEWS}

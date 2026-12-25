@@ -501,6 +501,8 @@ export const challengeMeResponseSchema = z.strictObject({
       minutes: z.number().int(),
       startedAt: z.iso.datetime().nullable(),
       endsAt: z.iso.datetime().nullable(),
+      /** To count down by the server's clock, not the device's. */
+      serverNow: z.iso.datetime(),
     })
     .nullable(),
   phases: z.array(
@@ -635,6 +637,7 @@ export const assignmentChallengeResponseSchema = z.strictObject({
       /** What the learner locked, with nothing said about it being right. */
       pick: patternRefSchema.nullable(),
       mockEndsAt: z.iso.datetime().nullable(),
+      serverNow: z.iso.datetime(),
       /** The answer was opened before the problem was solved. */
       solutionViewed: z.boolean(),
       /** The lesson that teaches the pattern, once the learner may know it. */
@@ -696,7 +699,7 @@ export const challengeBasicsResponseSchema = z.strictObject({
 export const challengeQuickCheckResponseSchema = z.strictObject({
   /**
    * `not_needed`: Day 1 is open already. `unavailable`: there is none for this
-   * learner now. `tomorrow`: a new try opens on `nextTryOn`.
+   * learner now. `tomorrow`: a new try opens at `nextTryAt`.
    */
   status: z.enum([
     "ready",
@@ -706,7 +709,7 @@ export const challengeQuickCheckResponseSchema = z.strictObject({
     "not_needed",
     "unavailable",
   ]),
-  nextTryOn: isoDay.nullable(),
+  nextTryAt: z.iso.datetime().nullable(),
   topics: z.array(
     z.strictObject({
       key: z.string(),

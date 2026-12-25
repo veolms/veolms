@@ -499,6 +499,29 @@ await test("the ranking reads one first pass per learner and problem, page by pa
     assert.equal(new Date(row.receivedAt).toISOString(), row.receivedAt);
 });
 
+await test("part 2 opens with the learner's own passed answer to part 1", async () => {
+  const fast = await createLab(flow, admin, course, day1, "Add, but fast");
+  const file = definition();
+  file.items.push({
+    day: 1,
+    position: 2,
+    assignmentId: fast.assignmentId,
+    patternKey: "aa",
+    type: "core",
+    partOneAssignmentId: A,
+  });
+  await importFile(file);
+  const { client } = await newLearner();
+  await solve(client, A);
+  const files = [{ path: "index.js", content: RIGHT }];
+  const { draft } = ok(await openLab(client, fast.assignmentId));
+  assert.deepEqual(draft?.files, files);
+  assert.ok(
+    Date.parse(draft!.updatedAt) < Date.parse("2000-01-01"),
+    "older than anything typed there",
+  );
+});
+
 /** Counts the numbers whose opposite is in the list: once, or by every pair. */
 const FAST = `exports.pairs = (list) => {
   const seen = new Set(); let found = 0;

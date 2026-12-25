@@ -239,6 +239,8 @@ interface CommentCardProps {
    * to its edges, while the entry's content stays in line with the others.
    */
   showHighlightedLabel?: boolean;
+  /** Its look while highlighted, where it is not the usual bar. */
+  highlightClass?: string;
   /**
    * The link that led here, while its highlight stands: a reply in this
    * comment to show and highlight as well, and whether it came from an
@@ -294,6 +296,7 @@ export const CommentCard = React.memo(function CommentCard({
   isHighlighted = false,
   onHighlightShown,
   showHighlightedLabel = false,
+  highlightClass = "max-sm:mt-4 bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] shadow-[inset_3px_0_0_var(--accent)]",
   linkedHighlight = null,
   constrainToContainer = false,
   showReplies = false,
@@ -781,7 +784,7 @@ export const CommentCard = React.memo(function CommentCard({
       data-tap-gesture=""
       style={tapGestures.style}
       onMouseDown={tapGestures.onMouseDown}
-      className={`relative ${constrainToContainer ? "-mx-(--learning-lesson-content-inset) px-(--learning-lesson-content-inset) py-3.5 sm:py-4" : "-mx-3 px-3 py-3.5 sm:-mx-4 sm:px-4 sm:py-4"} ${hasReplies ? "cursor-pointer transition-[background-color,box-shadow] duration-200 ease-out hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] active:bg-[color-mix(in_srgb,var(--text)_7%,transparent)]" : ""} ${isDeepLinkTarget ? "focus:outline-2 focus:outline-offset-2 focus:outline-(--accent)" : ""} ${deletion.hidden ? "min-h-19" : ""} ${showHighlightedLabel ? `max-sm:mt-4 bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] shadow-[inset_3px_0_0_var(--accent)]` : ""}`}
+      className={`relative ${constrainToContainer ? "-mx-(--learning-lesson-content-inset) px-(--learning-lesson-content-inset) py-3.5 sm:py-4" : "-mx-3 px-3 py-3.5 sm:-mx-4 sm:px-4 sm:py-4"} ${hasReplies ? "cursor-pointer transition-[background-color,box-shadow] duration-200 ease-out hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] active:bg-[color-mix(in_srgb,var(--text)_7%,transparent)]" : ""} ${isDeepLinkTarget ? "focus:outline-2 focus:outline-offset-2 focus:outline-(--accent)" : ""} ${deletion.hidden ? "min-h-19" : ""} ${showHighlightedLabel ? highlightClass : ""}`}
       onPointerDown={(event) => {
         pressStartRef.current = { x: event.clientX, y: event.clientY };
       }}

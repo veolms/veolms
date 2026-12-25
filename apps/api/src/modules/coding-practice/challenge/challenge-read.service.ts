@@ -151,6 +151,7 @@ export function createChallengeRead({
       isManager,
       completions,
       mockStarts,
+      now: clock.now(),
     });
   }
 
@@ -208,6 +209,7 @@ export function createChallengeRead({
         slug: challenge.slug,
         assignmentId,
         mockStarts: await repo.listMockStarts(database, actor.id, challenge.id),
+        now: clock.now(),
         lessons: new Map(
           lessons
             .filter((lesson) => lesson.is_published)

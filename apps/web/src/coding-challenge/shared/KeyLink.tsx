@@ -22,8 +22,16 @@ export function KeyButton({
   children,
   ...props
 }: ComponentProps<typeof Button>) {
+  const ref = useRef<HTMLButtonElement>(null);
+  // A click, so a disabled button stays one.
+  const pressed = useEnterKeyAction(ref, () => ref.current?.click());
   return (
-    <Button {...props} className={cn(SIZE, enterKeyClasses, className)}>
+    <Button
+      {...props}
+      ref={ref}
+      data-pressed={pressed || undefined}
+      className={cn(SIZE, enterKeyClasses, className)}
+    >
       {children}
       <EnterSign />
     </Button>

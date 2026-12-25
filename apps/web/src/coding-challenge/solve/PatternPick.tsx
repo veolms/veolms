@@ -10,7 +10,7 @@ import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { useSessionStorageState } from "../../learning/useSessionStorageState";
 import { clearSessionCache } from "../../lib/session-cache";
 import { cn } from "../../lib/utils";
-import { useCurrentUser } from "../../services/auth";
+import { useDeviceAccount } from "../../coding-practice/learner/useDeviceKey";
 import {
   getChallengeError,
   useLockPatternPick,
@@ -54,7 +54,7 @@ export function PatternPick({
   onOpen: () => void;
 }) {
   // Kept for the tab, per account: Back or a reload keeps the typed words.
-  const userId = useCurrentUser().data?.id;
+  const userId = useDeviceAccount();
   const draftKey = `veolms:pattern-pick:${userId}:${assignmentId}`;
   const [{ choice, reason }, setDraft] = useSessionStorageState(
     draftKey,
@@ -180,7 +180,8 @@ export function PatternPick({
           placeholder="One sentence is enough"
           className="block w-full resize-y rounded-xl border-0 bg-(--surface) px-3.75 py-3.25 text-base! leading-relaxed! text-(--text) ring-1 ring-[color-mix(in_srgb,var(--text)_16%,transparent)] outline-none ring-inset placeholder:text-(--soft) focus-visible:ring-2 focus-visible:ring-(--accent)"
         />
-        <div className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-3">
+        {/* On a phone the button is last: the dock covers what is under it. */}
+        <div className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-3 @max-[47.5rem]:flex-col-reverse @max-[47.5rem]:items-stretch">
           <Button
             type="submit"
             className="h-11.5! px-5! text-base! font-bold! @max-[47.5rem]:w-full"

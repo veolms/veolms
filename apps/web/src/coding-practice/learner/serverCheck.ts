@@ -1,4 +1,5 @@
 import type { CodingTestResult, SubmitCodingResponse } from "@veolms/contracts";
+import { clockTime } from "../../editing/drafts/keptTime";
 import type { RunReport } from "../runner/runner";
 
 // The web's page titles spell the academy's name out the same way (root.tsx).
@@ -16,12 +17,7 @@ export function keptWords({
   passed: boolean;
   sendAt?: number;
 }) {
-  const at =
-    sendAt &&
-    new Date(sendAt).toLocaleTimeString([], {
-      hour: "numeric",
-      minute: "2-digit",
-    });
+  const at = sendAt && clockTime(new Date(sendAt));
   return {
     title: passed ? "Passed on this device. Not sent yet." : "Not sent yet.",
     text: at

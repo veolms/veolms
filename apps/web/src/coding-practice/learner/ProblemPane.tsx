@@ -36,6 +36,7 @@ import {
 import { serverCasesOf } from "../runner/ServerCases";
 import { PracticeMarkdown } from "../shared/PracticeMarkdown";
 import { hintIsOpen } from "./hints";
+import { HintText } from "./HintText";
 import { readOpenedHints, writeOpenedHints } from "./deviceStore";
 import { useDeviceKey } from "./useDeviceKey";
 import {
@@ -173,7 +174,7 @@ function DescriptionExtras({ lesson }: { lesson: CodingLesson }) {
                 : `after ${left} more failed submit${left === 1 ? "" : "s"}`
             }
           >
-            <PracticeMarkdown text={hint.body} label={`Hint ${index + 1}`} />
+            <HintText lesson={lesson} hint={hint} label={`Hint ${index + 1}`} />
           </Disclosure>
         );
       })}

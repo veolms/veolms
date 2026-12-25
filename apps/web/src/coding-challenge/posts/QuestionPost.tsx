@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { getApiError } from "../../lib/api-error";
 import { CommentCard, InlineEditForm } from "../../learning/CommentCard";
+import { LESSON_CARD_ACTIVE_SURFACE } from "../../learning/lessonCardSurfaces";
 import {
   createDiscussionDraft,
   type DiscussionDraft,
@@ -137,6 +138,7 @@ export function QuestionPost({
           showReplies={replying && (comment.replies ?? 0) > 0}
           isDeepLinkTarget={isLinked}
           showHighlightedLabel={isLinked}
+          highlightClass={`rounded-xl outline-none! ${LESSON_CARD_ACTIVE_SURFACE}`}
           isHighlighted={isLinked && !pulsed}
           onHighlightShown={() => setPulsed(true)}
           linkedHighlight={

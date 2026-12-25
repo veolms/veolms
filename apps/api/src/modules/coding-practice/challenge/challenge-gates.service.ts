@@ -198,7 +198,7 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
       CODES.prerequisite,
       state.courseTitle && state.total > 0
         ? // The words the pages have for it too.
-          `This opens after the ${state.days} Days or the quick check.`
+          `It opens after the ${state.days} Days or the quick check.`
         : "The course that comes first is not open right now, so this cannot open yet.",
       {
         ...state,
@@ -268,7 +268,7 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
     return refusal(
       CODES.phaseLocked,
       missing.length > 0
-        ? `This opens after Day ${before?.toDay}${needed > 0 ? ` and ${needed} ${needed === 1 ? "pattern" : "patterns"}` : ""}.`
+        ? `It opens after Day ${before?.toDay}${needed > 0 ? ` and ${needed} ${needed === 1 ? "pattern" : "patterns"}` : ""}.`
         : `Start ${title} to open this problem.`,
       {
         slug: challenge.slug,
@@ -326,7 +326,7 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
       const { title } = progress.items.find(
         (other) => other.assignment_id === waitingFor,
       )!;
-      throw refusal(CODES.itemLocked, `This opens when "${title}" passes.`, {
+      throw refusal(CODES.itemLocked, `It opens when "${title}" passes.`, {
         slug: challenge.slug,
         challengeTitle: definition.title,
         waitingFor: { assignmentId: waitingFor, title },

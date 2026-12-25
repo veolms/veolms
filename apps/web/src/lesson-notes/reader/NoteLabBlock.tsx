@@ -7,6 +7,7 @@ import { practicePath } from "../../coding-practice/lab/practicePaths";
 import { CODE_TONES, FOCUS_RING } from "../../coding-practice/shared/ui";
 import { getApiError } from "../../lib/api-error";
 import { useCurrentUser } from "../../services/auth";
+import { useDeviceAccount } from "../../coding-practice/learner/useDeviceKey";
 import { useCodingPractice } from "../../services/coding-practice";
 import { STAGE_TONES } from "../../quizzes/attempt/QuizStage";
 import { useNearViewport } from "./useNearViewport";
@@ -91,6 +92,7 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
   const location = useLocation();
   // This device keeps the learner's code under their account.
   const account = useCurrentUser();
+  const accountId = useDeviceAccount();
   const practice = useCodingPractice(near ? assignmentId : null);
   const lesson = practice.data;
   const fullLabState = {
@@ -129,12 +131,15 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
         ) : null}
       </div>
     );
-  } else if (!lesson || !exercise || account.isPending) {
+  } else if (!lesson || !exercise || !accountId) {
     body = (
       <ClosedLine
         title="Coding lab"
         meta="Try it here"
-        onOpen={() => setOpened(true)}
+        onOpen={() => {
+          setOpened(true);
+          if (account.isError) void account.refetch();
+        }}
       />
     );
   } else if (!fitsInNote(lesson)) {
@@ -178,7 +183,7 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
       >
         <NoteLabPanel
           // A new version of the exercise, or another account, starts afresh.
-          key={`${account.data?.id ?? ""}:${lesson.assignment.id}:${lesson.exercise.versionId}`}
+          key={`${accountId}:${lesson.assignment.id}:${lesson.exercise.versionId}`}
           lesson={lesson}
           fullLabPath={courseSlug ? fullLabPath : undefined}
           fullLabState={fullLabState}

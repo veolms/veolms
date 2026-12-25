@@ -14,7 +14,7 @@ import {
   sectionHue,
 } from "../shared/ChallengeIcon";
 import { solvePath } from "../shared/challenge";
-import { KeyLink } from "../shared/KeyLink";
+import { KeyButton, KeyLink } from "../shared/KeyLink";
 import { Medal } from "../shared/Medal";
 import type { SolvePlan } from "./useSolvePlan";
 
@@ -33,6 +33,7 @@ export function SolvedBox({
   challenge,
   me,
   linkState,
+  onBack,
   onCompare,
 }: {
   headingRef?: Ref<HTMLHeadingElement>;
@@ -44,6 +45,8 @@ export function SolvedBox({
   me: ChallengeMeResponse | undefined;
   /** Carried on, so leaving still leads to where the learner came from. */
   linkState: unknown;
+  /** A step back where the way out is the page before this one. */
+  onBack: () => void;
   /** Null: there is no answer to compare with. */
   onCompare: (() => void) | null;
 }) {
@@ -97,9 +100,7 @@ export function SolvedBox({
             Next: {plan.next.title}
           </KeyLink>
         ) : plan ? (
-          <KeyLink to={plan.back.to} replace>
-            {plan.back.words}
-          </KeyLink>
+          <KeyButton onClick={onBack}>{plan.back.words}</KeyButton>
         ) : null}
         {partTwo?.open && !partTwo.passed && me ? (
           <Link

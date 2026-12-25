@@ -18,7 +18,7 @@ import { codingPracticeService } from "./coding-practice.service";
 export const VERSION_CHANGED = "CODING_VERSION_CHANGED";
 /** For an answer that waited until its question was another one. */
 export const OUTDATED_TEXT =
-  "The question changed before your last answer reached us, so that answer did not count. Your code is still here. Check it and submit again.";
+  "The question changed before your last answer reached us, so that answer did not count. Your code is saved. Check it and submit again.";
 
 /**
  * Whether a submit can never count, however often it is sent. A 409 is often
@@ -67,7 +67,7 @@ export async function sendKeptSubmits(
       if (!isStillSignedIn()) return;
       if (
         !kept ||
-        refusedNow.has(assignmentId) ||
+        refusedNow.has(kept.attemptId ?? assignmentId) ||
         openSubmitScreens.has(assignmentId) ||
         queryClient.isMutating({ mutationKey: submitKeyOf(assignmentId) })
       )
@@ -92,11 +92,16 @@ export async function sendKeptSubmits(
         if (isRefusedForGood(error)) {
           forget();
           onLost(
-            error.code === VERSION_CHANGED ? OUTDATED_TEXT : error.message,
+            error.code === VERSION_CHANGED
+              ? OUTDATED_TEXT
+              : `An answer you gave earlier did not count. ${error.message}`,
           );
-        } else if (error.status === 409) refusedNow.add(assignmentId);
-        // No connection, or a server in trouble: the next look tries again.
-        else return;
+        } else if (error.status === 409) {
+          refusedNow.add(kept.attemptId ?? assignmentId);
+        } else {
+          // No connection, or a server in trouble: the next look tries again.
+          return;
+        }
       }
     }
   } finally {

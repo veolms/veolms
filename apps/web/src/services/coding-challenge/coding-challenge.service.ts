@@ -16,6 +16,7 @@ import {
   type PatternPickRequest,
 } from "@veolms/contracts";
 import { api, getApiError } from "../../lib/api-client";
+import { serverClockOffsetMs } from "../../quizzes/quizDraft";
 
 const id = encodeURIComponent;
 const bySlug = (slug: string) => `/challenges/${id(slug)}`;
@@ -34,13 +35,28 @@ export function getChallengeError(error: unknown) {
   return { ...apiError, details: body?.error?.details };
 }
 
+/** The server's moment on this device's clock, which may be off. */
+const onDeviceClock = (at: string | null, serverNow: string) =>
+  at &&
+  new Date(
+    Date.parse(at) - serverClockOffsetMs(serverNow, Date.now()),
+  ).toISOString();
+
 export const codingChallengeService = {
   getOverview: async (slug: string) =>
     challengeOverviewResponseSchema.parse(await api.get<unknown>(bySlug(slug))),
-  getMe: async (slug: string) =>
-    challengeMeResponseSchema.parse(
+  getMe: async (slug: string) => {
+    const me = challengeMeResponseSchema.parse(
       await api.get<unknown>(`${bySlug(slug)}/me`),
-    ),
+    );
+    const { mock } = me;
+    return mock
+      ? {
+          ...me,
+          mock: { ...mock, endsAt: onDeviceClock(mock.endsAt, mock.serverNow) },
+        }
+      : me;
+  },
   getBasics: async (slug: string) =>
     challengeBasicsResponseSchema.parse(
       await api.get<unknown>(`${bySlug(slug)}/basics`),
@@ -67,10 +83,17 @@ export const codingChallengeService = {
     courseChallengeResponseSchema.parse(
       await api.get<unknown>(`${byCourse(courseId)}/me`),
     ),
-  getAssignmentChallenge: async (assignmentId: string) =>
-    assignmentChallengeResponseSchema.parse(
+  getAssignmentChallenge: async (assignmentId: string) => {
+    const { challenge } = assignmentChallengeResponseSchema.parse(
       await api.get<unknown>(`${byAssignment(assignmentId)}/challenge`),
-    ),
+    );
+    return {
+      challenge: challenge && {
+        ...challenge,
+        mockEndsAt: onDeviceClock(challenge.mockEndsAt, challenge.serverNow),
+      },
+    };
+  },
   start: async (slug: string) =>
     challengeEnrolmentSchema.parse(
       await api.post<unknown>(`${bySlug(slug)}/start`),

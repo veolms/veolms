@@ -1,7 +1,7 @@
 import { CrownIcon as Crown } from "@phosphor-icons/react/Crown";
 import { FlagCheckeredIcon as FlagCheckered } from "@phosphor-icons/react/FlagCheckered";
 import { UserCircleIcon as UserCircle } from "@phosphor-icons/react/UserCircle";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import veoUrl from "../../assets/veo/veo.webp";
 import { ResponsiveAvatar } from "../../components/ResponsiveAvatar";
 import { cn } from "../../lib/utils";
@@ -11,19 +11,24 @@ import type { Stage } from "./challengeModel";
 
 /** The dark area on top of the page, with Veo behind it. */
 export function StageArea({
+  ref,
   className,
   label,
   children,
 }: {
+  /** With it the area can take the focus. */
+  ref?: Ref<HTMLElement>;
   className?: string;
   label?: string;
   children: ReactNode;
 }) {
   return (
     <section
+      ref={ref}
+      tabIndex={ref ? -1 : undefined}
       aria-label={label}
       className={cn(
-        "challenge-stage border-b border-[color-mix(in_srgb,var(--text)_12%,transparent)] px-5.5 pt-4.5 pb-5 @max-[37.5rem]:px-3 @max-[37.5rem]:py-3.5",
+        "challenge-stage outline-none border-b border-[color-mix(in_srgb,var(--text)_12%,transparent)] px-5.5 pt-4.5 pb-5 @max-[37.5rem]:px-3 @max-[37.5rem]:py-3.5",
         className,
       )}
     >

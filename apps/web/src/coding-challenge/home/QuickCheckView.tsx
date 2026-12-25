@@ -7,6 +7,7 @@ import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { Button } from "../../components/Button";
+import { clockTime } from "../../editing/drafts/keptTime";
 import { getApiError } from "../../lib/api-error";
 import { deviceToday, formatDay } from "../../progress/progressDates";
 import {
@@ -29,9 +30,15 @@ import { ItemList, ItemRow } from "./ItemRow";
 import { BELOW } from "./ProblemView";
 import { Watch, WATCH_META, WATCH_TITLE } from "./Watch";
 
-/** When a new try opens. Its day may have begun: a try also rests 8 hours. */
-export const nextTryText = (day: string) =>
-  day <= deviceToday() ? "later today" : `on ${formatDay(day)}`;
+/** When a new try opens: the day, and the time unless it is midnight. */
+export function nextTryText(at: string) {
+  const opens = new Date(at);
+  const day = deviceToday(opens);
+  const time = clockTime(opens);
+  if (day <= deviceToday()) return `today at ${time}`;
+  const midnight = opens.getHours() === 0 && opens.getMinutes() === 0;
+  return `on ${formatDay(day)}${midnight ? "" : ` at ${time}`}`;
+}
 
 const COUNT = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven"];
 export const countWord = (count: number) => COUNT[count] ?? String(count);
@@ -72,7 +79,7 @@ export function QuickCheckView({
         />
       </Watch>
     );
-  const { status, topics, running, missed, nextTryOn } = check.data;
+  const { status, topics, running, missed, nextTryAt } = check.data;
   const error = start.error ?? finish.error;
   const words = pageWords(check.data, opens.tab);
   const nextQuestion = running?.questions.find(
@@ -136,9 +143,9 @@ export function QuickCheckView({
               "no hints",
             ]}
           />
-        ) : status === "tomorrow" && nextTryOn ? (
+        ) : status === "tomorrow" && nextTryAt ? (
           <p className={WATCH_META}>
-            New questions are ready {nextTryText(nextTryOn)}
+            New questions are ready {nextTryText(nextTryAt)}
           </p>
         ) : null}
         <div className="mt-2">{action}</div>

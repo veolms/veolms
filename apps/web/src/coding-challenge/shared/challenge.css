@@ -36,6 +36,12 @@
   --hue-coral: #d13a4c;
 }
 
+/* Comments in a problem's examples hold the results: read like the text
+   around them. It is the one colour the code themes give a comment. */
+.challenge pre span:is([style*="#6a737d" i], [style*="rgb(106, 115, 125)"]) {
+  color: var(--text-secondary) !important;
+}
+
 /* The stage is dark in every theme, as on the ranking page. */
 .challenge-stage {
   position: relative;

@@ -352,6 +352,7 @@ export interface MeInput {
   isManager: boolean;
   completions: { phase_key: string; completed_at: Date }[];
   mockStarts: { day: number; started_at: Date; ends_at: Date }[];
+  now: Date;
 }
 
 /** The first later phase not started, once everything before it is done. */
@@ -474,6 +475,7 @@ export function presentMe(board: Board, input: MeInput): ChallengeMeResponse {
             minutes: nextDay.minutes!,
             startedAt: mockStart?.started_at.toISOString() ?? null,
             endsAt: mockStart?.ends_at.toISOString() ?? null,
+            serverNow: input.now.toISOString(),
           }
         : null,
     phases: def.phases.map((phase) => {
@@ -588,6 +590,7 @@ export function presentAssignment(
     slug: string;
     assignmentId: string;
     mockStarts: MeInput["mockStarts"];
+    now: Date;
     /** The course's published lessons, by id. */
     lessons: ReadonlyMap<string, { title: string }>;
   },
@@ -647,6 +650,7 @@ export function presentAssignment(
       input.mockStarts
         .find((m) => entry?.kind === "mock" && m.day === entry.day)
         ?.ends_at.toISOString() ?? null,
+    serverNow: input.now.toISOString(),
     solutionViewed: Boolean(
       state?.solutionViewedAt &&
       (!state.firstPassedAt || state.solutionViewedAt < state.firstPassedAt),

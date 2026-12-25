@@ -4,7 +4,7 @@ import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { SkipBackIcon as SkipBack } from "@phosphor-icons/react/SkipBack";
 import { SkipForwardIcon as SkipForward } from "@phosphor-icons/react/SkipForward";
 import { useEffect, useRef, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { cn } from "../../lib/utils";
 import { StageArea } from "./Climb";
 
@@ -46,14 +46,17 @@ export function Watch({
   children: ReactNode;
   video?: boolean;
 }) {
-  const back = useRef<HTMLButtonElement>(null);
-  // Opened from the middle, what had the focus is gone with the Climb.
+  const { pathname } = useLocation();
+  const area = useRef<HTMLElement>(null);
+  // What was opened takes the focus, not a button in it: Enter is then the
+  // key of its main button, whatever the learner opened it with.
   useEffect(() => {
-    if (document.activeElement === document.body)
-      back.current?.focus({ preventScroll: true });
-  }, []);
+    if (!area.current?.contains(document.activeElement))
+      area.current?.focus({ preventScroll: true });
+  }, [pathname]);
   return (
     <StageArea
+      ref={area}
       label={top}
       className={cn(
         "grid min-h-110 grid-rows-[auto_minmax(0,1fr)_auto] gap-3 @max-[37.5rem]:min-h-100",
@@ -62,7 +65,6 @@ export function Watch({
     >
       <div className="grid min-h-11 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center">
         <button
-          ref={back}
           type="button"
           aria-label="Back to the challenge home"
           onClick={onClose}

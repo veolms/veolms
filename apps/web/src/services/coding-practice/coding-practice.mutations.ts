@@ -20,6 +20,7 @@ import type {
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import {
+  openSubmitScreens,
   readPendingSubmit,
   sameSubmit,
   writePendingSubmit,
@@ -189,16 +190,22 @@ const opensHint = (
   );
 
 async function refreshHints(qc: QueryClient, lesson: CodingLesson) {
-  const { hints } = await codingPracticeService
-    .getHints(lesson.assignment.id)
-    // The next visit reads them again.
-    .catch(() => ({ hints: null }));
-  if (!hints) return;
+  const { hints } = await codingPracticeService.getHints(lesson.assignment.id);
   qc.setQueryData<CodingLesson>(
     codingKeys.practice(lesson.assignment.id),
     (current) =>
       current && { ...current, exercise: { ...current.exercise, hints } },
   );
+}
+
+/** Asks for the hints again, for one whose text has not arrived. */
+export function useCodingHints(lesson: CodingLesson) {
+  const qc = useQueryClient();
+  return useMutation({
+    // Offline it fails at once, with a way to try again.
+    networkMode: "always",
+    mutationFn: () => refreshHints(qc, lesson),
+  });
 }
 
 /** Records a submit; the learner's state goes into the practice cache. */
@@ -237,7 +244,9 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
         codingKeys.practice(lesson.assignment.id),
         (current) => (current ? { ...current, state: data.state } : current),
       );
-      if (opensHint(lesson, data.state)) void refreshHints(qc, lesson);
+      // Lost, it is asked for again when the hint is opened.
+      if (opensHint(lesson, data.state))
+        refreshHints(qc, lesson).catch(() => {});
       refreshAfterAnswer(qc, lesson);
     },
     // A final refusal will not change on a retry; a timeout, a signed-out
@@ -251,7 +260,10 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
         status === 400 &&
         code === "REQUEST_VALIDATION_FAILED" &&
         Boolean(payload.attemptId);
-      if (lesson && isRefusedForGood(refused) && !unknownId)
+      // With its question no longer on screen nobody would hear of it: the
+      // answer stays for `sendKeptSubmits`, which tells the learner.
+      const seen = lesson && openSubmitScreens.has(lesson.assignment.id);
+      if (seen && isRefusedForGood(refused) && !unknownId)
         forgetPendingSubmit(userId, lesson.assignment.id, payload);
     },
   });

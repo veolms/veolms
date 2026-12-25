@@ -12,6 +12,9 @@ import { codingKeys } from "../coding-practice/coding-practice.keys";
 import { challengeKeys } from "./coding-challenge.keys";
 import { codingChallengeService } from "./coding-challenge.service";
 
+/** Offline, a step the learner waits for fails at once and says so. */
+const AT_ONCE = { networkMode: "always" } as const;
+
 function invalidate(
   queryClient: QueryClient,
   keys: readonly (readonly unknown[])[],
@@ -31,6 +34,7 @@ const afterStart = (slug: string) => [
 export function useStartChallenge(slug: string) {
   const qc = useQueryClient();
   return useMutation({
+    ...AT_ONCE,
     mutationFn: () => codingChallengeService.start(slug),
     onSuccess: () => invalidate(qc, afterStart(slug)),
   });
@@ -39,6 +43,7 @@ export function useStartChallenge(slug: string) {
 export function useStartPhase(slug: string, phaseKey: string) {
   const qc = useQueryClient();
   return useMutation({
+    ...AT_ONCE,
     mutationFn: () => codingChallengeService.startPhase(slug, phaseKey),
     onSuccess: () => invalidate(qc, afterStart(slug)),
   });
@@ -51,6 +56,7 @@ function useQuickCheckStep(
 ) {
   const qc = useQueryClient();
   return useMutation({
+    ...AT_ONCE,
     mutationFn: () => step(slug),
     onSuccess: (data) => {
       qc.setQueryData(challengeKeys.quickCheck(slug), data);
@@ -71,6 +77,7 @@ export const useFinishQuickCheck = (slug: string) =>
 export function useStartMock(slug: string, day: number) {
   const qc = useQueryClient();
   return useMutation({
+    ...AT_ONCE,
     mutationFn: () => codingChallengeService.startMock(slug, day),
     // The day's labs open with the clock.
     onSuccess: () =>
@@ -85,6 +92,7 @@ export function useStartMock(slug: string, day: number) {
 export function useLockPatternPick(assignmentId: string) {
   const qc = useQueryClient();
   return useMutation({
+    ...AT_ONCE,
     mutationFn: (payload: PatternPickRequest) =>
       codingChallengeService.lockPatternPick(assignmentId, payload),
     onSuccess: () =>

@@ -253,6 +253,10 @@ export const codingTestsSchema = z.discriminatedUnion("format", [
   }),
 ]);
 
+/** Stands in a hint for a text the learner has not been sent yet. */
+export const HINT_NOT_SENT =
+  "This hint is open now. Reload the page to read it.";
+
 export const codingHintSchema = z.strictObject({
   id: shortId,
   body: z.string().trim().min(1).max(4_000),

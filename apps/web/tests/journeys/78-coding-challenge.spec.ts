@@ -265,10 +265,10 @@ test("a learner in the first days solves a day's question, misses the quick chec
   await test.step("cannot open the challenge's own problems yet", async () => {
     await page.goto(lab(0));
     await expect(
-      page.getByText("This opens after the 2 Days or the quick check."),
+      page.getByText("It opens after the 2 Days or the quick check."),
     ).toBeVisible({ timeout: 60_000 });
     await expect(editorOf(page)).toHaveCount(0);
-    await page.getByRole("link", { name: "Go to the challenge" }).click();
+    await page.getByRole("button", { name: "Go to the challenge" }).click();
     await expect(page).toHaveURL(home);
   });
 
@@ -308,7 +308,7 @@ test("a learner passes the quick check, solves problems in order, and finds a hi
     await expect(page.getByRole("region", { name: "Result" })).toContainText(
       `Day ${day} is done.`,
     );
-    await page.getByRole("link", { name: "Back to home" }).click();
+    await page.getByRole("button", { name: "Back to home" }).click();
     await expect(page).toHaveURL(home);
     await expectUpNext(page, title);
   };
@@ -317,7 +317,7 @@ test("a learner passes the quick check, solves problems in order, and finds a hi
     await start(page, slug, home);
     await openQuickCheck(page);
     await solve(page);
-    await page.getByRole("link", { name: "Back to the quick check" }).click();
+    await page.getByRole("button", { name: "Back to the quick check" }).click();
     await expect(
       page.getByRole("heading", { name: "You passed. Days 1–3 are open" }),
     ).toBeVisible({ timeout: 60_000 });
@@ -337,11 +337,11 @@ test("a learner passes the quick check, solves problems in order, and finds a hi
     await page.goto(lab(2));
     const question = page.getByRole("dialog", { name: /^Practice:/u });
     await expect(question).toContainText(
-      `This opens when "${TITLES[1]}" passes.`,
+      `It opens when "${TITLES[1]}" passes.`,
       { timeout: 60_000 },
     );
     await expect(editor).toHaveCount(0);
-    await question.getByRole("link", { name: "Go to the challenge" }).click();
+    await question.getByRole("button", { name: "Go to the challenge" }).click();
     await expect(page).toHaveURL(home);
     await expectUpNext(page, TITLES[1]!);
   });

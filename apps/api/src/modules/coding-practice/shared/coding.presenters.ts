@@ -12,6 +12,7 @@ import type {
   CodingTests,
   SubmitCodingResponse,
 } from "@veolms/contracts";
+import { HINT_NOT_SENT } from "@veolms/contracts";
 import type {
   CodingExerciseVersionTable,
   CodingLearnerStateTable,
@@ -128,9 +129,7 @@ export const learnerHints = (
   state: Pick<StateRow, "first_passed_at" | "failed_attempts_count"> | null,
 ): CodingHint[] =>
   hints.map((hint) =>
-    hintOpen(hint, state)
-      ? hint
-      : { ...hint, body: "This hint is open now. Reload the page to read it." },
+    hintOpen(hint, state) ? hint : { ...hint, body: HINT_NOT_SENT },
   );
 
 /** Whether the learner may fetch the solution now. */

@@ -19,7 +19,12 @@ import {
   type Prerequisite,
 } from "./challenge.progress.ts";
 import * as repo from "./challenge.repository.ts";
-import { addDays, drawQuickCheck, localDate } from "./challenge.rules.ts";
+import {
+  addDays,
+  dayStart,
+  drawQuickCheck,
+  localDate,
+} from "./challenge.rules.ts";
 
 const refusal = (message: string) =>
   new AppError(409, "CHALLENGE_QUICK_CHECK_CLOSED", message);
@@ -29,7 +34,7 @@ const MIN_WAIT_MS = 8 * 60 * 60_000;
 
 const NONE: ChallengeQuickCheckResponse = {
   status: "unavailable",
-  nextTryOn: null,
+  nextTryAt: null,
   topics: [],
   minutes: 0,
   running: null,
@@ -70,7 +75,10 @@ export function createQuickCheck({
     );
     return { challenge, wanted, before, groupOf };
   }
-  type Loaded = NonNullable<Awaited<ReturnType<typeof loadAsStored>>>;
+  type Loaded = NonNullable<Awaited<ReturnType<typeof loadAsStored>>> & {
+    /** Reading it just changed what it asks. */
+    swapped?: boolean;
+  };
 
   /** The questions this learner can open now and our server can check. */
   async function openQuestions(actor: CodingActor, { before }: Loaded) {
@@ -169,7 +177,8 @@ export function createQuickCheck({
           });
       });
     else await repo.replaceCheckQuestions(database, running, questions);
-    return await loadAsStored(actor, slug);
+    const after = await loadAsStored(actor, slug);
+    return after && { ...after, swapped: true };
   }
 
   async function present(
@@ -242,12 +251,19 @@ export function createQuickCheck({
       const zone =
         last.finished_zone ??
         (await activityCredit.timeZone(database, actor.id));
-      const nextTryOn = addDays(localDate(last.finished_at!, zone), 1);
+      const nextDay = addDays(localDate(last.finished_at!, zone), 1);
       // The gap is for a zone chosen just before the end, minutes to midnight.
-      const rested =
-        clock.now().getTime() - last.finished_at!.getTime() >= MIN_WAIT_MS;
-      if (localDate(clock.now(), zone) < nextTryOn || !rested)
-        return { ...base, status: "tomorrow", nextTryOn, missed };
+      const opens = Math.max(
+        dayStart(nextDay, zone).getTime(),
+        last.finished_at!.getTime() + MIN_WAIT_MS,
+      );
+      if (clock.now().getTime() < opens)
+        return {
+          ...base,
+          status: "tomorrow",
+          nextTryAt: new Date(opens).toISOString(),
+          missed,
+        };
     }
     return { ...base, status: "ready", missed };
   }
@@ -293,7 +309,7 @@ export function createQuickCheck({
     if (!loaded || now.status !== "ready")
       throw refusal(
         now.status === "tomorrow"
-          ? "The next try opens tomorrow, with other questions."
+          ? "The next try is not open yet."
           : now.status === "unavailable"
             ? "There is no quick check right now."
             : "You do not need the quick check: the next days are open.",
@@ -323,6 +339,8 @@ export function createQuickCheck({
     const loaded = await load(actor, slug);
     const running = loaded && runningOf(loaded.before);
     if (!running) return await read(actor, slug);
+    // Never failed on a question they have not seen.
+    if (loaded.swapped) return await present(actor, loaded);
     const { byLab, allPassed } = await checkResults(
       database,
       actor.id,

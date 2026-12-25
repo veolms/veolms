@@ -97,7 +97,8 @@ export function SolveScreen({
     if (running && max === "editor") restore();
   }, [running, max, restore]);
 
-  const mockEndsAt = solved ? null : (challenge?.mockEndsAt ?? null);
+  // The whole day's clock: it runs on until the day is finished.
+  const mockEndsAt = solve.plan?.done ? null : (challenge?.mockEndsAt ?? null);
   const page = exercise.kind === "web" || exercise.kind === "react";
   const busy = work.busy;
   const runs = (
@@ -162,9 +163,7 @@ export function SolveScreen({
       }
       timer={
         mockEndsAt ? (
-          <span className="px-3 text-sm">
-            <MinutesLeft endsAt={mockEndsAt} />
-          </span>
+          <MinutesLeft endsAt={mockEndsAt} className="px-3 text-sm" />
         ) : (
           <SolveTimer timer={work.timer} solved={solved} />
         )
@@ -207,6 +206,11 @@ export function SolveScreen({
           <p className="sr-only" aria-live="polite" role="status">
             {work.announcement}
           </p>
+          {keyboardOpen && mockEndsAt ? (
+            <p className="px-4 py-1.5 text-right text-sm">
+              <MinutesLeft endsAt={mockEndsAt} />
+            </p>
+          ) : null}
           {layout.dragging ? (
             // Keeps the pointer over the page, not the preview frame.
             <div
@@ -317,6 +321,7 @@ export function SolveScreen({
                     challenge={challenge}
                     me={solve.me}
                     linkState={solve.state}
+                    onBack={solve.goBack}
                     onCompare={
                       exercise.hasEditorial &&
                       !lesson.quickCheck &&

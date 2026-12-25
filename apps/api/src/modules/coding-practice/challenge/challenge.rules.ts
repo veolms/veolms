@@ -23,6 +23,21 @@ export function addDays(date: string, days: number): string {
   return new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
+/** The moment a date begins in the time zone. */
+export function dayStart(date: string, timeZone: string): Date {
+  // No zone is further than 15 hours from UTC. Halving finds the minute, and
+  // is right where clocks change at midnight.
+  const minute = 60_000;
+  let before = Date.parse(date) / minute - 15 * 60;
+  let after = Date.parse(date) / minute + 15 * 60;
+  while (after - before > 1) {
+    const middle = Math.floor((before + after) / 2);
+    if (localDate(new Date(middle * minute), timeZone) < date) before = middle;
+    else after = middle;
+  }
+  return new Date(after * minute);
+}
+
 /** The Monday of the date's week. */
 export function weekStart(date: string): string {
   return addDays(date, -((new Date(date).getUTCDay() + 6) % 7));

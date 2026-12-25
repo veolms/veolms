@@ -520,6 +520,28 @@ await test("a question staff take away during a check is swapped, a topic with n
   assert.equal((await quickCheck(other)).status, "ready", "the day is theirs");
 });
 
+await test("finishing a check whose question was just taken away asks the new one, instead of failing the learner on it", async () => {
+  const client = await newLearner();
+  const [step, sum] = (await startCheck(client)).running!.questions.map(
+    (q) => q.assignmentId,
+  ) as [string, string];
+  await solve(client, sum);
+  try {
+    await setDeleted([step], true);
+    const answer = await finishCheck(client);
+    assert.equal(answer.status, "running");
+    const [swapped, kept] = answer.running!.questions;
+    assert.ok(
+      stepLabs.includes(swapped!.assignmentId) &&
+        swapped!.assignmentId !== step,
+    );
+    assert.deepEqual([kept!.assignmentId, kept!.state], [sum, "passed"]);
+    assert.equal((await finishCheck(client)).status, "tomorrow", "seen now");
+  } finally {
+    await setDeleted([step], false);
+  }
+});
+
 await test("the wait after a missed check cannot be skipped by choosing another time zone", async () => {
   const { client, userId } = await signedUpLearner(flow);
   ok(await enrollForFree(client, main));
@@ -536,11 +558,11 @@ await test("the wait after a missed check cannot be skipped by choosing another 
   };
   await live("Pacific/Pago_Pago");
   await startCheck(client);
-  const { status, nextTryOn } = await finishCheck(client);
+  const { status, nextTryAt } = await finishCheck(client);
   assert.equal(status, "tomorrow");
   await live("Pacific/Kiritimati");
   const later = await quickCheck(client);
-  assert.deepEqual([later.status, later.nextTryOn], ["tomorrow", nextTryOn]);
+  assert.deepEqual([later.status, later.nextTryAt], ["tomorrow", nextTryAt]);
   refused(await client.post(checkUrl), 409, "CHALLENGE_QUICK_CHECK_CLOSED");
 });
 
@@ -551,7 +573,14 @@ await test("finishing minutes before midnight does not open the next try minutes
   try {
     ahead = day - (Date.now() % day) - 10 * minute;
     await startCheck(client);
-    assert.equal((await finishCheck(client)).status, "tomorrow");
+    const finished = Date.now() + ahead;
+    const { status, nextTryAt } = await finishCheck(client);
+    assert.equal(status, "tomorrow");
+    const opens = Date.parse(nextTryAt!);
+    assert.ok(
+      Math.abs(opens - finished - 8 * 60 * minute) < minute,
+      "it names the moment, 8 hours on, not only a day that begins sooner",
+    );
     ahead += 20 * minute;
     assert.equal((await quickCheck(client)).status, "tomorrow");
     ahead += 9 * 60 * minute;

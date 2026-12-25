@@ -5,6 +5,7 @@ import {
   challengeDayDate,
   challengeDayNumber,
   daysDone,
+  dayStart,
   localDate,
   openStates,
   patternProgress,
@@ -17,6 +18,25 @@ import {
   weekStart,
   withinMock,
 } from "./challenge.rules.ts";
+
+void test("dayStart: the moment a date begins in the time zone", () => {
+  const at = (date: string, zone: string) => dayStart(date, zone).toISOString();
+  assert.equal(at("2026-12-07", "UTC"), "2026-12-07T00:00:00.000Z");
+  assert.equal(at("2026-12-07", "Asia/Kolkata"), "2026-12-06T18:30:00.000Z");
+  assert.equal(
+    at("2026-12-07", "Pacific/Pago_Pago"),
+    "2026-12-07T11:00:00.000Z",
+  );
+  assert.equal(
+    at("2026-12-07", "Pacific/Kiritimati"),
+    "2026-12-06T10:00:00.000Z",
+  );
+  // The clocks go forward at midnight: this day begins at 01:00.
+  assert.equal(
+    at("2026-09-06", "America/Santiago"),
+    "2026-09-06T04:00:00.000Z",
+  );
+});
 
 void test("localDate: the date in the time zone", () => {
   const at = new Date("2026-12-06T20:00:00Z");
