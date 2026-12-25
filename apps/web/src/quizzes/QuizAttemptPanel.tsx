@@ -3,7 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { AnimatePresence, motion, type Variants } from "motion/react";
-import type { QuizResult } from "@veolms/contracts";
+import {
+  fellShortOfFullMarks,
+  isSameQuizAnswer,
+  type QuizResult,
+} from "@veolms/contracts";
 import { Button } from "../components/Button";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { getApiError } from "../lib/api-error";
@@ -30,10 +34,14 @@ import { QuizAttemptKeys } from "./attempt/QuizAttemptKeys";
 import { QuizCountdownChip } from "./attempt/QuizCountdownChip";
 import { useQuizClock, useQuizTimeExpired } from "./attempt/quizCountdown";
 import { QuizPreviousAttemptsView } from "./attempt/QuizPreviousAttemptsView";
-import { QuizProgressRail } from "./attempt/QuizProgressRail";
+import {
+  QuizProgressRail,
+  type QuizRailState,
+} from "./attempt/QuizProgressRail";
 import { QuizQuestionView } from "./attempt/QuizQuestionView";
 import { QuizResultView } from "./attempt/QuizResultView";
 import {
+  QUIZ_GUTTER,
   QUIZ_SECONDARY_ACTION,
   QuizNotice,
   QuizStage,
@@ -103,6 +111,8 @@ interface QuizAttemptPanelProps {
   attemptCount?: number;
   /** Best graded score so far, as a percentage. */
   bestScore?: number | null;
+  /** The score that passes, as a percentage. */
+  passPercentage: number;
   latestPassed?: boolean | null;
   onContinueCourse?: () => void;
   onBackToVideo?: () => void;
@@ -124,6 +134,7 @@ export function QuizAttemptPanel({
   maxAttempts = 1,
   attemptCount = 0,
   bestScore = null,
+  passPercentage,
   latestPassed = null,
   onContinueCourse,
   onBackToVideo,
@@ -172,6 +183,8 @@ export function QuizAttemptPanel({
     }
   }, [assignmentId, activeAttemptId, attemptId, result]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // The answers could not be saved when the learner handed the quiz in.
+  const [saveFailed, setSaveFailed] = useState(false);
   const [showSubmitConfirmation, setShowSubmitConfirmation] = useState(false);
   const expiryRefreshRef = useRef<string | null>(null);
   // Which way the learner last moved between questions: 1 forward, -1 back.
@@ -310,6 +323,11 @@ export function QuizAttemptPanel({
         }),
   });
   const answersUnsaved = isAutosaveUnsaved(autosync.status);
+  // The saved-state check clears the "couldn't save" notice once autosave
+  // catches up on its own.
+  useEffect(() => {
+    if (autosync.status === "saved") setSaveFailed(false);
+  }, [autosync.status]);
   const autosyncValue = autosync.value;
   const autosyncIsRestoring = autosync.isRestoring;
   const flushAutosync = autosync.flush;
@@ -342,15 +360,23 @@ export function QuizAttemptPanel({
     startAttempt,
   ]);
 
+  // Saved once, when the last question gets its answer. Not on every edit
+  // after that: a retry opens with every question answered, and a save per key
+  // typed would run into the limit on saves. Edits go through the pause.
+  const everyQuestionAnswered =
+    Boolean(attempt) &&
+    !autosyncIsRestoring &&
+    hasAnsweredEveryQuestion(attempt!, autosyncValue);
+  const savedWhenAnsweredRef = useRef(false);
   useEffect(() => {
-    if (
-      !attempt ||
-      autosyncIsRestoring ||
-      !hasAnsweredEveryQuestion(attempt, autosyncValue)
-    )
+    if (!everyQuestionAnswered) {
+      savedWhenAnsweredRef.current = false;
       return;
+    }
+    if (savedWhenAnsweredRef.current) return;
+    savedWhenAnsweredRef.current = true;
     void flushAutosync().catch(() => undefined);
-  }, [attempt, autosyncIsRestoring, autosyncValue, flushAutosync]);
+  }, [everyQuestionAnswered, flushAutosync]);
 
   const refetchAttempt = attemptQuery.refetch;
 
@@ -497,9 +523,32 @@ export function QuizAttemptPanel({
   }
 
   if (shownResult) {
+    // After a retry: how many of the questions that were wrong last time are
+    // right now. Read from the attempt just submitted, so not known after a
+    // reload (the attempt is no longer held here).
+    const wrongBefore =
+      attempt?.id === shownResult.attemptId
+        ? attempt.lastTry?.wrongQuestionIds
+        : null;
+    const reviewed = shownResult.answers;
+    const fixed =
+      wrongBefore?.length && reviewed
+        ? {
+            of: wrongBefore.length,
+            fixed: wrongBefore.filter((id) =>
+              reviewed.some(
+                (a) =>
+                  a.questionId === id &&
+                  !fellShortOfFullMarks(a.pointsAwarded, a.pointsPossible),
+              ),
+            ).length,
+          }
+        : null;
     return (
       <QuizResultView
         result={shownResult}
+        quizTitle={resolvedQuizTitle}
+        fixed={fixed}
         maxAttempts={maxAttempts}
         lessonBadge={lessonBadge}
         onBackToVideo={onBackToVideo}
@@ -550,6 +599,7 @@ export function QuizAttemptPanel({
         attemptCount={attemptCount}
         maxAttempts={maxAttempts}
         bestScore={bestScore}
+        passPercentage={passPercentage}
         latestPassed={latestPassed}
         lessonBadge={lessonBadge}
         onBackToVideo={onBackToVideo}
@@ -651,7 +701,43 @@ export function QuizAttemptPanel({
     ),
   );
   const incomplete = incompleteQuestions(attempt, autosync.value);
-  const setSelected = (optionId: string) =>
+  // A retry: what the last try got wrong and whether it is still unchanged.
+  // A null list (the quiz shows no feedback) marks nothing.
+  const lastTry = attempt.lastTry;
+  const wrongLastTime = new Set(lastTry?.wrongQuestionIds ?? []);
+  const railStates: QuizRailState[] = attempt.questions.map((item, index) => {
+    if (!lastTry || !wrongLastTime.has(item.id)) {
+      return answered[index] ? "answered" : "open";
+    }
+    const changed = !isSameQuizAnswer(
+      autosync.value.answers[item.id],
+      lastTry.answers[item.id],
+    );
+    return !changed ? "to_fix" : answered[index] ? "fixed" : "open";
+  });
+  const toFixCount = railStates.filter((state) => state === "to_fix").length;
+  const nextToFix = (() => {
+    for (let step = 1; step < railStates.length; step += 1) {
+      const index = (currentIndex + step) % railStates.length;
+      if (railStates[index] === "to_fix") return index;
+    }
+    return null;
+  })();
+  // Nothing is filled in when the last try left no answers to carry over
+  // (a blank try, or one that only has a score).
+  const answersCarried =
+    lastTry !== null && Object.keys(lastTry.answers).length > 0;
+  const unchangedSinceLastTry =
+    lastTry !== null &&
+    answersCarried &&
+    attempt.questions.every((item) =>
+      isSameQuizAnswer(
+        autosync.value.answers[item.id],
+        lastTry.answers[item.id],
+      ),
+    );
+  const setSelected = (optionId: string) => {
+    setSaveFailed(false);
     autosync.update((current) => {
       const existing = current.answers[question.id]?.selectedOptionIds ?? [];
       const next =
@@ -668,7 +754,9 @@ export function QuizAttemptPanel({
         },
       };
     });
-  const setTextResponse = (value: string) =>
+  };
+  const setTextResponse = (value: string) => {
+    setSaveFailed(false);
     autosync.update((current) => ({
       ...current,
       answers: {
@@ -676,6 +764,7 @@ export function QuizAttemptPanel({
         [question.id]: { selectedOptionIds: [], textResponse: value },
       },
     }));
+  };
   const goTo = (index: number) => {
     const target = Math.max(0, Math.min(index, attempt.questions.length - 1));
     if (target !== currentIndex) {
@@ -722,8 +811,23 @@ export function QuizAttemptPanel({
       return;
     }
     setIsSubmitting(true);
+    setSaveFailed(false);
     try {
-      await autosync.flush();
+      try {
+        await autosync.flush();
+      } catch (error) {
+        const code = getApiError(error).code;
+        if (code === "ATTEMPT_NOT_ACTIVE" || code === "ATTEMPT_EXPIRED") {
+          // Closed meanwhile (handed in from another tab): reading it again
+          // shows its result, not a "couldn't save".
+          void attemptQuery.refetch();
+          return;
+        }
+        // Handing in now would grade what was saved last. The draft stays,
+        // so the learner can try again.
+        setSaveFailed(true);
+        return;
+      }
       const next = await submit.mutateAsync({ attemptId, allowIncomplete });
       setResult(next);
       autosync.discard();
@@ -801,11 +905,32 @@ export function QuizAttemptPanel({
       </QuizStageBar>
 
       <QuizProgressRail
-        answered={answered}
+        states={railStates}
+        answeredCount={answeredQuestionCount(attempt, autosync.value)}
         currentIndex={currentIndex}
         onSelect={goTo}
         disabled={timeExpired}
       />
+      {answersCarried || toFixCount > 0 ? (
+        <p
+          className={`${QUIZ_GUTTER} flex flex-col-reverse gap-0.5 pt-2 text-[0.8125rem] text-(--muted) min-[480px]:flex-row min-[480px]:justify-between min-[480px]:gap-3`}
+        >
+          {answersCarried ? (
+            <span>
+              Your last answers are filled in.
+              <span className="max-[479px]:hidden">
+                {" "}
+                Change what you want, then submit.
+              </span>
+            </span>
+          ) : null}
+          {toFixCount > 0 ? (
+            <b className="font-bold text-(--text-secondary)">
+              {toFixCount} to look at again
+            </b>
+          ) : null}
+        </p>
+      ) : null}
 
       <QuizStageBody className="pt-4 pb-5 sm:pt-7 sm:pb-7">
         {/* Clipped at the sides, with room for the options' focus ring, so
@@ -840,6 +965,8 @@ export function QuizAttemptPanel({
                 onToggleOption={setSelected}
                 onTextChange={setTextResponse}
                 headingRef={takeHeadingFocus}
+                wrongLastTime={wrongLastTime.has(question.id)}
+                lastAnswer={lastTry?.answers[question.id]}
               />
             </motion.div>
           </AnimatePresence>
@@ -870,6 +997,18 @@ export function QuizAttemptPanel({
               saved so far are being submitted.
             </QuizNotice>
           ) : null}
+          {saveFailed ? (
+            <QuizNotice
+              tone="negative"
+              role="alert"
+              icon={
+                <WarningCircle size={17} weight="bold" aria-hidden="true" />
+              }
+            >
+              We couldn&apos;t save your answers. Check your connection and try
+              again.
+            </QuizNotice>
+          ) : null}
           {submit.error ? (
             <QuizNotice
               tone="negative"
@@ -886,6 +1025,7 @@ export function QuizAttemptPanel({
             total={attempt.questions.length}
             answeredCount={answeredQuestionCount(attempt, autosync.value)}
             firstIncomplete={incomplete[0] ?? null}
+            nextToFix={nextToFix}
             locked={timeExpired}
             submitting={submit.isPending || isSubmitting}
             onGoTo={goTo}
@@ -912,6 +1052,7 @@ export function QuizAttemptPanel({
           answeredCount={answeredQuestionCount(attempt, autosync.value)}
           total={attempt.questions.length}
           incomplete={incomplete}
+          unchangedSinceLastTry={unchangedSinceLastTry}
           onCancel={() => setShowSubmitConfirmation(false)}
           onConfirm={(allowIncomplete) => {
             setShowSubmitConfirmation(false);
