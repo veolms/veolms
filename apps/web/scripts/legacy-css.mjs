@@ -54,7 +54,7 @@ export async function transformLegacyCss(
     containerMinmax(),
     collectHasAttributes(state),
     hasPseudo({ preserve: false }),
-    ...(hasLayers ? [cascadeLayers()] : []),
+    ...(hasLayers ? [splitLayerBlocks(), cascadeLayers()] : []),
     legacyValues(state),
     ...(hasLayers || outsideLayersBump <= 0
       ? []
@@ -136,6 +136,63 @@ function keepHasPrefix() {
       });
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Large layer blocks
+
+const LAYER_BLOCK_SIZE = 200;
+
+/**
+ * Splits large named layer blocks into several of the same name, which are
+ * the same layer. `postcss-cascade-layers` takes a block's rules out one at
+ * a time and walks the rest after each, so its time grows with the square of
+ * the block's size, and Tailwind's utilities are one huge block. Anonymous
+ * blocks stay whole: each of them is a layer of its own. So do blocks with a
+ * layer inside: the plugin ranks the rules beside it by what the block holds.
+ */
+function splitLayerBlocks() {
+  return {
+    postcssPlugin: "veo-legacy-split-layers",
+    Once(root) {
+      root.each((block) => {
+        if (
+          block.type !== "atrule" ||
+          block.name.toLowerCase() !== "layer" ||
+          !block.params.trim() ||
+          !(block.nodes?.length > LAYER_BLOCK_SIZE) ||
+          hasNestedLayer(block)
+        ) {
+          return;
+        }
+        const children = [...block.nodes];
+        // Emptied first, so that the copies are cheap to make.
+        block.removeAll();
+        const empty = block.clone();
+        let last = block;
+        block.append(children.slice(0, LAYER_BLOCK_SIZE));
+        for (
+          let start = LAYER_BLOCK_SIZE;
+          start < children.length;
+          start += LAYER_BLOCK_SIZE
+        ) {
+          const part = empty.clone();
+          part.append(children.slice(start, start + LAYER_BLOCK_SIZE));
+          last.after(part);
+          last = part;
+        }
+      });
+    },
+  };
+}
+
+function hasNestedLayer(block) {
+  let found = false;
+  block.walkAtRules(/^layer$/iu, () => {
+    found = true;
+    return false;
+  });
+  return found;
 }
 
 // ---------------------------------------------------------------------------
