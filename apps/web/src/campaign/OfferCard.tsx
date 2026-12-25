@@ -1,4 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { GiftIcon as Gift } from "@phosphor-icons/react/Gift";
 import { X } from "@phosphor-icons/react/X";
 import type { LinkOffer } from "@veolms/contracts";
 
@@ -62,35 +64,67 @@ export function OfferCardView({
   return (
     <div className="relative isolate w-full max-w-104 overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] p-4 text-(--text) shadow-(--card-floating-shadow)">
       <AccentGlow />
-      <div className={`break-words ${onClose ? "pr-10" : ""}`}>
-        <p className="text-base font-semibold tracking-tight">
-          {closedState ? STATE_TITLES[closedState] : offer.title}
-        </p>
-        {closedState ? (
-          closedState === "ended" && (
-            <p className="mt-1 text-sm text-(--muted)">
-              You can still join at today&apos;s price.
-            </p>
-          )
-        ) : (
-          <>
-            {offer.message && (
-              <p className="mt-1 text-sm text-(--muted)">{offer.message}</p>
-            )}
-            {coupon && (
-              <>
-                <p className="mt-2 text-sm font-semibold">
-                  {applied
-                    ? `${saving} is applied for you`
-                    : `${saving}, applied when you open the course`}
-                </p>
-                <p className="mt-0.5 text-xs text-(--muted)">
-                  Code {coupon.code}
-                </p>
-              </>
-            )}
-          </>
+      <div className="flex items-start gap-3">
+        {!closedState && (
+          <span
+            aria-hidden="true"
+            className="grid size-11 shrink-0 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] text-(--accent)"
+          >
+            <Gift size={26} weight="duotone" />
+          </span>
         )}
+        <div className="min-w-0 flex-1 wrap-break-word">
+          <p
+            className={`text-base font-semibold tracking-tight ${onClose ? "pr-9" : ""}`}
+          >
+            {closedState ? STATE_TITLES[closedState] : offer.title}
+          </p>
+          {closedState ? (
+            closedState === "ended" && (
+              <p
+                className={`mt-1 text-sm text-(--muted) ${onClose ? "pr-9" : ""}`}
+              >
+                You can still join at today&apos;s price.
+              </p>
+            )
+          ) : (
+            <>
+              {offer.message && (
+                <p
+                  className={`mt-0.5 text-sm text-(--muted) ${onClose ? "pr-7" : ""}`}
+                >
+                  {offer.message}
+                </p>
+              )}
+              {coupon && (
+                <>
+                  <p className="mt-2 flex flex-wrap items-center gap-x-2">
+                    <span className="text-2xl leading-tight font-extrabold tracking-tight text-(--accent)">
+                      {saving}
+                    </span>
+                    <span className="sr-only">{applied ? " is " : ", "}</span>
+                    <span className="inline-flex items-center gap-1 text-sm font-semibold">
+                      {applied
+                        ? "applied for you"
+                        : "applied when you open the course"}
+                      {applied && (
+                        <CheckCircle
+                          size={16}
+                          weight="fill"
+                          aria-hidden="true"
+                          className="shrink-0 text-(--success)"
+                        />
+                      )}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-(--muted)">
+                    Code {coupon.code}
+                  </p>
+                </>
+              )}
+            </>
+          )}
+        </div>
       </div>
       {onClose && (
         <button
