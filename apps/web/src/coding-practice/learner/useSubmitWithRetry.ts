@@ -7,13 +7,18 @@ import type {
 import { getApiError, isFinalRefusal } from "../../lib/api-error";
 import { useCurrentUser } from "../../services/auth";
 import {
+  isRefusedForGood,
+  OUTDATED_TEXT,
   useCodingAttempt,
   useCodingSubmissions,
   useRefreshAfterCodingCheck,
   useSubmitCoding,
+  VERSION_CHANGED,
+  waitOf,
 } from "../../services/coding-practice";
 import {
   dropUnownedPendingSubmit,
+  openSubmitScreens,
   readPendingSubmit,
   sameSubmit,
   writePendingSubmit,
@@ -33,12 +38,17 @@ export type SubmitOutcome =
   | { kind: "checking"; passedCount: number; totalCount: number }
   /** The server's result is not the one this device got; the response is the server's. */
   | { kind: "different"; response: SubmitCodingResponse; big?: BigFailure[] }
-  | { kind: "saving"; passed: boolean }
+  /** Kept on the device; `sendAt` once the server said when it takes more. */
+  | { kind: "saving"; passed: boolean; sendAt?: number }
   | { kind: "updated" }
   | { kind: "error"; message: string };
 
-const savingOutcome = ({ results }: SubmitCodingRequest): SubmitOutcome => ({
+const savingOutcome = (
+  { results }: SubmitCodingRequest,
+  sendAt?: number,
+): SubmitOutcome => ({
   kind: "saving",
+  sendAt,
   passed: results.length > 0 && results.every((result) => result.passed),
 });
 
@@ -246,31 +256,37 @@ export function useSubmitWithRetry(
             resend.current(plain, sentIn, true);
             return;
           }
-          if (status === 409) {
-            forget();
-            waitingRun.current = null;
-            if (current) setOutcome({ kind: "updated" });
-            return;
-          }
+          // Refused, for good or for now (409): asking again at once would
+          // only hear it again. One that may pass later stays kept.
           if (isFinalRefusal(status)) {
-            forget();
+            if (isRefusedForGood(apiError)) forget();
             waitingRun.current = null;
             if (current)
-              setOutcome({ kind: "error", message: apiError.message });
+              setOutcome(
+                apiError.code === VERSION_CHANGED
+                  ? { kind: "updated" }
+                  : { kind: "error", message: apiError.message },
+              );
             return;
           }
           // Offline, a timeout, a busy server, a signed-out session or "too
           // many requests": keep it and try again later.
           writePendingSubmit(owner, assignmentId, payload);
           waitingRun.current = sentIn;
-          if (current) setOutcome(savingOutcome(payload));
-          // "Too many requests" waits the longest (the route allows 30 an hour).
+          // "Too many requests" says itself when it takes more.
+          const wait = waitOf(apiError);
+          if (current)
+            setOutcome(
+              savingOutcome(
+                payload,
+                wait === null ? undefined : Date.now() + wait,
+              ),
+            );
           const delay =
-            status === 429
-              ? RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1]!
-              : RETRY_DELAYS_MS[
-                  Math.min(attempt.current, RETRY_DELAYS_MS.length - 1)
-                ]!;
+            wait ??
+            RETRY_DELAYS_MS[
+              Math.min(attempt.current, RETRY_DELAYS_MS.length - 1)
+            ]!;
           attempt.current += 1;
           // Only for the account that made it, even if the page changes account.
           timer.current = window.setTimeout(() => {
@@ -294,10 +310,18 @@ export function useSubmitWithRetry(
       const restored = ++run.current;
       waitingRun.current = restored;
       send(pending, restored);
-    } else if (pending) writePendingSubmit(userId, assignmentId, null);
+    } else if (pending) {
+      writePendingSubmit(userId, assignmentId, null);
+      setOutcome({ kind: "error", message: OUTDATED_TEXT });
+    }
     // Once per opened exercise and account.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assignmentId, userId]);
+  // This screen sends its own; `KeptSubmits` sends the rest from any page.
+  useEffect(() => {
+    openSubmitScreens.add(assignmentId);
+    return () => void openSubmitScreens.delete(assignmentId);
+  }, [assignmentId]);
   useEffect(() => {
     const onOnline = () => {
       const waiting = readPendingSubmit(userRef.current, assignmentId);

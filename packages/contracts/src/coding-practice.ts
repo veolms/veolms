@@ -65,7 +65,7 @@ export const CODING_LIMITS = {
   maxTestTimeoutMs: 5_000,
   /** Failed submissions per learner per lesson that keep their code. */
   keptFailedSubmissions: 5,
-  submitsPerHour: 30,
+  submitsPerHour: 60,
   /** Sealed editor attempts per learner per hour. */
   attemptsPerHour: 120,
   /** Editor attempts per learner per lesson that keep their code. */

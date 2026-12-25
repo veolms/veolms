@@ -43,6 +43,7 @@ import { learnerCheckOptions } from "./check/check-options.ts";
 import { createAnalyticsService } from "./analytics/analytics.service.ts";
 import { createAuthoringService } from "./authoring/authoring.service.ts";
 import { createCodingPracticeController } from "./coding-practice.controller.ts";
+import { submitLimit } from "./submit-limit.ts";
 import { createLearnerService } from "./learner/learner.service.ts";
 
 /** Per-user rate limit (per process), as on the support and chat routes. */
@@ -388,7 +389,12 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/coding-assignments/:assignmentId/submissions",
     {
-      config: { rateLimit: perUser(CODING_LIMITS.submitsPerHour, "1 hour") },
+      config: {
+        rateLimit: {
+          ...perUser(CODING_LIMITS.submitsPerHour, "1 hour"),
+          ...submitLimit,
+        },
+      },
       schema: {
         operationId: "submitCodingExercise",
         tags,

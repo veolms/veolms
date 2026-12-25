@@ -25,13 +25,14 @@ import {
   writePendingSubmit,
 } from "../../coding-practice/learner/deviceStore";
 import { hintIsOpen } from "../../coding-practice/learner/hints";
-import { getApiError, isFinalRefusal } from "../../lib/api-error";
+import { getApiError } from "../../lib/api-error";
 import { useCurrentUser } from "../auth";
 import { lessonNotesKeys } from "../lesson-notes";
 import { challengeKeys } from "../coding-challenge";
 import { codingKeys } from "./coding-practice.keys";
 import { serverChecksLab } from "./coding-practice.kinds";
 import { codingPracticeService } from "./coding-practice.service";
+import { isRefusedForGood, submitKeyOf } from "./keptSubmits";
 
 const courseListPrefix = [...codingKeys.all, "course-exercises"] as const;
 
@@ -205,6 +206,7 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
   const qc = useQueryClient();
   const userId = useCurrentUser().data?.id;
   return useMutation({
+    mutationKey: submitKeyOf(lesson?.assignment.id ?? ""),
     mutationFn: (payload: SubmitCodingRequest) =>
       codingPracticeService.submit(lesson!.assignment.id, payload),
     // The list shows the new status at once. For a node or function lab
@@ -241,14 +243,15 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
     // A final refusal will not change on a retry; a timeout, a signed-out
     // session or "too many requests" keep the submit for later.
     onError: (error, payload) => {
-      const { status, code } = getApiError(error);
+      const refused = getApiError(error);
+      const { status, code } = refused;
       // An API from before attempt ids refuses the id: the submit stays, and
       // goes out without it (by the screen, or on the next visit).
       const unknownId =
         status === 400 &&
         code === "REQUEST_VALIDATION_FAILED" &&
         Boolean(payload.attemptId);
-      if (lesson && isFinalRefusal(status) && !unknownId)
+      if (lesson && isRefusedForGood(refused) && !unknownId)
         forgetPendingSubmit(userId, lesson.assignment.id, payload);
     },
   });

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CHECKING_TEXT, DIFFERENT_TEXT } from "./serverCheck";
+import { CHECKING_TEXT, DIFFERENT_TEXT, keptWords } from "./serverCheck";
 import type { SubmitOutcome } from "./useSubmitWithRetry";
 
 /** The lab's word on a submit: what the server recorded, never the local run. */
@@ -66,12 +66,9 @@ export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
   if (outcome.kind === "saving") {
     return (
       <div className="px-4 pt-3 text-sm text-(--text)">
-        <p className="font-semibold">
-          {outcome.passed ? "Passed. Saving…" : "Saving your submit…"}
-        </p>
+        <p className="font-semibold">{keptWords(outcome).title}</p>
         <p className="mt-0.5 text-(--text-secondary)">
-          We could not reach the server. Your code is safe on this device and
-          will be sent when you are back online.
+          {keptWords(outcome).text}
         </p>
       </div>
     );

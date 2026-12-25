@@ -5,6 +5,7 @@ import { SignpostIcon as Signpost } from "@phosphor-icons/react/Signpost";
 import type { ReactNode } from "react";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { readOpenedHints } from "../../coding-practice/learner/deviceStore";
+import { useDeviceKey } from "../../coding-practice/learner/useDeviceKey";
 import { hintIsOpen } from "../../coding-practice/learner/hints";
 import {
   CHECKING_TEXT,
@@ -437,8 +438,9 @@ function Nudge({
   lesson: CodingLesson;
   onHelp: () => void;
 }) {
+  const key = useDeviceKey(lesson.assignment.id);
   if (lesson.quickCheck) return null;
-  const opened = readOpenedHints(lesson.assignment.id);
+  const opened = readOpenedHints(key);
   const { hints } = lesson.exercise;
   const at = hints.findIndex((hint) => !opened.includes(hint.id));
   const hint = hints[at];

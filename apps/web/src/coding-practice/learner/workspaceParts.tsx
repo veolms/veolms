@@ -9,7 +9,7 @@ import { ArrowsOutSimpleIcon as ArrowsOut } from "@phosphor-icons/react/ArrowsOu
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { Button } from "../../components/Button";
 import { FOCUS_RING, HAIRLINE, IconAction } from "../shared/ui";
-import { CHECKING_TEXT, DIFFERENT_TEXT } from "./serverCheck";
+import { CHECKING_TEXT, DIFFERENT_TEXT, keptWords } from "./serverCheck";
 import type { WorkspacePane } from "./useWorkspaceLayout";
 import type { useSubmitWithRetry } from "./useSubmitWithRetry";
 
@@ -197,11 +197,10 @@ export function OutcomeBar({
         className={`${base} bg-[color-mix(in_srgb,var(--code-warn)_10%,transparent)]`}
       >
         <span className="font-semibold text-(--text)">
-          {outcome.passed ? "Passed. Saving…" : "Saving your submit…"}
+          {keptWords(outcome).title}
         </span>
         <span className="text-(--text-secondary)">
-          We could not reach the server. Your code is safe on this device and
-          will be sent when you are back online.
+          {keptWords(outcome).text}
         </span>
       </div>
     );

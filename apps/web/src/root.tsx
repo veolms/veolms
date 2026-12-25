@@ -42,6 +42,7 @@ import {
   reloadOnceForNewBuild,
 } from "./lib/chunk-reload";
 import { QueryProvider } from "./providers/query-provider";
+import { KeptSubmits } from "./coding-practice/learner/KeptSubmits";
 import { forgetDeviceCopies } from "./store/accountBrowserState";
 import {
   hasActiveLessonVideoUpload,
@@ -613,6 +614,7 @@ export default function Root() {
         <NotificationTapHandler />
         <SystemBarsSync />
         <EditorTheme />
+        <KeptSubmits />
         <Outlet />
       </SessionInitializer>
     </QueryProvider>

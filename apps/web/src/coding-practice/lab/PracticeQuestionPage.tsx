@@ -38,6 +38,7 @@ import {
   challengePath,
 } from "../../coding-challenge/shared/challenge";
 import type { SolveQuestion } from "../../coding-challenge/solve/useSolve";
+import { useCurrentUser } from "../../services/auth";
 import {
   useCodingPractice,
   useCoursePractice,
@@ -111,12 +112,22 @@ export function PracticeQuestionPage() {
       lesson.questions.some((one) => one.assignmentId === questionId),
     ),
   );
+  const account = useCurrentUser();
+  const visit = `${account.data?.id ?? ""}:${questionId}`;
+  // The screen that opened stays: an answer that comes later (the lookup
+  // failed at first, and is asked again after a submit) must not take the
+  // result, the console or a running check away with it.
+  const opened = useRef<{ visit: string; slug: string | null } | null>(null);
+  const settled = opened.current?.visit === visit ? opened.current : null;
   // Which screen it is waits for these, but no longer than one failed ask.
+  // And for the account: this device keeps the learner's code under it.
   const choosing =
-    !preview &&
-    [around, ...(basicsSlug ? [basics] : [])].some(
-      (query) => query.isLoading && query.failureCount === 0,
-    );
+    account.isPending ||
+    (!preview &&
+      !settled &&
+      [around, ...(basicsSlug ? [basics] : [])].some(
+        (query) => query.isLoading && query.failureCount === 0,
+      ));
 
   // A challenge lab that will not open yet says why, and where to go.
   const refusal = practice.error ? getChallengeError(practice.error) : null;
@@ -185,8 +196,9 @@ export function PracticeQuestionPage() {
   const next =
     index >= 0 && index < items.length - 1 ? items[index + 1] : undefined;
 
-  const slug =
-    challenge?.slug ?? (inBasics ? basicsSlug : null) ?? door?.slug ?? null;
+  const slug = settled
+    ? settled.slug
+    : (challenge?.slug ?? (inBasics ? basicsSlug : null) ?? door?.slug ?? null);
   const thread = search.get("thread");
   const solving: SolveQuestion | null =
     slug && !preview
@@ -201,6 +213,8 @@ export function PracticeQuestionPage() {
           discussion: search.get("panel") === "discussion",
         }
       : null;
+
+  if (!settled && !choosing && practice.data) opened.current = { visit, slug };
 
   let body;
   if (choosing || (thread && practice.isLoading))
@@ -242,7 +256,8 @@ export function PracticeQuestionPage() {
       </Suspense>
     );
   else if (practice.isLoading) body = <Waiting label="Opening the question" />;
-  else if (practice.error || !practice.data) {
+  // A failed re-read keeps the question that is open.
+  else if (!practice.data) {
     const error = getApiError(practice.error);
     body = (
       <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
@@ -273,7 +288,7 @@ export function PracticeQuestionPage() {
     body = (
       <Suspense fallback={<Waiting label="Opening the editor" />}>
         <SolveScreen
-          key={`${practice.data.assignment.id}:${practice.data.exercise.versionId}`}
+          key={`${visit}:${practice.data.exercise.versionId}`}
           question={solving}
           lesson={practice.data}
           onReload={() => void practice.refetch()}
@@ -284,8 +299,8 @@ export function PracticeQuestionPage() {
     body = (
       <Suspense fallback={<Waiting label="Opening the editor" />}>
         <CodingWorkspace
-          // A new version (after "Reload") or another question starts fresh.
-          key={`${practice.data.assignment.id}:${practice.data.exercise.versionId}`}
+          // A new version (after "Reload"), question or account starts fresh.
+          key={`${visit}:${practice.data.exercise.versionId}`}
           lesson={practice.data}
           context={`Practice · ${practice.data.assignment.lessonTitle ?? "Course"}`}
           onPassed={() => {}}

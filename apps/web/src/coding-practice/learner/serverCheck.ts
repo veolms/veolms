@@ -8,6 +8,28 @@ export const CHECKING_TEXT = `Checking your code on ${ACADEMY}…`;
 export const DIFFERENT_TEXT = `${ACADEMY} got a different result. The failing tests below are from ${ACADEMY}.`;
 export const COULD_NOT_CHECK_TEXT = `${ACADEMY} could not check this submit. Submit again.`;
 
+/** An answer that has not reached the server: what to say about it. */
+export function keptWords({
+  passed,
+  sendAt,
+}: {
+  passed: boolean;
+  sendAt?: number;
+}) {
+  const at =
+    sendAt &&
+    new Date(sendAt).toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  return {
+    title: passed ? "Passed on this device. Not sent yet." : "Not sent yet.",
+    text: at
+      ? `You sent many answers in a short time. This one is kept on this device and will be sent at ${at}.`
+      : "We could not reach the server. Your code is safe on this device and will be sent when you are back online.",
+  };
+}
+
 type BigCases = { id: string; name: string }[];
 
 /** The big tests (only our server runs them) that this submit failed. */

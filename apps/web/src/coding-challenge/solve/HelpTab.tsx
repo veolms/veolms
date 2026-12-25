@@ -20,6 +20,7 @@ import {
   readOpenedHints,
   writeOpenedHints,
 } from "../../coding-practice/learner/deviceStore";
+import { useDeviceKey } from "../../coding-practice/learner/useDeviceKey";
 import { hintIsOpen } from "../../coding-practice/learner/hints";
 import { FileViewer } from "../../coding-practice/learner/ProblemPane";
 import { PracticeMarkdown } from "../../coding-practice/shared/PracticeMarkdown";
@@ -295,7 +296,8 @@ function IdeaStep({
 function HintStep({ lesson }: { lesson: CodingLesson }) {
   const { hints } = lesson.exercise;
   const id = lesson.assignment.id;
-  const [opened, setOpened] = useState<string[]>(() => readOpenedHints(id));
+  const key = useDeviceKey(id);
+  const [opened, setOpened] = useState<string[]>(() => readOpenedHints(key));
   const taken = hints.findIndex(
     (hint) => !opened.includes(hint.id) || !hintIsOpen(hint, lesson.state),
   );
@@ -304,7 +306,7 @@ function HintStep({ lesson }: { lesson: CodingLesson }) {
   const show = (hintId: string) => {
     const next = [...opened, hintId];
     setOpened(next);
-    writeOpenedHints(id, next);
+    writeOpenedHints(key, next);
   };
   return (
     <Step
