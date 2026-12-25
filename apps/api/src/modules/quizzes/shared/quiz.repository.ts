@@ -650,6 +650,7 @@ export async function listAssignmentsForCourses(
       "course_id",
       "lesson_id",
       "max_attempts",
+      "pass_percentage",
       "available_from",
       "available_until",
     ])
@@ -1120,6 +1121,7 @@ export async function listAnswers(
       "points_awarded",
       "grade_source",
       "ai_score",
+      "ai_confidence",
       "ai_feedback",
       "ai_unsure",
       "time_spent_seconds",
@@ -1127,6 +1129,50 @@ export async function listAnswers(
     ])
     .where("attempt_id", "=", attemptId)
     .execute();
+}
+
+/**
+ * The learner's most recent closed try with a score: the one a new try is
+ * filled from. A try that closed without a score (timed out empty) is skipped.
+ */
+export async function findLastScoredAttempt(
+  database: DatabaseExecutor,
+  assignmentId: string,
+  userId: string,
+) {
+  return await database
+    .selectFrom("quiz_attempts")
+    .selectAll()
+    .where("assignment_id", "=", assignmentId)
+    .where("user_id", "=", userId)
+    .where("status", "<>", "in_progress")
+    .where("score_obtained", "is not", null)
+    .orderBy("attempt_number", "desc")
+    .limit(1)
+    .executeTakeFirst();
+}
+
+/**
+ * Each question with every question it was copied from (`sourceQuestionId`,
+ * followed back like `countQuestionLearnersAnswered`), itself included.
+ */
+export async function listQuestionLineage(
+  database: DatabaseExecutor,
+  questionIds: readonly string[],
+): Promise<{ question_id: string; ancestor_id: string }[]> {
+  if (questionIds.length === 0) return [];
+  const { rows } = await sql<{ question_id: string; ancestor_id: string }>`
+    with recursive lineage(question_id, ancestor_id) as (
+      select id, id from quiz_questions where id = any(${[...questionIds]}::uuid[])
+      union
+      select l.question_id, (qq.configuration->>'sourceQuestionId')::uuid
+      from quiz_questions qq
+      join lineage l on qq.id = l.ancestor_id
+      where qq.configuration->>'sourceQuestionId' is not null
+    )
+    select question_id, ancestor_id from lineage
+  `.execute(database);
+  return rows;
 }
 
 /** What the learner has answered so far, to resume an open attempt. */
@@ -1161,6 +1207,42 @@ export async function upsertAnswers(
       }),
     )
     .execute();
+}
+
+/** Removes every saved answer of an attempt (a copied try that expired). */
+export async function deleteAnswersForAttempt(
+  database: DatabaseExecutor,
+  attemptId: string,
+) {
+  await database
+    .deleteFrom("quiz_attempt_answers")
+    .where("attempt_id", "=", attemptId)
+    .execute();
+}
+
+/**
+ * Writes an earlier AI verdict onto answers whose text did not change.
+ * `upsertAnswers` never touches the ai_* columns, so this follows it.
+ */
+export async function keepEarlierGrades(
+  database: DatabaseExecutor,
+  attemptId: string,
+  rows: readonly {
+    questionId: string;
+    ai_score: number | null;
+    ai_confidence: number | null;
+    ai_feedback: string | null;
+    ai_unsure: boolean;
+  }[],
+) {
+  for (const { questionId, ...ai } of rows) {
+    await database
+      .updateTable("quiz_attempt_answers")
+      .set(ai)
+      .where("attempt_id", "=", attemptId)
+      .where("question_id", "=", questionId)
+      .execute();
+  }
 }
 
 /** One written answer's score, as the AI (or the old rule) gave it. */

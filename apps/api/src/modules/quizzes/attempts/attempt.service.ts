@@ -31,6 +31,8 @@ import {
   isPastDeadline,
   type GradedAttempt,
 } from "./attempt.closing.ts";
+import { loadLastTry, previousAttemptOf } from "./attempt.last-try.ts";
+import { passMarkOf } from "./attempt.pass-mark.ts";
 import { presentAttemptResult, resultScope } from "./attempt.result.ts";
 import { answerIssues } from "./attempt.rules.ts";
 
@@ -292,6 +294,16 @@ export function createAttemptService(options: QuizServiceOptions) {
       ),
       repo.listAnswerResponses(database, attempt.id),
     ]);
+    // A try filled from an earlier one (a try from before this was not).
+    const source = attempt.prefilled_from_attempt_id
+      ? await repo.findAttempt(database, attempt.prefilled_from_attempt_id)
+      : undefined;
+    const last = source
+      ? await loadLastTry(database, {
+          versionId: attempt.quiz_version_id,
+          source,
+        })
+      : null;
     const presentedQuestions = assignment.shuffle_questions
       ? stableShuffle(questions, attempt.id)
       : questions;
@@ -310,6 +322,18 @@ export function createAttemptService(options: QuizServiceOptions) {
       // The countdown is measured against this, not the device clock.
       serverNow: new Date().toISOString(),
       writtenScoredByAi,
+      passPercentage: passMarkOf(attempt, assignment),
+      lastTry:
+        source && last
+          ? {
+              attemptNumber: source.attempt_number,
+              answers: last.answers,
+              // With feedback off nothing is marked, not even as none wrong.
+              wrongQuestionIds: resultScope(source, assignment).includeFeedback
+                ? last.wrongQuestionIds
+                : null,
+            }
+          : null,
       questions: presentedQuestions.map((question) => {
         const questionOptions = options.filter(
           (option) => option.question_id === question.id,
@@ -451,7 +475,12 @@ export function createAttemptService(options: QuizServiceOptions) {
       const attempt = await database.transaction().execute(async (trx) => {
         if (!(await repo.lockLiveAssignment(trx, assignmentId)))
           throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
-        return await repo.insertAttempt(trx, {
+        const source = await repo.findLastScoredAttempt(
+          trx,
+          assignmentId,
+          userId,
+        );
+        const created = await repo.insertAttempt(trx, {
           id: crypto.randomUUID(),
           assignment_id: assignmentId,
           quiz_version_id: version.id,
@@ -467,9 +496,32 @@ export function createAttemptService(options: QuizServiceOptions) {
           max_score: null,
           score_percentage: null,
           is_passed: null,
+          prefilled_from_attempt_id: source?.id ?? null,
           created_at: now,
           updated_at: now,
         });
+        if (source) {
+          // Saved answers only: graded when the try is submitted, as any are.
+          const { answers } = await loadLastTry(trx, {
+            versionId: version.id,
+            source,
+          });
+          await repo.upsertAnswers(
+            trx,
+            Object.entries(answers).map(([questionId, responseValue]) => ({
+              id: crypto.randomUUID(),
+              attempt_id: created.id,
+              question_id: questionId,
+              response_value: responseValue,
+              is_correct: null,
+              points_awarded: null,
+              time_spent_seconds: null,
+              created_at: now,
+              updated_at: now,
+            })),
+          );
+        }
+        return created;
       });
       return buildAttempt(attempt, assignment);
     } catch (error) {
@@ -746,6 +798,7 @@ export function createAttemptService(options: QuizServiceOptions) {
       questions,
       options,
       answers,
+      previousAttempt: await previousAttemptOf(database, attempt),
     });
   }
 
@@ -827,7 +880,11 @@ export function createAttemptService(options: QuizServiceOptions) {
     }
     learningSignal.changed(userId, assignment.course_id);
     // Built from what was just graded; nothing is read a second time.
-    return presentAttemptResult({ ...graded, assignment });
+    return presentAttemptResult({
+      ...graded,
+      assignment,
+      previousAttempt: await previousAttemptOf(database, existing),
+    });
   }
 
   async function getAttempt(
@@ -951,6 +1008,7 @@ export function createAttemptService(options: QuizServiceOptions) {
         lessonTitle: lesson.title,
         courseTitle,
         maxAttempts: assignment.max_attempts,
+        passPercentage: Number(assignment.pass_percentage),
         availableFrom: toIso(assignment.available_from),
         availableUntil: toIso(assignment.available_until),
         activeAttemptId: activeAttempt?.id ?? null,

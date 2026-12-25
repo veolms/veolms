@@ -472,16 +472,17 @@ export function startControlServer(
 
     // A quiz on a lesson, as staff leave it in the quiz editor: written,
     // published, and attached to the lesson with feedback after submitting
-    // and the options not shuffled.
+    // and the options not shuffled. The tries allowed are the API default
+    // (one) unless `maxAttempts` is given.
     "POST /quizzes": async (_url, request) => {
-      const { courseId, lessonId, title, questions } = (await readJson(
-        request,
-      )) as {
-        courseId: string;
-        lessonId: string;
-        title?: string;
-        questions: CreateQuizQuestionRequest[];
-      };
+      const { courseId, lessonId, title, questions, maxAttempts } =
+        (await readJson(request)) as {
+          courseId: string;
+          lessonId: string;
+          title?: string;
+          maxAttempts?: number;
+          questions: CreateQuizQuestionRequest[];
+        };
       const author = await staff();
 
       const created = await author.post<Quiz>("/v1/quizzes/complete", {
@@ -519,6 +520,7 @@ export function startControlServer(
           quizVersionId: version.id,
           feedbackMode: "after_submit",
           shuffleOptions: false,
+          ...(maxAttempts === undefined ? {} : { maxAttempts }),
         },
       );
       if (assigned.status !== 201 || !assigned.body.data) {

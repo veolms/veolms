@@ -1,5 +1,6 @@
 import {
   answerLimitStatus,
+  cleanQuizTextAnswer,
   LEGACY_ANSWER_LIMITS,
   type QuizAnswerLimits,
 } from "@veolms/contracts";
@@ -57,9 +58,10 @@ export function hasQuizAnswer(
   if (!value) return false;
   if (value.selectedOptionIds && value.selectedOptionIds.length > 0)
     return true;
+  // Cleaned like the stored text, so a zero-width space is not an answer.
   if (
     typeof value.textResponse === "string" &&
-    value.textResponse.trim().length > 0
+    cleanQuizTextAnswer(value.textResponse).length > 0
   )
     return true;
   return false;

@@ -10,6 +10,8 @@ interface QuizSubmitDialogProps {
   total: number;
   /** The questions that would score 0, in quiz order; empty when none. */
   incomplete: readonly IncompleteQuestion[];
+  /** A retry where no answer differs from the last try's. */
+  unchangedSinceLastTry: boolean;
   onCancel: () => void;
   /** Hand the quiz in; `allowIncomplete` is "Submit anyway". */
   onConfirm: (allowIncomplete: boolean) => void;
@@ -29,6 +31,7 @@ export function QuizSubmitDialog({
   answeredCount,
   total,
   incomplete,
+  unchangedSinceLastTry,
   onCancel,
   onConfirm,
   onGoTo,
@@ -67,7 +70,7 @@ export function QuizSubmitDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="submit-quiz-title"
-        aria-describedby="submit-quiz-description"
+        aria-describedby={`submit-quiz-description${unchangedSinceLastTry ? " submit-quiz-unchanged" : ""}`}
         // Never taller than the screen: a long list of missing answers
         // scrolls inside, and the buttons stay in reach on a phone.
         className="flex max-h-[calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom)))] w-full max-w-md flex-col rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6"
@@ -123,6 +126,14 @@ export function QuizSubmitDialog({
             its answers can no longer be changed.
           </p>
         )}
+        {unchangedSinceLastTry ? (
+          <p
+            id="submit-quiz-unchanged"
+            className="mt-3 shrink-0 text-sm leading-relaxed font-semibold text-(--text)"
+          >
+            You haven&apos;t changed any answer since your last try.
+          </p>
+        ) : null}
         <div className="mt-6 flex shrink-0 flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
           {goToTarget ? (
             <>
