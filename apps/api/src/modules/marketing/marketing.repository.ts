@@ -944,7 +944,12 @@ export async function findClickTarget(
     .innerJoin("marketing_emails as m", "m.id", "r.email_id")
     .leftJoin("courses as c", "c.id", "r.course_id")
     .leftJoin("coupons as cp", "cp.id", "r.coupon_id")
-    .select(["m.blocks", "c.slug as course_slug", "cp.code as coupon_code"]);
+    .select([
+      "m.blocks",
+      "m.name as email_name",
+      "c.slug as course_slug",
+      "cp.code as coupon_code",
+    ]);
   return (
     (await (
       "recipientId" in ref

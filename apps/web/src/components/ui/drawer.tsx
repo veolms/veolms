@@ -175,9 +175,15 @@ function Drawer({
     null,
   );
 
+  // The owner cancelled the last close: it asks something first.
+  const closeRefusedRef = React.useRef(false);
   const dismissThen = useBackDismiss({
     open,
-    onDismiss: () => drawerActionsRef.current?.close(),
+    onDismiss: () => {
+      closeRefusedRef.current = false;
+      drawerActionsRef.current?.close();
+      return !closeRefusedRef.current;
+    },
   });
   React.useImperativeHandle(dismissThenRef, () => dismissThen, [dismissThen]);
 
@@ -205,10 +211,14 @@ function Drawer({
       if (swipeClose) speedUpSwipeClose(eventDetails.event);
       if (swipeClose && openProp !== undefined) {
         setSwipeDismissed(true);
-        deferUntilAfterFirstFrame(() => onOpenChange?.(nextOpen, eventDetails));
+        deferUntilAfterFirstFrame(() => {
+          onOpenChange?.(nextOpen, eventDetails);
+          if (eventDetails.isCanceled) setSwipeDismissed(false);
+        });
         return;
       }
       onOpenChange?.(nextOpen, eventDetails);
+      closeRefusedRef.current = eventDetails.isCanceled;
     },
     [deferUntilAfterFirstFrame, onOpenChange, openProp],
   );

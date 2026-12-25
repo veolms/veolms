@@ -30,6 +30,7 @@ import type {
   MarketingRecipientFilter,
   MarketingRecipientsResponse,
   MarketingReport,
+  MarketingSources,
   MarketingTemplateKey,
   MarketingTemplateSort,
   UpdateMarketingEmailRequest,
@@ -78,6 +79,11 @@ export const marketingService = {
   analytics(days: number, timeZone: string): Promise<MarketingAnalytics> {
     return api.get<MarketingAnalytics>("/marketing/analytics", {
       params: { days, timeZone },
+    });
+  },
+  sources(days: number): Promise<MarketingSources> {
+    return api.get<MarketingSources>("/marketing/sources", {
+      params: { days },
     });
   },
   leads(

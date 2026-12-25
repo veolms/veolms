@@ -177,16 +177,6 @@ export const PublicProfilePageRoute = lazy(() =>
   })),
 );
 export const PlatformPage = platformPageBody.Body;
-export const CouponBuilderPage = lazy(() =>
-  import("../coupons/CouponBuilderPage").then((module) => ({
-    default: module.CouponBuilderPage,
-  })),
-);
-export const CouponsAccessDenied = lazy(() =>
-  import("../coupons/CouponsAccessDenied").then((module) => ({
-    default: module.CouponsAccessDenied,
-  })),
-);
 export const WorkshopBuilderPage = lazy(() =>
   import("../workshops/WorkshopBuilderPage").then((module) => ({
     default: module.WorkshopBuilderPage,

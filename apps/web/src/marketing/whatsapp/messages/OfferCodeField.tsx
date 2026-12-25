@@ -2,6 +2,7 @@ import type { CouponListItem } from "@veolms/contracts";
 import { useState } from "react";
 
 import { formatCouponDiscount } from "../../../coupons/couponHelpers";
+import { cn } from "../../../lib/utils";
 import { useCouponsList } from "../../../services/coupons";
 import { ThemedSelect } from "../../../ThemedSelect";
 import {
@@ -25,11 +26,21 @@ export function OfferCodeField({
   max,
   required,
   onChange,
+  id = "whatsapp-offer-code",
+  label = "Offer code",
+  noneLabel = "No code",
+  className = "sm:grid-cols-2",
 }: {
   value: string;
   max: number;
   required: boolean;
   onChange: (code: string) => void;
+  id?: string;
+  label?: string;
+  /** The choice of no code, when one isn't required. */
+  noneLabel?: string;
+  /** The columns of the choice and the typed code. */
+  className?: string;
 }) {
   const list = useCouponsList({ limit: 100 });
   const coupons = (list.data?.pages.flatMap((page) => page.items) ?? []).filter(
@@ -40,24 +51,21 @@ export function OfferCodeField({
   const [chosen, setChosen] = useState(false);
   const typing = chosen || (value !== "" && !listed && list.isSuccess);
   return (
-    <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+    <div className={cn("grid min-w-0 gap-3", className)}>
       <div className="min-w-0">
-        <FieldLabel
-          htmlFor="whatsapp-offer-code"
-          hint={required ? undefined : "Optional"}
-        >
-          Offer code
+        <FieldLabel htmlFor={id} hint={required ? undefined : "Optional"}>
+          {label}
         </FieldLabel>
         <div className={`${fieldClass} flex w-full items-center`}>
           <ThemedSelect
-            id="whatsapp-offer-code"
+            id={id}
             value={typing ? TYPE_ONE : value}
             onValueChange={(next) => {
               setChosen(next === TYPE_ONE);
               onChange(next === TYPE_ONE ? "" : next);
             }}
             options={[
-              ["", required ? "Choose a code" : "No code"],
+              ["", required ? "Choose a code" : noneLabel],
               ...coupons.map(
                 (coupon) =>
                   [
@@ -69,21 +77,18 @@ export function OfferCodeField({
             ]}
             searchable={coupons.length > 8}
             searchPlaceholder="Search codes"
-            ariaLabel="Offer code"
+            ariaLabel={label}
             triggerClassName={selectTriggerClass}
           />
         </div>
       </div>
       {typing ? (
         <div className="min-w-0">
-          <FieldLabel
-            htmlFor="whatsapp-offer-code-typed"
-            hint={`${value.length}/${max}`}
-          >
+          <FieldLabel htmlFor={`${id}-typed`} hint={`${value.length}/${max}`}>
             Code
           </FieldLabel>
           <input
-            id="whatsapp-offer-code-typed"
+            id={`${id}-typed`}
             value={value}
             maxLength={max}
             onChange={(event) => onChange(event.target.value)}

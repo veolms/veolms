@@ -21,9 +21,9 @@ export function linkAddress(link: Pick<ShortLink, "path">): string {
   return `${siteOrigin()}${link.path}`;
 }
 
-/** The destination without its scheme, for compact display. */
-export function shortDestination(destination: string): string {
-  return destination.replace(/^https:\/\//u, "").replace(/\/$/u, "");
+/** Only a link to our own page can count visitors, orders and sales. */
+export function opensOwnPage(link: Pick<ShortLink, "destination">): boolean {
+  return link.destination.startsWith("/");
 }
 
 export function modeLabel(link: Pick<ShortLink, "mode" | "redirectStatus">) {
@@ -40,4 +40,14 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, {
 
 export function formatLinkDate(value: string): string {
   return dateFormatter.format(new Date(value));
+}
+
+/** This site's own full address becomes its path, which a link takes. */
+export function toSitePath(value: string): string {
+  const text = value.trim();
+  if (!/^https?:\/\//iu.test(text) || !URL.canParse(text)) return text;
+  const url = new URL(text);
+  const bare = (host: string) => host.replace(/^www\./u, "");
+  if (bare(url.host) !== bare(window.location.host)) return text;
+  return `${url.pathname}${url.search}${url.hash}`;
 }

@@ -55,3 +55,21 @@ export function useCopiedText() {
   }, []);
   return { copied, copy };
 }
+
+/**
+ * Copies text that is not there yet. Call it within the press itself: Safari
+ * refuses a write that starts after an awaited request.
+ */
+export async function copyWhenReady(text: Promise<string>): Promise<boolean> {
+  const blob = text.then((value) => new Blob([value], { type: "text/plain" }));
+  // The failed request is reported by whoever made it.
+  blob.catch(() => undefined);
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({ "text/plain": blob }),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}

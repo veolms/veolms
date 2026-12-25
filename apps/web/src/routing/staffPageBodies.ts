@@ -50,7 +50,7 @@ const PAGES_BY_ADDRESS: [RegExp, { preload: () => Promise<unknown> }][] = [
   [/^\/students\/?$/u, studentsPageBody],
   [/^\/students\/[^/]+\/?$/u, studentDetailsPageBody],
   [/^\/analytics(\/|$)/u, analyticsDashboardPageBody],
-  [/^\/coupons\/?$/u, couponsPageBody],
+  [/^\/coupons(\/|$)/u, couponsPageBody],
   [/^\/platform(\/|$)/u, platformPageBody],
   [/^\/team\/?$/u, teamPageBody],
   [/^\/notifications\/?$/u, notificationsPageBody],

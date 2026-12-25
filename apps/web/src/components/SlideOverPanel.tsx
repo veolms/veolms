@@ -60,6 +60,7 @@ export function SlideOverFrame({
   backdropClassName = "bg-black/65 backdrop-blur-xs",
   side = "right",
   layerClassName = "z-50",
+  panelRef,
   children,
 }: {
   label: string;
@@ -72,6 +73,8 @@ export function SlideOverFrame({
   side?: "left" | "right";
   /** Its stacking layer: higher over a full-screen dialog. */
   layerClassName?: string;
+  /** The panel itself, for a caller that looks after its focus. */
+  panelRef?: Ref<HTMLElement>;
   children: ReactNode;
 }) {
   return createPortal(
@@ -87,6 +90,8 @@ export function SlideOverFrame({
           keeps clear of the iPhone's status bar, island and home indicator,
           while its background runs under them (0 where the screen has none). */}
       <aside
+        ref={panelRef}
+        tabIndex={panelRef ? -1 : undefined}
         role="dialog"
         aria-label={label}
         aria-modal="true"
@@ -117,6 +122,7 @@ export function SlideOverPanel({
   className,
   side,
   layerClassName,
+  panelRef,
   children,
 }: {
   label: string;
@@ -132,6 +138,8 @@ export function SlideOverPanel({
   className?: string;
   side?: "left" | "right";
   layerClassName?: string;
+  /** The panel itself, for a caller that looks after its focus. */
+  panelRef?: Ref<HTMLElement>;
   children: ReactNode;
 }) {
   return (
@@ -141,6 +149,7 @@ export function SlideOverPanel({
       className={className}
       side={side}
       layerClassName={layerClassName}
+      panelRef={panelRef}
     >
       <div className="flex flex-col border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,var(--surface))] p-5 sm:p-6 shrink-0">
         <div className="flex items-center justify-between gap-3">

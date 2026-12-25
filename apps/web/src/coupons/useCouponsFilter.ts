@@ -1,159 +1,148 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CouponSort } from "@veolms/contracts";
+import type { MultiSelectValue } from "../components/MultiSelectFilter";
 import { useCouponsList } from "../services/coupons";
+import { useDebounce } from "../hooks/useDebounce";
 import {
+  couponSortOptions,
+  couponStatusOptions,
+  couponTypeOptions,
   getCouponStatus,
-  type CouponSortOption,
-  type CouponTabFilter,
 } from "./couponHelpers";
-import { fuzzyMatches } from "../lib/fuzzySearch";
 
-export type {
-  CouponStatus,
-  CouponTabFilter,
-  CouponSortOption,
-} from "./couponHelpers";
-export { getCouponStatus } from "./couponHelpers";
-
-/** How often coupon statuses are re-read against the clock. */
+/** How often the loaded coupons are held against the clock. */
 const STATUS_CLOCK_INTERVAL_MS = 60_000;
 
-export function useCouponsFilter(options?: {
-  courseId?: string | null;
-  enabled?: boolean;
-}) {
-  const enabled = options?.enabled ?? true;
-  const {
-    data,
-    isLoading,
-    isError,
-    error,
-    refetch,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-  } = useCouponsList({ courseId: options?.courseId, limit: 10, enabled });
+export interface CouponFilters {
+  status: MultiSelectValue;
+  type: MultiSelectValue;
+  sortBy: CouponSort;
+  reverse: boolean;
+}
+
+export const NO_SELECTION: MultiSelectValue = { selected: [], mode: "include" };
+export const DEFAULT_COUPON_FILTERS: CouponFilters = {
+  status: NO_SELECTION,
+  type: NO_SELECTION,
+  sortBy: "newest",
+  reverse: false,
+};
+
+/** How many of the three (status, type, sort) are not as they start. */
+export const couponFiltersInUse = (filters: CouponFilters) =>
+  Number(filters.status.selected.length > 0) +
+  Number(filters.type.selected.length > 0) +
+  Number(filters.sortBy !== "newest" || filters.reverse);
+
+// Kept for the tab, so a reload shows the same coupons again.
+const STORAGE_KEY = "veolms-coupon-filters";
+
+/** What was kept, without anything this page does not know. */
+function readKept(): { search: string; filters: CouponFilters } {
+  const none = { search: "", filters: DEFAULT_COUPON_FILTERS };
+  if (typeof window === "undefined") return none;
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "null");
+    if (!kept) return none;
+    const selection = (
+      value: Partial<MultiSelectValue> | undefined,
+      options: readonly (readonly [string, string])[],
+    ): MultiSelectValue => ({
+      selected: options
+        .map(([id]) => id)
+        .filter((id) => value?.selected?.includes(id)),
+      mode: value?.mode === "exclude" ? "exclude" : "include",
+    });
+    return {
+      search: typeof kept.search === "string" ? kept.search : "",
+      filters: {
+        status: selection(kept.filters?.status, couponStatusOptions),
+        type: selection(kept.filters?.type, couponTypeOptions),
+        sortBy:
+          couponSortOptions.find(([id]) => id === kept.filters?.sortBy)?.[0] ??
+          "newest",
+        reverse: kept.filters?.reverse === true,
+      },
+    };
+  } catch {
+    return none;
+  }
+}
+
+/** Nothing ticked is no filter, whichever way the switch stands. */
+const listOf = ({ selected }: MultiSelectValue) =>
+  selected.length > 0 ? selected.join() : undefined;
+const modeOf = ({ selected, mode }: MultiSelectValue) =>
+  selected.length > 0 && mode === "exclude" ? mode : undefined;
+
+export function useCouponsFilter({ enabled }: { enabled: boolean }) {
+  const [kept] = useState(readKept);
+  const [searchQuery, setSearchQuery] = useState(kept.search);
+  const [filters, setFilters] = useState(kept.filters);
+  const search = useDebounce(searchQuery.trim());
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ search, filters }));
+    } catch {
+      // Storage unavailable: they last until the page is left.
+    }
+  }, [search, filters]);
+
+  // The server searches, filters and sorts, so all of it covers every
+  // coupon, not only the pages loaded so far.
+  const { data, isError, refetch, ...list } = useCouponsList({
+    filters: {
+      search: search || undefined,
+      statuses: listOf(filters.status),
+      statusMode: modeOf(filters.status),
+      discountTypes: listOf(filters.type),
+      discountTypeMode: modeOf(filters.type),
+      sortBy: filters.sortBy,
+      reverse: filters.reverse ? "true" : undefined,
+    },
+    limit: 10,
+    enabled,
+  });
 
   const coupons = useMemo(
     () => data?.pages.flatMap((page) => page.items) ?? [],
     [data],
   );
 
-  // "Now" decides each coupon's status (scheduled, active, expired), and
-  // those turn over on the minute. Ticking every five seconds re-filtered
-  // and re-sorted the whole list, and redrew the table, twelve times as
-  // often as anything could change.
-  const [now, setNow] = useState(() => Date.now());
+  // A coupon starts or ends while the page is open: only then is the list
+  // read again, so its status, the counts and the filters still agree. With a
+  // status filter it may be one that is not in the list yet.
+  const hiddenMayTurn = filters.status.selected.length > 0;
+  const checkedAt = useRef(Date.now());
   useEffect(() => {
     const timer = setInterval(() => {
-      setNow(Date.now());
+      const now = Date.now();
+      const turned = coupons.some(
+        (coupon) =>
+          getCouponStatus(coupon, checkedAt.current) !==
+          getCouponStatus(coupon, now),
+      );
+      checkedAt.current = now;
+      if (turned || (hiddenMayTurn && !document.hidden)) void refetch();
     }, STATUS_CLOCK_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, []);
-
-  const [activeTab, setActiveTab] = useState<CouponTabFilter>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<CouponSortOption>("newest");
-  const [discountTypeFilter, setDiscountTypeFilter] = useState<
-    "all" | "percentage" | "fixed"
-  >("all");
-
-  // The library-wide summary arrives with the first page only.
-  const serverSummary = data?.pages[0]?.summary;
-
-  const counts = useMemo(
-    () => ({
-      all: serverSummary?.totalCount ?? 0,
-      active: serverSummary?.activeCount ?? 0,
-      scheduled: serverSummary?.scheduledCount ?? 0,
-      expired: serverSummary?.expiredCount ?? 0,
-      draft: serverSummary?.inactiveCount ?? 0,
-    }),
-    [serverSummary],
-  );
-
-  const summaryMetrics = useMemo(
-    () => ({
-      totalCoupons: serverSummary?.totalCount ?? 0,
-      totalRedemptions: serverSummary?.totalRedemptions ?? 0,
-      totalDiscountGiven: serverSummary?.totalDiscountGiven,
-      activeCoupons: serverSummary?.activeCount ?? 0,
-      expiredCoupons: serverSummary?.expiredCount ?? 0,
-      draftCoupons: serverSummary?.inactiveCount ?? 0,
-      scheduledCoupons: serverSummary?.scheduledCount ?? 0,
-    }),
-    [serverSummary],
-  );
-
-  const filteredCoupons = useMemo(() => {
-    return coupons
-      .filter((coupon) => {
-        const status = getCouponStatus(coupon, now);
-
-        if (activeTab !== "all" && status !== activeTab) {
-          return false;
-        }
-
-        if (
-          discountTypeFilter !== "all" &&
-          coupon.discountType !== discountTypeFilter
-        ) {
-          return false;
-        }
-
-        if (searchQuery.trim()) {
-          if (!fuzzyMatches(searchQuery, coupon.code, coupon.description)) {
-            return false;
-          }
-        }
-
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === "newest") {
-          return (
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          );
-        }
-        if (sortBy === "oldest") {
-          return (
-            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-          );
-        }
-        if (sortBy === "discount_high") {
-          return b.discountValue - a.discountValue;
-        }
-        return (
-          new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime()
-        );
-      });
-  }, [coupons, now, activeTab, discountTypeFilter, searchQuery, sortBy]);
-
-  // Nothing here asks for the next page on its own. When a search or filter
-  // matched none of the coupons loaded so far, an effect used to fetch the
-  // next page, and the next, until something matched or the library ran
-  // out: a search with no match downloaded every coupon there is, and each
-  // of those pages then refetched on the list's timer. The table offers
-  // "Load more" instead.
+  }, [coupons, hiddenMayTurn, refetch]);
 
   return {
-    coupons: filteredCoupons,
-    rawCoupons: coupons,
-    counts,
-    summaryMetrics,
-    activeTab,
-    setActiveTab,
+    ...list,
+    coupons,
+    /** The library-wide figures arrive with the first page only. */
+    summary: data?.pages[0]?.summary,
+    matchingCount: data?.pages[0]?.matchingCount,
     searchQuery,
     setSearchQuery,
-    sortBy,
-    setSortBy,
-    discountTypeFilter,
-    setDiscountTypeFilter,
-    isLoading,
-    isError,
-    error,
+    filters,
+    setFilters,
+    clearAll: () => {
+      setSearchQuery("");
+      setFilters(DEFAULT_COUPON_FILTERS);
+    },
+    isError: isError && !data,
     refetch,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
   };
 }
