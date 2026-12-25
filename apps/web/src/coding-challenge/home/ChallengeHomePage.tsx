@@ -34,10 +34,12 @@ import "../shared/challenge.css";
 import { useLessonFacts, type LessonFacts } from "../video/useLessonFacts";
 import {
   basicsLessons,
+  basicsPicture,
   challengeModel,
   dayProblems,
   lessonDay,
   nextLesson,
+  placeOf,
   type ChallengeModel,
   type Stage,
 } from "./challengeModel";
@@ -228,25 +230,8 @@ function Home({
   );
 }
 
-function stageOfRow({ stages }: ChallengeModel, rowId: string | null) {
-  if (!rowId) return undefined;
-  const stage = stages.findIndex(({ sections }) =>
-    sections.some(({ groups }) =>
-      groups.some(({ rows }) => rows.some((row) => row.id === rowId)),
-    ),
-  );
-  return stage < 0 ? undefined : stage;
-}
-
-/** The picture of the day the learner is on, or of the first. */
-function basicsPicture(
-  basics: ChallengeBasicsResponse | undefined,
-  facts: ReadonlyMap<string, LessonFacts>,
-) {
-  const lessons = basicsLessons(basics);
-  const lesson = nextLesson(lessons) ?? lessons[0];
-  return lesson && facts.get(lesson.lessonId)?.thumbnailUrl;
-}
+const stageOfRow = (model: ChallengeModel, rowId: string | null) =>
+  placeOf(model, rowId)?.stage;
 
 /** The words of a closed stage, the same on every screen. */
 function gateWords(
@@ -262,7 +247,9 @@ function gateWords(
   const phase = phases.find((one) => one.key === stage.key);
   const last = phases[phases.indexOf(phase!) - 1]?.toDay;
   return `Opens after Day ${last}${
-    phase?.minPatternsFound ? ` and ${phase.minPatternsFound} patterns` : ""
+    phase?.minPatternsFound
+      ? ` and ${plural(phase.minPatternsFound, "pattern")}`
+      : ""
   }`;
 }
 
@@ -320,6 +307,7 @@ function OpenView({
     if (lesson)
       return (
         <LessonView
+          slug={me.slug}
           basics={basics}
           lesson={lesson}
           lessons={lessons}

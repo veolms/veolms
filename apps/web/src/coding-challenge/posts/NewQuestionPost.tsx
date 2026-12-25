@@ -24,10 +24,12 @@ export function NewQuestionPost({
   assignmentId,
   avatar,
   closed,
+  ask,
 }: {
   assignmentId: string;
   avatar?: string | null;
   closed: boolean;
+  ask?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(createEmptyDiscussionDraft);
@@ -111,7 +113,8 @@ export function NewQuestionPost({
           draft={draft}
           attachmentCount={attachments.length}
           avatar={avatar}
-          label="Write something"
+          label={ask ?? "Write something"}
+          promptText={ask}
           onOpen={() => setOpen(true)}
         />
       )}

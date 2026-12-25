@@ -7,7 +7,7 @@ import type { CodeProblem } from "../runner/transform";
 import type { TestRow } from "../runner/runner";
 import { CODE_TONES, FOCUS_RING, MONO } from "../shared/ui";
 
-function StatusIcon({ status }: { status: TestRow["status"] }) {
+export function StatusIcon({ status }: { status: TestRow["status"] }) {
   if (status === "passed")
     return (
       <CheckCircle
@@ -41,7 +41,7 @@ function StatusIcon({ status }: { status: TestRow["status"] }) {
   );
 }
 
-const STATUS_TEXT: Record<TestRow["status"], string> = {
+export const STATUS_TEXT: Record<TestRow["status"], string> = {
   passed: "Passed",
   failed: "Failed",
   running: "Running",
@@ -98,6 +98,10 @@ export function ProblemNotice({
 
 /** An assertion says what was expected; a hidden test keeps that to itself. */
 const ASSERTION_MESSAGE = /^(AssertionError:\s*)?Expected\b/;
+export const failureWords = (message: string, details: boolean) =>
+  details || !ASSERTION_MESSAGE.test(message)
+    ? message
+    : "Your answer is not the expected one.";
 
 /**
  * The tests, one row each. A hidden test shows its name only, unless the
@@ -162,9 +166,7 @@ export function TestResultList({
                 <p
                   className={`${MONO} mt-1 text-xs leading-relaxed break-words text-(--code-fail)`}
                 >
-                  {details || !ASSERTION_MESSAGE.test(test.message)
-                    ? test.message
-                    : "Your answer is not the expected one."}
+                  {failureWords(test.message, details)}
                 </p>
               ) : null}
               {test.status === "failed" ? (

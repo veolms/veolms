@@ -36,17 +36,22 @@ export function KeyLink({
   children,
   to,
   state,
+  replace,
   ...props
 }: LinkProps) {
   const ref = useRef<HTMLAnchorElement>(null);
   const navigate = useNavigate();
-  const pressed = useEnterKeyAction(ref, () => void navigate(to, { state }));
+  const pressed = useEnterKeyAction(
+    ref,
+    () => void navigate(to, { state, replace }),
+  );
   return (
     <Link
       {...props}
       ref={ref}
       to={to}
       state={state}
+      replace={replace}
       data-pressed={pressed || undefined}
       className={cn(
         buttonClassName({ className: SIZE }),

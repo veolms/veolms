@@ -10,6 +10,7 @@ import { Watch } from "./Watch";
 
 /** A video day of the first course, with its questions. */
 export function LessonView({
+  slug,
   basics,
   lesson,
   lessons,
@@ -20,6 +21,8 @@ export function LessonView({
   onClose,
   onList,
 }: {
+  /** The challenge. */
+  slug: string;
   basics: ChallengeBasicsResponse;
   lesson: BasicsLesson;
   lessons: BasicsLesson[];
@@ -64,7 +67,12 @@ export function LessonView({
             state={
               question.passed ? "done" : question === upNext ? "now" : "open"
             }
-            link={problemLink(courseSlug, question.assignmentId, pathname)}
+            link={problemLink(
+              courseSlug,
+              question.assignmentId,
+              pathname,
+              slug,
+            )}
           />
         ))}
       </ItemList>

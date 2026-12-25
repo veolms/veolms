@@ -188,6 +188,7 @@ function setup(w: World) {
     if (has('from "coding_challenge_picks"'))
       return Object.entries(w.picks).map(([lab, pick]) => ({
         assignment_id: id(Number(lab)),
+        picked_key: items[Number(lab) - 1]!.pattern_key,
         right_key: items[Number(lab) - 1]!.pattern_key,
         correct: true,
         locked_at: at(1),
@@ -631,6 +632,7 @@ void test("the public overview, and the header over a passed hidden problem", as
     name: "Tally board",
   });
   assert.equal(header.pickWasRight, true);
+  assert.deepEqual(header.pick, { key: "tally", name: "Tally board" });
   assert.equal(header.dayKind, "review");
   const partOne = (await read.assignmentChallenge(USER, id(1))).challenge!;
   assert.equal(partOne.projectName, "Tiny shop");
@@ -644,6 +646,21 @@ void test("the public overview, and the header over a passed hidden problem", as
     partOne.parts.map((p) => [p.name, p.current]),
     [["Counter", true]],
   );
+});
+
+void test("an answer opened after the pass is not one opened first", async () => {
+  const { read, id } = setup(
+    finished({
+      passes: {
+        1: { first: 2, solutionViewed: true },
+        4: { solutionViewed: true },
+      },
+    }),
+  );
+  const opened = async (lab: number) =>
+    (await read.assignmentChallenge(USER, id(lab))).challenge!.solutionViewed;
+  assert.equal(await opened(1), false);
+  assert.equal(await opened(4), true);
 });
 
 /* ------------------------------------------------------------ the leak */
@@ -762,6 +779,8 @@ void test("no response ties an unpassed hidden problem to its pattern", async ()
       assert.equal(header.challenge!.item.pattern, null);
       assert.equal(header.challenge!.revealedPattern, null);
       assert.equal(header.challenge!.pickWasRight, null);
+      // The learner's own pick, right or not, and nothing said about it.
+      header.challenge!.pick = null;
       const context = await read.challengeContext(USER.id, item.assignment_id);
       assert.equal(context!.patternName, null);
       for (const response of [...shared, header, context])

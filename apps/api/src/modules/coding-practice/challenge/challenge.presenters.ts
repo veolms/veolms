@@ -612,6 +612,7 @@ export function presentAssignment(
   const pick = progress.picks.find(
     (p) => p.assignment_id === item.assignment_id,
   );
+  const picked = def.patterns.find((p) => p.key === pick?.picked_key);
   return {
     slug: input.slug,
     title: def.title,
@@ -641,11 +642,15 @@ export function presentAssignment(
     ),
     revealedPattern: revealed ? board.patternOf(item) : null,
     pickWasRight: revealed ? (pick?.correct ?? null) : null,
+    pick: picked ? { key: picked.key, name: picked.name } : null,
     mockEndsAt:
       input.mockStarts
         .find((m) => entry?.kind === "mock" && m.day === entry.day)
         ?.ends_at.toISOString() ?? null,
-    solutionViewed: Boolean(state?.solutionViewedAt),
+    solutionViewed: Boolean(
+      state?.solutionViewedAt &&
+      (!state.firstPassedAt || state.solutionViewedAt < state.firstPassedAt),
+    ),
     ideaLesson: ideaLesson(board, item, input.lessons),
   };
 }

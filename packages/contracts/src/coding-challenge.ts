@@ -632,7 +632,10 @@ export const assignmentChallengeResponseSchema = z.strictObject({
       /** After a pass on a problem that hid its pattern. */
       revealedPattern: patternRefSchema.nullable(),
       pickWasRight: z.boolean().nullable(),
+      /** What the learner locked, with nothing said about it being right. */
+      pick: patternRefSchema.nullable(),
       mockEndsAt: z.iso.datetime().nullable(),
+      /** The answer was opened before the problem was solved. */
       solutionViewed: z.boolean(),
       /** The lesson that teaches the pattern, once the learner may know it. */
       ideaLesson: z

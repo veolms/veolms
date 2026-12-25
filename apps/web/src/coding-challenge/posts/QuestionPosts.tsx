@@ -15,10 +15,12 @@ import {
 import { NewQuestionPost } from "./NewQuestionPost";
 import { QuestionPost } from "./QuestionPost";
 
-interface QuestionPostsProps {
+export interface QuestionPostsProps {
   assignmentId: string;
   /** A post, and maybe a reply in it, that a link led to. */
   focus?: { threadId: string; replyId?: string | null } | null;
+  /** The words of the box to write in. */
+  ask?: string;
   className?: string;
 }
 
@@ -27,7 +29,7 @@ const CLOSED_WORDS: Record<
   string
 > = {
   hidden_pattern:
-    "Comments open once you solve it, so nobody gives the pattern away.",
+    "Posts open once you solve it, so nobody gives the pattern away.",
   quick_check: "Comments open when your quick check is over.",
   locked: "Comments open with the problem.",
 };
@@ -38,7 +40,12 @@ export function QuestionPosts(props: QuestionPostsProps) {
   return <Posts key={props.assignmentId} {...props} />;
 }
 
-function Posts({ assignmentId, focus, className = "" }: QuestionPostsProps) {
+function Posts({
+  assignmentId,
+  focus,
+  ask,
+  className = "",
+}: QuestionPostsProps) {
   const { data: user } = useCurrentUser();
   const currentUser = user
     ? {
@@ -83,6 +90,7 @@ function Posts({ assignmentId, focus, className = "" }: QuestionPostsProps) {
           assignmentId={assignmentId}
           avatar={currentUser.avatar}
           closed={closed}
+          ask={ask}
         />
       )}
       {list.data ? (

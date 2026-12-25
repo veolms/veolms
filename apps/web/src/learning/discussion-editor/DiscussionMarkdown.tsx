@@ -225,6 +225,8 @@ interface DiscussionMarkdownProps {
   chapterDeclarations?: readonly DescriptionChapterDeclaration[];
   /** Render Markdown soft breaks as visible line breaks for lesson descriptions only. */
   preserveSoftBreaks?: boolean;
+  /** Code blocks as in lesson notes: a faint wash, no bar on top. */
+  quietCode?: boolean;
   className?: string;
 }
 
@@ -660,7 +662,7 @@ function CoveredCode() {
 // paragraph, link, image, video and code block of every comment each time
 // anything above them rendered. What differs per comment (its attachments,
 // chapters and timestamp handler) reaches the renderers through context.
-const MARKDOWN_COMPONENTS: Components = {
+const markdownComponents = (quiet: boolean): Components => ({
   a: MarkdownLink,
   blockquote: ({ children }) => (
     <blockquote className="my-3 border-l-3 border-(--accent) pl-4 text-(--muted)">
@@ -679,7 +681,9 @@ const MARKDOWN_COMPONENTS: Components = {
         </code>
       );
     }
-    return <HighlightedCodeBlock code={code} language={language} />;
+    return (
+      <HighlightedCodeBlock code={code} language={language} quiet={quiet} />
+    );
   },
   h1: ({ children }) => (
     <h1 className="my-3 text-xl font-bold tracking-tight text-(--text) sm:text-2xl">
@@ -763,7 +767,9 @@ const MARKDOWN_COMPONENTS: Components = {
   ul: ({ children }) => (
     <ul className="my-2 list-disc space-y-1 pl-6">{children}</ul>
   ),
-};
+});
+const MARKDOWN_COMPONENTS = markdownComponents(false);
+const QUIET_CODE_COMPONENTS = markdownComponents(true);
 
 /**
  * A line of "=" or "-" under text is Markdown's underlined heading. Nobody
@@ -802,6 +808,7 @@ export function DiscussionMarkdown({
   onSeekToTimestamp,
   chapterDeclarations,
   preserveSoftBreaks = false,
+  quietCode = false,
   className = "",
 }: DiscussionMarkdownProps) {
   const markdown = textDiagramsToCodeBlocks(
@@ -843,12 +850,12 @@ export function DiscussionMarkdown({
         }
         skipHtml
         urlTransform={safeMarkdownUrl}
-        components={MARKDOWN_COMPONENTS}
+        components={quietCode ? QUIET_CODE_COMPONENTS : MARKDOWN_COMPONENTS}
       >
         {chapterMarkdown}
       </ReactMarkdown>
     );
-  }, [chapterMarkdown, preserveSoftBreaks, searchQuery]);
+  }, [chapterMarkdown, preserveSoftBreaks, quietCode, searchQuery]);
 
   return (
     <div

@@ -43,7 +43,6 @@ import {
   DIFFERENT_TEXT,
 } from "./serverCheck";
 import { clock } from "./usePracticeTimer";
-import type { WorkspaceSlots } from "./CodingWorkspace";
 
 export type ProblemTab = "problem" | "editorial" | "submissions" | "result";
 
@@ -183,7 +182,13 @@ function DescriptionExtras({ lesson }: { lesson: CodingLesson }) {
   );
 }
 
-function FileViewer({ files, label }: { files: CodingFile[]; label: string }) {
+export function FileViewer({
+  files,
+  label,
+}: {
+  files: CodingFile[];
+  label: string;
+}) {
   const [active, setActive] = useState(files[0]?.path ?? "");
   const file = files.find((item) => item.path === active) ?? files[0];
   if (!file) return null;
@@ -219,6 +224,7 @@ function FileViewer({ files, label }: { files: CodingFile[]; label: string }) {
 }
 
 function lockedReason(lesson: CodingLesson) {
+  if (lesson.quickCheck) return "It opens once your quick check is over.";
   const { solutionPolicy, solutionAfterFailedSubmits } = lesson.assignment;
   if (solutionPolicy === "never")
     return "The instructor keeps the answer to this question private.";
@@ -321,13 +327,16 @@ function rowVerdict(
   };
 }
 
-function SubmissionDetail({
+export function SubmissionDetail({
   submission,
   lesson,
+  words,
   onBack,
   onLoadCode,
 }: {
   submission: CodingSubmissionSummary;
+  /** The challenge's own words for the way back and the verdict. */
+  words?: { back: string; verdict: string };
   lesson: CodingLesson;
   onBack: () => void;
   onLoadCode: (files: CodingFile[]) => void;
@@ -353,11 +362,11 @@ function SubmissionDetail({
         className={`-ml-1 inline-flex w-fit cursor-pointer items-center gap-1 rounded text-sm! font-semibold! text-(--text-secondary) hover:text-(--text) ${FOCUS_RING}`}
       >
         <ArrowLeft size={14} weight="bold" aria-hidden="true" />
-        All submissions
+        {words?.back ?? "All submissions"}
       </button>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 className={`text-lg font-bold ${rowVerdict(submission).className}`}>
-          {rowVerdict(submission).text}
+          {words?.verdict ?? rowVerdict(submission).text}
         </h3>
         <span className="text-sm text-(--text-secondary)">
           {submission.passedCount} / {submission.totalCount} tests passed
@@ -538,13 +547,7 @@ export interface SubmitResult {
   serverState?: "sending" | "checking" | "different" | "error";
 }
 
-function ResultPanel({
-  result,
-  passedExtra,
-}: {
-  result: SubmitResult | null;
-  passedExtra?: ReactNode;
-}) {
+function ResultPanel({ result }: { result: SubmitResult | null }) {
   if (!result)
     return (
       <p className="text-sm text-(--muted)">Submit to see your result here.</p>
@@ -637,7 +640,6 @@ function ResultPanel({
           or read the editorial to compare approaches.
         </p>
       ) : null}
-      {result.passed ? passedExtra : null}
     </div>
   );
 }
@@ -650,7 +652,6 @@ export function ProblemPane({
   onLoadCode,
   actions,
   result,
-  slots,
 }: {
   lesson: CodingLesson;
   idPrefix: string;
@@ -661,7 +662,6 @@ export function ProblemPane({
   actions?: ReactNode;
   /** The latest submit's result, once there is one. */
   result: SubmitResult | null;
-  slots?: WorkspaceSlots;
 }) {
   const { exercise, state } = lesson;
   const machine = exercise.settings.mode === "machine_coding";
@@ -719,13 +719,11 @@ export function ProblemPane({
       >
         {tab === "problem" ? (
           <article>
-            {slots?.top}
             <h2 className="text-lg font-bold text-(--text) text-balance">
               {exercise.title}
             </h2>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <DifficultyLabel difficulty={exercise.difficulty} />
-              {slots?.meta}
               {machine ? (
                 <span className="inline-flex h-6 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-2 text-xs font-semibold text-(--accent-ink,var(--accent))">
                   <Timer size={12} weight="bold" aria-hidden="true" />
@@ -754,7 +752,6 @@ export function ProblemPane({
                 </span>
               ) : null}
             </div>
-            {slots?.intro}
             <div className="mt-4 text-[0.9375rem]">
               <PracticeMarkdown text={exercise.statement} label="Problem" />
             </div>
@@ -765,16 +762,21 @@ export function ProblemPane({
                 too.
               </p>
             ) : null}
-            <DescriptionExtras lesson={lesson} />
+            {lesson.quickCheck ? (
+              <p className="mt-6 text-sm text-(--muted)">
+                It is in your quick check, so hints and the answer wait until
+                that is over.
+              </p>
+            ) : (
+              <DescriptionExtras lesson={lesson} />
+            )}
           </article>
         ) : null}
         {tab === "editorial" ? <EditorialPanel lesson={lesson} /> : null}
         {tab === "submissions" && !lesson.preview ? (
           <SubmissionsList lesson={lesson} onLoadCode={onLoadCode} />
         ) : null}
-        {tab === "result" ? (
-          <ResultPanel result={result} passedExtra={slots?.result} />
-        ) : null}
+        {tab === "result" ? <ResultPanel result={result} /> : null}
       </div>
     </div>
   );

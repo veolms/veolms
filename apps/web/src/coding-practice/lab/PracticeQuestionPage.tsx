@@ -31,9 +31,13 @@ import { useDocumentTitle } from "../../routing/useDocumentTitle";
 import {
   getChallengeError,
   useAssignmentChallenge,
+  useChallengeBasics,
 } from "../../services/coding-challenge";
-import { challengePath } from "../../coding-challenge/shared/challenge";
-import { challengeSlots } from "../../coding-challenge/workspace/challengeSlots";
+import {
+  CHALLENGE_PARAM,
+  challengePath,
+} from "../../coding-challenge/shared/challenge";
+import type { SolveQuestion } from "../../coding-challenge/solve/useSolve";
 import {
   useCodingPractice,
   useCoursePractice,
@@ -50,10 +54,15 @@ const CodingWorkspace = lazy(() =>
   })),
 );
 
-const PatternPickScreen = lazy(() =>
-  import("../../coding-challenge/workspace/PatternPickScreen").then(
-    (module) => ({ default: module.PatternPickScreen }),
-  ),
+const SolveScreen = lazy(() =>
+  import("../../coding-challenge/solve/SolveScreen").then((module) => ({
+    default: module.SolveScreen,
+  })),
+);
+const PickScreen = lazy(() =>
+  import("../../coding-challenge/solve/PickScreen").then((module) => ({
+    default: module.PickScreen,
+  })),
 );
 
 const CHALLENGE_DOORS: string[] = Object.values(CHALLENGE_ERROR_CODES);
@@ -85,10 +94,23 @@ export function PracticeQuestionPage() {
   const [search] = useSearchParams();
   const preview = search.get("preview") === "1";
   const practice = useCodingPractice(questionId, { preview });
-  // Beside the lab, never before it: a lab opens whatever this answers.
-  const challenge =
-    useAssignmentChallenge(questionId, { enabled: !preview }).data?.challenge ??
-    null;
+  const around = useAssignmentChallenge(questionId, { enabled: !preview });
+  const challenge = around.data?.challenge ?? null;
+  // A question of the course before Day 1, opened from its challenge.
+  const basicsSlug =
+    practice.data?.quickCheck?.slug ?? search.get(CHALLENGE_PARAM);
+  const basics = useChallengeBasics(basicsSlug, { enabled: !preview });
+  const inBasics = basics.data?.groups.some((group) =>
+    group.lessons.some((lesson) =>
+      lesson.questions.some((one) => one.assignmentId === questionId),
+    ),
+  );
+  // Which screen it is waits for these, but no longer than one failed ask.
+  const choosing =
+    !preview &&
+    [around, ...(basicsSlug ? [basics] : [])].some(
+      (query) => query.isLoading && query.failureCount === 0,
+    );
 
   // A challenge lab that will not open yet says why, and where to go.
   const refusal = practice.error ? getChallengeError(practice.error) : null;
@@ -157,15 +179,32 @@ export function PracticeQuestionPage() {
   const next =
     index >= 0 && index < items.length - 1 ? items[index + 1] : undefined;
 
+  const slug =
+    challenge?.slug ?? (inBasics ? basicsSlug : null) ?? door?.slug ?? null;
+  const thread = search.get("thread");
+  const solving: SolveQuestion | null =
+    slug && !preview
+      ? {
+          slug,
+          assignmentId: questionId,
+          challenge,
+          onClose: close,
+          focus: thread
+            ? { threadId: thread, replyId: search.get("reply") }
+            : null,
+          discussion: search.get("panel") === "discussion",
+        }
+      : null;
+
   let body;
-  if (pick)
+  if (choosing) body = <Waiting label="Opening the question" />;
+  else if (pick && solving)
     body = (
       <Suspense fallback={<Waiting label="Opening the question" />}>
-        <PatternPickScreen
+        <PickScreen
           key={questionId}
+          question={solving}
           details={pick}
-          dayKind={challenge?.dayKind ?? null}
-          assignmentId={questionId}
           opening={practice.isFetching}
           openError={
             // Offline, the ask waits instead of failing.
@@ -175,7 +214,6 @@ export function PracticeQuestionPage() {
                 ? getApiError(practice.error).message
                 : null
           }
-          onBack={close}
           onOpen={() => void practice.refetch()}
         />
       </Suspense>
@@ -208,6 +246,17 @@ export function PracticeQuestionPage() {
         </Button>
       </div>
     );
+  } else if (solving) {
+    body = (
+      <Suspense fallback={<Waiting label="Opening the editor" />}>
+        <SolveScreen
+          key={`${practice.data.assignment.id}:${practice.data.exercise.versionId}`}
+          question={solving}
+          lesson={practice.data}
+          onReload={() => void practice.refetch()}
+        />
+      </Suspense>
+    );
   } else {
     body = (
       <Suspense fallback={<Waiting label="Opening the editor" />}>
@@ -219,16 +268,6 @@ export function PracticeQuestionPage() {
           onPassed={() => {}}
           onContinue={next ? () => go(next.assignmentId) : undefined}
           onReload={() => void practice.refetch()}
-          slots={
-            challenge && !preview
-              ? challengeSlots({
-                  challenge,
-                  courseSlug,
-                  lesson: practice.data.state,
-                  linkState: location.state,
-                })
-              : undefined
-          }
           fill
           onClose={close}
           nav={

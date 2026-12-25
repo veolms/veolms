@@ -9,13 +9,25 @@ export type ChallengePart = ChallengeMeResponse["parts"][number];
 export const challengePath = (slug: string, page?: "about" | "patterns") =>
   `/challenge/${encodeURIComponent(slug)}${page ? `/${page}` : ""}`;
 
-/** A problem's lab, with the way back to the page it was opened from. */
+/** Names the challenge a question of the first course was opened from. */
+export const CHALLENGE_PARAM = "challenge";
+
+/** A question's lab. `slug`: for one of the course before Day 1. */
+export const solvePath = (
+  courseSlug: string,
+  assignmentId: string,
+  slug?: string,
+) =>
+  `${practicePath(courseSlug, assignmentId)}${slug ? `?${CHALLENGE_PARAM}=${encodeURIComponent(slug)}` : ""}`;
+
+/** The same, with the way back to the page it was opened from. */
 export const problemLink = (
   courseSlug: string,
   assignmentId: string,
   from: string,
+  slug?: string,
 ) => ({
-  to: practicePath(courseSlug, assignmentId),
+  to: solvePath(courseSlug, assignmentId, slug),
   state: { practiceFrom: from } satisfies PracticeReturn,
 });
 
@@ -47,6 +59,9 @@ export function shownItems(me: ChallengeMeResponse) {
 
 export const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? "" : "s"}`;
+
+export const tries = (count: number) =>
+  count === 1 ? "1 try" : `${count} tries`;
 
 /** What the middle of the home shows instead of the Climb, by address. */
 export type ChallengeView = "problem" | "video" | "pattern" | "quick-check";

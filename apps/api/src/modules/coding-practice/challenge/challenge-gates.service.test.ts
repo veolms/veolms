@@ -693,6 +693,9 @@ void test("every item waits for the prerequisite", async () => {
     prerequisite: samplePrerequisite({ courseId: WARM_UP }),
   });
   state.warmUp = { passed: 4, total: 5 };
+  await assert.rejects(open(P1!), {
+    message: "This opens after the 3 Days or the quick check.",
+  });
   for (const id of [P1!, TWINS!, D2_TALLY!, LADDER!, CHECK!]) {
     const details = await refused(open(id), CODES.prerequisite);
     assert.equal(details.courseSlug, "warm-up");
@@ -772,6 +775,9 @@ void test("a later phase is locked until the learner commits to it", async () =>
   assert.equal(details.found, 0);
   assert.equal(details.needed, 1);
   assert.equal(details.phaseTitle, "Later days");
+  await assert.rejects(open(LADDER!), {
+    message: "This opens after Day 3 and 1 pattern.",
+  });
   pass(FIRST_PHASE);
   await refused(open(FINAL_A!), CODES.phaseLocked);
   assert.deepEqual(state.enrolments, []);

@@ -197,7 +197,8 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
     throw refusal(
       CODES.prerequisite,
       state.courseTitle && state.total > 0
-        ? `Finish ${state.courseTitle} first: ${state.passed} of ${state.needed} labs passed.`
+        ? // The words the pages have for it too.
+          `This opens after the ${state.days} Days or the quick check.`
         : "The course that comes first is not open right now, so this cannot open yet.",
       {
         ...state,
@@ -263,10 +264,11 @@ export function createChallengeGates(options: ChallengeGatesOptions) {
       progress,
     );
     const { title } = definition.phases[index]!;
+    const before = definition.phases[index - 1];
     return refusal(
       CODES.phaseLocked,
       missing.length > 0
-        ? `${title} is not open to you yet.`
+        ? `This opens after Day ${before?.toDay}${needed > 0 ? ` and ${needed} ${needed === 1 ? "pattern" : "patterns"}` : ""}.`
         : `Start ${title} to open this problem.`,
       {
         slug: challenge.slug,

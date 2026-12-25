@@ -297,6 +297,16 @@ export function challengeModel(
   };
 }
 
+/** The picture of the day the learner is on, or of the first. */
+export function basicsPicture(
+  basics: ChallengeBasicsResponse | undefined,
+  facts: ReadonlyMap<string, LessonFacts>,
+) {
+  const lessons = basicsLessons(basics);
+  const lesson = nextLesson(lessons) ?? lessons[0];
+  return lesson && facts.get(lesson.lessonId)?.thumbnailUrl;
+}
+
 /** Where a row is: its stage and section. */
 export function placeOf({ stages }: ChallengeModel, rowId: string | null) {
   if (!rowId) return null;

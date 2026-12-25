@@ -41,6 +41,14 @@ const TAB_LOOKS = {
       "bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)",
     resting: "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)",
   },
+  // The challenge's solving screen: words on a line, the open one underlined.
+  calm: {
+    strip: "gap-1 px-3.5 pt-2 [scrollbar-width:none] @max-[47.5rem]:px-2",
+    tab: "relative min-h-11.5 px-2.5 text-[0.9375rem]!",
+    selected:
+      "text-(--text) after:absolute after:inset-x-2.5 after:bottom-0 after:h-0.75 after:rounded-t-[3px] after:bg-(--accent)",
+    resting: "text-(--soft) hover:text-(--text)",
+  },
   rail: {
     strip: "gap-1 overflow-y-hidden p-2 [scrollbar-width:thin]",
     tab: "h-9 gap-2.25 rounded-[10px] pr-3 pl-1.75 duration-150 motion-reduce:transition-none",
@@ -73,7 +81,7 @@ export function PanelTabs<T extends string>({
   label: string;
   className?: string;
   trailing?: ReactNode;
-  look?: "underline" | "rail";
+  look?: keyof typeof TAB_LOOKS;
 }) {
   const enabled = tabs.filter((tab) => !tab.disabled);
   const styles = TAB_LOOKS[look];

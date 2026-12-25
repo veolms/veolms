@@ -20,7 +20,7 @@ import {
   HUE_CLASS,
   sectionHue,
 } from "../shared/ChallengeIcon";
-import { plural, problemLink } from "../shared/challenge";
+import { plural, problemLink, tries } from "../shared/challenge";
 import { KeyButton, KeyLink } from "../shared/KeyLink";
 import type { Stage } from "./challengeModel";
 import { ItemList, ItemRow } from "./ItemRow";
@@ -84,6 +84,7 @@ export function QuickCheckView({
       <div className="flex flex-wrap items-center justify-center gap-3">
         {nextQuestion && courseSlug ? (
           <QuestionLink
+            slug={me.slug}
             courseSlug={courseSlug}
             assignmentId={nextQuestion.assignmentId}
           >
@@ -152,7 +153,11 @@ export function QuickCheckView({
           />
         ) : null}
         {running && courseSlug ? (
-          <RunningList check={check.data} courseSlug={courseSlug} />
+          <RunningList
+            slug={me.slug}
+            check={check.data}
+            courseSlug={courseSlug}
+          />
         ) : status === "ready" || status === "tomorrow" ? (
           <TopicList
             title="What it covers"
@@ -211,17 +216,19 @@ function pageWords(
 }
 
 function QuestionLink({
+  slug,
   courseSlug,
   assignmentId,
   children,
 }: {
+  slug: string;
   courseSlug: string;
   assignmentId: string;
   children: string;
 }) {
   const { pathname } = useLocation();
   return (
-    <KeyLink {...problemLink(courseSlug, assignmentId, pathname)}>
+    <KeyLink {...problemLink(courseSlug, assignmentId, pathname, slug)}>
       {children}
     </KeyLink>
   );
@@ -244,9 +251,11 @@ function TopicIcon({
 }
 
 function RunningList({
+  slug,
   check,
   courseSlug,
 }: {
+  slug: string;
   check: ChallengeQuickCheckResponse;
   courseSlug: string;
 }) {
@@ -262,9 +271,7 @@ function RunningList({
           title={question.title}
           note={[
             check.topics.find((topic) => topic.key === question.groupKey)?.name,
-            question.tries > 0
-              ? `${question.tries} ${question.tries === 1 ? "try" : "tries"}`
-              : null,
+            question.tries > 0 ? tries(question.tries) : null,
           ]
             .filter(Boolean)
             .join(", ")}
@@ -277,7 +284,7 @@ function RunningList({
                 ? "checking"
                 : "open"
           }
-          link={problemLink(courseSlug, question.assignmentId, pathname)}
+          link={problemLink(courseSlug, question.assignmentId, pathname, slug)}
         />
       ))}
     </ItemList>
