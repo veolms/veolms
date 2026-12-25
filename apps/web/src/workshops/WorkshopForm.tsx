@@ -1177,7 +1177,6 @@ export function WorkshopForm({
 
         {canManage ? (
           <div
-            data-workshop-foot=""
             className={`grid shrink-0 gap-3 ${
               waiting
                 ? "border-0 border-t border-solid border-[color-mix(in_srgb,var(--text)_12%,transparent)] px-5 pt-3.5 pb-4"

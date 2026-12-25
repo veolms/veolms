@@ -21,7 +21,6 @@ import {
   type WorkshopRegistrant,
   type ImportWorkshopRegistrantsRequest,
   type ImportWorkshopRegistrantsResponse,
-  type CheckWorkshopImportResponse,
   type WorkshopRegistrantsResponse,
   type VideoPlaybackToken,
 } from "@veolms/contracts";
@@ -34,8 +33,6 @@ import { AppError } from "../../lib/errors.ts";
 import { createAccessService } from "../access/index.ts";
 import * as orderRepo from "../commerce/orders/order.repository.ts";
 import { createRefundService } from "../commerce/refunds/refund.service.ts";
-import { listSuppressedEmails } from "../notifications/email-suppressions.repository.ts";
-import { listUsersWithPreferenceOff } from "../notifications/notifications.repository.ts";
 import type { AuthorizationService } from "../authorization/authorization.service.ts";
 import type { PaymentGateways } from "@veolms/contracts";
 import type {
@@ -190,11 +187,6 @@ export interface WorkshopsService {
     input: ImportWorkshopRegistrantsRequest,
     actorUserId: string,
   ): Promise<ImportWorkshopRegistrantsResponse>;
-  /** What that import would do; writes and sends nothing. */
-  checkImport(
-    workshopId: string,
-    input: ImportWorkshopRegistrantsRequest,
-  ): Promise<CheckWorkshopImportResponse>;
   standings(userId: string): Promise<WorkshopStandingsResponse>;
 }
 
@@ -222,61 +214,6 @@ interface Membership {
   /** Said "I'm not going". */
   declined: boolean;
   via: "everyone" | "course" | "paid" | "added" | null;
-}
-
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-type ImportAccounts = Awaited<
-  ReturnType<typeof repository.listAccountsByEmails>
->;
-
-type ImportDecision = CheckWorkshopImportResponse["rows"][number] & {
-  userId?: string;
-};
-
-/**
- * What becomes of each row of an imported list, taken one after the other.
- * The import acts on the answer and the check only reports it, so the two
- * can't disagree.
- */
-function importDecider(lookup: {
-  account(email: string): Promise<ImportAccounts>;
-  isIn(userId: string): Promise<boolean>;
-  canCreate: boolean;
-}) {
-  /** The row each address was first seen on (1-based). */
-  const seen = new Map<string, number>();
-  return async (
-    entry: ImportWorkshopRegistrantsRequest["rows"][number],
-    row: number,
-  ): Promise<ImportDecision> => {
-    const email = entry.email.trim().toLowerCase();
-    const written = entry.name?.trim() ?? "";
-    if (!EMAIL_PATTERN.test(email)) {
-      return { outcome: "invalid_email", email: entry.email, name: written };
-    }
-    const sameAs = seen.get(email);
-    if (sameAs !== undefined) {
-      return { outcome: "duplicate", email, name: written, sameAs };
-    }
-    seen.set(email, row);
-    const account = (await lookup.account(email)).get(email);
-    if (account?.isDeleted) {
-      // A deleted account keeps its email and is not revived here.
-      return { outcome: "deleted_account", email, name: written };
-    }
-    if (!account) {
-      return lookup.canCreate
-        ? { outcome: "new", email, name: written || email.split("@")[0]! }
-        : { outcome: "no_account", email, name: written };
-    }
-    return {
-      outcome: (await lookup.isIn(account.id)) ? "already_in" : "has_account",
-      email,
-      name: account.displayName,
-      userId: account.id,
-    };
-  };
 }
 
 function notFound(): AppError {
@@ -1451,56 +1388,6 @@ export function createWorkshopsService({
     return await listRegistrants(workshopId);
   }
 
-  async function loadForImport(workshopId: string) {
-    const row = await load(workshopId);
-    if (row.status === "cancelled") throw reasonError("cancelled");
-    return row;
-  }
-
-  /** What an import of this list would do, without doing any of it. */
-  async function checkImport(
-    workshopId: string,
-    input: ImportWorkshopRegistrantsRequest,
-  ): Promise<CheckWorkshopImportResponse> {
-    await loadForImport(workshopId);
-    // Everything is read once, before the rows are gone through.
-    const emails = input.rows.map((entry) => entry.email.trim().toLowerCase());
-    const [accounts, registered] = await Promise.all([
-      repository.listAccountsByEmails(database, emails),
-      repository.listActiveRegistrantUserIds(database, workshopId),
-    ]);
-    const [silenced, suppressed] = await Promise.all([
-      listUsersWithPreferenceOff(
-        database,
-        [...accounts.values()].map((account) => account.id),
-        "workshop.registered",
-        "email",
-      ),
-      listSuppressedEmails(database, emails),
-    ]);
-    const inIt = new Set(registered);
-    const decide = importDecider({
-      account: async () => accounts,
-      isIn: async (userId) => inIt.has(userId),
-      canCreate:
-        input.createAccounts !== false && Boolean(createStudentAccount),
-    });
-    const rows: CheckWorkshopImportResponse["rows"] = [];
-    for (const [index, entry] of input.rows.entries()) {
-      const { userId, ...decision } = await decide(entry, index + 1);
-      const added =
-        decision.outcome === "new" || decision.outcome === "has_account";
-      const unreachable =
-        suppressed.has(decision.email) ||
-        (userId !== undefined && silenced.has(userId));
-      rows.push({
-        ...decision,
-        ...(added && unreachable ? { noEmail: true } : {}),
-      });
-    }
-    return { rows };
-  }
-
   /**
    * Registers a list of people at once, from a spreadsheet: existing
    * accounts are registered; an email with no account gets a student
@@ -1512,21 +1399,11 @@ export function createWorkshopsService({
     input: ImportWorkshopRegistrantsRequest,
     actorUserId: string,
   ): Promise<ImportWorkshopRegistrantsResponse> {
-    const row = await loadForImport(workshopId);
-    const decide = importDecider({
-      // Read row by row: the list changes while it is gone through.
-      account: (email) => repository.listAccountsByEmails(database, [email]),
-      isIn: async (userId) => {
-        const existing = await repository.findRegistration(
-          database,
-          workshopId,
-          userId,
-        );
-        return Boolean(existing && !existing.cancelled_at);
-      },
-      canCreate:
-        input.createAccounts !== false && Boolean(createStudentAccount),
-    });
+    const row = await load(workshopId);
+    if (row.status === "cancelled") throw reasonError("cancelled");
+    const createAccounts = input.createAccounts !== false;
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const seen = new Set<string>();
     const skipped: ImportWorkshopRegistrantsResponse["skipped"] = [];
     let added = 0;
     let accountsCreated = 0;
@@ -1534,24 +1411,33 @@ export function createWorkshopsService({
 
     for (const [index, entry] of input.rows.entries()) {
       const rowNumber = index + 1;
-      const decision = await decide(entry, rowNumber);
-      const { email, outcome } = decision;
-      let { userId } = decision;
-      if (outcome === "already_in") {
-        alreadyRegistered += 1;
+      const email = entry.email.trim().toLowerCase();
+      if (!emailPattern.test(email)) {
+        skipped.push({
+          row: rowNumber,
+          email: entry.email,
+          reason: "invalid_email",
+        });
         continue;
       }
-      if (outcome !== "new" && outcome !== "has_account") {
-        skipped.push({ row: rowNumber, email, reason: outcome });
+      if (seen.has(email)) {
+        skipped.push({ row: rowNumber, email, reason: "duplicate" });
         continue;
       }
+      seen.add(email);
+
+      let userId = await repository.findUserIdByEmail(database, email);
       if (!userId) {
-        const created = await createStudentAccount!(
-          { email, displayName: decision.name },
+        if (!createAccounts || !createStudentAccount) {
+          skipped.push({ row: rowNumber, email, reason: "no_account" });
+          continue;
+        }
+        const created = await createStudentAccount(
+          { email, displayName: entry.name?.trim() || email.split("@")[0]! },
           actorUserId,
         );
         if (!created) {
-          // Taken after all, by an account that is not to be found here.
+          // The email belongs to a deleted account, which is not revived here.
           skipped.push({ row: rowNumber, email, reason: "deleted_account" });
           continue;
         }
@@ -1573,6 +1459,7 @@ export function createWorkshopsService({
           userId: userId!,
           source: "admin",
           orderId: null,
+          ...(existing ? { existingId: existing.id } : {}),
           now: new Date(),
         });
         return true;
@@ -1890,7 +1777,6 @@ export function createWorkshopsService({
     addRegistrant,
     removeRegistrant,
     importRegistrants,
-    checkImport,
     standings,
     async listCourseSections(workshopId: string) {
       const row = await load(workshopId);
