@@ -743,6 +743,8 @@ await test("summary calls do not use up the teacher's own allowance of 20 calls 
   const mine = await flow.database
     .selectFrom("ai_usage")
     .select(["id", "feature", "user_id"])
+    // The first drafts are the administrator's, later ones a second person's.
+    .orderBy("created_at")
     .execute();
   const adminId = mine.find((row) => row.feature === "quiz.generate")!.user_id!;
   const summaries = mine.filter(
