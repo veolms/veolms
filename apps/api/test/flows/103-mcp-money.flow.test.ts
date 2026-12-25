@@ -118,6 +118,13 @@ const asks = async (who: Who, action: string, input: Input) => {
   const id = answer.confirmId as string;
   const page = (await who.browser.get<Page>(`/v1/ai-actions/${id}`)).body.data!;
   assert.equal(page.proofNeeded, true, action);
+  // The chat and the page both say in words what becomes of the course.
+  if ("keepAccess" in input)
+    for (const text of [answer.summary as string, page.summary])
+      assert.match(
+        text,
+        input.keepAccess ? /learner keeps access/u : /learner loses access/u,
+      );
   return { id, page };
 };
 const click = (who: Who, id: string) =>

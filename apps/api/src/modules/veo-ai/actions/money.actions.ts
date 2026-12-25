@@ -70,6 +70,10 @@ function refundable({ order, refunded }: OrderNow): number {
   return left;
 }
 
+/** Before the titles: a long list of them is cut off at its end. */
+const accessAfter = (keepAccess: boolean) =>
+  `, and the learner ${keepAccess ? "keeps" : "loses"} access`;
+
 const refund = defineAction({
   ...money,
   permission: "billing.manage",
@@ -98,8 +102,8 @@ const refund = defineAction({
       );
     const what = `Refund ${inOrder(order, sum)} of order ${order.orderNumber} (${history(now)})`;
     return {
-      says: `${what} for ${itemsOf(order)}`,
-      page: `${what} to ${buyerOf(order)} for ${itemsOf(order)}`,
+      says: `${what}${accessAfter(keepAccess)}: ${itemsOf(order)}`,
+      page: `${what} to ${buyerOf(order)}${accessAfter(keepAccess)}: ${itemsOf(order)}`,
       before: orderBefore(now),
       after: {
         refund: inOrder(order, sum),
@@ -158,9 +162,11 @@ const reviewRefundRequest = defineAction({
     const what = approve
       ? `Give ${sum} back for order ${order.orderNumber} (${history(now)})`
       : `Say no to the refund asked for order ${order.orderNumber}`;
+    // The input's own check: an approval always says it.
+    const access = approve ? accessAfter(keepAccess!) : "";
     return {
-      says: `${what} (${itemsOf(order)})`,
-      page: `${what} (${itemsOf(order)}), asked by ${buyerOf(order)}`,
+      says: `${what}${access} (${itemsOf(order)})`,
+      page: `${what}, asked by ${buyerOf(order)}${access} (${itemsOf(order)})`,
       before: { ...orderBefore(now), answer: "waiting" },
       after: approve
         ? { answer: "yes", refund: sum, learnerKeepsAccess: keepAccess }
