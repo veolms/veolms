@@ -167,7 +167,7 @@ const invoiceDetails = defineAction({
 const brand = defineAction({
   ...asked,
   permission: "platform.branding.update",
-  action: "brand",
+  action: "edit_brand",
   does: "Change the academy's name. Its logo is changed in ProCodrr.",
   example: { academyName: "Example Academy" },
   input: z.strictObject({
@@ -228,7 +228,7 @@ const homePageInput = z
 const homePage = defineAction({
   ...asked,
   permission: "platform.homepage.update",
-  action: "home_page",
+  action: "edit_home_page",
   does: "Change parts of the public home page. A part or field left out stays; saving is publishing.",
   example: { hero: { headline: "Learn In Depth." } } as z.output<
     typeof homePageInput
@@ -449,7 +449,7 @@ const budget = z.number().min(0).max(100_000);
 
 const aiSettings = defineAction({
   ...now,
-  action: "ai_settings",
+  action: "edit_ai_settings",
   does: "Make the academy's own AI do less: switch it off, lower its monthly budget, or stop it reading learners' comments or sharing summaries. ai_setup does the rest.",
   example: { monthlyBudgetUsd: 20 },
   input: z
@@ -715,7 +715,7 @@ const { maxHelpersPerRoom, speechKeyterms, ...chatRuleFields } =
 const chatSettings = defineAction({
   ...chat,
   mode: "change",
-  action: "chat_settings",
+  action: "edit_chat_settings",
   does: "Change how many helpers a group may have, or the words the speech service should spell right.",
   example: { maxHelpersPerRoom: 5 },
   input: z

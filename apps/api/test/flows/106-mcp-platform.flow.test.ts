@@ -135,6 +135,8 @@ await test("the home page's comments come without a name or a word of the learne
     await meera.client.post(
       `/v1/courses/${course.id}/lessons/${lessonId}/threads`,
       {
+        courseId: course.id,
+        lessonId,
         kind: "comment",
         content: words,
       },
@@ -173,10 +175,10 @@ await test("the default look changes at once; the streak waits, and security, in
   assert.equal(settings.maxDevicesPerStudent, 2);
   assert.equal(settings.invoiceCompany, "Example Ltd");
   await clickWithProof(await asks("chat_rules", { courseRetentionMonths: 24 }));
-  await change("chat_settings", { maxHelpersPerRoom: 5 });
+  await change("edit_chat_settings", { maxHelpersPerRoom: 5 });
   // Nought would end learners' private chats at once.
   assert.match(
-    await cannot("chat_settings", { maxDirectRequestsPerDay: 0 }),
+    await cannot("edit_chat_settings", { maxDirectRequestsPerDay: 0 }),
     /VALIDATION_ERROR/u,
   );
   // The switch over all AI apps is the person's own.
@@ -188,18 +190,18 @@ await test("the default look changes at once; the streak waits, and security, in
 
 await test("AI settings: lower at once, more money or a price only with a code, a key never", async () => {
   await clickWithProof(await asks("ai_budget_raise", { monthlyBudgetUsd: 40 }));
-  await change("ai_settings", { monthlyBudgetUsd: 20 });
+  await change("edit_ai_settings", { monthlyBudgetUsd: 20 });
   for (const monthlyBudgetUsd of [30, null])
     assert.match(
-      await cannot("ai_settings", { monthlyBudgetUsd }),
+      await cannot("edit_ai_settings", { monthlyBudgetUsd }),
       /ai_budget_raise|VALIDATION_ERROR/u,
     );
   assert.match(
-    await cannot("ai_settings", { apiKey: KEY.replace("0", "1") }),
+    await cannot("edit_ai_settings", { apiKey: KEY.replace("0", "1") }),
     /VALIDATION_ERROR/u,
   );
   for (const input of [{ enabled: true }, { effort: "high" }])
-    assert.match(await cannot("ai_settings", input), /VALIDATION_ERROR/u);
+    assert.match(await cannot("edit_ai_settings", input), /VALIDATION_ERROR/u);
   const on = await asks("ai_setup", { enabled: true, effort: "low" });
   assert.match(JSON.stringify(on.page), /learners' comments/u);
   await clickWithProof(on);
@@ -267,13 +269,13 @@ await test("comment summaries reach an AI app only while an admin shares them", 
   assert.doesNotMatch(await concepts(), /Closures/u);
   await clickWithProof(await asks("ai_share_summaries_on", {}));
   assert.match(await concepts(), /Closures/u);
-  await change("ai_settings", { learnerComments: false });
+  await change("edit_ai_settings", { learnerComments: false });
   assert.doesNotMatch(await concepts(), /Closures/u);
   const again = await asks("ai_learner_comments_on", {});
   assert.match(JSON.stringify(again.page), /connected AI apps/u);
   await clickWithProof(again);
   assert.match(await concepts(), /Closures/u);
-  await change("ai_settings", { shareSummaries: false });
+  await change("edit_ai_settings", { shareSummaries: false });
   assert.doesNotMatch(await concepts(), /Closures/u);
 });
 
@@ -288,7 +290,7 @@ await test("the home page keeps what someone else saved meanwhile", async () => 
       hero: { ...saved.hero, eyebrow: "Learn with us" },
     }),
   );
-  const first = await asks("home_page", { hero });
+  const first = await asks("edit_home_page", { hero });
   const page = ok<{ settings: { freeCourses: { title: string } } }>(
     await admin.get("/v1/home/page-settings"),
   ).settings;
@@ -299,7 +301,7 @@ await test("the home page keeps what someone else saved meanwhile", async () => 
     }),
   );
   assert.notEqual(await click(first.id), "done");
-  const again = await asks("home_page", { hero });
+  const again = await asks("edit_home_page", { hero });
   assert.equal(await click(again.id), "done");
   const now = await read("home_page");
   assert.equal((now.hero as Input).headline, "Learn it for real.");
@@ -338,7 +340,7 @@ await test("a legal page is changed word by word, and set back only with a code"
 });
 
 await test("names of the academy and its senders", async () => {
-  const brand = await asks("brand", { academyName: "Example Academy" });
+  const brand = await asks("edit_brand", { academyName: "Example Academy" });
   assert.equal(await click(brand.id), "done");
   assert.equal((await read("brand")).academyName, "Example Academy");
   const notices = await asks("notices_sender_name", {
