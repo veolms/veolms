@@ -1,13 +1,16 @@
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { ImageIcon as ImageGlyph } from "@phosphor-icons/react/Image";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { coursesService } from "../../services/courses/courses.service";
 
 /** The button a refused viewer is given, as a locked video gives it. */
 export type RefusedPrompts = Record<
   401 | 403,
   { actionLabel: string; onAction?: () => void }
->;
+> & {
+  /** Changes with what the viewer may open: signing in, buying the course. */
+  viewerAccess: string;
+};
 
 /**
  * The address of the lesson's file: asked for when the lesson opens (it
@@ -19,19 +22,25 @@ function useLessonMediaLink(
   courseId: string,
   lessonId: string,
   enabled: boolean,
+  viewerAccess: string | undefined,
 ) {
   const [url, setUrl] = useState<string | null>(null);
   const [failure, setFailure] = useState<{
     message: string;
     refused: boolean;
     status?: 401 | 403;
+    /** What the viewer could open when they were refused. */
+    askedAs?: string;
   } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const viewerAccessRef = useRef(viewerAccess);
+  viewerAccessRef.current = viewerAccess;
 
   useEffect(() => {
     if (!enabled) return undefined;
     let active = true;
     setFailure(null);
+    const askedAs = viewerAccessRef.current;
     coursesService
       .getLessonMediaLink(courseId, lessonId)
       .then((link) => {
@@ -43,12 +52,18 @@ function useLessonMediaLink(
         setUrl(null);
         setFailure(
           status === 401
-            ? { message: "Sign in to open this lesson.", refused: true, status }
+            ? {
+                message: "Sign in to open this lesson.",
+                refused: true,
+                status,
+                askedAs,
+              }
             : status === 403
               ? {
                   message: "Get the course to open this lesson.",
                   refused: true,
                   status,
+                  askedAs,
                 }
               : {
                   message: "This lesson's file could not be loaded.",
@@ -62,6 +77,10 @@ function useLessonMediaLink(
   }, [courseId, lessonId, attempt, enabled]);
 
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
+  // A refusal is asked again once they may open more than they could then.
+  useEffect(() => {
+    if (failure?.refused && failure.askedAs !== viewerAccess) retry();
+  }, [failure, viewerAccess, retry]);
   return { url, failure, retry };
 }
 /**
@@ -114,7 +133,12 @@ function LessonImageStage({
   picture: boolean;
   refusedPrompts?: RefusedPrompts;
 }) {
-  const link = useLessonMediaLink(courseId, lessonId, !picture);
+  const link = useLessonMediaLink(
+    courseId,
+    lessonId,
+    !picture,
+    refusedPrompts?.viewerAccess,
+  );
   const [loaded, setLoaded] = useState(false);
   // A new address is asked once for a picture that would not load (its
   // address expired); one that still fails is said to.

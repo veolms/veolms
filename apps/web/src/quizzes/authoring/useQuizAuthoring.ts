@@ -109,6 +109,8 @@ export interface QuizAuthoringProps {
   lessonId?: string;
   lessonTitle?: string;
   initialQuizId?: string | null;
+  /** Page mode: the builder has just made the lesson's quiz. */
+  onQuizStarted?: (quizId: string) => void;
   onBack?: () => void;
   onQuizDeleted?: () => void;
   /** The page opens the quiz picked in "Active quiz" (its address names the
@@ -194,6 +196,7 @@ export function useQuizAuthoring({
   lessonId,
   lessonTitle,
   initialQuizId = null,
+  onQuizStarted,
   onBack,
   onQuizDeleted,
   onSelectQuiz,
@@ -803,6 +806,7 @@ export function useQuizAuthoring({
         void qc.invalidateQueries({ queryKey: quizKeys.mine() });
         lastLoadedQuizIdRef.current = created.id;
         setQuizId(created.id);
+        onQuizStarted?.(created.id);
         setQuizTitle(created.title);
         setDetailsLoadedFor(created.id);
         lastSavedDetailsRef.current = {
@@ -868,6 +872,7 @@ export function useQuizAuthoring({
     lessonId,
     lessonTitle,
     onQuizDeleted,
+    onQuizStarted,
     pushAdd,
     qc,
     quizId,
