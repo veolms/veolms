@@ -322,14 +322,18 @@ test("a length put back by hand does not undo the one set elsewhere", async ({
     await duration.click();
     await page.getByRole("option", { name: length, exact: true }).click();
   }
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+  await name.fill("Put back ");
+  await name.blur();
   await expect(page.getByText("Nothing has changed yet.")).toBeVisible();
 
   const moved = await page.request.patch(address, {
-    data: { durationMinutes: 180 },
+    data: { durationMinutes: 180, title: "Renamed elsewhere" },
   });
   expect(moved.ok(), await moved.text()).toBe(true);
   letGo();
   await expect(
     page.getByRole("button", { name: /^Duration.*3 hours/u }),
   ).toBeVisible();
+  await expect(name).toHaveValue("Renamed elsewhere");
 });
