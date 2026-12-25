@@ -17,6 +17,7 @@ import {
   withImpliedPermissions,
   type CreateTeamInvitationsResponse,
   type TaskDetailResponse,
+  type TaskListResponse,
   type TeamInvitation,
   type TeamInvitationListResponse,
   type TeamMember,
@@ -27,7 +28,7 @@ import {
 import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
 import { maskEmail } from "../../team/invitations/invitation-token.ts";
-import { findOnPages } from "../tools/read-job.ts";
+import { findOnPages, queryOf } from "../tools/read-job.ts";
 import { messageKey } from "../tools/staff-messages.repository.ts";
 import { staffRoom } from "../tools/staff-rooms.ts";
 import { readableTasks } from "../tools/team-read.tools.ts";
@@ -68,6 +69,9 @@ async function staffOnly(
     throw refuse("NOT_STAFF", "This person is not staff.");
 }
 
+/** The same thing asked for again within this time is a retry. */
+const REPEAT_MS = 10 * 60_000;
+
 const taskAdd = defineAction({
   ...now,
   ...madeTask,
@@ -75,8 +79,29 @@ const taskAdd = defineAction({
   does: "Make a task. Without assigneeId it is this person's own; null is nobody's.",
   example: { title: "Record lesson 4", dueOn: "2027-01-15" },
   input: taskCreateRequestSchema.omit({ attachmentIds: true }),
-  look: async (context, { assigneeId }) => {
+  look: async (context, { title, assigneeId }) => {
     await staffOnly(context, assigneeId);
+    // shortcut: a repeat is known by its title, and one sent while the first
+    // still runs gets through; take a onceKey if that ever happens.
+    const lists = (await Promise.all(
+      ["mine", "given"].map((scope) =>
+        context.api.get(`/tasks${queryOf({ scope, limit: 50 })}`),
+      ),
+    )) as TaskListResponse[];
+    if (
+      lists
+        .flatMap((list) => list.items)
+        .some(
+          (one) =>
+            one.title === title &&
+            one.createdBy?.id === context.actor.id &&
+            Date.now() - Date.parse(one.createdAt) < REPEAT_MS,
+        )
+    )
+      throw refuse(
+        "ALREADY_THERE",
+        "This person made a task with this title a moment ago.",
+      );
     return { says: "Make a task" };
   },
   calls: (body) => [{ method: "POST", path: "/tasks", body }],

@@ -12,12 +12,14 @@ import {
   type Meeting,
   type UpdateWorkshopRequest,
   type WorkshopAdmin,
+  type WorkshopAdminListResponse,
   type WorkshopPublishCheck,
   type WorkshopRegistrant,
   type WorkshopRegistrantsResponse,
 } from "@veolms/contracts";
 import { z } from "zod";
 import { AppError } from "../../../lib/errors.ts";
+import { queryOf } from "../tools/read-job.ts";
 import { learnerCodeSchema } from "../tools/learner-codes.ts";
 import type { Learner } from "../tools/learner-codes.repository.ts";
 import { defineAction, type LookContext } from "./action.ts";
@@ -121,6 +123,20 @@ const notHere = {
   sessions: true,
 } as const;
 
+/** Those with exactly this title.
+ * shortcut: two sent at the same moment both get through; take a onceKey if
+ * that ever happens. */
+const titled = async (
+  { api }: LookContext,
+  tab: "drafts" | "meetings",
+  title: string,
+) =>
+  (
+    (await api.get(
+      `/workshops/admin${queryOf({ tab, search: title })}`,
+    )) as WorkshopAdminListResponse
+  ).items.filter((one) => one.title === title);
+
 const workshopAdd = defineAction({
   ...common,
   mode: "change",
@@ -128,7 +144,14 @@ const workshopAdd = defineAction({
   does: "Make a workshop as a draft. workshop_price sets a price; without one it is free.",
   example: { title: "Timers in depth" },
   input: createWorkshopRequestSchema.omit(notHere).extend({ sessions }),
-  look: async () => ({ says: "Make a workshop" }),
+  look: async (context, { title }) => {
+    if ((await titled(context, "drafts", title)).length)
+      throw refuse(
+        "ALREADY_THERE",
+        "There is a draft with this title. workshop_edit changes it.",
+      );
+    return { says: "Make a workshop" };
+  },
   calls: ({ sessions: given, ...body }) => [
     {
       method: "POST",
@@ -613,6 +636,21 @@ const meetingAdd = defineAction({
   }),
   look: async (context, input) => {
     await staffOnly(context, input.staffIds ?? []);
+    const starts = input.startsAt ? Date.parse(input.startsAt) : Date.now();
+    const same = input.title
+      ? await titled(context, "meetings", input.title)
+      : [];
+    if (
+      same.some(
+        ({ nextSessionAt }) =>
+          nextSessionAt &&
+          Math.abs(Date.parse(nextSessionAt) - starts) < 10 * 60_000,
+      )
+    )
+      throw refuse(
+        "ALREADY_THERE",
+        "There is a meeting with this title at this time.",
+      );
     return { says: "Plan a meeting" };
   },
   calls: ({ staffIds: inviteeUserIds, ...body }) => [

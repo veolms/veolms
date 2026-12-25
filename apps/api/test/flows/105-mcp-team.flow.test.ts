@@ -616,5 +616,20 @@ await test("a name with an email in it is masked in the list of waiting requests
   noSecret(answer.text, "check_confirm");
 });
 
+await test("an app that tries again makes no second task, workshop or meeting", async () => {
+  const again = async (action: string, input: Input) => {
+    await change(action, input);
+    assert.match(await cannot(action, input), /ALREADY_THERE/u);
+  };
+  await again("task_add", { title: "Check the slides" });
+  await again("task_add", { title: "Nobody's yet", assigneeId: null });
+  await again("workshop_add", { title: "Streams in depth" });
+  const meeting = { title: "Weekly", timeZone: "Asia/Kolkata" };
+  await again("meeting_add", { ...meeting, startsAt: at(4) });
+  await again("meeting_add", meeting);
+  // The same name on another day is another meeting.
+  await change("meeting_add", { ...meeting, startsAt: at(11) });
+});
+
 await close();
 await flow.close();
