@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { alignRouteStylesheets } from "./align-route-stylesheets.mjs";
+import { loadBuildEnvironment } from "./build-environment.mjs";
+import { runOldSafariCheck } from "./check-old-safari-syntax.mjs";
 import { inlineCriticalCss } from "./inline-critical-css.mjs";
 import { markStartScripts } from "./mark-start-scripts.mjs";
 import { writeLegacyStylesheets } from "./legacy-stylesheets.mjs";
@@ -27,57 +29,9 @@ const reactRouterCli = path.resolve(
   scriptDirectory,
   "../node_modules/@react-router/dev/bin.cjs",
 );
-const workspaceRoot = path.resolve(scriptDirectory, "../../..");
 const clientBuildDirectory = path.resolve(scriptDirectory, "../build/client");
 
-for (const environmentFile of [".env.production", ".env"]) {
-  try {
-    // Node does not overwrite an existing process.env value, so an explicit
-    // CI/deployment variable still wins over the checked-in production URL.
-    process.loadEnvFile(path.join(workspaceRoot, environmentFile));
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
-  }
-}
-
-if (process.env.STATIC_BUILD_API_URL) {
-  process.env.STATIC_BUILD_API_URL = process.env.STATIC_BUILD_API_URL.replace(
-    "localhost",
-    "127.0.0.1",
-  );
-}
-if (process.env.VITE_API_BASE_URL) {
-  process.env.VITE_API_BASE_URL = process.env.VITE_API_BASE_URL.replace(
-    "localhost",
-    "127.0.0.1",
-  );
-}
-
-/**
- * The old Safari syntax check, in a Node process of its own: by this step
- * the build process holds every page's critical CSS and is close to Node's
- * heap limit, and parsing all scripts on top of that ran it out of memory
- * (dev website deploys, 22 Nov 2026). Rejects when the check fails; its
- * report goes straight to the build log.
- */
-const runOldSafariCheck = (directory) =>
-  new Promise((resolve, reject) => {
-    const check = spawn(
-      process.execPath,
-      [path.join(scriptDirectory, "check-old-safari-syntax.mjs"), directory],
-      { stdio: "inherit" },
-    );
-    check.once("error", reject);
-    check.once("exit", (code, signal) => {
-      if (code === 0) resolve();
-      else
-        reject(
-          new Error(
-            `Old Safari syntax check failed (${signal ?? `exit code ${code}`}).`,
-          ),
-        );
-    });
-  });
+loadBuildEnvironment();
 
 export const runPerformanceBuild = async (
   args = process.argv.slice(2),
