@@ -107,6 +107,17 @@ const returnToList = (left: NonNullable<typeof itemStep>) => {
  */
 export const handAddressDownFromLayers = () => {
   noteItemStep();
+  // Reloaded with a layer open: its entry still has the newest address, and
+  // the page's own entry, under it, the one from before.
+  if (getOverlayHistoryEntryId(window.history.state) !== null) {
+    const state = { ...window.history.state };
+    delete state[OVERLAY_HISTORY_STATE_KEY];
+    writtenAbove = {
+      index: getHistoryIndex(),
+      state,
+      url: window.location.href,
+    };
+  }
   const { history, location } = window;
   // On `history` itself: the router and the pages write to it directly.
   const replaceState = history.replaceState.bind(history);

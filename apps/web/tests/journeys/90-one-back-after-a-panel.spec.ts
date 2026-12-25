@@ -324,3 +324,37 @@ test("filters changed beside an open coupon, and the list's place, stay after cl
   }
   await oneBackLeaves(page);
 });
+
+test("a filter chosen on a phone stays after a reload with the filter window still open", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { word, made } = await coupons(page, 1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, `/coupons?q=${word}`, row(page, made[0]!.code));
+  const at = await steps(page);
+  const list = `/coupons?q=${word}&status=active`;
+  const filters = page.getByRole("button", { name: /^Filters/u });
+  const inUse = page.getByText("1 of 3 in use");
+  await filters.click();
+  await page.getByRole("button", { name: /^Status filter/u }).click();
+  await page.getByText("Active", { exact: true }).last().click();
+  await page.getByRole("button", { name: "Done" }).last().click();
+  await expect(inUse).toBeVisible();
+  await expect.poll(() => addressOf(page)).toBe(list);
+  await page.waitForTimeout(500);
+
+  await page.reload();
+  await expect(row(page, made[0]!.code)).toBeVisible({ timeout: 60_000 });
+  await expect(inUse).toHaveCount(0);
+  await expect(filters).toHaveAccessibleName("Filters, 1 in use");
+  await filters.click();
+  await expect(inUse).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(inUse).toHaveCount(0);
+  await expect.poll(() => steps(page)).toBe(at);
+  expect(addressOf(page)).toBe(list);
+  await expect(filters).toHaveAccessibleName("Filters, 1 in use");
+  await oneBackLeaves(page);
+});
