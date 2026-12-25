@@ -242,3 +242,75 @@ test("a course only staff can give is neither for sale nor free to join", async 
   await expect(page.getByRole("alert")).toBeVisible();
   await expectNoVideo(page);
 });
+
+for (const closed of [true, false]) {
+  test(`a number ${closed ? "checked after its pop-up was closed starts no payment" : "checked in its pop-up goes on to payment"}`, async ({
+    page,
+    academy,
+  }) => {
+    const course = await academy.createCourse({ price: 999 });
+    await academy.signedInLearner("phone");
+    // The first order is refused for want of a number; the codes are stood in.
+    let orders = 0;
+    await page.route("**/v1/checkout/orders", async (route) => {
+      orders += 1;
+      if (orders > 1) return route.fallback();
+      return route.fulfill({
+        status: 403,
+        json: {
+          success: false,
+          error: {
+            code: "PHONE_VERIFICATION_REQUIRED",
+            message: "Verify your mobile number first.",
+          },
+        },
+      });
+    });
+    await page.route("**/v1/auth/me/phone/otp/send", (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: { message: "Sent.", codeExpiresInSeconds: 600, channel: "sms" },
+        },
+      }),
+    );
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/v1/auth/me/phone/otp/verify", async (route) => {
+      await gate;
+      await route.fulfill({
+        json: { success: true, data: { message: "Verified." } },
+      });
+    });
+
+    await openCoursePage(page, course);
+    await pricing(page).getByRole("button", { name: "Pay Now" }).click();
+    const popUp = page.locator("[data-phone-verification-dialog]");
+    await popUp
+      .getByRole("textbox", { name: /number/iu })
+      .fill("9876543210", { timeout: 60_000 });
+    await popUp.getByRole("button", { name: "Send code" }).click();
+    const sent = page.waitForRequest("**/v1/auth/me/phone/otp/verify");
+    const checked = page.waitForResponse("**/v1/auth/me/phone/otp/verify");
+    await popUp
+      .getByRole("textbox", { name: "Verification code" })
+      .fill("123456");
+    await sent;
+
+    if (closed) {
+      await page.keyboard.press("Escape");
+      await expect(popUp).toBeHidden();
+    }
+    release();
+    await (await checked).finished();
+
+    if (!closed) {
+      await expect(paymentWindow(page)).toContainText("Amount: ₹999");
+      return;
+    }
+    // Time for the answer to have started an order, had it been going to.
+    await page.waitForTimeout(2000);
+    expect(orders).toBe(1);
+    await expect(paymentWindow(page)).toBeHidden();
+  });
+}

@@ -137,7 +137,11 @@ export function CertificateDesignEditor({
   }, [dirty, onDirtyChange]);
   // It opens above the designs, which can be far up the page.
   const editorRef = useRef<HTMLElement>(null);
-  useEffect(() => editorRef.current?.scrollIntoView({ block: "start" }), []);
+  // A block, not an expression: newer Chrome's scrollIntoView returns a
+  // promise, which React would call as the effect's clean-up.
+  useEffect(() => {
+    editorRef.current?.scrollIntoView({ block: "start" });
+  }, []);
 
   const patch = (key: FieldKey, values: Record<string, unknown>) =>
     setLayout((current) => ({
