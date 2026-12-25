@@ -298,21 +298,18 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "practice-question",
       caseSensitive: true,
     }),
-    // Coding challenge: the home, the public page about it, track, patterns.
-    route("challenge/:slug", "routes/challenge/home.tsx", {
-      id: "challenge-home",
-      caseSensitive: true,
-    }),
+    // Coding challenge: the public page about it, patterns, and the home with
+    // what is open in its middle (a problem, a video day, a pattern).
     route("challenge/:slug/about", "routes/challenge/about.tsx", {
       id: "challenge-overview",
       caseSensitive: true,
     }),
-    route("challenge/:slug/track", "routes/challenge/track.tsx", {
-      id: "challenge-track",
-      caseSensitive: true,
-    }),
     route("challenge/:slug/patterns", "routes/challenge/patterns.tsx", {
       id: "challenge-patterns",
+      caseSensitive: true,
+    }),
+    route("challenge/:slug/:view?/:itemId?", "routes/challenge/home.tsx", {
+      id: "challenge-home",
       caseSensitive: true,
     }),
     route("learn/:courseSlug/:lectureSlug?", "routes/learning.tsx", {

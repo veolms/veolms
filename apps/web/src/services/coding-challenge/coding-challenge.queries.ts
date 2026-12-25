@@ -34,6 +34,31 @@ export function useChallengeMe(
   });
 }
 
+/** The course before Day 1, as the first stage. */
+export function useChallengeBasics(
+  slug: string | null | undefined,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    ...READ,
+    queryKey: challengeKeys.basics(slug ?? "none"),
+    queryFn: () => codingChallengeService.getBasics(slug!),
+    enabled: Boolean(slug) && (options?.enabled ?? true),
+  });
+}
+
+export function useQuickCheck(
+  slug: string | null | undefined,
+  options?: { enabled?: boolean },
+) {
+  return useQuery({
+    ...READ,
+    queryKey: challengeKeys.quickCheck(slug ?? "none"),
+    queryFn: () => codingChallengeService.getQuickCheck(slug!),
+    enabled: Boolean(slug) && (options?.enabled ?? true),
+  });
+}
+
 export function useChallengePatterns(slug: string | null | undefined) {
   return useQuery({
     ...READ,

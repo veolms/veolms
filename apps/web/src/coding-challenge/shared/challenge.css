@@ -1,0 +1,204 @@
+/*
+ * What utility classes cannot say about the challenge pages: the colours of
+ * the approved drawing by theme, the lit blocks of the Climb and their
+ * motion. The page fills the app's main card edge to edge, as a course does.
+ */
+.courses-main:has([data-challenge-page]) {
+  padding: 0 !important;
+}
+@media (max-width: 640px) {
+  .courses-main:has([data-challenge-page]) {
+    padding-bottom: calc(
+      74px + var(--app-viewport-safe-area-bottom, 0px)
+    ) !important;
+  }
+}
+
+.challenge {
+  --soft: color-mix(in srgb, var(--text-secondary) 62%, var(--muted));
+  --pass: oklch(0.8 0.125 168);
+  --gold: #f1be4b;
+  --streak: #f97316;
+  --hue-blue: #5aa8ff;
+  --hue-orange: #fb923c;
+  --hue-pink: #f472b6;
+  --hue-cyan: #38cbe8;
+  --hue-coral: #fb7a85;
+}
+:root[data-theme="light"] .challenge {
+  --pass: oklch(0.48 0.11 168);
+  --gold: #8a5a00;
+  --streak: #c2500a;
+  --hue-blue: #1f6fd6;
+  --hue-orange: #c2570c;
+  --hue-pink: #c02a78;
+  --hue-cyan: #0a7d9c;
+  --hue-coral: #d13a4c;
+}
+
+/* The stage is dark in every theme, as on the ranking page. */
+.challenge-stage {
+  position: relative;
+  overflow: hidden;
+  color: var(--text);
+  background:
+    radial-gradient(
+      58% 75% at 50% 0%,
+      color-mix(in srgb, var(--text) 9%, transparent),
+      transparent 70%
+    ),
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--text) 7%, var(--main-surface)),
+      var(--main-surface) 72%
+    );
+}
+:root[data-theme="light"] .challenge-stage {
+  --main-surface: #1e242d;
+  --surface: #282f39;
+  --text: #f4f8ff;
+  --text-secondary: #dce6f6;
+  --muted: #a6b9d4;
+  --soft: #c7d5e9;
+  --accent: #7193ff;
+  --button-helper: #2c3a52;
+  --button-primary: #4a6be0;
+  --button-primary-hover: #5577ea;
+  --on-button-primary: #fff;
+  --pass: oklch(0.8 0.125 168);
+  --gold: #f1be4b;
+}
+
+/* The materials: solved, now, still to come. */
+.challenge-done {
+  --hi: #d6fff0;
+  --mid: #3ec99a;
+  --lo: #167a5c;
+  --deep: #0a4232;
+}
+.challenge-now {
+  --hi: #fbe7a6;
+  --mid: #e0b24a;
+  --lo: #8f6519;
+  --deep: #4e370d;
+}
+.challenge-wait {
+  --hi: color-mix(in srgb, var(--muted) 70%, #fff 8%);
+  --mid: color-mix(in srgb, var(--muted) 52%, #000);
+  --lo: color-mix(in srgb, var(--muted) 38%, #000);
+  --deep: #eef1f6;
+}
+
+.challenge-block {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  border-radius: 12px 12px 0 0;
+  transform-origin: bottom;
+  color: var(--deep);
+  background:
+    linear-gradient(
+      115deg,
+      transparent 0 30%,
+      color-mix(in srgb, var(--hi) 38%, transparent) 30% 34%,
+      transparent 34% 62%,
+      color-mix(in srgb, var(--hi) 22%, transparent) 62% 65%,
+      transparent 65%
+    ),
+    linear-gradient(180deg, var(--mid), var(--lo) 78%, var(--deep));
+  animation: challenge-grow 0.55s cubic-bezier(0.2, 1.25, 0.4, 1) both;
+  animation-delay: calc(var(--i) * 70ms + 80ms);
+}
+.challenge-block::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 11px;
+  background: linear-gradient(
+    180deg,
+    var(--hi),
+    color-mix(in srgb, var(--mid) 60%, var(--hi))
+  );
+}
+.challenge-block::after {
+  content: "";
+  position: absolute;
+  top: 11px;
+  bottom: 0;
+  right: 0;
+  width: 14%;
+  background: color-mix(in srgb, var(--deep) 35%, transparent);
+}
+.challenge-wait .challenge-block,
+.challenge-now .challenge-block {
+  background: color-mix(in srgb, var(--text) 7%, var(--main-surface));
+}
+.challenge-wait .challenge-block {
+  color: color-mix(in srgb, var(--text) 42%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 16%, transparent);
+}
+.challenge-now .challenge-block {
+  box-shadow: inset 0 0 0 1.5px #b98d34;
+}
+.challenge-wait .challenge-block::before,
+.challenge-wait .challenge-block::after,
+.challenge-now .challenge-block::before,
+.challenge-now .challenge-block::after {
+  display: none;
+}
+.challenge-fill {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  place-items: center;
+  background:
+    linear-gradient(180deg, #fbe7a6 0 5px, transparent 5px),
+    linear-gradient(
+      115deg,
+      transparent 0 30%,
+      rgb(251 231 166 / 0.3) 30% 34%,
+      transparent 34%
+    ),
+    linear-gradient(180deg, #c8983a, #7d5714);
+}
+.challenge-brick {
+  display: grid;
+  place-items: center;
+  color: var(--deep);
+  background:
+    linear-gradient(180deg, var(--hi) 0 7px, transparent 7px),
+    linear-gradient(180deg, var(--mid), var(--lo));
+  box-shadow: 0 3px 6px rgb(0 0 0 / 0.3);
+}
+.challenge-veo {
+  animation: challenge-rise 1.3s both 0.3s;
+}
+.challenge-crown {
+  animation: challenge-bob 3.6s ease-in-out infinite;
+}
+
+@keyframes challenge-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes challenge-rise {
+  from {
+    transform: translateY(60%);
+    opacity: 0;
+  }
+}
+@keyframes challenge-bob {
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .challenge-block,
+  .challenge-veo,
+  .challenge-crown {
+    animation: none;
+  }
+}

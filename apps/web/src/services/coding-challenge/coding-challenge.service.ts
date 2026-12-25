@@ -1,10 +1,12 @@
 import {
   assignmentChallengeResponseSchema,
+  challengeBasicsResponseSchema,
   challengeEnrolmentSchema,
   challengeMeResponseSchema,
   challengeMockStartSchema,
   challengeOverviewResponseSchema,
   challengePatternsResponseSchema,
+  challengeQuickCheckResponseSchema,
   courseChallengeResponseSchema,
   importChallengeResponseSchema,
   myChallengesResponseSchema,
@@ -38,6 +40,22 @@ export const codingChallengeService = {
   getMe: async (slug: string) =>
     challengeMeResponseSchema.parse(
       await api.get<unknown>(`${bySlug(slug)}/me`),
+    ),
+  getBasics: async (slug: string) =>
+    challengeBasicsResponseSchema.parse(
+      await api.get<unknown>(`${bySlug(slug)}/basics`),
+    ),
+  getQuickCheck: async (slug: string) =>
+    challengeQuickCheckResponseSchema.parse(
+      await api.get<unknown>(`${bySlug(slug)}/quick-check`),
+    ),
+  startQuickCheck: async (slug: string) =>
+    challengeQuickCheckResponseSchema.parse(
+      await api.post<unknown>(`${bySlug(slug)}/quick-check`),
+    ),
+  finishQuickCheck: async (slug: string) =>
+    challengeQuickCheckResponseSchema.parse(
+      await api.post<unknown>(`${bySlug(slug)}/quick-check/finish`),
     ),
   getPatterns: async (slug: string) =>
     challengePatternsResponseSchema.parse(

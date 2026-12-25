@@ -88,8 +88,10 @@ async function solve(page: Page) {
 /** The challenge's home offers this problem, and no other, as the next one. */
 async function expectUpNext(page: Page, title: string) {
   await expect(
-    page.getByRole("region", { name: title, exact: true }),
-  ).toContainText("Up next", { timeout: 60_000 });
+    page
+      .getByRole("region", { name: "Up next", exact: true })
+      .getByRole("heading", { name: title, exact: true }),
+  ).toBeVisible({ timeout: 60_000 });
 }
 
 test("a learner starts a coding challenge, solves it in order, and finds a hidden pattern", async ({

@@ -6,10 +6,8 @@ import {
 
 export type ChallengePart = ChallengeMeResponse["parts"][number];
 
-export const challengePath = (
-  slug: string,
-  page?: "about" | "track" | "patterns",
-) => `/challenge/${encodeURIComponent(slug)}${page ? `/${page}` : ""}`;
+export const challengePath = (slug: string, page?: "about" | "patterns") =>
+  `/challenge/${encodeURIComponent(slug)}${page ? `/${page}` : ""}`;
 
 /** A problem's lab, with the way back to the page it was opened from. */
 export const problemLink = (
@@ -49,3 +47,8 @@ export function shownItems(me: ChallengeMeResponse) {
 
 export const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** What the middle of the home shows instead of the Climb, by address. */
+export type ChallengeView = "problem" | "video" | "pattern" | "quick-check";
+export const viewPath = (slug: string, view: ChallengeView, id?: string) =>
+  `${challengePath(slug)}/${view}${id ? `/${encodeURIComponent(id)}` : ""}`;

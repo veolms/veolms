@@ -4,6 +4,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import type {
+  ChallengeQuickCheckResponse,
   ImportChallengeRequest,
   PatternPickRequest,
 } from "@veolms/contracts";
@@ -42,6 +43,30 @@ export function useStartPhase(slug: string, phaseKey: string) {
     onSuccess: () => invalidate(qc, afterStart(slug)),
   });
 }
+
+/** Starting or finishing the check changes what every lab may show. */
+function useQuickCheckStep(
+  slug: string,
+  step: (slug: string) => Promise<ChallengeQuickCheckResponse>,
+) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => step(slug),
+    onSuccess: (data) => {
+      qc.setQueryData(challengeKeys.quickCheck(slug), data);
+      invalidate(qc, [
+        challengeKeys.me(slug),
+        challengeKeys.basics(slug),
+        challengeKeys.assignments(),
+        [...codingKeys.all, "practice"],
+      ]);
+    },
+  });
+}
+export const useStartQuickCheck = (slug: string) =>
+  useQuickCheckStep(slug, codingChallengeService.startQuickCheck);
+export const useFinishQuickCheck = (slug: string) =>
+  useQuickCheckStep(slug, codingChallengeService.finishQuickCheck);
 
 export function useStartMock(slug: string, day: number) {
   const qc = useQueryClient();

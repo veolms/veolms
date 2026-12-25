@@ -626,12 +626,6 @@ export const routeDescriptors = {
     description:
       "What the coding challenge is: its patterns and how a day works.",
   },
-  "challenge-track": {
-    kind: "shell",
-    page: "extension",
-    title: "Challenge track",
-    description: "The challenge day by day and what you have built.",
-  },
   "challenge-patterns": {
     kind: "shell",
     page: "extension",
@@ -1178,12 +1172,12 @@ export const getEffectiveRouteId = (
   }
 
   if (routeId === "challenge-home") {
-    return /^\/challenge\/[^/]+$/.test(normalizedPath)
+    return /^\/challenge\/[^/]+(?:\/[^/]+){0,2}$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }
 
-  const challengePage = /^challenge-(overview|track|patterns)$/.exec(routeId);
+  const challengePage = /^challenge-(overview|patterns)$/.exec(routeId);
   if (challengePage) {
     const page = challengePage[1] === "overview" ? "about" : challengePage[1];
     return new RegExp(`^/challenge/[^/]+/${page}$`).test(normalizedPath)
