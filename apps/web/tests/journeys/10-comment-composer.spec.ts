@@ -744,6 +744,10 @@ test("a refused change of who sees a comment is not shown as made", async ({
   await page.getByRole("button", { name: "Post options" }).click();
   await page.getByRole("radio", { name: /Unlisted/u }).click();
   await page.keyboard.press("Escape");
+  // Closing the menu goes one step back, which would cancel the reload below.
+  await page.waitForFunction(
+    () => !("__veolmsOverlayHistoryEntry" in (window.history.state ?? {})),
+  );
 
   // Opened again, its comment is further down the list, not loaded yet.
   let loadMore!: () => void;
