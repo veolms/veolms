@@ -27,6 +27,7 @@ import { createCourse, type FlowCourse } from "./setup/flow-courses.ts";
 import { createTrackingToken } from "../../src/modules/marketing/marketing-tracking.ts";
 import { courseUrl } from "../../src/modules/marketing/marketing-render.ts";
 import { createLinkToken } from "../../src/modules/whatsapp-marketing/campaign-links.ts";
+import { purgeOldVisits } from "../../src/modules/campaign-tracking/index.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -625,4 +626,189 @@ test("an order is made even when its source cannot be written", async () => {
     .executeTakeFirstOrThrow();
   assert.equal(order.status, "paid");
   assert.equal(await sourceOf(orderId), undefined);
+});
+
+test("an unpaid order takes the source that brought the buyer back, until it is paid", async () => {
+  const [first, second, third, later] = await Promise.all(
+    (["youtube", "instagram", "telegram", "facebook"] as const).map((channel) =>
+      createLink({ channel }),
+    ),
+  );
+  const course = await createCourse(flow, { price: 500 });
+  const buyer = flow.visitor();
+  await followLink(buyer, first!);
+  await signUp(buyer);
+  const idempotencyKey = randomUUID();
+  const checkout = async (key?: string) =>
+    ok(
+      await buyer.post<{
+        order: { id: string; status: string };
+        gateway: { gatewayOrderId: string } | null;
+      }>("/v1/checkout/orders", {
+        items: [{ itemType: "course", courseId: course.id }],
+        idempotencyKey: key,
+      }),
+    );
+  const { order } = await checkout(idempotencyKey);
+  const linkOf = async () => (await sourceOf(order.id))?.short_link_id;
+  assert.equal(await linkOf(), first!.id);
+
+  // Continued as the same items, then as the same request.
+  await followLink(buyer, second!);
+  assert.equal((await checkout()).order.id, order.id);
+  assert.equal(await linkOf(), second!.id);
+  await followLink(buyer, third!);
+  const resumed = await checkout(idempotencyKey);
+  assert.equal(resumed.order.id, order.id);
+  assert.equal(await linkOf(), third!.id);
+
+  const { gatewayOrderId } = resumed.gateway!;
+  ok(
+    await buyer.post("/v1/payments/verify", {
+      orderId: order.id,
+      gatewayOrderId,
+      ...flow.gateway.pay(gatewayOrderId),
+    }),
+  );
+  const paid = await sourceOf(order.id);
+  await followLink(buyer, later!);
+  const repeated = await checkout(idempotencyKey);
+  assert.equal(repeated.order.id, order.id);
+  assert.equal(repeated.order.status, "paid");
+  assert.deepEqual(await sourceOf(order.id), paid);
+});
+
+test("someone who has the course gets no offer from its link", async () => {
+  const course = await createCourse(flow, { price: 500 });
+  const link = await createLink({
+    destination: `/courses/${course.slug}`,
+    couponCode: offerCoupon.code,
+  });
+  const owner = flow.visitor();
+  await signUp(owner);
+  assert.equal((await followLink(owner, link))?.linkId, link.id);
+  await buy(owner, course);
+  assert.equal(await followLink(owner, link), null);
+  assert.equal((await followLink(flow.visitor(), link))?.linkId, link.id);
+});
+
+test("a link with the effect 'none' and nothing else gives no offer", async () => {
+  const link = await createLink({ celebration: "none" });
+  const address = await destinationOf(link);
+  assert.equal(address, "/courses");
+  // Even a visit that names the link is offered nothing.
+  const answered = await arrive(flow.visitor(), `${address}?vl=${link.id}`);
+  assert.equal(ok(answered).offer, null);
+});
+
+test("a template's row has its visitors and orders", async () => {
+  const id = randomUUID();
+  const name = `ct_row_${run}`;
+  await flow.database
+    .insertInto("whatsapp_templates")
+    .values({
+      id,
+      name,
+      language: "en",
+      category: "marketing",
+      kind: "standard",
+      status: "approved",
+      draft: "{}",
+    } as never)
+    .execute();
+  const token = createLinkToken({ kind: "test", id, place: 0 });
+  const guest = flow.visitor();
+  ok(await arrive(guest, await open(`/v1/whatsapp/c/${token}`)));
+  await signUp(guest);
+  await buy(guest, await createCourse(flow, { price: 450 }));
+
+  const { templates } = ok(
+    await admin.get<MarketingSources>("/v1/marketing/sources?days=30"),
+  );
+  assert.deepEqual(
+    templates.find((row) => row.id === id),
+    {
+      id,
+      name,
+      language: "en",
+      visitors: 1,
+      sales: { orders: 1, amount: 45_000, currency: "INR" },
+      freeOrders: 0,
+    },
+  );
+});
+
+test("two people on one phone keep their own visits and orders", async () => {
+  const linkA = await createLink({ channel: "youtube" });
+  const linkB = await createLink({ channel: "instagram" });
+  const phone = flow.visitor();
+  await followLink(phone, linkA);
+  const a = await signUp(phone);
+  ok(await phone.post("/v1/auth/logout"));
+
+  await followLink(phone, linkB);
+  const b = await signUp(phone);
+  const { orderId } = await buy(
+    phone,
+    await createCourse(flow, { price: 350 }),
+  );
+  assert.equal((await sourceOf(orderId))?.short_link_id, linkB.id);
+
+  const visits = await flow.database
+    .selectFrom("site_visits")
+    .select(["user_id", "short_link_id", "visitor_id"])
+    .where("short_link_id", "in", [linkA.id, linkB.id])
+    .orderBy("created_at")
+    .execute();
+  assert.equal(visits[0]!.visitor_id, visits[1]!.visitor_id);
+  assert.deepEqual(
+    visits.map((visit) => [visit.short_link_id, visit.user_id]),
+    [
+      [linkA.id, a.userId],
+      [linkB.id, b.userId],
+    ],
+  );
+});
+
+test("the clean-up deletes visits older than 13 months and keeps order sources", async () => {
+  const buyer = flow.visitor();
+  await followLink(buyer, offerLink);
+  await signUp(buyer);
+  const { orderId } = await buy(
+    buyer,
+    await createCourse(flow, { price: 250 }),
+  );
+  const source = await sourceOf(orderId);
+  const visitorId = buyer.cookies.get("veo_visit")!.split(".")[0]!;
+  // The visit behind the order grows old, beside one just inside the limit.
+  await sql`
+    update site_visits
+    set created_at = now() - interval '13 months' - interval '1 day'
+    where visitor_id = ${visitorId}
+  `.execute(flow.database);
+  const kept = randomUUID();
+  await sql`
+    insert into site_visits (visitor_id, channel, landing_path, created_at)
+    values (${kept}, 'direct', '/courses',
+      now() - interval '13 months' + interval '1 day')
+  `.execute(flow.database);
+  const before = await visitCount();
+  const sources = () =>
+    flow.database
+      .selectFrom("order_sources")
+      .selectAll()
+      .orderBy("order_id")
+      .execute();
+  const sourcesBefore = await sources();
+
+  assert.equal(await purgeOldVisits(flow.database, 100), 1);
+  assert.equal(await visitCount(), before - 1);
+  const left = await flow.database
+    .selectFrom("site_visits")
+    .select("visitor_id")
+    .where("visitor_id", "in", [visitorId, kept])
+    .execute();
+  assert.deepEqual(left, [{ visitor_id: kept }]);
+  assert.deepEqual(await sources(), sourcesBefore);
+  assert.deepEqual(await sourceOf(orderId), source);
 });

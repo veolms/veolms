@@ -27,6 +27,37 @@ export const VISIT_CHANNELS = [
 export const visitChannelSchema = z.enum(VISIT_CHANNELS);
 export type VisitChannel = z.infer<typeof visitChannelSchema>;
 
+/** A name as a tidy UTM value: "Diwali Offer!" is "diwali-offer". */
+export function utmWord(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      // Marks are kept: in many scripts they are part of the letter.
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+      .replace(/^-+/u, "")
+      .slice(0, 120)
+      // A cut can leave a dash, or half of a letter.
+      .replace(/[-\uD800-\uDBFF]+$/u, "")
+  );
+}
+
+/** The UTM medium a link gets when none is typed, by where it is shared. */
+export const CHANNEL_MEDIUMS: Record<
+  Exclude<VisitChannel, "direct">,
+  string
+> = {
+  whatsapp: "message",
+  email: "email",
+  youtube: "video",
+  instagram: "social",
+  facebook: "social",
+  telegram: "social",
+  linkedin: "social",
+  x: "social",
+  search: "organic",
+  other: "referral",
+};
+
 /** How long after a visit an order still counts for it. */
 export const ORDER_SOURCE_DAYS = 30;
 
