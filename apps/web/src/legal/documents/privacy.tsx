@@ -197,14 +197,17 @@ export const privacyDocument: LegalDocument = {
         <h3>Cookies, local storage, and analytics</h3>
         <ul>
           <li>
-            <strong>Learning platform and app:</strong> we use only strictly
+            <strong>Learning platform and app:</strong> we use strictly
             necessary cookies and local storage to keep you signed in, protect
-            against cross-site request forgery, and remember your settings. We
-            do not use advertising cookies, cross-site tracking, or third-party
-            analytics inside the learning platform or the app. Usage statistics
-            we show to instructors (such as how many learners completed a
-            lesson) are produced from the learning data described above on our
-            own servers.
+            against cross-site request forgery, and remember your settings.
+            Besides these, a first-party cookie with a random number remembers
+            for up to 30 days which link or message of ours brought you, so we
+            know which of our messages help and can apply an offer; it is not
+            shared and is not used for advertising. We do not use advertising
+            cookies, cross-site tracking, or third-party analytics inside the
+            learning platform or the app. Usage statistics we show to
+            instructors (such as how many learners completed a lesson) are
+            produced from the learning data described above on our own servers.
           </li>
           <li>
             <strong>Website (procodrr.com only):</strong> our marketing website
