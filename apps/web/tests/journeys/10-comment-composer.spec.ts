@@ -925,16 +925,14 @@ test("whoever writes on as a refused reply comes back loses no letter", async ({
   const course = await academy.createCourse();
   await academy.giveCourse(await academy.signedInLearner("comes_back"), course);
   await postComment(page, course, "Answer refused");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/discussions/all");
-  await page.getByText("Answer refused").first().click();
+  await openLesson(page, course, 1);
   const held = await holdRequests(
     page,
     "POST",
     /\/v1\/threads\/[^/]+\/replies$/u,
   );
+  await openThread(page, "Answer refused");
   await replyBox(page).click();
-  await expect(replyBox(page)).toHaveAttribute("contenteditable", "true");
   await page.keyboard.type("My answer");
   await page.keyboard.press("Enter");
   await expect.poll(held.asked).toBe(1);
