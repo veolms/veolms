@@ -161,8 +161,6 @@ export function LegalPageForm({
     <>
       {builtInDraft.source}
       <LegalPageDraftForm
-        // A save or reset changes the starting point; the form starts again.
-        key={saved?.updatedAt ?? "built-in"}
         slug={slug}
         name={name}
         builtIn={builtIn}
@@ -198,6 +196,20 @@ function LegalPageDraftForm({
   const [confirmReset, setConfirmReset] = useState(false);
   const save = useSaveLegalPage();
 
+  // A save moves the starting point: what was typed while it ran stays, as
+  // unsaved text on top of it. A reset replaces everything.
+  const [draftStart, setDraftStart] = useState(start);
+  if (draftStart !== start) {
+    setDraftStart(start);
+    if (!saved || sameDraft(draft, draftStart)) setDraft(start);
+  }
+
+  // Only a refusal is cleared: resetting a save still running would lose its
+  // answer.
+  const clearSaveError = () => {
+    if (save.isError) save.reset();
+  };
+
   const isDirty = !sameDraft(draft, start);
   useUnsavedOnPage(isDirty || save.isPending);
   useEffect(() => {
@@ -224,7 +236,7 @@ function LegalPageDraftForm({
   const saveError = save.isError ? getApiError(save.error).message : null;
 
   const set = (field: keyof Draft) => (value: string) => {
-    save.reset();
+    clearSaveError();
     setConfirmReset(false);
     setDraft((current) => ({ ...current, [field]: value }));
   };
@@ -461,7 +473,7 @@ function LegalPageDraftForm({
             type="button"
             className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
             onClick={() => {
-              save.reset();
+              clearSaveError();
               setDraft(start);
             }}
           >

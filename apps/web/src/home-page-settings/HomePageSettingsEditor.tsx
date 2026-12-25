@@ -103,11 +103,14 @@ function formatSavedAt(value: string) {
 function HomePageSettingsForm({
   saved,
   savedAt,
+  readFailed,
   reload,
   setNotice,
 }: {
   saved: HomePageSettings;
   savedAt: string | null;
+  /** The last read failed: `saved` can be out of date. */
+  readFailed: boolean;
   /** Reads what is saved now. */
   reload: () => Promise<HomePageSettingsResponse | undefined>;
   setNotice?: (message: string) => void;
@@ -141,14 +144,22 @@ function HomePageSettingsForm({
       : getApiError(updateSettings.error).message
     : saveHeroVideo.isError
       ? `The laptop video could not be saved: ${getApiError(saveHeroVideo.error).message} Save changes to try again.`
-      : null;
+      : readFailed
+        ? "The home page settings could not be loaded."
+        : null;
+
+  // Only a refusal is cleared: resetting a save still running would lose its
+  // answer, and the next save would be refused as out of date.
+  const clearSaveErrors = () => {
+    if (updateSettings.isError) updateSettings.reset();
+    if (saveHeroVideo.isError) saveHeroVideo.reset();
+  };
 
   const update = <Key extends keyof HomePageSettings>(
     key: Key,
     value: HomePageSettings[Key],
   ) => {
-    updateSettings.reset();
-    saveHeroVideo.reset();
+    clearSaveErrors();
     setDraft((current) => ({ ...current, [key]: value }));
   };
 
@@ -159,7 +170,10 @@ function HomePageSettingsForm({
       { ...draft, expectedUpdatedAt: draftAt },
       {
         onSuccess: (result) => {
-          setDraft(result.settings);
+          // What was typed while it saved stays, unsaved.
+          setDraft((current) =>
+            current === draft ? result.settings : current,
+          );
           setDraftAt(result.updatedAt);
           setNotice?.("Home page saved.");
         },
@@ -510,7 +524,7 @@ function HomePageSettingsForm({
               JSON.stringify(DEFAULT_HOME_PAGE_SETTINGS)
             }
             onClick={() => {
-              updateSettings.reset();
+              clearSaveErrors();
               setDraft(DEFAULT_HOME_PAGE_SETTINGS);
             }}
           >
@@ -521,12 +535,21 @@ function HomePageSettingsForm({
               type="button"
               className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
               onClick={() => {
-                updateSettings.reset();
+                clearSaveErrors();
                 setDraft(saved);
                 setDraftAt(savedAt);
+                if (readFailed) void reload();
               }}
             >
               Discard
+            </button>
+          ) : readFailed ? (
+            <button
+              type="button"
+              className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+              onClick={() => void reload()}
+            >
+              Try again
             </button>
           ) : null}
           <Button
@@ -562,7 +585,7 @@ export function HomePageSettingsEditor({
       label="Loading home page settings"
       className="min-h-52 py-24"
     />
-  ) : settingsQuery.isError || !settingsQuery.data ? (
+  ) : !settingsQuery.data ? (
     <div
       role="alert"
       className={`${surfaceClass} grid place-items-center gap-3 p-10 text-center`}
@@ -576,6 +599,7 @@ export function HomePageSettingsEditor({
     <HomePageSettingsForm
       saved={settingsQuery.data.settings}
       savedAt={settingsQuery.data.updatedAt}
+      readFailed={settingsQuery.isError}
       reload={async () => (await settingsQuery.refetch()).data}
       setNotice={setNotice}
     />
