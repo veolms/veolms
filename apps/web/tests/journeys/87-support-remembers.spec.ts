@@ -505,15 +505,18 @@ test("a half-written team note waits as a team note until it is sent", async ({
   ).not.toContainText("one more thing");
 });
 
-/** A report open for the team, whose messages wait until they are refused. */
-async function openWithRefusals(page: Page, academy: Academy) {
+/** A report open for the team, whose messages wait for an answer. */
+async function openWithHeldMessages(page: Page, academy: Academy) {
   const { lag } = await openTheQueue(page, academy, "Remember what I sent");
   await page.goto(`/support-inbox?ticket=${lag}`);
   const panel = page.locator('[aria-label="Report details"]');
-  const waiting: (() => void)[] = [];
+  const waiting: ((accepted: boolean) => void)[] = [];
   await page.route(/\/support\/tickets\/[^/]+\/messages/u, async (route) => {
     if (route.request().method() !== "POST") return route.fallback();
-    await new Promise<void>((answer) => waiting.push(answer));
+    const accepted = await new Promise<boolean>((answer) =>
+      waiting.push(answer),
+    );
+    if (accepted) return route.continue();
     // Nobody is left to answer after a reload.
     await route.abort().catch(() => undefined);
   });
@@ -548,8 +551,17 @@ async function openWithRefusals(page: Page, academy: Academy) {
       const failed = page.waitForEvent("requestfailed", (request) =>
         /\/messages/u.test(request.url()),
       );
-      waiting.shift()!();
+      waiting.shift()!(false);
       await failed;
+    },
+    accept: async () => {
+      const sent = page.waitForResponse(
+        (response) =>
+          /\/messages/u.test(response.url()) &&
+          response.request().method() === "POST",
+      );
+      waiting.shift()!(true);
+      await (await sent).finished();
     },
     leave: () => go("Remember the double payment"),
     comeBack: () => go("Remember what I sent"),
@@ -563,7 +575,7 @@ test("a refused team note never comes back as a reply, and a reply not as a note
 }) => {
   test.slow();
   const { reply, note, tab, write, send, refuse, leave, comeBack } =
-    await openWithRefusals(page, academy);
+    await openWithHeldMessages(page, academy);
 
   await test.step("left with Reply chosen", async () => {
     await tab("Team note");
@@ -617,7 +629,7 @@ test("a refused message comes back beside what was written since", async ({
 }) => {
   test.slow();
   const { panel, reply, note, tab, write, send, refuse, leave, comeBack } =
-    await openWithRefusals(page, academy);
+    await openWithHeldMessages(page, academy);
 
   await test.step("its report is open again, and empty", async () => {
     await tab("Team note");
@@ -653,6 +665,68 @@ test("a refused message comes back beside what was written since", async ({
     await expect(panel.getByText("Dear learner")).toBeVisible();
     await expect(reply).toBeVisible();
     await expect(reply).not.toContainText(SECRET);
+  });
+});
+
+test("words added to a team note that is then sent stay a team note", async ({
+  page,
+  academy,
+}) => {
+  const { panel, reply, note, tab, write, send, accept } =
+    await openWithHeldMessages(page, academy);
+  await tab("Team note");
+  await write(note, SECRET);
+  await send("Add note");
+  await tab("Reply");
+  await write(reply, " and more");
+  await accept();
+  await expect(note).toContainText(`${SECRET} and more`);
+  await expect(panel.getByRole("button", { name: "Add note" })).toBeEnabled();
+  await page.reload();
+  await expect(note).toContainText(`${SECRET} and more`);
+});
+
+test("a reply written in place of a team note that is then sent stays a reply", async ({
+  page,
+  academy,
+}) => {
+  test.slow();
+  const { panel, reply, note, tab, write, send, accept, leave, comeBack } =
+    await openWithHeldMessages(page, academy);
+  const writeInstead = async () => {
+    await tab("Reply");
+    await reply.click();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type("Dear learner");
+    await expect(reply).toContainText("Dear learner");
+    await expect(reply).not.toContainText(SECRET);
+  };
+  const answer = panel.getByRole("button", { name: "Send", exact: true });
+
+  await test.step("with the report open", async () => {
+    await tab("Team note");
+    await write(note, SECRET);
+    await send("Add note");
+    await writeInstead();
+    await accept();
+    await expect(answer).toBeEnabled();
+    await expect(reply).toContainText("Dear learner");
+    await page.reload();
+    await expect(reply).toContainText("Dear learner");
+  });
+  await test.step("after leaving it", async () => {
+    await tab("Team note");
+    await note.click();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type(`${SECRET} too`);
+    await send("Add note");
+    await writeInstead();
+    await leave();
+    await accept();
+    await comeBack();
+    await expect(panel.getByText(`${SECRET} too`)).toBeVisible();
+    await expect(reply).toContainText("Dear learner");
+    await expect(answer).toBeEnabled();
   });
 });
 

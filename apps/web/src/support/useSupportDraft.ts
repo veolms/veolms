@@ -219,9 +219,9 @@ export function useSupportDraft(
   // Only what changed here is written: a box opened and left empty must not
   // wipe words that are on their way or were refused meanwhile.
   const savedRef = useRef<KeptWords>({ markdown: draft.markdown, as: mode });
-  useEffect(() => {
+  const saveWords = useCallback(() => {
     const saved = savedRef.current;
-    const now = { markdown: draft.markdown, as: kind() };
+    const now = { markdown: latestDraft.current.markdown, as: kind() };
     if (
       !keepAs ||
       (saved.markdown === now.markdown &&
@@ -233,7 +233,8 @@ export function useSupportDraft(
       keepAs,
       now.markdown && now.markdown !== initialMarkdown ? now : null,
     );
-  }, [keepAs, draft.markdown, initialMarkdown, mode, kind]);
+  }, [keepAs, initialMarkdown, kind]);
+  useEffect(saveWords, [saveWords, draft.markdown, mode]);
 
   const addAttachment = useCallback(
     (local: LocalComposerAttachment) => {
@@ -401,10 +402,10 @@ export function useSupportDraft(
           sendingWords.delete(keepAs);
       };
       /** Words that stay in the open box take the tab along with them. */
-      const keepKind = () => {
-        const as = kind();
-        if (!goneRef.current && !isEmpty() && as !== latestMode.current)
-          setMode(as);
+      const keepKind = (as: string | undefined) => {
+        if (goneRef.current || isEmpty() || as === latestMode.current) return;
+        latestMode.current = as;
+        setMode(as);
       };
       return request.then(
         () => {
@@ -412,7 +413,12 @@ export function useSupportDraft(
             !goneRef.current &&
             latestDraft.current.markdown === sent &&
             latest.current.every(isSentFile);
-          if (!emptied) keepKind();
+          // Once sent, only words that still hold the note stay one: an answer
+          // written in its place must not go to the team alone.
+          const as = latestDraft.current.markdown.includes(sent.trim())
+            ? kind()
+            : latestMode.current;
+          if (!emptied) keepKind(as);
           settle();
           if (emptied) {
             reset();
@@ -420,6 +426,7 @@ export function useSupportDraft(
           }
           sentFiles.forEach(revokeLocalAttachmentPreview);
           if (!goneRef.current) {
+            saveWords();
             setAttachments((list) => list.filter((item) => !isSentFile(item)));
             if (latestDraft.current.markdown === sent) {
               setDraft(createEmptyDiscussionDraft());
@@ -429,6 +436,13 @@ export function useSupportDraft(
           }
           if (!keepAs) return false;
           const aside = keptDrafts.get(keepAs);
+          const words = readKept(keepAs, isKeptWords);
+          const own = latestDraft.current.markdown;
+          // Put aside by this box, and not open again yet.
+          if (own !== sent && !openBoxes.has(keepAs)) {
+            if (aside?.markdown === own) aside.as = as;
+            if (words?.markdown === own) writeKept(keepAs, { ...words, as });
+          }
           if (aside)
             keptDrafts.set(keepAs, {
               ...aside,
@@ -437,14 +451,13 @@ export function useSupportDraft(
                 (item) => !isSentFile(item),
               ),
             });
-          if (readKept(keepAs, isKeptWords)?.markdown === sent)
-            writeKept(keepAs, null);
+          if (words?.markdown === sent) writeKept(keepAs, null);
           return false;
         },
         () => {
           // Left with changed words: those were put aside then.
           const changed = !isAsSent();
-          keepKind();
+          keepKind(kind());
           settle();
           if (!goneRef.current || !keepAs || changed) return false;
           const words = readKept(keepAs, isKeptWords);
@@ -461,7 +474,16 @@ export function useSupportDraft(
         },
       );
     },
-    [keepAs, initialMarkdown, isAsSent, isEmpty, kind, reset, setMode],
+    [
+      keepAs,
+      initialMarkdown,
+      isAsSent,
+      isEmpty,
+      kind,
+      reset,
+      saveWords,
+      setMode,
+    ],
   );
 
   const uploading = attachments.some((item) => item.state === "uploading");
