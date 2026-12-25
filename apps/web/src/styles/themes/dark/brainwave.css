@@ -31,7 +31,9 @@
   --on-button-primary: #ffffff;
 }
 
-:root:not([data-theme="light"])[data-high-contrast="true"][data-palette="brainwave"] {
+:root:not(
+    [data-theme="light"]
+  )[data-high-contrast="true"][data-palette="brainwave"] {
   --text: #ffffff;
   --text-secondary: #f1f5f9;
   --muted: #d5dde1;
