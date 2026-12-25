@@ -8,6 +8,7 @@ import {
   type GenerateCodingExerciseRequest,
   type ReviseCodingExerciseRequest,
   codingExerciseSchema,
+  codingHintsResponseSchema,
   codingLessonSchema,
   codingSolutionResponseSchema,
   codingSubmissionsResponseSchema,
@@ -219,6 +220,11 @@ export const codingPracticeService = {
       await api.get<unknown>(
         `/coding-assignments/${id(assignmentId)}${preview ? "?preview=1" : ""}`,
       ),
+    ),
+  /** The hints again: more of them may be open after a failed submit. */
+  getHints: async (assignmentId: string) =>
+    codingHintsResponseSchema.parse(
+      await api.get<unknown>(`/coding-assignments/${id(assignmentId)}/hints`),
     ),
   saveDraft: async (assignmentId: string, payload: SaveCodingDraftRequest) =>
     saveCodingDraftResponseSchema.parse(

@@ -31,14 +31,14 @@ function Refusal({
     code === CHALLENGE_ERROR_CODES.prerequisite
       ? challengePrerequisiteDetailsSchema.safeParse(details).data
       : undefined;
-  const target = prerequisite
+  const target = prerequisite?.courseSlug
     ? { slug: prerequisite.courseSlug, title: prerequisite.courseTitle }
     : status === 403 || status === 404
       ? course
       : undefined;
   return (
     <p role="alert" className="max-w-[52ch] text-base text-(--text-secondary)">
-      {prerequisite
+      {prerequisite?.courseTitle
         ? `Before Day 1: solve ${prerequisite.needed} problems of ${prerequisite.courseTitle}. You have solved ${prerequisite.passed}.`
         : message}{" "}
       {target ? (

@@ -35,6 +35,7 @@ import {
 } from "../shared/ui";
 import { serverCasesOf } from "../runner/ServerCases";
 import { PracticeMarkdown } from "../shared/PracticeMarkdown";
+import { hintIsOpen } from "./hints";
 import { readOpenedHints, writeOpenedHints } from "./deviceStore";
 import {
   CHECKING_TEXT,
@@ -159,8 +160,7 @@ function DescriptionExtras({ lesson }: { lesson: CodingLesson }) {
         </Disclosure>
       ) : null}
       {hints.map((hint, index) => {
-        const unlocked =
-          failed >= hint.unlockAfterFailedSubmits || lesson.state.passed;
+        const unlocked = hintIsOpen(hint, lesson.state);
         const left = hint.unlockAfterFailedSubmits - failed;
         return (
           <Disclosure

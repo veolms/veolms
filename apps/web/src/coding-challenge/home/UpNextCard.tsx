@@ -11,6 +11,12 @@ const RAISED_TOP = `bg-[color-mix(in_srgb,var(--text)_5%,transparent)] ${ROOM}`;
 function NothingNext({ me }: { me: ChallengeMeResponse }) {
   const { prerequisite } = me;
   if (prerequisite && !prerequisite.met) {
+    if (!prerequisite.courseSlug)
+      return (
+        <p className={`${RAISED_TOP} text-base text-(--text)`}>
+          The course that comes first is not open right now.
+        </p>
+      );
     return (
       <p className={`${RAISED_TOP} text-base text-(--text)`}>
         Day 1 opens after you solve {plural(prerequisite.needed, "problem")} of{" "}

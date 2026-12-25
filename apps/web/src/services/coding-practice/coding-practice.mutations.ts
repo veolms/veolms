@@ -24,6 +24,7 @@ import {
   sameSubmit,
   writePendingSubmit,
 } from "../../coding-practice/learner/deviceStore";
+import { hintIsOpen } from "../../coding-practice/learner/hints";
 import { getApiError, isFinalRefusal } from "../../lib/api-error";
 import { useCurrentUser } from "../auth";
 import { lessonNotesKeys } from "../lesson-notes";
@@ -177,6 +178,28 @@ function refreshAfterAnswer(qc: QueryClient, lesson: CodingLesson) {
   });
 }
 
+/** Whether this answer opens a hint: the server sends its text only then. */
+const opensHint = (
+  { exercise, state: before }: CodingLesson,
+  now: CodingLesson["state"],
+) =>
+  exercise.hints.some(
+    (hint) => !hintIsOpen(hint, before) && hintIsOpen(hint, now),
+  );
+
+async function refreshHints(qc: QueryClient, lesson: CodingLesson) {
+  const { hints } = await codingPracticeService
+    .getHints(lesson.assignment.id)
+    // The next visit reads them again.
+    .catch(() => ({ hints: null }));
+  if (!hints) return;
+  qc.setQueryData<CodingLesson>(
+    codingKeys.practice(lesson.assignment.id),
+    (current) =>
+      current && { ...current, exercise: { ...current.exercise, hints } },
+  );
+}
+
 /** Records a submit; the learner's state goes into the practice cache. */
 export function useSubmitCoding(lesson: CodingLesson | undefined) {
   const qc = useQueryClient();
@@ -212,6 +235,7 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
         codingKeys.practice(lesson.assignment.id),
         (current) => (current ? { ...current, state: data.state } : current),
       );
+      if (opensHint(lesson, data.state)) void refreshHints(qc, lesson);
       refreshAfterAnswer(qc, lesson);
     },
     // A final refusal will not change on a retry; a timeout, a signed-out

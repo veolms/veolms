@@ -1301,6 +1301,9 @@ export function DiscussionPanelContent({
                         lessonId: card.lessonId,
                         threadId,
                         replyId: reply.id,
+                        codingAssignmentId:
+                          card.workspaceItem.codingAssignmentId,
+                        courseSlug: card.workspaceItem.courseSlug,
                       })
                     : undefined;
                 return (

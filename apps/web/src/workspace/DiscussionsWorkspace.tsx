@@ -479,16 +479,28 @@ function getDiscussionThreadDestination(
     | DiscussionWorkspaceCard
     | Pick<PublicPopularDiscussion, "id" | "courseId" | "lessonId">,
 ): string {
-  const threadId =
-    "itemType" in thread && thread.itemType === "reply" && thread.parentThreadId
-      ? thread.parentThreadId
-      : thread.id;
+  const isReply =
+    "itemType" in thread &&
+    thread.itemType === "reply" &&
+    Boolean(thread.parentThreadId);
+  const threadId = isReply
+    ? (thread as DiscussionWorkspaceCard).parentThreadId!
+    : thread.id;
+  const item = "workspaceItem" in thread ? thread.workspaceItem : undefined;
   // The lesson shows the comment at the top of its discussion and highlights
   // it, rather than opening it as a thread.
   return discussionCommentPath({
     courseId: thread.courseId,
     lessonId: thread.lessonId,
     threadId,
+    // A problem's discussion opens at the reply itself.
+    ...(item?.codingAssignmentId
+      ? {
+          codingAssignmentId: item.codingAssignmentId,
+          courseSlug: item.courseSlug,
+          replyId: isReply ? thread.id : null,
+        }
+      : {}),
   });
 }
 
