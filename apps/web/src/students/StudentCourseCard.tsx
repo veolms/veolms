@@ -107,7 +107,7 @@ export function StudentCourseCard({
       ref={setCard}
       className="@container/course rounded-2xl bg-(--card-surface) p-3"
     >
-      <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_2rem] items-start gap-x-3 @min-[330px]/course:grid-cols-[7rem_minmax(0,1fr)_2rem] @min-[330px]/course:gap-x-3.5">
+      <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_2rem] grid-rows-[auto_1fr] items-start gap-x-3 @min-[330px]/course:grid-cols-[7rem_minmax(0,1fr)_2rem] @min-[330px]/course:gap-x-3.5">
         {course.courseThumbnailUrl ? (
           <img
             src={course.courseThumbnailUrl}
@@ -116,12 +116,12 @@ export function StudentCourseCard({
             height={63}
             loading="lazy"
             decoding="async"
-            className="aspect-video w-full rounded-lg object-cover"
+            className="row-span-2 aspect-video w-full rounded-lg object-cover"
           />
         ) : (
           <span
             aria-hidden="true"
-            className="grid aspect-video w-full place-items-center rounded-lg bg-(--surface-strong) text-(--muted)"
+            className="row-span-2 grid aspect-video w-full place-items-center rounded-lg bg-(--surface-strong) text-(--muted)"
           >
             <BookOpen size={24} />
           </span>

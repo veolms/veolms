@@ -400,7 +400,7 @@ export function StudentDetails({
                     dismissOnScroll
                     className="relative z-30 shrink-0"
                     triggerClassName="size-11"
-                    triggerVisualClassName="size-11"
+                    triggerVisualClassName="size-11 rounded-xl bg-(--surface-strong)"
                   >
                     {canEditContact ? (
                       <MenuAction

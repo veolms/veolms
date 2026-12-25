@@ -275,7 +275,7 @@ export function StudentFiltersBar({
     <FilterBar ref={ref}>
       <div className="flex items-center gap-2.5">
         <label
-          className={`${filterControlClasses} min-w-0 flex-1 basis-0 cursor-text gap-2.5`}
+          className={`${filterControlClasses} @container/search min-w-0 flex-1 basis-0 cursor-text gap-2.5`}
         >
           <MagnifyingGlass
             size={17}
@@ -313,7 +313,9 @@ export function StudentFiltersBar({
               </button>
             </>
           ) : phone || compact || searchQuery ? null : (
-            <SearchShortcutHint />
+            <span className="hidden @min-[13.5rem]/search:contents">
+              <SearchShortcutHint />
+            </span>
           )}
         </label>
         {compact ? (
