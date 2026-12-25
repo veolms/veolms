@@ -278,7 +278,7 @@ describe("the one-time clean-up of what earlier versions stored", () => {
     store.set("veolms.av1FailedLessons", JSON.stringify({ "lesson-1": now }));
     store.set("veolms.videoCodec", JSON.stringify(software));
     migrateVideoCodecStorage();
-    assert.equal(stored("av1FailedLessons"), null);
+    assert.equal(stored("av1FailedLessons"), "{}");
     assert.equal(stored("videoCodec"), null);
   });
 
@@ -298,6 +298,16 @@ describe("the one-time clean-up of what earlier versions stored", () => {
     for (const [key, value] of Object.entries(kept)) {
       assert.equal(store.get(key), value);
     }
+  });
+
+  it("keeps a lesson with a decode error on H.264, and only that one", () => {
+    deviceDecided("av1");
+    noteAv1Failure("decode-error", { countForDevice: true });
+    noteAv1Failure("paused");
+    assert.equal(stored("av1Off"), null);
+    migrateVideoCodecStorage();
+    assert.deepEqual(preferredVideoCodecs("decode-error"), ["avc1"]);
+    assert.deepEqual(preferredVideoCodecs("paused"), ["av01", "avc1"]);
   });
 
   it("runs once: a lesson that fails later stays marked", () => {
