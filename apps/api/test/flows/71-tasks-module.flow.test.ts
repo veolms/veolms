@@ -609,8 +609,6 @@ await test("the daily reminder tells each assignee their open tasks, once a day"
   assert.equal(await reminders.run(flow.database, at), 0, "once a day");
 });
 
-await flow.close();
-
 await test("the list says which rows may be changed, and counts all that match, with the rights of opening a task", async () => {
   const made = await makeTask(ann.client, {
     title: "rights-row for Bob",
@@ -691,3 +689,5 @@ await test("status and priority take several choices and all but them; the count
   assert.ok(counts.doing >= 1);
   assert.ok(counts.nobody >= 1);
 });
+
+await flow.close();
