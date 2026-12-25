@@ -12,6 +12,8 @@
  *   - AV1 where `decodingInfo` says it decodes 1080p in hardware
  *     (`powerEfficient`), or smoothly in software on a computer (not a
  *     phone or tablet: software decoding there costs battery and heat).
+ *   - H.264 on Apple's own browsers, where Shaka decrypts locked lessons
+ *     in page script and AV1 then does not decode (`decryptsInScript`).
  *   - H.264 everywhere else, and until the check has answered once.
  *   - Opus first, AAC where Opus does not play (Shaka has already dropped
  *     what the browser cannot decode; the order picks among the rest).
@@ -29,7 +31,7 @@ export type VideoCodecChoice = "av1" | "h264";
 
 export interface VideoCodecDecision {
   choice: VideoCodecChoice;
-  /** Why: "hardware", "software-computer", "not-supported", ... */
+  /** Why: "hardware", "script-decryption", "not-supported", ... */
   reason: string;
   /** Whether high-frame-rate/speed AV1 decoding (60fps) passed MediaCapabilities. */
   highRateSmooth?: boolean;
@@ -291,6 +293,31 @@ export function isHandheldDevice(
 }
 
 /**
+ * Whether Shaka decrypts ClearKey lessons in page script here instead of
+ * leaving it to the browser: every browser on iPhone and iPad, and Safari
+ * on a Mac. AV1 decrypted that way stops with a decode error; H.264 plays.
+ * Mirrors `isAppleBrowser_` in shaka-player/lib/device/apple_browser.js.
+ *
+ * shortcut: goes by the browser alone, so lessons that are not locked play
+ * H.264 there too (the licence server is added to Shaka by an extension;
+ * no source says it is locked). Upgrade when a source says so, or drop the
+ * rule when Shaka decrypts AV1 correctly there.
+ */
+function decryptsInScript(
+  nav: Partial<Navigator> & {
+    userAgentData?: { platform?: string };
+  } = globalThis.navigator ?? {},
+): boolean {
+  if (!nav.vendor?.includes("Apple")) return false;
+  return (
+    /iPhone|iPad|iPod/u.test(nav.userAgent ?? "") ||
+    (nav.maxTouchPoints ?? 0) > 1 ||
+    nav.userAgentData?.platform?.toLowerCase() === "macos" ||
+    !!nav.platform?.toLowerCase().includes("mac")
+  );
+}
+
+/**
  * The rule, given what `MediaCapabilities.decodingInfo()` answered (exported
  * for tests). Relies on browser decoding capabilities and form-factor rather than
  * privacy-randomized `hardwareConcurrency` / `deviceMemory` values.
@@ -396,6 +423,9 @@ function failedLessons(
 export function deviceVideoCodec(): VideoCodecDecision {
   const override = videoCodecOverride();
   if (override) return { choice: override, reason: "override", at: 0 };
+  if (decryptsInScript()) {
+    return { choice: "h264", reason: "script-decryption", at: 0 };
+  }
   if (av1TurnedOff()) return { choice: "h264", reason: "av1-failed", at: 0 };
   decision ??= storedDecision();
   if (!decision || Date.now() - decision.at > DECISION_MAX_AGE_MS) {
