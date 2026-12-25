@@ -373,14 +373,6 @@ export async function listStudentsPaginated(
       and c_sort.deleted_at is null
       ${creatorId ? sql`and c_sort.creator_id = ${creatorId}` : sql``}
   )`;
-  const newestEnrollment = sql<Date>`(
-    select max(e_new.created_at)
-    from enrollments as e_new
-    inner join courses as c_new on c_new.id = e_new.course_id
-    where e_new.user_id = u.id
-      and c_new.deleted_at is null
-      ${creatorId ? sql`and c_new.creator_id = ${creatorId}` : sql``}
-  )`;
   const progressSort = sql<number>`(
     select coalesce(avg(lp_sort.progress_percent), 0)::float
     from learning_progress as lp_sort
@@ -389,7 +381,7 @@ export async function listStudentsPaginated(
   )`;
   const key = {
     recent: sql.ref("u.created_at"),
-    enrolled: newestEnrollment,
+    enrolled: sql.ref("newest.enrolled_at"),
     name: sql.ref("u.display_name"),
     courses: enrolledCoursesSort,
     progress: progressSort,
@@ -409,15 +401,26 @@ export async function listStudentsPaginated(
     // What the next page's cursor is made of. A time goes as text, which
     // keeps the microseconds a Date would lose.
     (sortBy === "enrolled"
-      ? sql<string>`${newestEnrollment}::text`
+      ? sql<string>`newest.enrolled_at::text`
       : sortBy === "courses" || sortBy === "progress"
         ? key
         : sql<null>`null`
     ).as("sort_key"),
   ]);
-  // Only those who have a course can be ordered by their newest one.
+  // Each student's newest course date, worked out once for everybody. The
+  // join also leaves out those with no course: they have no date to go by.
   if (sortBy === "enrolled") {
-    query = query.where(sql<boolean>`${newestEnrollment} is not null`);
+    query = query.innerJoin(
+      sql<{ user_id: string }>`(
+        select e_new.user_id, max(e_new.created_at) as enrolled_at
+        from enrollments as e_new
+        inner join courses as c_new on c_new.id = e_new.course_id
+        where c_new.deleted_at is null
+          ${creatorId ? sql`and c_new.creator_id = ${creatorId}` : sql``}
+        group by e_new.user_id
+      )`.as("newest"),
+      (join) => join.onRef("newest.user_id", "=", "u.id"),
+    ) as unknown as typeof query;
   }
 
   const cursor = decodeStudentListCursor(options.cursor);
@@ -827,7 +830,7 @@ export async function getStudentEnrolledCourses(
       "o.status as order_status",
       "o.total_amount as order_total_amount",
       sql<Date | null>`(
-        select max(coalesce(r.processed_at, r.created_at))
+        select max(r.created_at)
         from refunds as r
         where r.order_id = o.id and r.status = 'processed'
       )`.as("order_refunded_at"),
