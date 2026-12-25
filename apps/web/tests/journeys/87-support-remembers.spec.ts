@@ -45,6 +45,9 @@ async function openTheQueue(
   return { lag, theme };
 }
 
+/** How many steps of the browser's history lie before this one. */
+const steps = (page: Page) => page.evaluate(() => history.state.idx as number);
+
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 600;
 
 /** Opens a section as a person does: the side menu, or the phone's. */
@@ -306,14 +309,110 @@ for (const [size, width] of [
         await expect(report).toBeVisible();
         expect(new URLSearchParams(address()).get("ticket")).toHaveLength(22);
       };
-      await open();
-      await page.goBack();
-      await expect(report).toHaveCount(0);
-      await expect.poll(address).toBe(list);
-      await title(page, name);
-      // Over a phone's page the closed report leaves one more step behind.
-      if (!isPhone(page)) await isLeft();
+      const at = await steps(page);
+      const closedToList = async () => {
+        await expect(report).toHaveCount(0);
+        await expect.poll(address).toBe(list);
+        await expect.poll(() => steps(page)).toBe(at);
+      };
+      const cross = page.getByRole("button", {
+        name: "Close panel",
+        exact: true,
+      });
+      const ways: [string, () => Promise<unknown>][] = [
+        ["Back", () => page.goBack()],
+        ["Escape", () => page.keyboard.press("Escape")],
+        ["the cross", () => cross.click()],
+        ...(isPhone(page)
+          ? ([["a tap beside the sheet", () => page.mouse.click(195, 40)]] as [
+              string,
+              () => Promise<unknown>,
+            ][])
+          : []),
+      ];
+      for (const [way, close] of ways)
+        await test.step(way, async () => {
+          await open();
+          await page.waitForTimeout(500);
+          await close();
+          await closedToList();
+        });
+      await test.step("the cross, after a reload", async () => {
+        await open();
+        await page.reload();
+        await expect(report).toBeVisible();
+        await page.waitForTimeout(500);
+        await cross.click();
+        await closedToList();
+      });
+      await isLeft();
     });
+
+for (const [size, width] of [
+  ["a laptop", 1600],
+  ["a phone", 390],
+] as const)
+  test(`a report opened by a link on ${size} closes to its list`, async ({
+    page,
+    academy,
+  }) => {
+    test.slow();
+    await page.setViewportSize({ width, height: 850 });
+    const { lag, theme } = await openTheQueue(page, academy);
+    const panel = page.locator('[aria-label="Report details"]');
+    for (const [path, id, words] of [
+      ["/support-inbox", lag, "Remember the lagging video"],
+      ["/support-inbox/feedback", theme, "Remember the dark theme"],
+    ] as const) {
+      await page.goto("/students");
+      await title(page, "Students");
+      await page.goto(`${path}?ticket=${id}`);
+      const heading = panel.getByRole("heading", { name: words });
+      await expect(heading).toBeVisible();
+      await page.waitForTimeout(500);
+      await page
+        .getByRole("button", { name: "Close panel", exact: true })
+        .click();
+      await expect(heading).toHaveCount(0);
+      await expect
+        .poll(() => new URL(page.url()).pathname + new URL(page.url()).search)
+        .toBe(path);
+      await page.goBack();
+      await title(page, "Students");
+    }
+  });
+
+test("a filter chosen and the next report opened beside a report stay one step", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 850 });
+  await openTheQueue(page, academy);
+  await page.goto("/students");
+  await title(page, "Students");
+  await menu(page, "Support");
+  await title(page, "Support");
+  const at = await steps(page);
+  const panel = page.locator('[aria-label="Report details"]');
+  await page
+    .getByRole("button", { name: /Remember the double payment/u })
+    .first()
+    .click();
+  await expect(
+    panel.getByRole("heading", { name: "Remember the double payment" }),
+  ).toBeVisible();
+  await choose(page, "Status", ["In progress"]);
+  await panel.getByRole("button", { name: /^Next/u }).click();
+  await expect(
+    panel.getByRole("heading", { name: "Remember the lagging video" }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(panel.getByRole("heading")).toHaveCount(0);
+  await expectFilters(page, { Status: "2 statuses" });
+  await expect.poll(() => steps(page)).toBe(at);
+  await page.goBack();
+  await title(page, "Students");
+});
 
 test("the menu brings Support and Feedback back each as it was left", async ({
   page,

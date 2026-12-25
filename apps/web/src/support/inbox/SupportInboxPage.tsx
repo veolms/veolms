@@ -21,7 +21,7 @@ import {
   useStaffSupportTickets,
   useSupportTeam,
 } from "../../services/support";
-import { withKeepScroll } from "../../shell/applicationScroll";
+import { useItemNavigate } from "../../navigation/useItemNavigate";
 import { getNavigationIconColor } from "../../shell/navigation";
 import { fullId, shortId } from "../../components/addressIds";
 import { useReturnAddress } from "../../routing/sectionReturn";
@@ -111,7 +111,8 @@ function SupportInbox({
 }) {
   const page = PAGES[kind];
   const { narrow, pageProps } = useNarrowSupportList();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const navigateItem = useItemNavigate();
   const named = params.get("ticket");
   const selectedId = named && fullId(named);
   useReturnAddress({ ticket: named });
@@ -140,27 +141,21 @@ function SupportInbox({
   });
 
   // The open one is kept in the address, so it can be shared and reloaded.
-  // Stepping to the next one replaces the entry rather than adding to it.
   const select = useCallback(
     (ticketId: string | null) => {
-      setParams(
-        () => {
-          // The bar, not the last render, which may miss a filter just set.
-          const next = new URLSearchParams(window.location.search);
-          if (ticketId) next.set("ticket", shortId(ticketId));
-          else next.delete("ticket");
-          // Only the link it was opened with points at a note.
-          next.delete("note");
-          return next;
-        },
-        // Only the open one changes: the page keeps its scroll position.
-        {
-          replace: Boolean(latestView.current.selectedId),
-          state: withKeepScroll(null),
-        },
-      );
+      // The bar, not the last render, which may miss a filter just set.
+      const next = new URLSearchParams(window.location.search);
+      if (ticketId) next.set("ticket", shortId(ticketId));
+      else next.delete("ticket");
+      // Only the link it was opened with points at a note.
+      next.delete("note");
+      navigateItem(`?${next}`, {
+        open: Boolean(latestView.current.selectedId),
+        closes: ticketId === null,
+        own: ["ticket"],
+      });
     },
-    [setParams],
+    [navigateItem],
   );
   // One report of a row that stands for several opens the row.
   const selectedIndex = tickets.findIndex(
