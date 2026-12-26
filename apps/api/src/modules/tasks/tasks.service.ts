@@ -13,6 +13,7 @@ import {
   type TaskListResponse,
   type TaskPriority,
   type TaskStatsResponse,
+  type TaskStill,
   type TaskStatus,
   type TaskTeamResponse,
   type TaskUpdateRequest,
@@ -443,6 +444,33 @@ export function createTasksService({
     };
   }
 
+  /** An Undo must not write over what was changed since; call under the lock. */
+  function assertStill(
+    task: {
+      status: string;
+      priority: string;
+      due_on: unknown;
+      assignee_id: string | null;
+    },
+    still: TaskStill | undefined,
+  ) {
+    const now: TaskStill = {
+      status: task.status as TaskStatus,
+      priority: task.priority as TaskStill["priority"],
+      dueOn: task.due_on ? String(task.due_on).slice(0, 10) : null,
+      assigneeId: task.assignee_id,
+    };
+    for (const key of Object.keys(still ?? {}) as (keyof TaskStill)[]) {
+      if (still![key] !== now[key]) {
+        throw httpError(
+          409,
+          "TASK_CHANGED_SINCE",
+          "This task was changed again since, so it was not undone.",
+        );
+      }
+    }
+  }
+
   /** Change a task by its number; giving it to someone else is a forward. */
   async function update(
     userId: string,
@@ -456,6 +484,7 @@ export function createTasksService({
       const can = await powers(userId, task);
       if (!can.canChange) throw forbidden();
       if (body.assigneeId !== undefined && !can.canManage) throw forbidden();
+      assertStill(task, body.ifStill);
 
       const patch: repository.TaskPatch = {};
       const events: Parameters<typeof repository.addEvent>[1][] = [];
@@ -564,6 +593,7 @@ export function createTasksService({
       const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
       const can = await powers(userId, task);
       if (!can.canForward) throw forbidden();
+      assertStill(task, body.ifStill);
       if (task.assignee_id === body.assigneeId) {
         throw httpError(
           400,

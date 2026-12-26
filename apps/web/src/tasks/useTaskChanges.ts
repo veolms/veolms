@@ -18,8 +18,18 @@ export interface TaskNotice {
 /** A task as it was before a change: what Undo needs. */
 type Before = Pick<
   TaskSummary,
-  "id" | "status" | "priority" | "dueOn" | "assignee" | "createdBy"
+  | "id"
+  | "status"
+  | "priority"
+  | "dueOn"
+  | "assignee"
+  | "createdBy"
+  | "lastActivityAt"
 >;
+
+/** A row can be behind what was just saved. */
+const latest = (row: Before, saved?: Before) =>
+  saved && saved.lastActivityAt > row.lastActivityAt ? saved : row;
 
 const firstName = (name: string) => name.split(" ")[0];
 
@@ -66,16 +76,30 @@ export function useTaskChanges(
   };
 
   const change = (before: Before, body: TaskUpdateRequest) => {
-    const send = (next: TaskUpdateRequest) =>
-      update.mutateAsync({ taskId: before.id, body: next });
-    send(body).then(({ task }) => {
+    let was = before;
+    const send = (
+      next: TaskUpdateRequest,
+      sending?: (saved?: Before) => void,
+    ) => update.mutateAsync({ taskId: before.id, body: next, sending });
+    send(body, (saved) => {
+      was = latest(before, saved);
+    }).then(({ task }) => {
       const back: TaskUpdateRequest = {
-        ...(body.status ? { status: before.status } : {}),
-        ...(body.priority ? { priority: before.priority } : {}),
-        ...(body.dueOn !== undefined ? { dueOn: before.dueOn } : {}),
+        ...(body.status ? { status: was.status } : {}),
+        ...(body.priority ? { priority: was.priority } : {}),
+        ...(body.dueOn !== undefined ? { dueOn: was.dueOn } : {}),
         ...(body.assigneeId !== undefined
-          ? { assigneeId: before.assignee?.id ?? null }
+          ? { assigneeId: was.assignee?.id ?? null }
           : {}),
+        // Refused if somebody changed the same thing meanwhile.
+        ifStill: {
+          ...(body.status ? { status: body.status } : {}),
+          ...(body.priority ? { priority: body.priority } : {}),
+          ...(body.dueOn !== undefined ? { dueOn: body.dueOn } : {}),
+          ...(body.assigneeId !== undefined
+            ? { assigneeId: body.assigneeId }
+            : {}),
+        },
       };
       const text = body.status
         ? body.status === "done"
@@ -98,24 +122,30 @@ export function useTaskChanges(
 
   /** Rejects when the server refuses: the Forward window shows why. */
   const forward = async (before: Before, assigneeId: string, note: string) => {
+    let was = before;
     const { task } = await forwardTask.mutateAsync({
       taskId: before.id,
       assigneeId,
       ...(note ? { note } : {}),
+      sending: (saved) => {
+        was = latest(before, saved);
+      },
     });
-    const previous = before.assignee?.id;
+    const previous = was.assignee?.id;
+    const ifStill = { assigneeId };
     // Giving it back takes a task manager, or its maker forwarding it again.
     const undo = manages
       ? () =>
           update.mutateAsync({
             taskId: before.id,
-            body: { assigneeId: previous ?? null },
+            body: { assigneeId: previous ?? null, ifStill },
           })
       : previous && before.createdBy?.id === viewerId
         ? () =>
             forwardTask.mutateAsync({
               taskId: before.id,
               assigneeId: previous,
+              ifStill,
             })
         : undefined;
     told(

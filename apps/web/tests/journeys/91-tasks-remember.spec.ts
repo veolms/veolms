@@ -226,6 +226,44 @@ test("a tab, a search, filters, an order and an open task survive a reload, Back
   });
 });
 
+test("Back and, at once, another task: the next Back still stays in the app", async ({
+  page,
+  academy,
+}) => {
+  const label = `back${Date.now().toString(36)}`;
+  await academy.signInAsAdmin();
+  await createTask(page, { title: `${label} one` });
+  const id = await createTask(page, { title: `${label} two` });
+  await page.goto("/team");
+  await menu(page, "Tasks").click();
+  await search(page).fill(label, { timeout: 60_000 });
+  await expect.poll(() => addressOf(page)).toBe(`/tasks?q=${label}`);
+  await card(page, `${label} one`).click();
+  await expect(panel(page)).toBeVisible();
+
+  // Pressed as soon as Back has happened, before the page has redrawn.
+  await card(page, `${label} two`).evaluate(
+    (other) =>
+      new Promise<void>((pressed) => {
+        window.addEventListener(
+          "popstate",
+          () => {
+            (other as HTMLElement).click();
+            pressed();
+          },
+          { once: true },
+        );
+        history.back();
+      }),
+  );
+  await expect.poll(() => addressOf(page)).toBe(`/tasks/${id}?q=${label}`);
+  await page.goBack();
+  await expect.poll(() => addressOf(page)).toBe(`/tasks?q=${label}`);
+  await expect(panel(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/team/u);
+});
+
 test("task addresses saved before this design still open their list", async ({
   page,
   academy,

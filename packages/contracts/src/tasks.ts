@@ -201,6 +201,15 @@ export type TaskFromMessageRequest = z.infer<
 >;
 
 /** Change a task by its number. Giving it to someone else is a forward. */
+/** For Undo: change only if these are still so, else the answer is 409. */
+export const taskStillSchema = z.strictObject({
+  status: taskStatusSchema.optional(),
+  priority: taskPrioritySchema.optional(),
+  dueOn: taskDaySchema.nullable().optional(),
+  assigneeId: z.uuid().nullable().optional(),
+});
+export type TaskStill = z.infer<typeof taskStillSchema>;
+
 export const taskUpdateRequestSchema = z
   .strictObject({
     status: taskStatusSchema.optional(),
@@ -211,8 +220,12 @@ export const taskUpdateRequestSchema = z
     category: taskCategorySchema.nullable().optional(),
     /** Task managers only; everyone else forwards. */
     assigneeId: z.uuid().nullable().optional(),
+    ifStill: taskStillSchema.optional(),
   })
-  .refine((body) => Object.keys(body).length > 0, "Nothing to change");
+  .refine(
+    (body) => Object.keys(body).some((key) => key !== "ifStill"),
+    "Nothing to change",
+  );
 export type TaskUpdateRequest = z.infer<typeof taskUpdateRequestSchema>;
 
 /** Forward a task: it moves to this person, the previous assignee tracks it. */
@@ -220,6 +233,7 @@ export const taskForwardRequestSchema = z.strictObject({
   assigneeId: z.uuid(),
   /** A line for the new assignee, kept in the timeline. */
   note: z.string().trim().max(500).optional(),
+  ifStill: taskStillSchema.pick({ assigneeId: true }).optional(),
 });
 export type TaskForwardRequest = z.infer<typeof taskForwardRequestSchema>;
 

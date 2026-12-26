@@ -236,6 +236,48 @@ await test("the assignee forwards a task and keeps tracking it", async () => {
   assert.equal(toLearner.status, 400);
 });
 
+await test("an undo is refused once the same thing was changed again", async () => {
+  const made = await makeTask(ann.client, {
+    title: "undo me",
+    assigneeId: bob.userId,
+  });
+  const url = `/v1/tasks/${made.task.id}`;
+  const read = async () => ok<TaskDetailResponse>(await admin.get(url)).task;
+  ok(await bob.client.patch(url, { status: "doing" }));
+  ok(await admin.patch(url, { status: "done" }));
+
+  const late = await bob.client.patch(url, {
+    status: "todo",
+    ifStill: { status: "doing" },
+  });
+  assert.equal(late.status, 409);
+  assert.equal((await read()).status, "done");
+  // Another field changed meanwhile does not stand in the way.
+  ok(await admin.patch(url, { priority: "urgent" }));
+  ok(
+    await bob.client.patch(url, {
+      status: "doing",
+      ifStill: { status: "done" },
+    }),
+  );
+  assert.equal((await read()).status, "doing");
+
+  // Undo of a forward, by a manager's change and by forwarding it back.
+  ok(await bob.client.post(`${url}/forward`, { assigneeId: eve.userId }));
+  ok(await admin.patch(url, { assigneeId: ann.userId }));
+  const changed = await admin.patch(url, {
+    assigneeId: bob.userId,
+    ifStill: { assigneeId: eve.userId },
+  });
+  assert.equal(changed.status, 409);
+  const forwarded = await ann.client.post(`${url}/forward`, {
+    assigneeId: bob.userId,
+    ifStill: { assigneeId: eve.userId },
+  });
+  assert.equal(forwarded.status, 409);
+  assert.equal((await read()).assignee?.id, ann.userId);
+});
+
 await test("comments: add, edit your own, others cannot, a manager can delete", async () => {
   const made = await makeTask(ann.client, {
     title: "Discuss me",
@@ -679,6 +721,9 @@ await test("status and priority take several choices and all but them; the count
   ]);
   assert.equal((await eve.client.get("/v1/tasks?status=nonsense")).status, 400);
 
+  // Somebody else's and nobody's, to tell Eve's numbers from the team's.
+  await makeTask(ann.client, { title: "pick-other", assigneeId: bob.userId });
+  await makeTask(ann.client, { title: "pick-nobody", assigneeId: null });
   const counts = ok<{ todo: number; doing: number; nobody: number }>(
     await admin.get(`/v1/tasks/stats?scope=team&assignee=${eve.userId}`),
   );

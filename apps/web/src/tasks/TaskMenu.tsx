@@ -125,7 +125,8 @@ export function TaskMenu<Value extends string>({
                 if (event.key === "Escape") return;
                 event.stopPropagation();
                 if (event.key === "Enter") takeDay(event.currentTarget.value);
-                else if (event.key !== "Tab") setTypedDay(day.value);
+                else if (event.key !== "Tab")
+                  setTypedDay((now) => now ?? day.value);
               }}
               onChange={(event) => {
                 if (typedDay === null) takeDay(event.target.value);

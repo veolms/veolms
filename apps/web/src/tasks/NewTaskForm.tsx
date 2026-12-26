@@ -42,6 +42,8 @@ interface Choices {
 const EMPTY: Choices = { title: "", priority: "medium", dueOn: null };
 /** Closing the panel keeps what was filled in (files and details in the draft). */
 const kept = new Map<string, Choices>();
+/** The form now open, to be told that an earlier one's send was refused. */
+const openForms = new Map<string, (refused: Choices) => void>();
 
 const pickButtonClasses = `${taskFieldClasses} flex cursor-pointer items-center gap-2.5 text-left hover:bg-(--hover)`;
 
@@ -79,6 +81,12 @@ export function NewTaskForm({
   useEffect(() => {
     kept.set(viewerId, choices);
   }, [viewerId, choices]);
+  useEffect(() => {
+    openForms.set(viewerId, (refused) =>
+      setChoices((current) => (current.title ? current : refused)),
+    );
+    return () => void openForms.delete(viewerId);
+  }, [viewerId]);
   const set = (change: Partial<Choices>) =>
     setChoices((current) => ({ ...current, ...change }));
   const [another, setAnother] = useState(false);
@@ -104,7 +112,10 @@ export function NewTaskForm({
       return;
     }
     if (draft.uploading || draft.failed || create.isPending) return;
-    create.mutate(
+    // Closed before the answer, the form must not offer it to be sent again.
+    const sent = choices;
+    kept.delete(viewerId);
+    const request = create.mutateAsync(
       {
         title: title.trim(),
         ...(draft.hasText ? { description: draft.draft.markdown } : {}),
@@ -116,8 +127,8 @@ export function NewTaskForm({
           : {}),
       },
       {
+        // Not heard once the form has closed.
         onSuccess: ({ task }) => {
-          draft.reset();
           if (another) {
             set({ title: "" });
             onMade(task.id);
@@ -129,6 +140,13 @@ export function NewTaskForm({
         },
       },
     );
+    // Empties the details and files once made, also after the form has closed.
+    draft.clearOnceSent(request);
+    request.catch(() => {
+      const open = openForms.get(viewerId);
+      if (open) open(sent);
+      else if (!kept.get(viewerId)?.title) kept.set(viewerId, sent);
+    });
   };
   const submitShortcut = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
