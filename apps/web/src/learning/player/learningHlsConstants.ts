@@ -91,8 +91,10 @@ function appendHlsCacheQuery(uri: string, origin: string | null): string {
 }
 
 // An inlined playlist is served from a data: URI; a query appended to one
-// would become part of its content.
-const IN_MEMORY_URI = /^(?:data|blob):/i;
+// would become part of its content. `veo-offline:` is a file kept on the
+// device by offline downloads. None of these goes to the CDN: no cache
+// query, no playback token, no waiting for one.
+const IN_MEMORY_URI = /^(?:data|blob|veo-offline):/i;
 
 export function appendLearningHlsCacheVersion(
   request: VideoNetworkRequest,

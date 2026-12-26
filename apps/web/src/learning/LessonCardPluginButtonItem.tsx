@@ -33,6 +33,7 @@ export function LessonCardPluginButtonItem({
 }) {
   const slotRef = useRef<HTMLSpanElement>(null);
   const [label, setLabel] = useState("");
+  const [disabled, setDisabled] = useState(false);
 
   useLayoutEffect(() => {
     const slot = slotRef.current;
@@ -45,6 +46,7 @@ export function LessonCardPluginButtonItem({
         if (focusable.tabIndex !== -1) focusable.tabIndex = -1;
       }
       setLabel(buttonLabel(button));
+      setDisabled(Boolean(button?.matches(":disabled")));
     };
     sync();
     // The button may say something else as it works ("Downloading…").
@@ -54,7 +56,7 @@ export function LessonCardPluginButtonItem({
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["aria-label", "title"],
+      attributeFilter: ["aria-label", "title", "disabled"],
     });
     return () => observer.disconnect();
   }, []);
@@ -76,6 +78,7 @@ export function LessonCardPluginButtonItem({
       closeOnClick={false}
       onClick={pressButton}
       aria-label={label || undefined}
+      disabled={disabled}
     >
       <span ref={slotRef} aria-hidden="true" className="contents">
         <Action {...actionProps} />

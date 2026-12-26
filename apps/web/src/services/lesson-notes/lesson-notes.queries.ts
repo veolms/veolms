@@ -9,6 +9,10 @@ import type {
   NoteQuiz,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
+import {
+  OFFLINE_FALLBACK_QUERY,
+  withOfflineFallback,
+} from "../../lib/offline-data";
 import { lessonNotesKeys } from "./lesson-notes.keys";
 import { lessonNotesService } from "./lesson-notes.service";
 
@@ -19,7 +23,12 @@ export function useLearnerLessonNote(
 ) {
   return useQuery<LearnerLessonNote, ApiError>({
     queryKey: lessonNotesKeys.learner(courseId ?? "", lessonId ?? ""),
-    queryFn: () => lessonNotesService.getLearnerNote(courseId!, lessonId!),
+    queryFn: () =>
+      withOfflineFallback(
+        () => lessonNotesService.getLearnerNote(courseId!, lessonId!),
+        async (offline) => offline.lessonNote?.(courseId!, lessonId!),
+      ),
+    ...OFFLINE_FALLBACK_QUERY,
     enabled: Boolean(courseId && lessonId),
     staleTime: 60_000,
   });
@@ -42,7 +51,26 @@ export function useLearnerNoteMediaLink(
       mediaId,
     ),
     queryFn: () =>
-      lessonNotesService.getLearnerNoteMediaLink(courseId!, lessonId!, mediaId),
+      withOfflineFallback(
+        () =>
+          lessonNotesService.getLearnerNoteMediaLink(
+            courseId!,
+            lessonId!,
+            mediaId,
+          ),
+        async (offline): Promise<LessonMediaLinkResponse | null> => {
+          const url = await offline.lessonNoteMedia?.(
+            courseId!,
+            lessonId!,
+            mediaId,
+          );
+          // The kept picture does not run out, and only its address is used.
+          return url
+            ? { url, mimeType: "", expiresAt: "9999-12-31T00:00:00.000Z" }
+            : null;
+        },
+      ),
+    ...OFFLINE_FALLBACK_QUERY,
     enabled: Boolean(courseId && lessonId && mediaId),
     staleTime: 10 * 60_000,
     gcTime: 14 * 60_000,

@@ -29,6 +29,7 @@ import {
 } from "../discussionFeed";
 import { DiscussionEmptyState } from "../DiscussionEmptyState";
 import { DiscussionLoadError } from "../DiscussionLoadError";
+import { useOnlineStatus } from "../../lib/useOnlineStatus";
 import { LessonDescription } from "../LessonDescription";
 import type {
   DiscussionDraft,
@@ -377,6 +378,7 @@ export function ThreadSurface({
   courseId,
   lessonId,
 }: ThreadSurfaceProps) {
+  const online = useOnlineStatus();
   const isPhone = usePhoneComposerLayout();
   // On a phone the search is a button until it is pressed.
   const [searchOpen, setSearchOpen] = useState(false);
@@ -1028,25 +1030,27 @@ export function ThreadSurface({
                 run fills the number in from the browser's copy and takes
                 the attribute off (lessonPageEarlyState.ts), and the first
                 render then agrees with it. */}
-            <span
-              className="mr-[0.22em] inline-block min-w-[2ch] text-center tabular-nums"
-              data-discussion-count={discussionCountSource ?? ""}
-              data-count-pending={discussionCount === undefined || undefined}
-            >
-              <span className="[[data-count-pending]_&]:hidden">
-                {discussionCount === undefined ? "" : discussionCount}
-              </span>
-              {/* Two unseen figures hold the line at the height the number
+            {online || discussionCount !== undefined ? (
+              <span
+                className="mr-[0.22em] inline-block min-w-[2ch] text-center tabular-nums"
+                data-discussion-count={discussionCountSource ?? ""}
+                data-count-pending={discussionCount === undefined || undefined}
+              >
+                <span className="[[data-count-pending]_&]:hidden">
+                  {discussionCount === undefined ? "" : discussionCount}
+                </span>
+                {/* Two unseen figures hold the line at the height the number
                   will give it; the shimmer is laid over them, a little
                   taller, without taking any room of its own. */}
-              <span
-                aria-hidden="true"
-                className="relative hidden [[data-count-pending]_&]:inline"
-              >
-                <span className="invisible">00</span>
-                <span className="absolute -inset-x-[0.06em] -inset-y-[0.1em] animate-pulse rounded-full bg-[color-mix(in_srgb,var(--text)_14%,transparent)] motion-reduce:animate-none" />
+                <span
+                  aria-hidden="true"
+                  className="relative hidden [[data-count-pending]_&]:inline"
+                >
+                  <span className="invisible">00</span>
+                  <span className="absolute -inset-x-[0.06em] -inset-y-[0.1em] animate-pulse rounded-full bg-[color-mix(in_srgb,var(--text)_14%,transparent)] motion-reduce:animate-none" />
+                </span>
               </span>
-            </span>
+            ) : null}
             Discussions
           </>
         )}
@@ -1116,6 +1120,7 @@ export function ThreadSurface({
     <DiscussionLoadError
       subject="your notes"
       testId="learning-notes-error"
+      offlineTitle={online ? undefined : "Notes need the internet"}
       onRetry={onRetryNotes}
       retrying={isNotesLoading}
     />
@@ -1125,6 +1130,7 @@ export function ThreadSurface({
     <DiscussionLoadError
       subject="the discussion"
       testId="learning-threads-error"
+      offlineTitle={online ? undefined : "Comments need the internet"}
       onRetry={onRetryThreads}
       retrying={isThreadsLoading}
     />
@@ -1187,7 +1193,12 @@ export function ThreadSurface({
           className="py-4 text-center text-xs text-(--muted)"
           data-testid="learning-feed-end"
         >
-          You’ve reached the end.
+          {!online &&
+          entryFilter === "all" &&
+          (capabilities.allowComments || capabilities.allowQa) &&
+          entries.every((entry) => entry.entryKind === "note")
+            ? "Comments need the internet."
+            : "You’ve reached the end."}
         </p>
       )}
       {entries.length === 0 && (

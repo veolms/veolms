@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
 /**
  * Runtime UI contributions: small pieces of interface a plugin adds to core
@@ -101,9 +101,107 @@ export interface OfflineDataProvider {
   currentUser(): Promise<unknown>;
   /** `GET /courses/:idOrSlug/overview` */
   courseOverview(idOrSlug: string): Promise<unknown>;
-  /** `GET /courses/:courseSlug/lessons/:lessonNumber/playback-bootstrap` */
+  /**
+   * `GET /courses/:courseSlug/lessons/:lessonNumber/playback-bootstrap`, or
+   * `{ unavailable: "why" }` for a lesson it has but may not play now: the
+   * lesson page shows those words.
+   */
   playbackBootstrap(courseSlug: string, lessonNumber: number): Promise<unknown>;
+
+  // Optional: plugins built before notes and files were kept lack these.
+
+  /** `GET /courses/:courseId/lessons/:lessonId/notes` */
+  lessonNote?(courseId: string, lessonId: string): Promise<unknown>;
+  /** An address (`blob:` or `data:`) of one picture in those notes. */
+  lessonNoteMedia?(
+    courseId: string,
+    lessonId: string,
+    mediaId: string,
+  ): Promise<string | null>;
+  /**
+   * `GET /notes` for this query: the learner's own notes of a downloaded
+   * lesson.
+   */
+  userNotes?(query: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** A lesson's attached file, as `GET …/resources/:id/download` gives it. */
+  lessonResource?(
+    courseKey: string,
+    lessonNumber: number,
+    resourceId: string,
+  ): Promise<{ blob: Blob; fileName: string } | null>;
 }
+
+/** Where the copy of a lesson kept on this device stands. */
+export type OfflineLessonState =
+  "waiting" | "downloading" | "paused" | "failed" | "ready" | "expired";
+
+/** One lesson kept (or being fetched) on this device. */
+export interface OfflineLesson {
+  /** The copy's own id, for the library's actions. */
+  id: string;
+  courseSlug: string;
+  courseTitle: string;
+  lessonId: string;
+  lessonNumber: number;
+  lessonTitle: string;
+  state: OfflineLessonState;
+  /** One short, plain line: "28 days left", "Go online to keep watching". */
+  status: string;
+  /** 0 to 1, while it is being fetched, paused or failed. */
+  progress: number;
+  /** Bytes it takes on the device. */
+  bytes: number;
+  /** "720p", when known. */
+  quality: string | null;
+  /** It opens now, without the internet. */
+  playable: boolean;
+}
+
+export interface OfflineLibrarySnapshot {
+  /** False until the device has been read once. */
+  loaded: boolean;
+  lessons: readonly OfflineLesson[];
+}
+
+/**
+ * The lessons a plugin keeps on this device, for core's pages of them
+ * (`OfflineLibraryPages`). Everything is read from the device, so it answers
+ * without the internet; only `resume` and `renew` need it.
+ */
+export interface OfflineLibrary {
+  /** False in a browser that cannot keep lessons. */
+  supported: boolean;
+  subscribe(listener: () => void): () => void;
+  /** The same object until something changes. */
+  getSnapshot(): OfflineLibrarySnapshot;
+  /** `GET /courses/:idOrSlug/overview` as it was last kept, or `null`. */
+  course(courseSlug: string): Promise<unknown>;
+  /** The course's picture as a `data:` address, or `null`. */
+  coursePicture(courseSlug: string): Promise<string | null>;
+  pause(id: string): void;
+  /** Rejects with an `Error` whose message can be shown. */
+  resume(id: string): Promise<void>;
+  /** As `resume`, for an expired copy. */
+  renew(id: string): Promise<void>;
+  remove(ids: readonly string[]): Promise<void>;
+}
+
+/** What core's pages of the kept lessons are handed by a plugin's route. */
+export interface OfflineLibraryPagesProps {
+  library: OfflineLibrary;
+  /** The plugin's own part, drawn under the list of courses. */
+  children?: ReactNode;
+}
+
+/** Core's pages of the kept lessons, as a plugin's route draws them. */
+export type OfflineLibraryPagesComponent =
+  ComponentType<OfflineLibraryPagesProps> & {
+    /**
+     * Fetches the pages' code ahead of time, so they can be drawn later
+     * without the internet.
+     */
+    preload?(): Promise<unknown>;
+  };
 
 /** The filter the analytics page passes to every tab. */
 export interface AnalyticsTabFilters {
@@ -516,6 +614,8 @@ interface ContributionStore {
   listeners: Set<Listener>;
   shellPages?: Map<string, ShellPageContribution>;
   offlineData?: OfflineDataProvider | null;
+  offlineLibraryPages?: OfflineLibraryPagesComponent | null;
+  offlineLibrary?: OfflineLibrary | null;
   analyticsSink?: AnalyticsSink | null;
   /** Unset until the session is known; `null` is a guest. */
   analyticsVisitor?: AnalyticsVisitor | null;
@@ -723,6 +823,48 @@ export function registerOfflineDataProvider(
 
 export function getOfflineDataProvider(): OfflineDataProvider | null {
   return getStore().offlineData ?? null;
+}
+
+/**
+ * Sets the library core's own screens read the kept lessons from (the lesson
+ * list marks them), one at a time. Returns a function that removes it again.
+ */
+export function registerOfflineLibrary(library: OfflineLibrary): () => void {
+  const store = getStore();
+  store.offlineLibrary = library;
+  for (const listener of store.listeners) listener();
+  return () => {
+    if (store.offlineLibrary !== library) return;
+    store.offlineLibrary = null;
+    for (const listener of store.listeners) listener();
+  };
+}
+
+export function getOfflineLibrary(): OfflineLibrary | null {
+  return getStore().offlineLibrary ?? null;
+}
+
+/** Calls `listener` when a library is registered or removed. */
+export function subscribeOfflineLibrary(listener: () => void): () => void {
+  const store = getStore();
+  store.listeners.add(listener);
+  return () => store.listeners.delete(listener);
+}
+
+/**
+ * Core hands over its pages of the kept lessons here, drawn with its own
+ * course cards and course page, which a plugin cannot import. The component
+ * loads its code when first drawn.
+ */
+export function provideOfflineLibraryPages(
+  pages: OfflineLibraryPagesComponent,
+): void {
+  getStore().offlineLibraryPages = pages;
+}
+
+/** For a plugin's route: `null` with a core that has no such pages. */
+export function getOfflineLibraryPages(): OfflineLibraryPagesComponent | null {
+  return getStore().offlineLibraryPages ?? null;
 }
 
 /** Sets the sink core's analytics events go to (one at a time). */

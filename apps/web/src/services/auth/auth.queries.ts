@@ -13,7 +13,10 @@ import type {
   UserAvatarListResponse,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
-import { withOfflineFallback } from "../../lib/offline-data";
+import {
+  OFFLINE_FALLBACK_META,
+  withOfflineFallback,
+} from "../../lib/offline-data";
 import { readSessionCache, writeSessionCache } from "../../lib/session-cache";
 import { authStore } from "../../store/auth.store";
 import { authKeys } from "./auth.keys";
@@ -84,6 +87,7 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
     // Run once even when the browser reports no network, so the offline
     // fallback above can answer instead of the query waiting forever.
     networkMode: "offlineFirst" as const,
+    meta: OFFLINE_FALLBACK_META,
   };
 }
 
