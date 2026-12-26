@@ -18,6 +18,7 @@ import {
   withOfflineFallback,
 } from "../../lib/offline-data";
 import { readSessionCache, writeSessionCache } from "../../lib/session-cache";
+import { restoreOfflinePages } from "../offlinePageCopies";
 import { forgetOfflinePages } from "../../store/accountBrowserState";
 import { authStore } from "../../store/auth.store";
 import { authKeys } from "./auth.keys";
@@ -60,7 +61,12 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
           void sendPendingSignInFailures();
           return me;
         },
-        (offline) => offline.currentUser(),
+        async (offline) => {
+          const kept = (await offline.currentUser()) as CurrentUserResponse;
+          // Who was signed in, and with it what their pages last showed.
+          if (kept) await restoreOfflinePages(queryClient, kept.id);
+          return kept;
+        },
       );
 
       if (generation !== authStore.getWriteGeneration()) {
