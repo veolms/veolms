@@ -101,7 +101,7 @@ import {
 import { DiscussionWorkspaceListRow } from "./DiscussionWorkspaceRow";
 import { isRightPanelShortcut } from "../keyboardShortcuts";
 import { DiscussionWorkspacePanel } from "./DiscussionWorkspacePanel";
-import { getReactionConfig } from "../learning/reactions/reactionConstants";
+import { ReactionIcon } from "../learning/reactions/ReactionIcon";
 import { WhoReactedModal } from "../learning/reactions/WhoReactedModal";
 import { useSettingsTabShortcuts } from "../settings/useSettingsTabShortcuts";
 import { DiscussionCourseThumbnailsContext } from "./DiscussionCourseThumbnail";
@@ -1227,18 +1227,9 @@ function DiscussionWorkspaceCommentCard({
             >
               {thread.topReactions && thread.topReactions.length > 0 ? (
                 <span className="mr-0.5 flex items-center -space-x-1">
-                  {thread.topReactions.slice(0, 3).map((r, i) => {
-                    const cfg = getReactionConfig(r);
-                    const RIcon = cfg.icon;
-                    return (
-                      <span
-                        key={`${r}-${i}`}
-                        className={`relative inline-flex h-4 w-4 items-center justify-center rounded-full ${cfg.colorClass}`}
-                      >
-                        <RIcon size={13} weight="fill" />
-                      </span>
-                    );
-                  })}
+                  {thread.topReactions.slice(0, 3).map((r, i) => (
+                    <ReactionIcon key={`${r}-${i}`} type={r} size={16} />
+                  ))}
                 </span>
               ) : (
                 <ThumbsUp size={15} weight="fill" aria-hidden="true" />
@@ -1609,18 +1600,9 @@ function DiscussionWorkspaceNoteCard({
             >
               {note.topReactions && note.topReactions.length > 0 ? (
                 <span className="mr-0.5 flex items-center -space-x-1">
-                  {note.topReactions.slice(0, 3).map((r, i) => {
-                    const cfg = getReactionConfig(r);
-                    const RIcon = cfg.icon;
-                    return (
-                      <span
-                        key={`${r}-${i}`}
-                        className={`relative inline-flex h-4 w-4 items-center justify-center rounded-full ${cfg.colorClass}`}
-                      >
-                        <RIcon size={13} weight="fill" />
-                      </span>
-                    );
-                  })}
+                  {note.topReactions.slice(0, 3).map((r, i) => (
+                    <ReactionIcon key={`${r}-${i}`} type={r} size={16} />
+                  ))}
                 </span>
               ) : (
                 <ThumbsUp size={15} weight="fill" aria-hidden="true" />
