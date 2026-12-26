@@ -71,10 +71,14 @@ const choose = (page: Page, filter: typeof sort, option: string) =>
 /** Status and Priorities: ticks, applied by Done. */
 const tick = (page: Page, filter: typeof sort, ...options: string[]) =>
   inMenu(page, filter, async () => {
+    // The row, not the hidden box: on a phone the menu is still sliding up.
     for (const option of options)
       await page
-        .getByRole("checkbox", { name: option, exact: true })
-        .click({ force: true });
+        .locator("label")
+        .filter({
+          has: page.getByRole("checkbox", { name: option, exact: true }),
+        })
+        .click();
     await done(page);
   });
 
