@@ -157,6 +157,7 @@ import {
   endLessonOpening,
 } from "../learning/lessonOpeningState";
 import { LessonOpeningOverlay } from "../learning/LessonOpeningOverlay";
+import "../downloads/registerDownloadsPages";
 import {
   getDestinationPath,
   getMatchedRouteDescriptor,
