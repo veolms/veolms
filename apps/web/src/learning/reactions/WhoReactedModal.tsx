@@ -4,6 +4,7 @@ import type {
   DiscussionReactionType,
   EngagementTargetType,
 } from "@veolms/contracts";
+import { ReactionIcon } from "./ReactionIcon";
 import { useReactionsQuery } from "../../services/learning-interactions";
 import { DiscussionAvatar } from "../DiscussionAvatar";
 import { ProfileLink } from "../../profiles/ProfileLink";
@@ -142,8 +143,6 @@ export function WhoReactedModal({
         </button>
 
         {REACTION_TYPES.map((type) => {
-          const config = REACTION_CONFIGS[type];
-          const Icon = config.icon;
           const count = counts[type] ?? 0;
           if (count === 0 && activeTab !== type) return null;
 
@@ -158,9 +157,7 @@ export function WhoReactedModal({
                   : "text-(--muted) hover:text-(--text)"
               }`}
             >
-              <span className={config.colorClass}>
-                <Icon size={14} weight="fill" />
-              </span>
+              <ReactionIcon type={type} size={18} />
               <span className="tabular-nums">{count}</span>
             </button>
           );
@@ -193,7 +190,6 @@ export function WhoReactedModal({
             <div className="divide-y divide-(--border)/40">
               {users.map((user) => {
                 const reactionConfig = getReactionConfig(user.reaction);
-                const ReactionIcon = reactionConfig.icon;
 
                 return (
                   <div
@@ -208,10 +204,8 @@ export function WhoReactedModal({
                           width={36}
                           height={36}
                         />
-                        <span
-                          className={`absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border border-(--surface) bg-(--surface) ${reactionConfig.colorClass}`}
-                        >
-                          <ReactionIcon size={11} weight="fill" />
+                        <span className="absolute -right-1 -bottom-1 flex rounded-full ring-[1.5px] ring-(--surface)">
+                          <ReactionIcon type={reactionConfig.type} size={16} />
                         </span>
                       </div>
 
@@ -254,7 +248,7 @@ export function WhoReactedModal({
                     <span
                       className={`shrink-0 rounded-full px-2 py-1 text-xs font-medium ${reactionConfig.badgeColorClass} flex items-center gap-1`}
                     >
-                      <ReactionIcon size={13} weight="fill" />
+                      <ReactionIcon type={reactionConfig.type} size={16} />
                       <span>{reactionConfig.label}</span>
                     </span>
                   </div>
