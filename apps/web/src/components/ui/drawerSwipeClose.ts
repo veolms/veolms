@@ -41,6 +41,8 @@ export function speedUpSwipeClose(event: Event | undefined) {
       ? target.closest<HTMLElement>('[data-slot="drawer-popup"]')
       : null;
   if (!popup?.hasAttribute("data-ending-style")) return;
+  // A gliding sheet leaves at the pace it came in.
+  if (popup.hasAttribute("data-glide")) return;
   const direction = popup.getAttribute("data-swipe-direction");
   if (direction !== "down" && direction !== "up") return;
 

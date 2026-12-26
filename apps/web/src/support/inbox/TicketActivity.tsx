@@ -35,6 +35,7 @@ import {
   SupportDeleteConfirm,
   SupportMessageEditor,
 } from "./SupportMessageEditing";
+import { CardActionBar } from "./CardActionBar";
 import { SupportNoteCard } from "./SupportNoteCard";
 import {
   AssigneeAvatar,
@@ -432,33 +433,35 @@ function ReplyCard({
       </div>
       {hasMenu && mode === "view" ? (
         // Same bar as a note's: on hover or focus; always on a touch screen.
-        <div className="absolute top-2.5 right-2.5 flex items-center rounded-lg bg-(--surface) p-0.5 opacity-0 shadow-sm ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100 max-sm:opacity-100">
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              aria-label="More"
-              className="grid size-7 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
-            >
-              <DotsThree size={16} weight="bold" aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="min-w-44">
-              {canEdit ? (
-                <DropdownMenuItem onClick={() => setMode("edit")}>
-                  <PencilSimple size={15} aria-hidden="true" />
-                  Edit reply
-                </DropdownMenuItem>
-              ) : null}
-              {canDelete ? (
-                <DropdownMenuItem
-                  onClick={() => setMode("delete")}
-                  className="text-rose-500 data-highlighted:text-rose-500"
-                >
-                  <Trash size={15} aria-hidden="true" />
-                  Delete reply
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+        <CardActionBar>
+          {(onMenuOpenChange) => (
+            <DropdownMenu onOpenChange={onMenuOpenChange}>
+              <DropdownMenuTrigger
+                aria-label="More"
+                className="grid size-7 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+              >
+                <DotsThree size={16} weight="bold" aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="min-w-44">
+                {canEdit ? (
+                  <DropdownMenuItem onClick={() => setMode("edit")}>
+                    <PencilSimple size={15} aria-hidden="true" />
+                    Edit reply
+                  </DropdownMenuItem>
+                ) : null}
+                {canDelete ? (
+                  <DropdownMenuItem
+                    onClick={() => setMode("delete")}
+                    className="text-rose-500 data-highlighted:text-rose-500"
+                  >
+                    <Trash size={15} aria-hidden="true" />
+                    Delete reply
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </CardActionBar>
       ) : null}
     </li>
   );
