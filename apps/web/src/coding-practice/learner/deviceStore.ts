@@ -90,6 +90,13 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
     const theirs = entry.id.includes(":") && !entry.id.startsWith(account);
     (theirs ? others : mine).push(entry);
   }
+  const removed: [string, string][] = [];
+  const drop = (entry: IndexEntry) => {
+    const name = DRAFT_PREFIX + entry.id;
+    const value = store.getItem(name);
+    if (value !== null) removed.push([name, value]);
+    store.removeItem(name);
+  };
   // Oldest out first, by count and by size.
   let total = mine.reduce((sum, entry) => sum + entry.size, 0);
   while (
@@ -98,9 +105,8 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
   ) {
     const dropped = mine.pop()!;
     total -= dropped.size;
-    store.removeItem(DRAFT_PREFIX + dropped.id);
+    drop(dropped);
   }
-  const removed: [string, string][] = [];
   for (;;) {
     try {
       store.setItem(DRAFT_PREFIX + key, text);
@@ -111,9 +117,7 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
       // again, another account's only when this one has no more to give.
       const dropped = mine.length > 1 ? mine.pop() : others.pop();
       if (!dropped) break;
-      const name = DRAFT_PREFIX + dropped.id;
-      removed.push([name, store.getItem(name) ?? ""]);
-      store.removeItem(name);
+      drop(dropped);
     }
   }
   // It fits nowhere (a huge paste): nobody's work is dropped for nothing.
