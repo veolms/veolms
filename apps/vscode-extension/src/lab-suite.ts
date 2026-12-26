@@ -41,8 +41,6 @@ export interface LabSuite {
     after: number;
     hasEditorial: boolean;
   };
-  /** Filled later from the course outline. */
-  position?: { index: number; count: number };
 }
 
 /** What the server last said about this learner and this lab. */

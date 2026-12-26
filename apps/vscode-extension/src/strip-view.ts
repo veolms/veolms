@@ -285,9 +285,6 @@ export function createStripView(deps: StripDeps) {
           cur.state.kind === "node"
             ? requests.view(cur.labKey, true)
             : undefined,
-        position: suite?.position
-          ? `Lab ${suite.position.index} of ${suite.position.count}`
-          : undefined,
         title: suite?.title ?? "",
         task: plainTask(suite?.statement ?? ""),
         win,

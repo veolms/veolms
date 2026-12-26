@@ -13,8 +13,6 @@ import { parseRequestInput, type RequestInput } from "./request-box.ts";
 import type { RunState } from "./run-check.ts";
 
 export interface StripModel {
-  /** "Lab 3 of 5", when the course outline is known. */
-  position?: string;
   title: string;
   /** Already plain text (see plainTask). */
   task: string;
@@ -615,7 +613,7 @@ function labBody(model: StripModel): string {
     ...pending.map((n) => row(icon(RING, "quiet", "Not run yet"), esc(n))),
   ];
   const side = helpSide(model);
-  return `${whoLine(model.logo, model.title, model.position)}
+  return `${whoLine(model.logo, model.title)}
 ${tipBox(model.tip)}
 <div class="cols${side ? "" : " one"}">
 <div class="col">

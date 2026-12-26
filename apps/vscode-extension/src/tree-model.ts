@@ -817,6 +817,8 @@ export function createTreeModel({
     children,
     lastRow,
     describe,
+    /** The signed-in account's courses. */
+    courses: courseList,
     /** For a click: the course id when the learner has exactly one; reads the list if it is not remembered. */
     async onlyCourse(site: string): Promise<string | undefined> {
       const list = await courseList(site);

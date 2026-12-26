@@ -100,10 +100,10 @@ const failedRun = (
 
 describe("strip html", () => {
   it("draws the title line, the task, the two buttons and one row per check", () => {
-    const out = html(model({ position: "Lab 1 of 3", state: failedRun() }));
+    const out = html(model({ state: failedRun() }));
     assert.match(
       out,
-      /<h1 title="Answer \/health with JSON">Answer \/health with JSON<\/h1><span>Lab 1 of 3<\/span>/,
+      /<h1 title="Answer \/health with JSON">Answer \/health with JSON<\/h1>/,
     );
     assert.match(out, /Reply to GET \/health\./);
     assert.match(out, /data-type="task">Read the whole task</);
