@@ -354,6 +354,18 @@ describe("lab page: the shell", () => {
     assert.match(shell, /@media\(max-width:/);
   });
 
+  it("nothing is cut off in a small panel, and a long file name breaks", () => {
+    assert.match(shell, /#stack\{[^}]*overflow:auto/);
+    assert.match(
+      shell,
+      /@media\(max-width:419px\) and \(max-height:600px\)\{\.run>#run\.big\{flex-basis:0\}/,
+    );
+    assert.match(
+      shell,
+      /\.acts>\.btn span\{min-width:0;overflow-wrap:anywhere\}/,
+    );
+  });
+
   it("the line for screen readers is outside what a draw replaces", () => {
     assert.match(
       shell,
@@ -477,6 +489,37 @@ describe("lab page: a draw keeps what the learner had", () => {
     assert.equal(tab(p), "tries");
   });
 
+  it("a pane being read by keyboard keeps it, also from a box inside it", () => {
+    for (const [selector, pane] of [
+      ['[data-pane="task"]', "task"],
+      [".out", "results"],
+    ] as const) {
+      const p = page();
+      p.draw({ state: finished(1) });
+      p.$(selector).focus();
+      p.draw({ state: finished(1) });
+      assert.ok(p.doc.activeElement === p.$(`[data-pane="${pane}"]`), selector);
+    }
+  });
+
+  it("a box dragged taller stays so, and the panel stays scrolled", () => {
+    const p = page();
+    const model = {
+      ask: asking,
+      request: { ...request, method: "POST" as const },
+    };
+    const boxes = ["#askText", "#body"];
+    p.draw(model);
+    for (const box of boxes) p.$(box).style.height = "300px";
+    p.$("#stack").scrollTop = 30;
+    p.draw(model);
+    for (const box of boxes) assert.equal(p.$(box).style.height, "300px", box);
+    assert.equal(p.$("#stack").scrollTop, 30);
+    p.draw(model, "B");
+    assert.equal(p.$("#askText").style.height, undefined);
+    assert.equal(p.$("#stack").scrollTop, 0);
+  });
+
   it("takes nothing while the keyboard is in the editor", () => {
     const p = page();
     p.draw();
@@ -593,6 +636,18 @@ describe("lab page: presses", () => {
     ]);
   });
 
+  it('Send adds a missing "/" to the address and leaves the box alone', () => {
+    const p = page();
+    p.draw();
+    p.type("#path", " users ");
+    p.click("#send");
+    assert.deepEqual(p.posted().at(-1), {
+      type: "send",
+      input: { method: "GET", path: "/users", body: "" },
+    });
+    assert.equal(p.$("#path").value, " users ");
+  });
+
   it("changing the method shows or hides what to send, and is kept", () => {
     const p = page();
     p.draw();
@@ -651,6 +706,8 @@ describe("lab page: presses", () => {
       assert.match(hint.textContent, /hint/i);
       p.click(hint);
       assert.equal(tab(p), "help");
+      // The keyboard goes to the Help tab, so the press is noticed.
+      assert.ok(p.doc.activeElement === p.$('[data-tab="help"][aria-pressed]'));
       assert.equal(p.$('[data-pane="help"]').scrollTop, 0);
     }
   });

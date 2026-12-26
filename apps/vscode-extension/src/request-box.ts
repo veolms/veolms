@@ -18,15 +18,26 @@ export type Reply =
 const MAX_REPLY = 65_536;
 const refused = "Only paths on your own server can be sent, like /users.";
 
-/** The strip page is untrusted: shape and size only. The host check is requestUrl's. */
-export function parseRequestInput(raw: unknown): RequestInput | undefined {
+// Far over what can be sent, so a refused Send finds the boxes' text still kept.
+const MAX_TYPED = 1_000_000;
+
+/** What is in the boxes, as typed. The page is untrusted: shape and size only. */
+export function parseTyped(raw: unknown): RequestInput | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
   const { method, path, body } = raw as Record<string, unknown>;
   if (method !== "GET" && method !== "POST") return undefined;
-  if (typeof path !== "string" || !path.startsWith("/") || path.length > 2000)
+  if (typeof path !== "string" || path.length > MAX_TYPED) return undefined;
+  if (typeof body !== "string" || body.length > MAX_TYPED) return undefined;
+  return { method, path, body };
+}
+
+/** What can be sent (a GET sends no body). The host check is requestUrl's. */
+export function parseRequestInput(raw: unknown): RequestInput | undefined {
+  const input = parseTyped(raw);
+  if (!input?.path.startsWith("/") || input.path.length > 2000)
     return undefined;
-  if (typeof body !== "string" || body.length > 20_000) return undefined;
-  return { method, path, body: method === "GET" ? "" : body };
+  if (input.method === "POST" && input.body.length > 20_000) return undefined;
+  return input;
 }
 
 /** The one address a request may go to: 127.0.0.1 on the learner's own port. */

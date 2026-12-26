@@ -6,7 +6,11 @@
 
 import { LAB_CSS } from "./lab-css.ts";
 import { ASK_LIMIT } from "./lab-html.ts";
-import { parseRequestInput, type RequestInput } from "./request-box.ts";
+import {
+  parseRequestInput,
+  parseTyped,
+  type RequestInput,
+} from "./request-box.ts";
 
 /**
  * What VS Code keeps for the page (`now`) is where the learner is on one lab;
@@ -50,7 +54,9 @@ const d=el.dataset;
 if(d.type)return '[data-type="'+d.type+'"]'+(d.n?'[data-n="'+d.n+'"]':"");
 if(d.open)return '[data-open="'+d.open+'"]';
 if(d.tab)return '[data-tab="'+d.tab+'"]'+(el.hasAttribute("aria-pressed")?"[aria-pressed]":"."+el.className.split(" ").join("."));
-return d.sash?"[data-sash]":null;
+if(d.sash)return "[data-sash]";
+// A box that scrolls by itself, or the pane it is in.
+const p=el.closest("[data-pane]");return p?'[data-pane="'+p.dataset.pane+'"]':null;
 }
 // Gone (or on a tab now hidden), Run takes its place.
 function focus(want){
@@ -69,9 +75,11 @@ const typed=at&&BOXES.includes(at.id)?{id:at.id,value:at.value,from:at.selection
 const want=at?keyOf(at):has?waiting:null;
 const drawn=same&&!!one("#stack"),asking=!!q("askText");
 // These scroll by themselves, and are made anew too.
-const scrolled=same?["askText","body","reply"].map(i=>q(i)).filter(Boolean).map(el=>[el.id,el.scrollTop,el.id==="reply"?el.textContent:""]):[];
+const scrolled=same?["stack","askText","body","reply"].map(i=>q(i)).filter(Boolean).map(el=>[el.id,el.scrollTop,el.id==="reply"?el.textContent:"",el.style.height]):[];
 if(same)keep();else save({lab,tab:"task",open:[],scroll:{},run:"",say:"",reply:""});
 app.innerHTML=html;
+// A box dragged taller stays so; set before anything is scrolled by its size.
+scrolled.forEach(([i,,,height])=>{const el=q(i);if(el&&height)el.style.height=height});
 const low=one("[data-run]"),server=one("[data-reply]");
 const run=low?low.dataset.run:"",say=low?low.dataset.say:"",reply=server?server.dataset.reply:"";
 if(same&&run&&run!==now.run){
@@ -97,7 +105,11 @@ save({run,say,reply});
 }
 const toTask=()=>{keep();now.tab="task";now.scroll.results=0;show();save({})};
 const input=()=>({method:q("method").value,path:q("path").value,body:q("body").value});
-const send=()=>{const b=q("send");if(b&&!b.disabled)post({type:"send",input:input()})};
+const send=()=>{
+const b=q("send");if(!b||b.disabled)return;
+const i=input();i.path=i.path.trim();if(!i.path.startsWith("/"))i.path="/"+i.path;
+post({type:"send",input:i});
+};
 const heights=()=>[q("top").getBoundingClientRect().height,q("low").getBoundingClientRect().height];
 function resize(by,from){
 const sum=from[0]+from[1];if(!sum)return;
@@ -109,9 +121,12 @@ const d=b.dataset;
 if(b.id==="send")send();
 else if(d.tab){
 keep();now.tab=d.tab;
+const hint=!b.hasAttribute("aria-pressed");
 // A hint button (not a tab) opens Help at its top.
-if(!b.hasAttribute("aria-pressed"))now.scroll[d.tab]=0;
+if(hint)now.scroll[d.tab]=0;
 show();save({});
+// The keyboard goes to the tab it opened, so the press is noticed.
+if(hint)one('[data-tab="'+d.tab+'"][aria-pressed]').focus({preventScroll:true});
 }else if(d.open)open(b,b.getAttribute("aria-expanded")!=="true");
 else if(d.type){
 if(d.type==="run")toTask();
@@ -214,14 +229,16 @@ export function parseLabMessage(
     input?: unknown;
     open?: unknown;
   };
-  if (type === "send" || type === "draft") {
+  if (type === "send") {
     const parsed = parseRequestInput(input);
-    if (type === "send")
-      return parsed ? { type, input: parsed } : { type: "refused" };
+    return parsed ? { type, input: parsed } : { type: "refused" };
+  }
+  if (type === "draft") {
+    const typed = parseTyped(input);
     return (
-      parsed && {
+      typed && {
         type,
-        input: parsed,
+        input: typed,
         ...(typeof open === "boolean" ? { open } : {}),
       }
     );

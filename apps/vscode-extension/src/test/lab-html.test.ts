@@ -250,7 +250,7 @@ describe("lab html: failed", () => {
       out.indexOf('class="card"'),
       out.indexOf('class="checks"'),
     );
-    assert.match(card, /Check 3/);
+    assert.match(card, /<span class="sr">Failed: <\/span>Check 3/);
     assert.match(
       card,
       /We called<\/dt><dd><div class="out">add\(2, 1\)<\/div><\/dd><dt>Should return<\/dt><dd><div class="out want">3<\/div><\/dd><dt>You returned<\/dt><dd><div class="out got">0<\/div>/,
@@ -267,6 +267,11 @@ describe("lab html: failed", () => {
     assert.match(rows, /<span class="sr">Passed: <\/span>Check 1/);
     assert.match(rows, /<span class="sr">Failed: <\/span>Check 4/);
     assert.doesNotMatch(out, /Lab passed/);
+  });
+
+  it("with very many checks the parts of the bar touch, so it still shows", () => {
+    assert.match(html({ state: run(report(50, 100)) }), /class="bits many"/);
+    assert.match(html({ state: run(report(2, 30)) }), /class="bits"/);
   });
 
   it("another failing row opens to its own three values and its own line", () => {

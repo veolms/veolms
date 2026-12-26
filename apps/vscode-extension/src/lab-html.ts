@@ -199,8 +199,9 @@ const score = (passed: number, total: number) =>
   title(`${passed} of ${total} ${checksWord(total)} passed`) +
   bits(passed, total);
 
+// Past this many, the gaps alone are wider than a narrow panel.
 const bits = (passed: number, total: number) =>
-  `<div class="bits" aria-hidden="true">${Array.from({ length: total }, (_, i) => (i < passed ? '<i class="y"></i>' : "<i></i>")).join("")}</div>`;
+  `<div class="bits${total > 30 ? " many" : ""}" aria-hidden="true">${Array.from({ length: total }, (_, i) => (i < passed ? '<i class="y"></i>' : "<i></i>")).join("")}</div>`;
 
 const output = press('data-type="output"', "link", "See the output");
 
@@ -436,7 +437,7 @@ function card(r: CheckRow, i: number, m: LabModel, s: Finished): string {
           `${svg("signpost", 22, "hint")}<span>Get a hint</span>`,
         )
       : "");
-  return `<div class="card"><div class="name">${svg("fail", 26, "fail")}<span>${esc(r.name)}</span></div>${details(r, m.kind === "node")}${acts ? `<div class="acts">${acts}</div>` : ""}</div>`;
+  return `<div class="card"><div class="name">${svg("fail", 26, "fail")}<span><span class="sr">Failed: </span>${esc(r.name)}</span></div>${details(r, m.kind === "node")}${acts ? `<div class="acts">${acts}</div>` : ""}</div>`;
 }
 
 /** How far the server's check got, where the screen does not already say it. */

@@ -37,7 +37,7 @@ code{font:500 14px var(--mono);color:var(--text);background:var(--quiet);border-
 .tip p{flex:1;min-width:0}
 .tip .btn{background:none}
 
-#stack{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 12px 12px}
+#stack{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;padding:0 12px 12px}
 .box{min-height:110px;background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
 #top{flex:.64 1 0}
 #low{flex:.36 1 0}
@@ -73,9 +73,12 @@ h2.t{font-size:25px;line-height:1.25;letter-spacing:-.02em}
 .got{color:#ff8a8d}
 .acts{display:flex;gap:10px;flex-wrap:wrap}
 .acts>.btn{max-width:100%;white-space:normal;text-align:center;padding-block:8px}
+.acts>.btn span{min-width:0;overflow-wrap:anywhere}
 .bits{display:flex;gap:5px}
 .bits i{flex:1;height:7px;border-radius:4px;background:#3a3a3f}
 .bits .y{background:var(--pass)}
+.bits.many{gap:0}
+.bits.many i{border-radius:0}
 .checks{display:flex;flex-direction:column;gap:2px}
 .checks.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px}
 .chk{width:calc(100% + 16px);min-height:46px;margin:0 -8px;padding:6px 8px;border-radius:10px;background:none;text-align:left;display:flex;align-items:center;gap:12px;color:var(--sec);font-weight:500;line-height:1.35}
@@ -129,4 +132,6 @@ body.vscode-high-contrast .tabs [aria-pressed=true]{border-bottom:3px solid #fff
 @media(max-height:760px){.head{padding:7px 14px}.head h1{font-size:19px}.tabs button{min-height:44px}.big,.btn.tall,.alldone{min-height:50px}.box{min-height:92px}.scroll{padding:12px 16px}h2.t{font-size:21px}.sash{height:8px}.card{padding:10px 14px 12px;gap:8px}.diff{gap:5px 12px}.diff .out{padding:4px 12px}.btn{min-height:44px}}
 /* A narrow panel: one column. */
 @media(max-width:419px){.head{gap:8px;padding:10px 8px}.head h1{font-size:17px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}.tabs{padding:0 4px}#stack{padding:0 6px 6px}.tip{margin:0 6px 8px}.scroll{padding:12px}.checks.two{grid-template-columns:minmax(0,1fr)}.diff{grid-template-columns:minmax(0,1fr);gap:4px}.run{flex-wrap:wrap}.run>.big,.run>.alldone{flex-basis:100%}.run>.btn{flex:1}}
+/* Narrow and short: Run and Hint share one row, so both stay in sight. */
+@media(max-width:419px) and (max-height:600px){.run>#run.big{flex-basis:0}.run>#run.big small{display:none}}
 `;

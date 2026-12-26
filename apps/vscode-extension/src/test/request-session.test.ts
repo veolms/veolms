@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { parseLabMessage } from "../lab-page.ts";
 import type { MyServerState } from "../my-server.ts";
 import { createRequestSession, REFUSED } from "../request-session.ts";
 
@@ -292,4 +293,39 @@ describe("request session: Send starts the server by itself", () => {
     assert.match(t.s.view("A", true).reply?.[0] ?? "", /could not be started/);
     assert.equal(t.s.view("A", true).busy, false);
   });
+});
+
+describe("request session: what the page sends never costs the typed text", () => {
+  const from = (
+    t: ReturnType<typeof setup>,
+    type: "draft" | "send",
+    input: unknown,
+  ) => {
+    const m = parseLabMessage({ type, input }, [], 0);
+    if (m?.type === "draft") t.s.draft("A", m.input);
+    return m;
+  };
+
+  it("a POST body is still there after a look at GET", () => {
+    const t = setup();
+    from(t, "draft", { method: "POST", path: "/users", body: "Asha" });
+    from(t, "draft", { method: "GET", path: "/users", body: "Asha" });
+    assert.equal(t.s.view("A", true).body, "Asha");
+  });
+
+  for (const [what, path, body] of [
+    ["an address with no slash", "users", "Asha"],
+    ["a body over the limit", "/users", "a".repeat(20_001)],
+    ["an address over the limit", `/${"a".repeat(2000)}`, "Asha"],
+  ] as const)
+    it(`${what}: the refused Send leaves the boxes as they were`, async () => {
+      const t = setup(running);
+      const input = { method: "POST", path, body };
+      from(t, "draft", input);
+      assert.equal(from(t, "send", input)?.type, "refused");
+      await t.s.send("A", undefined);
+      const view = t.s.view("A", true);
+      assert.deepEqual([view.path, view.body], [path, body]);
+      assert.deepEqual(view.reply, [REFUSED]);
+    });
 });
