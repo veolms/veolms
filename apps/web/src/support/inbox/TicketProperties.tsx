@@ -225,12 +225,14 @@ function Property<Value extends string>({
   );
 }
 
-/** What a value shows: its sign and its words. */
+/** What a value shows: its sign and its words, on two lines where one is too short. */
 function Chip({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
     <>
       {icon}
-      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <span className="line-clamp-2 min-w-0 flex-1 leading-4 wrap-break-word">
+        {children}
+      </span>
     </>
   );
 }
