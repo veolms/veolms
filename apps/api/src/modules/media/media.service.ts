@@ -1204,6 +1204,22 @@ export function createMediaService({
             if (error instanceof VeoMediaError && error.status === 404) return;
             throw veoMediaAppError(error);
           });
+      } else if (!media.upload_id) {
+        // Storage may hold the whole file although its answer was lost.
+        // Deleting a file that is not there succeeds.
+        await services.storage
+          .deleteObject(media.storage_key)
+          .catch((error: unknown) => {
+            logger?.error(
+              { err: error, mediaId, storageKey: media.storage_key },
+              "Failed to delete a cancelled upload; its row is kept",
+            );
+            throw new AppError(
+              503,
+              "STORAGE_UNAVAILABLE",
+              "The storage service could not delete the upload. Try again.",
+            );
+          });
       }
       await mediaRepo.deleteMediaAssets(database, [mediaId]);
     } else {
