@@ -338,23 +338,30 @@ test("a late answer to an earlier save never puts older code over newer code", a
   const { course, path } = await createQuestion(academy);
   const learner = await academy.signedInLearner("lateanswer");
   await academy.giveCourse(learner, course);
-  // The first save reaches the server, its answer waits; later ones fail.
+  // The first save works. The second reaches the server and its answer waits;
+  // later ones fail.
   await page.addInitScript(() => {
     const send = window.fetch;
     window.fetch = async (input, init) => {
       const request = new Request(input, init);
       if (request.method !== "PUT" || !request.url.endsWith("/draft"))
         return send(input, init);
-      if (sessionStorage.getItem("first-save-sent"))
-        throw new TypeError("Failed to fetch");
-      sessionStorage.setItem("first-save-sent", "yes");
+      const saves = Number(sessionStorage.getItem("saves") ?? 0) + 1;
+      sessionStorage.setItem("saves", String(saves));
+      if (saves > 2) throw new TypeError("Failed to fetch");
       const reply = await send(input, init);
-      await new Promise((go) => window.addEventListener("late-answer", go));
+      if (saves === 2)
+        await new Promise((go) => window.addEventListener("late-answer", go));
       return reply;
     };
   });
 
   await openQuestion(page, path);
+  const saved = draftSaved(page);
+  await writeCode(page, "function double(n) {\n  return 0; // first\n}");
+  expect((await saved).ok()).toBe(true);
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// first");
   const reached = draftSaved(page);
   await writeCode(page, "function double(n) {\n  return n; // older\n}");
   expect((await reached).ok()).toBe(true);
