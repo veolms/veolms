@@ -8,11 +8,16 @@
 export function currentAddressWithoutSearchText(): string {
   if (typeof window === "undefined") return "";
   const { pathname, search } = window.location;
+  return addressWithoutSearchText(`${pathname}${search}`);
+}
+
+/** The same for an address kept somewhere: the page a report is about. */
+export function addressWithoutSearchText(address: string): string {
   try {
-    return withoutSearchText(`${pathname}${search}`);
+    return withoutSearchText(address);
   } catch {
     // It runs on every page: better a shorter address than a broken page.
-    return pathname;
+    return address.split(/[?#]/, 1)[0]!;
   }
 }
 

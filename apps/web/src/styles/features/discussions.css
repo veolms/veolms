@@ -101,6 +101,15 @@
   --muted: #b5bbb7;
 }
 
+/* Light desktop: the page lies on the same near-white as the thread panel
+   beside it, not on the darker ground the other pages use. */
+@media (min-width: 64rem) {
+  :root[data-theme="light"] .courses-main:has([data-discussion-hub-page]) {
+    --card-ground: color-mix(in srgb, var(--surface) 91%, var(--canvas));
+    background: var(--card-ground);
+  }
+}
+
 .discussion-hub__header {
   display: flex;
   flex-wrap: wrap;
@@ -188,6 +197,11 @@
   );
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
+}
+
+/* `surface-strong` all but vanishes on a light page. */
+:root[data-theme="light"] .discussion-hub__tabs {
+  border-bottom-color: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .discussion-hub__tabs::-webkit-scrollbar {

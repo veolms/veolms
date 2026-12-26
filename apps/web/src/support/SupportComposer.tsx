@@ -52,6 +52,7 @@ export function SupportComposer({
   allowAttach = true,
   allowFormatting = true,
   className = "",
+  onSend,
 }: {
   state: SupportDraftState;
   documentId: string;
@@ -67,6 +68,12 @@ export function SupportComposer({
   /** False for a box with the paperclip alone (New task's details). */
   allowFormatting?: boolean;
   className?: string;
+  /**
+   * What the send button does, for a message box: Enter then does it too,
+   * Shift+Enter adds a line, as in the comment box under a video. Left out
+   * for long text (a new report, a task's details), where Enter is a line.
+   */
+  onSend?: () => void;
 }) {
   const [editor, setEditor] = useState<DiscussionEditorController | null>(null);
   const [formatting, setFormatting] = useState(EMPTY_FORMATTING_STATE);
@@ -99,6 +106,7 @@ export function SupportComposer({
           onControllerChange={setEditor}
           onFormattingStateChange={setFormatting}
           onAttachmentError={setAttachmentError}
+          onSubmitShortcut={onSend}
           onAttachmentSelected={(attachment) => {
             setAttachmentError(null);
             state.addAttachment(attachment);

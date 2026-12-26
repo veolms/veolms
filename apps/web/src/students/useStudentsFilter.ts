@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import type { StudentListParams } from "@veolms/contracts";
 
 import { fullId, isUuid } from "../components/addressIds";
@@ -91,25 +90,15 @@ export function useStudentsFilter({
   const courses = filters.course.selected.join();
   const excluding = courses !== "" && filters.course.mode === "exclude";
   const cleanSearch = search.replace(/^@+/, "").trim();
-  const query = useMemo(
-    (): Omit<StudentListParams, "cursor"> => ({
-      search: cleanSearch || undefined,
-      courseIds: courses || undefined,
-      courseMode: excluding ? "exclude" : undefined,
-      studentType: filters.type === "all" ? undefined : filters.type,
-      sortBy: filters.sortBy,
-      reverse: filters.reverse ? "true" : undefined,
-      limit: 50,
-    }),
-    [
-      cleanSearch,
-      courses,
-      excluding,
-      filters.type,
-      filters.sortBy,
-      filters.reverse,
-    ],
-  );
+  const query: Omit<StudentListParams, "cursor"> = {
+    search: cleanSearch || undefined,
+    courseIds: courses || undefined,
+    courseMode: excluding ? "exclude" : undefined,
+    studentType: filters.type === "all" ? undefined : filters.type,
+    sortBy: filters.sortBy,
+    reverse: filters.reverse ? "true" : undefined,
+    limit: 50,
+  };
 
   const write = ({ course, type, sortBy, reverse }: StudentFilters) => {
     const { chosen, except } = writeSelection(course);

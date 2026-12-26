@@ -117,10 +117,13 @@ export const couponCoursePriceSchema = z.object({
   courseId: z.uuid(),
   /** Whole units of the course's own currency, as its listed price. */
   price: z.number().int().nonnegative(),
+  /** The price it was worked out from, so an outdated one can be told. */
+  listedPrice: z.number().int().nonnegative(),
   /** What the coupon takes off that price, rounded. */
   percentOff: z.number().int(),
   /** The same for buyers outside India, in minor units; null without one. */
   internationalPriceMinor: z.number().int().nonnegative().nullable(),
+  internationalListedPriceMinor: z.number().int().nonnegative().nullable(),
 });
 export type CouponCoursePrice = z.infer<typeof couponCoursePriceSchema>;
 
@@ -140,7 +143,7 @@ export const linkOfferSchema = z.object({
       discountValue: z.number().nullable(),
       /** The highest saving on any course, when both above are null. */
       upToPercent: z.number().int().positive().nullable(),
-      /** Every published course it takes something off. */
+      /** Every published course it takes something off, here or abroad. */
       coursePrices: z.array(couponCoursePriceSchema),
       expiresAt: z.iso.datetime(),
       /** The only courses it is for; null when it is for all of them. */

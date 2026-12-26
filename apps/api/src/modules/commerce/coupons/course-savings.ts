@@ -112,16 +112,23 @@ export function couponCoursePrices(
     };
 
     const price = priceOf(catalogPrice, 0);
-    if (price >= catalogPrice) return [];
     const abroad = pricing.international;
+    const priceAbroad = abroad
+      ? priceOf(abroad.salePriceMinor, minimumCardPayment(abroad.currency))
+      : null;
+    // Rounding can leave a saving on one of the two only.
+    const saves =
+      price < catalogPrice ||
+      (abroad && priceAbroad !== null && priceAbroad < abroad.salePriceMinor);
+    if (!saves) return [];
     return [
       {
         courseId: id,
         price,
+        listedPrice: catalogPrice,
         percentOff: Math.round(((catalogPrice - price) / catalogPrice) * 100),
-        internationalPriceMinor: abroad
-          ? priceOf(abroad.salePriceMinor, minimumCardPayment(abroad.currency))
-          : null,
+        internationalPriceMinor: priceAbroad,
+        internationalListedPriceMinor: abroad?.salePriceMinor ?? null,
       },
     ];
   });

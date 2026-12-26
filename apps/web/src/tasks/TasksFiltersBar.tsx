@@ -119,7 +119,25 @@ function WhoseFilter({
   const [wanted, setWanted] = useState(false);
   const mine = useTaskStats("mine", filter.roomId, wanted);
   const given = useTaskStats("given", filter.roomId, wanted);
-  const everyone = useTaskStats("team", filter.roomId, wanted && canSeeTeam);
+  // Not among the names to choose from: the list is still loading or stops
+  // before them (200), or they left the team with tasks still open.
+  const unlisted =
+    filter.assignee &&
+    filter.assignee !== "none" &&
+    !team.some((person) => person.id === filter.assignee)
+      ? filter.assignee
+      : undefined;
+  const everyone = useTaskStats(
+    "team",
+    filter.roomId,
+    canSeeTeam && (wanted || Boolean(unlisted)),
+  );
+  const others = (everyone.data?.people ?? []).flatMap(({ person }) =>
+    person && !team.some((known) => known.id === person.id) ? [person] : [],
+  );
+  if (unlisted && !others.some((person) => person.id === unlisted))
+    others.push({ id: unlisted, name: "One person", avatarUrl: null });
+  const names = [...team, ...others];
   const open = (counts?: { todo: number; doing: number }) =>
     counts ? counts.todo + counts.doing : undefined;
   const openOf = new Map(
@@ -132,7 +150,7 @@ function WhoseFilter({
     ...(canSeeTeam
       ? [
           { id: "team", label: "Team", trailing: open(everyone.data) },
-          ...team.map((person) => ({
+          ...names.map((person) => ({
             id: person.id,
             label:
               person.id === viewerId ? `${person.name} (you)` : person.name,
@@ -152,7 +170,7 @@ function WhoseFilter({
   const text =
     value === "none"
       ? "Nobody has it"
-      : (team.find((person) => person.id === value)?.name ??
+      : (names.find((person) => person.id === value)?.name ??
         (filter.view === "given"
           ? "Given by me"
           : filter.view === "team"

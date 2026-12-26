@@ -326,6 +326,7 @@ export function CommentBox({ taskId }: { taskId: string }) {
         label="Comment"
         placeholder="Write a comment…"
         minHeightClassName="min-h-14"
+        onSend={send}
         actions={
           <button
             type="button"

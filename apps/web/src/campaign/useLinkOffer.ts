@@ -1,7 +1,8 @@
 import type { LinkOffer } from "@veolms/contracts";
+import { useEffect } from "react";
 
 import { useCurrentLinkOffer } from "../services/visits";
-import { useKeptLinkOffer } from "./linkOfferStore";
+import { followLinkOffer, useKeptLinkOffer } from "./linkOfferStore";
 
 /**
  * The kept link's offer as the server has it now, with every course's price;
@@ -10,5 +11,9 @@ import { useKeptLinkOffer } from "./linkOfferStore";
 export function useLinkOffer(): LinkOffer | null {
   const kept = useKeptLinkOffer();
   const { data } = useCurrentLinkOffer(kept?.linkId);
-  return kept && data?.offer?.coupon?.state === "active" ? data.offer : null;
+  const offer = data?.offer ?? null;
+  useEffect(() => {
+    if (offer) followLinkOffer(offer);
+  }, [offer]);
+  return kept && offer?.coupon?.state === "active" ? offer : null;
 }

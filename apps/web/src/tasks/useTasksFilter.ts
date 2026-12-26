@@ -59,12 +59,9 @@ const ADDRESS_NAMES = [
 export function useTasksFilter({
   returnTo,
   canSeeTeam,
-  personIds,
 }: {
   returnTo: { path: string; list: string };
   canSeeTeam: boolean;
-  /** The team's ids once known; "failed" when they cannot be had. */
-  personIds: readonly string[] | "loading" | "failed";
 }) {
   const [address, setAddress] = useAddressFilters(ADDRESS_NAMES, returnTo);
   const view: TaskScope =
@@ -92,17 +89,11 @@ export function useTasksFilter({
   );
   const sort: TaskSortId =
     TASK_SORTS.find(([id]) => id === address.sort)?.[0] ?? "newest";
-  // One person of the team's list; "none" is nobody.
+  // One person of the team, whoever is in the list to choose from; "none" is
+  // nobody.
   const named = fullId(address.assignee);
   const assignee =
-    view === "team" &&
-    (named === "none" ||
-      (isUuid(named) &&
-        (Array.isArray(personIds)
-          ? personIds.includes(named)
-          : personIds === "loading")))
-      ? named
-      : undefined;
+    view === "team" && (named === "none" || isUuid(named)) ? named : undefined;
 
   const statusKey = status.selected.join(",");
   const priorityKey = priority.selected.join(",");

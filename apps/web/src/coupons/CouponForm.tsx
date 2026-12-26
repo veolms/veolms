@@ -44,6 +44,9 @@ import {
   toCouponMoneyPayload,
   toLocalDateTimeValue,
 } from "./couponHelpers";
+import { couponLinkPath } from "./useCouponsFilter";
+import { CopyShortLinkButton } from "../page-links/CopyShortLinkButton";
+import { shortId } from "../components/addressIds";
 
 /** Everything typed in the form and not saved yet. */
 interface CouponDraft {
@@ -97,6 +100,8 @@ export interface CouponFormProps {
   couponId: string;
   setNotice?: (message: string) => void;
   openingRef: RefObject<CouponOpening>;
+  /** What the list's search box holds, for the short link. */
+  listSearch: string;
 }
 
 const discountTypeOptions: readonly [string, string][] = [
@@ -178,6 +183,7 @@ export function CouponForm({
   couponId,
   setNotice,
   openingRef,
+  listSearch,
 }: CouponFormProps) {
   const { close } = useSidePanel();
   const isEditMode = couponId !== "create";
@@ -617,7 +623,20 @@ export function CouponForm({
   };
 
   const header = (
-    <SidePanelHeader title={isEditMode ? "Edit coupon" : "New coupon"} />
+    <SidePanelHeader
+      title={isEditMode ? "Edit coupon" : "New coupon"}
+      actions={
+        existingCoupon ? (
+          <CopyShortLinkButton
+            variant="panel"
+            path={() =>
+              couponLinkPath(`/coupons/${shortId(couponId)}`, listSearch)
+            }
+            setNotice={setNotice}
+          />
+        ) : null
+      }
+    />
   );
 
   if (isEditMode && !existingCoupon) {

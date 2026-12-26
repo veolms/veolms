@@ -21,18 +21,27 @@ export function useCurrentLinkOffer(linkId: string | undefined) {
     queryFn: () => visitsService.offer(linkId!),
     enabled: linkId !== undefined,
     staleTime: 5 * 60_000,
+    // Prices and the coupon can change while the course list stays open.
+    refetchInterval: 5 * 60_000,
   });
 }
 
-/** Keeps an offer the visit's answer brought, so it is not asked again. */
+/**
+ * Keeps an offer the visit's answer brought, so it is not asked again. A
+ * course's own link answers with that course's rate only: then the list asks
+ * for itself, and does not go by an older answer.
+ */
 export function useKnowLinkOffer() {
   const queryClient = useQueryClient();
   const userId = useAuthStore((state) => state.user?.id);
-  return (offer: LinkOffer) =>
-    queryClient.setQueryData<LinkOfferResponse>(
-      linkOfferKey(offer.linkId, userId),
-      { offer },
-    );
+  return (offer: LinkOffer, { everyCourse }: { everyCourse: boolean }) => {
+    const queryKey = linkOfferKey(offer.linkId, userId);
+    if (everyCourse) {
+      queryClient.setQueryData<LinkOfferResponse>(queryKey, { offer });
+    } else {
+      queryClient.removeQueries({ queryKey });
+    }
+  };
 }
 
 export function useRecordVisit() {

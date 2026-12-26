@@ -91,6 +91,11 @@ type Filter = "all" | "unread" | "courses" | "direct" | "requests";
 export type ListPanel =
   "chats" | "archived" | "new" | "newGroup" | "starred" | "settings" | "groups";
 
+/** One line is shown, so only the start is formatted: a very long draft
+    took seconds to go through. */
+const draftPreview = (draft: string) =>
+  plainPreview(draft.trimStart().slice(0, 300));
+
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "all", label: "All" },
   { id: "unread", label: "Unread" },
@@ -383,7 +388,7 @@ export function ChatList({
               <VeoAgentStartRow
                 listedRoomIds={listedRoomIds}
                 onOpen={onSelect}
-                onError={onToast}
+                onStart={onStartDirect}
               />
             </>
           ) : null}
@@ -807,7 +812,7 @@ function ChatRow({
                           Voice message, {formatDuration(draftVoice.durationMs)}
                         </>
                       ) : (
-                        plainPreview(draft!)
+                        draftPreview(draft!)
                       )}
                     </>
                   ) : (

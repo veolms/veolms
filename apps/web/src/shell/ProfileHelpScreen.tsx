@@ -8,7 +8,6 @@ import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { useLocation } from "react-router";
-import { currentAddressWithoutSearchText } from "../lib/currentAddress";
 import type { ComponentType, MouseEvent, Ref } from "react";
 
 interface HelpLink {
@@ -26,7 +25,7 @@ function withOrigin(path: string): string {
   if (typeof window === "undefined" || !path.startsWith("/support/new")) {
     return path;
   }
-  const from = currentAddressWithoutSearchText();
+  const from = `${window.location.pathname}${window.location.search}`;
   if (from.startsWith("/support")) return path;
   const label = document.title.replace(/\s*[·|-]\s*ProCodrr\s*$/u, "").trim();
   const params = new URLSearchParams({ from });

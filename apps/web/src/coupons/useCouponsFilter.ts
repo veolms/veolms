@@ -49,6 +49,24 @@ const ADDRESS_NAMES = [
   ADDRESS_KEYS.exceptType,
   ADDRESS_KEYS.sort,
 ] as const;
+/**
+ * The address a short link to the coupons is made for: the list's search and
+ * filters and nothing else, always in one order, so the same view gets the same
+ * link. `typed` is what the search box holds, which the address may trail.
+ */
+export function couponLinkPath(pathname: string, typed?: string) {
+  const now = new URLSearchParams(window.location.search);
+  const kept = new URLSearchParams();
+  for (const name of ADDRESS_NAMES) {
+    const value =
+      name === ADDRESS_KEYS.search && typed !== undefined
+        ? typed.trim().slice(0, 200)
+        : now.get(name);
+    if (value) kept.set(name, value);
+  }
+  return kept.size > 0 ? `${pathname}?${kept}` : pathname;
+}
+
 const statusIds = couponStatusOptions.map(([id]) => id);
 const typeIds = couponTypeOptions.map(([id]) => id);
 
@@ -56,13 +74,14 @@ const typeIds = couponTypeOptions.map(([id]) => id);
 function readFilters(
   address: Record<(typeof ADDRESS_NAMES)[number], string>,
 ): CouponFilters {
-  const [, reversed, sort] = /^(-?)(.*)$/.exec(address.sort)!;
+  const reversed = address.sort.startsWith("-");
+  const sort = address.sort.slice(reversed ? 1 : 0);
   const sortBy = couponSortOptions.find(([id]) => id === sort)?.[0];
   return {
     status: readSelection(address.status, address.xs, statusIds),
     type: readSelection(address.type, address.xt, typeIds),
     sortBy: sortBy ?? "newest",
-    reverse: Boolean(sortBy && reversed),
+    reverse: Boolean(sortBy) && reversed,
   };
 }
 

@@ -59,6 +59,8 @@ export interface RunReport {
   discovered: CodingScriptTest[] | null;
   durationMs: number;
   finished: boolean;
+  /** Stopped before its end (the page closed): it says nothing of the code. */
+  cancelled?: boolean;
 }
 
 export interface RunInput {
@@ -197,6 +199,8 @@ export function createRunner(): Runner {
     ready: Promise<void>;
   } | null = null;
   let cancelCurrent: (() => void) | null = null;
+  // Counts runs and stops: a run that is not the latest was cancelled.
+  let latest = 0;
 
   function ensureBroker() {
     if (broker && broker.frame.isConnected) return broker;
@@ -563,6 +567,7 @@ export function createRunner(): Runner {
     async run(input, onProgress) {
       cancelCurrent?.();
       cancelCurrent = null;
+      const mine = ++latest;
       const report = emptyReport(input);
       const started = performance.now();
       let scheduled = false;
@@ -600,13 +605,16 @@ export function createRunner(): Runner {
       cancelCurrent = null;
       report.durationMs = Math.round(performance.now() - started);
       report.finished = true;
+      report.cancelled = mine !== latest;
       return report;
     },
     cancel() {
+      latest += 1;
       cancelCurrent?.();
       cancelCurrent = null;
     },
     dispose() {
+      latest += 1;
       cancelCurrent?.();
       cancelCurrent = null;
       if (broker) {

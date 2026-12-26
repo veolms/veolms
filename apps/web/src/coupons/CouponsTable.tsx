@@ -187,7 +187,11 @@ export function CouponsTable({
                   />
                 ) : null}
               </div>
-              {onEditCoupon ? <PanelRowArrow /> : null}
+              {onEditCoupon ? (
+                <span className="shrink-0 group-data-compact/coupons:hidden @max-[700px]/coupons:hidden">
+                  <PanelRowArrow />
+                </span>
+              ) : null}
             </li>
           );
         })}

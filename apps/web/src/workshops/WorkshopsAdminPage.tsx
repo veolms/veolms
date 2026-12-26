@@ -120,8 +120,10 @@ export function WorkshopsAdminPage({
   const workshopTab =
     WORKSHOP_TABS.find((value) => value === address.status) ?? "upcoming";
   const tab: WorkshopAdminTab = kind === "meetings" ? "meetings" : workshopTab;
+  // A new one has only its setup until it is saved.
   const editorTab =
-    EDITOR_TAB_IDS.find((value) => value === address.tab) ?? "details";
+    (workshopId && EDITOR_TAB_IDS.find((value) => value === address.tab)) ||
+    "details";
   // The workshop's tab goes with its panel.
   useEffect(() => {
     if (!openWorkshop && address.tab) setAddress({ tab: "" });

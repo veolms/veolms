@@ -70,11 +70,6 @@ function Tasks({
       list: "/tasks",
     },
     canSeeTeam,
-    personIds: people
-      ? people.map((person) => person.id)
-      : team.isError
-        ? "failed"
-        : "loading",
   });
   const { view, roomId, filters } = filter;
   // The numbers are of the list's person, whatever else is filtered.

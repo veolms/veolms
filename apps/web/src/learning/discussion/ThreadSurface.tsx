@@ -60,6 +60,7 @@ import type {
   LessonContentAccessState,
   LessonParticipationState,
 } from "./discussionTypes";
+import { askFirst } from "../../shell/askFirst";
 import { usePhoneDiscussionScrollMemory } from "./phoneScroll";
 
 interface ThreadSurfaceProps {
@@ -504,14 +505,27 @@ export function ThreadSurface({
     );
   }, []);
 
+  // The edit's close button and Escape: unsaved words are asked about first.
   const closeComposer = useCallback(() => {
-    setComposerMode("collapsed");
-    if (editingEntryId !== null) onCancelEdit();
-  }, [editingEntryId, onCancelEdit]);
+    const close = () => {
+      setComposerMode("collapsed");
+      if (editingEntryId !== null) onCancelEdit();
+    };
+    if (editingEntryId === null || !editUnsaved) return close();
+    askFirst(
+      {
+        title: "Discard your unsaved changes?",
+        description: "They can't be brought back.",
+        confirmLabel: "Discard",
+      },
+      close,
+    );
+  }, [editUnsaved, editingEntryId, onCancelEdit]);
 
   // A press or swipe elsewhere only puts the composer away while an edit has
-  // unsaved words; its close button and Escape still cancel the edit.
+  // unsaved words. A press in the question above is not elsewhere.
   const dismissComposer = useCallback(() => {
+    if (document.querySelector('[aria-labelledby="ask-first-title"]')) return;
     if (editUnsaved) setComposerMode("collapsed");
     else closeComposer();
   }, [closeComposer, editUnsaved]);

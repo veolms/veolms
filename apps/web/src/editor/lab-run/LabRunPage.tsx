@@ -23,6 +23,7 @@ import { createDiscussionDraft } from "../../learning/discussion-editor/types";
 import { getApiError } from "../../lib/api-error";
 import { editor } from "../../native-bridge/editor";
 import { productName } from "../../routing/routeDescriptors";
+import { useCurrentUser } from "../../services/auth";
 import {
   serverChecksLab,
   useCodingPractice,
@@ -42,6 +43,9 @@ export function LabRunPage() {
   const [params] = useSearchParams();
   const id = params.get("assignment");
   const assignmentId = id && UUID.test(id) ? id : null;
+  // Another account signing in empties the cache: seen here, so the lab is
+  // asked for again.
+  useCurrentUser();
   const practice = useCodingPractice(assignmentId);
   if (!assignmentId)
     return (
@@ -78,7 +82,14 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
   const { exercise } = lesson;
   const assignmentId = lesson.assignment.id;
   const runner = useMemo(() => createRunner(), []);
-  useEffect(() => () => runner.dispose(), [runner]);
+  const leftRef = useRef(false);
+  useEffect(() => {
+    leftRef.current = false;
+    return () => {
+      leftRef.current = true;
+      runner.dispose();
+    };
+  }, [runner]);
 
   const [report, setReport] = useState<RunReport | null>(null);
   const [checking, setChecking] = useState(false);
@@ -127,6 +138,7 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
     submitter.clearOutcome();
     try {
       const read = await editor.readLabFiles(assignmentId);
+      if (leftRef.current) return;
       if (!read) {
         setCheckNote(OPEN_FROM_EDITOR);
         return;
@@ -136,6 +148,7 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       const result = await runLab(runner, lesson, files, "all", {
         onProgress: setReport,
       });
+      if (result.cancelled) return;
       setReport(result);
       // The editor shows the count in its list and status bar; a failed
       // report only means it shows nothing new.

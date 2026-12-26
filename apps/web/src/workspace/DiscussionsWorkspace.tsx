@@ -2275,6 +2275,9 @@ export function DiscussionsWorkspace({
     window.addEventListener("popstate", writePage);
     return () => window.removeEventListener("popstate", writePage);
   }, [currentPage, location.key]);
+  useReturnAddress({
+    [DISCUSSION_PAGE_PARAM]: currentPage > 1 ? String(currentPage) : null,
+  });
 
   const cards = useMemo(
     () =>
@@ -2769,6 +2772,11 @@ export function DiscussionsWorkspace({
     openPanelCard && !panelIsEmpty
       ? getDiscussionWorkspaceItemKey(openPanelCard)
       : null;
+  const returnPanelKey = pendingPanelKey ?? openPanelUrlKey;
+  useReturnAddress({
+    [OPEN_DISCUSSION_PARAM]:
+      returnPanelKey && toOpenDiscussionParam(returnPanelKey),
+  });
   useEffect(() => {
     if (pendingPanelKey) return;
     const url = new URL(window.location.href);

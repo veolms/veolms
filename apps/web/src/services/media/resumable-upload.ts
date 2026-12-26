@@ -323,10 +323,11 @@ function waitBeforeRetry(ms: number, signal: AbortSignal): Promise<void> {
 /**
  * One part, with up to three retries (1 s, 3 s and 9 s apart). A part that
  * storage refuses with 403 gets a fresh link first. Other parts keep going:
- * the upload as a whole fails only once a part has used its retries.
+ * the upload as a whole fails only once a part has used its retries. A file
+ * sent whole passes no `mediaAssetId`: its link cannot be signed again.
  */
 async function uploadPartWithRetry(
-  mediaAssetId: string,
+  mediaAssetId: string | null,
   firstUrl: string,
   body: Blob,
   partNumber: number,
@@ -347,7 +348,7 @@ async function uploadPartWithRetry(
       }
       onLoaded(0);
       await waitBeforeRetry(PART_RETRY_DELAYS_MS[attempt]!, signal);
-      if ((error as { status?: number }).status === 403) {
+      if (mediaAssetId && (error as { status?: number }).status === 403) {
         const signed = await mediaService.presignMultipartUploadParts(
           mediaAssetId,
           [partNumber],
@@ -361,8 +362,68 @@ async function uploadPartWithRetry(
 }
 
 /**
- * Uploads a video in resumable parts. A checkpoint in local storage ties the
- * chosen file to the API's media asset; when the same file is chosen again,
+ * Sends a video in one request and confirms it. One request cannot be
+ * resumed, so a failed or stopped one leaves nothing behind. The checkpoint
+ * is written only once the file is in storage: if confirming fails, the next
+ * try confirms again instead of sending the file twice.
+ */
+async function uploadVideoWhole(
+  options: ResumableVideoUploadOptions,
+  visibility: PresignMediaRequest["visibility"],
+  signal: AbortSignal,
+): Promise<ResumableVideoUploadResult> {
+  const { file } = options;
+  const totalBytes = file.size;
+  const { mediaAssetId, uploadUrl } = await mediaService.presignMediaUpload({
+    filename: file.name,
+    contentType: options.contentType ?? file.type,
+    fileSize: totalBytes,
+    type: options.type ?? "video",
+    visibility,
+    ...(options.courseId ? { courseId: options.courseId } : {}),
+  });
+  const report = (loaded: number) => {
+    const loadedBytes = Math.min(loaded, totalBytes);
+    options.onProgress?.({
+      loadedBytes,
+      totalBytes,
+      percent: Math.round((loadedBytes / totalBytes) * 100),
+    });
+  };
+
+  report(0);
+  try {
+    // The File itself, not a slice: the browser then sends its type, which
+    // is signed into a public upload's link.
+    await uploadPartWithRetry(null, uploadUrl, file, 1, signal, report);
+  } catch (error) {
+    void mediaService.abortMultipartUpload(mediaAssetId).catch(() => undefined);
+    throw error;
+  }
+  report(totalBytes);
+
+  writeVideoUploadCheckpoint(
+    file,
+    {
+      mediaAssetId,
+      fileSize: totalBytes,
+      partSize: totalBytes,
+      totalParts: 1,
+      visibility,
+      updatedAt: Date.now(),
+    },
+    options.scope,
+  );
+  options.onCompleting?.();
+  await mediaService.confirmUpload(mediaAssetId);
+  clearVideoUploadCheckpoint(file, visibility, options.scope);
+  return { mediaAssetId, resumed: false, uploadedBytes: totalBytes };
+}
+
+/**
+ * Uploads a video: in one request up to `SINGLE_PUT_MAX_BYTES`, in resumable
+ * parts above it. For parts, a checkpoint in local storage ties the chosen
+ * file to the API's media asset; when the same file is chosen again,
  * the parts storage already accepted are skipped and only the rest is sent.
  */
 export async function uploadVideoResumable(
@@ -411,9 +472,9 @@ export async function uploadVideoResumable(
         };
       }
       if (apiError.code === "MULTIPART_UPLOAD_NOT_ACTIVE") {
-        // The parts were joined and the session was cleared, but confirmation
-        // failed before the asset became usable. Try confirmation again rather
-        // than starting a second upload and orphaning the joined object.
+        // The file is in storage (its parts joined, or sent whole), but
+        // confirmation failed before the asset became usable. Try confirmation
+        // again rather than sending a second copy and orphaning the first.
         try {
           await mediaService.confirmUpload(existing.mediaAssetId);
           clearVideoUploadCheckpoint(file, visibility, options.scope);
@@ -446,6 +507,10 @@ export async function uploadVideoResumable(
       clearVideoUploadCheckpoint(file, visibility, options.scope);
       mediaAssetId = null;
     }
+  }
+
+  if (!mediaAssetId && totalBytes <= SINGLE_PUT_MAX_BYTES) {
+    return await uploadVideoWhole(options, visibility, signal);
   }
 
   if (!mediaAssetId) {

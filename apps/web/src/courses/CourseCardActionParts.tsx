@@ -121,8 +121,9 @@ function CourseCardPriceLine({
       )}
       <strong className={priceAmountClasses(studentHome)}>{line.price}</strong>
       {/* Paid courses opt in from their pricing settings; a free course
-          with an original price always shows "Free". */}
-      {showDiscountBadge && Boolean(line.discount) && (
+          with an original price always shows "Free". A coupon's saving
+          always shows, on the price it is taken off. */}
+      {(showDiscountBadge || line.coupon) && Boolean(line.discount) && (
         <span className={`inline-flex ${discountBadgeClasses}`}>
           {line.discount}
         </span>

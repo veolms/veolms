@@ -1166,7 +1166,11 @@ export const LessonVideoUpload = forwardRef<
       uploadedThisSessionRef.current = true;
       setSelectedFile((current) => current ?? kept.file);
       setTransferFailed(true);
-      setResumeAvailable(true);
+      // A file sent in one request leaves nothing to resume.
+      setResumeAvailable(
+        readVideoUploadCheckpoint(kept.file, kept.visibility, keeperKey) !==
+          null,
+      );
       setTrackProgress(false);
       setPhase("failed");
       setErrorMessage(kept.error);
@@ -1310,7 +1314,7 @@ export const LessonVideoUpload = forwardRef<
     mediaAssetId && (selectedFile || candidateMediaId),
   );
   const canRetryStatus = Boolean(activeMediaId && isStreamError);
-  // The transfer failed: send the same file again, carrying on from the
+  // The transfer failed: send the same file again, carrying on from any
   // parts storage already has. Never a transcoding retry of the old video.
   const canRetryUpload = transferFailed && phase === "failed";
   const canRetryTranscoding = Boolean(
@@ -2165,7 +2169,7 @@ function UploadProgressStage({
               Uploading video
             </h3>
             <p className="m-0 mt-0.5 sm:mt-1 text-[calc(0.72rem*var(--le-scale,1))] sm:text-[calc(0.74rem*var(--le-scale,1))] text-(--muted)">
-              If this is interrupted, choose the same file again to resume.
+              If this is interrupted, choose the same file again to finish it.
             </p>
           </div>
           <span className="shrink-0 text-[calc(0.88rem*var(--le-scale,1))] sm:text-[calc(0.92rem*var(--le-scale,1))] font-bold text-(--text) tabular-nums">

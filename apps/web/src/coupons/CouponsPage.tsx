@@ -20,7 +20,8 @@ import { SidePanel } from "../components/SidePanel";
 import { shortId } from "../components/addressIds";
 import { CouponForm, couponOpening } from "./CouponForm";
 import { useCompactList } from "./useCompactList";
-import { useCouponsFilter } from "./useCouponsFilter";
+import { couponLinkPath, useCouponsFilter } from "./useCouponsFilter";
+import { CopyShortLinkButton } from "../page-links/CopyShortLinkButton";
 
 export interface CouponsPageProps {
   /** The coupon open in the panel, "create" for a new one; none when closed. */
@@ -162,14 +163,22 @@ export function CouponsPage({
             from one library.
           </p>
         </div>
-        {managesCoupons ? (
-          <div className="shrink-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <CopyShortLinkButton
+            variant="page"
+            // Beside an open coupon the list can be too narrow for the title
+            // and the words: the tick alone says it there.
+            wordsClassName="sm:@max-[32rem]/coupons:sr-only"
+            path={() => couponLinkPath("/coupons", searchQuery)}
+            setNotice={setNotice}
+          />
+          {managesCoupons ? (
             <Button onClick={handleOpenCreate}>
               <Plus size={16} weight="bold" />
               Create coupon
             </Button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </header>
 
       <CouponSummaryCards summary={summary} />
@@ -242,6 +251,7 @@ export function CouponsPage({
               couponId={openCoupon}
               setNotice={setNotice}
               openingRef={openingRef}
+              listSearch={searchQuery}
             />
           ) : null}
         </SidePanel>

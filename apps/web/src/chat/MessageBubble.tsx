@@ -359,10 +359,13 @@ export const MessageBubble = memo(function MessageBubble({
       // Off-screen messages skip layout and paint (sizes are remembered),
       // so a chat with thousands of messages scrolls as lightly as a short one.
       // The row with the reaction bar paints outside itself (the bar
-      // floats over the message above), which `auto` would clip.
+      // floats over the message above), which `auto` would clip. It keeps
+      // the size rule: a row that loses it forgets its height, stood at 56px
+      // when unselected, and a tall last message threw the chat upwards.
+      "[contain-intrinsic-size:auto_56px]",
       showReactionBar
         ? "z-30 [content-visibility:visible]"
-        : "[contain-intrinsic-size:auto_56px] [content-visibility:auto]",
+        : "[content-visibility:auto]",
       // A long press selects the message (WhatsApp), not the phone's own
       // text selection and callout; Copy is in the selection bar.
       "[-webkit-touch-callout:none] [@media(hover:none)]:select-none",
@@ -532,9 +535,10 @@ export const MessageBubble = memo(function MessageBubble({
           // message: tight at the top on the sender's side.
           outgoing ? "rounded-tr-[6px]" : "rounded-tl-[6px]",
           hasMedia && "p-1",
-          // A photo or video with a caption: the caption wraps at the
-          // photo's width instead of widening the bubble (WhatsApp).
-          hasMedia && !onlyMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
+          // A photo or video sets the bubble's width, as in WhatsApp: its
+          // caption wraps there, and a long quote or name over it is cut
+          // there instead of leaving an empty area beside the picture.
+          hasMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
           reactions.length > 0 && "pb-3.5",
           // Claude's reply: wide like the Claude app, but on the bubble's
           // own background so it never sits on the chat wallpaper.

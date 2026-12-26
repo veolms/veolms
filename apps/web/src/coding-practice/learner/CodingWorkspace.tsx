@@ -451,6 +451,7 @@ export function CodingWorkspace({
         runningRef.current = false;
         setRunning(null);
       }
+      if (result.cancelled) return null;
       setReport(result);
       setConsoleLines(result.console);
       if (scope === "visible") {

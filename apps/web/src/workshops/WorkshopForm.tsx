@@ -331,7 +331,8 @@ function buildPayload(form: FormState): CreateWorkshopRequest | string {
   }
   return {
     title,
-    ...(slug ? { slug } : {}),
+    // One made from the title is not sent: the server finds a free one.
+    ...(slug && form.slugTouched ? { slug } : {}),
     summary: form.summary.trim() || null,
     description: form.description.trim() || null,
     coverMediaId: form.cover.coverMediaId,
