@@ -129,6 +129,20 @@ export interface OfflineDataProvider {
     lessonNumber: number,
     resourceId: string,
   ): Promise<{ blob: Blob; fileName: string } | null>;
+
+  // Kept page answers, so Home and Courses open as last seen. Whether to
+  // keep anything for this account is the provider's choice.
+
+  keepPageAnswers?(
+    userId: string,
+    answers: readonly OfflinePageAnswer[],
+  ): Promise<void>;
+  readPageAnswers?(userId: string): Promise<readonly OfflinePageAnswer[]>;
+  /**
+   * The session ended: forget the kept answers and who was signed in. Must
+   * work without the internet, so without loading more code.
+   */
+  forgetPageAnswers?(): Promise<void>;
 }
 
 /** One answer core's pages drew from, as kept on the device. */
