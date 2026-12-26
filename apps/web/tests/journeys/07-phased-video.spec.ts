@@ -44,16 +44,18 @@ test("an author can replace a processing video and cancel the upload", async ({
 }) => {
   const course = await academy.createCourse({
     status: "draft",
-    lessons: [{ title: "Processing video", video: "queued" }],
+    lessons: [
+      { title: "Processing video", video: "queued" },
+      { title: "Replacement", video: "queued" },
+    ],
   });
+  const newId = course.lessons[1]!.mediaId!;
   await academy.signInAsAdmin();
-  let releaseUpload: (() => void) | undefined;
-  const waitForUpload = new Promise<void>((resolve) => {
-    releaseUpload = resolve;
-  });
-  await context.route("**/media/presign", async (route) => {
-    await waitForUpload;
-    await route.abort().catch(() => {});
+  const stub = await stubVideoUpload(context, newId, { held: true });
+  let completions = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith(`/media/${newId}/upload-complete`))
+      completions += 1;
   });
   await page.goto(`/courses/${course.id}/edit/curriculum`);
   const section = page.getByRole("button", { name: "Expand section" });
@@ -81,8 +83,16 @@ test("an author can replace a processing video and cancel the upload", async ({
     buffer: Buffer.from("test video"),
   });
   await page.getByRole("button", { name: "Upload video", exact: true }).click();
+  await expect.poll(() => stub.started.whole).toBe(1);
   await page.getByRole("button", { name: "Cancel upload" }).click();
-  releaseUpload?.();
+  // The link still arrives: the app must give the upload up, not send it.
+  const givenUp = page.waitForResponse((response) =>
+    response.url().endsWith(`/media/${newId}/multipart/abort`),
+  );
+  stub.release();
+  await givenUp;
+  expect(stub.storageRequests()).toBe(0);
+  expect(completions).toBe(0);
   await expect(page.getByRole("button", { name: "Cancel upload" })).toHaveCount(
     0,
   );
