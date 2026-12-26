@@ -330,26 +330,42 @@ test("code typed just before leaving is kept when the server cannot be reached",
   await expect(editor(page)).toContainText("return n * 2; // last");
 });
 
-test("starting again from the question's own code is kept when the server cannot be reached", async ({
+test("code kept through an update of the question is not asked about again", async ({
   page,
   academy,
 }) => {
   test.setTimeout(300_000);
   const { course, path } = await createQuestion(academy);
-  const learner = await academy.signedInLearner("startsagain");
+  const learner = await academy.signedInLearner("keepsmycode");
   await academy.giveCourse(learner, course);
   await refuseDrafts(page);
+  const updated = page.getByText("This exercise was updated.");
 
   await openQuestion(page, path);
-  await writeCode(page, "function double(n) {\n  return n; // wrong way\n}");
+  await writeCode(page, "function double(n) {\n  return n; // mine\n}");
   // Longer than the wait before code is kept on this device.
   await page.waitForTimeout(1_000);
-  await page.getByRole("button", { name: "Reset to the starter code" }).click();
-  await page.getByRole("button", { name: "Reset", exact: true }).click();
-  await expect(editor(page)).toContainText("return 1;");
+  await page.goto("/");
+  // As if it was written before the teacher changed the question.
+  await page.evaluate(() => {
+    for (const name of Object.keys(localStorage)) {
+      const kept = localStorage.getItem(name)!;
+      if (kept.includes("// mine"))
+        localStorage.setItem(
+          name,
+          JSON.stringify({ ...JSON.parse(kept), versionId: "an-older-one" }),
+        );
+    }
+  });
 
   await openQuestion(page, path);
-  await expect(editor(page)).toContainText("return 1;");
+  await expect(updated).toBeVisible();
+  await page.getByRole("button", { name: "Keep my code" }).click();
+  await expect(updated).toHaveCount(0);
+
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// mine");
+  await expect(updated).toHaveCount(0);
 });
 
 test("a late answer to an earlier save never puts older code over newer code", async ({
