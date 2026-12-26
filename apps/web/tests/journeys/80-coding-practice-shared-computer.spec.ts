@@ -417,3 +417,39 @@ test("a late answer to an earlier save never puts older code over newer code", a
   await openQuestion(page, path);
   await expect(editor(page)).toContainText("// newer");
 });
+
+test("the newest code comes back from the server when this browser is full", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("fullbrowser");
+  await academy.giveCourse(learner, course);
+
+  await openQuestion(page, path);
+  const older = draftSaved(page);
+  await writeCode(page, "function double(n) {\n  return n; // older\n}");
+  expect((await older).ok()).toBe(true);
+  // Longer than the wait before code is kept on this device.
+  await page.waitForTimeout(1_000);
+  await page.evaluate(() => {
+    for (let size = 1_000_000, n = 0; size >= 1; n += 1) {
+      try {
+        localStorage.setItem(`filler-${n}`, "x".repeat(size));
+      } catch {
+        size = Math.floor(size / 2);
+      }
+    }
+  });
+  const newer = draftSaved(page);
+  await writeCode(
+    page,
+    `function double(n) {\n  return n * 2; // newer\n}\n// ${"long ".repeat(400)}`,
+  );
+  expect((await newer).ok()).toBe(true);
+  await page.waitForTimeout(1_000);
+
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// newer");
+});
