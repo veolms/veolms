@@ -1,6 +1,6 @@
 import { SETTINGS_REVISION_LIST_MAX } from "@veolms/contracts";
 import type { DatabaseExecutor } from "@veolms/database";
-import { sql } from "kysely";
+import { sql, type RawBuilder } from "kysely";
 
 export interface UserSettingsRow {
   owner_id: string;
@@ -80,11 +80,15 @@ export async function lockSettings(
   return row ?? null;
 }
 
+/** The service's effectiveThemeConfig in SQL: JSONB text has a fixed key order. */
+function effectiveTokens(tokens: RawBuilder<unknown>): RawBuilder<string> {
+  return sql<string>`regexp_replace(regexp_replace(lower((${tokens})::text), ${"(\\\\[tnrf]|\\s)+"}, ' ', 'g'), ${" ?([(),/]) ?"}, ${"\\1"}, 'g')`;
+}
+
 /**
- * Whether an immutable revision already holds this effective theme palette.
- * Tokens are stored as JSONB, whose equality ignores key order and only the
- * modes in `tokens` affect the theme, so this matches the service's effective
- * theme comparison without loading every historical document.
+ * Whether an immutable revision already holds this effective theme palette,
+ * whatever spaces or capitals its colours have. Only the modes in `tokens`
+ * affect the theme.
  */
 export async function hasSettingsRevisionWithThemeTokens(
   database: DatabaseExecutor,
@@ -97,7 +101,7 @@ export async function hasSettingsRevisionWithThemeTokens(
     .select("id")
     .where("owner_id", "=", ownerId)
     .where(
-      sql<boolean>`settings -> 'methods' -> 'theme' -> 'tokens' = ${value}::jsonb`,
+      sql<boolean>`${effectiveTokens(sql`settings -> 'methods' -> 'theme' -> 'tokens'`)} = ${effectiveTokens(sql`${value}::jsonb`)}`,
     )
     .executeTakeFirst();
   return row !== undefined;
