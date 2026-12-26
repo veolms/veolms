@@ -77,7 +77,7 @@ export const defaultAcademyPaletteStyles: AcademyPaletteStyles =
  * frame back by one to two seconds after everything had loaded.
  */
 export function getAcademyPaletteStylesheetBootstrapScript(): string {
-  return `(()=>{try{const d=${JSON.stringify(DEFAULT_ACADEMY_THEME)},p=document.documentElement.dataset.palette||d,all=${JSON.stringify(academyPaletteStylesById)},css=all[p];if(p===d||!css)return;for(const mode of ["dark","light"]){const link=document.createElement("link");link.rel="stylesheet";link.href=css[mode];link.dataset.academyPaletteStyle=p;link.dataset.academyPaletteMode=mode;link.setAttribute("blocking","render");document.head.append(link)}}catch{}})();`;
+  return `(()=>{try{const d=${JSON.stringify(DEFAULT_ACADEMY_THEME)},p=document.documentElement.dataset.palette||d,all=${JSON.stringify(academyPaletteStylesById)},css=all[p];if(p===d||!css)return;for(const mode of ["dark","light"]){const link=document.createElement("link");link.rel="stylesheet";link.href=css[mode];link.dataset.academyPaletteStyle=p;link.dataset.academyPaletteMode=mode;link.setAttribute("blocking","render");link.addEventListener("error",()=>{link.remove();if(mode==="light"&&document.documentElement.dataset.theme==="light")document.documentElement.dataset.palette=d},{once:true});document.head.append(link)}}catch{}})();`;
 }
 
 let paletteCatalogLoad: Promise<void> | null = null;
