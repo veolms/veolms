@@ -38,6 +38,16 @@ export function describeCourseCopies(
   return `${readyCount(copies)} of ${totalLessons} ${lessonWord(totalLessons)} · ${formatDeviceBytes(totalBytes(copies))}`;
 }
 
+/** The line shown without the internet, by what can still be watched. */
+export function offlineNotice(copies: readonly OfflineLesson[]): string {
+  if (copies.some((copy) => copy.playable)) {
+    return "No internet. Your downloaded lessons still play.";
+  }
+  return copies.length
+    ? "No internet. Connect to finish or renew your downloads."
+    : "No internet. Connect to download lessons.";
+}
+
 export const errorText = (error: unknown) =>
   error instanceof Error && error.message
     ? error.message
