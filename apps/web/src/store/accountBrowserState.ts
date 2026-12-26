@@ -1,3 +1,4 @@
+import { getOfflineDataProvider } from "@veolms/web-core";
 import { forgetChatCache } from "../lib/chatCacheDb";
 import { forgetChatOutbox } from "../lib/chatOutboxDb";
 import { forgetChatMediaCache } from "../lib/chatMediaCacheForget";
@@ -231,8 +232,19 @@ export function claimLastOpenedLessons(
   }
 }
 
+/**
+ * What a plugin keeps to open pages without the internet (see
+ * services/offlinePageCopies.ts): the answers and who was signed in.
+ */
+export function forgetOfflinePages(): void {
+  void getOfflineDataProvider()
+    ?.forgetPageAnswers?.()
+    .catch(() => undefined);
+}
+
 export function forgetAccountBrowserState(): void {
   if (typeof window === "undefined") return;
+  forgetOfflinePages();
   forgetSessionTabs();
   // The chats kept for instant opening (lib/chatCacheDb.ts), and their
   // photos and videos kept on this device (lib/chatMediaCache.ts).

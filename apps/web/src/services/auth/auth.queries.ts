@@ -18,6 +18,7 @@ import {
   withOfflineFallback,
 } from "../../lib/offline-data";
 import { readSessionCache, writeSessionCache } from "../../lib/session-cache";
+import { forgetOfflinePages } from "../../store/accountBrowserState";
 import { authStore } from "../../store/auth.store";
 import { authKeys } from "./auth.keys";
 import { authService } from "./auth.service";
@@ -36,6 +37,7 @@ export function forgetPreviousAccount(
 ) {
   const previousUserId = authStore.getLastSignedInUserId();
   if (previousUserId && previousUserId !== userId) {
+    forgetOfflinePages();
     queryClient.removeQueries({
       predicate: (query) => query.queryKey[0] !== authKeys.all[0],
     });
