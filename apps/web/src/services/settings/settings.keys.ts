@@ -7,4 +7,8 @@ export const settingsKeys = {
   all: ["settings"] as const,
   account: (accountId: string | null) =>
     [...settingsKeys.all, accountId ?? "anonymous"] as const,
+  revisions: (accountId: string | null) =>
+    [...settingsKeys.account(accountId), "revisions"] as const,
+  revision: (accountId: string | null, revisionId: string) =>
+    [...settingsKeys.revisions(accountId), revisionId] as const,
 };
