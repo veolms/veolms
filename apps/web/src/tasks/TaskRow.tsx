@@ -309,8 +309,8 @@ export function TaskRow({
               </span>
             </div>
             <div className="flex min-w-0 items-center gap-2">
-              <span className="w-26 shrink-0">{statusField}</span>
-              <span className="w-26 shrink-0">{priorityField}</span>
+              <span className="w-26 min-w-0">{statusField}</span>
+              <span className="w-26 min-w-0">{priorityField}</span>
               <span className="ml-auto shrink-0">{assigneeField}</span>
             </div>
           </div>

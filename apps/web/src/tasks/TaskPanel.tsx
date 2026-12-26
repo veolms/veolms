@@ -210,7 +210,7 @@ function PanelContent({
 }
 
 const bigButtonClasses =
-  "inline-flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:opacity-45";
+  "inline-flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 px-2.5 whitespace-nowrap text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:opacity-45";
 const quietBigClasses = `${bigButtonClasses} bg-(--surface-strong) text-(--text) hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface-strong))]`;
 
 const lineClasses =
