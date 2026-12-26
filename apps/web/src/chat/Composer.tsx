@@ -268,12 +268,9 @@ export const Composer = forwardRef<
   const isGroup = room.kind !== "direct";
   // The other side sees "recording audio…" while this runs, through the
   // same call as "typing…". It ends when the recording is sent, cancelled,
-  // held at the length limit, or the chat is left.
+  // stopped at the length limit, or the chat is left.
   const tellsRecording =
-    recorder.state === "recording" &&
-    !recorder.limitReached &&
-    room.kind !== "course" &&
-    !onSendFirst;
+    recorder.state === "recording" && room.kind !== "course" && !onSendFirst;
   useEffect(() => {
     if (!tellsRecording) return;
     const say = (activity: "recording" | "stopped") =>
