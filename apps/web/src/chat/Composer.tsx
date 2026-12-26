@@ -250,6 +250,10 @@ export const Composer = forwardRef<
   const emojiListboxId = useId();
   // Back closes the emoji panel before it leaves the chat (as the "+" menu).
   useBackDismiss({ open: emojiOpen, onDismiss: () => setEmojiOpen(false) });
+  // Posting taken away: the panel goes with the box, and its Back step with it.
+  useEffect(() => {
+    if (!room.me.canPost) setEmojiOpen(false);
+  }, [room.me.canPost]);
   // The assistant's commands ("/", or the first word being typed).
   const commandListboxId = useId();
   const [commandIndex, setCommandIndex] = useState(0);
