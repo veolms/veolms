@@ -27,6 +27,7 @@ import { useSavedPanel } from "../components/useSavedPanel";
 import {
   SidePanel,
   SidePanelHeader,
+  useSidePanel,
   sidePanelIconButtonClasses,
   UnsavedPanelGuard,
   type SidePanelStep,
@@ -268,6 +269,11 @@ function TaskView({
     from: { title: string; description: string };
   } | null>(null);
   const [open, setOpen] = useState<"edit" | "forward" | "delete" | null>(null);
+  // The two with something to type in need a phone's whole height.
+  const { raise } = useSidePanel();
+  useEffect(() => {
+    if (open === "edit" || open === "forward") raise();
+  }, [open, raise]);
   const changed = edit
     ? {
         ...(edit.title.trim() !== edit.from.title
@@ -356,7 +362,7 @@ function TaskView({
   return (
     <div className="flex flex-col gap-4">
       <UnsavedPanelGuard unsaved={!unchanged} allows={allows} />
-      <div ref={topRef} aria-hidden="true" className="-mb-4" />
+      <div ref={topRef} aria-hidden="true" className="relative -top-3 -mb-4" />
       <header className="flex flex-col gap-2">
         <div className="flex items-start gap-2">
           <h2 className="m-0 min-w-0 flex-1 text-xl leading-snug font-bold tracking-[-0.02em] text-(--text) [overflow-wrap:anywhere]">
@@ -623,6 +629,7 @@ function TaskView({
         ) : canForward ? (
           <ForwardWindow
             anchor={buttonsRef}
+            onOpenChange={(next) => (next ? raise() : undefined)}
             task={task}
             onForward={forward}
             trigger={lineButton(
