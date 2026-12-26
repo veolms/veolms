@@ -404,3 +404,27 @@ test("who may not see payments is told nothing about them", async () => {
   // What today's page already shows: whether the course was bought or given.
   assert.equal(course.enrollmentSource, "direct_purchase");
 });
+
+test("a made-up place in the list is ignored, not a server error", async () => {
+  const query = { sortBy: "enrolled", limit: "2" };
+  const first = await ask(admin, query);
+  for (const enrolledAt of [
+    "Dec 26 2026 (x)",
+    "2026-02-30 10:00:00+00",
+    "2026-12-26 10:00:00+99",
+    "not a date",
+  ]) {
+    const cursor = Buffer.from(
+      JSON.stringify({
+        sortBy: "enrolled",
+        enrolledAt,
+        id: crypto.randomUUID(),
+      }),
+    ).toString("base64url");
+    assert.deepEqual(
+      (await ask(admin, { ...query, cursor })).students,
+      first.students,
+      enrolledAt,
+    );
+  }
+});
