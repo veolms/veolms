@@ -60,6 +60,7 @@ import {
   useStarMessage,
   useStarredMessages,
   useStartDirect,
+  useIsRecording,
   useTypingNames,
   useClearChat,
   useUpdateMyChatState,
@@ -279,6 +280,7 @@ export function Conversation({
   );
   const outgoing = useOutgoingMessages(room.id);
   const typing = useTypingNames(room.id);
+  const recording = useIsRecording(room.id);
   const stars = useStarredMessages(true);
   const composerRef = useRef<ComposerHandle>(null);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
@@ -924,18 +926,19 @@ export function Conversation({
         ? "online"
         : "offline · messages wait until it is back"))
     : null;
+  const doing = recording ? "recording audio…" : "typing…";
   const subtitle = isAgentRoom
     ? typing.length > 0
-      ? "typing…"
+      ? doing
       : "Bot"
     : assistantSubtitle
       ? typing.length > 0
-        ? "typing…"
+        ? doing
         : assistantSubtitle
       : typing.length > 0
         ? room.kind === "direct"
-          ? "typing…"
-          : `${typing.slice(0, 2).join(", ")} ${typing.length === 1 ? "is" : "are"} typing…`
+          ? doing
+          : `${typing.slice(0, 2).join(", ")} ${typing.length === 1 ? "is" : "are"} ${doing}`
         : room.kind === "direct"
           ? presence?.online
             ? "online"
@@ -1379,6 +1382,7 @@ export function Conversation({
             }
             onDiscard={(clientId) => discardMessage(room.id, clientId)}
             typing={typing}
+            recording={recording}
           />
         ) : thread.isError ? (
           <div className="relative flex flex-1">
