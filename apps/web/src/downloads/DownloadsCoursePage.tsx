@@ -61,7 +61,13 @@ export function DownloadsCoursePage({
 
   if (course) {
     return (
-      <DeviceCoursePage key={courseSlug} library={library} {...{ course }} />
+      // Made anew when the outline arrives: which sections start open
+      // depends on it.
+      <DeviceCoursePage
+        key={`${courseSlug}:${course.outlined}`}
+        library={library}
+        course={course}
+      />
     );
   }
   if (loading || kept) {

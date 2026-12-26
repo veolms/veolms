@@ -44,6 +44,8 @@ export interface DeviceCourse {
   shortDescription: string | undefined;
   /** Every section, as the course page lists them. */
   sections: CourseSection[];
+  /** The sections are the course's own, from its saved overview. */
+  outlined: boolean;
   rows: ReadonlyMap<number, DeviceLessonRow>;
   copies: readonly OfflineLesson[];
   /** The kept lesson to play, when one plays. */
@@ -184,6 +186,7 @@ export function buildDeviceCourse(
     },
     shortDescription: overview?.course.shortDescription?.trim() || undefined,
     sections,
+    outlined: overview !== null,
     rows,
     copies,
     playNumber: chosen?.openNumber ?? null,
