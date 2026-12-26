@@ -362,14 +362,16 @@ export interface DailyActivityAccrual {
  * client reports, so without the cap a single request claiming 100% was
  * credited the whole lesson at once.
  *
- * A replayed/retried batch yields old = new (delta 0), so nothing is
- * credited twice — idempotent by construction. Single statement means
- * atomicity without transaction round-trips (measured: a separate
- * read+BEGIN/COMMIT flow cost ~12% heartbeat throughput).
+ * A replayed/retried batch yields old = new (delta 0), so its progress and
+ * completions are not credited twice. Its watchedSeconds are: nothing tells
+ * a resend of a batch whose answer was lost from a new one, so they are
+ * added again, within the cap above. Single statement means atomicity
+ * without transaction round-trips (measured: a separate read+BEGIN/COMMIT
+ * flow cost ~12% heartbeat throughput).
  *
  * Returns the credited day's NEW totals, or null when the batch earned
- * nothing (replay or zero-delta) — callers use this for goal/streak
- * threshold checks.
+ * nothing (no watched time, no new progress) — callers use this for
+ * goal/streak threshold checks.
  */
 /** Fastest preset the player offers: content watched per second of time. */
 const ACCRUAL_MAX_PLAYBACK_RATE = 3;
