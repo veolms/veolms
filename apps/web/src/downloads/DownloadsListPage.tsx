@@ -8,10 +8,6 @@ import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
 import { ExpandableSearch } from "../ExpandableSearch";
 import { ToastNotification, type ToastMessage } from "../ToastNotification";
 import { courseSurfaceElevation } from "../components/cardElevation";
-import {
-  useAddressFilters,
-  useSearchBox,
-} from "../components/useAddressFilters";
 import { CourseCard } from "../courses/CourseCard";
 import {
   CourseCatalogueEmptyMessage,
@@ -49,15 +45,14 @@ export function DownloadsListPage({
   const navigate = useNavigate();
   const online = useOnlineStatus();
   const { courses, loading, loaded, lessons } = useDeviceCourses(library);
-  const [{ q }, setAddress] = useAddressFilters(["q"]);
-  const search = useSearchBox(q, (text) => setAddress({ q: text }));
+  const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [menu, setMenu] = useState<string | null>(null);
   const [removing, setRemoving] = useState<DeviceCourse | null>(null);
   const [notice, setNotice] = useState<ToastMessage | null>(null);
 
   const searchable = courses.length >= SEARCH_FROM_COURSES;
-  const query = searchable ? search.text.trim().toLowerCase() : "";
+  const query = searchable ? search.trim().toLowerCase() : "";
   const shown = query
     ? courses.filter(({ course }) =>
         fuzzyMatches(query, course.title, course.description),
@@ -87,11 +82,11 @@ export function DownloadsListPage({
         : !shown.length
           ? {
               Icon: MagnifyingGlass,
-              title: `Nothing matches “${search.text.trim()}”`,
+              title: `Nothing matches “${search.trim()}”`,
               body: "Check the spelling, or try a shorter or more general word.",
               action: {
                 label: "Clear search",
-                onClick: () => search.type(""),
+                onClick: () => setSearch(""),
               },
             }
           : null;
@@ -121,8 +116,8 @@ export function DownloadsListPage({
             fieldId="downloads-search"
             label="Search downloads"
             placeholder="Search downloads..."
-            value={search.text}
-            onValueChange={search.type}
+            value={search}
+            onValueChange={setSearch}
             open={searchOpen}
             onOpenChange={setSearchOpen}
             persistentDesktop
