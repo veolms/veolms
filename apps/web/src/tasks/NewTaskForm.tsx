@@ -20,7 +20,6 @@ import {
   useTaskTeam,
 } from "../services/tasks";
 import { SupportComposer } from "../support/SupportComposer";
-import { useAccountKey } from "../learning/keptWriting";
 import { dropKeptDraft, useSupportDraft } from "../support/useSupportDraft";
 import { dueLabel, TASK_PRIORITIES, TaskPriorityIcon } from "./taskCatalog";
 import {
@@ -92,7 +91,11 @@ export function NewTaskForm({
   // Also a send made by this form before it was closed and opened again.
   const sending = useIsMutating({ mutationKey: taskCreateKey(viewerId) }) > 0;
   const resting = sending || undefined;
-  const draftKey = useAccountKey("veolms-task-new");
+  const draftKey = `${viewerId}:task-new`;
+  // A reload forgets the title, so the details go too: half a draft is none.
+  useState(() => {
+    if (!kept.has(viewerId)) dropKeptDraft(draftKey);
+  });
   const draft = useSupportDraft("", tasksService.uploadAttachment, draftKey);
   const [choices, setChoices] = useState(() => kept.get(viewerId) ?? EMPTY);
   useEffect(() => {

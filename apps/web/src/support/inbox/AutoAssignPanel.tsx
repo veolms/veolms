@@ -118,9 +118,7 @@ function RouteRow({
       </span>
       <MultiSelectFilter
         name={info.label}
-        buttonLabel={
-          loading ? "Loading…" : names.join(", ") || "Nobody (unassigned)"
-        }
+        buttonLabel={loading ? "Loading…" : names.join(", ") || "Nobody"}
         noun="people"
         groups={[
           {

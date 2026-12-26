@@ -179,7 +179,17 @@ for (const [size, width] of [
     academy,
   }) => {
     await page.setViewportSize({ width, height: 850 });
-    await openTheQueue(page, academy);
+    const { lag } = await openTheQueue(page, academy);
+    // A new report has nobody: the filter below leaves those out.
+    const team = await page.request.get(`${API_URL}/support/admin/team`);
+    const { data } = (await team.json()) as {
+      data: { members: { id: string }[] };
+    };
+    const given = await page.request.patch(
+      `${API_URL}/support/tickets/${lag}`,
+      { data: { assigneeId: data.members[0]!.id } },
+    );
+    expect(given.status()).toBe(200);
     await page.goto("/support-inbox");
     const search = page.getByRole("searchbox", { name: "Search reports" });
     const report = page
