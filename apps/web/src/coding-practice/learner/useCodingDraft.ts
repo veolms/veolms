@@ -126,12 +126,9 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
 
   // Kept on the device a moment after every change. Only opening a question
   // keeps nothing: that could put this copy over newer code of another tab.
-  const changed = useRef(false);
   const deviceSaveWaits = useRef(false);
   useEffect(() => {
-    // Going back to the starter is a change too, though the files are the same.
-    if (files !== initial.files) changed.current = true;
-    if (!changed.current) return undefined;
+    if (files === initial.files) return undefined;
     deviceSaveWaits.current = true;
     const timer = window.setTimeout(() => {
       deviceSaveWaits.current = false;
