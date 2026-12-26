@@ -33,6 +33,15 @@ export function LessonEditNotices({
             aria-hidden="true"
           />
           <p className="m-0 min-w-0 flex-1">{problem.message}</p>
+          {problem.kind === "changedElsewhere" ? (
+            <Button
+              className="h-8 px-3"
+              elevation="flat"
+              onClick={() => window.location.reload()}
+            >
+              Reload
+            </Button>
+          ) : null}
           <Button
             className="h-8 px-3"
             variant="quiet"

@@ -298,6 +298,14 @@ export const supportTicketCreatedEventSchema = z.strictObject({
   ticketTitle: z.string().max(200),
 });
 
+/** Someone wrote to our WhatsApp number in a chat that was read. */
+export const whatsAppMessageReceivedEventSchema = z.strictObject({
+  recipientUserIds: z.array(z.uuid()).min(1).max(200),
+  chatId: z.uuid(),
+  name: z.string().min(1).max(255),
+  preview: z.string().min(1).max(120),
+});
+
 export const quizAttemptPassedEventSchema = z.strictObject({
   recipientUserId: z.uuid(),
   courseId: z.uuid(),
@@ -427,6 +435,15 @@ export const workshopUpdatedEventSchema = z.strictObject({
   startsAt: z.iso.datetime().nullable(),
   endsAt: z.iso.datetime().nullable(),
   timeZone: z.string().nullable(),
+  /** Whom it was for before the change: they planned around the old time. */
+  audienceBefore: z
+    .strictObject({
+      courseId: z.uuid().nullable(),
+      priceMinor: z.number().int().nullable(),
+    })
+    .optional(),
+  /** Set for a meeting: worded as one, not as a workshop. */
+  meeting: z.boolean().optional(),
 });
 
 /** Someone turned off a group of emails from an email's unsubscribe link. */

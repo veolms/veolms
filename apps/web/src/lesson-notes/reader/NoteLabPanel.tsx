@@ -156,6 +156,7 @@ export function NoteLabPanel({
         runningRef.current = false;
         setRunning(null);
       }
+      if (result.cancelled) return null;
       setReport(result);
       if (scope === "visible") {
         const passed = result.tests.filter(

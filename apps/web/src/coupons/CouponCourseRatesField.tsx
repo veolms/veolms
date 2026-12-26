@@ -7,11 +7,13 @@ export interface CourseRateDraft {
   courseId: string;
   discountType: "percentage" | "fixed";
   discountValue: number | "";
+  /** The most it takes off. Not edited here, only kept. */
+  maxDiscountAmount: number | null;
 }
 
-const fieldClass = `${inputClass} h-11 rounded-xl`;
+const fieldClass = `${inputClass} h-11! rounded-xl text-sm!`;
 const selectTriggerClass =
-  "h-11! p-0! bg-transparent! shadow-none! border-0! text-sm font-medium hover:bg-transparent! flex w-full items-center justify-between";
+  "h-11! p-0! bg-transparent! shadow-none! border-0! text-sm! font-medium! hover:bg-transparent! flex w-full items-center justify-between";
 
 const rateTypeOptions: readonly [string, string][] = [
   ["percentage", "%"],
@@ -25,19 +27,19 @@ const rateTypeOptions: readonly [string, string][] = [
  */
 export function CouponCourseRatesField({
   courses,
+  titleOf,
   rates,
   onChange,
   defaultLabel,
 }: {
   /** Courses the coupon applies to, so only those can have a rate. */
   courses: ReadonlyArray<{ id: string; title: string }>;
+  titleOf: (courseId: string) => string;
   rates: readonly CourseRateDraft[];
   onChange: (rates: CourseRateDraft[]) => void;
   /** The coupon's own discount, e.g. "20%". */
   defaultLabel: string;
 }) {
-  const titleOf = (courseId: string) =>
-    courses.find((course) => course.id === courseId)?.title ?? "Course";
   const options = courses
     .filter((course) => !rates.some((rate) => rate.courseId === course.id))
     .map((course) => [course.id, course.title] as const);
@@ -51,7 +53,7 @@ export function CouponCourseRatesField({
 
   return (
     <div>
-      <span className="mb-1.5 block text-sm font-semibold text-(--text)">
+      <span className="mb-1.5 block text-[13px] font-medium text-(--text)">
         Different discount per course
       </span>
       <p className="mt-0 mb-2.5 text-[12px] text-(--muted)">
@@ -66,7 +68,7 @@ export function CouponCourseRatesField({
             return (
               <li
                 key={rate.courseId}
-                className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2"
+                className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-1.5"
               >
                 <span className="truncate text-sm text-(--text)">{title}</span>
                 <input
@@ -82,9 +84,9 @@ export function CouponCourseRatesField({
                     })
                   }
                   aria-label={`Discount for ${title}`}
-                  className={`${fieldClass} w-24`}
+                  className={`${fieldClass} w-17 px-2!`}
                 />
-                <div className={`${fieldClass} flex w-24 items-center`}>
+                <div className={`${fieldClass} flex w-23 items-center`}>
                   <ThemedSelect
                     value={rate.discountType}
                     onValueChange={(value) => {
@@ -92,12 +94,9 @@ export function CouponCourseRatesField({
                         value as CourseRateDraft["discountType"];
                       update(rate.courseId, {
                         discountType,
-                        discountValue:
-                          discountType === "percentage" &&
-                          typeof rate.discountValue === "number" &&
-                          rate.discountValue > 100
-                            ? 100
-                            : rate.discountValue,
+                        discountValue: sanitizeNumberInput(rate.discountValue, {
+                          max: discountType === "percentage" ? 100 : 100000,
+                        }),
                       });
                     }}
                     options={rateTypeOptions}
@@ -111,7 +110,7 @@ export function CouponCourseRatesField({
                   onClick={() =>
                     onChange(rates.filter((r) => r.courseId !== rate.courseId))
                   }
-                  className="flex size-8 items-center justify-center rounded-full text-(--muted) hover:bg-(--accent)/12 hover:text-(--text) cursor-pointer"
+                  className="flex h-11 w-7 items-center justify-center rounded-lg text-(--muted) hover:bg-(--accent)/12 hover:text-(--text) cursor-pointer"
                 >
                   <X size={14} weight="bold" />
                 </button>
@@ -129,7 +128,12 @@ export function CouponCourseRatesField({
             if (!courseId) return;
             onChange([
               ...rates,
-              { courseId, discountType: "percentage", discountValue: "" },
+              {
+                courseId,
+                discountType: "percentage",
+                discountValue: "",
+                maxDiscountAmount: null,
+              },
             ]);
           }}
           options={options}

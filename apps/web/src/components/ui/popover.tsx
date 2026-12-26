@@ -101,7 +101,7 @@ function PopoverContent({
       data-slot="popover-portal"
     >
       <PopoverPrimitive.Positioner
-        className="isolate z-220 outline-none"
+        className="isolate z-1600 outline-none"
         align={align}
         alignOffset={alignOffset}
         collisionPadding={

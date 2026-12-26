@@ -107,7 +107,7 @@
 }
 
 .courses-placeholder-empty p a {
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   font-weight: 650;
   text-decoration: underline;
   text-underline-offset: 2px;

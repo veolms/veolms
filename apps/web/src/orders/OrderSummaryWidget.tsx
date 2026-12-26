@@ -67,7 +67,7 @@ export function OrderSummaryWidget({
         >
           Order Summary
         </h3>
-        <span className="text-(--accent)" aria-hidden="true">
+        <span className="text-(--accent-ink,var(--accent))" aria-hidden="true">
           <ChartBar size={20} weight="duotone" />
         </span>
       </div>

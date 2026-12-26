@@ -17,8 +17,17 @@ export const inputClass =
 
 export const fieldClass = `${inputClass} h-11 rounded-xl`;
 
+/** The date field takes the colours of the fields around it (`inputClass`). */
+export const dateFieldColours =
+  "[--le-field:color-mix(in_srgb,var(--canvas)_75%,var(--surface))] [--le-field-line:color-mix(in_srgb,var(--text)_12%,transparent)]";
+
 export const selectTriggerClass =
   "h-11! p-0! bg-transparent! shadow-none! border-0! text-sm font-medium hover:bg-transparent! flex w-full items-center justify-between";
+
+/** One workshop, open in the panel beside the list. The learner's page links here too. */
+export function workshopEditPath(workshopId: string): string {
+  return `/workshops/${workshopId}/edit`;
+}
 
 /** What a card says about a workshop, in one word. */
 export type WorkshopDisplayStatus =
@@ -62,7 +71,7 @@ export function workshopStatusLabel(status: WorkshopDisplayStatus): string {
 export function workshopStatusClass(status: WorkshopDisplayStatus): string {
   switch (status) {
     case "upcoming":
-      return "bg-(--accent)/12 text-(--accent) border border-(--accent)/20";
+      return "bg-(--accent)/12 text-(--accent-ink,var(--accent)) border border-(--accent)/20";
     case "live":
       return "bg-emerald-500/12 text-emerald-500 border border-emerald-500/20";
     case "cancelled":
@@ -322,7 +331,7 @@ export function publicStateLabel(state: WorkshopPublicState): string {
 export function publicStateClass(state: WorkshopPublicState): string {
   switch (state) {
     case "live":
-      return "bg-emerald-500 text-white";
+      return "bg-emerald-700 text-white";
     case "ended":
       return "bg-black/60 text-white";
     case "upcoming":

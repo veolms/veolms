@@ -93,34 +93,63 @@ export function usePinMessage() {
   });
 }
 
+/** A message shown with your reaction before the answer: the server's version. */
+const beforeReaction = new WeakMap<ChatMessage, ChatMessage>();
+
 export function useReactToMessage() {
   const client = useQueryClient();
   const apply = useMessageResult();
+  const change = (
+    v: { roomId: string; seq: number },
+    to: (message: ChatMessage) => ChatMessage,
+  ) =>
+    client.setQueryData<ChatThread>(
+      chatKeys.messages(v.roomId),
+      (thread) =>
+        thread && {
+          ...thread,
+          messages: thread.messages.map((m) => (m.seq === v.seq ? to(m) : m)),
+        },
+    );
+  const shown = (v: { roomId: string; seq: number }) =>
+    client
+      .getQueryData<ChatThread>(chatKeys.messages(v.roomId))
+      ?.messages.find((m) => m.seq === v.seq);
   return useMutation({
-    mutationFn: (v: {
+    mutationFn: async (v: {
       roomId: string;
       seq: number;
       emoji: string | null;
       previous: string | null;
-    }) => chatService.react(v.roomId, v.seq, v.emoji),
+      /** Your reaction before this one on the message: they go in order. */
+      after: Promise<void>;
+    }) => {
+      await v.after;
+      return chatService.react(v.roomId, v.seq, v.emoji);
+    },
     // Shows at once, like WhatsApp; the answer (and the event) correct it.
     onMutate: (v) => {
-      client.setQueryData<ChatThread>(chatKeys.messages(v.roomId), (thread) => {
-        if (!thread) return thread;
-        return {
-          ...thread,
-          messages: thread.messages.map((m) => {
-            if (m.seq !== v.seq) return m;
-            const reactions = { ...m.reactions };
-            if (v.previous) {
-              reactions[v.previous] = (reactions[v.previous] ?? 1) - 1;
-              if (reactions[v.previous]! <= 0) delete reactions[v.previous];
-            }
-            if (v.emoji) reactions[v.emoji] = (reactions[v.emoji] ?? 0) + 1;
-            return { ...m, reactions };
-          }),
-        };
+      const before = shown(v);
+      change(v, (m) => {
+        const reactions = { ...m.reactions };
+        if (v.previous) {
+          reactions[v.previous] = (reactions[v.previous] ?? 1) - 1;
+          if (reactions[v.previous]! <= 0) delete reactions[v.previous];
+        }
+        if (v.emoji) reactions[v.emoji] = (reactions[v.emoji] ?? 0) + 1;
+        return { ...m, reactions };
       });
+      const optimistic = shown(v);
+      if (before && optimistic && optimistic !== before) {
+        beforeReaction.set(optimistic, beforeReaction.get(before) ?? before);
+      }
+      return optimistic;
+    },
+    // Refused (muted, offline): it did not happen, so it must not stay. A
+    // message the server has sent again since is already right.
+    onError: (_error, v, optimistic) => {
+      const server = optimistic && beforeReaction.get(optimistic);
+      if (server) change(v, (m) => (m === optimistic ? server : m));
     },
     onSuccess: ({ message }) => {
       apply(message);

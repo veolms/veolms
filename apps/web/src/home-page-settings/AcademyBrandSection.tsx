@@ -3,6 +3,7 @@ import type { AcademyBrandResponse } from "@veolms/contracts";
 import { useState, type FormEvent } from "react";
 import { Button } from "../components/Button";
 import { getApiError } from "../lib/api-error";
+import { useUnsavedOnPage } from "../editing/PageUnsaved";
 import {
   useAcademyBrand,
   useRemoveAcademyLogo,
@@ -98,6 +99,7 @@ function AcademyNameForm({
   const updateBrand = useUpdateAcademyBrand();
 
   const isDirty = name.trim() !== saved.name;
+  useUnsavedOnPage(isDirty || updateBrand.isPending);
   const problem = !name.trim() ? "Enter the academy's name." : null;
   const saveError = updateBrand.isError
     ? getApiError(updateBrand.error).message

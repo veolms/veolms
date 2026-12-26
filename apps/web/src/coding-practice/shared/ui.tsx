@@ -255,3 +255,15 @@ export function DraftLabel() {
     </span>
   );
 }
+
+/** Under a box whose text does not parse: the last value that did is kept. */
+export function InvalidValue({ id }: { id: string }) {
+  return (
+    <span
+      id={id}
+      className="text-xs font-normal leading-normal text-(--danger)"
+    >
+      Not a valid value yet, so it will not be saved.
+    </span>
+  );
+}

@@ -15,3 +15,4 @@ export { LATE_SECONDS_TO_SHED, shouldShed } from "./load-shedding.ts";
 export * from "./rate-limit-store.ts";
 export * from "./null-characters.ts";
 export * from "./route-hook-arrays.ts";
+export * from "./background-work.ts";

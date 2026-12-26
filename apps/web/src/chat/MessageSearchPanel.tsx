@@ -7,6 +7,8 @@ import { getApiError } from "../lib/api-error";
 import { useMessageSearch } from "../services/chat";
 import { DrawerHeader } from "./ChatControls";
 import { listTime } from "./chatFormat";
+import { LoadError } from "../components/LoadError";
+import { InfiniteListEnd } from "../components/InfiniteListEnd";
 
 /** The text with every match of `term` marked. */
 function highlight(text: string, term: string): ReactNode {
@@ -110,7 +112,8 @@ export function MessageSearchPanel({
           if (
             box.scrollHeight - box.scrollTop - box.clientHeight < 200 &&
             search.hasNextPage &&
-            !search.isFetchingNextPage
+            !search.isFetchingNextPage &&
+            !search.isFetchNextPageError
           ) {
             void search.fetchNextPage();
           }
@@ -120,10 +123,14 @@ export function MessageSearchPanel({
           <p className="m-0 px-6 py-10 text-center text-[0.86rem] text-(--muted)">
             Search for messages in this chat by any word in them.
           </p>
-        ) : search.isError ? (
-          <p className="m-0 px-6 py-10 text-center text-[0.86rem] text-(--muted)">
-            {getApiError(search.error).message}
-          </p>
+        ) : search.isError && !search.data ? (
+          <LoadError
+            compact
+            subject="the messages"
+            error={search.error}
+            retrying={search.isFetching}
+            onRetry={() => void search.refetch()}
+          />
         ) : search.isLoading ? (
           <p className="m-0 px-6 py-10 text-center text-[0.86rem] text-(--muted)">
             Searching…
@@ -153,7 +160,17 @@ export function MessageSearchPanel({
                 </button>
               </li>
             ))}
-            {search.isFetchingNextPage ? (
+            {search.isFetchNextPageError ? (
+              <li>
+                <InfiniteListEnd
+                  hasNextPage={search.hasNextPage}
+                  isFetchingNextPage={search.isFetchingNextPage}
+                  fetchNextPage={search.fetchNextPage}
+                  isFetchNextPageError
+                  label="messages"
+                />
+              </li>
+            ) : search.isFetchingNextPage ? (
               <li className="px-4 py-3 text-center text-[0.8rem] text-(--muted)">
                 Loading more…
               </li>

@@ -39,6 +39,11 @@ import { RadioGroup } from "./SettingsControls";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { getApiError } from "../lib/api-error";
+import {
+  isQuietAt,
+  nowMinutes,
+  type QuietHoursSchedule,
+} from "../lib/quiet-hours";
 import { cn } from "../lib/utils";
 import { useAuthStore } from "../store/auth.store";
 import { ToastNotification } from "../ToastNotification";
@@ -63,13 +68,6 @@ const LONG_SCHEDULE_MINUTES = 16 * 60;
  */
 const QHT_SHIMMER =
   "motion-safe:animate-pulse rounded-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)]";
-
-/** The recurring schedule shown in the card (minutes-of-day). */
-export interface QuietHoursSchedule {
-  start: number;
-  end: number;
-  enabled: boolean;
-}
 
 export type QuietHoursOverride =
   | { type: "timed"; startedAt: number; endsAt: number }
@@ -102,31 +100,6 @@ export interface DailyQuietHoursCardProps {
   onRetrySave?: () => void;
   onRefreshState?: () => void;
   onValidationChange?: (invalid: boolean) => void;
-}
-
-/** Minutes since midnight in a wall-clock time zone. */
-function nowMinutes(date: Date, timeZone?: string): number {
-  if (timeZone) {
-    try {
-      const parts = new Intl.DateTimeFormat("en-GB", {
-        timeZone,
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-      }).formatToParts(date);
-      const read = (type: Intl.DateTimeFormatPartTypes) =>
-        Number(parts.find((part) => part.type === type)?.value ?? 0);
-      return (
-        read("hour") * 60 +
-        read("minute") +
-        (read("second") + date.getMilliseconds() / 1000) / 60
-      );
-    } catch {
-      // Invalid zone from an API edge case: fall back to device time.
-    }
-  }
-  return date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
 }
 
 /**
@@ -199,21 +172,6 @@ function formatDuration(minutes: number, short = false): string {
   if (h) parts.push(`${h} ${h === 1 ? "hour" : "hours"}`);
   if (m || !h) parts.push(`${m} ${m === 1 ? "minute" : "minutes"}`);
   return parts.join(" ");
-}
-
-/** Whether `date` falls inside the quiet window (crossing midnight ok). */
-function isQuietAt(
-  date: Date,
-  schedule: QuietHoursSchedule,
-  timeZone?: string,
-): boolean {
-  if (!schedule.enabled) return false;
-  const minutes = nowMinutes(date, timeZone);
-  const { start, end } = schedule;
-  if (start === end) return false;
-  return start < end
-    ? minutes >= start && minutes < end
-    : minutes >= start || minutes < end;
 }
 
 function formatCountdown(ms: number): string {
@@ -1514,8 +1472,8 @@ export default function DailyQuietHoursCard({
               : hasOverride
                 ? "Updates follow your normal delivery preferences during this temporary override. Your recurring schedule is unchanged."
                 : quietNow
-                  ? "Optional notifications are quiet right now. They return automatically at the end of this window."
-                  : "Optional notifications stay quiet during this window. Your saved schedule repeats automatically every day."}
+                  ? "Nothing buzzes right now. Emails, app alerts and chat messages wait until quiet hours end; only urgent security and account alerts come through."
+                  : "Emails, app alerts and chat messages wait until quiet hours end; only urgent security and account alerts come through. This repeats every day."}
           </p>
 
           {!editing ? (
@@ -2229,6 +2187,7 @@ function QuietHoursTimeline({
           aria-hidden="true"
         />
         <span
+          ref={tipRef}
           className="qht-now__tip"
           id={nowTipId}
           data-discontinuity={discontinuous ? "true" : undefined}
@@ -2293,81 +2252,20 @@ function ConfirmTodayDialog({
 }) {
   const titleId = useId();
   const descriptionId = useId();
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const restoreFocusRef = useRef<HTMLElement | null>(null);
-  const close = useCallback(() => onClose(), [onClose]);
-  const dismiss = useBackDismiss({ open, onDismiss: close });
-
-  useEffect(() => {
-    if (!open) return;
-    restoreFocusRef.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const frame = window.requestAnimationFrame(() => {
-      dialogRef.current
-        ?.querySelector<HTMLButtonElement>('[data-autofocus="true"]')
-        ?.focus();
-    });
-    return () => {
-      window.cancelAnimationFrame(frame);
-      const opener = restoreFocusRef.current;
-      restoreFocusRef.current = null;
-      if (opener?.isConnected) opener.focus();
-    };
-  }, [open]);
-
-  // Escape closes the dialog; Tab stays inside it.
-  const onKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        dismiss(() => undefined);
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const dialog = dialogRef.current;
-      if (!dialog) return;
-      const focusable = Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((element) => !element.hasAttribute("hidden"));
-      if (focusable.length === 0) {
-        event.preventDefault();
-        return;
-      }
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      const current = document.activeElement;
-      if (event.shiftKey) {
-        if (current === first || !dialog.contains(current)) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (current === last || !dialog.contains(current)) {
-        event.preventDefault();
-        first.focus();
-      }
-    },
-    [dismiss],
-  );
-
   if (!open) return null;
 
   return createPortal(
     <ModalOverlay
       tone="page"
-      className="fixed inset-0 z-[1500] grid place-items-center p-4"
-      onKeyDown={onKeyDown}
+      className="z-[1500] grid place-items-center p-4"
+      onClose={onClose}
     >
       <div
-        ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="w-full max-w-sm overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) p-6 text-(--text) shadow-[0_20px_48px_rgb(0_0_0/50%),0_4px_16px_rgb(0_0_0/30%),inset_0_1px_0_rgb(255_255_255/8%)]"
+        className="max-h-full w-full max-w-sm overflow-y-auto rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-(--surface) p-6 text-(--text) shadow-[0_20px_48px_rgb(0_0_0/50%),0_4px_16px_rgb(0_0_0/30%),inset_0_1px_0_rgb(255_255_255/8%)]"
       >
         <div className="flex items-start gap-3">
           <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-(--accent-soft) text-(--accent-ink)">
@@ -2391,14 +2289,14 @@ function ConfirmTodayDialog({
               </strong>{" "}
               occurrence will be skipped, including any time that continues
               after midnight. Your saved schedule stays unchanged and returns
-              for the next applicable day.
+              for the next quiet hours.
             </p>
           </div>
           <button
             type="button"
             className="ml-auto grid size-7 shrink-0 place-items-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-(--text)"
             aria-label="Close"
-            onClick={() => dismiss(() => undefined)}
+            onClick={onClose}
           >
             <X size={14} aria-hidden="true" />
           </button>
@@ -2408,8 +2306,8 @@ function ConfirmTodayDialog({
             type="button"
             className="settings-action settings-action--quiet"
             disabled={busy}
-            data-autofocus="true"
-            onClick={() => dismiss(() => undefined)}
+            autoFocus
+            onClick={onClose}
           >
             Keep quiet hours
           </button>

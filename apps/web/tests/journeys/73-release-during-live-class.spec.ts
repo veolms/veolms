@@ -132,3 +132,48 @@ test("someone who only watches still gets the class after a release", async ({
   await expect.poll(() => playlistAsked).toBeGreaterThan(0);
   expect(await isSameDocument(page)).toBe(true);
 });
+
+test("a class stream that failed leaves no player behind once it is closed", async ({
+  page,
+  academy,
+}) => {
+  // Unreadable, so each try of the player fails at once.
+  await page.route(`${PLAYLIST_URL}**`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/vnd.apple.mpegurl",
+      headers: { "access-control-allow-origin": "*" },
+      body: "not ready",
+    }),
+  );
+  // Every player listens for the connection coming back until it is gone.
+  await page.addInitScript(() => {
+    const counted = window as Window & { onlineListeners?: number };
+    counted.onlineListeners = 0;
+    const { addEventListener, removeEventListener } = window;
+    window.addEventListener = (...args: unknown[]) => {
+      if (args[0] === "online") counted.onlineListeners! += 1;
+      Reflect.apply(addEventListener, window, args);
+    };
+    window.removeEventListener = (...args: unknown[]) => {
+      if (args[0] === "online") counted.onlineListeners! -= 1;
+      Reflect.apply(removeEventListener, window, args);
+    };
+  });
+  const listeners = () =>
+    page.evaluate(
+      () => (window as Window & { onlineListeners?: number }).onlineListeners!,
+    );
+
+  await openClassThatIsOn(page, academy, "viewer");
+  const watch = page.getByRole("button", { name: "Watch the class" });
+  await expect(watch).toBeEnabled();
+  const before = await listeners();
+  await watch.click();
+  await expect(page.getByText("The class stream is starting…")).toBeVisible({
+    timeout: 30_000,
+  });
+  // The stand-in call never answers, so the page goes back to waiting.
+  await expect(watch).toBeVisible({ timeout: 45_000 });
+  await expect.poll(listeners).toBe(before);
+});

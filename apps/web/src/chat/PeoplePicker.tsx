@@ -2,6 +2,7 @@ import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useState } from "react";
 
+import { LoadError } from "../components/LoadError";
 import { useDebounce } from "../hooks/useDebounce";
 import { useChatCandidates } from "../services/chat";
 import { teamBadge } from "../team/teamBadge";
@@ -84,6 +85,14 @@ export function PeoplePicker({
       />
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {candidates.isLoading ? <ChatListSkeleton /> : null}
+        {candidates.isError && !candidates.data ? (
+          <LoadError
+            compact
+            subject="people"
+            error={candidates.error}
+            onRetry={() => void candidates.refetch()}
+          />
+        ) : null}
         <ul className="m-0 list-none p-0">
           {people.map((p) => {
             const on = picked.some((x) => x.id === p.id);
@@ -115,7 +124,7 @@ export function PeoplePicker({
                     <Check
                       size={20}
                       weight="bold"
-                      className="shrink-0 text-(--accent)"
+                      className="shrink-0 text-(--accent-ink,var(--accent))"
                       aria-hidden="true"
                     />
                   ) : null}

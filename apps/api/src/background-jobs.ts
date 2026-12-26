@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
+import { runBackgroundScopes } from "@veolms/api-core";
 import { config } from "./config.ts";
 import type { AppServices } from "./services/index.ts";
 import { systemClock, type Clock } from "./lib/clock.ts";
@@ -16,13 +17,18 @@ import {
 } from "./modules/commerce/webhooks/payment-event.queue.ts";
 import { CommerceFulfillmentScheduler } from "./modules/commerce/fulfillment/fulfillment.scheduler.ts";
 import { LearningReminderWorker } from "./modules/learning-progress/learning-reminder.worker.ts";
+import { liveServiceFor } from "./modules/live/live.factory.ts";
 import { WorkshopReminderWorker } from "./modules/workshops/workshop-reminder.worker.ts";
 import { createWorkshopsService } from "./modules/workshops/workshops.service.ts";
+import { createMarketingSender } from "./modules/marketing/marketing-sender.ts";
 import { createMediaService } from "./modules/media/media.service.ts";
 import { createAuthorizationService } from "./modules/authorization/authorization.service.ts";
 import { createWorkshopInviteBuilder } from "./modules/workshops/workshop-invites.ts";
 import {
+  forgetWorkshopReminder,
+  isCancelledMeeting,
   listAllLearnerUserIds,
+  isWorkshopReminderCurrent,
   listWorkshopAudienceUserIds,
 } from "./modules/workshops/workshop-audience.ts";
 import { listPlatformPermissionHolderIds } from "./modules/authorization/authorization.repository.ts";
@@ -41,7 +47,16 @@ import {
 } from "./modules/chat/index.ts";
 import { createTaskReminders } from "./modules/tasks/tasks.reminder.ts";
 import { createStorageService } from "./modules/storage/index.ts";
+import {
+  purgeOldVisits,
+  VISITS_PAST_KEEPING,
+} from "./modules/campaign-tracking/index.ts";
 import { createWhatsAppService } from "./modules/whatsapp/index.ts";
+import {
+  createWhatsAppCampaignSender,
+  createWhatsAppMarketingContext,
+  createWhatsAppMarketingWebhookListener,
+} from "./modules/whatsapp-marketing/index.ts";
 import { startYoutubeImportWorker } from "./modules/media/youtube-import/youtube-import.worker.ts";
 import { startQuestionJobsWorker } from "./modules/question-ai/question-jobs.worker.ts";
 import { startWrittenGradingWorker } from "./modules/quizzes/grading/written-grading.worker.ts";
@@ -66,6 +81,7 @@ import { getDatabasePoolMetrics } from "@veolms/database";
 import * as webhookRepo from "./modules/commerce/webhooks/webhook.repository.ts";
 import * as outboxRepo from "./events/outbox.repository.ts";
 import * as notificationRepo from "./modules/notifications/notifications.repository.ts";
+import { isChatUnread } from "./modules/whatsapp-chats/chats.repository.ts";
 
 export interface BackgroundJobsOptions {
   database: Kysely<Database>;
@@ -131,10 +147,12 @@ export function registerBackgroundJobs(
     authorization: createAuthorizationService(database),
     paymentGateways: services.paymentGateways,
   });
+  const live = liveServiceFor(app, { database, services });
   const workshopReminderWorker = new WorkshopReminderWorker({
     database,
     logger: app.log,
     markReadyRecordings: (now) => workshopsService.markReadyRecordings(now),
+    closeCancelledRooms: () => live.closeCancelledRooms(),
   });
   workshopReminderWorker.start();
 
@@ -168,10 +186,17 @@ export function registerBackgroundJobs(
     ? startWhatsAppSweep(app, database, services)
     : null;
 
+  // WhatsApp offers: off unless an operator turns it on.
+  const stopWhatsAppCampaigns = config.WHATSAPP_MARKETING_ENABLED
+    ? startWhatsAppCampaigns(app, database, services)
+    : null;
+
   const stopStorageRecount =
     config.STORAGE_RECOUNT_INTERVAL_MINUTES > 0
       ? startStorageRecount(app, database)
       : null;
+
+  const stopVisitCleanup = startVisitCleanup(app, database);
 
   // "Import from YouTube": off unless an operator turns it on, because it
   // downloads and packages video on this host.
@@ -256,7 +281,9 @@ export function registerBackgroundJobs(
     await stopChatRetention?.();
     await stopChatTaskReminders?.();
     await stopStorageRecount?.();
+    await stopVisitCleanup();
     await stopWhatsAppSweep?.();
+    await stopWhatsAppCampaigns?.();
     await stopYoutubeImportWorker?.();
     await stopQuestionJobsWorker();
     await stopWrittenGradingWorker();
@@ -288,6 +315,7 @@ function startWhatsAppSweep(
     database,
     services,
     logger: app.log,
+    listener: createWhatsAppMarketingWebhookListener(),
   });
   let stopped = false;
   let activeCycle: Promise<void> | null = null;
@@ -328,6 +356,56 @@ function startWhatsAppSweep(
   };
 
   const timer = setInterval(runCycle, WHATSAPP_SWEEP_INTERVAL_MS);
+  timer.unref();
+
+  return async () => {
+    stopped = true;
+    clearInterval(timer);
+    await activeCycle;
+  };
+}
+
+const WHATSAPP_CAMPAIGN_JOB = "whatsapp-campaigns";
+const WHATSAPP_CAMPAIGN_INTERVAL_MS = 60_000;
+
+/**
+ * Every minute, sends the next batch of WhatsApp campaign messages. Every API
+ * server runs it; an advisory lock lets one send at a time.
+ */
+function startWhatsAppCampaigns(
+  app: FastifyInstance,
+  database: Kysely<Database>,
+  services: AppServices,
+): () => Promise<void> {
+  const sender = createWhatsAppCampaignSender(
+    createWhatsAppMarketingContext({ database, services, logger: app.log }),
+  );
+  let stopped = false;
+  let activeCycle: Promise<void> | null = null;
+
+  const runCycle = () => {
+    if (stopped || activeCycle) return;
+    activeCycle = (async () => {
+      try {
+        const sent = await sender.runOnce();
+        if (sent > 0) {
+          app.log.info(
+            { job: WHATSAPP_CAMPAIGN_JOB, sent },
+            "Sent WhatsApp campaign messages",
+          );
+        }
+      } catch (error) {
+        app.log.error(
+          { err: error, job: WHATSAPP_CAMPAIGN_JOB },
+          "WhatsApp campaign sending failed",
+        );
+      }
+    })().finally(() => {
+      activeCycle = null;
+    });
+  };
+
+  const timer = setInterval(runCycle, WHATSAPP_CAMPAIGN_INTERVAL_MS);
   timer.unref();
 
   return async () => {
@@ -488,6 +566,60 @@ function startStorageRecount(
     runCycle,
     config.STORAGE_RECOUNT_INTERVAL_MINUTES * 60 * 1000,
   );
+  timer.unref();
+
+  return async () => {
+    stopped = true;
+    clearTimeout(first);
+    clearInterval(timer);
+    await activeCycle;
+  };
+}
+
+const VISIT_CLEANUP_JOB = "site-visit-cleanup";
+const VISIT_CLEANUP_FIRST_RUN_MS = 10 * 60 * 1000;
+const VISIT_CLEANUP_BATCH = 5_000;
+
+/**
+ * Once a day, deletes visits older than 13 months, a few thousand at a time.
+ * Every instance runs its own timer; that is safe (each batch only removes
+ * rows still there).
+ */
+function startVisitCleanup(
+  app: FastifyInstance,
+  database: Kysely<Database>,
+): () => Promise<void> {
+  let stopped = false;
+  let activeCycle: Promise<void> | null = null;
+
+  const runCycle = () => {
+    if (stopped || activeCycle) return;
+    activeCycle = (async () => {
+      try {
+        await runBackgroundScopes(
+          VISIT_CLEANUP_JOB,
+          async () => {
+            let deleted: number;
+            do {
+              deleted = await purgeOldVisits(database, VISIT_CLEANUP_BATCH);
+            } while (!stopped && deleted === VISIT_CLEANUP_BATCH);
+          },
+          { table: "site_visits", due: VISITS_PAST_KEEPING },
+        );
+      } catch (error) {
+        app.log.error(
+          { err: error, job: VISIT_CLEANUP_JOB },
+          "Visit clean-up failed",
+        );
+      }
+    })().finally(() => {
+      activeCycle = null;
+    });
+  };
+
+  const first = setTimeout(runCycle, VISIT_CLEANUP_FIRST_RUN_MS);
+  first.unref();
+  const timer = setInterval(runCycle, DAY_MS);
   timer.unref();
 
   return async () => {
@@ -798,6 +930,12 @@ function startInlineNotificationLoop(
     email: services.email,
     logger: app.log,
     config,
+    marketing: createMarketingSender({
+      database,
+      email: services.email,
+      logger: app.log,
+      config,
+    }),
     push: createPushPipeline({
       database,
       logger: app.log,
@@ -827,13 +965,23 @@ function startInlineNotificationLoop(
             .where("course_id", "=", courseId)
             .executeTakeFirst()
         )?.quiz_notifications_enabled === true,
-      listWorkshopRegistrantUserIds: (workshopId) =>
-        listWorkshopAudienceUserIds(database, workshopId, (courseId) =>
-          audience.listActiveUserIdsForCourse(courseId),
+      listWorkshopRegistrantUserIds: (workshopId, before) =>
+        listWorkshopAudienceUserIds(
+          database,
+          workshopId,
+          (courseId) => audience.listActiveUserIdsForCourse(courseId),
+          before,
         ),
+      isWorkshopReminderCurrent: (reminder) =>
+        isWorkshopReminderCurrent(database, reminder),
+      forgetWorkshopReminder: (claim) =>
+        forgetWorkshopReminder(database, claim),
+      isCancelledMeeting: (workshopId) =>
+        isCancelledMeeting(database, workshopId),
       listAllLearnerUserIds: () => listAllLearnerUserIds(database),
       listPermissionHolderUserIds: (permissionKey) =>
         listPlatformPermissionHolderIds(database, permissionKey),
+      isWhatsAppChatUnread: (chatId) => isChatUnread(database, chatId),
     },
     recipients: {
       findRecipient: async (userId) => {

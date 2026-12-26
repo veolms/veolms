@@ -121,7 +121,7 @@ export function MiniPlayerCloseControl({
     return (
       <PlayerIconButton
         label="Close mini player"
-        className="!size-9 !rounded-full !bg-black/54 text-white backdrop-blur-md"
+        className="!size-9 !rounded-full !bg-black/54 text-white"
         icon={<CloseIcon size={20} />}
         onClick={onClose}
       />
@@ -315,7 +315,7 @@ export function MiniPlayerControls({
           aria-hidden={ready ? undefined : true}
         >
           <PlayButton
-            className="!size-9 !rounded-full !bg-black/62 shadow-lg backdrop-blur-md"
+            className="!size-9 !rounded-full !bg-black/62 shadow-lg"
             iconSize={20}
           />
         </div>

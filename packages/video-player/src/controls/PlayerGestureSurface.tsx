@@ -85,13 +85,18 @@ export function PlayerGestureSurface({
 }: PlayerGestureSurfaceProps) {
   const controller = usePlayerController();
   const mobileInteraction = usePlayerMobileInteraction();
-  const { ready, zoomGestureActive } = usePlayerState(
+  const { ready, swipeAdjusting, zoomGestureActive } = usePlayerState(
     ({ media, ui }) => ({
       ready: media.lifecycle === "ready",
+      // A volume or brightness swipe is under way (it shows its own level).
+      swipeAdjusting:
+        ui.hud?.variant === "swipe-volume" ||
+        ui.hud?.variant === "swipe-brightness",
       zoomGestureActive: ui.zoom.gestureActive,
     }),
     (left, right) =>
       left.ready === right.ready &&
+      left.swipeAdjusting === right.swipeAdjusting &&
       left.zoomGestureActive === right.zoomGestureActive,
   );
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -303,6 +308,20 @@ export function PlayerGestureSurface({
   useEffect(() => {
     if (zoomGestureActive) cancelCompetingGestures();
   }, [cancelCompetingGestures, zoomGestureActive]);
+
+  // A swipe along the edge that sets the volume or brightness is not a long
+  // press: its moves never reach this surface (the swipe takes them), so the
+  // press's timer ran out under the finger and the video went to 2x. Once
+  // the swipe shows its level, the press is cancelled, and a 2x that had
+  // already begun ends. Only a press that stays put and does not swipe holds
+  // the video at 2x.
+  useEffect(() => {
+    if (!swipeAdjusting) return;
+    clearLongPressTimer();
+    pointerPressRef.current = null;
+    touchGestureRef.current = null;
+    endBoost();
+  }, [clearLongPressTimer, endBoost, swipeAdjusting]);
 
   // Positions are read in the player's own axes: a player turned a quarter
   // for a page full screen has its left half at the top of the screen.

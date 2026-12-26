@@ -11,6 +11,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 
 import { CHAT_UPLOAD_LEARNER_MAX_BYTES } from "@veolms/contracts";
+import { sql } from "kysely";
 
 import {
   signedInAdmin,
@@ -321,6 +322,31 @@ await test("edit, delete for everyone or for me, and reactions", async () => {
   );
   assert.deepEqual(await whoReacted(b.client), [[b.userId, "👍"]]);
 
+  // Yours is there however many reacted after you: the list stops at 200.
+  await sql`
+    with crowd as (
+      insert into users (id, email, username, display_name)
+      select gen_random_uuid(), 'crowd' || i || '@flow.test', 'chat_crowd_' || i, 'Crowd ' || i
+      from generate_series(1, 200) as i returning id
+    )
+    insert into chat_reactions (room_id, seq, user_id, emoji, created_at)
+    select ${roomId}, ${mine.seq}, id, '👍', now() + interval '1 minute'
+    from crowd
+  `.execute(flow.database);
+  try {
+    const people = await whoReacted(b.client);
+    assert.equal(people.length, 200);
+    assert.deepEqual(people[0], [b.userId, "👍"]);
+  } finally {
+    await sql`
+      delete from chat_reactions where user_id in
+        (select id from users where username like 'chat_crowd_%')
+    `.execute(flow.database);
+    await sql`delete from users where username like 'chat_crowd_%'`.execute(
+      flow.database,
+    );
+  }
+
   ok(
     await b.client.delete(
       `/v1/chat/rooms/${roomId}/messages/${mine.seq}?for=me`,
@@ -513,6 +539,17 @@ await test("private chats: only where allowed, as a request first; blocks stop t
   refused(await send(a.client, dm, "are you there"), 403, "CHAT_BLOCKED");
   ok(await b.client.delete(`/v1/chat/blocks/${a.userId}`));
   ok(await send(a.client, dm, "unblocked"), 201);
+
+  // Learners write there only while the course's group allows it.
+  const allowDirect = (directMessagesAllowed: boolean) =>
+    admin.patch(`/v1/chat/rooms/${roomId}/settings`, { directMessagesAllowed });
+  ok(await allowDirect(false));
+  refused(
+    await send(a.client, dm, "still there?"),
+    403,
+    "CHAT_DIRECT_NOT_ALLOWED",
+  );
+  ok(await allowDirect(true));
   refused(
     await c.client.get(`/v1/chat/rooms/${dm}/messages`),
     403,

@@ -121,7 +121,7 @@ function previewCardLeft(position: number): string {
 
 /**
  * The time pill: a little dark and see-through, fully rounded, with no blur
- * behind it (the user's call: only Frost's glass blurs). Other themes draw
+ * behind it (the user's call: only Veo Player's glass blurs). Other themes draw
  * it in their own surface, outline and corners (see the theme kit).
  */
 const PREVIEW_TIME_PILL_CLASS =

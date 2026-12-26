@@ -41,6 +41,10 @@ export interface PopoverMenuProps {
   menuLabel?: string;
   /** What the sheet shows as its title (default: the menu label). */
   sheetTitle?: ReactNode;
+  /** How tall the popover may grow, in px, room allowing (default 384). */
+  popoverMaxHeight?: number;
+  /** The sheet's title is not drawn (the content has a header of its own). */
+  sheetTitleHidden?: boolean;
   /**
    * `side` fills the player's height along its right edge instead of
    * opening beside the trigger; `corner` opens above the trigger's row but
@@ -137,6 +141,7 @@ function measurePopoverPanelLayout(
   trigger: HTMLElement,
   side: PopoverMenuSide,
   align: PopoverMenuAlign,
+  maxHeightCapPx = popoverMaxHeightCapPx,
 ): PopoverPanelLayout | null {
   const host = getPopoverOverlayHost(trigger);
   if (!host) return null;
@@ -162,7 +167,7 @@ function measurePopoverPanelLayout(
       cornerRight,
       top: triggerRect.bottom - hostRect.top + popoverGapPx,
       maxHeight: Math.min(
-        popoverMaxHeightCapPx,
+        maxHeightCapPx,
         Math.max(
           popoverMinHeightPx,
           playerRect.bottom -
@@ -180,7 +185,7 @@ function measurePopoverPanelLayout(
     cornerRight,
     bottom: hostRect.bottom - triggerRect.top + popoverGapPx,
     maxHeight: Math.min(
-      popoverMaxHeightCapPx,
+      maxHeightCapPx,
       Math.max(
         popoverMinHeightPx,
         triggerRect.top - playerRect.top - popoverGapPx - popoverEdgePadPx,
@@ -193,6 +198,8 @@ const mobileSheetPanelClass =
   "pointer-events-auto inset-x-0 bottom-0 z-180 flex max-h-[min(82dvh,36rem)] w-full flex-col overflow-hidden rounded-t-2xl border-0 text-(--video-player-menu-text) shadow-[0_-18px_48px_rgba(0,0,0,0.38)] transition-[transform,height,border-radius] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus:outline-none motion-reduce:transition-none";
 
 const mobileSheetDismissDistance = 72;
+/** The share of the sheet's height it is pulled down by to close. */
+const mobileSheetDismissFraction = 0.5;
 /** A finger that moved less than this was a tap, not a drag. */
 const mobileSheetTapSlop = 6;
 /** Leaving at this speed (px/ms) closes or steps the sheet however short the drag. */
@@ -219,6 +226,8 @@ export function PopoverMenu({
   panelTheme,
   placement = "anchored",
   sheetTitle,
+  popoverMaxHeight,
+  sheetTitleHidden = false,
   side = "top",
   trigger,
   triggerClassName,
@@ -247,6 +256,9 @@ export function PopoverMenu({
   const [mobileSheetDragOffset, setMobileSheetDragOffset] = useState(0);
   const [mobileSheetDragging, setMobileSheetDragging] = useState(false);
   const [mobileSheetExpanded, setMobileSheetExpanded] = useState(false);
+  const [mobileSheetDragMaxHeight, setMobileSheetDragMaxHeight] = useState<
+    number | null
+  >(null);
   const [mobileSheetDragStartHeight, setMobileSheetDragStartHeight] = useState<
     number | null
   >(null);
@@ -301,7 +313,14 @@ export function PopoverMenu({
         : initialFocusRef.current === "first"
           ? items[0]
           : (selected ?? items[0]);
-    target?.focus();
+    // Focusing a row scrolls the sheet's list to it; the sheet opens at its
+    // top, title showing, whichever row has the focus.
+    target?.focus({ preventScroll: isMobileSheet });
+    if (isMobileSheet) {
+      const list =
+        panelRef.current?.querySelector<HTMLElement>('[role="menu"]');
+      if (list) list.scrollTop = 0;
+    }
     initialFocusRef.current = "selected";
   }, [getItems, isMobileSheet, isOpen]);
 
@@ -311,7 +330,9 @@ export function PopoverMenu({
     if (!trigger) return;
 
     const update = () => {
-      setPanelLayout(measurePopoverPanelLayout(trigger, side, align));
+      setPanelLayout(
+        measurePopoverPanelLayout(trigger, side, align, popoverMaxHeight),
+      );
     };
     update();
     const observed =
@@ -330,7 +351,7 @@ export function PopoverMenu({
       // covers every way the anchored panel stops being shown.
       setPanelLayout(null);
     };
-  }, [align, isMobileSheet, isOpen, side]);
+  }, [align, isMobileSheet, isOpen, popoverMaxHeight, side]);
 
   useEffect(() => {
     if (!isOpen || isMobileSheet) return;
@@ -445,6 +466,10 @@ export function PopoverMenu({
   };
 
   const expandableSheet = isMobileSheet && mobileSheetExpandable;
+  const collapsedSheetHeight =
+    typeof mobileSheetStyle?.height === "number"
+      ? mobileSheetStyle.height
+      : null;
 
   const handleMobileSheetDragStart = (
     event: ReactPointerEvent<HTMLDivElement>,
@@ -462,8 +487,17 @@ export function PopoverMenu({
     setMobileSheetDragStartHeight(
       panelRef.current ? playerRectOf(panelRef.current).height : null,
     );
+    // A sheet held in the player grows to the player's height, not the page's.
+    const host = panelRef.current?.parentElement;
+    setMobileSheetDragMaxHeight(
+      isContainedMobileSheet && host ? playerRectOf(host).height : null,
+    );
     setMobileSheetDragging(true);
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // A drag fed from touches (see below) has no pointer to capture.
+    }
   };
 
   const handleMobileSheetDragMove = (
@@ -506,8 +540,19 @@ export function PopoverMenu({
         : (drag.lastY - drag.previousY) /
           Math.max(1, drag.lastTime - drag.previousTime);
     // Far enough, or flicked: a quick short drag counts as a long one.
+    // Like the app's other bottom drawers: pulled down past half of the
+    // sheet, or flicked. A short, slow pull springs back.
+    const sheetHeight =
+      mobileSheetDragStartHeight ??
+      (panelRef.current ? playerRectOf(panelRef.current).height : 0);
+    const downDistance = Math.max(
+      mobileSheetDismissDistance,
+      (mobileSheetExpanded && collapsedSheetHeight !== null
+        ? sheetHeight - collapsedSheetHeight
+        : sheetHeight) * mobileSheetDismissFraction,
+    );
     const wentDown =
-      dragDelta >= mobileSheetDismissDistance ||
+      dragDelta >= downDistance ||
       (dragDelta > mobileSheetTapSlop && speed >= mobileSheetFlickSpeed);
     const wentUp =
       dragDelta <= -mobileSheetDismissDistance ||
@@ -535,15 +580,126 @@ export function PopoverMenu({
     setMobileSheetDragOffset(0);
   };
 
+  // The whole sheet pulls down, not only its grip and title: a finger that
+  // goes down on the list while it is at its top (or has nothing to scroll)
+  // drags the sheet instead. Touches are watched here because a list that
+  // scrolls would otherwise take the gesture for itself.
+  const sheetDragBridgeRef = useRef({
+    start: handleMobileSheetDragStart,
+    move: handleMobileSheetDragMove,
+    finish: finishMobileSheetDrag,
+  });
+  useEffect(() => {
+    sheetDragBridgeRef.current = {
+      start: handleMobileSheetDragStart,
+      move: handleMobileSheetDragMove,
+      finish: finishMobileSheetDrag,
+    };
+  });
+  useEffect(() => {
+    if (!isOpen || !isMobileSheet) return undefined;
+    const list = panelRef.current?.querySelector<HTMLElement>('[role="menu"]');
+    if (!list) return undefined;
+    let touch: {
+      id: number;
+      startX: number;
+      startY: number;
+      active: boolean;
+    } | null = null;
+    const asPointer = (
+      point: { clientX: number; clientY: number },
+      id: number,
+      timeStamp: number,
+    ) =>
+      ({
+        pointerId: id,
+        clientX: point.clientX,
+        clientY: point.clientY,
+        timeStamp,
+        currentTarget: list,
+      }) as unknown as ReactPointerEvent<HTMLDivElement>;
+    const find = (event: TouchEvent, id: number) =>
+      Array.from(event.changedTouches).find((item) => item.identifier === id);
+    const onStart = (event: TouchEvent) => {
+      const first = event.touches[0];
+      if (
+        event.touches.length !== 1 ||
+        !first ||
+        (event.target as Element | null)?.closest(
+          // The title is a handle of its own; a slider keeps its touches.
+          "[data-sheet-handle], input[type='range'], [data-playback-rate-ticks]",
+        )
+      ) {
+        touch = null;
+        return;
+      }
+      touch = {
+        id: first.identifier,
+        startX: first.clientX,
+        startY: first.clientY,
+        active: false,
+      };
+    };
+    const onMove = (event: TouchEvent) => {
+      if (!touch) return;
+      const point = find(event, touch.id);
+      if (!point) return;
+      if (!touch.active) {
+        const deltaY = point.clientY - touch.startY;
+        if (Math.abs(deltaY) <= mobileSheetTapSlop) return;
+        const scrollable = list.scrollHeight > list.clientHeight + 1;
+        // Down from the top of the list, or any way when it does not scroll.
+        if (scrollable && !(list.scrollTop <= 0 && deltaY > 0)) {
+          touch = null;
+          return;
+        }
+        touch.active = true;
+        sheetDragBridgeRef.current.start(
+          asPointer(
+            { clientX: touch.startX, clientY: touch.startY },
+            touch.id,
+            event.timeStamp,
+          ),
+        );
+      }
+      if (event.cancelable) event.preventDefault();
+      sheetDragBridgeRef.current.move(
+        asPointer(point, touch.id, event.timeStamp),
+      );
+    };
+    const onEnd = (cancelled: boolean) => (event: TouchEvent) => {
+      if (!touch) return;
+      const point = find(event, touch.id);
+      if (!point) return;
+      const wasActive = touch.active;
+      const id = touch.id;
+      touch = null;
+      if (wasActive) {
+        sheetDragBridgeRef.current.finish(
+          asPointer(point, id, event.timeStamp),
+          cancelled,
+        );
+      }
+    };
+    const onEndNormal = onEnd(false);
+    const onCancel = onEnd(true);
+    list.addEventListener("touchstart", onStart, { passive: true });
+    list.addEventListener("touchmove", onMove, { passive: false });
+    list.addEventListener("touchend", onEndNormal);
+    list.addEventListener("touchcancel", onCancel);
+    return () => {
+      list.removeEventListener("touchstart", onStart);
+      list.removeEventListener("touchmove", onMove);
+      list.removeEventListener("touchend", onEndNormal);
+      list.removeEventListener("touchcancel", onCancel);
+    };
+  }, [isMobileSheet, isOpen]);
+
   const positionClass = classNames(
     side === "top" ? "bottom-full mb-2" : "top-full mt-2",
     align === "start" ? "left-0" : "right-0",
   );
   const resolvedMenuLabel = menuLabel ?? label;
-  const collapsedSheetHeight =
-    typeof mobileSheetStyle?.height === "number"
-      ? mobileSheetStyle.height
-      : null;
   /** Live height while an expandable sheet is being dragged taller or shorter. */
   const sheetDragHeight = (() => {
     if (
@@ -561,7 +717,7 @@ export function PopoverMenu({
     return Math.max(
       collapsedSheetHeight ?? 0,
       Math.min(
-        window.innerHeight,
+        mobileSheetDragMaxHeight ?? window.innerHeight,
         mobileSheetDragStartHeight - mobileSheetDragOffset,
       ),
     );
@@ -608,7 +764,9 @@ export function PopoverMenu({
             : {}),
         ...(isMobileSheet ? mobileSheetStyle : undefined),
         ...(isMobileSheet && mobileSheetExpanded
-          ? { height: "100dvh", maxHeight: "100dvh" }
+          ? isContainedMobileSheet
+            ? { height: "100%", maxHeight: "100%" }
+            : { height: "100dvh", maxHeight: "100dvh" }
           : undefined),
         ...(sheetDragHeight !== null
           ? { height: sheetDragHeight, maxHeight: "none" }
@@ -640,15 +798,14 @@ export function PopoverMenu({
       onKeyDown={handleMenuKeyDown}
     >
       {isMobileSheet ? (
-        // The header floats over the top of the list (the list starts
-        // under it, see its top padding): frosted rather than solid, so
-        // rows show faintly as they pass behind, and with a soft edge
-        // below so they fade out instead of being cut off in a line.
+        // Only the grip stays at the top, to drag the sheet by. The title is
+        // the first thing in the list and scrolls away with it.
         <div
           data-video-player-mobile-sheet-drag-handle=""
-          // At least 44px, grown to fit where the theme's title is tall,
-          // so the grip always keeps its room above it.
-          className="relative z-10 -mb-11 flex min-h-11 shrink-0 touch-none cursor-grab flex-col items-center justify-center gap-1 bg-[color-mix(in_srgb,var(--video-player-menu-solid-surface,rgb(11_11_13))_62%,transparent)] px-5 pb-1.5 pt-2.5 backdrop-blur-md after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-5 after:bg-linear-to-b after:from-[color-mix(in_srgb,var(--video-player-menu-solid-surface,rgb(11_11_13))_62%,transparent)] after:to-transparent after:content-[''] active:cursor-grabbing"
+          className={classNames(
+            "relative z-10 flex shrink-0 touch-none cursor-grab items-center justify-center px-5 active:cursor-grabbing",
+            expandableSheet ? "min-h-4 pb-0 pt-2" : "min-h-6 pb-1 pt-2.5",
+          )}
           onPointerDown={handleMobileSheetDragStart}
           onPointerMove={handleMobileSheetDragMove}
           onPointerUp={finishMobileSheetDrag}
@@ -657,24 +814,32 @@ export function PopoverMenu({
           <span
             aria-hidden="true"
             data-video-player-sheet-grip=""
-            // shrink-0: the header is a fixed-height column, and where the
-            // theme's title is tall (YouTube) the grip would give way first.
             className="h-1 w-12 shrink-0 rounded-full bg-[color-mix(in_srgb,var(--video-player-menu-text,#fff)_34%,transparent)]"
           />
-          <div
-            id={`${menuId}-title`}
-            className="w-full text-left text-lg font-semibold tracking-[-0.01em] text-(--video-player-menu-text)"
-          >
-            {sheetTitle ?? resolvedMenuLabel}
-          </div>
         </div>
       ) : null}
       {isMobileSheet ? (
         <div
           role="menu"
           aria-label={resolvedMenuLabel}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-[3.25rem] pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         >
+          <div
+            id={`${menuId}-title`}
+            // The title is a handle too, like the grip above it.
+            data-sheet-handle=""
+            className={classNames(
+              sheetTitleHidden && "sr-only",
+              "touch-none cursor-grab px-3 text-left text-lg font-semibold tracking-[-0.01em] text-(--video-player-menu-text) active:cursor-grabbing",
+              expandableSheet ? "pt-0.5 pb-1" : "pt-1 pb-2",
+            )}
+            onPointerDown={handleMobileSheetDragStart}
+            onPointerMove={handleMobileSheetDragMove}
+            onPointerUp={finishMobileSheetDrag}
+            onPointerCancel={(event) => finishMobileSheetDrag(event, true)}
+          >
+            {sheetTitle ?? resolvedMenuLabel}
+          </div>
           {typeof children === "function"
             ? children({ close: closeMenu, sheet: isMobileSheet })
             : children}

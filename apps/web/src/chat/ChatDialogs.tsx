@@ -9,52 +9,47 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "../lib/utils";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import { ChatIconTheme } from "./ChatControls";
 import { CHAT_THEME } from "./chatTheme";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
 
-/** A centred dialog in WhatsApp's shape: title, text, actions right-aligned. */
+/**
+ * A centred dialog in WhatsApp's shape: title, text, actions right-aligned.
+ * On a short screen the body scrolls; the title and `footer` stay.
+ */
 export function ChatDialog({
   title,
   children,
+  footer,
   onClose,
 }: {
   title: string;
   children: ReactNode;
+  footer?: ReactNode;
   onClose: () => void;
 }) {
-  useBackDismiss({ open: true, onDismiss: onClose });
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
     panelRef.current
       ?.querySelector<HTMLElement>("button, input, select, textarea")
       ?.focus();
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  }, []);
   return createPortal(
     <ChatIconTheme>
-      <ModalOverlay
-        className={cn("z-250 bg-black/50", CHAT_THEME)}
-        onClick={onClose}
-      >
+      <ModalOverlay className={cn("bg-black/50", CHAT_THEME)} onClose={onClose}>
         <div
           ref={panelRef}
           role="dialog"
           aria-modal="true"
           aria-label={title}
-          className="w-full max-w-md rounded-2xl bg-(--surface) p-6 text-(--text) shadow-[0_24px_60px_rgb(0_0_0/0.45)]"
-          onClick={(event) => event.stopPropagation()}
+          className="flex max-h-full w-full max-w-md flex-col rounded-2xl bg-(--surface) p-6 text-(--text) shadow-[0_24px_60px_rgb(0_0_0/0.45)]"
         >
-          <h2 className="m-0 mb-3 text-lg font-semibold">{title}</h2>
-          {children}
+          <h2 className="m-0 mb-3 shrink-0 text-lg font-semibold">{title}</h2>
+          {/* The side room keeps focus rings from being cut off. */}
+          <div className="-mx-2 min-h-0 overflow-y-auto overscroll-contain px-2">
+            {children}
+          </div>
+          {footer ? <div className="shrink-0">{footer}</div> : null}
         </div>
       </ModalOverlay>
     </ChatIconTheme>,
@@ -90,20 +85,22 @@ export function ClearChatDialog({
         mode === "delete" ? `Delete chat with ${name}?` : "Clear this chat?"
       }
       onClose={onClose}
+      footer={
+        <div className="mt-6 flex justify-end gap-2">
+          <button type="button" className={pill} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className={dangerPill} onClick={onConfirm}>
+            {mode === "delete" ? "Delete chat" : "Clear chat"}
+          </button>
+        </div>
+      }
     >
       <p className="m-0 text-[0.9rem] leading-relaxed text-(--text-secondary)">
         {mode === "delete"
           ? "It is removed from your chats, with its messages, on all your devices. They keep their copy. If either of you writes again, it comes back with the new messages only."
           : "All messages are removed for you, on all your devices. Others in the chat keep theirs."}
       </p>
-      <div className="mt-6 flex justify-end gap-2">
-        <button type="button" className={pill} onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className={dangerPill} onClick={onConfirm}>
-          {mode === "delete" ? "Delete chat" : "Clear chat"}
-        </button>
-      </div>
     </ChatDialog>
   );
 }
@@ -119,20 +116,25 @@ export function DiscardFilesDialog({
   onClose: () => void;
 }) {
   return (
-    <ChatDialog title="Discard unsent message?" onClose={onClose}>
+    <ChatDialog
+      title="Discard unsent message?"
+      onClose={onClose}
+      footer={
+        <div className="mt-6 flex justify-end gap-2">
+          <button type="button" className={pill} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className={dangerPill} onClick={onDiscard}>
+            Discard
+          </button>
+        </div>
+      }
+    >
       <p className="m-0 text-[0.9rem] leading-relaxed text-(--text-secondary)">
         {count === 1
           ? "The file you picked won't be sent."
           : `The ${count} files you picked won't be sent.`}
       </p>
-      <div className="mt-6 flex justify-end gap-2">
-        <button type="button" className={pill} onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className={dangerPill} onClick={onDiscard}>
-          Discard
-        </button>
-      </div>
     </ChatDialog>
   );
 }
@@ -156,7 +158,20 @@ export function MuteChatDialog({
     ["always", "Always"],
   ] as const;
   return (
-    <ChatDialog title="Mute notifications for…" onClose={onClose}>
+    <ChatDialog
+      title="Mute notifications for…"
+      onClose={onClose}
+      footer={
+        <div className="mt-6 flex justify-end gap-2">
+          <button type="button" className={pill} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className={pill} onClick={() => onMute(choice)}>
+            Mute
+          </button>
+        </div>
+      }
+    >
       <p className="m-0 mb-3 text-[0.9rem] leading-relaxed text-(--text-secondary)">
         No sound or notification for this chat, on all your devices. You can
         still see its new messages.
@@ -179,14 +194,6 @@ export function MuteChatDialog({
           </label>
         ))}
       </fieldset>
-      <div className="mt-6 flex justify-end gap-2">
-        <button type="button" className={pill} onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className={pill} onClick={() => onMute(choice)}>
-          Mute
-        </button>
-      </div>
     </ChatDialog>
   );
 }
@@ -227,6 +234,25 @@ export function DeleteMessageDialog({
             : `Delete ${message.sender?.name ?? "this"}'s message?`
       }
       onClose={onClose}
+      footer={
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button type="button" className={quietPill} onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className={pill} onClick={() => onDelete("me")}>
+            Delete for me
+          </button>
+          {canForEveryone ? (
+            <button
+              type="button"
+              className={dangerPill}
+              onClick={() => onDelete("everyone")}
+            >
+              Delete for everyone
+            </button>
+          ) : null}
+        </div>
+      }
     >
       {/* Which message, so the wrong one is not deleted. */}
       {several ? null : (
@@ -250,23 +276,6 @@ export function DeleteMessageDialog({
             ? "“Delete for everyone” removes it for everyone in this chat. “Delete for me” removes it only for you."
             : "It is removed only for you; others still see it."}
       </p>
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <button type="button" className={quietPill} onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className={pill} onClick={() => onDelete("me")}>
-          Delete for me
-        </button>
-        {canForEveryone ? (
-          <button
-            type="button"
-            className={dangerPill}
-            onClick={() => onDelete("everyone")}
-          >
-            Delete for everyone
-          </button>
-        ) : null}
-      </div>
     </ChatDialog>
   );
 }
@@ -324,6 +333,33 @@ export function RestrictDialog({
           : `Remove ${name} from the group?`
       }
       onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <button type="button" className={pill} onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={
+              mode === "ban"
+                ? dangerPill
+                : cn(
+                    pill,
+                    "bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)",
+                  )
+            }
+            onClick={() =>
+              onSubmit({
+                durationMinutes: mode === "ban" ? null : duration,
+                reason,
+                everywhere,
+              })
+            }
+          >
+            {mode === "mute" ? "Mute" : "Remove"}
+          </button>
+        </div>
+      }
     >
       <p className="m-0 mb-3 text-[0.88rem] text-(--text-secondary)">
         {mode === "mute"
@@ -387,31 +423,6 @@ export function RestrictDialog({
           In all chats (admins are notified)
         </label>
       ) : null}
-      <div className="flex justify-end gap-2">
-        <button type="button" className={pill} onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className={
-            mode === "ban"
-              ? dangerPill
-              : cn(
-                  pill,
-                  "bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)",
-                )
-          }
-          onClick={() =>
-            onSubmit({
-              durationMinutes: mode === "ban" ? null : duration,
-              reason,
-              everywhere,
-            })
-          }
-        >
-          {mode === "mute" ? "Mute" : "Remove"}
-        </button>
-      </div>
     </ChatDialog>
   );
 }
@@ -435,7 +446,24 @@ export function ReportDialog({
   const [details, setDetails] = useState("");
   const [block, setBlock] = useState(true);
   return (
-    <ChatDialog title={`Report ${name}?`} onClose={onClose}>
+    <ChatDialog
+      title={`Report ${name}?`}
+      onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <button type="button" className={pill} onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={dangerPill}
+            onClick={() => onSubmit({ reason, details, block })}
+          >
+            Report
+          </button>
+        </div>
+      }
+    >
       <p className="m-0 mb-3 text-[0.88rem] text-(--text-secondary)">
         This message and the few before it go to{" "}
         {privateChat ? "the platform admins" : "the group's admins"}. {name}{" "}
@@ -479,18 +507,6 @@ export function ReportDialog({
         />
         Also block {name}
       </label>
-      <div className="flex justify-end gap-2">
-        <button type="button" className={pill} onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className={dangerPill}
-          onClick={() => onSubmit({ reason, details, block })}
-        >
-          Report
-        </button>
-      </div>
     </ChatDialog>
   );
 }

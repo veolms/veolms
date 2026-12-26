@@ -35,6 +35,31 @@ export function getCourseThumbnailCdnUrl(
   return `${COURSE_MEDIA_CDN_BASE_URL}/public/thumbnails/${encodeURIComponent(mediaId)}/${width}.webp`;
 }
 
+/**
+ * The picture a phone's media controls show for a course's lessons: its
+ * cover art, else its thumbnail (the phone crops that to a square). A
+ * protected thumbnail is left out: its address runs out and is another one
+ * in every answer. It is the one that lists no copies.
+ */
+export function getCourseCoverArtUrl(
+  course:
+    | {
+        coverArtUrl?: string;
+        thumbnailSrcSet?: readonly { url: string; width: number }[];
+      }
+    | null
+    | undefined,
+): string | undefined {
+  // The widest copy listed (1280 for most): the original can be many MB.
+  const widestCopy = course?.thumbnailSrcSet?.reduce<
+    { url: string; width: number } | undefined
+  >(
+    (widest, copy) => (copy.width > (widest?.width ?? 0) ? copy : widest),
+    undefined,
+  );
+  return course?.coverArtUrl || widestCopy?.url;
+}
+
 export function getCourseThumbnailCdnSrcSet(
   mediaId: string | null | undefined,
 ) {
@@ -50,9 +75,11 @@ export async function waitForCourseThumbnailCdnUrl(
     signal?: AbortSignal;
     timeoutMs?: number;
     pollIntervalMs?: number;
+    /** The copy to wait for: the one that will be shown. */
+    width?: CourseThumbnailWidth | "full";
   } = {},
 ): Promise<string> {
-  const url = getCourseThumbnailCdnUrl(mediaId);
+  const url = getCourseThumbnailCdnUrl(mediaId, options.width);
   if (!url) {
     throw new Error("Course thumbnail CDN URL is not configured.");
   }

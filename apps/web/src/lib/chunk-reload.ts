@@ -31,6 +31,9 @@ export function isChunkLoadError(error: unknown): boolean {
 /** Reloads the page unless it was already reloaded for this a moment ago. */
 export function reloadOnceForNewBuild(): boolean {
   if (typeof window === "undefined") return false;
+  // Offline, no file loads: that is not a new build, and a reload would swap
+  // the open page for the browser's "no internet" page.
+  if (!navigator.onLine) return false;
   if (hasActiveLessonVideoUpload()) {
     noteNewBuildWaiting();
     return false;

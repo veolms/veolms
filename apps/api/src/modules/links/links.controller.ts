@@ -18,8 +18,8 @@ export function createLinksController({
   visitKey?: string | undefined;
 }) {
   return {
-    async list() {
-      return { links: await service.list() };
+    async list(request: FastifyRequest) {
+      return { links: await service.list(request.user?.id ?? null) };
     },
 
     async check(
@@ -38,7 +38,11 @@ export function createLinksController({
         Body: UpdateShortLinkRequest;
       }>,
     ) {
-      return await service.update(request.params.linkId, request.body);
+      return await service.update(
+        request.params.linkId,
+        request.body,
+        request.user?.id ?? null,
+      );
     },
 
     async remove(request: FastifyRequest<{ Params: { linkId: string } }>) {
@@ -59,7 +63,10 @@ export function createLinksController({
       // Never cache a miss (null) for 24h: a newly created link must not stay
       // stuck on a stale 404 if an edge purge fails or lags (Task #70).
       const edgeSeconds = link ? service.edgeCacheSeconds : 30;
-      reply.header("Cache-Control", `public, max-age=0, s-maxage=${edgeSeconds}`);
+      reply.header(
+        "Cache-Control",
+        `public, max-age=0, s-maxage=${edgeSeconds}`,
+      );
       return { link };
     },
 

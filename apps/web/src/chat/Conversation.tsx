@@ -16,6 +16,7 @@ import { FilePlusIcon as FilePlus } from "@phosphor-icons/react/FilePlus";
 import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
+import { ThumbsUpIcon as ThumbsUp } from "@phosphor-icons/react/ThumbsUp";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import type {
@@ -25,6 +26,7 @@ import type {
 } from "@veolms/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { LoadError } from "../components/LoadError";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -42,6 +44,7 @@ import {
   markRoomRead,
   queueReceipt,
   retryMessage,
+  sentFileId,
   setChatOnScreen,
   useAnswerRequest,
   useBlockUser,
@@ -57,6 +60,7 @@ import {
   useStarMessage,
   useStarredMessages,
   useStartDirect,
+  useIsRecording,
   useTypingNames,
   useClearChat,
   useUpdateMyChatState,
@@ -113,9 +117,24 @@ import {
   takePendingPrivateReply,
 } from "./privateReply";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
+import { askFirst } from "../shell/askFirst";
+import { blockQuestion, leaveGroupQuestion } from "./chatQuestions";
+import { popLikeIcon, type TapPoint } from "../learning/useCommentTapGestures";
 
 /** Your own reactions, remembered for this tab (the server keeps counts). */
 const myReactions = new Map<string, string>();
+/**
+ * Messages whose list is being asked what you reacted with. The answer is
+ * false when you reacted meanwhile: that choice stands.
+ */
+const askingMyReaction = new Map<string, Promise<boolean>>();
+/** Your reactions on their way: what the server holds, and the last one sent. */
+const reacting = new Map<
+  string,
+  { saved: string | null; last: Promise<void> }
+>();
+/** What a double tap on a message gives. */
+const LIKE = "👍";
 
 /** Saves one sent file (its name kept). */
 /** The pinned bar's one line: the text, else what the file is. */
@@ -261,6 +280,7 @@ export function Conversation({
   );
   const outgoing = useOutgoingMessages(room.id);
   const typing = useTypingNames(room.id);
+  const recording = useIsRecording(room.id);
   const stars = useStarredMessages(true);
   const composerRef = useRef<ComposerHandle>(null);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
@@ -275,6 +295,7 @@ export function Conversation({
   // `items` is for a file not among the chat's (one still sending).
   const [viewer, setViewer] = useState<{
     url: string;
+    id?: string;
     items: ViewableMedia[];
   } | null>(null);
   // Every photo, video and document of the loaded messages, oldest first:
@@ -297,17 +318,31 @@ export function Conversation({
       ),
     [thread.data?.messages, viewerId],
   );
-  const viewerItems = viewer
-    ? chatMedia.some((media) => media.url === viewer.url)
-      ? chatMedia
-      : viewer.items
-    : [];
-  const viewerIndex = viewer
-    ? Math.max(
-        0,
-        viewerItems.findIndex((media) => media.url === viewer.url),
+  // A photo is also followed by its upload: one opened while being sent
+  // moves on to the sent message, though its address and id change.
+  const openId = viewer?.id && sentFileId(viewer.id);
+  const inChat = viewer
+    ? chatMedia.findIndex(
+        (media) =>
+          media.url === viewer.url ||
+          (media.kind === "image" && media.attachment.id === openId),
       )
-    : 0;
+    : -1;
+  const viewerItems = viewer ? (inChat >= 0 ? chatMedia : viewer.items) : [];
+  // Not among them: by its own id first, since photos that can no longer be
+  // read all have the same address.
+  const byId = viewerItems.findIndex(
+    (media) => media.attachment.id === viewer?.id,
+  );
+  const viewerIndex =
+    inChat >= 0
+      ? inChat
+      : byId >= 0
+        ? byId
+        : Math.max(
+            0,
+            viewerItems.findIndex((media) => media.url === viewer?.url),
+          );
   // The viewer's strip reached the first loaded file: older messages are
   // loaded until one brings a file (or the chat's start is reached).
   const loadingEarlierMedia = useRef(false);
@@ -345,7 +380,15 @@ export function Conversation({
     open: selected !== null,
     onDismiss: () => setSelected(null),
   });
-  const [forwarding, setForwarding] = useState<number[] | null>(null);
+  useBackDismiss({
+    open: dialog?.kind === "react",
+    onDismiss: () => setDialog(null),
+  });
+  const [forwarding, setForwarding] = useState<{
+    seqs: number[];
+    /** One file of a group, picked in the media viewer. */
+    attachmentIds?: string[];
+  } | null>(null);
   const [person, setPerson] = useState<{
     person: CardPerson;
     anchor: HTMLElement | null;
@@ -381,6 +424,7 @@ export function Conversation({
     };
   }, [dragging]);
   const [, forceRender] = useState(0);
+  const likeIconRef = useRef<SVGSVGElement>(null);
   // Where the unread part starts, and how far the chat reached when it was
   // opened (the server's count: a copy kept on the device may be behind).
   const unreadAfterRef = useRef<{
@@ -473,7 +517,9 @@ export function Conversation({
   useEffect(() => {
     if (!mediaRequest || handledMediaRef.current === mediaRequest.token) return;
     handledMediaRef.current = mediaRequest.token;
-    setViewer({ url: mediaRequest.url, items: chatMedia });
+    const { url } = mediaRequest;
+    const id = chatMedia.find((media) => media.url === url)?.attachment.id;
+    setViewer({ url, id, items: chatMedia });
   }, [mediaRequest, chatMedia]);
 
   const onAtBottom = useCallback(
@@ -526,6 +572,12 @@ export function Conversation({
     starred: starredIds,
     tasksEnabled: room.tasksEnabled === true,
     myReactions,
+    // Between people only: not with the assistants, nor in the notices.
+    ...(isAgentRoom || isAssistantRoom || room.notices
+      ? {}
+      : {
+          onDoubleTap: (message, point) => void toggleLike(message, point),
+        }),
     onOpenPerson: (who, anchor) => setPerson({ person: who, anchor }),
     selected,
     menuBoundary,
@@ -575,13 +627,96 @@ export function Conversation({
     }));
   }
 
+  function askMyReaction(message: ChatMessage) {
+    const asked = askingMyReaction.get(message.id);
+    if (asked) return asked;
+    const asking: Promise<boolean> = chatService
+      .messageReactions(room.id, message.seq)
+      .then(({ reactions }) => {
+        if (askingMyReaction.get(message.id) !== asking) return false;
+        const mine = reactions.find((person) => person.id === viewerId);
+        if (mine) myReactions.set(message.id, mine.emoji);
+        return true;
+      })
+      .finally(() => {
+        if (askingMyReaction.get(message.id) === asking)
+          askingMyReaction.delete(message.id);
+      });
+    askingMyReaction.set(message.id, asking);
+    return asking;
+  }
+
+  /**
+   * A double tap: likes the message, or takes your like back. Another emoji
+   * of yours on it stays as it is.
+   */
+  async function toggleLike(message: ChatMessage, point: TapPoint) {
+    // After a reload this tab does not know what you reacted with before, and
+    // a like would take the place of it: the message's list says.
+    if (
+      viewerId &&
+      !myReactions.has(message.id) &&
+      !reacting.has(message.id) &&
+      Object.values(message.reactions).some((count) => count > 0)
+    ) {
+      try {
+        // A second double tap meanwhile waits for the same answer, and then
+        // takes the first one back.
+        if (!(await askMyReaction(message))) return;
+      } catch (error) {
+        fail(error);
+        return;
+      }
+    }
+    const mine = myReactions.get(message.id);
+    if (mine && mine !== LIKE) return;
+    onAction(`react:${LIKE}`, message);
+    if (!mine && likeIconRef.current) popLikeIcon(likeIconRef.current, point);
+  }
+
+  /** Your reaction on a message; `emoji` null takes it back. */
+  function setReaction(message: ChatMessage, emoji: string | null) {
+    const previous = myReactions.get(message.id) ?? null;
+    const remember = (mine: string | null) => {
+      if (mine) myReactions.set(message.id, mine);
+      else myReactions.delete(message.id);
+      forceRender((n) => n + 1);
+    };
+    askingMyReaction.delete(message.id);
+    remember(emoji);
+    const sent = reacting.get(message.id) ?? {
+      saved: previous,
+      last: Promise.resolve(),
+    };
+    reacting.set(message.id, sent);
+    // Not `mutate`'s own callbacks: the next reaction would switch them off.
+    const request: Promise<void> = react
+      .mutateAsync({
+        roomId: room.id,
+        seq: message.seq,
+        emoji,
+        previous,
+        after: sent.last,
+      })
+      .then(
+        () => {
+          sent.saved = emoji;
+        },
+        (error: unknown) => {
+          if (sent.last === request) remember(sent.saved);
+          fail(error);
+        },
+      )
+      .finally(() => {
+        if (sent.last === request) reacting.delete(message.id);
+      });
+    sent.last = request;
+  }
+
   function onAction(action: MessageAction, message: ChatMessage) {
     const base = { roomId: room.id, seq: message.seq };
     if (action === "react-remove") {
-      const previous = myReactions.get(message.id) ?? null;
-      myReactions.delete(message.id);
-      forceRender((n) => n + 1);
-      react.mutate({ ...base, emoji: null, previous }, { onError: fail });
+      setReaction(message, null);
       return;
     }
     if (action.startsWith("react:") || action === "react-toggle") {
@@ -591,16 +726,12 @@ export function Conversation({
         setDialog({ kind: "react", message });
         return;
       }
-      const emoji = picked === previous ? null : picked;
-      if (emoji) myReactions.set(message.id, emoji);
-      else myReactions.delete(message.id);
-      forceRender((n) => n + 1);
-      react.mutate({ ...base, emoji, previous }, { onError: fail });
+      setReaction(message, picked === previous ? null : picked);
       return;
     }
     switch (action) {
       case "forward":
-        setForwarding([message.seq]);
+        setForwarding({ seqs: [message.seq] });
         return;
       case "select":
         setSelected(new Set([message.seq]));
@@ -759,6 +890,15 @@ export function Conversation({
             onToast("Couldn't copy this image. Use Download instead."),
           );
         return;
+      case "forward":
+        // This file only, not the whole group it was sent in.
+        setForwarding({
+          seqs: [message.seq],
+          ...(message.attachments.length > 1
+            ? { attachmentIds: [item.attachment.id] }
+            : {}),
+        });
+        return;
       default:
         onAction(action, message);
     }
@@ -786,18 +926,19 @@ export function Conversation({
         ? "online"
         : "offline · messages wait until it is back"))
     : null;
+  const doing = recording ? "recording audio…" : "typing…";
   const subtitle = isAgentRoom
     ? typing.length > 0
-      ? "typing…"
+      ? doing
       : "Bot"
     : assistantSubtitle
       ? typing.length > 0
-        ? "typing…"
+        ? doing
         : assistantSubtitle
       : typing.length > 0
         ? room.kind === "direct"
-          ? "typing…"
-          : `${typing.slice(0, 2).join(", ")} ${typing.length === 1 ? "is" : "are"} typing…`
+          ? doing
+          : `${typing.slice(0, 2).join(", ")} ${typing.length === 1 ? "is" : "are"} ${doing}`
         : room.kind === "direct"
           ? presence?.online
             ? "online"
@@ -891,7 +1032,9 @@ export function Conversation({
               );
             });
           }}
-          onForward={() => setForwarding([...selected].sort((a, b) => a - b))}
+          onForward={() =>
+            setForwarding({ seqs: [...selected].sort((a, b) => a - b) })
+          }
           single={(() => {
             if (selected.size !== 1) return null;
             const [seq] = [...selected];
@@ -1083,15 +1226,14 @@ export function Conversation({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-red-500"
-                  onClick={() =>
-                    block.mutate(
-                      {
-                        userId: room.peer!.id,
-                        blocked: room.me.cannotPostReason !== "blocked",
-                      },
-                      { onError: fail },
-                    )
-                  }
+                  onClick={() => {
+                    const userId = room.peer!.id;
+                    const set = (blocked: boolean) =>
+                      block.mutate({ userId, blocked }, { onError: fail });
+                    if (room.me.cannotPostReason === "blocked") set(false);
+                    else
+                      askFirst(blockQuestion(room.peer!.name), () => set(true));
+                  }}
                 >
                   <Prohibit size={18} aria-hidden="true" />{" "}
                   {room.me.cannotPostReason === "blocked" ? "Unblock" : "Block"}{" "}
@@ -1105,7 +1247,12 @@ export function Conversation({
                 <DropdownMenuItem
                   className="text-red-500"
                   onClick={() =>
-                    leave.mutate(room.id, { onSuccess: onBack, onError: fail })
+                    askFirst(leaveGroupQuestion(room.title), () =>
+                      leave.mutate(room.id, {
+                        onSuccess: onBack,
+                        onError: fail,
+                      }),
+                    )
                   }
                 >
                   <SignOut size={18} aria-hidden="true" /> Exit group
@@ -1225,7 +1372,8 @@ export function Conversation({
               // As WhatsApp does: every file of the chat (those loaded),
               // in order, opened at the one tapped.
               const opened = items[index];
-              if (opened) setViewer({ url: opened.url, items });
+              if (!opened) return;
+              setViewer({ url: opened.url, id: opened.attachment.id, items });
             }}
             onJumpTo={(seq, from) => void jumpTo(seq, from)}
             onAtBottom={onAtBottom}
@@ -1234,10 +1382,16 @@ export function Conversation({
             }
             onDiscard={(clientId) => discardMessage(room.id, clientId)}
             typing={typing}
+            recording={recording}
           />
         ) : thread.isError ? (
-          <div className="relative flex flex-1 items-center justify-center p-6 text-center text-(--muted)">
-            {getApiError(thread.error).message}
+          <div className="relative flex flex-1">
+            <LoadError
+              subject="this chat"
+              message="Your messages are safe. Check your connection and try again."
+              error={thread.error}
+              onRetry={() => void thread.refetch()}
+            />
           </div>
         ) : (
           <ChatThreadSkeleton />
@@ -1252,13 +1406,16 @@ export function Conversation({
           <div className="flex flex-wrap justify-center gap-2.5">
             <button
               type="button"
-              onClick={() =>
-                room.peer &&
-                block.mutate(
-                  { userId: room.peer.id, blocked: true },
-                  { onSuccess: onBack, onError: fail },
-                )
-              }
+              onClick={() => {
+                const peer = room.peer;
+                if (!peer) return;
+                askFirst(blockQuestion(peer.name), () =>
+                  block.mutate(
+                    { userId: peer.id, blocked: true },
+                    { onSuccess: onBack, onError: fail },
+                  ),
+                );
+              }}
               className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-solid border-red-500/50 bg-transparent px-5 font-semibold text-red-500 hover:bg-(--chat-hover)"
             >
               <Prohibit size={18} /> Block
@@ -1443,34 +1600,32 @@ export function Conversation({
           }}
         />
       ) : null}
+      {/* Copied to the tap by a double tap's like (popLikeIcon). */}
+      <span hidden>
+        <ThumbsUp ref={likeIconRef} weight="fill" />
+      </span>
       {dialog?.kind === "react" ? (
         <ModalOverlay
           role="dialog"
           aria-modal="true"
           aria-label="React"
-          className="z-250 bg-black/40"
-          onClick={() => setDialog(null)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.stopPropagation();
-            setDialog(null);
-          }}
+          className="bg-black/40"
+          onClose={() => setDialog(null)}
         >
-          <div onClick={(event) => event.stopPropagation()}>
-            <EmojiPanel
-              className="w-[min(22rem,90vw)]"
-              onPick={(emoji) => {
-                onAction(`react:${emoji}`, dialog.message);
-                setDialog(null);
-              }}
-            />
-          </div>
+          <EmojiPanel
+            className="w-[min(22rem,90vw)]"
+            onPick={(emoji) => {
+              onAction(`react:${emoji}`, dialog.message);
+              setDialog(null);
+            }}
+          />
         </ModalOverlay>
       ) : null}
       {forwarding ? (
         <ForwardDialog
           fromRoomId={room.id}
-          seqs={forwarding}
+          seqs={forwarding.seqs}
+          attachmentIds={forwarding.attachmentIds}
           onClose={() => setForwarding(null)}
           onToast={onToast}
           onDone={(roomIds) => {
@@ -1507,7 +1662,10 @@ export function Conversation({
           index={viewerIndex}
           onIndex={(index) => {
             const next = viewerItems[index];
-            if (next) setViewer((v) => (v ? { ...v, url: next.url } : v));
+            if (!next) return;
+            setViewer(
+              (v) => v && { ...v, url: next.url, id: next.attachment.id },
+            );
           }}
           onClose={() => setViewer(null)}
           onNearStart={

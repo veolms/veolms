@@ -30,6 +30,7 @@ import type { HomeHeroVideoService } from "./home-hero-video.service.ts";
 import {
   findHomePageSettings,
   isMissingHomePageSettingsTable,
+  lockHomePageSettings,
   saveHomePageSettings,
 } from "./home-page.repository.ts";
 
@@ -88,6 +89,7 @@ export interface HomePageService {
   updateSettings(
     settings: HomePageSettings,
     updatedBy: string | null,
+    expectedUpdatedAt?: string | null,
   ): Promise<HomePageSettingsResponse>;
   getOptions(): Promise<HomePageOptionsResponse>;
   getDiscussionList(): Promise<HomePageDiscussionListResponse>;
@@ -133,13 +135,29 @@ export function createHomePageService({
     };
   }
 
+  /**
+   * Every change to the settings document goes through here. The writers
+   * take turns, so `change` sees what the one before it saved.
+   */
   async function writeSettings(
-    settings: HomePageSettings,
     updatedBy: string | null,
+    change: (
+      stored: StoredSettings,
+      transaction: Kysely<Database>,
+    ) => HomePageSettings | Promise<HomePageSettings>,
   ) {
-    let row: Awaited<ReturnType<typeof saveHomePageSettings>>;
+    let saved: StoredSettings;
     try {
-      row = await saveHomePageSettings(database, { settings, updatedBy });
+      saved = await database.transaction().execute(async (transaction) => {
+        await lockHomePageSettings(transaction);
+        const stored = toStored(await findHomePageSettings(transaction));
+        const settings = await change(stored, transaction);
+        const row = await saveHomePageSettings(transaction, {
+          settings,
+          updatedBy,
+        });
+        return { settings, updatedAt: row.updatedAt };
+      });
     } catch (error) {
       if (!isMissingHomePageSettingsTable(error)) throw error;
       throw httpError(
@@ -154,24 +172,16 @@ export function createHomePageService({
     // The public home page is a static page: it is built again with these
     // settings, and once more when the video chosen for the hero is ready.
     staticPages?.requestHomePageRefresh();
+    const { heroVideo } = saved.settings;
     heroVideoReadyWatch?.watch(
-      settings.heroVideo.source === "upload"
-        ? settings.heroVideo.mediaId
-        : null,
+      heroVideo.source === "upload" ? heroVideo.mediaId : null,
     );
-    return row;
+    return saved;
   }
 
-  async function readSettings(): Promise<StoredSettings> {
-    let row: Awaited<ReturnType<typeof findHomePageSettings>>;
-    try {
-      row = await findHomePageSettings(database);
-    } catch (error) {
-      // Until the settings migration has run there is nothing to read; the
-      // public home page must keep working on the defaults.
-      if (!isMissingHomePageSettingsTable(error)) throw error;
-      row = null;
-    }
+  function toStored(
+    row: Awaited<ReturnType<typeof findHomePageSettings>>,
+  ): StoredSettings {
     if (!row) return { settings: DEFAULT_HOME_PAGE_SETTINGS, updatedAt: null };
 
     // A document saved by an older version of the contract falls back to the
@@ -180,6 +190,17 @@ export function createHomePageService({
     return parsed.success
       ? { settings: parsed.data, updatedAt: row.updatedAt }
       : { settings: DEFAULT_HOME_PAGE_SETTINGS, updatedAt: null };
+  }
+
+  async function readSettings(): Promise<StoredSettings> {
+    try {
+      return toStored(await findHomePageSettings(database));
+    } catch (error) {
+      // Until the settings migration has run there is nothing to read; the
+      // public home page must keep working on the defaults.
+      if (!isMissingHomePageSettingsTable(error)) throw error;
+      return toStored(null);
+    }
   }
 
   function toResponse(stored: StoredSettings): HomePageSettingsResponse {
@@ -357,10 +378,24 @@ export function createHomePageService({
       return toResponse(await readSettings());
     },
 
-    async updateSettings(settings, updatedBy) {
+    async updateSettings(settings, updatedBy, expectedUpdatedAt) {
       await heroVideoService.assertSelectable(settings.heroVideo);
-      const row = await writeSettings(settings, updatedBy);
-      return toResponse({ settings, updatedAt: row.updatedAt });
+      return toResponse(
+        await writeSettings(updatedBy, (stored) => {
+          if (
+            expectedUpdatedAt !== undefined &&
+            (stored.updatedAt?.getTime() ?? null) !==
+              (expectedUpdatedAt && Date.parse(expectedUpdatedAt))
+          ) {
+            throw httpError(
+              409,
+              "HOME_PAGE_CHANGED",
+              "The home page was changed somewhere else, so your changes were not saved.",
+            );
+          }
+          return settings;
+        }),
+      );
     },
 
     async getDiscussionList() {
@@ -368,63 +403,64 @@ export function createHomePageService({
     },
 
     async updateDiscussion(threadId, action, updatedBy) {
-      const { settings } = await readSettings();
-      const section = settings.discussions;
-      const without = (ids: readonly string[]) =>
-        ids.filter((id) => id !== threadId);
-      let pinnedThreadIds = section.pinnedThreadIds;
-      let hiddenThreadIds = section.hiddenThreadIds;
+      const saved = await writeSettings(updatedBy, async (stored, trx) => {
+        const { settings } = stored;
+        const section = settings.discussions;
+        const without = (ids: readonly string[]) =>
+          ids.filter((id) => id !== threadId);
+        let pinnedThreadIds = section.pinnedThreadIds;
+        let hiddenThreadIds = section.hiddenThreadIds;
 
-      if (action === "add") {
-        if (!pinnedThreadIds.includes(threadId)) {
-          if (pinnedThreadIds.length >= HOME_PAGE_MAX_PINNED_DISCUSSIONS) {
+        if (action === "add") {
+          if (!pinnedThreadIds.includes(threadId)) {
+            if (pinnedThreadIds.length >= HOME_PAGE_MAX_PINNED_DISCUSSIONS) {
+              throw httpError(
+                409,
+                "HOME_PAGE_DISCUSSIONS_FULL",
+                `The home page lists at most ${HOME_PAGE_MAX_PINNED_DISCUSSIONS} comments. Remove one first.`,
+              );
+            }
+            // The home page reads only public comments on published lessons.
+            const { discussions } =
+              await threadsService.listPublicPopularDiscussions(trx, {
+                threadIds: [threadId],
+              });
+            if (discussions.length === 0) {
+              throw httpError(
+                409,
+                "DISCUSSION_NOT_PUBLIC",
+                "Only a public comment or question on a published lesson can be shown on the home page.",
+              );
+            }
+            // Newly added comments come first, where visitors see them.
+            pinnedThreadIds = [threadId, ...pinnedThreadIds];
+          }
+          hiddenThreadIds = without(hiddenThreadIds);
+        } else if (action === "remove") {
+          pinnedThreadIds = without(pinnedThreadIds);
+          hiddenThreadIds = without(hiddenThreadIds);
+        } else if (action === "hide") {
+          if (
+            !hiddenThreadIds.includes(threadId) &&
+            hiddenThreadIds.length >= HOME_PAGE_MAX_HIDDEN_DISCUSSIONS
+          ) {
             throw httpError(
               409,
-              "HOME_PAGE_DISCUSSIONS_FULL",
-              `The home page lists at most ${HOME_PAGE_MAX_PINNED_DISCUSSIONS} comments. Remove one first.`,
+              "HOME_PAGE_HIDDEN_DISCUSSIONS_FULL",
+              `At most ${HOME_PAGE_MAX_HIDDEN_DISCUSSIONS} comments can be hidden.`,
             );
           }
-          // The home page reads only public comments on published lessons.
-          const { discussions } =
-            await threadsService.listPublicPopularDiscussions(database, {
-              threadIds: [threadId],
-            });
-          if (discussions.length === 0) {
-            throw httpError(
-              409,
-              "DISCUSSION_NOT_PUBLIC",
-              "Only a public comment or question on a published lesson can be shown on the home page.",
-            );
-          }
-          // Newly added comments come first, where visitors see them.
-          pinnedThreadIds = [threadId, ...pinnedThreadIds];
+          hiddenThreadIds = [...without(hiddenThreadIds), threadId];
+        } else {
+          hiddenThreadIds = without(hiddenThreadIds);
         }
-        hiddenThreadIds = without(hiddenThreadIds);
-      } else if (action === "remove") {
-        pinnedThreadIds = without(pinnedThreadIds);
-        hiddenThreadIds = without(hiddenThreadIds);
-      } else if (action === "hide") {
-        if (
-          !hiddenThreadIds.includes(threadId) &&
-          hiddenThreadIds.length >= HOME_PAGE_MAX_HIDDEN_DISCUSSIONS
-        ) {
-          throw httpError(
-            409,
-            "HOME_PAGE_HIDDEN_DISCUSSIONS_FULL",
-            `At most ${HOME_PAGE_MAX_HIDDEN_DISCUSSIONS} comments can be hidden.`,
-          );
-        }
-        hiddenThreadIds = [...without(hiddenThreadIds), threadId];
-      } else {
-        hiddenThreadIds = without(hiddenThreadIds);
-      }
 
-      const next: HomePageSettings = {
-        ...settings,
-        discussions: { ...section, pinnedThreadIds, hiddenThreadIds },
-      };
-      await writeSettings(next, updatedBy);
-      return toDiscussionList(next);
+        return {
+          ...settings,
+          discussions: { ...section, pinnedThreadIds, hiddenThreadIds },
+        };
+      });
+      return toDiscussionList(saved.settings);
     },
 
     async getOptions() {

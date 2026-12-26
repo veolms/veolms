@@ -186,7 +186,7 @@ export function LearnerResumeRow({
                   onClick={onUnpin}
                   title="Unpin from Home"
                   aria-label={`Unpin ${course.courseTitle} from Home`}
-                  className="pointer-events-auto -my-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-[color-mix(in_srgb,var(--accent)_70%,white)] transition-colors hover:bg-current/12 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current [:root[data-theme=light]_&]:text-(--accent)"
+                  className="pointer-events-auto -my-1 grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-[color-mix(in_srgb,var(--accent)_70%,white)] transition-colors hover:bg-current/12 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-current [:root[data-theme=light]_&]:text-(--accent-ink,var(--accent))"
                 >
                   <PushPin size={13} weight="fill" aria-hidden="true" />
                 </button>

@@ -6,6 +6,7 @@ import type {
 import type { CheckoutService } from "./checkout.service.ts";
 import { AppError } from "../../../lib/errors.ts";
 import { config } from "../../../config.ts";
+import { readVisitorId } from "../../campaign-tracking/index.ts";
 import { pricingRegionForCountry } from "../shared/pricing-region.ts";
 import type { PlatformSettingsService } from "../../platform/index.ts";
 
@@ -86,6 +87,7 @@ export function createCheckoutController({
     };
     return await service.createOrder(user, request.body, {
       country: buyerCountry(request),
+      visitorId: readVisitorId(request),
     });
   }
 

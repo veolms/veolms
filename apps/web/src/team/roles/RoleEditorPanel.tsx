@@ -1,7 +1,6 @@
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import {
   permissionCatalogue,
   TEAM_ROLE_DESCRIPTION_MAX_LENGTH,
@@ -11,7 +10,8 @@ import {
 } from "@veolms/contracts";
 import { useMemo, useState } from "react";
 import { Button } from "../../components/Button";
-import { SlideOverFrame } from "../../components/SlideOverPanel";
+import { SidePanelHeader, UnsavedPanelGuard } from "../../components/SidePanel";
+import { useSavedPanel } from "../../components/useSavedPanel";
 import {
   useCreateTeamRole,
   useDeleteTeamRole,
@@ -65,7 +65,7 @@ function MemberAvatars({ role }: { role: TeamRole }) {
             <span
               key={member.userId}
               title={member.name ?? member.email}
-              className="flex size-6 items-center justify-center rounded-full border-2 border-(--card-surface,var(--surface)) bg-(--accent)/20 text-[0.6rem] font-bold text-(--accent)"
+              className="flex size-6 items-center justify-center rounded-full border-2 border-(--card-surface,var(--surface)) bg-(--accent)/20 text-[0.6rem] font-bold text-(--accent-ink,var(--accent))"
               aria-hidden="true"
             >
               {initials(member.name, member.email)}
@@ -81,20 +81,20 @@ function MemberAvatars({ role }: { role: TeamRole }) {
   );
 }
 
+/** A role to read, change, copy or make. Drawn in a `SidePanel`. */
 export function RoleEditorPanel({
   target,
   customRolesEnabled,
-  onClose,
   onDuplicate,
   setNotice,
 }: {
   target: RoleEditorTarget;
   customRolesEnabled: boolean;
-  onClose: () => void;
   onDuplicate: (role: TeamRole) => void;
   setNotice?: (message: ToastMessage) => void;
 }) {
   const { can, canEditRole, holdsEverywhere } = useTeamAccess();
+  const panel = useSavedPanel();
   const rolesQuery = useTeamRoles();
   const existing = target.mode === "edit" ? target.role : undefined;
   const source =
@@ -180,11 +180,12 @@ export function RoleEditorPanel({
         await createRole.mutateAsync(payload);
         setNotice?.({ type: "success", message: `${payload.name} created.` });
       }
-      onClose();
+      panel.done();
     } catch (cause) {
-      setError(
-        (cause as { message?: string }).message ?? "Something went wrong.",
-      );
+      const message =
+        (cause as { message?: string }).message ?? "Something went wrong.";
+      if (panel.gone()) setNotice?.({ type: "error", message });
+      else setError(message);
     }
   };
 
@@ -193,34 +194,48 @@ export function RoleEditorPanel({
     try {
       await deleteRole.mutateAsync(existing.id);
       setNotice?.({ type: "success", message: `${existing.name} deleted.` });
-      onClose();
+      panel.done();
     } catch (cause) {
-      setError(
-        (cause as { message?: string }).message ?? "Something went wrong.",
-      );
+      const message =
+        (cause as { message?: string }).message ?? "Something went wrong.";
+      if (panel.gone()) setNotice?.({ type: "error", message });
+      else setError(message);
     } finally {
       setConfirmingDelete(false);
     }
   };
 
+  const values = JSON.stringify([name, description, [...selected].sort()]);
+  const [initialValues] = useState(values);
   const title = existing ? roleLabel(existing.name) : "New role";
 
   return (
-    <SlideOverFrame label={title} onClose={onClose} className="max-w-[720px]">
-      {/* Header */}
-      <div className={`shrink-0 border-b px-6 pt-6 pb-5 ${line}`}>
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="flex flex-wrap items-center gap-2 text-xl font-bold tracking-tight text-(--text)">
+    <>
+      <UnsavedPanelGuard
+        unsaved={!readOnly && values !== initialValues}
+        allows={panel.allows}
+        description={
+          existing
+            ? undefined
+            : "The role is not created yet. If you leave, what you filled in is lost."
+        }
+      />
+      <SidePanelHeader title={existing ? "Role" : "New role"} />
+
+      {/* Body */}
+      <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
+        {existing ? (
+          <div className="mb-5">
+            <h2 className="m-0 flex flex-wrap items-center gap-2 text-lg font-bold tracking-tight text-(--text)">
               {title}
-              {existing?.isSystem ? (
+              {existing.isSystem ? (
                 <span className={`${chipClassName} text-(--muted)!`}>
                   <LockSimple size={11} weight="bold" />
                   Built-in
                 </span>
               ) : null}
             </h2>
-            {existing && readOnly ? (
+            {readOnly ? (
               <>
                 <p className="mt-1 text-sm text-(--muted)">
                   {existing.description || "No description."}
@@ -237,22 +252,10 @@ export function RoleEditorPanel({
               </>
             ) : null}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
-          >
-            <X size={18} weight="bold" />
-          </button>
-        </div>
-      </div>
-
-      {/* Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        ) : null}
         {!readOnly ? (
           <>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 @md:grid-cols-2">
               <div>
                 <label
                   htmlFor="role-name"
@@ -314,7 +317,7 @@ export function RoleEditorPanel({
                           type="button"
                           aria-pressed={active}
                           onClick={() => startFrom(role)}
-                          className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${active ? "border-(--accent) bg-(--accent)/15 text-(--accent)" : `${line} text-(--muted) hover:text-(--text)`}`}
+                          className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${active ? "border-(--accent) bg-(--accent)/15 text-(--accent-ink,var(--accent))" : `${line} text-(--muted) hover:text-(--text)`}`}
                         >
                           {role ? roleLabel(role.name) : "Blank"}
                         </button>
@@ -385,11 +388,11 @@ export function RoleEditorPanel({
 
       {/* Footer */}
       <div
-        className={`flex shrink-0 items-center justify-between gap-3 border-t px-6 py-4 ${line}`}
+        className={`flex shrink-0 flex-wrap items-center justify-between gap-3 border-t p-4 ${line}`}
       >
         {readOnly ? (
-          <span className="flex items-center gap-1.5 text-xs text-(--muted)">
-            <LockSimple size={13} />
+          <span className="flex basis-full items-center gap-1.5 text-xs text-(--muted)">
+            <LockSimple size={13} className="shrink-0" />
             {existing?.name.toLowerCase() === "admin"
               ? "Admin always holds every permission"
               : existing?.isSystem
@@ -415,14 +418,14 @@ export function RoleEditorPanel({
             of {TOTAL} permissions
           </span>
         )}
-        <div className="flex shrink-0 gap-2">
+        <div className="ml-auto flex shrink-0 gap-2">
           {readOnly ? (
             <>
               <Button
                 elevation="flat"
                 motion="static"
                 variant="quiet"
-                onClick={onClose}
+                onClick={panel.cancel}
               >
                 Close
               </Button>
@@ -443,7 +446,7 @@ export function RoleEditorPanel({
                 elevation="flat"
                 motion="static"
                 variant="quiet"
-                onClick={onClose}
+                onClick={panel.cancel}
               >
                 Cancel
               </Button>
@@ -477,6 +480,6 @@ export function RoleEditorPanel({
         confirmLabel="Delete"
         pendingLabel="Deleting…"
       />
-    </SlideOverFrame>
+    </>
   );
 }

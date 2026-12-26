@@ -5,6 +5,7 @@ import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import { HouseIcon as House } from "@phosphor-icons/react/House";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
+import { MegaphoneIcon as Megaphone } from "@phosphor-icons/react/Megaphone";
 import { ToteIcon as Tote } from "@phosphor-icons/react/Tote";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
@@ -124,6 +125,8 @@ const adminNavigation: readonly NavigationItem[] = [
   createNavigationItem("admin-quizzes", "Quizzes", Exam, "/quizzes"),
   // Live sessions: schedule, publish, run.
   createNavigationItem("admin-workshops", "Live", VideoCamera, "/workshops"),
+  // Emails to students: broadcasts, automations, their results.
+  createNavigationItem("admin-marketing", "Marketing", Megaphone, "/marketing"),
   // Problems learners report and the feedback they send.
   createNavigationItem("admin-support", "Support", Lifebuoy, "/support-inbox"),
   // Academy-wide settings, the home page among them.
@@ -212,35 +215,40 @@ export function getPublicNavigationItems(): readonly NavigationItem[] {
   return studentNavigation;
 }
 
+// Yellow and mint are too pale for a light sidebar: light themes hold them at
+// a lightness that reads (3:1), dark themes draw them as they are.
+const paleTone = (color: string) =>
+  `oklch(from ${color} clamp(var(--tone-min-l), l, max(var(--tone-max-l), 0.6)) c h)`;
+
 // Neighbouring menu items take colours from different parts of the spectrum,
 // so the multicolour sidebar does not read as shades of one hue.
 const navigationTones: Record<string, string> = {
   Home: "#5da9ff",
   Dashboard: "#5da9ff",
   Courses: "#f472b6",
-  Coupons: "#fbbf24",
+  Coupons: paleTone("#fbbf24"),
   Platform: "#38bdf8",
   Team: "#818cf8",
   Support: "#fb7185",
-  Students: "#2dd4bf",
-  Reviews: "#f1be4b",
+  Students: paleTone("#2dd4bf"),
+  Reviews: paleTone("#f1be4b"),
   "My Quiz": "#f87171",
   Quizzes: "#fb923c",
-  Discussions: "#4ade80",
+  Discussions: paleTone("#4ade80"),
   Progress: "#fb923c",
   Analytics: "#f09c4e",
   Orders: "#d68eea",
   "Purchase History": "#d68eea",
   Messages: "#63c8d5",
-  Chats: "#25d0a8",
+  Chats: paleTone("#25d0a8"),
   // Live: the red of an on-air light.
   Live: "#ef4444",
-  Notifications: "#f1be4b",
+  Notifications: paleTone("#f1be4b"),
   Settings: "#a16cff",
   // Dock controls that are not pages.
   // The colour theme button takes the theme's own primary colour.
   Appearance: "var(--accent)",
-  "Reading mode": "#34d399",
+  "Reading mode": paleTone("#34d399"),
   Fullscreen: "#ff8a55",
   Logout: "#8c9294",
 };

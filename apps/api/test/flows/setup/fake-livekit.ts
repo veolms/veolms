@@ -48,6 +48,10 @@ export class FakeLiveKit {
   readonly egresses = new Map<string, FakeEgress>();
   /** Every call, as "Service/Method", for tests that check what was asked. */
   readonly calls: string[] = [];
+  /** Calls that fail for now, as when the live server is briefly away. */
+  readonly failing = new Set<string>();
+  /** Runs before a call is answered, so a test can act in the middle of it. */
+  before: ((call: string) => Promise<void>) | null = null;
   private server: Server | null = null;
   private counter = 0;
   url = "";
@@ -59,7 +63,7 @@ export class FakeLiveKit {
       request.on("data", (chunk: Buffer) => {
         body += chunk.toString("utf8");
       });
-      request.on("end", () => {
+      request.on("end", async () => {
         const match = /^\/twirp\/livekit\.(\w+)\/(\w+)$/u.exec(
           request.url ?? "",
         );
@@ -74,6 +78,8 @@ export class FakeLiveKit {
         const call = `${match[1]}/${match[2]}`;
         this.calls.push(call);
         try {
+          await this.before?.(call);
+          if (this.failing.has(call)) throw new Error("away");
           const result = this.handle(
             call,
             body ? (JSON.parse(body) as Record<string, unknown>) : {},

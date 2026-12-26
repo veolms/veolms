@@ -35,6 +35,7 @@ interface ResizeSession {
   lastX: number;
   minimumPanelWidth: number;
   pointerId: number;
+  shell: HTMLElement;
   shellLeft: number;
   shellWidth: number;
   startTime: number;
@@ -50,6 +51,7 @@ interface PanelDragSession {
   lastX: number;
   panelWidth: number;
   pointerId: number;
+  shell: HTMLElement | null;
   startTime: number;
   startX: number;
   startY: number;
@@ -64,6 +66,18 @@ const clampVideoWidthPercent = (percent: number) =>
     FULLSCREEN_VIDEO_WIDTH_MAX_PERCENT,
     Math.max(FULLSCREEN_VIDEO_WIDTH_MIN_PERCENT, percent),
   );
+
+/* The video's pane width, written straight onto the player while a resize is
+   dragged: going through state re-rendered the whole lesson workspace on every
+   pointer move, which made the drag stutter. Same string as the player's own
+   style (LessonVideoPlayer.tsx), so the committed render agrees with it. */
+const VIDEO_PANE_WIDTH_VAR = "--learning-fullscreen-video-pane-width";
+const writeVideoPaneWidth = (shell: HTMLElement, percent: number) => {
+  shell.style.setProperty(
+    VIDEO_PANE_WIDTH_VAR,
+    `calc(var(--player-screen-width, 100dvw) * ${percent} / 100)`,
+  );
+};
 
 const getEventTime = (event: { timeStamp: number }) =>
   event.timeStamp > 0 ? event.timeStamp : performance.now();
@@ -101,6 +115,8 @@ export function FullscreenLandscapeCurriculumPanel({
   const motionTimerRef = useRef<number | null>(null);
   const panelDragSessionRef = useRef<PanelDragSession | null>(null);
   const resizeSessionRef = useRef<ResizeSession | null>(null);
+  const resizeFrameRef = useRef<number | null>(null);
+  const pendingResizePercentRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
   const suppressClickTimerRef = useRef<number | null>(null);
 
@@ -187,6 +203,7 @@ export function FullscreenLandscapeCurriculumPanel({
       lastX: event.clientX,
       panelWidth: panelBounds.width,
       pointerId: event.pointerId,
+      shell: event.currentTarget.closest<HTMLElement>(".video-shell"),
       startTime: timestamp,
       startX: event.clientX,
       startY: event.clientY,
@@ -229,10 +246,19 @@ export function FullscreenLandscapeCurriculumPanel({
       100,
       Math.max(0, (deltaX / session.panelWidth) * 100),
     );
-    onVideoWidthPreviewChange(
+    // Straight onto the player, a frame at a time (see writeVideoPaneWidth).
+    pendingResizePercentRef.current =
       session.initialVideoWidthPercent +
-        (100 - session.initialVideoWidthPercent) * (dismissPercent / 100),
-    );
+      (100 - session.initialVideoWidthPercent) * (dismissPercent / 100);
+    if (resizeFrameRef.current !== null || !session.shell) return;
+    const shell = session.shell;
+    resizeFrameRef.current = window.requestAnimationFrame(() => {
+      resizeFrameRef.current = null;
+      const percent = pendingResizePercentRef.current;
+      if (percent !== null && panelDragSessionRef.current) {
+        writeVideoPaneWidth(shell, percent);
+      }
+    });
   };
 
   const finishPanelDrag = (
@@ -242,6 +268,7 @@ export function FullscreenLandscapeCurriculumPanel({
     const session = panelDragSessionRef.current;
     if (!session || session.pointerId !== event.pointerId) return;
     panelDragSessionRef.current = null;
+    stopResizeFrame();
     const deltaX = Math.max(0, event.clientX - session.startX);
     const duration = Math.max(1, getEventTime(event) - session.startTime);
     const velocityX = Math.max(session.velocityX, deltaX / duration);
@@ -262,6 +289,9 @@ export function FullscreenLandscapeCurriculumPanel({
     if (!cancelled && hasDismissIntent(dismissPercent, deltaX, velocityX)) {
       dismissPanel();
       return;
+    }
+    if (session.shell) {
+      writeVideoPaneWidth(session.shell, session.initialVideoWidthPercent);
     }
     settlePanel();
   };
@@ -288,6 +318,7 @@ export function FullscreenLandscapeCurriculumPanel({
       minimumPanelWidth:
         shellBounds.width * ((100 - FULLSCREEN_VIDEO_WIDTH_MAX_PERCENT) / 100),
       pointerId: event.pointerId,
+      shell: shell as HTMLElement,
       shellLeft: shellBounds.left,
       shellWidth: shellBounds.width,
       startTime: timestamp,
@@ -311,18 +342,26 @@ export function FullscreenLandscapeCurriculumPanel({
     session.lastX = event.clientX;
     const requestedVideoWidthPercent =
       ((event.clientX - session.shellLeft) / session.shellWidth) * 100;
-    onVideoWidthPercentChange(
-      clampVideoWidthPercent(requestedVideoWidthPercent),
+    pendingResizePercentRef.current = Math.min(
+      100,
+      Math.max(FULLSCREEN_VIDEO_WIDTH_MIN_PERCENT, requestedVideoWidthPercent),
     );
-    onVideoWidthPreviewChange(
-      Math.min(
-        100,
-        Math.max(
-          FULLSCREEN_VIDEO_WIDTH_MIN_PERCENT,
-          requestedVideoWidthPercent,
-        ),
-      ),
-    );
+    if (resizeFrameRef.current !== null) return;
+    resizeFrameRef.current = window.requestAnimationFrame(() => {
+      resizeFrameRef.current = null;
+      const percent = pendingResizePercentRef.current;
+      const live = resizeSessionRef.current;
+      if (percent === null || !live) return;
+      writeVideoPaneWidth(live.shell, percent);
+    });
+  };
+
+  const stopResizeFrame = () => {
+    if (resizeFrameRef.current !== null) {
+      window.cancelAnimationFrame(resizeFrameRef.current);
+      resizeFrameRef.current = null;
+    }
+    pendingResizePercentRef.current = null;
   };
 
   const finishResize = (
@@ -332,6 +371,7 @@ export function FullscreenLandscapeCurriculumPanel({
     const session = resizeSessionRef.current;
     if (!session || session.pointerId !== event.pointerId) return;
     resizeSessionRef.current = null;
+    stopResizeFrame();
     event.preventDefault();
     event.stopPropagation();
     const requestedVideoWidthPercent =
@@ -349,17 +389,19 @@ export function FullscreenLandscapeCurriculumPanel({
       // Pointer capture may already be released after a browser gesture cancel.
     }
     if (cancelled) {
+      writeVideoPaneWidth(session.shell, session.initialVideoWidthPercent);
       onVideoWidthPercentChange(session.initialVideoWidthPercent);
       settlePanel();
       return;
     }
-    onVideoWidthPercentChange(
-      clampVideoWidthPercent(requestedVideoWidthPercent),
-    );
+    const settledPercent = clampVideoWidthPercent(requestedVideoWidthPercent);
     if (hasDismissIntent(dismissPercent, dismissDistance, velocityX)) {
+      onVideoWidthPercentChange(settledPercent);
       dismissPanel();
       return;
     }
+    writeVideoPaneWidth(session.shell, settledPercent);
+    onVideoWidthPercentChange(settledPercent);
     settlePanel();
   };
 

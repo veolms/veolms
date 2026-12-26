@@ -65,6 +65,7 @@ export function presentSession(
 export function presentWorkshopAdmin(
   row: WorkshopDetailRow,
   sessions: WorkshopSessionAdmin[],
+  invitedCount: number,
 ): WorkshopAdmin {
   return {
     id: row.id,
@@ -87,6 +88,7 @@ export function presentWorkshopAdmin(
     linkAccess: row.link_access,
     sessions,
     registrationCount: Number(row.registration_count),
+    invitedCount,
     publishedAt: isoOrNull(row.published_at),
     cancelledAt: isoOrNull(row.cancelled_at),
     createdAt: iso(row.created_at),
@@ -166,6 +168,7 @@ export function presentWorkshopPublicListItem(
     state: publicState(row, now),
     nextSessionId: row.next_session_id ?? null,
     nextSessionEndsAt: isoOrNull(row.next_session_ends_at ?? null),
+    nextSessionDelivery: row.next_session_delivery ?? null,
     kind: row.kind,
   };
 }

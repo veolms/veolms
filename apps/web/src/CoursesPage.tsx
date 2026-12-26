@@ -45,6 +45,7 @@ import {
   DrawerDescription,
   ReadingModeQuickMenu,
   SettingsQuickMenu,
+  loadMobileSheetModules,
 } from "./shell/academyLazyPages";
 import { SIDEBAR_COLLAPSED_WIDTH } from "./shell/academyShellConstants";
 import type { CoursesPageRenderContext } from "./shell/academyShellTypes";
@@ -58,7 +59,9 @@ import { FestiveSidebarOffer } from "./festive/FestiveSidebarOffer";
 import { SidebarProfileMenuLayer } from "./shell/SidebarProfileMenuLayer";
 import { SidebarProfileButton } from "./shell/SidebarProfileButton";
 import { SidebarAppearanceDock } from "./shell/SidebarAppearanceDock";
+import { AskFirstHost } from "./shell/askFirst";
 import { ShellMainFrame } from "./shell/ShellMainFrame";
+import { getNavigationIconColor } from "./shell/navigation";
 import { MobileBottomNavigation } from "./shell/MobileBottomNavigation";
 import { MobileSheetProfile } from "./shell/MobileSheetProfile";
 import { MobileSheetProfileMenu } from "./shell/MobileSheetProfileMenu";
@@ -1125,7 +1128,6 @@ export function CoursesPage({
     username,
     prepareCourseEditorEdit,
     role,
-    setRole,
     setSidebarMode,
     sidebarWidth,
     setTheme,
@@ -1198,7 +1200,12 @@ export function CoursesPage({
     compactNavigation && !mobileSidebarNavigationActive,
   );
   useEffect(() => {
-    if (keepMobileSheetBuilt) setMobileNavigationSheetMounted(true);
+    if (!keepMobileSheetBuilt) return;
+    // Without its files it stays unbuilt; a tap on "You" still asks for them.
+    void loadMobileSheetModules().then(
+      () => setMobileNavigationSheetMounted(true),
+      () => undefined,
+    );
   }, [keepMobileSheetBuilt, setMobileNavigationSheetMounted]);
 
   // In the VS Code panel the page shows without the sidebar and bottom bar.
@@ -1491,7 +1498,9 @@ export function CoursesPage({
       )}
 
       <ShellDragSurface />
+      <AskFirstHost />
       <ShellMainFrame
+        itemTone={getNavigationIconColor(activeSection, sidebarPreferences)}
         mainScrollportRef={mainScrollportRef}
         onDeepGround={onDeepGround}
         renderMain={renderMain}

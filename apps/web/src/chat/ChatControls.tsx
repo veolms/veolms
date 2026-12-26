@@ -54,7 +54,7 @@ export function ChatToggle({
       onClick={() => onChange(!checked)}
       className={cn(
         "relative h-6 w-10.5 shrink-0 cursor-pointer rounded-full border-0 transition-colors disabled:cursor-default disabled:opacity-50",
-        checked ? "bg-(--accent)" : "bg-(--chat-line-strong)",
+        checked ? "bg-(--accent)" : "bg-(--switch-off-track)",
       )}
     >
       <span
@@ -116,11 +116,12 @@ export function ChatHeader({
   active: boolean;
   avatar: Pick<
     ComponentProps<typeof ChatAvatar>,
-    "url" | "group" | "assistant"
+    "url" | "group" | "assistant" | "unnamed"
   >;
   infoLabel: string;
   onBack: () => void;
-  onOpenInfo: () => void;
+  /** Without it the name is not a button. */
+  onOpenInfo?: (() => void) | undefined;
   hidden?: boolean;
   children?: ReactNode;
 }) {
@@ -142,25 +143,28 @@ export function ChatHeader({
       <button
         type="button"
         onClick={onOpenInfo}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent py-1 pr-2 pl-0 text-left text-(--text)"
-        aria-label={infoLabel}
+        disabled={!onOpenInfo}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg border-0 bg-transparent py-1 pr-2 pl-0 text-left text-(--text) disabled:cursor-default"
+        aria-label={onOpenInfo ? infoLabel : undefined}
       >
         <ChatAvatar name={title} size="md" {...avatar} />
         <span className="min-w-0">
           <span className="block truncate text-[1rem] font-semibold">
             {title}
           </span>
-          <span
-            // Cut with "…" on the smallest screens; the whole line is in
-            // the tooltip (and contact info shows it too).
-            title={subtitle || undefined}
-            className={cn(
-              "block truncate text-[0.8rem]",
-              active ? "text-(--accent-ink)" : "text-(--muted)",
-            )}
-          >
-            {subtitle}
-          </span>
+          {subtitle ? (
+            <span
+              // Cut with "…" on the smallest screens; the whole line is in
+              // the tooltip (and contact info shows it too).
+              title={subtitle}
+              className={cn(
+                "block truncate text-[0.8rem]",
+                active ? "text-(--accent-ink)" : "text-(--muted)",
+              )}
+            >
+              {subtitle}
+            </span>
+          ) : null}
         </span>
       </button>
       {children}
