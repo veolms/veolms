@@ -140,13 +140,17 @@ export function useLearningCourse(
     (file && !fileBehind ? file : undefined) ??
     wholeFromCoursePage;
 
-  // Without a network the access answer never comes, and nothing below would
-  // ask for the course. The overview query does run then, and reads the copy
-  // kept on the device when there is one (a downloaded course).
+  // Without a network nothing below would ask for the course. The overview
+  // query does run then, and reads the copy kept on the device when there is
+  // one (a downloaded course). The access answer alone does not tell: a tab
+  // that was online holds a fresh copy of it, which is not asked again, so
+  // the curriculum's own request is the one that fails.
   const offlineWithoutCourse =
     !whole &&
-    (accessQuery.fetchStatus === "paused" ||
-      isNetworkFailure(accessQuery.error));
+    [accessQuery, apiCurriculum].some(
+      (query) =>
+        query.fetchStatus === "paused" || isNetworkFailure(query.error),
+    );
   const usesPersonal =
     offlineWithoutCourse ||
     shouldLoadPersonalCourseOverview({
