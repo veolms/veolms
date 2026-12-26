@@ -152,10 +152,11 @@ export function StudentsPage({
   // What a next page still loading is checked against; none once left.
   const latestView = useRef<{
     openUsername: string | null;
-    queryFilter: typeof queryFilter;
+    filters: string;
   } | null>(null);
+  const filtersNow = JSON.stringify(queryFilter);
   useEffect(() => {
-    latestView.current = { openUsername, queryFilter };
+    latestView.current = { openUsername, filters: filtersNow };
     return () => {
       latestView.current = null;
     };
@@ -170,7 +171,7 @@ export function StudentsPage({
         const current = latestView.current;
         if (
           current?.openUsername !== openUsername ||
-          current.queryFilter !== queryFilter
+          current.filters !== filtersNow
         )
           return;
         const next = loaded?.pages.flatMap((page) => page.students)[index];
