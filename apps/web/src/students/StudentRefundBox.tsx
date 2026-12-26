@@ -18,6 +18,7 @@ export function StudentRefundBox({
   order,
   courseTitle,
   orderCourses,
+  linkedCourses,
   anchor,
   onClose,
   setNotice,
@@ -26,6 +27,8 @@ export function StudentRefundBox({
   courseTitle: string;
   /** Every course the student has from this order, this one among them. */
   orderCourses: readonly string[];
+  /** Courses open to the student only because another course brings them. */
+  linkedCourses: readonly string[];
   anchor: Element | null;
   onClose: () => void;
   setNotice?: (message: string) => void;
@@ -83,6 +86,12 @@ export function StudentRefundBox({
               {!keeps && orderCourses.length > 1
                 ? ` These courses may lose access: ${orderCourses.join(", ")}.`
                 : ""}
+            </p>
+          ) : null}
+          {!keeps && linkedCourses.length > 0 ? (
+            <p className="m-0 text-xs text-(--muted)">
+              Courses that came with another course may end too:{" "}
+              {linkedCourses.join(", ")}.
             </p>
           ) : null}
           {paidByManualTransfer ? (

@@ -591,6 +591,13 @@ export function StudentDetails({
             orderCourses={courses
               .filter((course) => course.orderId === refund.order.id)
               .map((course) => course.courseTitle)}
+            linkedCourses={courses
+              .filter(
+                (course) =>
+                  course.enrollmentSource === "linked_course" &&
+                  course.accessStatus === "active",
+              )
+              .map((course) => course.courseTitle)}
             anchor={refund.card}
             onClose={() => setRefund(null)}
             setNotice={setNotice}

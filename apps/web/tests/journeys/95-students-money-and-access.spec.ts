@@ -5,7 +5,7 @@
  */
 import type { Order } from "@veolms/contracts";
 
-import { PORTS } from "./support/ports";
+import { PORTS, WEB_URL } from "./support/ports";
 import {
   expect,
   openCoursePage,
@@ -43,6 +43,18 @@ test("a refund amount with a comma is refused, and a refunded student leaves the
 
   const staff = await openSecondBrowser(browser, await academy.adminSession());
   await staff.page.setViewportSize({ width: 1440, height: 900 });
+  // The bought course now brings a second one with it.
+  const extra = await academy.createCourse({
+    title: `Came along ${Date.now()}`,
+  });
+  const linked = await staff.page.request.post(
+    `${API}/courses/${course.id}/linked-courses`,
+    {
+      data: { linkedCourseId: extra.id },
+      headers: { origin: WEB_URL },
+    },
+  );
+  expect(linked.status()).toBe(200);
   await staff.page.goto(
     `/students/${learner.username}?q=${learner.username}&type=paid`,
   );
@@ -57,6 +69,7 @@ test("a refund amount with a comma is refused, and a refunded student leaves the
   const box = staff.page.getByRole("dialog", {
     name: `Refund ${course.title}`,
   });
+  await expect(box).toContainText(`may end too: ${extra.title}`);
   await box.getByRole("radio", { name: "Part of it" }).check();
   const amount = box.getByRole("textbox", { name: /^Amount in/u });
   await amount.fill("1,00");
