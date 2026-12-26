@@ -40,6 +40,8 @@ type View = "mine" | "given" | "team";
 type StatusChip =
   "open" | "todo" | "doing" | "done" | "overdue" | "stuck" | "all";
 const ANY = "any";
+/** The server sends no more names to choose from: a full list may lack some. */
+const TEAM_LIST_LIMIT = 200;
 const STATUS_CHIPS: readonly StatusChip[] = [
   "open",
   "todo",
@@ -113,7 +115,8 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
     (named === "none" ||
       (isUuid(named) &&
         (people
-          ? people.some((person) => person.id === named)
+          ? people.length >= TEAM_LIST_LIMIT ||
+            people.some((person) => person.id === named)
           : !team.isError)))
       ? named
       : ANY;

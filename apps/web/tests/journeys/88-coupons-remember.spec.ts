@@ -191,9 +191,11 @@ test("an unknown filter in an address is left out, and a comma is read", async (
   await expect(
     page.getByRole("button", { name: "Status filter: Except 2 statuses" }),
   ).toBeVisible({ timeout: 60_000 });
-  await expect(
-    page.getByRole("button", { name: "Sort by: Newest" }),
-  ).toBeVisible();
+  const newest = page.getByRole("button", { name: "Sort by: Newest" });
+  await expect(newest).toBeVisible();
+  // A line break in it, too.
+  await page.goto("/coupons?sort=foo%0Abar");
+  await expect(newest).toBeVisible({ timeout: 60_000 });
 });
 
 test("the next account in the tab does not get the last one's coupons search", async ({
