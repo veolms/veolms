@@ -89,9 +89,12 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
   const { ref, near } = useNearViewport();
   const [opened, setOpened] = useState(false);
   const location = useLocation();
-  // This device keeps the learner's code under their account.
+  // This device keeps the learner's code under their account, so none is
+  // asked for before the account is known.
   const account = useCurrentUser();
-  const practice = useCodingPractice(near ? assignmentId : null);
+  const practice = useCodingPractice(
+    near && account.data ? assignmentId : null,
+  );
   const lesson = practice.data;
   const fullLabState = {
     practiceFrom: `${location.pathname}${location.search}${location.hash}`,
@@ -119,8 +122,9 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
         This lab could not be opened here.
       </p>
     );
-  } else if (lesson && account.data === null) {
-    // Their session ended while the lab was here: their code is kept.
+  } else if (account.data === null) {
+    // A guest, or their session ended while the lab was here: their code is
+    // kept.
     body = (
       <p className="p-4 text-sm text-(--text-secondary)">
         Sign in to open this lab.

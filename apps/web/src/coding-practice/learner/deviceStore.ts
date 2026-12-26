@@ -100,7 +100,7 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
     total -= dropped.size;
     store.removeItem(DRAFT_PREFIX + dropped.id);
   }
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (;;) {
     try {
       store.setItem(DRAFT_PREFIX + key, text);
       writeIndex([...mine, ...others]);
