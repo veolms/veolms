@@ -126,7 +126,11 @@ export const handAddressDownFromLayers = () => {
     pushState(...entry);
     noteItemStep();
   };
-  const write: History["replaceState"] = (given: unknown, unused, url) => {
+  const write: History["replaceState"] = (written: unknown, unused, url) => {
+    // Some pages write `null` here (a lesson's quiz): the entry keeps its
+    // position, which the steps back below are counted by.
+    const idx = getHistoryIndex();
+    const given = idx < 0 ? written : { idx, ...(written as object | null) };
     const entryId = getOverlayHistoryEntryId(history.state);
     const { pathname } = url == null ? location : new URL(url, location.href);
     const samePage = pathname === location.pathname;
@@ -141,16 +145,12 @@ export const handAddressDownFromLayers = () => {
       replaceState(state, unused, url);
       return;
     }
-    const written = { ...(state as Record<string, unknown> | null) };
-    delete written[OVERLAY_HISTORY_STATE_KEY];
-    replaceState(
-      { ...written, [OVERLAY_HISTORY_STATE_KEY]: entryId },
-      unused,
-      url,
-    );
+    const own = { ...(state as Record<string, unknown> | null) };
+    delete own[OVERLAY_HISTORY_STATE_KEY];
+    replaceState({ ...own, [OVERLAY_HISTORY_STATE_KEY]: entryId }, unused, url);
     writtenAbove = {
       index: getHistoryIndex(),
-      state: written,
+      state: own,
       url: location.href,
     };
   };

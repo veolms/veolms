@@ -192,6 +192,19 @@ export function encodeStudentListCursor(cursor: StudentListCursor): string {
   return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
 }
 
+/** A time as the database writes it as text, which is how the enrolled cursor
+ * keeps it. It goes back to the database as it is, so nothing else may. */
+function isDatabaseTime(value: string): boolean {
+  const day =
+    /^([1-9]\d{3}-\d\d-\d\d) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,6})?[+-](0\d|1[0-4])(:[0-5]\d)?$/.exec(
+      value,
+    )?.[1];
+  if (!day) return false;
+  const date = new Date(`${day}T00:00:00Z`);
+  // 30 February rolls over to March, so it does not come back the same.
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day);
+}
+
 export function decodeStudentListCursor(
   value: string | undefined,
 ): StudentListCursor | null {
@@ -222,7 +235,7 @@ export function decodeStudentListCursor(
 
     if (cursor.sortBy === "enrolled") {
       return typeof cursor.enrolledAt === "string" &&
-        !Number.isNaN(new Date(cursor.enrolledAt).getTime())
+        isDatabaseTime(cursor.enrolledAt)
         ? { sortBy: "enrolled", enrolledAt: cursor.enrolledAt, id: cursor.id }
         : null;
     }
