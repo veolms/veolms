@@ -617,6 +617,7 @@ interface ContributionStore {
   shellPages?: Map<string, ShellPageContribution>;
   offlineData?: OfflineDataProvider | null;
   offlineLibraryPages?: OfflineLibraryPagesComponent | null;
+  offlineLibrary?: OfflineLibrary | null;
   analyticsSink?: AnalyticsSink | null;
   /** Unset until the session is known; `null` is a guest. */
   analyticsVisitor?: AnalyticsVisitor | null;
@@ -824,6 +825,32 @@ export function registerOfflineDataProvider(
 
 export function getOfflineDataProvider(): OfflineDataProvider | null {
   return getStore().offlineData ?? null;
+}
+
+/**
+ * Sets the library core's own screens read the kept lessons from (the lesson
+ * list marks them), one at a time. Returns a function that removes it again.
+ */
+export function registerOfflineLibrary(library: OfflineLibrary): () => void {
+  const store = getStore();
+  store.offlineLibrary = library;
+  for (const listener of store.listeners) listener();
+  return () => {
+    if (store.offlineLibrary !== library) return;
+    store.offlineLibrary = null;
+    for (const listener of store.listeners) listener();
+  };
+}
+
+export function getOfflineLibrary(): OfflineLibrary | null {
+  return getStore().offlineLibrary ?? null;
+}
+
+/** Calls `listener` when a library is registered or removed. */
+export function subscribeOfflineLibrary(listener: () => void): () => void {
+  const store = getStore();
+  store.listeners.add(listener);
+  return () => store.listeners.delete(listener);
 }
 
 /**
