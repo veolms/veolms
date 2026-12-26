@@ -41,6 +41,8 @@ function readRemembered(): Set<string> {
 }
 
 export function rememberShownCourseThumbnail(url: string) {
+  // A `data:` picture needs no fetching, and is too long to keep here.
+  if (url.startsWith("data:")) return;
   const urls = readRemembered();
   if (urls.has(url)) return;
   urls.add(url);
