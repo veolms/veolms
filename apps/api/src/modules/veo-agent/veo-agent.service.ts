@@ -363,7 +363,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         bytes: Buffer.concat(chunks),
         fileName: opened.name,
         mimeType: opened.mimeType,
-        terms: await chat.speechKeyterms(),
+        // People greet it by name, which would otherwise be misheard.
+        terms: await chat.speechKeyterms([await veoAgentName(database)]),
       });
       const ms = heard.durationMs ?? voice.durationMs;
       await audit({

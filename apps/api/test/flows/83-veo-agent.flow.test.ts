@@ -1368,6 +1368,8 @@ const soniox = {
   /** Set to make the job wait, as a long recording does. */
   gate: null as Promise<void> | null,
   uploads: 0,
+  /** The names it was last told to spell right. */
+  terms: [] as string[],
 };
 
 const WEBM = Buffer.concat([
@@ -1399,6 +1401,7 @@ async function listening(run: () => Promise<void>) {
       return json(201, { id: "file-1" });
     }
     if (path === "POST /v1/transcriptions") {
+      soniox.terms = JSON.parse(String(init?.body)).context.terms;
       return json(201, { id: "job-1", status: "queued" });
     }
     if (path === "GET /v1/transcriptions/job-1") {
@@ -1534,6 +1537,8 @@ await test("a voice message is written out under it and read as typed words; a f
     assert.match(String(card!.draft?.content), /stops after a minute/);
     assert.equal(card!.draft?.attachmentCount, 1);
     assert.equal(await transcriptOf(speaker.client, room, seq), words);
+    // People greet the agent by name, which it would otherwise mishear.
+    assert.equal(soniox.terms[0], "Veo");
     const stored = await flow.database
       .selectFrom("chat_uploads")
       .select("transcript")

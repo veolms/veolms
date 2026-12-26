@@ -241,10 +241,13 @@ export function createChatAssistantBridge(
       };
     },
 
-    /** Names speech-to-text should spell right: the academy's and ours. */
-    async speechKeyterms() {
+    /**
+     * Names speech-to-text should spell right: `names`, then the academy's
+     * and ours.
+     */
+    async speechKeyterms(names: readonly string[] = []) {
       const settings = await repository.getSettings(database);
-      return keytermsFor(settings.speech_keyterms);
+      return keytermsFor([...names, ...settings.speech_keyterms]);
     },
 
     /**
