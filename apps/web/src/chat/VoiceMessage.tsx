@@ -1,7 +1,6 @@
 import { PauseIcon as Pause } from "@phosphor-icons/react/Pause";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router";
 import {
   clearActiveVoice,
   setActiveVoice,
@@ -147,7 +146,6 @@ export function VoiceMessage({
   /** The file's bytes, to work out a waveform when none was stored. */
   readBlob?: () => Promise<Blob>;
 }) {
-  const { roomId } = useParams<{ roomId?: string }>();
   const [decoded, setDecoded] = useState<number[] | null>(null);
   const blank = isBlankWaveform(waveform);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -289,6 +287,11 @@ export function VoiceMessage({
     // The message row says which message this is (its id carries the number).
     const row = rootRef.current?.closest<HTMLElement>('[id^="chat-message-"]');
     const seq = Number(row?.id.slice("chat-message-".length));
+    // Read here, not with `useParams`: that redraws every voice message of
+    // the chat each time the address or history changes, and closing any
+    // menu goes back one step in history.
+    const roomId =
+      row?.closest<HTMLElement>("[data-chat-thread]")?.dataset.chatThread;
     setActiveVoice(
       audio,
       durationRef.current,
