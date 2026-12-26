@@ -81,7 +81,7 @@ export function TaskMenu<Value extends string>({
             }}
             placeholder="Find a person"
             aria-label="Find a person"
-            className="mb-1 h-9 w-full rounded-lg border-0 bg-(--surface-strong) px-2.5 text-base text-(--text) outline-none min-[781px]:text-sm"
+            className="mb-1 h-9 w-full rounded-lg border-0 bg-(--surface-strong) px-2.5 text-base! text-(--text) outline-none min-[781px]:text-sm!"
           />
         ) : null}
         {shown.length === 0 ? (
@@ -134,7 +134,7 @@ export function TaskMenu<Value extends string>({
               onBlur={() => {
                 if (typedDay && typedDay !== day.value) takeDay(typedDay);
               }}
-              className="h-9 rounded-lg border-0 bg-(--surface-strong) px-2 text-base text-(--text) [color-scheme:light] min-[781px]:text-sm [:root[data-theme=dark]_&]:[color-scheme:dark]"
+              className="h-9 rounded-lg border-0 bg-(--surface-strong) px-2 text-base text-(--text) [color-scheme:light] min-[781px]:text-sm! [:root[data-theme=dark]_&]:[color-scheme:dark]"
             />
           </label>
         ) : null}

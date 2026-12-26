@@ -1,12 +1,10 @@
-import type { Icon } from "@phosphor-icons/react";
 import { ArrowsDownUpIcon as ArrowsDownUp } from "@phosphor-icons/react/ArrowsDownUp";
-import { CellSignalHighIcon as Bars } from "@phosphor-icons/react/CellSignalHigh";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { UserIcon as User } from "@phosphor-icons/react/User";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import type { TaskPerson, TaskScope } from "@veolms/contracts";
-import { useState, type Ref } from "react";
+import { useState, type Ref, type ComponentType } from "react";
 
 import { FilterBar, filterControlClasses } from "../components/FilterBar";
 import { FilterWindow, filterLineClasses } from "../components/FilterWindow";
@@ -23,6 +21,7 @@ import { StudentChoiceFilter } from "../students/StudentChoiceFilter";
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
+  PriorityBars,
   TaskPriorityIcon,
   TaskStatusIcon,
 } from "./taskCatalog";
@@ -40,7 +39,10 @@ import {
 const rowButton =
   "w-30 @min-[56rem]/tasks-bar:w-39.5 min-w-0 text-sm! font-medium! not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]! not-data-open:not-hover:bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]! [&>svg:last-child]:hidden";
 
-const lead = (FilterIcon: Icon, name?: string) => (
+const lead = (
+  FilterIcon: ComponentType<{ size?: number; className?: string }>,
+  name?: string,
+) => (
   <>
     <FilterIcon
       size={17}
@@ -225,7 +227,7 @@ function TaskFilterControls(props: ControlProps & { asLines?: boolean }) {
       <MultiSelectFilter
         name="Priorities"
         buttonLabel={priorityText || (asLines ? "" : "Priorities")}
-        buttonLeading={lead(Bars, asLines ? "Priorities" : undefined)}
+        buttonLeading={lead(PriorityBars, asLines ? "Priorities" : undefined)}
         noun="priorities"
         groups={priorityGroups}
         value={filter.priority}

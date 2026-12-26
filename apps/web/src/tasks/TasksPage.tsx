@@ -125,10 +125,10 @@ function Tasks({
   );
   const color = getNavigationIconColor("Tasks", sidebarPreferences);
   const stat = [
-    ["To do", stats.data?.todo, Circle, "var(--text)"],
-    ["Doing", stats.data?.doing, CircleHalf, "#f5b83d"],
-    ["Overdue", stats.data?.overdue, Clock, "#fb7185"],
-    ["Stuck", stats.data?.stuck, PauseCircle, "#fb923c"],
+    ["To do", stats.data?.todo, Circle, "var(--text)", "bold"],
+    ["Doing", stats.data?.doing, CircleHalf, "#f5b83d", "fill"],
+    ["Overdue", stats.data?.overdue, Clock, "#fb7185", "fill"],
+    ["Stuck", stats.data?.stuck, PauseCircle, "#fb923c", "fill"],
   ] as const;
 
   return (
@@ -164,10 +164,11 @@ function Tasks({
       </div>
 
       <StatBoxes
-        stats={stat.map(([label, value, icon, tint]) => ({
+        stats={stat.map(([label, value, icon, tint, weight]) => ({
           label,
           value,
           icon,
+          weight,
           color: tint,
         }))}
       />

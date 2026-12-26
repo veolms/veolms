@@ -60,9 +60,9 @@ export interface TaskRowProps {
 
 /** A field of a row: a button with its menu, or plain words. */
 const fieldClasses =
-  "relative z-1 -mx-2 flex min-h-10 max-w-[calc(100%+1rem)] min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 text-left text-sm text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) data-popup-open:bg-(--hover)";
+  "relative z-1 -mx-2 flex min-h-10 max-w-[calc(100%+1rem)] min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 text-left font-medium! text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) data-popup-open:bg-(--hover)";
 const plainClasses =
-  "-mx-2 flex min-h-10 min-w-0 items-center gap-2 px-2 text-sm text-(--text)";
+  "-mx-2 flex min-h-10 min-w-0 items-center gap-2 px-2 font-medium text-(--text)";
 
 export function TaskRow({
   task,
@@ -87,6 +87,7 @@ export function TaskRow({
   const from: TaskPerson | null = task.forwardedBy ?? task.createdBy;
   const editable = task.canChange;
 
+  const size = compact ? "text-[0.84375rem]!" : "text-sm!";
   const field = (
     name: string,
     content: ReactNode,
@@ -98,13 +99,13 @@ export function TaskRow({
         <button
           type="button"
           aria-label={name}
-          className={`${fieldClasses} ${className}`}
+          className={`${fieldClasses} ${size} ${className}`}
         >
           {content}
         </button>,
       )
     ) : (
-      <span className={`${plainClasses} ${className}`}>{content}</span>
+      <span className={`${plainClasses} ${size} ${className}`}>{content}</span>
     );
 
   const statusField = field(
@@ -140,7 +141,7 @@ export function TaskRow({
   const priorityField = field(
     `Priority: ${priority.label}`,
     <>
-      <TaskPriorityIcon priority={task.priority} />
+      <TaskPriorityIcon priority={task.priority} calm />
       <span
         className={
           task.priority === "urgent" || task.priority === "high"
@@ -197,14 +198,14 @@ export function TaskRow({
           <button
             type="button"
             aria-label={`Assigned to: ${who}. Forward`}
-            className={fieldClasses}
+            className={`${fieldClasses} ${size}`}
           >
             {assigneeContent}
           </button>
         }
       />
     ) : (
-      <span className={plainClasses} title={who}>
+      <span className={`${plainClasses} ${size}`} title={who}>
         {assigneeContent}
       </span>
     );
@@ -213,7 +214,7 @@ export function TaskRow({
   const due = dueMenu(task.dueOn);
   const dueContent = (
     <span
-      className={`min-w-0 ${task.overdue ? TASK_OVERDUE_TONE : "text-(--muted)"}`}
+      className={`min-w-0 font-normal ${task.overdue ? TASK_OVERDUE_TONE : "text-(--muted)"}`}
     >
       <span className="block whitespace-nowrap">
         {day ?? (compact ? (editable ? "Set day" : "") : "No due day")}
@@ -243,7 +244,7 @@ export function TaskRow({
           />
         )
       : null,
-    compact ? "justify-end" : "",
+    compact ? "-my-2.5 justify-end" : "",
   );
 
   const picture = from?.username ? (
@@ -304,7 +305,7 @@ export function TaskRow({
             {title}
             <div className="flex min-w-0 items-center justify-between gap-2">
               {origin}
-              <span className="shrink-0 text-[0.8125rem] [&_button]:text-[0.8125rem]">
+              <span className="shrink-0 [&_button]:text-[0.8125rem]! [&>span]:text-[0.8125rem]!">
                 {dueField}
               </span>
             </div>

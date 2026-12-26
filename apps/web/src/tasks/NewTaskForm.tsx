@@ -1,3 +1,4 @@
+import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { TASK_TITLE_MAX_CHARS, type TaskPriority } from "@veolms/contracts";
 import {
@@ -193,7 +194,8 @@ export function NewTaskForm({
                   ? "What is needed, a link, a photo"
                   : "What is needed, a link, or drop a file here"
               }
-              minHeightClassName="min-h-28"
+              minHeightClassName="[--discussion-editor-auto-grow-min-height:6rem]!"
+              className="bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))]!"
               allowFormatting={false}
             />
           </div>
@@ -225,9 +227,16 @@ export function NewTaskForm({
                 }}
                 trigger={pickButton(
                   `Due: ${dueOn ? dueLabel(dueOn) : "No due day"}`,
-                  <span className="truncate">
-                    {dueOn ? dueLabel(dueOn) : "No due day"}
-                  </span>,
+                  <>
+                    <CalendarBlank
+                      size={17}
+                      aria-hidden="true"
+                      className="shrink-0 text-emerald-500"
+                    />
+                    <span className="truncate">
+                      {dueOn ? dueLabel(dueOn) : "No due day"}
+                    </span>
+                  </>,
                 )}
               />
             </div>
@@ -266,7 +275,7 @@ export function NewTaskForm({
           </label>
           <button
             type="button"
-            className={taskQuietClasses}
+            className={`${taskQuietClasses} bg-transparent! ring-0!`}
             onClick={() => {
               kept.delete(viewerId);
               draft.reset();

@@ -130,24 +130,16 @@ export const TASK_PRIORITIES: Record<
   low: { label: "Low", tone: "text-(--muted)", bars: 1 },
 };
 
-/** Three bars, the unused ones faint; a red triangle for urgent. */
-export function TaskPriorityIcon({
-  priority,
+/** Three bars, the unused ones faint. */
+export function PriorityBars({
+  bars = 2,
   size = 17,
+  className,
 }: {
-  priority: TaskPriority;
+  bars?: number;
   size?: number;
+  className?: string;
 }) {
-  const { tone, bars } = TASK_PRIORITIES[priority];
-  if (!bars)
-    return (
-      <Warning
-        size={size}
-        weight="fill"
-        aria-hidden="true"
-        className={`shrink-0 ${tone}`}
-      />
-    );
   return (
     <svg
       width={size}
@@ -155,7 +147,7 @@ export function TaskPriorityIcon({
       viewBox="0 0 16 16"
       fill="currentColor"
       aria-hidden="true"
-      className={`shrink-0 ${tone}`}
+      className={className}
     >
       {[
         [1.5, 9, 5],
@@ -173,6 +165,33 @@ export function TaskPriorityIcon({
         />
       ))}
     </svg>
+  );
+}
+
+/** The bars for how much it matters; a red triangle for urgent. */
+export function TaskPriorityIcon({
+  priority,
+  size = 17,
+  calm = false,
+}: {
+  priority: TaskPriority;
+  size?: number;
+  /** In the list, medium is grey as low is. */
+  calm?: boolean;
+}) {
+  const { bars, ...info } = TASK_PRIORITIES[priority];
+  const tone = calm && priority === "medium" ? "text-(--muted)" : info.tone;
+  if (!bars)
+    return (
+      <Warning
+        size={size}
+        weight="fill"
+        aria-hidden="true"
+        className={`shrink-0 ${tone}`}
+      />
+    );
+  return (
+    <PriorityBars bars={bars} size={size} className={`shrink-0 ${tone}`} />
   );
 }
 

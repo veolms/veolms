@@ -210,11 +210,11 @@ function PanelContent({
 }
 
 const bigButtonClasses =
-  "inline-flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 px-2.5 whitespace-nowrap text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:opacity-45";
+  "inline-flex h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 px-2.5 whitespace-nowrap text-sm! font-semibold! focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:opacity-45";
 const quietBigClasses = `${bigButtonClasses} bg-(--surface-strong) text-(--text) hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface-strong))]`;
 
 const lineClasses =
-  "flex min-h-11 w-full min-w-0 items-center gap-3 border-0 bg-transparent px-3.5 text-left text-sm text-(--text)";
+  "flex min-h-11 w-full min-w-0 items-center gap-3 border-0 border-t border-solid border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent px-3.5 text-left text-sm! text-(--text) first:border-t-0";
 
 /** One of the task's four lines: its name, what it is, and a menu if allowed. */
 const lineContent = (label: string, value: ReactNode, opens: boolean) => (
@@ -574,7 +574,7 @@ function TaskView({
 
       <section
         aria-label="Properties"
-        className="divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)] overflow-hidden rounded-2xl bg-(--surface-strong)"
+        className="overflow-hidden rounded-2xl bg-(--surface-strong)"
       >
         {canChange ? (
           <TaskMenu

@@ -119,7 +119,9 @@ export function SupportComposer({
         </p>
       ) : null}
       {/* Formatting, files and the send button, all in the box. */}
-      <div className="flex min-h-14 items-center gap-1 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-2">
+      <div
+        className={`flex items-center gap-1 px-2 ${allowFormatting ? "min-h-14 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] py-2" : "pb-1"}`}
+      >
         {editor && allowFormatting ? (
           <CommentFormattingToolbar
             editor={editor}
@@ -129,9 +131,9 @@ export function SupportComposer({
             // The paperclip beside it takes several files at once.
             attachmentsEnabled={false}
           />
-        ) : (
+        ) : allowFormatting ? (
           <span aria-hidden="true" className="min-w-0 flex-1" />
-        )}
+        ) : null}
         {allowAttach ? (
           <>
             <button
@@ -160,6 +162,10 @@ export function SupportComposer({
             />
           </>
         ) : null}
+        {/* Alone, the paperclip sits at the left. */}
+        {allowFormatting ? null : (
+          <span aria-hidden="true" className="min-w-0 flex-1" />
+        )}
         {actions ? (
           <>
             <span
