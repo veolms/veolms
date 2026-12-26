@@ -648,6 +648,24 @@ describe("lab page: presses", () => {
     assert.equal(p.$("#path").value, " users ");
   });
 
+  it("Send leaves a pasted full address as it is, so it is refused", () => {
+    const p = page();
+    p.draw();
+    for (const path of [
+      "http://localhost:3000/users",
+      "localhost:3000/users",
+    ]) {
+      p.type("#path", path);
+      p.click("#send");
+      const sent = p.posted().at(-1);
+      assert.deepEqual(sent, {
+        type: "send",
+        input: { method: "GET", path, body: "" },
+      });
+      assert.deepEqual(parseLabMessage(sent, [], 0), { type: "refused" });
+    }
+  });
+
   it("changing the method shows or hides what to send, and is kept", () => {
     const p = page();
     p.draw();

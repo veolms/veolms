@@ -107,7 +107,9 @@ const toTask=()=>{keep();now.tab="task";now.scroll.results=0;show();save({})};
 const input=()=>({method:q("method").value,path:q("path").value,body:q("body").value});
 const send=()=>{
 const b=q("send");if(!b||b.disabled)return;
-const i=input();i.path=i.path.trim();if(!i.path.startsWith("/"))i.path="/"+i.path;
+const i=input();i.path=i.path.trim();
+// A pasted full address stays as typed, so it is refused and not sent as a path.
+if(!i.path.startsWith("/")&&!/^[^/?]*:/.test(i.path))i.path="/"+i.path;
 post({type:"send",input:i});
 };
 const heights=()=>[q("top").getBoundingClientRect().height,q("low").getBoundingClientRect().height];
