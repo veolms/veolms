@@ -446,11 +446,12 @@ export async function addEvent(
   return String(id);
 }
 
-/** What stood before this assigned or forwarded event of this task. */
+/** What stood before this person's own assigned or forwarded event. */
 export async function findGivingBefore(
   database: DatabaseExecutor,
   taskId: string,
   eventId: string,
+  actorId: string,
 ) {
   const event = await database
     .selectFrom("task_events")
@@ -458,6 +459,7 @@ export async function findGivingBefore(
     .where("task_id", "=", taskId)
     .where("id", "=", eventId)
     .where("kind", "in", ["assigned", "forwarded"])
+    .where("actor_id", "=", actorId)
     .executeTakeFirst();
   return event?.was ?? undefined;
 }

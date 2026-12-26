@@ -9,9 +9,10 @@ import { test } from "node:test";
 
 import type { TaskDetailResponse, TaskListResponse } from "@veolms/contracts";
 import { mkdir, rm, writeFile } from "node:fs/promises";
+import { cacheTags, invalidateCache } from "@veolms/api-core";
 
 import { createTaskReminders } from "../../src/modules/tasks/tasks.reminder.ts";
-import { grantPlatformRole } from "@veolms/database";
+import { grantPlatformRole, revokePlatformRole } from "@veolms/database";
 import { createChatRepository } from "../../src/modules/chat/shared/chat.repository.ts";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
@@ -356,6 +357,76 @@ await test("an undo of a hand over puts its giver and forwarder back, also after
   assert.equal(who, eve.userId);
   assert.notEqual(by, bob.userId);
   assert.notEqual(forwardedBy, bob.userId);
+});
+
+await test("only one's own hand over is undone, and never out of one's own sight", async () => {
+  const forward = async (who: typeof ann.client, url: string, body: object) =>
+    ok<TaskDetailResponse>(await who.post(`${url}/forward`, body));
+
+  // Ann gives it to Bob, Bob to Eve. Eve names Bob's hand over to send it
+  // back: an ordinary forward by Eve, so Ann does not get it again.
+  const made = await makeTask(admin, {
+    title: "not yours to undo",
+    assigneeId: ann.userId,
+  });
+  const url = `/v1/tasks/${made.task.id}`;
+  await forward(ann.client, url, { assigneeId: bob.userId });
+  const bobs = (await forward(bob.client, url, { assigneeId: eve.userId }))
+    .change!;
+  const sent = (
+    await forward(eve.client, url, { ...bobs.before, undoes: bobs.id })
+  ).task;
+  assert.equal(sent.assignee?.id, bob.userId);
+  assert.equal(sent.assignedBy?.id, eve.userId);
+  assert.equal(sent.forwardedBy?.id, eve.userId);
+  assert.equal((await ann.client.get(url)).status, 404);
+
+  // A manager takes it, loses the role and undoes: putting Ann back would
+  // hide the task from them, so they stay as who forwarded it.
+  const max = await signedUpLearner(flow, "tmmax");
+  for (const role of [SYSTEM_ROLES.instructor, SYSTEM_ROLES.admin]) {
+    await grantPlatformRole(flow.database, {
+      userId: max.userId,
+      roleId: role.id,
+    });
+  }
+  const other = await makeTask(admin, {
+    title: "taken and given back",
+    assigneeId: ann.userId,
+  });
+  const own = `/v1/tasks/${other.task.id}`;
+  await forward(ann.client, own, { assigneeId: bob.userId });
+  const taken = ok<TaskDetailResponse>(
+    await admin.post(`${own}/forward`, { assigneeId: max.userId }),
+  );
+  assert.equal(taken.task.assignee?.id, max.userId);
+  await admin.patch(own, { assigneeId: bob.userId });
+  const mine = (await forward(max.client, own, { assigneeId: max.userId }))
+    .change!;
+  await revokePlatformRole(flow.database, {
+    userId: max.userId,
+    roleId: SYSTEM_ROLES.admin.id,
+  });
+  // As the app does when a role is taken away.
+  invalidateCache([cacheTags.rbac]);
+  const cards = async () =>
+    (
+      await flow.database
+        .selectFrom("task_forward_cards")
+        .select("room_id")
+        .where("task_id", "=", other.task.id)
+        .execute()
+    ).length;
+  const before = await cards();
+  const back = await forward(max.client, own, {
+    ...mine.before,
+    undoes: mine.id,
+  });
+  assert.equal(back.task.assignee?.id, bob.userId);
+  assert.equal(back.task.assignedBy?.id, max.userId);
+  assert.equal(back.task.forwardedBy?.id, max.userId);
+  assert.equal((await max.client.get(own)).status, 200);
+  assert.equal(await cards(), before + 1, "announced in chat");
 });
 
 await test("comments: add, edit your own, others cannot, a manager can delete", async () => {

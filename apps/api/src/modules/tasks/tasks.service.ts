@@ -484,23 +484,40 @@ export function createTasksService({
 
   /**
    * An Undo that gives the task back puts its giver and forwarder back too,
-   * from the event it takes back, never from the browser. Nothing is put back
-   * for an older event, and somebody who has left the team stays out.
+   * from the event it takes back, never from the browser. Only one's own change
+   * is taken back, and only if one still sees the task afterwards. Nothing is
+   * put back for an older event, and somebody who has left the team stays out.
    */
   async function givingToRestore(
     database: DatabaseExecutor,
+    userId: string,
+    task: { created_by: string | null },
     taskId: string,
     undoes: string | undefined,
     assigneeId: string | null,
   ) {
     if (!undoes) return undefined;
-    const was = await repository.findGivingBefore(database, taskId, undoes);
+    const was = await repository.findGivingBefore(
+      database,
+      taskId,
+      undoes,
+      userId,
+    );
     if (!was || was.assigneeId !== assigneeId) return undefined;
     const still = async (id: string | null) =>
       id && (await access.isTeamMember(id)) ? id : null;
     const forwardedBy = await still(was.forwardedBy);
+    const assignedBy = await still(was.assignedBy);
+    const sees =
+      access.isInvolved(userId, {
+        assignee_id: assigneeId,
+        created_by: task.created_by,
+        assigned_by: assignedBy,
+        forwarded_by: forwardedBy,
+      }) || (await access.canReadAll(userId));
+    if (!sees) return undefined;
     return {
-      assignedBy: await still(was.assignedBy),
+      assignedBy,
       forwardedBy,
       forwardedAt: forwardedBy ? was.forwardedAt : null,
     };
@@ -590,6 +607,8 @@ export function createTasksService({
         patch.assignee = { id: body.assigneeId, by: userId };
         patch.restore = await givingToRestore(
           trx,
+          userId,
+          task,
           taskId,
           body.undoes,
           body.assigneeId,
@@ -678,6 +697,8 @@ export function createTasksService({
         forward: { to: body.assigneeId, by: userId },
         restore: await givingToRestore(
           trx,
+          userId,
+          task,
           taskId,
           body.undoes,
           body.assigneeId,
