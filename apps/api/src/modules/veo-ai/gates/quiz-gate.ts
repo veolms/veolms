@@ -49,7 +49,8 @@ const NAMES_MODULE_TYPE =
 /**
  * At the top of a CommonJS file nextTick callbacks run before promise
  * callbacks; in an ES module the promise callbacks come first. Code with
- * both has two right answers until the question names the kind of file.
+ * both may have two right answers until the question names the kind of file.
+ * Only a warning: inside a callback, such as a timer's, both print the same.
  */
 function hidesModuleType(prompt: string) {
   return TICK_AND_PROMISE.test(prompt) && !NAMES_MODULE_TYPE.test(prompt);
@@ -78,9 +79,9 @@ export function checkQuizDraft(
       });
 
     if (hidesModuleType(question.prompt))
-      errors.push({
+      warnings.push({
         index,
-        message: `${at} has code that prints another order in a CommonJS file than in an ES module. Say in the question whether it is CommonJS (require) or an ES module (import).`,
+        message: `${at}: its code may print another order in a CommonJS file than in an ES module. If so, say in the question whether it is CommonJS (require) or an ES module (import).`,
       });
 
     const right = question.options.filter((option) => option.isCorrect);

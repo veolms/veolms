@@ -36,9 +36,9 @@ const STANDARDS = {
       "A multiple-choice question has at least one correct option.",
       "A true/false question has exactly two options, one correct.",
       "No question repeats a question this lecture's quiz already has, published or still a draft (case, quotes and end punctuation do not count).",
-      "A question whose code uses process.nextTick and promises together says whether the file is CommonJS (require) or an ES module (import): the print order differs.",
     ],
     warnings: [
+      "Code at the top of a file uses process.nextTick and promises together, and the question does not say whether the file is CommonJS (require) or an ES module (import): the print order differs.",
       `The right answer sits in the same place (for example option A) in more than ${SAME_PLACE_SHARE * 100}% of the single-choice questions (and in ${MIN_SAME_PLACE} or more of them).`,
       `The right option is much longer than the wrong ones (nearly twice as long, and ${LONGER_BY_CHARS} or more characters longer).`,
     ],

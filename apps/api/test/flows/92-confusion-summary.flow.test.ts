@@ -677,7 +677,7 @@ await test("the do-not-repeat list names each question once, with long ones in f
   assert.equal(list.split(LIVE_PROMPT).length - 1, 1, list);
 });
 
-await test("code that prints another order with require than with import is asked for again", async () => {
+await test("code that may print another order with require than with import is kept, with a warning", async () => {
   const code =
     "```js\nPromise.resolve().then(() => console.log('a'));\nprocess.nextTick(() => console.log('b'));\n```";
   quizAnswers.push(
@@ -690,30 +690,22 @@ await test("code that prints another order with require than with import is aske
         quizQuestion(83),
       ],
     }),
-    JSON.stringify({
-      title: "",
-      summary: "",
-      questions: [
-        quizQuestion(
-          84,
-          `In a CommonJS file, what does this print?\n\n${code}`,
-        ),
-      ],
-    }),
   );
+  const before = quizCalls().length;
   const done = await draftBySecond(lesson(1));
   assert.equal(done.type, "done", JSON.stringify(done));
-  assert.match(
-    quizCalls().at(-1)!.user,
-    /CommonJS \(require\) or an ES module/,
-  );
+  assert.equal(quizCalls().length, before + 1, "nothing is asked again");
   assert.deepEqual(
     done.questions!.map((item) => item.prompt.split("?")[0]),
     [
+      "What does this code print",
       "What does step 82 of this lecture do",
       "What does step 83 of this lecture do",
-      "In a CommonJS file, what does this print",
     ],
+  );
+  assert.match(
+    JSON.stringify(done.warnings),
+    /Question 1: .*CommonJS \(require\) or an ES module/u,
   );
 });
 

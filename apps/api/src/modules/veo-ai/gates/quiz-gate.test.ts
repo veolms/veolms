@@ -87,12 +87,16 @@ await test("a normal press writes three: all three in one place warn, two do not
 const ORDER_CODE =
   "```js\nPromise.resolve().then(() => console.log('a'));\nprocess.nextTick(() => console.log('b'));\n```";
 
-await test("code whose print order differs between require and import files must say which it is", () => {
-  const errors = (prompt: string) =>
-    checkQuizDraft([question(prompt)], { livePrompts: [] }).errors;
+await test("code whose print order may differ between require and import files gets a warning", () => {
+  const warnings = (prompt: string) => {
+    // Never refused: inside a timer both kinds of file print the same.
+    const gate = checkQuizDraft([question(prompt)], { livePrompts: [] });
+    assert.equal(gate.ok, true);
+    return gate.warnings;
+  };
   assert.match(
-    errors(`What does this code print?\n\n${ORDER_CODE}`)[0]!.message,
-    /^Question 1 .*CommonJS.*ES module/,
+    warnings(`What does this code print?\n\n${ORDER_CODE}`)[0]!.message,
+    /^Question 1: .*CommonJS.*ES module/,
   );
   for (const named of [
     `In a CommonJS file, what does this print?\n\n${ORDER_CODE}`,
@@ -101,11 +105,11 @@ await test("code whose print order differs between require and import files must
     ORDER_CODE.replace("js\n", "js\nconst fs = require('fs');\n"),
     ORDER_CODE.replace("js\n", "js\nimport fs from 'fs';\n"),
   ])
-    assert.deepEqual(errors(named), [], named);
+    assert.deepEqual(warnings(named), [], named);
   // Only one of the two queues: the same in both kinds of file.
-  assert.deepEqual(errors("```js\nprocess.nextTick(() => {});\n```"), []);
+  assert.deepEqual(warnings("```js\nprocess.nextTick(() => {});\n```"), []);
   assert.deepEqual(
-    errors("Which queue is emptied first, nextTick or promises?"),
+    warnings("Which queue is emptied first, nextTick or promises?"),
     [],
   );
 });
