@@ -107,6 +107,28 @@ export interface OfflineDataProvider {
    * lesson page shows those words.
    */
   playbackBootstrap(courseSlug: string, lessonNumber: number): Promise<unknown>;
+
+  // Optional: plugins built before notes and files were kept lack these.
+
+  /** `GET /courses/:courseId/lessons/:lessonId/notes` */
+  lessonNote?(courseId: string, lessonId: string): Promise<unknown>;
+  /** An address (`blob:` or `data:`) of one picture in those notes. */
+  lessonNoteMedia?(
+    courseId: string,
+    lessonId: string,
+    mediaId: string,
+  ): Promise<string | null>;
+  /**
+   * `GET /notes` for this query: the learner's own notes of a downloaded
+   * lesson.
+   */
+  userNotes?(query: Readonly<Record<string, unknown>>): Promise<unknown>;
+  /** A lesson's attached file, as `GET …/resources/:id/download` gives it. */
+  lessonResource?(
+    courseKey: string,
+    lessonNumber: number,
+    resourceId: string,
+  ): Promise<{ blob: Blob; fileName: string } | null>;
 }
 
 /** Where the copy of a lesson kept on this device stands. */
