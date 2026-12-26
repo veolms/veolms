@@ -10,6 +10,7 @@ import {
   LessonCardActionsMenu,
   type LessonCardMenuAction,
 } from "./LessonCardActionsMenu";
+import { LessonDeviceMark, useLessonDeviceState } from "./lessonDeviceCopy";
 import { LessonCardQuickActions } from "./LessonCardQuickActions";
 import {
   LESSON_CARD_ACTION_CLASS,
@@ -160,6 +161,9 @@ const CARD_ACTIONS_NARROW_CLASS =
 const FOOT_UNDER_QUICK_ACTIONS_NARROW_CLASS =
   "@max-[330px]/lessons:pb-[calc(0.375rem+2rem+0.25rem)] @max-[330px]/lessons:[[data-unavailable]_&]:pb-1.5 @max-[330px]/lessons:[[data-locked]_&]:pb-1.5";
 
+// The meta line's right end is under the card's buttons: room for each.
+const CLEAR_OF_BUTTONS = ["", "mr-9", "mr-19", "mr-28"];
+
 /**
  * One lesson in the course content list. Watch progress is the percentage
  * beside the duration; a finished lesson shows a green check instead. The open lesson has an accent wash
@@ -204,13 +208,17 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   hoverPreloadCourseKey,
   className = "",
 }: CurriculumLessonCardProps) {
-  const [number, title, duration, status, , contentType] = lesson;
+  const [number, title, duration, status, , contentType, lessonId] = lesson;
+  const device = useLessonDeviceState(resourceCourseKey, lessonId, number);
+  // The open lesson stays pressable: it is where the learner already is.
+  const offlineMissing = device.blocked && !isActive && isAvailable;
   const hoverPreload = useLessonHoverPreload(
     hoverPreloadCourseKey,
     number,
     isAvailable &&
       !isLocked &&
       !isActive &&
+      !offlineMissing &&
       (contentType ?? "video") === "video",
   );
   const completed =
@@ -285,6 +293,12 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
     hasQuizAction ||
     hasPracticeAction ||
     showMenu;
+  const buttonsBesideFacts = Math.min(
+    3,
+    (showLock ? 1 : 0) +
+      (hasQuickActions ? (notes ? 1 : 0) + (quiz ? 1 : 0) : 0) +
+      (showMenu ? 1 : 0),
+  );
   const lengthLabel =
     (contentType && NON_VIDEO_LESSON_LABELS[contentType]) || duration;
 
@@ -299,18 +313,19 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
       data-locked={showLock || undefined}
       data-completed={completed || undefined}
       data-in-progress={inProgress || undefined}
-      className={`${className} group/lesson relative overflow-hidden rounded-xl transition-[background-color,box-shadow] duration-150 [&[data-unavailable]]:opacity-55 ${
+      data-offline-missing={offlineMissing || undefined}
+      className={`${className} group/lesson relative overflow-hidden rounded-xl transition-[background-color,box-shadow] duration-150 [&[data-offline-missing]]:opacity-55 [&[data-unavailable]]:opacity-55 ${
         isActive
           ? LESSON_CARD_ACTIVE_SURFACE
           : // Fainter than a section's card, so the sections stand out
             // as the headings and the lessons as the rows under them.
-            `${LESSON_CARD_REST_SURFACE} [&:not([data-unavailable])]:hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]`
+            `${LESSON_CARD_REST_SURFACE} [&:not([data-unavailable],[data-offline-missing])]:hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]`
       }`}
     >
       <button
         type="button"
         ref={activeLessonRef}
-        disabled={!isAvailable}
+        disabled={!isAvailable || offlineMissing}
         title={isAvailable ? undefined : "Log in to watch this lecture"}
         aria-current={isActive ? "true" : undefined}
         onPointerEnter={hoverPreload?.onPointerEnter}
@@ -322,7 +337,8 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
         onClick={(event) => {
           // The card's text can be selected like any text; a drag, or a
           // click that only lets go of a selection, does not open the lesson.
-          if (!isAvailable || endsTextSelection(event)) return;
+          if (!isAvailable || offlineMissing || endsTextSelection(event))
+            return;
           hoverPreload?.cancel();
           onSelectLesson(number);
           onClose?.();
@@ -332,7 +348,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
         // adds arrive once the page is running, and the card used to grow
         // then. A card is as tall before as after; only a title on two
         // lines makes it taller.
-        className="block w-full cursor-pointer text-left select-text focus-visible:-outline-offset-2! [[data-unavailable]_&]:cursor-not-allowed"
+        className="block w-full cursor-pointer text-left select-text focus-visible:-outline-offset-2! [[data-offline-missing]_&]:cursor-not-allowed [[data-unavailable]_&]:cursor-not-allowed"
       >
         {/* The card's padding is on this, not on the button, so that a drag
             begun anywhere on the card starts in its text and selects it
@@ -385,6 +401,15 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             <span className={WHEN_IN_PROGRESS} data-lesson-watched="">
               {`${Math.round(watched)}% complete`}
             </span>
+            {device.label && isAvailable ? (
+              <LessonDeviceMark
+                label={device.label}
+                className={`${CLEAR_OF_BUTTONS[buttonsBesideFacts]} ${
+                  // There the open lesson's buttons have a row of their own.
+                  hasQuickActions ? "@max-[330px]/lessons:mr-0" : ""
+                }`}
+              />
+            ) : null}
             {/* Said after the lesson's length to a screen reader, each part
               only while the card is in that state. */}
             <span className={`sr-only ${WHEN_UNAVAILABLE}`}>
