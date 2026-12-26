@@ -78,22 +78,21 @@ export function readDeviceDraft(key: string | null): DeviceDraft | null {
   return draft && Array.isArray(draft.files) ? draft : null;
 }
 
-/** Whether the draft is kept: a full browser keeps the earlier one. */
-export function writeDeviceDraft(
-  key: string | null,
-  draft: DeviceDraft,
-): boolean {
+export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
   const store = storage();
-  if (!store || !key) return false;
+  if (!store || !key) return;
   const text = JSON.stringify(draft);
   const account = key.slice(0, key.indexOf(":") + 1);
   const mine: IndexEntry[] = [{ id: key, size: text.length }];
+  const ownerless: IndexEntry[] = [];
   const others: IndexEntry[] = [];
   for (const entry of readIndex()) {
     if (entry.id === key) continue;
-    const theirs = entry.id.includes(":") && !entry.id.startsWith(account);
-    (theirs ? others : mine).push(entry);
+    if (!entry.id.includes(":")) ownerless.push(entry);
+    else (entry.id.startsWith(account) ? mine : others).push(entry);
   }
+  // Shown to nobody, so first out.
+  mine.push(...ownerless);
   const removed: [string, string][] = [];
   const drop = (entry: IndexEntry) => {
     const name = DRAFT_PREFIX + entry.id;
@@ -115,7 +114,7 @@ export function writeDeviceDraft(
     try {
       store.setItem(DRAFT_PREFIX + key, text);
       writeIndex([...mine, ...others]);
-      return true;
+      return;
     } catch {
       // The browser has no room left: drop the oldest other draft and try
       // again, another account's only when this one has no more to give.
@@ -132,7 +131,6 @@ export function writeDeviceDraft(
       /* another tab took the room; a smaller one may still fit */
     }
   }
-  return false;
 }
 
 /**
