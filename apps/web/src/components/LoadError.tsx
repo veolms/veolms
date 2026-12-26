@@ -11,6 +11,7 @@ import { LoadingSpinnerIcon } from "./LoadingSpinner";
  */
 export function LoadError({
   subject,
+  title,
   message = "Something went wrong on our side or with your connection.",
   error,
   compact = false,
@@ -21,6 +22,8 @@ export function LoadError({
 }: {
   /** What failed to load, as it reads in a sentence: "the discussion". */
   subject: string;
+  /** In place of "We couldn't load …", when nothing went wrong. */
+  title?: string;
   /** The line under it, when there is something more useful to say. */
   message?: string;
   /** The failed request's error: a refusal (4xx) says why in its own words. */
@@ -78,7 +81,7 @@ export function LoadError({
         </span>
       )}
       <p className={`font-semibold text-(--text) ${compact ? "text-sm" : ""}`}>
-        We couldn&rsquo;t load {subject}
+        {title ?? <>We couldn&rsquo;t load {subject}</>}
       </p>
       <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-(--muted)">
         {refused ? refusal.message : message}

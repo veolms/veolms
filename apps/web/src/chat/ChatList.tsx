@@ -79,6 +79,8 @@ import {
   messageTime,
   plainPreview,
 } from "./chatFormat";
+import { NeedsInternet } from "../components/NeedsInternet";
+import { useIsOffline } from "../lib/reachability";
 import { ChatListSkeleton } from "./ChatSkeletons";
 import { NotificationsPrompt } from "./NotificationsPrompt";
 import { useHideOnScrollDown } from "./useHideOnScrollDown";
@@ -147,6 +149,7 @@ export function ChatList({
   onShowShortcuts: () => void;
   onToast: (message: string) => void;
 }) {
+  const offline = useIsOffline();
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const assistant = useAssistantInfo();
@@ -414,8 +417,9 @@ export function ChatList({
               </span>
             </button>
           ) : null}
-          {loading && !rooms ? <ChatListSkeleton /> : null}
-          {error && !rooms ? (
+          {loading && !rooms && !offline ? <ChatListSkeleton /> : null}
+          {offline && !rooms ? <NeedsInternet /> : null}
+          {error && !rooms && !offline ? (
             <LoadError
               subject="your chats"
               message="Your messages are safe. Check your connection and try again."
