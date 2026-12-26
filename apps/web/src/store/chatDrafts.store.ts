@@ -21,6 +21,8 @@ const WRITE_DELAY_MS = 400;
 let drafts: Map<string, string> | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
+/** Open message boxes, told of text moved into their chat's draft. */
+const arrivals = new Map<string, (text: string) => void>();
 
 function load(): Map<string, string> {
   if (drafts) return drafts;
@@ -104,6 +106,26 @@ export const chatDrafts = {
   delete(roomId: string) {
     const hadMentions = loadMentions().delete(roomId);
     if (load().delete(roomId) || hadMentions) changed();
+  },
+  /**
+   * Puts one chat's draft after another's: a chat just created takes what
+   * was typed before it was there. Its box may be open already, with a text
+   * of its own that the next keystroke would save over the moved one.
+   */
+  move(from: string, to: string) {
+    const typed = this.get(from);
+    if (!typed) return;
+    const there = this.get(to);
+    const joined = there ? `${there}\n${typed}` : typed;
+    this.set(to, joined);
+    this.delete(from);
+    arrivals.get(to)?.(joined);
+  },
+  onArrival(roomId: string, listener: (text: string) => void) {
+    arrivals.set(roomId, listener);
+    return () => {
+      if (arrivals.get(roomId) === listener) arrivals.delete(roomId);
+    };
   },
   mentions(roomId: string): [string, string][] {
     return loadMentions().get(roomId) ?? [];
