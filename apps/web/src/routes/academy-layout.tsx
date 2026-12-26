@@ -517,6 +517,7 @@ export default function AcademyLayout() {
     navigationMatch: currentNavigationMatch,
     navigationItems: workspaceNavigationItems,
     menuKnown: authUserFetched || Boolean(storeUser),
+    ownEntryOnly: route.kind === "shell" && route.fromPlugin,
   });
   const showRouteBackButton = !currentNavigationMatch?.exact;
   // Kept for a reload of this page in this tab: the hosted site's redirect
