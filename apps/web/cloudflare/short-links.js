@@ -149,7 +149,13 @@ export async function handleShortLink(request, env, ctx) {
   }
 
   const agent = request.headers.get("user-agent") ?? "";
-  if (request.method === "GET" && !PREVIEW_AGENT.test(agent)) {
+  // Not the offline worker fetching the address on its own (to keep or check
+  // a copy): nobody is visiting.
+  if (
+    request.method === "GET" &&
+    !PREVIEW_AGENT.test(agent) &&
+    !request.headers.has("x-veolms-offline-warm")
+  ) {
     countVisit(link, env, ctx);
   }
   if (link.mode === "rewrite") {

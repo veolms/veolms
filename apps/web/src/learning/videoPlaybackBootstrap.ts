@@ -373,6 +373,14 @@ async function answerBootstrap(
       ?.playbackBootstrap(options.courseSlug, options.lessonNumber)
       .catch(() => null);
     if (!kept) throw error;
+    const { unavailable } = kept as { unavailable?: unknown };
+    if (typeof unavailable === "string") {
+      throw new VideoPlaybackBootstrapError(
+        0,
+        "OFFLINE_LESSON_UNAVAILABLE",
+        unavailable,
+      );
+    }
     return await parseBootstrap(kept);
   }
   const payload = await readResponsePayload(response);

@@ -49,6 +49,10 @@ import { CourseCardAccessLine } from "./CourseCardAccessLine";
 import { CourseCardThumbnail } from "./CourseCardThumbnail";
 import { PinToHomeMenuAction } from "./PinToHomeMenuAction";
 import {
+  CourseCardDeviceMenu,
+  type CourseCardDeviceCopy,
+} from "./CourseCardDeviceCopy";
+import {
   COURSE_CARD_BUTTON_CLASSES,
   CourseCardEarlyActions,
   CourseCardLoadError,
@@ -68,6 +72,8 @@ export {
   courseThumbnailSizes,
   getCourseThumbnailSrcSet,
 } from "./courseThumbnail";
+
+export type { CourseCardDeviceCopy } from "./CourseCardDeviceCopy";
 
 const courseOverviewPath = (course: Course) =>
   `/courses/${encodeURIComponent(getCourseRouteKey(course))}/overview`;
@@ -132,6 +138,8 @@ export interface CourseCardProps {
   facts?: readonly CourseCardFactName[];
   /** Whether each of those figures is led by its icon. */
   factIcons?: boolean;
+  /** Set on the Downloads page: the card is of this device's copy. */
+  deviceCopy?: CourseCardDeviceCopy;
 }
 
 export function CourseCard({
@@ -162,6 +170,7 @@ export function CourseCard({
   isAdmin = false,
   facts = DEFAULT_COURSE_CARD_FACTS,
   factIcons = false,
+  deviceCopy,
 }: CourseCardProps) {
   const isPublic = variant === "public";
   // Never for a course nobody can enrol in themselves; see the helper.
@@ -231,6 +240,8 @@ export function CourseCard({
   const begun = hasBegunCourse(course);
   const progressText = formatCourseProgress(progress);
   const overviewPath = courseOverviewPath(course);
+  // Where the card's lower area leads.
+  const detailsPath = deviceCopy?.href ?? overviewPath;
   // The course page, fetched while the pointer is on the way to it (a
   // hover, keyboard focus, or the touch itself where nothing hovers): its
   // code, its curriculum file and the viewer's access answer, so the page
@@ -244,7 +255,7 @@ export function CourseCard({
   // editor for a creator, the course page for a learner who does not hold
   // the course (one who does goes to the lessons instead).
   const onMainButtonIntent = () => {
-    if (isDeleting) return;
+    if (isDeleting || deviceCopy) return;
     if (role === "creator") {
       if (canEdit && !isBin && !course.deletedAt) onEditIntent?.(course);
       return;
@@ -259,7 +270,7 @@ export function CourseCard({
   // leads to the course page instead, and a course in the bin to nothing.
   const courseRouteKey = getCourseRouteKey(course);
   const playTarget: LessonOpenTarget | null =
-    isDeleting || isPublic || viewerStatePending
+    isDeleting || isPublic || viewerStatePending || deviceCopy
       ? null
       : role === "creator"
         ? isBin || course.deletedAt
@@ -331,6 +342,10 @@ export function CourseCard({
 
   const openThumbnail = () => {
     if (isDeleting) return;
+    if (deviceCopy) {
+      onNavigatePage(deviceCopy.href);
+      return;
+    }
     if (isPublic) {
       onNavigatePage(overviewPath);
       return;
@@ -458,14 +473,22 @@ export function CourseCard({
         data-course-card-details
       >
         <a
-          href={overviewPath}
+          href={detailsPath}
           className="absolute inset-0 z-10 cursor-pointer rounded-b-2xl outline-none transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--accent)_4%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--accent)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
-          aria-label={`View course overview for ${course.title}`}
-          title="View Course Overview"
+          aria-label={
+            deviceCopy
+              ? `Open ${course.title}`
+              : `View course overview for ${course.title}`
+          }
+          title={deviceCopy ? "Open course" : "View Course Overview"}
           data-course-card-curriculum
-          onPointerEnter={prefetchOverview}
-          onFocus={prefetchOverview}
-          onPointerDown={prefetchOverview}
+          {...(deviceCopy
+            ? undefined
+            : {
+                onPointerEnter: prefetchOverview,
+                onFocus: prefetchOverview,
+                onPointerDown: prefetchOverview,
+              })}
           onClick={(event) => {
             if (isDeleting) {
               event.preventDefault();
@@ -480,7 +503,7 @@ export function CourseCard({
             )
               return;
             event.preventDefault();
-            onNavigatePage(overviewPath);
+            onNavigatePage(detailsPath);
           }}
         />
 
@@ -493,7 +516,10 @@ export function CourseCard({
               {course.title}
             </h2>
             <p className="@container mt-0.5 flex min-w-0 items-center gap-x-2 overflow-hidden text-[0.8125rem] leading-6 whitespace-nowrap text-(--muted)">
-              {facts.map((fact, index) => {
+              {deviceCopy ? (
+                <span className="min-w-0 truncate">{deviceCopy.summary}</span>
+              ) : null}
+              {(deviceCopy ? [] : facts).map((fact, index) => {
                 const { Icon, text } = courseCardFacts[fact](course);
                 const isLast = index === facts.length - 1;
                 // Only the last fact gives way when the line is short. On a
@@ -542,7 +568,14 @@ export function CourseCard({
               ariaLabel={`Actions for ${course.title}`}
               dataMenu=""
             >
-              {role === "creator" ? (
+              {deviceCopy ? (
+                <CourseCardDeviceMenu
+                  copy={deviceCopy}
+                  overviewPath={overviewPath}
+                  onOverview={() => onExplore(course)}
+                  closeThen={closeThen}
+                />
+              ) : role === "creator" ? (
                 isBin || course.deletedAt ? (
                   onRestoreRequested && canRestore ? (
                     <MenuAction
@@ -880,6 +913,10 @@ export function CourseCard({
                   event.preventDefault();
                 }
                 if (isDeleting) return;
+                if (deviceCopy) {
+                  onNavigatePage(deviceCopy.href);
+                  return;
+                }
                 if (role === "creator") {
                   if (isBin || course.deletedAt) {
                     if (onRestoreRequested && canRestore) {

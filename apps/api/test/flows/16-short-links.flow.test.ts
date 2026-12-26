@@ -284,3 +284,36 @@ test("a link's own id replaces one already in its destination", async () => {
   }
   ok(await staff.delete(`/v1/links/${link.id}`));
 });
+
+test("a site without the Worker opens links through the API, which counts people and not previews", async () => {
+  const path = `/o-${suffix}`;
+  const link = ok<Link>(
+    await staff.post("/v1/links", {
+      path,
+      destination: "https://example.org/landing?a=1",
+      redirectStatus: 301,
+    }),
+  );
+  const open = (address: string, userAgent = "Mozilla/5.0") =>
+    flow.app.inject({
+      method: "GET",
+      url: `/v1/links/open${address}`,
+      headers: { "user-agent": userAgent },
+    });
+
+  const opened = await open(`${path}?a=2&ref=x`);
+  assert.equal(opened.statusCode, 301);
+  assert.equal(
+    opened.headers.location,
+    "https://example.org/landing?a=1&ref=x",
+  );
+  assert.equal(opened.headers["cache-control"], "no-store");
+  assert.equal((await open(path, "WhatsApp/2.23")).statusCode, 301);
+  const listed = ok<{ links: Link[] }>(await staff.get("/v1/links")).links;
+  assert.equal(listed.find((entry) => entry.id === link.id)?.visitCount, 1);
+
+  assert.equal((await open("/no-such-link")).statusCode, 404);
+  ok(await staff.patch(`/v1/links/${link.id}`, { isActive: false }));
+  assert.equal((await open(path)).statusCode, 404, "a paused link");
+  ok(await staff.delete(`/v1/links/${link.id}`));
+});

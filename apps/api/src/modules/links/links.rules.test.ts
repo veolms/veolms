@@ -12,6 +12,7 @@ import {
   findStaticClash,
   randomShortPath,
   suggestAlternatives,
+  visitLocation,
 } from "./links.rules.ts";
 
 const appSegments = new Set(getAppPathSegments(getCoreRoutes()));
@@ -142,5 +143,21 @@ void describe("a page on this site as the destination", () => {
     ]) {
       assert.ok("problem" in checkPageDestination(value, app), value);
     }
+  });
+});
+
+void describe("where a visit is sent", () => {
+  void it("keeps this site's page a path, with the link's id and the visitor's query", () => {
+    const location = (destination: string, query = "") =>
+      visitLocation({ id: "L1", destination }, query);
+    assert.equal(location("/courses/js"), "/courses/js?vl=L1");
+    assert.equal(
+      location("/courses/js?ref=tm&vl=old#buy", "?ref=x&utm_source=yt&vl=y"),
+      "/courses/js?ref=tm&vl=L1&utm_source=yt#buy",
+    );
+    assert.equal(
+      location("https://a.example/x", "?b=1"),
+      "https://a.example/x?b=1",
+    );
   });
 });
