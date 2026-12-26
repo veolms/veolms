@@ -197,7 +197,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       }
       if (
         (await access.isChatStaff(database, peer.user_id)) &&
-        !(await access.isChatStaff(database, userId)) &&
+        !(await access.isTeamMemberNow(database, userId)) &&
         (await repository.countSenderMessages(
           database,
           room.id,
@@ -215,7 +215,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       if (room.direct_status === "declined") throw ChatErrors.requestDeclined();
       const settings = await repository.getSettings(database);
       if (
-        !(await access.directAllowed(
+        !(await access.directWritable(
           database,
           settings.direct_policy,
           userId,
@@ -824,7 +824,7 @@ export function createMessagesService(runtime: ChatRuntime) {
         });
         // Replying to a request accepts it, as in WhatsApp.
         if (recipientOfRequest) {
-          await acceptRequest(room.id, userId);
+          await acceptRequest(room.id);
         }
         if (room.kind !== "direct") {
           await notifyMentions(
@@ -1167,13 +1167,8 @@ export function createMessagesService(runtime: ChatRuntime) {
   }
 
   /** As the Accept button (direct.service accept): the chat and the replier. */
-  async function acceptRequest(roomId: string, userId: string) {
-    const updated = await repository.updateRoom(database, roomId, {
-      direct_status: "accepted",
-    });
-    await repository.updateMember(database, roomId, userId, {
-      state: "active",
-    });
+  async function acceptRequest(roomId: string) {
+    const updated = await repository.acceptDirectRequest(database, roomId);
     if (updated) {
       await repository.publish(
         database,

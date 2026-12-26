@@ -455,6 +455,42 @@ export function createChatRepository() {
         .executeTakeFirst();
     },
 
+    /** Holds the chat until the transaction ends, against another answer. */
+    async lockRoom(trx: Executor, roomId: string) {
+      await trx
+        .selectFrom("chat_rooms")
+        .select("id")
+        .where("id", "=", roomId)
+        .forUpdate()
+        .execute();
+    },
+
+    /**
+     * Accepts a chat request, for the room and the person asked in one step.
+     * Nothing happens (undefined) when it is no longer open, so an answer
+     * given at the same moment, such as a decline, always stands.
+     */
+    async acceptDirectRequest(db: Executor, roomId: string) {
+      const result = await sql<{ last_event_seq: string }>`
+        with room as (
+          update chat_rooms
+          set direct_status = 'accepted',
+              updated_at = now(),
+              last_event_seq = last_event_seq + 1
+          where id = ${roomId} and direct_status = 'requested'
+          returning id, requested_by, last_event_seq
+        ), asked as (
+          update chat_members
+          set state = 'active', updated_at = now()
+          from room
+          where chat_members.room_id = room.id
+            and chat_members.user_id is distinct from room.requested_by
+        )
+        select last_event_seq from room
+      `.execute(db);
+      return result.rows[0];
+    },
+
     async anyCourseAllowsDirect(db: Executor, courseIds: readonly string[]) {
       if (courseIds.length === 0) return false;
       const row = await db
