@@ -33,14 +33,16 @@ export function readKept<T>(
 ): T | null {
   if (typeof window === "undefined") return null;
   if (!kept.has(key)) {
+    // Checked once, as it comes from storage: a long note takes a while.
+    let stored: unknown = null;
     try {
-      kept.set(key, JSON.parse(window.sessionStorage.getItem(key) ?? "null"));
+      stored = JSON.parse(window.sessionStorage.getItem(key) ?? "null");
     } catch {
-      return null;
+      // Unreadable is as good as nothing kept.
     }
+    kept.set(key, isValid(stored) ? stored : null);
   }
-  const value = kept.get(key);
-  return isValid(value) ? value : null;
+  return kept.get(key) as T | null;
 }
 
 export function writeKept(key: string, value: unknown) {

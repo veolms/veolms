@@ -5,7 +5,8 @@ import { useSupportDraft } from "../useSupportDraft";
 
 /**
  * Edits a sent message in the composer it was written in, prefilled. Text
- * only: its files stay as they are. Esc cancels; Ctrl/⌘+Enter saves.
+ * only: its files stay as they are. Esc cancels; Enter saves and
+ * Shift+Enter adds a line, as in the box it was written in.
  */
 export function SupportMessageEditor({
   messageId,
@@ -55,6 +56,7 @@ export function SupportMessageEditor({
         autoFocus
         allowAttach={false}
         className={note ? "ring-amber-400/40" : ""}
+        onSend={save}
         actions={
           <>
             <button
@@ -76,7 +78,7 @@ export function SupportMessageEditor({
             >
               {saving ? "Saving…" : "Save"}
               <kbd className="ml-1.5 font-sans text-[0.68rem] opacity-70 pointer-coarse:hidden">
-                ⌘↵
+                ↵
               </kbd>
             </button>
           </>

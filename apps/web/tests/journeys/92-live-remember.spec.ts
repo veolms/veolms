@@ -294,3 +294,13 @@ test("the next account in the tab does not get the last one's Live filters", asy
   await menu(page, "Live").click();
   await expect(search(page, "meetings")).toHaveValue("");
 });
+
+test("a new workshop opens on its setup, whatever tab the address names", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/workshops/new?tab=attendance");
+  await expect(page.getByLabel(/^Title/u)).toBeVisible({ timeout: 60_000 });
+});

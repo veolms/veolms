@@ -207,6 +207,11 @@
     color-mix(in srgb, var(--surface-strong) 72%, transparent);
 }
 
+/* The Discussions tabs carry the same line (features/discussions.css). */
+:root[data-theme="light"] .settings-tabs {
+  border-bottom-color: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
 .settings-tabs::-webkit-scrollbar {
   display: none;
 }

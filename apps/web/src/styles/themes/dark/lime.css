@@ -1,5 +1,5 @@
 /* lime palette - dark mode. */
-:root:not([data-theme="light"])[data-palette="lime"] {
+:root:where(:not([data-theme="light"]))[data-palette="lime"] {
   --canvas: #171d17;
   --header: #161c16;
   --surface: #2a3329;
@@ -30,6 +30,7 @@
   --on-button-primary: #ffffff;
 }
 
+/* Ties would lose to the shared high-contrast rule, which arrives later. */
 :root:not(
     [data-theme="light"]
   )[data-high-contrast="true"][data-palette="lime"] {

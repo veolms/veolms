@@ -43,7 +43,9 @@ function couponLine(
 /**
  * A card's price line with a link's coupon taken off: today's price struck
  * through, what checkout will charge, and the saving between the two. A sale
- * price is the one struck, so the three figures always add up.
+ * price is the one struck, so the three figures always add up. Each region's
+ * line stands for itself, and one whose price has changed since the coupon's
+ * was worked out keeps its usual price until the offer is asked for again.
  */
 export function withOfferPrice(
   line: CoursePricing | undefined,
@@ -52,17 +54,19 @@ export function withOfferPrice(
   code: string | undefined,
 ): CoursePricing | undefined {
   if (!line || !offer || !code || pricing.pricingType !== "paid") return line;
-  const domestic = couponLine(
-    pricing.salePrice ?? pricing.price,
-    offer.price,
-    line.price,
-    code,
-    (amount) => formatPriceWithCurrency(amount, pricing.currency),
-  );
-  if (!domestic) return line;
+  const listed = pricing.salePrice ?? pricing.price;
+  const domestic =
+    listed === offer.listedPrice
+      ? couponLine(listed, offer.price, line.price, code, (amount) =>
+          formatPriceWithCurrency(amount, pricing.currency),
+        )
+      : null;
   const abroad = pricing.international;
   const international =
-    line.international && abroad && offer.internationalPriceMinor !== null
+    line.international &&
+    abroad &&
+    offer.internationalPriceMinor !== null &&
+    abroad.salePriceMinor === offer.internationalListedPriceMinor
       ? couponLine(
           abroad.salePriceMinor,
           offer.internationalPriceMinor,
@@ -71,10 +75,10 @@ export function withOfferPrice(
           (amount) => formatMoney(amount, { currency: abroad.currency }),
         )
       : null;
+  if (!domestic && !international) return line;
   return {
     ...line,
     ...domestic,
-    showDiscountBadge: true,
     ...(line.international
       ? { international: international ?? line.international }
       : {}),

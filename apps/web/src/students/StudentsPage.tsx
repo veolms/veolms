@@ -139,7 +139,11 @@ export function StudentsPage({
           : "/students",
         search: query.toString(),
       },
-      { open: openUsername !== null, closes: username === null, own: OWN },
+      {
+        open: openUsername !== null || addingStudent,
+        closes: username === null,
+        own: OWN,
+      },
     );
   };
   const openIndex = students.findIndex(

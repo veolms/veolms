@@ -12,6 +12,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { Checkbox } from "../components/Checkbox";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { ToggleSwitch } from "../components/ToggleSwitch";
+import { addressWithoutSearchText } from "../lib/currentAddress";
 import { useCurrentUser } from "../services/auth";
 import { useEnrolledCourses } from "../services/enrollments";
 import { useCreateSupportTicket } from "../services/support";
@@ -39,9 +40,12 @@ function readOrigin(params: URLSearchParams) {
   const label = params.get("fromLabel")?.trim().slice(0, 200);
   // Opened from a course (its card's menu): the course goes with the report.
   const courseId = params.get("courseId");
+  // The way back keeps a list's search; the report does not say what it was.
+  const reported = addressWithoutSearchText(path).slice(0, 500);
   return {
-    path: path.slice(0, 500),
-    label: label || path,
+    path,
+    reported,
+    label: label || reported.slice(0, 200),
     courseId: courseId && UUID_PATTERN.test(courseId) ? courseId : null,
   };
 }
@@ -130,7 +134,7 @@ export function SupportNewPage() {
         category,
         rating: kind === "feedback" ? rating : null,
         content: draft.draft.markdown,
-        pagePath: origin && linkPage ? origin.path : null,
+        pagePath: origin && linkPage ? origin.reported : null,
         pageLabel: origin && linkPage ? origin.label : null,
         courseId:
           kind === "feedback" && category === "content"
@@ -411,7 +415,7 @@ export function SupportNewPage() {
                       ["Browser", technical.browser],
                       ["System", technical.os],
                       ["Screen", technical.screen],
-                      ["Page", origin?.path],
+                      ["Page", origin?.reported],
                       ["User agent", technical.userAgent],
                     ] as const
                   ).map(([term, value]) =>

@@ -1,5 +1,5 @@
 /* midnight palette - dark mode. */
-:root:not([data-theme="light"])[data-palette="midnight"] {
+:root:where(:not([data-theme="light"]))[data-palette="midnight"] {
   --canvas: #040b18;
   --header: #030817;
   --surface: #0b1a32;

@@ -293,3 +293,46 @@ test("the next account in the tab does not get the last one's task filters", asy
   await menu(page, "Tasks").click();
   await expect(search(page)).toHaveValue("");
 });
+
+test("a person of the overview who is not in the list to choose from still filters", async ({
+  page,
+  academy,
+}) => {
+  const label = `cap${Date.now().toString(36)}`;
+  const member = await academy.createLearner(label);
+  await academy.signInAsAdmin();
+  const role = await page.request.post(`${API}/team/roles`, {
+    data: { name: `Role of ${label}`, permissions: ["tasks.read"] },
+  });
+  await page.request.put(`${API}/team/members/${member.userId}/roles`, {
+    data: { roleIds: [(await role.json()).data.id] },
+  });
+  await createTask(page, {
+    title: `${label} theirs`,
+    assigneeId: member.userId,
+  });
+  await createTask(page, { title: `${label} mine` });
+  // It stops at 200 names, and lacks who left the team with open tasks.
+  await page.route(/\/v1\/tasks\/team/u, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.data.people = json.data.people.filter(
+      (person: { id: string }) => person.id !== member.userId,
+    );
+    await route.fulfill({ response, json });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/tasks?view=team&q=${label}`);
+  await expect(card(page, `${label} mine`)).toBeVisible({ timeout: 60_000 });
+  await page
+    .getByRole("region", { name: "Who has what" })
+    .getByRole("button", { name: new RegExp(label, "u") })
+    .click();
+  await expect(card(page, `${label} mine`)).toHaveCount(0);
+  await expect(card(page, `${label} theirs`)).toBeVisible();
+  // The menu says who, not an id.
+  await expect(person(page)).toHaveAccessibleName(new RegExp(label, "u"));
+  await page.reload();
+  await expect(card(page, `${label} theirs`)).toBeVisible({ timeout: 60_000 });
+  await expect(card(page, `${label} mine`)).toHaveCount(0);
+});

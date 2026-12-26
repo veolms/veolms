@@ -102,7 +102,7 @@ export function StagedChangesLeaveGuard({
         {uploading && waiting > 0
           ? "A video is still uploading, and a price or access change is still waiting for its Save. If you leave, the upload stops and the change is lost."
           : uploading
-            ? "A video is still uploading. If you leave, it stops. Open the lesson again and choose the same file to carry on from where it stopped."
+            ? "A video is still uploading. If you leave, it stops. Open the lesson again and choose the same file to finish it."
             : waiting === 1
               ? "A price or access change is still waiting for its Save. Leave without saving it?"
               : "Price and access changes are still waiting for their Save. Leave without saving them?"}

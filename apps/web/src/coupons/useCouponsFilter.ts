@@ -56,13 +56,14 @@ const typeIds = couponTypeOptions.map(([id]) => id);
 function readFilters(
   address: Record<(typeof ADDRESS_NAMES)[number], string>,
 ): CouponFilters {
-  const [, reversed, sort] = /^(-?)(.*)$/.exec(address.sort)!;
+  const reversed = address.sort.startsWith("-");
+  const sort = address.sort.slice(reversed ? 1 : 0);
   const sortBy = couponSortOptions.find(([id]) => id === sort)?.[0];
   return {
     status: readSelection(address.status, address.xs, statusIds),
     type: readSelection(address.type, address.xt, typeIds),
     sortBy: sortBy ?? "newest",
-    reverse: Boolean(sortBy && reversed),
+    reverse: Boolean(sortBy) && reversed,
   };
 }
 
