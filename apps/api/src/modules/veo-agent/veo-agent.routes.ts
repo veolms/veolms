@@ -24,7 +24,10 @@ import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createAiService } from "../ai/index.ts";
 import { createAuthContext } from "../auth/shared/auth.context.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
-import { createChatAssistantBridge } from "../chat/index.ts";
+import {
+  createChatAssistantBridge,
+  createSonioxProvider,
+} from "../chat/index.ts";
 import { getChatRuntime } from "../chat/shared/chat.runtime.ts";
 import { createSupportService } from "../support/support.service.ts";
 import { createTaskChatSync } from "../tasks/tasks.chat-sync.ts";
@@ -82,6 +85,13 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
       services: options.services,
     }),
     logger: app.log,
+    transcriber: () =>
+      config.SONIOX_API_KEY
+        ? createSonioxProvider({
+            apiKey: config.SONIOX_API_KEY,
+            baseUrl: config.SONIOX_API_URL,
+          })
+        : null,
   });
   // Every message sent in chat is offered to the agent; it ignores all but
   // a person's own messages in their chat with it.

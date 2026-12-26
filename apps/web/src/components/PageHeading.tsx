@@ -6,7 +6,7 @@ interface PageHeadingProps {
   id: string;
   title: string;
   description?: string;
-  /** The page's own icon, before its title. */
+  /** The page's sign, before its name. */
   icon?: ReactNode;
   onNavigateBack?: () => void;
   copyClassName?: string;
@@ -24,11 +24,11 @@ export function PageHeading({
     <div className={copyClassName}>
       <div className="flex min-h-9 min-w-0 items-center gap-2">
         {onNavigateBack ? <PageBackButton onClick={onNavigateBack} /> : null}
-        {icon}
         <h1
           id={id}
-          className="flex min-h-9 items-center text-[clamp(1.8rem,2.4vw,2.15rem)] font-bold leading-tight tracking-[-0.035em] text-(--text)"
+          className="flex min-h-9 items-center gap-2.5 text-[clamp(1.8rem,2.4vw,2.15rem)] font-bold leading-tight tracking-[-0.035em] text-(--text)"
         >
+          {icon}
           {title}
         </h1>
       </div>

@@ -61,6 +61,8 @@ export type ShellPage =
 export interface ShellRouteDescriptor {
   kind: "shell";
   page: ShellPage;
+  /** A page a plugin registered. */
+  fromPlugin?: boolean;
   section?: string;
   settingsTab?: string;
   platformTab?: string;
@@ -551,6 +553,12 @@ export const routeDescriptors = {
     page: "extension",
     title: "Certificates",
     description: "The certificates you have earned.",
+  },
+  "short-link": {
+    kind: "shell",
+    page: "extension",
+    title: "Short link",
+    description: "Opens the page a short link was made for.",
   },
   "certificate-lookup": {
     kind: "shell",
@@ -1254,6 +1262,7 @@ export const getRouteDescriptor = (
     ? {
         kind: "shell",
         page: "extension",
+        fromPlugin: true,
         title: extensionPage.title,
         description: extensionPage.description,
       }

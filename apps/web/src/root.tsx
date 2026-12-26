@@ -109,6 +109,7 @@ import { getLoginDialogSnapshotScript } from "./auth/loginDialogSnapshot";
 import { getOauthPopupHandoffScript } from "./auth/oauthPopup";
 import { AppLoadingScreen } from "./bootstrap/AppLoadingScreen";
 import { getAppearanceBootstrapScript } from "./store/appearanceDefaults";
+import { getCustomThemeBootstrapScript } from "./custom-themes/customThemeBootstrap";
 import {
   ACADEMY_THEME_VERSION,
   DEFAULT_ACADEMY_THEME,
@@ -147,6 +148,7 @@ const appearanceBootstrapScript = getAppearanceBootstrapScript({
   firstThemeId: DEFAULT_ACADEMY_THEME,
   themeVersion: ACADEMY_THEME_VERSION,
 });
+const customThemeBootstrapScript = getCustomThemeBootstrapScript();
 
 const DEFAULT_ROOT_ATTRIBUTES: Record<string, string> = {
   lang: "en",
@@ -180,6 +182,14 @@ const DEFAULT_ROOT_ATTRIBUTES: Record<string, string> = {
   "data-tab-navigation": "false",
 };
 
+// Marks a mounted page puts on the root and takes off as it closes. No head
+// script sets them, so the snapshot never takes them: after a crash on such a
+// page, the new Layout would otherwise write the mark back for good.
+const PAGE_OWNED_ATTRIBUTES = new Set([
+  "data-chat-page",
+  "data-course-wizard-active",
+]);
+
 type InitialLayoutDomState = {
   rootAttributes: Record<string, string>;
   rootStyle: Record<string, string>;
@@ -212,6 +222,7 @@ const getInitialLayoutDomState = (): InitialLayoutDomState => {
       }
       continue;
     }
+    if (PAGE_OWNED_ATTRIBUTES.has(attribute.name)) continue;
     rootAttributes[attribute.name === "class" ? "className" : attribute.name] =
       attribute.value;
   }
@@ -247,7 +258,13 @@ export function Layout({ children }: LayoutProps) {
   // The preference scripts run before hydration so they can prevent visual
   // flashes. Snapshot the already-mutated document into React's first render;
   // the server uses the deterministic defaults above.
-  const initialLayoutDomState = getInitialLayoutDomState();
+  //
+  // Once, never again. Pages mark the root while they are open (Chats takes
+  // the page's padding off with `data-chat-page`). Read again in the render
+  // that leaves such a page, the mark was still there, and React wrote it
+  // back after the page had removed it: Home and Discussions then had no
+  // space at their edges until a reload.
+  const [initialLayoutDomState] = useState(getInitialLayoutDomState);
 
   return (
     <html
@@ -359,6 +376,9 @@ export function Layout({ children }: LayoutProps) {
         />
         <script
           dangerouslySetInnerHTML={{ __html: appearanceBootstrapScript }}
+        />
+        <script
+          dangerouslySetInnerHTML={{ __html: customThemeBootstrapScript }}
         />
         <script
           dangerouslySetInnerHTML={{ __html: getReadingModeBootstrapScript() }}

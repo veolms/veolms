@@ -2,6 +2,7 @@ import { forgetChatCache } from "../lib/chatCacheDb";
 import { forgetChatOutbox } from "../lib/chatOutboxDb";
 import { forgetChatMediaCache } from "../lib/chatMediaCacheForget";
 import { forgetChatDrafts } from "./chatDrafts.store";
+import { forgetChatDraftFiles } from "./chatDraftFiles.store";
 import { forgetChatDraftVoices } from "./chatDraftVoices.store";
 import { forgetChatMediaEdits } from "./chatMediaEdits.store";
 import { forgetSessionTabs } from "../routing/tabSessionState";
@@ -27,6 +28,7 @@ import { forgetSessionTabs } from "../routing/tabSessionState";
  * its author's account (`veolms-account-v1:<user>:veolms:quiz-builder:draft:…`,
  * see `accountScopedStorage.ts`), and a draft saved under the old
  * browser-wide key is moved to the first account that opens that builder.
+ * The discussion drafts are kept the same way (see `useNewEntryDraft.ts`).
  *
  * The last-opened lesson of a course (`veolms-last-lesson-`) stays as well:
  * it is what brings the same learner back to their lesson after signing in
@@ -238,6 +240,7 @@ export function forgetAccountBrowserState(): void {
   forgetChatMediaCache();
   forgetChatDrafts();
   forgetChatDraftVoices();
+  forgetChatDraftFiles();
   forgetChatMediaEdits();
   // Messages kept on this device until sent (lib/chatOutboxDb.ts): like
   // the drafts, they go with the session.

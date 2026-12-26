@@ -6,6 +6,7 @@ import { Button } from "../components/Button";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import {
   openRowLineClasses,
+  PanelRowArrow,
   PanelRowButton,
 } from "../components/PanelRowButton";
 import { ToggleSwitch } from "../components/ToggleSwitch";
@@ -186,6 +187,11 @@ export function CouponsTable({
                   />
                 ) : null}
               </div>
+              {onEditCoupon ? (
+                <span className="shrink-0 group-data-compact/coupons:hidden @max-[700px]/coupons:hidden">
+                  <PanelRowArrow />
+                </span>
+              ) : null}
             </li>
           );
         })}

@@ -29,6 +29,7 @@ import {
 } from "../discussionFeed";
 import { DiscussionEmptyState } from "../DiscussionEmptyState";
 import { LoadError } from "../../components/LoadError";
+import { useOnlineStatus } from "../../lib/useOnlineStatus";
 import { LessonDescription } from "../LessonDescription";
 import type {
   DiscussionDraft,
@@ -60,6 +61,7 @@ import type {
   LessonContentAccessState,
   LessonParticipationState,
 } from "./discussionTypes";
+import { askFirst } from "../../shell/askFirst";
 import { usePhoneDiscussionScrollMemory } from "./phoneScroll";
 
 interface ThreadSurfaceProps {
@@ -383,6 +385,7 @@ export function ThreadSurface({
   courseId,
   lessonId,
 }: ThreadSurfaceProps) {
+  const online = useOnlineStatus();
   const isPhone = usePhoneComposerLayout();
   // On a phone the search is a button until it is pressed.
   const [searchOpen, setSearchOpen] = useState(false);
@@ -504,14 +507,27 @@ export function ThreadSurface({
     );
   }, []);
 
+  // The edit's close button and Escape: unsaved words are asked about first.
   const closeComposer = useCallback(() => {
-    setComposerMode("collapsed");
-    if (editingEntryId !== null) onCancelEdit();
-  }, [editingEntryId, onCancelEdit]);
+    const close = () => {
+      setComposerMode("collapsed");
+      if (editingEntryId !== null) onCancelEdit();
+    };
+    if (editingEntryId === null || !editUnsaved) return close();
+    askFirst(
+      {
+        title: "Discard your unsaved changes?",
+        description: "They can't be brought back.",
+        confirmLabel: "Discard",
+      },
+      close,
+    );
+  }, [editUnsaved, editingEntryId, onCancelEdit]);
 
   // A press or swipe elsewhere only puts the composer away while an edit has
-  // unsaved words; its close button and Escape still cancel the edit.
+  // unsaved words. A press in the question above is not elsewhere.
   const dismissComposer = useCallback(() => {
+    if (document.querySelector('[aria-labelledby="ask-first-title"]')) return;
     if (editUnsaved) setComposerMode("collapsed");
     else closeComposer();
   }, [closeComposer, editUnsaved]);
@@ -1041,25 +1057,27 @@ export function ThreadSurface({
                 run fills the number in from the browser's copy and takes
                 the attribute off (lessonPageEarlyState.ts), and the first
                 render then agrees with it. */}
-            <span
-              className="mr-[0.22em] inline-block min-w-[2ch] text-center tabular-nums"
-              data-discussion-count={discussionCountSource ?? ""}
-              data-count-pending={discussionCount === undefined || undefined}
-            >
-              <span className="[[data-count-pending]_&]:hidden">
-                {discussionCount === undefined ? "" : discussionCount}
-              </span>
-              {/* Two unseen figures hold the line at the height the number
+            {online || discussionCount !== undefined ? (
+              <span
+                className="mr-[0.22em] inline-block min-w-[2ch] text-center tabular-nums"
+                data-discussion-count={discussionCountSource ?? ""}
+                data-count-pending={discussionCount === undefined || undefined}
+              >
+                <span className="[[data-count-pending]_&]:hidden">
+                  {discussionCount === undefined ? "" : discussionCount}
+                </span>
+                {/* Two unseen figures hold the line at the height the number
                   will give it; the shimmer is laid over them, a little
                   taller, without taking any room of its own. */}
-              <span
-                aria-hidden="true"
-                className="relative hidden [[data-count-pending]_&]:inline"
-              >
-                <span className="invisible">00</span>
-                <span className="absolute -inset-x-[0.06em] -inset-y-[0.1em] animate-pulse rounded-full bg-[color-mix(in_srgb,var(--text)_14%,transparent)] motion-reduce:animate-none" />
+                <span
+                  aria-hidden="true"
+                  className="relative hidden [[data-count-pending]_&]:inline"
+                >
+                  <span className="invisible">00</span>
+                  <span className="absolute -inset-x-[0.06em] -inset-y-[0.1em] animate-pulse rounded-full bg-[color-mix(in_srgb,var(--text)_14%,transparent)] motion-reduce:animate-none" />
+                </span>
               </span>
-            </span>
+            ) : null}
             Discussions
           </>
         )}
@@ -1129,6 +1147,7 @@ export function ThreadSurface({
     <LoadError
       subject="your notes"
       testId="learning-notes-error"
+      offlineTitle={online ? undefined : "Notes need the internet"}
       onRetry={onRetryNotes}
       retrying={isNotesLoading}
     />
@@ -1138,6 +1157,7 @@ export function ThreadSurface({
     <LoadError
       subject="the discussion"
       testId="learning-threads-error"
+      offlineTitle={online ? undefined : "Comments need the internet"}
       onRetry={onRetryThreads}
       retrying={isThreadsLoading}
     />
@@ -1200,7 +1220,12 @@ export function ThreadSurface({
           className="py-4 text-center text-xs text-(--muted)"
           data-testid="learning-feed-end"
         >
-          You’ve reached the end.
+          {!online &&
+          entryFilter === "all" &&
+          (capabilities.allowComments || capabilities.allowQa) &&
+          entries.every((entry) => entry.entryKind === "note")
+            ? "Comments need the internet."
+            : "You’ve reached the end."}
         </p>
       )}
       {entries.length === 0 && (

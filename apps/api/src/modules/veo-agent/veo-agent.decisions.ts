@@ -22,7 +22,7 @@ import { topicQuestion } from "./veo-agent.replies.ts";
  */
 
 /** Recorded with every turn so a decision can be traced to its questions. */
-export const PROMPT_VERSION = "veo-agent-decisions-2026-12-22.1";
+export const PROMPT_VERSION = "veo-agent-decisions-2026-12-23.1";
 
 export const SURE = {
   /** The winning intent must reach this probability... */
@@ -34,6 +34,8 @@ export const SURE = {
   /** Below this, the message does not say what the work or problem is. */
   complete: 0.35,
   who: 0.7,
+  /** Feedback only when this sure: otherwise it is a problem to look at. */
+  feedback: 0.6,
 } as const;
 
 const PRIORITIES: TaskPriority[] = ["low", "medium", "high", "urgent"];
@@ -127,8 +129,10 @@ export function buildQuestions(options: {
       type: "choice",
       instructions: "Is this a problem to solve, or feedback to pass on?",
       options: {
-        problem: "Something is wrong and they want it solved or explained.",
-        feedback: "An idea, praise, or a comment that needs no fix.",
+        problem:
+          "Something is wrong, missing, confusing or not working as they expect, or they ask for something that exists to be changed or fixed.",
+        feedback:
+          "Praise, an opinion, or an idea for something entirely new that needs no fix.",
       },
     },
     problem_category: {
@@ -235,7 +239,10 @@ export function understand(
   if (decided === "message" && !options.canMessage) decided = "unclear";
 
   const kind = choiceOf(answers["support_kind"]);
-  const ticketKind = kind?.choice === "feedback" ? "feedback" : "problem";
+  const ticketKind =
+    (kind?.probabilities["feedback"] ?? 0) >= SURE.feedback
+      ? "feedback"
+      : "problem";
   const categoryAnswer = choiceOf(
     answers[
       ticketKind === "feedback" ? "feedback_category" : "problem_category"

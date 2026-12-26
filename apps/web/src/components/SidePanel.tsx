@@ -23,6 +23,7 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 
 import { LeaveGuard } from "../editing/LeaveGuard";
 import { SlideOverFrame } from "./SlideOverPanel";
+import { differInFiltersOnly } from "./useAddressFilters";
 import { SPLIT_FRAME_MAX_WIDTH } from "./splitFrame";
 import {
   SplitFrameGutter,
@@ -78,6 +79,8 @@ export interface SidePanelProps {
 interface SidePanelContextValue {
   variant: SidePanelVariant;
   close: () => void;
+  /** Puts a phone's sheet up to its full height; nothing elsewhere. */
+  raise: () => void;
   step?: SidePanelStep;
   noun: string;
   leave: DrawerDismissThen;
@@ -181,6 +184,8 @@ export function SidePanel(props: SidePanelProps) {
   const leave = useLeave(dismissThenRef, unsavedRef);
   // The phone's sheet slides away before it closes.
   const sheetCloseRef = useRef<(() => void) | null>(null);
+  const sheetRaiseRef = useRef<(() => void) | null>(null);
+  const raise = useCallback(() => sheetRaiseRef.current?.(), []);
   // Read by a frame as it goes: closed, or only changed for another one?
   const variantRef = useRef(variant);
   variantRef.current = variant;
@@ -215,6 +220,7 @@ export function SidePanel(props: SidePanelProps) {
         <PhonePanel
           {...frame}
           closeRef={sheetCloseRef}
+          raiseRef={sheetRaiseRef}
           variantRef={variantRef}
         />
       )}
@@ -228,6 +234,7 @@ export function SidePanel(props: SidePanelProps) {
               variant,
               close:
                 variant === "phone" ? () => sheetCloseRef.current?.() : close,
+              raise,
               step: steps,
               noun,
               leave: overPage ? leave : leaveAtOnce,
@@ -516,9 +523,11 @@ function PhonePanel({
   unsavedRef,
   dismissThenRef,
   closeRef,
+  raiseRef,
   variantRef,
 }: PanelFrameProps & {
   closeRef: Ref<() => void>;
+  raiseRef: Ref<() => void>;
   variantRef: RefObject<SidePanelVariant>;
 }) {
   const [open, setOpen] = useState(true);
@@ -542,6 +551,7 @@ function PhonePanel({
     [],
   );
   useImperativeHandle(closeRef, () => close, [close]);
+  useImperativeHandle(raiseRef, () => () => setStop(1), []);
   const swipe = useSidePanelSwipe(step);
   const [openedFrom] = useState(() => document.activeElement);
 
@@ -712,7 +722,13 @@ export function UnsavedPanelGuard({
     <LeaveGuard
       id="side-panel-unsaved"
       active={unsaved}
-      allows={allows}
+      allows={({ currentLocation, nextLocation, historyAction }) =>
+        // Filtering the list beside the form leaves nothing.
+        (historyAction === "REPLACE" &&
+          currentLocation.pathname === nextLocation.pathname &&
+          differInFiltersOnly(currentLocation.search, nextLocation.search)) ||
+        Boolean(allows?.())
+      }
       title={title}
       description={
         description ??

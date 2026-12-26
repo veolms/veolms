@@ -144,9 +144,15 @@ function resolveMenuAddress(
   const search = left.search ? `?${left.search}` : "";
   if (sectionOf(current) !== section) return `${left.path}${search}`;
   if (!left.list) return destination;
-  return current.split("?", 1)[0] === left.list
-    ? current
-    : `${left.list}${search}`;
+  const [path, query] = current.split("?");
+  if (path !== left.list) return `${left.list}${search}`;
+  // On the list already: only a one-off (the form for a new student) goes.
+  const kept = new URLSearchParams(left.search);
+  const now = new URLSearchParams(query);
+  const oneOffs = [...now.keys()].filter((name) => !kept.has(name));
+  if (oneOffs.length === 0) return current;
+  for (const name of oneOffs) now.delete(name);
+  return `${path}${now.size ? `?${now}` : ""}`;
 }
 
 /** Gives the `href` of menu entries: where a press on them leads. */

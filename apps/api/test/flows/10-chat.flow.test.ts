@@ -539,6 +539,17 @@ await test("private chats: only where allowed, as a request first; blocks stop t
   refused(await send(a.client, dm, "are you there"), 403, "CHAT_BLOCKED");
   ok(await b.client.delete(`/v1/chat/blocks/${a.userId}`));
   ok(await send(a.client, dm, "unblocked"), 201);
+
+  // Learners write there only while the course's group allows it.
+  const allowDirect = (directMessagesAllowed: boolean) =>
+    admin.patch(`/v1/chat/rooms/${roomId}/settings`, { directMessagesAllowed });
+  ok(await allowDirect(false));
+  refused(
+    await send(a.client, dm, "still there?"),
+    403,
+    "CHAT_DIRECT_NOT_ALLOWED",
+  );
+  ok(await allowDirect(true));
   refused(
     await c.client.get(`/v1/chat/rooms/${dm}/messages`),
     403,

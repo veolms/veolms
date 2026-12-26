@@ -101,27 +101,21 @@
   --muted: #b5bbb7;
 }
 
+/* Light desktop: the page lies on the same near-white as the thread panel
+   beside it, not on the darker ground the other pages use. */
+@media (min-width: 64rem) {
+  :root[data-theme="light"] .courses-main:has([data-discussion-hub-page]) {
+    --card-ground: color-mix(in srgb, var(--surface) 91%, var(--canvas));
+    background: var(--card-ground);
+  }
+}
+
 .discussion-hub__header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px 28px;
-}
-
-/* The search sits in the header, beside the title; on a phone it takes
-   the line under it. */
-.discussion-hub__header .discussion-hub__search {
-  flex: 0 1 420px;
-  min-width: 240px;
-  min-height: 46px;
-}
-
-@media (max-width: 780px) {
-  .discussion-hub__header .discussion-hub__search {
-    flex-basis: 100%;
-    min-width: 0;
-  }
 }
 
 .discussion-hub__header h1 {
@@ -188,6 +182,11 @@
   );
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
+}
+
+/* `surface-strong` all but vanishes on a light page. */
+:root[data-theme="light"] .discussion-hub__tabs {
+  border-bottom-color: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .discussion-hub__tabs::-webkit-scrollbar {

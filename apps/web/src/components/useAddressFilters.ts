@@ -34,9 +34,28 @@ export const ADDRESS_KEYS = {
   /** Who it is given to. */
   assignee: "assignee",
   exceptAssignee: "xa",
+  priority: "priority",
+  exceptPriority: "xp",
+  /** Which of the page's two lists (Live: meetings or workshops). */
+  kind: "kind",
+  /** The tab of the open item's panel. */
+  tab: "tab",
   /** The order, with "-" before it when turned round (`-newest`). */
   sort: "sort",
 } as const;
+
+const FILTER_NAMES = Object.values(ADDRESS_KEYS);
+
+/** Whether two queries differ in list filters alone: what is open stays open. */
+export function differInFiltersOnly(before: string, after: string) {
+  const rest = (search: string) => {
+    const params = new URLSearchParams(search);
+    for (const name of FILTER_NAMES) params.delete(name);
+    params.sort();
+    return params.toString();
+  };
+  return rest(before) === rest(after);
+}
 
 /**
  * A list's filters, kept in the address so that Back, a reload, a shared link

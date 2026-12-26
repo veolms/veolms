@@ -103,9 +103,23 @@ test("a problem reported from a searched list does not hold what was searched fo
   await page.getByRole("menuitem", { name: "Help and feedback" }).click();
   await page.getByRole("menuitem", { name: "Report a problem" }).click();
   await expect(page).toHaveURL(/\/support\/new/u);
-  const from = new URL(page.url()).searchParams.get("from");
-  expect(from).toBe("/orders?status=refunded");
   await expect(page.getByText("asha")).toHaveCount(0);
+  await page.getByRole("radio").first().click();
+  await page.getByRole("textbox", { name: "Describe the problem" }).click();
+  await page.keyboard.type("The amounts are wrong");
+  const sent = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && /\/support\//u.test(request.url()),
+  );
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  const body = (await sent).postData()!;
+  expect(JSON.parse(body).pagePath).toBe("/orders?status=refunded");
+  expect(body).not.toContain("asha");
+  // The way back is the list as it was, with the search.
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.locator("#orders-search-input")).toHaveValue(
+    "asha@example.com",
+  );
 });
 
 test("an address with a broken value inside still opens the help screen and the report", async ({
@@ -123,7 +137,39 @@ test("an address with a broken value inside still opens the help screen and the 
   await page.getByRole("menuitem", { name: "Help and feedback" }).click();
   await page.getByRole("menuitem", { name: "Report a problem" }).click();
   await expect(page).toHaveURL(/\/support\/new/u);
-  const from = new URL(page.url()).searchParams.get("from");
-  expect(from).toMatch(/^\/orders\?status=refunded&/u);
-  expect(from).not.toContain("asha");
+  await expect(
+    page.getByRole("textbox", { name: "Describe the problem" }),
+  ).toBeVisible();
+  await expect(page.getByText("asha")).toHaveCount(0);
+});
+
+test("an open discussion comes back with its section", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({ title: "Left open" });
+  await academy.giveCourse(await academy.signedInLearner("leftopen"), course);
+  const lessonId = course.lessons[0]!.id;
+  const posted = await page.request.post(
+    `${API}/courses/${course.id}/lessons/${lessonId}/threads`,
+    {
+      data: {
+        courseId: course.id,
+        lessonId,
+        kind: "comment",
+        content: "Left open for later",
+        visibility: "public",
+      },
+    },
+  );
+  expect(posted.ok(), await posted.text()).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/discussions/all");
+  await page.getByText("Left open for later").first().click();
+  const reply = page.getByRole("textbox", { name: /Reply to/u });
+  await expect(reply).toBeVisible();
+  await menu(page, "Courses").click();
+  await expect(page).toHaveURL(/\/courses/u);
+  await menu(page, "Discussions").click();
+  await expect(reply).toBeVisible();
 });

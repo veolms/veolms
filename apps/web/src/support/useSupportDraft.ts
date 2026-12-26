@@ -106,6 +106,13 @@ function writeRefused(keepAs: string, messages: KeptMessage[]) {
   writeKept(refusedKey(keepAs), words.length ? words : null);
 }
 
+/** The one put aside was sent after all, its box already gone. */
+export function dropKeptDraft(keepAs: string) {
+  keptDrafts.get(keepAs)?.attachments.forEach(revokeLocalAttachmentPreview);
+  keptDrafts.delete(keepAs);
+  writeKept(keepAs, null);
+}
+
 /**
  * A message being written: its text and its files. Each file is uploaded
  * as soon as it is picked, so sending waits only for what is still going.

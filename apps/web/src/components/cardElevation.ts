@@ -17,25 +17,19 @@
  *   token rather than copied;
  * - `--card-border` is cleared, because that treatment has no outline: the
  *   shadow alone marks the edge;
- * - `--raised-surface-image` is a tinted gradient fill in the same direction
- *   as the sidebar's, which a surface paints with
- *   `bg-(image:--raised-surface-image)`.
- *
- * The fill is not the sidebar's own gradient. That one mixes the accent into
- * the surface, which suits the sidebar's darker ground but darkens with the
- * accent: a palette whose accent is near black (Veo Onyx) turns it grey, and
- * on the page, which is lighter than the sidebar, grey cards look dirty.
- * This one takes only the accent's hue. The more colour the accent has, the
- * more tint (and a little less lightness) the surface takes, so a blue
- * palette still gets the sidebar's pale blue while a neutral one stays near
- * white, lighter than the page behind it. Where relative colours are not
- * supported the image is simply absent and the plain card surface shows.
+ * - `--raised-surface-image` paints the palette's white (`--surface`) over
+ *   a card's fill, with `bg-(image:--raised-surface-image)`, so cards are
+ *   white by day. With elevated surfaces off the fill itself
+ *   (`--card-surface`) is that white instead: an image would cover the
+ *   card's hover colour, which is then all that answers the pointer.
+ *   With no shadow either, `--card-border` draws a thin line round it: most
+ *   palettes' own border is transparent, and white barely stands off the page.
  *
  * The sidebar's resting light shadow is not used: it is tuned for the
  * sidebar's surface and vanishes on the page.
  *
  * The "elevated surfaces" preference that turns shadows off still applies:
- * nothing is set when it is off, and the tokens fall back to none.
+ * no shadow is set when it is off, and the tokens fall back to none.
  *
  * Written out in full: Tailwind only generates classes it can read as
  * literals.
@@ -52,7 +46,9 @@ const dayElevation = [
   "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--card-hover-shadow:inset_0_1px_0_rgb(255_255_255/100%),0_4px_9px_rgb(25_32_45/14%),0_18px_36px_rgb(25_32_45/20%),0_5px_15px_color-mix(in_srgb,var(--accent-shadow)_24%,transparent)]",
   "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--card-compact-shadow:var(--sidebar-menu-active-shadow)]",
   "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--raised-surface-shadow:var(--sidebar-menu-active-shadow)]",
-  "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--raised-surface-image:linear-gradient(108deg,oklab(from_var(--accent)_calc(0.99_-_sqrt(a_*_a_+_b_*_b)_*_0.35)_calc(a_*_0.11)_calc(b_*_0.11))_0%,oklab(from_var(--accent)_calc(0.995_-_sqrt(a_*_a_+_b_*_b)_*_0.3)_calc(a_*_0.09)_calc(b_*_0.09))_100%)]",
+  "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--raised-surface-image:linear-gradient(var(--surface),var(--surface))]",
+  "[:root[data-theme=light][data-elevated-surfaces=false]_&]:[--card-surface:var(--surface)]",
+  "[:root[data-theme=light][data-elevated-surfaces=false]_&]:[--card-border:color-mix(in_srgb,var(--text)_10%,transparent)]",
   "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&]:[--card-border:transparent]",
 ].join(" ");
 

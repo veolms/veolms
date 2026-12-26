@@ -53,10 +53,12 @@ import {
   useLeaveChat,
   useRefreshChatRooms,
   useStarredMessages,
+  useIsRecording,
   useTypingNames,
   useUpdateMyChatState,
 } from "../services/chat";
 import { useChatDraft } from "../store/chatDrafts.store";
+import { useChatDraftFiles } from "../store/chatDraftFiles.store";
 import { useChatDraftVoice } from "../store/chatDraftVoices.store";
 import { useTouchLongPress } from "../storage/useTouchLongPress";
 import { useAssistantInfo, useAssistantRoomId } from "../services/assistant";
@@ -83,6 +85,7 @@ import { useHideOnScrollDown } from "./useHideOnScrollDown";
 import { usePullToRefresh } from "./usePullToRefresh";
 import { PeoplePicker, usePickedPeople } from "./PeoplePicker";
 import { ProfilePhotoPreview } from "./ProfilePhotoPreview";
+import { WaitingFilesIcon, waitingFilesLabel } from "./WaitingFiles";
 import type { DraftChatPerson } from "./useStartDirectChat";
 import { askFirst } from "../shell/askFirst";
 import { blockQuestion, leaveGroupQuestion } from "./chatQuestions";
@@ -90,6 +93,11 @@ import { blockQuestion, leaveGroupQuestion } from "./chatQuestions";
 type Filter = "all" | "unread" | "courses" | "direct" | "requests";
 export type ListPanel =
   "chats" | "archived" | "new" | "newGroup" | "starred" | "settings" | "groups";
+
+/** One line is shown, so only the start is formatted: a very long draft
+    took seconds to go through. */
+const draftPreview = (draft: string) =>
+  plainPreview(draft.trimStart().slice(0, 300));
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "all", label: "All" },
@@ -383,7 +391,7 @@ export function ChatList({
               <VeoAgentStartRow
                 listedRoomIds={listedRoomIds}
                 onOpen={onSelect}
-                onError={onToast}
+                onStart={onStartDirect}
               />
             </>
           ) : null}
@@ -572,10 +580,13 @@ function ChatRow({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [choosingMute, setChoosingMute] = useState(false);
   const typing = useTypingNames(room.id);
+  const doing = useIsRecording(room.id) ? "recording audio…" : "typing…";
   // An unsent message shows instead of the last one (WhatsApp, Telegram).
   const draft = useChatDraft(room.id);
   const draftVoice = useChatDraftVoice(room.id);
-  const showDraft = Boolean(draft || draftVoice) && !selected;
+  const draftFiles = useChatDraftFiles(room.id);
+  const showDraft =
+    Boolean(draft || draftVoice || draftFiles.length > 0) && !selected;
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const openMenu = () => {
@@ -770,8 +781,8 @@ function ChatRow({
             {typing.length > 0 ? (
               <span className="min-w-0 flex-1 truncate font-medium text-(--accent-ink)">
                 {room.kind === "direct"
-                  ? "typing…"
-                  : `${typing[0]!.split(" ")[0]} is typing…`}
+                  ? doing
+                  : `${typing[0]!.split(" ")[0]} is ${doing}`}
               </span>
             ) : (
               <>
@@ -797,7 +808,18 @@ function ChatRow({
                       <span className="font-semibold text-red-500">
                         Draft:{" "}
                       </span>
-                      {draftVoice ? (
+                      {draftFiles.length > 0 ? (
+                        // Its caption, when it has one, as in WhatsApp.
+                        <>
+                          <WaitingFilesIcon
+                            files={draftFiles}
+                            className="mr-[3px] inline align-[-2px]"
+                          />
+                          {draft
+                            ? draftPreview(draft)
+                            : waitingFilesLabel(draftFiles)}
+                        </>
+                      ) : draftVoice ? (
                         <>
                           <Microphone
                             size={15}
@@ -807,7 +829,7 @@ function ChatRow({
                           Voice message, {formatDuration(draftVoice.durationMs)}
                         </>
                       ) : (
-                        plainPreview(draft!)
+                        draftPreview(draft!)
                       )}
                     </>
                   ) : (

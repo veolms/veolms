@@ -42,7 +42,7 @@ let writtenAbove: {
   url: string;
 } | null = null;
 
-const getHistoryIndex = () => {
+export const getHistoryIndex = () => {
   const { idx } = (window.history.state ?? {}) as { idx?: unknown };
   return typeof idx === "number" ? idx : -1;
 };
@@ -107,6 +107,17 @@ const returnToList = (left: NonNullable<typeof itemStep>) => {
  */
 export const handAddressDownFromLayers = () => {
   noteItemStep();
+  // Reloaded with a layer open: its entry still has the newest address, and
+  // the page's own entry, under it, the one from before.
+  if (getOverlayHistoryEntryId(window.history.state) !== null) {
+    const state = { ...window.history.state };
+    delete state[OVERLAY_HISTORY_STATE_KEY];
+    writtenAbove = {
+      index: getHistoryIndex(),
+      state,
+      url: window.location.href,
+    };
+  }
   const { history, location } = window;
   // On `history` itself: the router and the pages write to it directly.
   const replaceState = history.replaceState.bind(history);
@@ -115,7 +126,11 @@ export const handAddressDownFromLayers = () => {
     pushState(...entry);
     noteItemStep();
   };
-  const write: History["replaceState"] = (given: unknown, unused, url) => {
+  const write: History["replaceState"] = (written: unknown, unused, url) => {
+    // Some pages write `null` here (a lesson's quiz): the entry keeps its
+    // position, which the steps back below are counted by.
+    const idx = getHistoryIndex();
+    const given = idx < 0 ? written : { idx, ...(written as object | null) };
     const entryId = getOverlayHistoryEntryId(history.state);
     const { pathname } = url == null ? location : new URL(url, location.href);
     const samePage = pathname === location.pathname;
@@ -130,16 +145,12 @@ export const handAddressDownFromLayers = () => {
       replaceState(state, unused, url);
       return;
     }
-    const written = { ...(state as Record<string, unknown> | null) };
-    delete written[OVERLAY_HISTORY_STATE_KEY];
-    replaceState(
-      { ...written, [OVERLAY_HISTORY_STATE_KEY]: entryId },
-      unused,
-      url,
-    );
+    const own = { ...(state as Record<string, unknown> | null) };
+    delete own[OVERLAY_HISTORY_STATE_KEY];
+    replaceState({ ...own, [OVERLAY_HISTORY_STATE_KEY]: entryId }, unused, url);
     writtenAbove = {
       index: getHistoryIndex(),
-      state: written,
+      state: own,
       url: location.href,
     };
   };

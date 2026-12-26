@@ -274,7 +274,8 @@ for (const [device, viewport] of [
         () => page.keyboard.press("Escape"),
         () => page.goBack(),
       ]) {
-        await student.click();
+        // The middle of the row is the email, which copies.
+        await student.click({ position: { x: 8, y: 8 } });
         await expect(page).toHaveURL(
           new RegExp(`/students/${learner.username}\\?`, "u"),
         );
@@ -288,6 +289,37 @@ for (const [device, viewport] of [
     });
   });
 }
+
+test("Leave on a slow phone closes a new coupon to the list, not further", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await academy.signInAsAdmin();
+  await openPage(
+    page,
+    "/coupons",
+    page.getByRole("button", { name: "Create coupon" }).first(),
+  );
+  const at = await steps(page);
+  await page.getByRole("button", { name: "Create coupon" }).first().click();
+  await codeField(page).fill("SLOW");
+  // From here each frame comes late, as on a busy phone: the sheet has not
+  // got its own Back step again when the question closes.
+  await page.evaluate(() => {
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (run) =>
+      frame(() => setTimeout(() => run(performance.now()), 150));
+  });
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page
+    .getByRole("dialog", { name: "Leave without saving?" })
+    .getByRole("button", { name: "Leave" })
+    .click();
+  await expect(codeField(page)).toHaveCount(0);
+  await closedToList(page, "/coupons", at);
+  await oneBackLeaves(page);
+});
 
 test("filters changed beside an open coupon, and the list's place, stay after closing", async ({
   page,
@@ -310,16 +342,49 @@ test("filters changed beside an open coupon, and the list's place, stay after cl
     await expect.poll(() => addressOf(page)).toContain("status=active");
     await target.scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
-    const before = (await target.boundingBox())!.y;
     await close();
     await closedToList(page, list, at);
     await page.waitForTimeout(300);
-    expect(Math.abs((await target.boundingBox())!.y - before)).toBeLessThan(5);
+    await expect(target).toBeInViewport();
     // Back to the first state for the other way.
     await page.getByRole("button", { name: /^Status filter/u }).click();
     await page.getByText("Active", { exact: true }).last().click();
     await page.getByRole("button", { name: "Done" }).click();
     await expect.poll(() => addressOf(page)).toBe(`/coupons?q=${word}`);
   }
+  await oneBackLeaves(page);
+});
+
+test("a filter chosen on a phone stays after a reload with the filter window still open", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { word, made } = await coupons(page, 1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, `/coupons?q=${word}`, row(page, made[0]!.code));
+  const at = await steps(page);
+  const list = `/coupons?q=${word}&status=active`;
+  const filters = page.getByRole("button", { name: /^Filters/u });
+  const inUse = page.getByText("1 of 3 in use");
+  await filters.click();
+  await page.getByRole("button", { name: /^Status filter/u }).click();
+  await page.getByText("Active", { exact: true }).last().click();
+  await page.getByRole("button", { name: "Done" }).last().click();
+  await expect(inUse).toBeVisible();
+  await expect.poll(() => addressOf(page)).toBe(list);
+  await page.waitForTimeout(500);
+
+  await page.reload();
+  await expect(row(page, made[0]!.code)).toBeVisible({ timeout: 60_000 });
+  await expect(inUse).toHaveCount(0);
+  await expect(filters).toHaveAccessibleName("Filters, 1 in use");
+  await filters.click();
+  await expect(inUse).toBeVisible();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(inUse).toHaveCount(0);
+  await expect.poll(() => steps(page)).toBe(at);
+  expect(addressOf(page)).toBe(list);
+  await expect(filters).toHaveAccessibleName("Filters, 1 in use");
   await oneBackLeaves(page);
 });

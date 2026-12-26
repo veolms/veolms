@@ -8,7 +8,7 @@ import {
 } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { ToastNotification } from "../ToastNotification";
+import { ToastNotification, type ToastMessage } from "../ToastNotification";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
@@ -99,7 +99,7 @@ export function ChatPage() {
   const myState = useUpdateMyChatState();
   const [panel, setPanel] = useState<ListPanel>("chats");
   const [drawer, setDrawer] = useState<Drawer | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
   // A file, photo or video saved from a chat: the browser often shows
   // nothing for a moment (a phone none at all), so say it has started.
   // Every download in chat is a link (bubbles, file cards, the viewer, which
@@ -442,6 +442,7 @@ export function ChatPage() {
   return (
     <ChatFrame
       paneOpen={paneOpen}
+      swipesMessages
       list={listPanel}
       onDragOver={(event) => {
         if (!current || !current.me.canPost) return;
@@ -543,6 +544,8 @@ export function ChatPage() {
     >
       {(roomId ? current : draftRoom) && drawer ? (
         <div
+          // Part of the open chat's window, as above.
+          data-sidebar-swipe-ignore=""
           className={cn(
             "absolute inset-y-0 right-0 z-30 flex w-full border-l border-solid border-(--chat-line) shadow-[-8px_0_24px_rgb(0_0_0/0.18)]",
             "min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:bg-(--chat-panel) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pr-(--app-inset-right) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pb-(--app-inset-bottom)",

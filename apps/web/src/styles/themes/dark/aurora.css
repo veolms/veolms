@@ -1,5 +1,5 @@
 /* aurora palette - dark mode. */
-:root:not([data-theme="light"])[data-palette="aurora"] {
+:root:where(:not([data-theme="light"]))[data-palette="aurora"] {
   --canvas: #081813;
   --header: #091b16;
   --surface: #102b25;
@@ -30,6 +30,7 @@
   --on-button-primary: #ffffff;
 }
 
+/* Ties would lose to the shared high-contrast rule, which arrives later. */
 :root:not(
     [data-theme="light"]
   )[data-high-contrast="true"][data-palette="aurora"] {

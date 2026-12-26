@@ -1,4 +1,5 @@
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
+import { CHAT_UPLOAD_MIME_TYPES } from "@veolms/contracts/chat";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { HighlighterIcon as Highlighter } from "@phosphor-icons/react/Highlighter";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
@@ -23,6 +24,12 @@ import type {
 /** The files the comment editor takes (see its toolbar). */
 const ATTACH_ACCEPT =
   "image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.json";
+
+/** Support also takes recordings; tasks, which share this composer, do not. */
+const ATTACH_ACCEPT_WITH_AUDIO = [
+  ATTACH_ACCEPT,
+  ...CHAT_UPLOAD_MIME_TYPES.audio,
+].join(",");
 
 const EMPTY_FORMATTING_STATE: DiscussionFormattingState = {
   bold: false,
@@ -52,7 +59,10 @@ export function SupportComposer({
   actions,
   allowAttach = true,
   foldTools = false,
+  allowFormatting = true,
+  acceptAudio = false,
   className = "",
+  onSend,
 }: {
   state: SupportDraftState;
   documentId: string;
@@ -67,7 +77,17 @@ export function SupportComposer({
   allowAttach?: boolean;
   /** The writing tools behind one button, on a line of their own. */
   foldTools?: boolean;
+  /** False for a box with the paperclip alone (New task's details). */
+  allowFormatting?: boolean;
+  /** Audio files too (support messages). */
+  acceptAudio?: boolean;
   className?: string;
+  /**
+   * What the send button does, for a message box: Enter then does it too,
+   * Shift+Enter adds a line, as in the comment box under a video. Left out
+   * for long text (a new report, a task's details), where Enter is a line.
+   */
+  onSend?: () => void;
 }) {
   const [editor, setEditor] = useState<DiscussionEditorController | null>(null);
   const [formatting, setFormatting] = useState(EMPTY_FORMATTING_STATE);
@@ -75,7 +95,7 @@ export function SupportComposer({
   const notice = attachmentError ?? state.notice;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const toolbar = editor ? (
+  const toolbar = !allowFormatting ? null : editor ? (
     <CommentFormattingToolbar
       editor={editor}
       formattingState={formatting}
@@ -107,12 +127,14 @@ export function SupportComposer({
           invalid={invalid}
           autoFocus={autoFocus}
           autoGrow
+          audioAttachments={acceptAudio}
           maxHeight="26rem"
           className={minHeightClassName}
           onChange={state.setDraft}
           onControllerChange={setEditor}
           onFormattingStateChange={setFormatting}
           onAttachmentError={setAttachmentError}
+          onSubmitShortcut={onSend}
           onAttachmentSelected={(attachment) => {
             setAttachmentError(null);
             state.addAttachment(attachment);
@@ -133,15 +155,15 @@ export function SupportComposer({
         </p>
       ) : null}
       {/* Formatting, files and the send button, all in the box. */}
-      {foldTools && toolsOpen ? (
+      {foldTools && allowFormatting && toolsOpen ? (
         <div className="flex min-h-11 items-center border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2">
           {toolbar}
         </div>
       ) : null}
       <div
-        className={`flex items-center gap-1 ${foldTools ? "flex-wrap justify-end p-1.5" : "min-h-14 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-2"}`}
+        className={`flex items-center gap-1 ${foldTools ? "flex-wrap justify-end p-1.5" : allowFormatting ? "min-h-14 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-2" : "px-2 pb-1"}`}
       >
-        {foldTools ? (
+        {foldTools && allowFormatting ? (
           <button
             type="button"
             onClick={() => setToolsOpen(!toolsOpen)}
@@ -162,7 +184,7 @@ export function SupportComposer({
               onClick={() => fileInputRef.current?.click()}
               disabled={!editor}
               aria-label="Attach files"
-              title="Attach files: images, videos or documents, up to 10 files of 50 MB. You can also paste or drop them in."
+              title={`Attach files: images, videos${acceptAudio ? ", audio" : ""} or documents, up to 10 files of 50 MB. You can also paste or drop them in.`}
               className="grid size-9 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-(--accent)"
             >
               <Paperclip size={19} weight="bold" aria-hidden="true" />
@@ -171,7 +193,7 @@ export function SupportComposer({
               ref={fileInputRef}
               type="file"
               multiple
-              accept={ATTACH_ACCEPT}
+              accept={acceptAudio ? ATTACH_ACCEPT_WITH_AUDIO : ATTACH_ACCEPT}
               tabIndex={-1}
               aria-hidden="true"
               className="hidden"
@@ -183,6 +205,10 @@ export function SupportComposer({
             />
           </>
         ) : null}
+        {/* Alone, the paperclip sits at the left. */}
+        {allowFormatting ? null : (
+          <span aria-hidden="true" className="min-w-0 flex-1" />
+        )}
         {actions ? (
           <>
             <span

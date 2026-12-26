@@ -27,6 +27,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -38,6 +39,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
 import {
@@ -51,8 +53,9 @@ import {
 import { getApiError } from "../lib/api-error";
 import {
   chatDraftFiles,
-  chatDrafts as drafts,
-} from "../store/chatDrafts.store";
+  useChatDraftFiles,
+} from "../store/chatDraftFiles.store";
+import { chatDrafts as drafts } from "../store/chatDrafts.store";
 import {
   chatDraftVoices,
   useChatDraftVoice,
@@ -69,17 +72,7 @@ import {
 import { formatDuration, plainPreview } from "./chatFormat";
 import { EmojiPanel } from "./EmojiPanel";
 import { EmojiSuggestions } from "./EmojiSuggestions";
-import {
-  findEmojiShortcode,
-  getEmojiSuggestions,
-  type EmojiShortcodeSpan,
-  type EmojiSuggestion,
-} from "./emojiShortcodeData";
-import {
-  findEmoticon,
-  getEmoticonSuggestions,
-  type EmoticonSpan,
-} from "./emoticonData";
+import { useEmojiAutocomplete } from "./useEmojiAutocomplete";
 import {
   continueList,
   shortcutFor,
@@ -103,6 +96,7 @@ import {
   useVoiceRecorder,
   type VoiceRecording,
 } from "./useVoiceRecorder";
+import { WaitingFiles } from "./WaitingFiles";
 import { WaitingVoice } from "./WaitingVoice";
 import { useAssistantName } from "../services/assistant";
 import {
@@ -134,30 +128,6 @@ const MENTION_QUERY_CHARS = /^[\p{L}\p{M}\p{N}_.\- \t]*$/u;
 const MENTION_QUERY_END = /[\p{L}\p{M}\p{N}_.-]$/u;
 const NEW_MENTION = /(^|\s)@([\p{L}\p{M}\p{N}_.-]{0,30})$/u;
 
-type EmojiTrigger =
-  | (EmojiShortcodeSpan & { readonly kind: "shortcode" })
-  | (EmoticonSpan & { readonly kind: "emoticon" });
-
-function sameEmojiTrigger(
-  current: EmojiTrigger | null,
-  next: EmojiTrigger,
-): boolean {
-  if (
-    !current ||
-    current.kind !== next.kind ||
-    current.start !== next.start ||
-    current.end !== next.end
-  ) {
-    return false;
-  }
-  if (current.kind === "shortcode" && next.kind === "shortcode") {
-    return current.query === next.query;
-  }
-  return current.kind === "emoticon" && next.kind === "emoticon"
-    ? current.emoticon === next.emoticon
-    : false;
-}
-
 const CANNOT_POST_TEXT: Record<string, string> = {
   staff_only: "Only admins can send messages",
   locked: "This group is locked. Nobody can send messages.",
@@ -172,6 +142,13 @@ const CANNOT_POST_TEXT: Record<string, string> = {
   staff_first:
     "Your instructor messages you first. Until then, ask in your course group.",
 };
+
+/**
+ * The chats whose send screen is open, for this visit: it is still open when
+ * another chat was looked at meanwhile. Closed with Back, or after a reload,
+ * the files wait over the message box instead.
+ */
+const openSendScreens = new Set<string>();
 
 /** A picked file is left out: what was kept for it goes. */
 function letGo(file: OutgoingFile) {
@@ -226,9 +203,23 @@ export const Composer = forwardRef<
       ? { roomId: replyTo.roomId, roomName: replyGroupName }
       : null;
   const [text, setText] = useState(() => drafts.get(room.id) ?? "");
-  const [files, setFiles] = useState<OutgoingFile[]>(() =>
-    chatDraftFiles.get<OutgoingFile>(room.id),
+  // Kept with the chat's draft, on this device, until sent.
+  const files = useChatDraftFiles(room.id);
+  const setFiles = (next: (files: OutgoingFile[]) => OutgoingFile[]) =>
+    chatDraftFiles.update(room.id, next);
+  const [sendScreenOpen, setSendScreenOpen] = useState(() =>
+    openSendScreens.has(room.id),
   );
+  function showSendScreen(open: boolean) {
+    if (open) openSendScreens.add(room.id);
+    else openSendScreens.delete(room.id);
+    setSendScreenOpen(open);
+  }
+  function discardFiles() {
+    for (const file of files) letGo(file);
+    setFiles(() => []);
+    showSendScreen(false);
+  }
   // Standard (smaller) or HD for photos, videos and audio; this device
   // remembers the last choice, as WhatsApp does.
   const [quality, setQuality] = useState<SendQuality>(savedSendQuality);
@@ -238,26 +229,28 @@ export const Composer = forwardRef<
   }
   /** The draft that was in the box before Edit, put back afterwards. */
   const draftBeforeEditRef = useRef("");
-  /** The chat the files on screen belong to (kept as its draft). */
-  const filesRoomRef = useRef(room.id);
   const prefs = useChatPrefs();
   /** Text selected in the box: the formatting bar shows. */
   const [hasSelection, setHasSelection] = useState(false);
   const [mentions, setMentions] = useState<Map<string, string>>(new Map());
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const mentionStartRef = useRef<number | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const emojiPanelRef = useRef<HTMLDivElement>(null);
-  const [emojiQuery, setEmojiQuery] = useState<EmojiTrigger | null>(null);
-  const emojiSpanRef = useRef<EmojiTrigger | null>(null);
-  const emojiRequestRef = useRef(0);
-  const [emojiSuggestions, setEmojiSuggestions] = useState<
-    readonly EmojiSuggestion[]
-  >([]);
-  const [emojiSuggestionIndex, setEmojiSuggestionIndex] = useState(0);
-  const [emojiKeyboardSelected, setEmojiKeyboardSelected] = useState(false);
-  const [emojiLoading, setEmojiLoading] = useState(false);
-  const emojiListboxId = useId();
+  // Back closes the emoji panel before it leaves the chat (as the "+" menu).
+  useBackDismiss({ open: emojiOpen, onDismiss: () => setEmojiOpen(false) });
+  const emoji = useEmojiAutocomplete({
+    textareaRef,
+    blocked: emojiOpen || mentionQuery !== null,
+    maxLength: CHAT_BODY_MAX_CHARS,
+    onInsert: updateText,
+    shouldSuppress: (area) =>
+      NEW_MENTION.test(area.value.slice(0, area.selectionStart)),
+    onLimit: () =>
+      onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`),
+  });
+  const clearEmojiQuery = emoji.clear;
   // The assistant's commands ("/", or the first word being typed).
   const commandListboxId = useId();
   const [commandIndex, setCommandIndex] = useState(0);
@@ -269,7 +262,6 @@ export const Composer = forwardRef<
   /** The draft chat's first message is on its way: one Send at a time. */
   const [sendingFirst, setSendingFirst] = useState(false);
   const [now, setNow] = useState(Date.now());
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const documentInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -281,11 +273,31 @@ export const Composer = forwardRef<
   });
   const waitingVoice = useChatDraftVoice(room.id);
   const isGroup = room.kind !== "direct";
+  // The other side sees "recording audio…" while this runs, through the
+  // same call as "typing…". It ends when the recording is sent, cancelled,
+  // held at the length limit, or the chat is left.
+  const tellsRecording =
+    recorder.state === "recording" &&
+    !recorder.limitReached &&
+    room.kind !== "course" &&
+    !onSendFirst;
+  useEffect(() => {
+    if (!tellsRecording) return;
+    const say = (activity: "recording" | "stopped") =>
+      void chatService.typing(room.id, activity).catch(() => {});
+    say("recording");
+    const timer = window.setInterval(() => say("recording"), TYPING_EVERY_MS);
+    return () => {
+      window.clearInterval(timer);
+      say("stopped");
+    };
+  }, [tellsRecording, room.id]);
   /**
    * Files are picked: the box is the send screen's caption. Not in
    * Claude's chat: there they wait in the box, as in the Claude app.
    */
-  const staged = files.length > 0 && mediaSlot !== null && !assistant;
+  const staged =
+    sendScreenOpen && files.length > 0 && mediaSlot !== null && !assistant;
 
   /** A picked @name, kept with the chat's draft so it still notifies. */
   function addMention(person: { id: string; name: string }) {
@@ -311,50 +323,6 @@ export const Composer = forwardRef<
     if (start === null || caret <= start || value[start] !== "@") return null;
     if (value.slice(start + 1, caret) !== mentionQuery) return null;
     return { start, end: caret };
-  }
-
-  const clearEmojiQuery = useCallback(() => {
-    emojiRequestRef.current += 1;
-    emojiSpanRef.current = null;
-    setEmojiQuery(null);
-    setEmojiSuggestions((current) => (current.length === 0 ? current : []));
-    setEmojiSuggestionIndex(0);
-    setEmojiKeyboardSelected(false);
-    setEmojiLoading(false);
-  }, []);
-
-  function startEmoji(value: string, caret: number) {
-    let found: EmojiTrigger | null = null;
-    const emoticon = findEmoticon(value, caret);
-    if (emoticon) {
-      found = { kind: "emoticon", ...emoticon };
-    } else {
-      const shortcode = findEmojiShortcode(value, caret);
-      if (shortcode) found = { kind: "shortcode", ...shortcode };
-    }
-    if (!found) {
-      clearEmojiQuery();
-      return;
-    }
-    const next = found;
-    if (!sameEmojiTrigger(emojiSpanRef.current, next)) {
-      setEmojiKeyboardSelected(false);
-    }
-    emojiSpanRef.current = next;
-    setEmojiQuery((current) =>
-      sameEmojiTrigger(current, next) ? current : next,
-    );
-  }
-
-  function activeEmojiAt(value: string, caret: number) {
-    const trigger = emojiSpanRef.current;
-    if (!trigger || emojiOpen || mentionQuery !== null) return null;
-    if (caret !== trigger.end) return null;
-    const typed = value.slice(trigger.start, trigger.end);
-    if (trigger.kind === "shortcode") {
-      return typed === `:${trigger.query}` ? trigger : null;
-    }
-    return typed === trigger.emoticon ? trigger : null;
   }
 
   function updateText(value: string, fromTyping = false) {
@@ -387,11 +355,9 @@ export const Composer = forwardRef<
         startMention(value, caret);
       }
     }
-    if (!fromTyping || emojiOpen || NEW_MENTION.test(value.slice(0, caret))) {
-      clearEmojiQuery();
-    } else {
-      startEmoji(value, caret);
-    }
+    const area = textareaRef.current;
+    if (fromTyping && area) emoji.refresh(area, true);
+    else clearEmojiQuery();
     if (
       room.kind !== "course" &&
       !onSendFirst &&
@@ -413,7 +379,8 @@ export const Composer = forwardRef<
       const startsSentence = base.trim() === "" || /[.?!]\s*$/.test(base);
       const words = tidyDictation(said, startsSentence);
       const gap = base && words && !/\s$/.test(base) ? " " : "";
-      updateText((base + gap + words).slice(0, CHAT_BODY_MAX_CHARS));
+      // Past one message's length it is all kept, and the note says so.
+      updateText(base + gap + words);
       requestAnimationFrame(() => {
         const area = textareaRef.current;
         if (area) area.scrollTop = area.scrollHeight;
@@ -483,18 +450,11 @@ export const Composer = forwardRef<
     memberSearch,
   );
 
-  // Picked files stay with their chat's draft (declared before the switch
-  // below, so a chat's files are never saved under the next chat).
-  useEffect(() => {
-    if (filesRoomRef.current === room.id) chatDraftFiles.set(room.id, files);
-  }, [files, room.id]);
-
   // Each chat keeps its own draft; on desktop the box is ready to type in.
   useEffect(() => {
-    filesRoomRef.current = room.id;
     speechLeftoverRef.current = "";
     setText(drafts.get(room.id) ?? "");
-    setFiles(chatDraftFiles.get<OutgoingFile>(room.id));
+    setSendScreenOpen(openSendScreens.has(room.id));
     setMentions(new Map(drafts.mentions(room.id)));
     mentionStartRef.current = null;
     setMentionQuery(null);
@@ -503,35 +463,6 @@ export const Composer = forwardRef<
       textareaRef.current?.focus({ preventScroll: true });
     }
   }, [room.id, clearEmojiQuery]);
-
-  useEffect(() => {
-    if (!emojiQuery || emojiOpen || mentionQuery !== null) return;
-    const request = ++emojiRequestRef.current;
-    let live = true;
-    setEmojiSuggestions((current) => (current.length === 0 ? current : []));
-    setEmojiSuggestionIndex(0);
-    setEmojiKeyboardSelected(false);
-    setEmojiLoading(true);
-    if (emojiQuery.kind === "emoticon") {
-      setEmojiSuggestions(getEmoticonSuggestions(emojiQuery.emoticon));
-      setEmojiLoading(false);
-      return;
-    }
-    void getEmojiSuggestions(emojiQuery.query)
-      .then((results) => {
-        if (!live || request !== emojiRequestRef.current) return;
-        setEmojiSuggestions(results);
-        setEmojiLoading(false);
-      })
-      .catch(() => {
-        if (!live || request !== emojiRequestRef.current) return;
-        setEmojiSuggestions([]);
-        setEmojiLoading(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [emojiQuery, emojiOpen, mentionQuery]);
 
   // The emoji panel closes like a menu: Escape, wherever the focus is, and
   // a press outside it.
@@ -591,15 +522,34 @@ export const Composer = forwardRef<
     if (replyTo) textareaRef.current?.focus({ preventScroll: true });
   }, [replyTo]);
 
-  const isLongText = text.includes("\n") || text.length > 60;
+  // Text that no longer fits on one line beside the buttons gets the full
+  // width. It keeps it until cut back to less than where it wrapped, so the
+  // box never flips to and fro. Not the send screen's caption.
+  const [wrapAt, setWrapAt] = useState<number | null>(null);
+  const isLongText =
+    !staged &&
+    (text.includes("\n") || (wrapAt !== null && text.length >= wrapAt));
+
+  // Speak to text and a recording take the box's place: it comes back as a
+  // new element, one line high until it is measured again.
+  const boxShown = speech.phase === "idle" && recorder.state !== "recording";
 
   // Grow with the text, up to about eight lines.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const area = textareaRef.current;
     if (!area) return;
     area.style.height = "auto";
+    if (wrapAt !== null && text.length < wrapAt) setWrapAt(null);
+    else if (
+      wrapAt === null &&
+      !isLongText &&
+      text &&
+      area.scrollHeight > area.clientHeight + 4
+    ) {
+      setWrapAt(text.length);
+    }
     area.style.height = `${Math.min(area.scrollHeight, 200)}px`;
-  }, [text, staged, isLongText]);
+  }, [text, staged, isLongText, wrapAt, boxShown]);
 
   // The box moved to the send screen or back: on a computer it is ready to
   // type in again.
@@ -632,6 +582,8 @@ export const Composer = forwardRef<
       onError("Files can't be sent in this group.");
       return;
     }
+    // The box moves to the send screen: no emoji list stays behind.
+    clearEmojiQuery();
     // The send screen is fetched while the files are read.
     if (!assistant) void preloadMediaScreen().catch(() => {});
     const room_left = CHAT_MAX_ATTACHMENTS_PER_MESSAGE - files.length;
@@ -643,6 +595,7 @@ export const Composer = forwardRef<
           room.me.uploadMaxBytes,
         );
         setFiles((current) => [...current, prepared]);
+        showSendScreen(true);
       } catch (error) {
         onError(
           error instanceof ChatFileError
@@ -710,34 +663,6 @@ export const Composer = forwardRef<
     });
   }
 
-  function insertEmoji(suggestion: EmojiSuggestion) {
-    const area = textareaRef.current;
-    const value = area?.value ?? text;
-    const caret = area?.selectionStart ?? value.length;
-    const active =
-      area && area.selectionStart !== area.selectionEnd
-        ? null
-        : activeEmojiAt(value, caret);
-    if (!active) {
-      clearEmojiQuery();
-      return;
-    }
-    const next =
-      value.slice(0, active.start) + suggestion.emoji + value.slice(active.end);
-    if (next.length > CHAT_BODY_MAX_CHARS) {
-      clearEmojiQuery();
-      onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`);
-      return;
-    }
-    const afterEmoji = active.start + suggestion.emoji.length;
-    clearEmojiQuery();
-    updateText(next);
-    requestAnimationFrame(() => {
-      area?.focus({ preventScroll: true });
-      area?.setSelectionRange(afterEmoji, afterEmoji);
-    });
-  }
-
   /** Applies a WhatsApp format to the selection (or at the caret). */
   function applyFormat(mark: InlineMark | LineMark) {
     const area = textareaRef.current;
@@ -771,6 +696,13 @@ export const Composer = forwardRef<
     if (listening) dictation.stop();
     clearEmojiQuery();
     const body = text.trim();
+    // Too long, new or edited: the text stays in the box to be shortened.
+    if (body.length > CHAT_BODY_MAX_CHARS) {
+      onError(
+        `Messages can be up to ${CHAT_BODY_MAX_CHARS.toLocaleString("en-IN")} characters. Shorten this one to send it.`,
+      );
+      return;
+    }
     if (editing) {
       // Nothing to save: the edit stays open (Cancel editing leaves it).
       if (!body) return;
@@ -788,10 +720,6 @@ export const Composer = forwardRef<
       return;
     }
     if (!body && files.length === 0) return;
-    if (body.length > CHAT_BODY_MAX_CHARS) {
-      onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`);
-      return;
-    }
     if (onSendFirst) {
       if (!body || sendingFirst) return;
       setSendingFirst(true);
@@ -817,6 +745,31 @@ export const Composer = forwardRef<
     // their text stays readable.
     const editor = files.length > 0 && !assistant ? loadedMediaScreen() : null;
     const sendQuality: SendQuality = assistant ? "hd" : quality;
+    // Edited before a reload: the editor puts the edits on, so it is fetched
+    // first. Never sent without them (something may be covered or cut away).
+    const edited = files.some((file) => {
+      const { image, video } = chatMediaEdits.get(file.localId);
+      return image !== null || video !== null;
+    });
+    if (edited && !editor) {
+      if (finishingRef.current) return;
+      finishingRef.current = true;
+      void preloadMediaScreen()
+        .then(
+          () => true,
+          () => {
+            onError(
+              "The photo editor couldn’t be opened. Check your connection.",
+            );
+            return false;
+          },
+        )
+        .then((ready) => {
+          finishingRef.current = false;
+          if (ready) sendRef.current();
+        });
+      return;
+    }
     if (editor && !finished && !editor.previewsReady(files)) {
       if (finishingRef.current) return;
       finishingRef.current = true;
@@ -830,32 +783,40 @@ export const Composer = forwardRef<
     const mentioned = [...mentions]
       .filter(([id, name]) => id !== "everyone" && body.includes(`@${name}`))
       .map(([id, name]) => ({ id, name }));
-    void enqueueMessage(client, viewerId, {
-      roomId: room.id,
-      body,
-      replyTo: replyTo
-        ? {
-            seq: replyTo.seq,
-            senderName: replyTo.sender?.name ?? null,
-            preview: plainPreview(replyTo.body).slice(0, 120),
-            media: quoteMediaOf(replyTo.attachments),
-            ...(replyTo.seq === 0 ? { clientId: replyTo.id } : {}),
-            ...privateQuote,
-          }
-        : null,
-      mentions: mentioned.map((person) => person.id),
-      mentioned,
-      mentionAll: room.me.canModerate && /(^|\s)@everyone\b/.test(body),
-      files: outgoing,
-      quality: sendQuality,
-    });
+    // Off the screen now; their copy on this device goes once the message
+    // has its own.
+    const filesSafe = files.length > 0 ? chatDraftFiles.take(room.id) : null;
+    void enqueueMessage(
+      client,
+      viewerId,
+      {
+        roomId: room.id,
+        body,
+        replyTo: replyTo
+          ? {
+              seq: replyTo.seq,
+              senderName: replyTo.sender?.name ?? null,
+              preview: plainPreview(replyTo.body).slice(0, 120),
+              media: quoteMediaOf(replyTo.attachments),
+              ...(replyTo.seq === 0 ? { clientId: replyTo.id } : {}),
+              ...privateQuote,
+            }
+          : null,
+        mentions: mentioned.map((person) => person.id),
+        mentioned,
+        mentionAll: room.me.canModerate && /(^|\s)@everyone\b/.test(body),
+        files: outgoing,
+        quality: sendQuality,
+      },
+      filesSafe ?? undefined,
+    );
     // The rest of a long Speak to text, ready for the next message.
     const leftover = speechLeftoverRef.current;
     speechLeftoverRef.current = "";
     setText(leftover);
     if (leftover) drafts.set(room.id, leftover);
     else drafts.delete(room.id);
-    setFiles([]);
+    showSendScreen(false);
     setMentions(new Map());
     clearMentionQuery();
     onCancelReply();
@@ -964,19 +925,7 @@ export const Composer = forwardRef<
     !members.isLoading &&
     !showMentionEveryone &&
     mentionOptions.length === 0;
-  const showEmojiSuggestions =
-    emojiQuery !== null &&
-    emojiOpen === false &&
-    mentionQuery === null &&
-    (emojiSuggestions.length > 0 || emojiLoading);
-  const activeEmojiSuggestion = emojiSuggestions[emojiSuggestionIndex] ?? null;
-  const emojiOptionIds = emojiSuggestions.map(
-    (_, index) => `${emojiListboxId}-option-${index}`,
-  );
-  const activeEmojiOptionId =
-    showEmojiSuggestions && emojiKeyboardSelected && activeEmojiSuggestion
-      ? (emojiOptionIds[emojiSuggestionIndex] ?? null)
-      : null;
+  const showEmojiSuggestions = emoji.tray !== null;
 
   const commandOptions: readonly AssistantCommand[] =
     // Files wait in the box in Claude's chat, so "fix:" works with them.
@@ -1011,6 +960,9 @@ export const Composer = forwardRef<
         ) : null}
         <div className="min-w-0 flex-1">
           <ReplyQuoteBody
+            // A new quote starts clean: another message’s photo never stands
+            // in while this one’s loads.
+            key={(editing ?? replyTo)?.clientId ?? (editing ?? replyTo)?.id}
             title={
               editing
                 ? "Edit message"
@@ -1108,17 +1060,7 @@ export const Composer = forwardRef<
         </div>
       ) : null}
 
-      {showEmojiSuggestions ? (
-        <EmojiSuggestions
-          listboxId={emojiListboxId}
-          optionIds={emojiOptionIds}
-          suggestions={emojiSuggestions}
-          activeIndex={emojiSuggestionIndex}
-          loading={emojiLoading}
-          onPick={insertEmoji}
-          onActiveChange={setEmojiSuggestionIndex}
-        />
-      ) : null}
+      {emoji.tray ? <EmojiSuggestions {...emoji.tray} /> : null}
 
       {hasSelection && !emojiOpen && !showEmojiSuggestions ? (
         <FormatBar onFormat={applyFormat} />
@@ -1174,9 +1116,7 @@ export const Composer = forwardRef<
         ref={textareaRef}
         rows={1}
         value={text}
-        maxLength={CHAT_BODY_MAX_CHARS}
-        aria-controls={showEmojiSuggestions ? emojiListboxId : undefined}
-        aria-activedescendant={activeEmojiOptionId ?? undefined}
+        {...emoji.aria}
         placeholder={
           listening
             ? "Listening… speak now"
@@ -1202,14 +1142,13 @@ export const Composer = forwardRef<
         onSelect={(event) => {
           const area = event.currentTarget;
           setHasSelection(area.selectionStart !== area.selectionEnd);
-          if (
-            emojiSpanRef.current &&
-            (area.selectionStart !== area.selectionEnd ||
-              !activeEmojiAt(area.value, area.selectionStart))
-          ) {
-            clearEmojiQuery();
-          }
+          emoji.refresh(area);
         }}
+        onClick={(event) => emoji.refresh(event.currentTarget)}
+        onCompositionStart={emoji.onCompositionStart}
+        onCompositionEnd={(event) =>
+          emoji.onCompositionEnd(event.currentTarget)
+        }
         onBlur={() => {
           setHasSelection(false);
           clearMentionQuery();
@@ -1249,57 +1188,7 @@ export const Composer = forwardRef<
             }
           }
           const area = event.currentTarget;
-          const emojiActive =
-            showEmojiSuggestions &&
-            activeEmojiAt(area.value, area.selectionStart);
-          if (!event.nativeEvent.isComposing && emojiActive) {
-            const plainKey =
-              !event.shiftKey &&
-              !event.ctrlKey &&
-              !event.metaKey &&
-              !event.altKey;
-            if (
-              plainKey &&
-              (event.key === "ArrowDown" || event.key === "ArrowUp")
-            ) {
-              event.preventDefault();
-              if (emojiSuggestions.length > 0) {
-                const direction = event.key === "ArrowDown" ? 1 : -1;
-                setEmojiSuggestionIndex(
-                  (current) =>
-                    (current + direction + emojiSuggestions.length) %
-                    emojiSuggestions.length,
-                );
-                setEmojiKeyboardSelected(true);
-              }
-              return;
-            }
-            if (
-              event.key === "Tab" &&
-              !event.shiftKey &&
-              activeEmojiSuggestion
-            ) {
-              event.preventDefault();
-              insertEmoji(activeEmojiSuggestion);
-              return;
-            }
-            if (
-              event.key === "Enter" &&
-              plainKey &&
-              emojiKeyboardSelected &&
-              activeEmojiSuggestion
-            ) {
-              event.preventDefault();
-              insertEmoji(activeEmojiSuggestion);
-              return;
-            }
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              clearEmojiQuery();
-              return;
-            }
-          }
+          if (emoji.onKeyDown(event)) return;
           const sending =
             event.key === "Enter" &&
             (enterToSend ? !event.shiftKey : event.ctrlKey || event.metaKey);
@@ -1415,11 +1304,22 @@ export const Composer = forwardRef<
       ) : null}
     </label>
   );
+  // Speak to text takes the message box's place, wherever that box is: under
+  // the send screen nobody could see it, or finish it.
+  const speaking = speech.phase !== "idle";
+  const speechBar = speaking ? (
+    <SpeakToTextBar
+      speech={speech}
+      iconButton={iconButton}
+      sendsAtOnce={assistant && !editing}
+    />
+  ) : null;
   const sendButton = (
     <button
       type="button"
       onClick={() => send()}
-      disabled={editing ? !text.trim() : !canSend}
+      // Files never go without the caption being spoken for them.
+      disabled={speaking || (editing ? !text.trim() : !canSend)}
       aria-label={
         editing
           ? "Save"
@@ -1442,6 +1342,24 @@ export const Composer = forwardRef<
     </button>
   );
 
+  // Near the limit and past it: nothing typed or pasted is ever cut off.
+  const length = text.trim().length;
+  const lengthNote =
+    length > CHAT_BODY_MAX_CHARS - 200 ? (
+      <p
+        aria-live="polite"
+        className={cn(
+          "m-0 px-2 pt-1 text-right text-[0.7rem] tabular-nums",
+          length > CHAT_BODY_MAX_CHARS
+            ? "font-semibold text-red-500"
+            : "text-(--muted)",
+        )}
+      >
+        {length.toLocaleString("en-IN")} of{" "}
+        {CHAT_BODY_MAX_CHARS.toLocaleString("en-IN")} characters
+        {length > CHAT_BODY_MAX_CHARS ? ": too long to send, shorten it" : null}
+      </p>
+    ) : null;
   const slowNote =
     room.slowModeSeconds > 0 && !room.me.canModerate ? (
       <p className="m-0 px-2 pt-1 text-[0.7rem] text-(--muted)">
@@ -1469,6 +1387,15 @@ export const Composer = forwardRef<
         />
       ) : null}
 
+      {files.length > 0 && !staged && !assistant && !editing ? (
+        <WaitingFiles
+          files={files}
+          iconButton={iconButton}
+          onOpen={() => showSendScreen(true)}
+          onDiscard={discardFiles}
+        />
+      ) : null}
+
       {staged
         ? createPortal(
             <MediaSendLoader
@@ -1484,10 +1411,13 @@ export const Composer = forwardRef<
                 <div className="relative">
                   {replyBar}
                   {pickers}
-                  <div className="flex items-end gap-1">
-                    {emojiButton}
-                    {messageBox}
-                  </div>
+                  {speechBar ?? (
+                    <div className="flex items-end gap-1">
+                      {emojiButton}
+                      {messageBox}
+                    </div>
+                  )}
+                  {lengthNote}
                   {slowNote}
                 </div>
               }
@@ -1495,10 +1425,8 @@ export const Composer = forwardRef<
               onNotice={onError}
               onQualityChange={changeQuality}
               onAddMore={() => mediaInputRef.current?.click()}
-              onClear={() => {
-                for (const file of files) letGo(file);
-                setFiles([]);
-              }}
+              onClear={discardFiles}
+              onLeave={() => showSendScreen(false)}
               onReorder={(from, to) =>
                 setFiles((current) => {
                   const next = [...current];
@@ -1519,12 +1447,8 @@ export const Composer = forwardRef<
           )
         : pickers}
 
-      {speech.phase !== "idle" ? (
-        <SpeakToTextBar
-          speech={speech}
-          iconButton={iconButton}
-          sendsAtOnce={assistant && !editing}
-        />
+      {speechBar && !staged ? (
+        speechBar
       ) : recorder.state === "recording" ? (
         <div className="flex items-center gap-3 py-1">
           <button
@@ -1676,6 +1600,7 @@ export const Composer = forwardRef<
         </div>
       )}
 
+      {staged ? null : lengthNote}
       {staged ? null : slowNote}
 
       <input

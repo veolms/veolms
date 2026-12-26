@@ -14,6 +14,7 @@ import { Outlet, useLocation } from "react-router";
 import type { GuestHomePageResponse, CourseSummary } from "@veolms/contracts";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import type { ToastMessage } from "../../ToastNotification";
+import { fullId } from "../../components/addressIds";
 import type { LearningCourse } from "../../StudentPages";
 import type { CourseQuickFilterCounts } from "../../courses/catalogue";
 import type {
@@ -717,7 +718,9 @@ export function useAcademyPageContent({
         <Suspense fallback={<AcademyRouteSkeleton page="coupons" />}>
           <CouponsPage
             openCoupon={
-              surfacePage === "coupon-builder" ? (couponId ?? "create") : null
+              surfacePage === "coupon-builder"
+                ? fullId(couponId ?? "create")
+                : null
             }
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
@@ -835,6 +838,7 @@ export function useAcademyPageContent({
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="students" />}>
           <StudentsPage
+            sidebarPreferences={sidebarPreferences}
             openUsername={
               surfacePage === "student-details"
                 ? (surfaceUsername ?? null)
@@ -885,6 +889,7 @@ export function useAcademyPageContent({
           context={
             {
               onNavigateBack: showPageBackButton ? onNavigateBack : undefined,
+              sidebarPreferences,
             } satisfies ExtensionPageOutletContext
           }
         />

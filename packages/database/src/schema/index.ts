@@ -178,7 +178,7 @@ import type { HomePageSettingsTable } from "./home-page.schema.ts";
 import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
 import type { LegalPageTable } from "./legal-pages.schema.ts";
 import type { QuoteTable } from "./quotes.schema.ts";
-import type { ShortLinkTable } from "./short-links.schema.ts";
+import type { PageLinkTable, ShortLinkTable } from "./short-links.schema.ts";
 import type {
   OrderSourceTable,
   SiteVisitTable,
@@ -215,6 +215,7 @@ import type {
 } from "./ta-accounts.schema.ts";
 import type { UserThemeTable } from "./user-themes.schema.ts";
 import type { UserSettingsTable } from "./user-settings.schema.ts";
+import type { UserSettingsRevisionTable } from "./user-settings-revisions.schema.ts";
 import type { WishlistItemTable } from "./wishlist.schema.ts";
 import type {
   CertificateAcademySettingsTable,
@@ -423,6 +424,7 @@ export interface Database {
   legal_pages: LegalPageTable;
   quotes: QuoteTable;
   short_links: ShortLinkTable;
+  page_links: PageLinkTable;
   site_visits: SiteVisitTable;
   order_sources: OrderSourceTable;
 
@@ -484,6 +486,9 @@ export interface Database {
 
   // One settings.json per learner (the theme method is stored inside it)
   user_settings: UserSettingsTable;
+
+  // Immutable theme settings snapshots, one per explicit Apply
+  user_settings_revisions: UserSettingsRevisionTable;
 
   // Workshops
   workshops: WorkshopTable;

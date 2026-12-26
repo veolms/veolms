@@ -47,6 +47,15 @@ pages that have a built file never reach it. Before its app shell fallback:
 4. Unknown paths fall through to the app as before (a profile at
    `/<username>`, or the not-found page).
 
+### Without the Worker (Docker)
+
+The Docker install has no Worker. Its web server (`deploy/Caddyfile`) asks the
+API `GET /v1/links/open/<path>` for an address that is no built file: a link
+answers with its redirect and is counted there, anything else opens the app.
+A rewrite link redirects to its destination instead of being proxied. The
+address answers 404 when `SHORT_LINKS_VISIT_KEY` is set, as the Worker then
+opens and counts links.
+
 ## Rewrite mode, and its limits
 
 Showing another site's page under our address means its HTML and scripts run
@@ -131,3 +140,21 @@ a celebration, a title and a message.
 The `link.manage` permission, given to admins and instructors (checked with
 the "platform" scope, so an instructor's role counts). Its migration gives it
 id 87: `feat/workshops` uses 85 and 86.
+
+## Short links to staff pages ("Copy short link")
+
+Not the links above, and never listed in Settings > Links. A button on a staff
+page (Coupons for now) copies `/s/<code>`: a five-character code for the page's
+address with its search and filters.
+
+- `POST /v1/short-links` `{ path }` makes the code; the same address gives the
+  same code. Only pages listed in
+  `apps/api/src/modules/page-links/page-links.service.ts` can be linked to, and
+  only by an account that may open that page (`coupon.read` for Coupons).
+- `GET /v1/short-links/:code` needs the same permission and returns the address
+  only. It does not ask whether the account may open the one coupon named in it:
+  the coupon's own API does. The address can hold typed search words, so it is
+  never logged.
+- `/s/:code` is a page of the app (`/s` is therefore taken from the links above):
+  signed out, it asks to sign in, then goes on and replaces its own history entry.
+- Table: `page_links`.

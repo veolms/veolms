@@ -33,7 +33,9 @@ export function toAttachmentItems(
       ? "image"
       : attachment.mimeType.startsWith("video/")
         ? "video"
-        : "document",
+        : attachment.mimeType.startsWith("audio/")
+          ? "audio"
+          : "document",
   }));
 }
 
@@ -245,7 +247,9 @@ export function SupportReplyBox({
               : "Write a reply…"
         }
         minHeightClassName="min-h-24"
+        acceptAudio
         className={note ? "ring-amber-400/40" : ""}
+        onSend={() => send(false)}
         actions={
           <>
             {staff && !note && closingStatus ? (

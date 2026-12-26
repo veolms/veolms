@@ -1,4 +1,5 @@
-import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
+import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "@phosphor-icons/react/ClockCounterClockwise";
+import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import type {
@@ -10,6 +11,13 @@ import type {
 import { useMemo, useState } from "react";
 
 import { TimeAgo } from "../components/TimeAgo";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
+import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
 import { DiscussionAttachmentsList } from "../learning/discussion-attachments/DiscussionAttachmentsList";
 import type { DiscussionAttachmentItem } from "../learning/discussion-attachments/types";
@@ -64,7 +72,6 @@ type Entry =
  */
 export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
   const { task } = detail;
-  const viewerId = useAuthStore((state) => state.user?.id);
   const entries = useMemo<Entry[]>(() => {
     // Comments and files have their own card; their event would repeat them.
     const lines: Entry[] = detail.events
@@ -84,7 +91,14 @@ export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
 
   return (
     <section aria-label="Activity" className="flex flex-col gap-3">
-      <h3 className="m-0 text-sm font-semibold text-(--text)">Activity</h3>
+      <h3 className="m-0 flex items-center gap-2 text-sm font-semibold text-(--text)">
+        <ClockCounterClockwise
+          size={16}
+          aria-hidden="true"
+          className="text-(--muted)"
+        />
+        Activity
+      </h3>
       <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
         {entries.map((entry) =>
           entry.kind === "event" ? (
@@ -98,7 +112,6 @@ export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
           ),
         )}
       </ol>
-      <CommentBox key={`${viewerId}:${task.id}`} taskId={task.id} />
     </section>
   );
 }
@@ -116,7 +129,10 @@ function EventLine({ event }: { event: TaskEvent }) {
         <span className="font-semibold text-(--text-secondary)">
           {event.actor?.name ?? "Someone"}
         </span>{" "}
-        {describeTaskEvent(event)} · <TimeAgo value={event.at} />
+        {describeTaskEvent(event)}
+      </span>
+      <span className="shrink-0 text-xs whitespace-nowrap">
+        <TimeAgo value={event.at} />
       </span>
     </li>
   );
@@ -132,6 +148,7 @@ function CommentCard({
   const action = useTaskCommentAction(taskId);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(comment.content);
+  const [deleting, setDeleting] = useState(false);
   return (
     <li className="flex gap-3 rounded-2xl bg-(--surface-strong) p-4">
       <DiscussionAvatar
@@ -150,34 +167,58 @@ function CommentCard({
             {comment.editedAt ? " (edited)" : ""}
           </span>
           {comment.canChange && !editing ? (
-            <span className="ml-auto flex gap-0.5">
-              <button
-                type="button"
-                aria-label="Edit comment"
-                title="Edit"
-                onClick={() => {
-                  setText(comment.content);
-                  setEditing(true);
-                }}
-                className={taskIconButtonClasses}
-              >
-                <PencilSimple size={15} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label="Delete comment"
-                title="Delete"
-                disabled={action.isPending}
-                onClick={() =>
-                  action.mutate({ type: "delete", commentId: comment.id })
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label="Comment actions"
+                    className={`${taskIconButtonClasses} -my-1.5 ml-auto`}
+                  >
+                    <DotsThree size={18} weight="bold" aria-hidden="true" />
+                  </button>
                 }
-                className={taskIconButtonClasses}
-              >
-                <Trash size={15} aria-hidden="true" />
-              </button>
-            </span>
+              />
+              <DropdownMenuContent>
+                <DropdownMenuItem
+                  onClick={() => {
+                    setText(comment.content);
+                    setEditing(true);
+                  }}
+                >
+                  <PencilSimple aria-hidden="true" />
+                  Edit
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setDeleting(true)}>
+                  <Trash aria-hidden="true" />
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : null}
         </div>
+        {deleting ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-(--text)">
+            <span className="mr-auto">Delete this comment?</span>
+            <button
+              type="button"
+              className={taskQuietClasses}
+              onClick={() => setDeleting(false)}
+            >
+              Keep it
+            </button>
+            <button
+              type="button"
+              className={`${taskSendClasses} bg-rose-600! text-white!`}
+              disabled={action.isPending}
+              onClick={() =>
+                action.mutate({ type: "delete", commentId: comment.id })
+              }
+            >
+              Delete
+            </button>
+          </div>
+        ) : null}
         {editing ? (
           <form
             className="mt-2 flex flex-col gap-2"
@@ -241,13 +282,16 @@ function CommentCard({
   );
 }
 
-function CommentBox({ taskId }: { taskId: string }) {
+export function CommentBox({ taskId }: { taskId: string }) {
   const draft = useSupportDraft(
     "",
     tasksService.uploadAttachment,
     useAccountKey(`veolms-task-comment-${taskId}`),
   );
   const add = useAddTaskComment(taskId);
+  const phone = useSidePanelVariant() === "phone";
+  // On a phone the box waits as one line, unless something is written in it.
+  const [opened, setOpened] = useState(false);
   const canSend =
     draft.hasText && !draft.uploading && !draft.failed && !add.isPending;
   const send = () => {
@@ -262,14 +306,27 @@ function CommentBox({ taskId }: { taskId: string }) {
       }),
     );
   };
+  if (phone && !opened && !draft.hasText && draft.attachments.length === 0)
+    return (
+      <div className="shrink-0 border-t border-(--border) px-4 py-3">
+        <button
+          type="button"
+          onClick={() => setOpened(true)}
+          className="h-11 w-full rounded-xl border-0 bg-(--surface-strong) px-4 text-left text-base text-(--muted)"
+        >
+          Write a comment…
+        </button>
+      </div>
+    );
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex shrink-0 flex-col gap-2 border-t border-(--border) p-3">
       <SupportComposer
         state={draft}
         documentId={`task-comment-${taskId}`}
         label="Comment"
-        placeholder="Write a comment, add a screenshot or a video…"
-        minHeightClassName="min-h-20"
+        placeholder="Write a comment…"
+        minHeightClassName="min-h-14"
+        onSend={send}
         actions={
           <button
             type="button"
@@ -277,7 +334,6 @@ function CommentBox({ taskId }: { taskId: string }) {
             disabled={!canSend}
             onClick={send}
           >
-            <PaperPlaneRight size={17} weight="fill" aria-hidden="true" />
             {add.isPending ? "Sending…" : "Comment"}
           </button>
         }

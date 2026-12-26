@@ -18,8 +18,9 @@ export function useEditWaiting(messageId: string): boolean {
 
 /**
  * Edits a sent message in the composer it was written in, prefilled. Text
- * only: its files stay as they are. Esc cancels; Ctrl/⌘+Enter saves. Half
- * made it waits, also through a reload, until it is saved or cancelled.
+ * only: its files stay as they are. Esc cancels; Enter saves and
+ * Shift+Enter adds a line, as in the box it was written in. Half made it
+ * waits, also through a reload, until it is saved or cancelled.
  */
 export function SupportMessageEditor({
   messageId,
@@ -76,6 +77,7 @@ export function SupportMessageEditor({
         autoFocus
         allowAttach={false}
         className={`${editorCursorClasses} ${note ? "ring-amber-400/40" : ""}`}
+        onSend={save}
         actions={
           <>
             <button
@@ -97,7 +99,7 @@ export function SupportMessageEditor({
             >
               {saving ? "Saving…" : "Save"}
               <kbd className="ml-1.5 [font-family:inherit] text-[0.68rem] opacity-70 pointer-coarse:hidden">
-                ⌘↵
+                ↵
               </kbd>
             </button>
           </>

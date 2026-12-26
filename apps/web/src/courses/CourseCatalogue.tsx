@@ -48,6 +48,7 @@ import { useCapabilities } from "../services/authorization/authorization.queries
 import { hasAdminRole } from "../shell/workspaceRole";
 import { courseMatchesWishlist, getCourseRouteKey } from "./catalogue";
 import { useCatalogSearchTracking } from "./useCatalogSearchTracking";
+import { raisedSearchField } from "./raisedSearchField";
 import { ShownCourseThumbnailsScript } from "./CourseCardThumbnail";
 import { CourseReorderPanel } from "./reorder/CourseReorderPanel";
 import { useCourseDragOrder } from "./reorder/useCourseDragOrder";
@@ -289,13 +290,6 @@ function CourseList({
     if (value === "bin") return quickFilterCounts.bin;
     return 0;
   };
-
-  // By day the search field is raised like the sidebar's selected menu item
-  // (its fill, its shadow, no outline), as the course cards are. It belongs
-  // to a shared component, so it is styled from here; it keeps its accent
-  // outline while it is being typed in.
-  const raisedSearchField =
-    "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&_[data-expandable-search-field]:not(:focus-within)]:border-transparent [:root[data-theme=light]:not([data-elevated-surfaces=false])_&_[data-expandable-search-field]:not(:focus-within)]:bg-(image:--raised-surface-image) [:root[data-theme=light]:not([data-elevated-surfaces=false])_&_[data-expandable-search-field]:not(:focus-within)]:shadow-(--sidebar-menu-active-shadow)";
 
   const quickFilterTabClassName = filterChipClassName;
   const quickFilterCountClassName = filterChipCountClassName;
