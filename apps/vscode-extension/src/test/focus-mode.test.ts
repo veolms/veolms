@@ -89,6 +89,40 @@ describe("a layout left over from focus mode", () => {
     assert.equal(t.store.has("focus:saved"), false);
   });
 
+  it("a setting that cannot be put back is tried again, and no tab opens twice", async () => {
+    const store = new Map<string, unknown>([["focus:saved", record]]);
+    const shown: string[] = [];
+    let setting: unknown = "hidden";
+    let writable = false;
+    const start = (folders: string[]) =>
+      restoreFocusLeftOver({
+        commands: { executeCommand: (async () => {}) as never },
+        state: {
+          get: (k: string) => store.get(k),
+          update: async (k: string, v: unknown) =>
+            void (v === undefined ? store.delete(k) : store.set(k, v)),
+        } as never,
+        tabs: { show: async (paths) => void shown.push(...paths) },
+        activityBar: {
+          set: async (v) => {
+            if (!writable) throw new Error("settings.json has errors");
+            setting = v;
+          },
+        },
+        folders: () => folders,
+      });
+    // Another window first: the tabs are still its own window's to reopen.
+    await assert.rejects(start(["/elsewhere"]));
+    assert.deepEqual(shown, []);
+    await assert.rejects(start(["/w"]));
+    assert.equal(shown.length, 3);
+    writable = true;
+    await start(["/w"]);
+    assert.equal(setting, "side");
+    assert.equal(shown.length, 3);
+    assert.equal(store.has("focus:saved"), false);
+  });
+
   it("with no record does nothing", async () => {
     const t = await restore(undefined);
     assert.equal(t.setting(), "hidden");

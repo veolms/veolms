@@ -14,11 +14,12 @@ function memento() {
   };
 }
 
-function setup(state = memento(), fail?: string) {
+function setup(state = memento(), fail?: string, zoom = 0) {
   const ran: string[] = [];
   const logged: string[] = [];
   const width = createLabWidth({
     state,
+    zoom: () => zoom,
     run: async (command, ...args) => {
       ran.push([command, ...args].join(" "));
       if (command === fail) throw new Error("nope");
@@ -53,6 +54,12 @@ describe("widening the lab panel", () => {
       ...Array(6).fill(SIZE),
       "setContext veolms.makingRoom false",
     ]);
+  });
+
+  it("allows for a zoomed window, whose own width does not shrink", async () => {
+    const t = setup(memento(), undefined, 2);
+    await t.width.widen(small);
+    assert.equal(t.ran.filter((c) => c === SIZE).length, 3);
   });
 
   it("does it once, also after a reload", async () => {

@@ -61,11 +61,13 @@ export async function restoreFocusLeftOver(deps: FocusDeps): Promise<void> {
   const sameWindow =
     saved.folders.length === mine.length &&
     saved.folders.every((f) => mine.includes(normPath(f)));
-  // Whatever fails, the setting is first, and the record always goes.
+  // Whatever fails, the setting is first; the record stays only until the setting is back.
   let failure: unknown;
+  let back = false;
   try {
     try {
       await deps.activityBar.set(saved.activityBarSetting);
+      back = true;
     } catch (error) {
       failure = error;
     }
@@ -87,7 +89,16 @@ export async function restoreFocusLeftOver(deps: FocusDeps): Promise<void> {
   } catch (error) {
     failure ??= error;
   } finally {
-    await deps.state.update(KEY, undefined);
+    // This window's tabs are not opened a second time.
+    const retry: Saved = sameWindow
+      ? {
+          ...saved,
+          openTabs: [],
+          activeTab: undefined,
+          sideBarVisible: false,
+        }
+      : saved;
+    await deps.state.update(KEY, back ? undefined : retry);
   }
   if (failure) throw failure;
 }

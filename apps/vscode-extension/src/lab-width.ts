@@ -31,14 +31,19 @@ export function createLabWidth(deps: {
     update(key: string, value: unknown): Thenable<void>;
   };
   run: Run;
+  /** VS Code's window.zoomLevel. */
+  zoom(): number;
   log(line: string): void;
 }) {
   const done = id("labWidened");
   const making = (on: boolean) => deps.run("setContext", id("makingRoom"), on);
   return {
     async widen(size: Size | undefined): Promise<void> {
-      if (deps.state.get(done) || !size || !real(size)) return;
-      const steps = widenSteps(size.width, size.windowWidth);
+      if (deps.state.get(done) || !size) return;
+      // Zoom shrinks the page's own width, not the window's: both go into the page's pixels.
+      const windowWidth = size.windowWidth / 1.2 ** deps.zoom();
+      if (!real({ width: size.width, windowWidth })) return;
+      const steps = widenSteps(size.width, windowWidth);
       // A small window needs no press: a later, bigger one still may.
       if (!steps) return;
       try {
