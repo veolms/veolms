@@ -1,6 +1,7 @@
 /** A playable first phase stays available while the remaining renditions run. */
 import { expect, expectVideoToPlay, test } from "./support/test";
 import { WEB_URL } from "./support/ports";
+import { stubVideoUpload } from "./support/videoUploadStub";
 
 test("an author can change a completed video from a lesson", async ({
   page,
@@ -50,7 +51,7 @@ test("an author can replace a processing video and cancel the upload", async ({
   const waitForUpload = new Promise<void>((resolve) => {
     releaseUpload = resolve;
   });
-  await context.route("**/media/multipart/start", async (route) => {
+  await context.route("**/media/presign", async (route) => {
     await waitForUpload;
     await route.abort().catch(() => {});
   });
@@ -103,44 +104,7 @@ test("a replacement for a processing video remains attached after reopening", as
     ],
   });
   const newId = course.lessons[1]!.mediaId!;
-  const headers = {
-    "access-control-allow-origin": WEB_URL,
-    "access-control-allow-credentials": "true",
-  };
-  await context.route("**/media/multipart/start", (route) =>
-    route.fulfill({
-      headers,
-      json: {
-        success: true,
-        data: { mediaAssetId: newId, partSize: 1024, totalParts: 1 },
-      },
-    }),
-  );
-  await context.route(`**/media/${newId}/multipart/parts`, (route) =>
-    route.fulfill({
-      headers,
-      json: {
-        success: true,
-        data: {
-          parts: [
-            {
-              partNumber: 1,
-              url: `${WEB_URL}/test-processing-part`,
-            },
-          ],
-        },
-      },
-    }),
-  );
-  await context.route("**/test-processing-part", (route) =>
-    route.fulfill({ status: 200, body: "" }),
-  );
-  await context.route(`**/media/${newId}/multipart/complete`, (route) =>
-    route.fulfill({
-      headers,
-      json: { success: true, data: { status: "uploaded" } },
-    }),
-  );
+  await stubVideoUpload(context, newId);
   await academy.signInAsAdmin();
   await page.goto(`/courses/${course.id}/edit/curriculum`);
   const section = page.getByRole("button", { name: "Expand section" });
@@ -258,40 +222,8 @@ test("an uploaded video stays with its lesson while transcoding is queued", asyn
   const mediaId = course.lessons[1]!.mediaId!;
   await academy.signInAsAdmin();
   // Storage and transcoding are external. The real API persists the lesson;
-  // only the multipart transfer is replaced with an already queued asset.
-  const cors = {
-    "access-control-allow-origin": WEB_URL,
-    "access-control-allow-credentials": "true",
-  };
-  await context.route("**/media/multipart/start", (route) =>
-    route.fulfill({
-      headers: cors,
-      json: {
-        success: true,
-        data: { mediaAssetId: mediaId, partSize: 1024, totalParts: 1 },
-      },
-    }),
-  );
-  await context.route(`**/media/${mediaId}/multipart/parts`, (route) =>
-    route.fulfill({
-      headers: cors,
-      json: {
-        success: true,
-        data: {
-          parts: [{ partNumber: 1, url: `${WEB_URL}/test-video-part` }],
-        },
-      },
-    }),
-  );
-  await context.route("**/test-video-part", (route) =>
-    route.fulfill({ status: 200, body: "" }),
-  );
-  await context.route(`**/media/${mediaId}/multipart/complete`, (route) =>
-    route.fulfill({
-      headers: cors,
-      json: { success: true, data: { status: "uploaded" } },
-    }),
-  );
+  // only the transfer is replaced with an already queued asset.
+  await stubVideoUpload(context, mediaId);
 
   await page.goto(`/courses/${course.id}/edit/curriculum`);
   const expandSection = page.getByRole("button", { name: "Expand section" });
@@ -425,40 +357,7 @@ test("a replacement for a failed video stays attached while queued", async ({
       body: `event: progress\ndata: ${JSON.stringify(failed)}\n\n`,
     }),
   );
-  await context.route("**/media/multipart/start", (route) =>
-    route.fulfill({
-      headers,
-      json: {
-        success: true,
-        data: { mediaAssetId: newId, partSize: 1024, totalParts: 1 },
-      },
-    }),
-  );
-  await context.route(`**/media/${newId}/multipart/parts`, (route) =>
-    route.fulfill({
-      headers,
-      json: {
-        success: true,
-        data: {
-          parts: [
-            {
-              partNumber: 1,
-              url: `${WEB_URL}/test-replacement-part`,
-            },
-          ],
-        },
-      },
-    }),
-  );
-  await context.route("**/test-replacement-part", (route) =>
-    route.fulfill({ status: 200, body: "" }),
-  );
-  await context.route(`**/media/${newId}/multipart/complete`, (route) =>
-    route.fulfill({
-      headers,
-      json: { success: true, data: { status: "uploaded" } },
-    }),
-  );
+  await stubVideoUpload(context, newId);
   await page.goto(`/courses/${course.id}/edit/curriculum`);
   const expandSection = page.getByRole("button", { name: "Expand section" });
   if (await expandSection.count()) await expandSection.first().click();

@@ -10,7 +10,9 @@ const STORAGE_KEY = "veolms.chat.drafts";
 /** Who was picked with "@" in a draft: chat id -> [person id, name]. */
 const MENTIONS_KEY = "veolms.chat.draftMentions";
 const MAX_DRAFTS = 50;
-export const CHAT_DRAFT_MAX_LENGTH = 4_000;
+/** WhatsApp's message length: far past what can be sent, so a long text
+    being shortened is never cut by saving it. */
+export const CHAT_DRAFT_MAX_LENGTH = 65_536;
 const MAX_LENGTH = CHAT_DRAFT_MAX_LENGTH;
 const WRITE_DELAY_MS = 400;
 

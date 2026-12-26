@@ -197,7 +197,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       }
       if (
         (await access.isChatStaff(database, peer.user_id)) &&
-        !(await access.isChatStaff(database, userId)) &&
+        !(await access.isTeamMemberNow(database, userId)) &&
         (await repository.countSenderMessages(
           database,
           room.id,
@@ -215,7 +215,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       if (room.direct_status === "declined") throw ChatErrors.requestDeclined();
       const settings = await repository.getSettings(database);
       if (
-        !(await access.directAllowed(
+        !(await access.directWritable(
           database,
           settings.direct_policy,
           userId,
@@ -567,6 +567,8 @@ export function createMessagesService(runtime: ChatRuntime) {
      */
     async forward(userId: string, input: ChatForwardRequest) {
       await views.assertCanRead(database, userId, input.fromRoomId);
+      // The files picked in the media viewer; without them, all go.
+      const only = input.attachmentIds && new Set(input.attachmentIds);
       const rows = [];
       for (const seq of [...new Set(input.seqs)].sort((a, b) => a - b)) {
         const row = await repository.findMessage(
@@ -575,12 +577,14 @@ export function createMessagesService(runtime: ChatRuntime) {
           seq,
         );
         // Files the sender deleted to free space do not go along.
-        const files = (row?.attachments ?? []).filter((a) => !a.removed);
+        const files = (row?.attachments ?? []).filter(
+          (a) => !a.removed && (!only || only.has(a.id)),
+        );
         if (
           row &&
           row.kind === "text" &&
           !row.deleted_at &&
-          (row.body || files.length > 0)
+          (only ? files.length > 0 : row.body || files.length > 0)
         ) {
           rows.push({ ...row, attachments: files });
         }
@@ -827,7 +831,7 @@ export function createMessagesService(runtime: ChatRuntime) {
         });
         // Replying to a request accepts it, as in WhatsApp.
         if (recipientOfRequest) {
-          await acceptRequest(room.id, userId);
+          await acceptRequest(room.id);
         }
         if (room.kind !== "direct") {
           await notifyMentions(
@@ -1170,13 +1174,8 @@ export function createMessagesService(runtime: ChatRuntime) {
   }
 
   /** As the Accept button (direct.service accept): the chat and the replier. */
-  async function acceptRequest(roomId: string, userId: string) {
-    const updated = await repository.updateRoom(database, roomId, {
-      direct_status: "accepted",
-    });
-    await repository.updateMember(database, roomId, userId, {
-      state: "active",
-    });
+  async function acceptRequest(roomId: string) {
+    const updated = await repository.acceptDirectRequest(database, roomId);
     if (updated) {
       await repository.publish(
         database,

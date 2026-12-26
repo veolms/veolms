@@ -130,18 +130,25 @@ const PREFETCH_STALE_MS = 30_000;
  * opening it is instant. Does nothing for a chat already in the cache.
  */
 export function prefetchChat(client: QueryClient, roomId: string) {
-  if (!client.getQueryData(chatKeys.messages(roomId))) {
-    void client.prefetchQuery({
-      queryKey: chatKeys.messages(roomId),
-      queryFn: () => chatService.listMessages(roomId, { limit: 50 }),
-      staleTime: Number.POSITIVE_INFINITY,
-    });
-  }
-  void client.prefetchQuery({
-    queryKey: chatKeys.room(roomId),
-    queryFn: async () => (await chatService.getRoom(roomId)).room,
-    staleTime: PREFETCH_STALE_MS,
-  });
+  void loadChat(client, roomId);
+}
+
+/** The same, for one who waits for it before showing the chat. */
+export async function loadChat(client: QueryClient, roomId: string) {
+  await Promise.all([
+    client.getQueryData(chatKeys.messages(roomId))
+      ? null
+      : client.prefetchQuery({
+          queryKey: chatKeys.messages(roomId),
+          queryFn: () => chatService.listMessages(roomId, { limit: 50 }),
+          staleTime: Number.POSITIVE_INFINITY,
+        }),
+    client.prefetchQuery({
+      queryKey: chatKeys.room(roomId),
+      queryFn: async () => (await chatService.getRoom(roomId)).room,
+      staleTime: PREFETCH_STALE_MS,
+    }),
+  ]);
 }
 
 /** A chat's messages (newest page first), and a way to load older ones. */

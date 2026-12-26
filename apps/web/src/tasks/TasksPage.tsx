@@ -2,14 +2,21 @@ import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
 import type { TaskPriority } from "@veolms/contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useEffect, useMemo, useRef } from "react";
+import { Link, useParams } from "react-router";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 
+import { fullId, isUuid, shortId } from "../components/addressIds";
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { FilterChips } from "../components/FilterChips";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { PageHeading } from "../components/PageHeading";
+import {
+  ADDRESS_KEYS,
+  useAddressFilters,
+  useSearchBox,
+} from "../components/useAddressFilters";
 import { useCapabilities } from "../services/authorization";
 import {
   useTasks,
@@ -20,7 +27,6 @@ import {
 import {
   getApplicationScrollElement,
   scrollApplicationTo,
-  withKeepScroll,
 } from "../shell/applicationScroll";
 import { QUEUE_PRIORITIES } from "../support/inbox/supportQueueCatalog";
 import { SupportSelect } from "../support/SupportSelect";
@@ -34,6 +40,27 @@ type View = "mine" | "given" | "team";
 type StatusChip =
   "open" | "todo" | "doing" | "done" | "overdue" | "stuck" | "all";
 const ANY = "any";
+const STATUS_CHIPS: readonly StatusChip[] = [
+  "open",
+  "todo",
+  "doing",
+  "done",
+  "overdue",
+  "stuck",
+  "all",
+];
+const SORTS = ["newest", "oldest", "due", "priority"] as const;
+const ADDRESS_NAMES = [
+  // Not a filter name: other panels change what they show by it.
+  "view",
+  // The chat the list is narrowed to.
+  "room",
+  ADDRESS_KEYS.search,
+  ADDRESS_KEYS.status,
+  ADDRESS_KEYS.priority,
+  ADDRESS_KEYS.sort,
+  ADDRESS_KEYS.assignee,
+] as const;
 const PRIORITY_ORDER: readonly TaskPriority[] = [
   "urgent",
   "high",
@@ -52,39 +79,45 @@ export function TasksPage() {
 
 function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const { taskId } = useParams();
-  const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const requested = params.get("view");
+  const navigateItem = useItemNavigate();
+  // The tab, search, filters and order are kept in the address: Back, a
+  // reload, a shared link and the menu bring the same list back.
+  const [address, setAddress] = useAddressFilters(ADDRESS_NAMES, {
+    path: taskId && taskId !== NEW_TASK ? `/tasks/${taskId}` : "/tasks",
+    list: "/tasks",
+  });
   const view: View =
-    requested === "given"
+    address.view === "given"
       ? "given"
-      : requested === "team" && canSeeTeam
+      : address.view === "team" && canSeeTeam
         ? "team"
         : "mine";
   // "N open tasks" in a chat opens the list of that chat's tasks.
-  const roomParam = params.get("room");
-  const roomId =
-    roomParam && /^[0-9a-f-]{36}$/i.test(roomParam) ? roomParam : undefined;
+  const roomId = /^[0-9a-f-]{36}$/i.test(address.room)
+    ? address.room
+    : undefined;
   const stats = useTaskStats(view, roomId);
   const team = useTaskTeam(view === "team");
 
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
-
-  const [chip, setChip] = useState<StatusChip>("open");
-  const [assignee, setAssignee] = useState<string>(ANY);
-  const [priority, setPriority] = useState<string>(ANY);
-  const [sort, setSort] = useState<TaskFilters["sort"]>("newest");
-  // Filters belong to one view.
-  useEffect(() => {
-    setChip("open");
-    setAssignee(ANY);
-    setPriority(ANY);
-  }, [view]);
+  const search = address.q.trim();
+  const searchBox = useSearchBox(search, (q) => setAddress({ q }));
+  const chip = STATUS_CHIPS.find((id) => id === address.status) ?? "open";
+  const priority =
+    PRIORITY_ORDER.find((value) => value === address.priority) ?? ANY;
+  const sort = SORTS.find((value) => value === address.sort) ?? "newest";
+  // The team's tab only.
+  const named = fullId(address.assignee);
+  const assignee =
+    view === "team" && (named === "none" || isUuid(named)) ? named : ANY;
+  const people = team.data?.people ?? [];
+  // Not among the names to choose from: the list is still loading or stops
+  // before them (200), or they left the team with tasks still open.
+  const unlisted =
+    assignee !== ANY &&
+    assignee !== "none" &&
+    !people.some((person) => person.id === assignee);
+  const setAssignee = (id: string) =>
+    setAddress({ assignee: id === ANY ? "" : shortId(id) });
 
   const filters = useMemo<TaskFilters>(
     () => ({
@@ -112,23 +145,29 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const tasks = list.data?.pages.flatMap((page) => page.items) ?? [];
 
   // The open task is kept in the address, so it can be shared and reloaded.
-  // Stepping to the next one replaces the entry rather than adding to it.
   const select = (nextId: string | null) => {
-    const query = new URLSearchParams();
-    if (view !== "mine") query.set("view", view);
-    if (roomId) query.set("room", roomId);
-    const suffix = query.size ? `?${query}` : "";
-    void navigate(`/tasks${nextId ? `/${nextId}` : ""}${suffix}`, {
-      replace: Boolean(taskId),
-      state: withKeepScroll(null),
-    });
+    navigateItem(
+      `/tasks${nextId ? `/${nextId}` : ""}${window.location.search}`,
+      { open: Boolean(taskId), closes: nextId === null },
+    );
   };
   const selectedIndex = tasks.findIndex((task) => task.id === taskId);
   const prevId = selectedIndex > 0 ? tasks[selectedIndex - 1]?.id : undefined;
   const nextId = selectedIndex >= 0 ? tasks[selectedIndex + 1]?.id : undefined;
 
-  const withRoom = (path: string) =>
-    roomId ? `${path}${path.includes("?") ? "&" : "?"}room=${roomId}` : path;
+  // The list's address, for a link to it. Another tab keeps the search and the
+  // order; status, priority and person start over.
+  const listTo = (tab: View, room = roomId) => {
+    const query = new URLSearchParams(
+      Object.entries({
+        ...address,
+        view: tab === "mine" ? "" : tab,
+        room: room ?? "",
+        ...(tab === view ? {} : { status: "", priority: "", assignee: "" }),
+      }).filter(([, value]) => value),
+    ).toString();
+    return `/tasks${query ? `?${query}` : ""}`;
+  };
   const open = stats.data ? stats.data.todo + stats.data.doing : undefined;
   const chips = [
     { id: "open" as const, label: "Open", count: open },
@@ -152,8 +191,8 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
         />
         <div className="flex min-w-60 flex-1 items-center justify-end gap-2.5 max-sm:w-full max-sm:flex-col-reverse max-sm:items-stretch">
           <SearchField
-            value={searchInput}
-            onChange={setSearchInput}
+            value={searchBox.text}
+            onChange={searchBox.type}
             label="Search tasks"
             placeholder="Search by title, text or #number"
             shortcut
@@ -178,7 +217,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
               "one chat"}
           </span>
           <Link
-            to={view === "mine" ? "/tasks" : `/tasks?view=${view}`}
+            to={listTo(view, "")}
             className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
           >
             Show all tasks
@@ -191,21 +230,17 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
         className="flex gap-1 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)]"
       >
         <ViewTab
-          to={withRoom("/tasks")}
+          to={listTo("mine")}
           active={view === "mine"}
           label="My tasks"
         />
         <ViewTab
-          to={withRoom("/tasks?view=given")}
+          to={listTo("given")}
           active={view === "given"}
           label="Given by me"
         />
         {canSeeTeam ? (
-          <ViewTab
-            to={withRoom("/tasks?view=team")}
-            active={view === "team"}
-            label="Team"
-          />
+          <ViewTab to={listTo("team")} active={view === "team"} label="Team" />
         ) : null}
       </nav>
 
@@ -215,7 +250,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
         // Room for the count on a chip's corner, which the row would cut off.
         className="-mx-3 -my-3 px-3 py-3"
         value={chip}
-        onChange={setChip}
+        onChange={(next) => setAddress({ status: next === "open" ? "" : next })}
       />
 
       {view === "team" && stats.data?.people ? (
@@ -242,15 +277,25 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
               options={[
                 [ANY, "Assignee: Anyone"],
                 ["none", "Nobody has it"],
-                ...(team.data?.people ?? []).map(
-                  (person) => [person.id, person.name] as const,
-                ),
+                ...(unlisted
+                  ? [
+                      [
+                        assignee,
+                        stats.data?.people?.find(
+                          ({ person }) => person.id === assignee,
+                        )?.person.name ?? "One person",
+                      ] as const,
+                    ]
+                  : []),
+                ...people.map((person) => [person.id, person.name] as const),
               ]}
             />
           ) : null}
           <SupportSelect
             value={priority}
-            onValueChange={setPriority}
+            onValueChange={(next) =>
+              setAddress({ priority: next === ANY ? "" : next })
+            }
             ariaLabel="Priority"
             className="w-44 max-sm:w-full"
             options={[
@@ -262,7 +307,9 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
           />
           <SupportSelect
             value={sort}
-            onValueChange={setSort}
+            onValueChange={(next) =>
+              setAddress({ sort: next === "newest" ? "" : next })
+            }
             ariaLabel="Sort"
             className="w-44 max-sm:w-full"
             options={[
