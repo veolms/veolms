@@ -362,7 +362,7 @@ test("Add student closes by the menu, and does not come back after a student ope
 
   await add();
   await expect(email).toBeVisible();
-  await list(page).getByText(learner.username).first().click();
+  await openStudent(page, learner.displayName);
   await expect(page).toHaveURL(
     new RegExp(`/students/${learner.username}`, "u"),
   );

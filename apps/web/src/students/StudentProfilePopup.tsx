@@ -55,7 +55,7 @@ export function StudentProfilePopup({
   const body = (
     // A press in here is not a press on the row behind.
     <div onClick={(event) => event.stopPropagation()}>
-      <div className="grid justify-items-center px-4 pt-7 pb-3.5 text-center">
+      <div className="grid grid-cols-1 justify-items-center px-4 pt-7 pb-3.5 text-center">
         <span className="mb-3">
           <StudentAvatar
             name={student.displayName}
@@ -69,7 +69,7 @@ export function StudentProfilePopup({
         <span className="max-w-full truncate text-sm text-(--muted)">
           @{student.username}
         </span>
-        <div className="mt-2 grid max-w-full justify-items-center">
+        <div className="mt-2 grid w-full grid-cols-1 justify-items-center">
           {contacts.map(([name, value]) =>
             value ? (
               <CopyButton
