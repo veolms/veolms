@@ -843,6 +843,7 @@ async function start(
     media: vscode.Uri.joinPath(context.extensionUri, "media"),
     site: () => sites.active(),
     bar: bar.courses,
+    barComplete: bar.complete,
     barShown: bar.visible,
     onVisibility: bar.onVisibility,
     cachedOutline: model.cachedOutline,

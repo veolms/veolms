@@ -60,6 +60,8 @@ export interface StripDeps {
   site(): string | undefined;
   /** The courses of the labs list on the left, with their labs. */
   bar(): Promise<BarCourse[]>;
+  /** No course is missing from `bar()`. */
+  barComplete(): boolean;
   /** The labs list is on screen. */
   barShown(): boolean;
   onVisibility(listener: () => void): vscode.Disposable;
@@ -144,6 +146,11 @@ export function createStripView(deps: StripDeps) {
   const ranUnder = new Map<string, Account>();
   const tasks = new Map<string, string>(); // hash -> statement
   let offered: Offer | undefined;
+  /** The list of courses the last pass was drawn with, so a redraw does not lose its Next while reading again. */
+  let listed:
+    { labKey: string; courses: BarCourse[]; complete: boolean } | undefined;
+  /** A try was picked from the title bar: the next draw goes to My tries. */
+  let toTries = false;
   /** The lab whose outline was asked for because none was known: asked once. */
   let askedFor: string | undefined;
   /** The tip on the lab page as last drawn: what its × closes. */
@@ -304,8 +311,11 @@ export function createStripView(deps: StripDeps) {
     const cur = current;
     const mine = ++renderGen;
     // `lab` tells the page whose place to keep: another lab, or account, starts it anew.
-    const draw = (lab: string, html: string) =>
-      void webview.postMessage({ type: "draw", lab, html });
+    const draw = (lab: string, html: string) => {
+      const tab = toTries ? "tries" : undefined;
+      toTries = false;
+      void webview.postMessage({ type: "draw", lab, html, tab });
+    };
     if (!cur) {
       tipShown = undefined;
       const site = deps.site();
@@ -330,10 +340,6 @@ export function createStripView(deps: StripDeps) {
       .cachedOutline(at.site, at.courseId)
       .catch(() => undefined);
     const me = await deps.api.account(cur.state.site);
-    // The list of courses is only needed (and only waited for) after a pass.
-    const courses = passedHere(runStates.get(cur.labKey) ?? idle, !me)
-      ? await deps.bar()
-      : [];
     const labsOpened = await deps.tips.labOpened(cur.labKey);
     // The last wait is over: everything below reads the newest state and draws, or is dropped for a newer render.
     if (mine !== renderGen || current !== cur) return;
@@ -342,8 +348,6 @@ export function createStripView(deps: StripDeps) {
     const runState: RunState = runStates.get(cur.labKey) ?? idle;
     // Another account's pass offers nothing.
     const win = ranUnder.get(cur.labKey) === who && passedHere(runState, !me);
-    const next = win ? nextInBar(courses, at) : undefined;
-    offered = next && { site: at.site, labKey: cur.labKey, ...next };
     const help = suite
       ? {
           ...helpFor(cur, who).model({
@@ -374,7 +378,7 @@ export function createStripView(deps: StripDeps) {
     });
     tipShown = tip?.id;
     if (tip?.id === "wrong" || tip?.id === "hint") leaveOnRun.add(tip.id);
-    const model: LabModel = {
+    const model: Omit<LabModel, "next" | "allDone"> = {
       help,
       tip,
       ask: {
@@ -392,9 +396,6 @@ export function createStripView(deps: StripDeps) {
       task: suite?.statement ?? "",
       place: outline && labPlace(outline, cur.state.assignmentId),
       barShown: deps.barShown(),
-      next,
-      allDone:
-        win && !next ? allPassed(courses, cur.state.assignmentId) : undefined,
       state: runState,
       checks: !suite
         ? []
@@ -409,13 +410,31 @@ export function createStripView(deps: StripDeps) {
       mac: process.platform === "darwin",
       signedOut: !me,
     };
-    draw(JSON.stringify([who, cur.labKey]), labHtml(model));
+    const show = (list: typeof listed) => {
+      const next = list && nextInBar(list.courses, at);
+      offered = next && { site: at.site, labKey: cur.labKey, ...next };
+      const allDone =
+        list?.complete && !next
+          ? allPassed(list.courses, cur.state.assignmentId)
+          : undefined;
+      draw(
+        JSON.stringify([who, cur.labKey]),
+        labHtml({ ...model, next, allDone }),
+      );
+    };
+    show(win && listed?.labKey === cur.labKey ? listed : undefined);
     if (!outline && askedFor !== cur.labKey) {
       askedFor = cur.labKey;
       void outlineOf(at).then((read) => {
         if (read && current?.labKey === cur.labKey) return render();
       });
     }
+    // The list is only needed after a pass, and may be a while coming: the result is already up.
+    if (!win) return;
+    const courses = await deps.bar();
+    if (mine !== renderGen || current !== cur) return;
+    listed = { labKey: cur.labKey, courses, complete: deps.barComplete() };
+    show(listed);
   }
 
   function handleQuiz(raw: unknown): void {
@@ -460,12 +479,17 @@ export function createStripView(deps: StripDeps) {
   }
 
   /** Shows an attempt's rows, and its code beside the code now. */
-  async function lookAt(lab: DocsLab, n: number): Promise<void> {
+  async function lookAt(
+    lab: DocsLab,
+    n: number,
+    showTries = false,
+  ): Promise<void> {
     const who = await deps.attempts.who(lab.labKey);
     const attemptId =
       (await deps.attempts.list(lab.labKey, who)).find((a) => a.n === n)
         ?.attemptId ?? null;
     viewing = { n, who, attemptId };
+    toTries ||= showTries;
     await render();
     await deps.docs.compare(lab, n, who);
   }
@@ -676,6 +700,7 @@ export function createStripView(deps: StripDeps) {
     const labKey = `${found.state.site}|${found.state.assignmentId}`;
     if (current?.labKey !== labKey) {
       viewing = undefined;
+      toTries = false;
       note.clear();
       requests.retarget();
     }
@@ -733,7 +758,7 @@ export function createStripView(deps: StripDeps) {
     if (!picked || !lab) return;
     // The list was for the lab and the account on screen then.
     if ((await deps.attempts.who(cur.labKey)) !== who) return;
-    if (current?.labKey === cur.labKey) await lookAt(lab, picked.n);
+    if (current?.labKey === cur.labKey) await lookAt(lab, picked.n, true);
   }
 
   return {
@@ -767,6 +792,8 @@ export function createStripView(deps: StripDeps) {
       note.clear();
       ranUnder.clear();
       offered = undefined;
+      listed = undefined;
+      toTries = false;
       askedFor = undefined;
       void render();
     },

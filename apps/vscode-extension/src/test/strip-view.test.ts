@@ -12,6 +12,7 @@ import type { StripDeps } from "../strip-view.ts";
 // strip-view imports VS Code itself: stand in the little of it that the Lab panel uses.
 let provider: { resolveWebviewView(v: unknown): unknown };
 let picking: { placeHolder?: string } | undefined;
+let pick: (items: unknown[]) => unknown = () => undefined;
 const file = resolve("lab", "index.js");
 let gone = true;
 let quizProvider: typeof provider;
@@ -42,8 +43,10 @@ let ran: unknown[][] = [];
       else provider = p;
       return {};
     },
-    showQuickPick: async (_items: unknown, options: typeof picking) =>
-      void (picking = options),
+    showQuickPick: async (items: unknown[], options: typeof picking) => (
+      (picking = options),
+      pick(items)
+    ),
     showTextDocument: async () => {
       if (gone) throw new Error("cannot open file");
     },
@@ -111,7 +114,12 @@ async function panel(
 ) {
   const { createStripView } = await import("../strip-view.ts");
   const logged: string[] = [];
-  const posted: { type: string; lab: string; html: string }[] = [];
+  const posted: {
+    type: string;
+    lab: string;
+    html: string;
+    tab?: string;
+  }[] = [];
   const pages: string[] = [];
   let state: (e: unknown) => void = () => {};
   let press: (m: unknown) => void = () => {};
@@ -132,6 +140,7 @@ async function panel(
     media: { fsPath: "media" },
     site: () => SITE,
     bar: async () => [course("c", [barLab("a"), barLab("b")])],
+    barComplete: () => true,
     cachedOutline: async () => two,
     outline: async () => two,
     barShown: () => on.bar,
@@ -259,6 +268,28 @@ describe("the attempts button", () => {
     ]);
     await t.strip.pickAttempt();
     assert.equal(picking?.placeHolder, undefined);
+  });
+
+  it("a picked try is shown on My tries, once", async () => {
+    const t = await panel([
+      {
+        n: 1,
+        at: "2026-01-01T00:00:00Z",
+        passed: 0,
+        total: 1,
+        status: "local",
+      },
+    ]);
+    pick = (items) => items[0];
+    t.posted.length = 0;
+    await t.strip.pickAttempt();
+    pick = () => undefined;
+    t.strip.redraw();
+    await settle();
+    assert.deepEqual(
+      t.posted.map((m) => m.tab),
+      ["tries", undefined],
+    );
   });
 });
 
@@ -523,6 +554,46 @@ describe("Next after a pass", () => {
     t.press({ type: "continue" });
     await settle();
     assert.deepEqual(t.opened(), []);
+  });
+
+  it("opens nothing when the server disagreed with the pass while it looked", async () => {
+    let disagree = () => {};
+    const t = await panel([], "function", {
+      bar,
+      outline: async () => (disagree(), second),
+    });
+    await t.pass();
+    disagree = () => t.finish({ ...run(true), status: "different" });
+    t.press({ type: "continue" });
+    await settle();
+    assert.deepEqual(t.opened(), []);
+  });
+
+  it("shows the result at once, while the list of courses is still on its way", async () => {
+    let arrive = (_courses: unknown) => {};
+    const list = new Promise((done) => (arrive = done));
+    const t = await panel([], "function", { bar: () => list, outline });
+    await t.pass();
+    assert.match(t.drawn(), /Lab passed/);
+    assert.doesNotMatch(t.drawn(), /data-type="continue"|every lab/);
+    arrive(await bar());
+    await settle();
+    assert.match(t.drawn(), /Next: Lab x/);
+    // A later redraw keeps the button while the list is read again.
+    t.posted.length = 0;
+    t.strip.redraw();
+    await settle();
+    assert.ok(t.posted.every((m) => /Next: Lab x/.test(m.html)));
+  });
+
+  it("does not say every lab is passed while a course could not be read", async () => {
+    const t = await panel([], "function", {
+      bar: async () => [course("c", [barLab("a")])],
+      barComplete: () => false,
+    });
+    await t.pass();
+    assert.match(t.drawn(), /Lab passed/);
+    assert.doesNotMatch(t.drawn(), /every lab/);
   });
 
   it("says when nothing is left, for every lab or for those that run here", async () => {

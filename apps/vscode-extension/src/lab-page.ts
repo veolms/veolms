@@ -59,7 +59,7 @@ if(!el||el.closest("[hidden]"))el=q("run");
 if(!el)return;
 if(el.disabled)waiting=keyOf(el);else el.focus({preventScroll:true});
 }
-function draw(lab,html){
+function draw(lab,html,tab){
 const same=lab===now.lab;
 // Only a page that has the keyboard gives it to anything: never taken from the editor.
 const has=same&&document.hasFocus();
@@ -68,6 +68,8 @@ const at=has&&document.activeElement!==document.body?document.activeElement:null
 const typed=at&&BOXES.includes(at.id)?{id:at.id,value:at.value,from:at.selectionStart,to:at.selectionEnd}:null;
 const want=at?keyOf(at):has?waiting:null;
 const drawn=same&&!!one("#stack"),asking=!!q("askText");
+// These scroll by themselves, and are made anew too.
+const scrolled=same?["askText","body","reply"].map(i=>q(i)).filter(Boolean).map(el=>[el.id,el.scrollTop,el.id==="reply"?el.textContent:""]):[];
 if(same)keep();else save({lab,tab:"task",open:[],scroll:{},run:"",say:"",reply:""});
 app.innerHTML=html;
 const low=one("[data-run]"),server=one("[data-reply]");
@@ -78,12 +80,15 @@ if(!typed)now.tab="task";
 now.scroll.results=0;
 now.open=now.open.filter(k=>k.startsWith("try-"));
 }
+if(tab)now.tab=tab;
 all("[data-open]").forEach(b=>{if(now.open.includes(b.dataset.open))open(b,true)});
 show();
 if(typed){const box=q(typed.id);if(box){box.value=typed.value;box.setSelectionRange(typed.from,typed.to)}}
 waiting=null;
 if(want)focus(want);
 if(drawn&&!asking&&q("askText")&&document.hasFocus())q("askText").focus();
+// A reply that has just arrived starts at its top.
+scrolled.forEach(([i,top,text])=>{const el=q(i);if(el&&(i!=="reply"||el.textContent===text))el.scrollTop=top});
 if(same){
 if(say!==now.say)said.textContent=say;
 if(reply!==now.reply){said.textContent=reply;const r=q("reply");if(reply&&r)r.scrollIntoView({block:"nearest"})}
@@ -139,7 +144,7 @@ document.addEventListener("pointermove",e=>{if(!drag)return;if(!e.buttons){drag=
 document.addEventListener("pointerup",()=>{drag=null});
 document.addEventListener("focusin",()=>{waiting=null});
 window.addEventListener("blur",()=>{waiting=null});
-window.addEventListener("message",e=>{const m=e.data;if(m&&m.type==="draw")draw(m.lab,m.html)});
+window.addEventListener("message",e=>{const m=e.data;if(m&&m.type==="draw")draw(m.lab,m.html,m.tab)});
 const size=()=>post({type:"size",width:window.innerWidth,windowWidth:window.outerWidth});
 window.addEventListener("resize",size);
 size();

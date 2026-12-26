@@ -417,6 +417,22 @@ describe("the labs list on screen", () => {
     assert.match(JSON.stringify(await made.courses()), /"Sum"/);
   });
 
+  it("says whether every course could be read", async () => {
+    const made = await bar();
+    let answer = courses();
+    made.use({ read: async () => answer, message: () => {} });
+    await made.courses();
+    assert.equal(made.complete(), true);
+    answer = {
+      kind: "courses",
+      courses: [],
+      failed: [{ id: "x", title: "X", text: "Could not load." }],
+    };
+    made.redraw();
+    await made.courses();
+    assert.equal(made.complete(), false);
+  });
+
   it("gives its courses even when it was never shown, and reads again after a change", async () => {
     const made = await bar();
     let reads = 0;

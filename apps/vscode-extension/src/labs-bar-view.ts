@@ -127,6 +127,9 @@ export function createLabsBar(page: {
       const now = model?.kind === "courses" ? model : await read();
       return now?.kind === "courses" ? now.courses : [];
     },
+    /** Every course on the list could be read; a course that could not is not in `courses()`. */
+    complete: (): boolean =>
+      model?.kind === "courses" && model.failed.length === 0,
     /** Something changed: reads again, or with no view only forgets. */
     redraw(): void {
       if (view) return void read();

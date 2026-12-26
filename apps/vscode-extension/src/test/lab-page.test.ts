@@ -214,9 +214,9 @@ function page(state?: Record<string, unknown>) {
     $,
     all: (selector: string) => doc.body.querySelectorAll(selector),
     click,
-    draw: (model: Partial<LabModel> = {}, lab = "A") =>
+    draw: (model: Partial<LabModel> = {}, lab = "A", tab?: string) =>
       windowListeners.message!({
-        data: { type: "draw", lab, html: labHtml(base(model)) },
+        data: { type: "draw", lab, html: labHtml(base(model)), tab },
       }),
     drawHtml: (html: string, lab: string) =>
       windowListeners.message!({ data: { type: "draw", lab, html } }),
@@ -443,6 +443,38 @@ describe("lab page: a draw keeps what the learner had", () => {
       assert.equal(box.selectionStart, 4, selector);
       assert.equal(p.doc.activeElement, box, selector);
     }
+  });
+
+  it("the scroll inside a box; a reply that just arrived starts at its top", () => {
+    const p = page();
+    const model = (said: string) => ({
+      ask: asking,
+      request: {
+        ...request,
+        method: "POST" as const,
+        reply: ["200 OK", said],
+      },
+    });
+    const boxes = ["#askText", "#body", "#reply"];
+    const tops = () => boxes.map((box) => p.$(box).scrollTop);
+    p.draw(model("hi"));
+    for (const box of boxes) p.$(box).scrollTop = 50;
+    p.draw(model("hi"));
+    assert.deepEqual(tops(), [50, 50, 50]);
+    p.draw(model("bye"));
+    assert.deepEqual(tops(), [50, 50, 0]);
+    p.draw(model("bye"), "B");
+    assert.deepEqual(tops(), [0, 0, 0]);
+  });
+
+  it("goes to the tab a draw asks for: a try picked from the title bar", () => {
+    const p = page();
+    p.draw();
+    p.draw({ viewing: 1 }, "A", "tries");
+    assert.equal(tab(p), "tries");
+    assert.deepEqual(shown(p), ["tries", "results"]);
+    p.draw({ viewing: 1 });
+    assert.equal(tab(p), "tries");
   });
 
   it("takes nothing while the keyboard is in the editor", () => {
