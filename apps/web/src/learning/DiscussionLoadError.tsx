@@ -12,6 +12,7 @@ export function DiscussionLoadError({
   testId,
   onRetry,
   retrying = false,
+  offlineTitle,
 }: {
   /** What failed to load, as it reads in a sentence: "the discussion". */
   subject: "the discussion" | "your notes";
@@ -24,7 +25,26 @@ export function DiscussionLoadError({
    * bottom menu took for the learner scrolling up and came back.
    */
   retrying?: boolean;
+  /**
+   * Set while there is no network: shown in place of the failure, without
+   * the alarm or the button, as it loads by itself once back online.
+   */
+  offlineTitle?: string;
 }) {
+  if (offlineTitle) {
+    return (
+      <div
+        className="flex flex-1 shrink-0 flex-col items-center justify-center px-4 py-12 text-center"
+        data-testid={testId}
+        role="status"
+      >
+        <p className="font-semibold text-(--text)">{offlineTitle}</p>
+        <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-(--muted)">
+          They will show when you are back online.
+        </p>
+      </div>
+    );
+  }
   return (
     // It fills the room under the lesson's header when there is room, and is
     // never squeezed below its own height when there is not (a long
