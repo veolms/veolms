@@ -395,12 +395,7 @@ export function createDirectService(
       const { room } = ctx;
       if (room.kind !== "direct") throw ChatErrors.wrongRoomKind();
       if (room.direct_status === "requested" && room.requested_by !== userId) {
-        const updated = await repository.updateRoom(database, roomId, {
-          direct_status: "accepted",
-        });
-        await repository.updateMember(database, roomId, userId, {
-          state: "active",
-        });
+        const updated = await repository.acceptDirectRequest(database, roomId);
         if (updated) {
           await publish({
             type: "room",

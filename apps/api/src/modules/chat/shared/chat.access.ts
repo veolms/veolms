@@ -91,12 +91,15 @@ export function createChatAccess(repository: ChatRepository) {
    * course (its creator). Learners wait for them to write first.
    */
   async function isChatStaff(db: Executor, userId: string) {
-    return chatStaffCache.fetch(
-      userId,
-      async () =>
-        (await isPlatformModerator(db, userId)) ||
-        (await repository.createsAnyCourse(db, userId)),
-      { tags: [cacheTags.user(userId)] },
+    return chatStaffCache.fetch(userId, () => readChatStaff(db, userId), {
+      tags: [cacheTags.user(userId)],
+    });
+  }
+
+  async function readChatStaff(db: Executor, userId: string) {
+    return (
+      (await isPlatformModerator(db, userId)) ||
+      (await repository.createsAnyCourse(db, userId))
     );
   }
 
@@ -270,8 +273,16 @@ export function createChatAccess(repository: ChatRepository) {
     a: string,
     b: string,
   ): Promise<boolean> {
-    if ((await isTeamMember(db, a)) && (await isTeamMember(db, b))) return true;
+    if (await bothOnTeamNow(db, a, b)) return true;
     return directAllowed(db, policy, a, b);
+  }
+
+  /**
+   * `isTeamMember` for both, read fresh: a role given until a set time must
+   * stop counting when that time comes, not when the cache runs out.
+   */
+  async function bothOnTeamNow(db: Executor, a: string, b: string) {
+    return (await readTeamMember(db, a)) && (await readTeamMember(db, b));
   }
 
   /**
@@ -327,14 +338,17 @@ export function createChatAccess(repository: ChatRepository) {
    * student (a TA, an editor, a reviewer...).
    */
   async function isTeamMember(db: Executor, userId: string) {
-    return teamMemberCache.fetch(
-      userId,
-      async () =>
-        (await isChatStaff(db, userId)) ||
-        (await listPlatformRoleNames(db, userId)).some(
-          (role) => role !== "student",
-        ),
-      { tags: [cacheTags.user(userId)] },
+    return teamMemberCache.fetch(userId, () => readTeamMember(db, userId), {
+      tags: [cacheTags.user(userId)],
+    });
+  }
+
+  async function readTeamMember(db: Executor, userId: string) {
+    return (
+      (await readChatStaff(db, userId)) ||
+      (await listPlatformRoleNames(db, userId)).some(
+        (role) => role !== "student",
+      )
     );
   }
 
@@ -371,6 +385,7 @@ export function createChatAccess(repository: ChatRepository) {
     restrictionsFor,
     directAllowed,
     directWritable,
+    bothOnTeamNow,
     /**
      * Whether `actorId` may restrict `targetId` across all chats: chat
      * managers always; holders of chat.restrict_platform for every course;

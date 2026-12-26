@@ -13,6 +13,7 @@ import type {
   TaskListResponse,
 } from "@veolms/contracts";
 import { grantPlatformRole } from "@veolms/database";
+import { sql } from "kysely";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import {
@@ -321,6 +322,124 @@ await test("a forward opens a chat that was still a request, whoever had asked",
   );
 });
 
+/** Two team members in a course that allows private chats: `from` asked. */
+async function openRequest(name: string) {
+  const from = await signedUpLearner(flow, `${name}from`);
+  const to = await signedUpLearner(flow, `${name}to`);
+  const course = await createCourse(flow, {
+    title: `Requests ${name}`,
+    pricing: "free",
+  });
+  for (const person of [from, to]) {
+    await grantPlatformRole(flow.database, {
+      userId: person.userId,
+      roleId: SYSTEM_ROLES.instructor.id,
+    });
+    await enrollForFree(person.client, course);
+  }
+  const group = ok<{ room: { id: string } }>(
+    await admin.post(`/v1/chat/courses/${course.id}/room`),
+  );
+  ok(
+    await admin.patch(`/v1/chat/rooms/${group.room.id}/settings`, {
+      directMessagesAllowed: true,
+    }),
+  );
+  const asked = ok<{ room: { id: string; directStatus: string } }>(
+    await from.client.post("/v1/chat/direct", {
+      userId: to.userId,
+      message: { clientId: crypto.randomUUID(), body: "Hi" },
+    }),
+    201,
+  );
+  assert.equal(asked.room.directStatus, "requested");
+  return { from, to, roomId: asked.room.id };
+}
+
+const statusOf = async (roomId: string) =>
+  (
+    await flow.database
+      .selectFrom("chat_rooms")
+      .select("direct_status")
+      .where("id", "=", roomId)
+      .executeTakeFirstOrThrow()
+  ).direct_status;
+
+await test("someone who left the team does not open their own request by forwarding a task", async () => {
+  const { from, to, roomId } = await openRequest("dwleft");
+  const made = ok<TaskDetailResponse>(
+    await from.client.post("/v1/tasks", {
+      title: "Hand this over",
+      assigneeId: from.userId,
+    }),
+    201,
+  );
+  ok(await admin.put(`/v1/team/members/${from.userId}/roles`, { roleIds: [] }));
+  ok(
+    await from.client.post(`/v1/tasks/${made.task.id}/forward`, {
+      assigneeId: to.userId,
+    }),
+  );
+  assert.equal(await statusOf(roomId), "requested");
+});
+
+await test("a forward does not open a request between two people when one blocked the other", async () => {
+  const { from, to, roomId } = await openRequest("dwblock");
+  ok(await from.client.put(`/v1/chat/blocks/${to.userId}`));
+  await forwardOwn(from, to.userId);
+  assert.equal(await statusOf(roomId), "requested");
+});
+
+await test("a request declined while it is being accepted stays declined", async () => {
+  const { to, roomId } = await openRequest("dwrace");
+  let accepting: ReturnType<typeof to.client.post> | undefined;
+  await flow.database.transaction().execute(async (trx) => {
+    await trx
+      .updateTable("chat_rooms")
+      .set({ direct_status: "declined" })
+      .where("id", "=", roomId)
+      .execute();
+    // Accepting reads the request as still open, then waits for this row.
+    accepting = to.client.post(`/v1/chat/direct/${roomId}/accept`);
+    for (let tries = 0; ; tries += 1) {
+      const waiting = await sql`
+        select 1 from pg_locks
+        where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))
+      `.execute(trx);
+      if (waiting.rows.length > 0) break;
+      assert.ok(tries < 200, "accepting never reached the locked chat");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
+  await accepting;
+  assert.equal(await statusOf(roomId), "declined");
+});
+
+await test("a team role that runs out stops counting at once", async () => {
+  const pat = await signedUpLearner(flow, "dwpat");
+  await flow.database
+    .insertInto("role_assignments")
+    .values({
+      id: crypto.randomUUID(),
+      user_id: pat.userId,
+      role_id: SYSTEM_ROLES.instructor.id,
+      scope_type: "platform",
+      expires_at: new Date(Date.now() + 3_600_000),
+    })
+    .execute();
+  await forwardOwn(ann, pat.userId);
+  const direct = await directRoom(ann.userId, pat.userId);
+  ok(await write(pat.client, direct, "On it"), 201);
+  // Its end time passes; nobody changes the role, so no cache is told.
+  await flow.database
+    .updateTable("role_assignments")
+    .set({ expires_at: new Date(Date.now() - 1_000) })
+    .where("user_id", "=", pat.userId)
+    .execute();
+  const refused = await write(pat.client, direct, "Still here");
+  assert.equal(refused.status, 403, JSON.stringify(refused.body));
+});
+
 await test("deleting a task takes its chip off the message", async () => {
   const said = await say("A task made by mistake");
   const made = ok<TaskDetailResponse>(
@@ -345,6 +464,7 @@ await test("deleting a task takes its chip off the message", async () => {
 });
 
 await test("who leaves the team can no longer write in those chats, at once", async () => {
+  await forwardOwn(bob, cy.userId);
   const direct = await directRoom(bob.userId, cy.userId);
   ok(await write(cy.client, direct, "Still on the team"), 201);
   ok(await admin.put(`/v1/team/members/${cy.userId}/roles`, { roleIds: [] }));
