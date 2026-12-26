@@ -109,21 +109,6 @@
   gap: 14px 28px;
 }
 
-/* The search sits in the header, beside the title; on a phone it takes
-   the line under it. */
-.discussion-hub__header .discussion-hub__search {
-  flex: 0 1 420px;
-  min-width: 240px;
-  min-height: 46px;
-}
-
-@media (max-width: 780px) {
-  .discussion-hub__header .discussion-hub__search {
-    flex-basis: 100%;
-    min-width: 0;
-  }
-}
-
 .discussion-hub__header h1 {
   margin: 0;
   color: var(--text);
