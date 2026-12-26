@@ -23,16 +23,18 @@ export function DiscussionWorkspaceSkeleton({
   const isLoading = mode === "loading";
 
   return (
+    // The box, spacing and phone layout of `DiscussionWorkspaceRow`, so
+    // nothing moves when the rows take the placeholders' place.
     <article
-      className={`relative flex gap-4 px-4 py-5 after:absolute after:inset-x-4 after:-bottom-px after:h-px after:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] after:content-[""] ${
+      className={`relative -ms-(--swipeable-tab-panel-inline-start) -me-(--swipeable-tab-panel-inline-end) flex gap-4 ps-(--swipeable-tab-panel-inline-start) pe-(--swipeable-tab-panel-inline-end) py-5 max-[48.75rem]:grid max-[48.75rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-[48.75rem]:gap-x-3 max-[48.75rem]:gap-y-2 ${
         isLoading ? "animate-pulse motion-reduce:animate-none" : ""
       }`}
       aria-hidden="true"
       data-discussion-skeleton={mode}
     >
       <span className="size-10 shrink-0 rounded-full bg-(--track)" />
-      <div className="flex min-w-0 flex-1 flex-col gap-3 pt-1">
-        <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-2 max-[48.75rem]:contents max-[48.75rem]:[&>*:not(:first-child)]:col-span-2">
+        <div className="flex min-w-0 flex-col gap-2 py-1 max-[48.75rem]:self-center">
           <span className="h-3 w-28 rounded bg-(--track)" />
           <span className="h-3 w-16 rounded bg-(--track)" />
         </div>

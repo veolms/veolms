@@ -1,3 +1,4 @@
+import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
 import { AtIcon as At } from "@phosphor-icons/react/At";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
@@ -221,9 +222,12 @@ export function MessageList({
   onRetry,
   onDiscard,
   typing = [],
+  recording = false,
 }: {
   /** Who is typing now: a bubble of moving dots under the last message. */
   typing?: readonly string[];
+  /** Those people are recording a voice message: a microphone, not dots. */
+  recording?: boolean;
   /** The chat shown, for where it was left (see `leftAt`). */
   roomId: string;
   thread: ChatThread;
@@ -827,8 +831,10 @@ export function MessageList({
                 role="status"
                 aria-label={
                   ctx.isGroup
-                    ? `${typing.slice(0, 2).join(", ")} typing`
-                    : "Typing"
+                    ? `${typing.slice(0, 2).join(", ")} ${recording ? "recording audio" : "typing"}`
+                    : recording
+                      ? "Recording audio"
+                      : "Typing"
                 }
               >
                 <svg
@@ -845,11 +851,17 @@ export function MessageList({
                       : `${typing.slice(0, 2).join(", ")}${typing.length > 2 ? " +" + (typing.length - 2) : ""}`}
                   </span>
                 ) : null}
-                <span className="chat-typing-dots" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
+                {recording ? (
+                  <span className="chat-recording-mic" aria-hidden="true">
+                    <Microphone size={20} weight="fill" />
+                  </span>
+                ) : (
+                  <span className="chat-typing-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                )}
               </div>
             </div>
           ) : null}
