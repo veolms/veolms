@@ -14,6 +14,7 @@ import {
   type NavigationItem,
 } from "./navigation";
 import { leavesClickToBrowser, navigationHref } from "./navigationLink";
+import { useMenuAddress } from "../routing/sectionReturn";
 import {
   setMobileBottomNavHidden,
   useMobileBottomNavHidden,
@@ -59,6 +60,7 @@ export function MobileBottomNavigation({
   unreadNotificationCount,
   unreadChatCount,
 }: MobileBottomNavigationProps) {
+  const menuAddress = useMenuAddress();
   const liveEventCount = useLiveEventCount();
   const mobileBottomNavHidden = useMobileBottomNavHidden();
   // prettier-ignore
@@ -89,7 +91,7 @@ export function MobileBottomNavigation({
           <Fragment key={label}>
             {/* A link, as the sidebar's items are (see SidebarNavigation). */}
             <a
-              href={navigationHref(getNavigationDestination(item))}
+              href={navigationHref(menuAddress(getNavigationDestination(item)))}
               data-control-radius-surface=""
               className={active ? "is-active" : ""}
               style={

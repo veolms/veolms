@@ -16,12 +16,12 @@ export interface VideoUploadInput {
 }
 
 /**
- * Uploads a video in resumable parts and confirms it, which queues its
+ * Uploads a video (a large one in parts) and confirms it, which queues its
  * processing (transcoding). Resolves with the new media asset's id; its
  * processing can then be followed with `useVideoJobProgress`.
  *
- * An interrupted upload leaves a local checkpoint behind, so choosing the
- * same file again continues from the parts storage already accepted.
+ * An interrupted upload in parts leaves a local checkpoint behind, so
+ * choosing the same file again continues from the parts storage accepted.
  */
 export function useUploadVideo() {
   return useMutation<string, Error, VideoUploadInput>({

@@ -1,8 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { CouponSort } from "@veolms/contracts";
 import type { MultiSelectValue } from "../components/MultiSelectFilter";
+import { shortId } from "../components/addressIds";
 import { useCouponsList } from "../services/coupons";
-import { useDebounce } from "../hooks/useDebounce";
+import {
+  ADDRESS_KEYS,
+  readSelection,
+  useAddressFilters,
+  useSearchBox,
+  writeSelection,
+} from "../components/useAddressFilters";
 import {
   couponSortOptions,
   couponStatusOptions,
@@ -34,39 +41,42 @@ export const couponFiltersInUse = (filters: CouponFilters) =>
   Number(filters.type.selected.length > 0) +
   Number(filters.sortBy !== "newest" || filters.reverse);
 
-// Kept for the tab, so a reload shows the same coupons again.
-const STORAGE_KEY = "veolms-coupon-filters";
+const ADDRESS_NAMES = [
+  ADDRESS_KEYS.search,
+  ADDRESS_KEYS.status,
+  ADDRESS_KEYS.exceptStatus,
+  ADDRESS_KEYS.type,
+  ADDRESS_KEYS.exceptType,
+  ADDRESS_KEYS.sort,
+] as const;
+const statusIds = couponStatusOptions.map(([id]) => id);
+const typeIds = couponTypeOptions.map(([id]) => id);
 
-/** What was kept, without anything this page does not know. */
-function readKept(): { search: string; filters: CouponFilters } {
-  const none = { search: "", filters: DEFAULT_COUPON_FILTERS };
-  if (typeof window === "undefined") return none;
-  try {
-    const kept = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "null");
-    if (!kept) return none;
-    const selection = (
-      value: Partial<MultiSelectValue> | undefined,
-      options: readonly (readonly [string, string])[],
-    ): MultiSelectValue => ({
-      selected: options
-        .map(([id]) => id)
-        .filter((id) => value?.selected?.includes(id)),
-      mode: value?.mode === "exclude" ? "exclude" : "include",
-    });
-    return {
-      search: typeof kept.search === "string" ? kept.search : "",
-      filters: {
-        status: selection(kept.filters?.status, couponStatusOptions),
-        type: selection(kept.filters?.type, couponTypeOptions),
-        sortBy:
-          couponSortOptions.find(([id]) => id === kept.filters?.sortBy)?.[0] ??
-          "newest",
-        reverse: kept.filters?.reverse === true,
-      },
-    };
-  } catch {
-    return none;
-  }
+/** The filters an address holds, without anything this page does not know. */
+function readFilters(
+  address: Record<(typeof ADDRESS_NAMES)[number], string>,
+): CouponFilters {
+  const reversed = address.sort.startsWith("-");
+  const sort = address.sort.slice(reversed ? 1 : 0);
+  const sortBy = couponSortOptions.find(([id]) => id === sort)?.[0];
+  return {
+    status: readSelection(address.status, address.xs, statusIds),
+    type: readSelection(address.type, address.xt, typeIds),
+    sortBy: sortBy ?? "newest",
+    reverse: Boolean(sortBy) && reversed,
+  };
+}
+
+function writeFilters({ status, type, sortBy, reverse }: CouponFilters) {
+  const { chosen, except } = writeSelection(status);
+  const types = writeSelection(type);
+  return {
+    status: chosen,
+    xs: except,
+    type: types.chosen,
+    xt: types.except,
+    sort: reverse ? `-${sortBy}` : sortBy === "newest" ? "" : sortBy,
+  };
 }
 
 /** Nothing ticked is no filter, whichever way the switch stands. */
@@ -75,18 +85,24 @@ const listOf = ({ selected }: MultiSelectValue) =>
 const modeOf = ({ selected, mode }: MultiSelectValue) =>
   selected.length > 0 && mode === "exclude" ? mode : undefined;
 
-export function useCouponsFilter({ enabled }: { enabled: boolean }) {
-  const [kept] = useState(readKept);
-  const [searchQuery, setSearchQuery] = useState(kept.search);
-  const [filters, setFilters] = useState(kept.filters);
-  const search = useDebounce(searchQuery.trim());
-  useEffect(() => {
-    try {
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ search, filters }));
-    } catch {
-      // Storage unavailable: they last until the page is left.
-    }
-  }, [search, filters]);
+export function useCouponsFilter({
+  enabled,
+  openCoupon,
+}: {
+  enabled: boolean;
+  /** The coupon open in the panel; "create" is not brought back by the menu. */
+  openCoupon: string | null;
+}) {
+  const [address, setAddress] = useAddressFilters(ADDRESS_NAMES, {
+    path:
+      openCoupon && openCoupon !== "create"
+        ? `/coupons/${shortId(openCoupon)}`
+        : "/coupons",
+    list: "/coupons",
+  });
+  const filters = readFilters(address);
+  const search = address.q.slice(0, 200).trim();
+  const searchBox = useSearchBox(search, (q) => setAddress({ q }));
 
   // The server searches, filters and sorts, so all of it covers every
   // coupon, not only the pages loaded so far.
@@ -134,13 +150,23 @@ export function useCouponsFilter({ enabled }: { enabled: boolean }) {
     /** The library-wide figures arrive with the first page only. */
     summary: data?.pages[0]?.summary,
     matchingCount: data?.pages[0]?.matchingCount,
-    searchQuery,
-    setSearchQuery,
+    searchQuery: searchBox.text,
+    setSearchQuery: searchBox.type,
     filters,
-    setFilters,
+    // Only what differs: another filter set a moment ago is not in `filters` yet.
+    setFilters: (next: CouponFilters) => {
+      const before = writeFilters(filters);
+      setAddress(
+        Object.fromEntries(
+          Object.entries(writeFilters(next)).filter(
+            ([name, value]) => value !== before[name as keyof typeof before],
+          ),
+        ),
+      );
+    },
     clearAll: () => {
-      setSearchQuery("");
-      setFilters(DEFAULT_COUPON_FILTERS);
+      searchBox.empty();
+      setAddress({ q: "", ...writeFilters(DEFAULT_COUPON_FILTERS) });
     },
     isError: isError && !data,
     refetch,

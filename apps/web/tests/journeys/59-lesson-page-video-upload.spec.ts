@@ -4,71 +4,10 @@
  * shows, the video attaches to the lesson and is still there after a reload,
  * and a card whose upload is running is not closed by opening other cards.
  *
- * Storage and transcoding are outside VeoLMS: the real API saves the lesson,
- * only the multipart transfer is answered here, with an asset that is already
- * queued (the same stand-in 07-phased-video.spec.ts uses).
+ * Storage and transcoding are outside VeoLMS: see support/videoUploadStub.ts.
  */
-import type { BrowserContext } from "@playwright/test";
-
-import { PORTS } from "./support/ports";
 import { expect, test } from "./support/test";
-
-const CORS = {
-  "access-control-allow-origin": `http://127.0.0.1:${PORTS.web}`,
-  "access-control-allow-credentials": "true",
-};
-
-/**
- * Answers the upload of a new video with `mediaId`. While `hold` is not
- * released, the upload cannot start.
- */
-async function answerUploadWith(
-  context: BrowserContext,
-  mediaId: string,
-  hold?: Promise<void>,
-) {
-  await context.route("**/media/multipart/start", async (route) => {
-    await hold;
-    await route.fulfill({
-      headers: CORS,
-      json: {
-        success: true,
-        data: { mediaAssetId: mediaId, partSize: 1024, totalParts: 1 },
-      },
-    });
-  });
-  await context.route(`**/media/${mediaId}/multipart/parts`, (route) =>
-    route.fulfill({
-      headers: CORS,
-      json: {
-        success: true,
-        data: {
-          parts: [
-            {
-              partNumber: 1,
-              url: `http://127.0.0.1:${PORTS.web}/test-video-part`,
-            },
-          ],
-        },
-      },
-    }),
-  );
-  await context.route("**/test-video-part", (route) =>
-    route.fulfill({ status: 200, body: "" }),
-  );
-  await context.route(`**/media/${mediaId}/multipart/complete`, (route) =>
-    route.fulfill({
-      headers: CORS,
-      json: { success: true, data: { status: "uploaded" } },
-    }),
-  );
-}
-
-const VIDEO_FILE = {
-  name: "new-lesson.mp4",
-  mimeType: "video/mp4",
-  buffer: Buffer.from("test video"),
-};
+import { stubVideoUpload, VIDEO_FILE } from "./support/videoUploadStub";
 
 test("staff add a video to an empty lesson on the Edit lesson page, and it is still there after a reload", async ({
   page,
@@ -86,7 +25,7 @@ test("staff add a video to an empty lesson on the Edit lesson page, and it is st
   });
   const lessonId = course.lessons[0]!.id;
   await academy.signInAsAdmin();
-  await answerUploadWith(context, course.lessons[1]!.mediaId!);
+  await stubVideoUpload(context, course.lessons[1]!.mediaId!);
 
   await page.goto(`/courses/${course.id}/edit/lessons/${lessonId}`);
   const chooser = page.getByLabel("Choose a video file").first();
@@ -126,11 +65,9 @@ test("a lesson card keeps its running upload while other cards are opened", asyn
     ],
   });
   await academy.signInAsAdmin();
-  let releaseUpload: () => void = () => {};
-  const hold = new Promise<void>((resolve) => {
-    releaseUpload = resolve;
+  const stub = await stubVideoUpload(context, course.lessons[4]!.mediaId!, {
+    held: true,
   });
-  await answerUploadWith(context, course.lessons[4]!.mediaId!, hold);
 
   await page.goto(`/courses/${course.id}/edit/curriculum`);
   await page.getByText("1. Uploading lesson").click({ timeout: 90_000 });
@@ -156,7 +93,7 @@ test("a lesson card keeps its running upload while other cards are opened", asyn
     page.getByRole("button", { name: "Cancel upload" }),
   ).toBeVisible();
 
-  releaseUpload();
+  stub.release();
   await expect(
     page.getByText("Processing", { exact: true }).first(),
   ).toBeVisible();

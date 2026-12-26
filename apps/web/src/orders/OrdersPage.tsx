@@ -1,15 +1,18 @@
 import { lazy, Suspense, useCallback, useMemo } from "react";
+import { useSearchParams } from "react-router";
 import type { NeedsRefundEntry } from "@veolms/contracts";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { LoadError } from "../components/LoadError";
 import type { CourseRole } from "../courses/catalogue";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import type { NavigateTo } from "../routing/navigation";
+import { useReturnAddress } from "../routing/sectionReturn";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
 import { useFetchOrder, useOrdersNeedingRefund } from "../services/orders";
 import { useAuthStore } from "../store/auth.store";
 import { getWorkspaceRoleStorageKey } from "../shell/workspaceRole";
+import { parseFilterState, serializeFilterState } from "./ordersFilterModel";
 import { useOrdersFilter } from "./useOrdersFilter";
 import { DateRangeControl } from "./filters/DateRangeControl";
 import { OrderSummaryCards } from "./OrderSummaryCards";
@@ -19,6 +22,11 @@ import { OrderDetailsPanel } from "./OrderDetailsPanel";
 import { OrderRefundModal } from "./OrderRefundModal";
 import { NeedsRefundNotice } from "./NeedsRefundNotice";
 
+/** What `serializeFilterState` writes. */
+const ORDER_ADDRESS_NAMES =
+  "range from to status xs course xc coupon xk country xn q page limit order".split(
+    " ",
+  );
 const NO_NEEDS_REFUND_ENTRIES: readonly NeedsRefundEntry[] = [];
 
 const OrderHistoryPageRoute = lazy(() =>
@@ -67,6 +75,16 @@ export function OrdersPage({
   );
 
   const filters = useOrdersFilter({ enabled: isStaff });
+  // What the address says of the view, defaults left out.
+  const [searchParams] = useSearchParams();
+  const view = serializeFilterState(parseFilterState(searchParams));
+  useReturnAddress(
+    isStaff
+      ? Object.fromEntries(
+          ORDER_ADDRESS_NAMES.map((name) => [name, view.get(name)]),
+        )
+      : {},
+  );
 
   // Payments staff have to refund by hand (a gateway payment for an order
   // that was already paid, a course paid for twice). Usually there are

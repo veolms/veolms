@@ -38,6 +38,7 @@ import {
 } from "../learning/lessonOpenIntent";
 import { formatCourseProgress } from "../learning/courseProgressFormat";
 import type { Course, CourseRole } from "./catalogue";
+import { shortId } from "../components/addressIds";
 import { ALT_DRAG_TEXT_SELECT_CLASSES } from "./altDragTextSelect";
 import { CourseActionMenu, MenuAction, MenuDivider } from "./CourseActionMenu";
 import {
@@ -590,10 +591,12 @@ export function CourseCard({
                       <MenuAction
                         Icon={UsersThree}
                         label="Manage Students"
-                        href={`/students?course=${course.id}`}
+                        href={`/students?course=${shortId(course.id)}`}
                         onClick={() =>
                           closeThen(() =>
-                            onNavigatePage(`/students?course=${course.id}`),
+                            onNavigatePage(
+                              `/students?course=${shortId(course.id)}`,
+                            ),
                           )
                         }
                       />

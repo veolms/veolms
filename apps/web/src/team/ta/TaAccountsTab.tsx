@@ -25,6 +25,7 @@ import {
 import { PanelRowButton } from "../../components/PanelRowButton";
 import { SidePanel } from "../../components/SidePanel";
 import { usePanelItem } from "../../components/usePanelItem";
+import { useReturnAddress } from "../../routing/sectionReturn";
 import { ManageTaPanel } from "./ManageTaPanel";
 
 const columns =
@@ -70,6 +71,7 @@ export function TaAccountsTab({
   const [searchParams] = useSearchParams();
   const firstTab =
     searchParams.get("view") === "activity" ? "activity" : "account";
+  useReturnAddress({ view: searchParams.get("view") });
   const accounts = query.data?.accounts ?? [];
   const shown = accounts.filter((account) => matches(account, deferredSearch));
   const panel = usePanelItem(
