@@ -21,7 +21,11 @@ test("the students search survives opening a student, Back and a reload", async 
   const row = page.getByText(learner.displayName, { exact: true }).first();
   await expect(row).toBeVisible();
 
-  await row.click();
+  // The name opens the profile box; the rest of the row opens the student.
+  const openRow = page.getByRole("row", {
+    name: `View profile of ${learner.displayName}`,
+  });
+  await openRow.click({ position: { x: 8, y: 8 } });
   await expect(page).toHaveURL(
     new RegExp(`/students/${learner.username}\\?q=${learner.username}$`, "u"),
   );
@@ -52,7 +56,9 @@ test("a student opened from Add student closes back to the list", async ({
   const adding = page.getByRole("textbox", { name: "Email" });
   await expect(adding).toBeVisible({ timeout: 60_000 });
 
-  await page.getByText(learner.displayName, { exact: true }).first().click();
+  await page
+    .getByRole("row", { name: `View profile of ${learner.displayName}` })
+    .click({ position: { x: 8, y: 8 } });
   await expect(page).toHaveURL(
     new RegExp(`/students/${learner.username}\\?`, "u"),
   );

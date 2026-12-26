@@ -222,6 +222,37 @@ export async function findMediaAssetByVeoMediaVideoId(
     .executeTakeFirst();
 }
 
+/**
+ * Videos at Veo Media whose job is not finished and has not changed since
+ * `quietSince`. In random order, so ones that never finish cannot keep the
+ * others out of the batch.
+ */
+export async function listWaitingVeoMediaVideos(
+  database: Kysely<Database>,
+  options: { quietSince: Date; createdAfter: Date; limit: number },
+) {
+  return await database
+    .selectFrom("video_jobs")
+    .innerJoin("media_assets", "media_assets.id", "video_jobs.video_id")
+    .select([
+      "media_assets.veo_media_video_id as videoId",
+      "video_jobs.status as jobStatus",
+    ])
+    .where("media_assets.veo_media_video_id", "is not", null)
+    .where("video_jobs.status", "in", [
+      "queued",
+      "provisioning",
+      "processing",
+      "ready",
+    ])
+    .where("video_jobs.updated_at", "<", options.quietSince)
+    .where("video_jobs.created_at", ">", options.createdAfter)
+    .orderBy(sql`random()`)
+    .limit(options.limit)
+    .$narrowType<{ videoId: string }>()
+    .execute();
+}
+
 /** Where an asset's Veo Media video plays from, locked until the transaction ends. */
 export async function lockMediaAssetVeoMediaPlayback(
   database: DatabaseExecutor,

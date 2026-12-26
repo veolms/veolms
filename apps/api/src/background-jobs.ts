@@ -21,7 +21,10 @@ import { liveServiceFor } from "./modules/live/live.factory.ts";
 import { WorkshopReminderWorker } from "./modules/workshops/workshop-reminder.worker.ts";
 import { createWorkshopsService } from "./modules/workshops/workshops.service.ts";
 import { createMarketingSender } from "./modules/marketing/marketing-sender.ts";
-import { createMediaService } from "./modules/media/media.service.ts";
+import {
+  createMediaService,
+  type MediaService,
+} from "./modules/media/media.service.ts";
 import { createAuthorizationService } from "./modules/authorization/authorization.service.ts";
 import { createWorkshopInviteBuilder } from "./modules/workshops/workshop-invites.ts";
 import {
@@ -141,9 +144,12 @@ export function registerBackgroundJobs(
   });
   learningReminderWorker.start();
 
+  const mediaService = createMediaService({ database, services });
+  const stopVideoCheck = startVideoCheck(app, mediaService);
+
   const workshopsService = createWorkshopsService({
     database,
-    mediaService: createMediaService({ database, services }),
+    mediaService,
     authorization: createAuthorizationService(database),
     paymentGateways: services.paymentGateways,
   });
@@ -282,6 +288,7 @@ export function registerBackgroundJobs(
     await stopChatTaskReminders?.();
     await stopStorageRecount?.();
     await stopVisitCleanup();
+    await stopVideoCheck();
     await stopWhatsAppSweep?.();
     await stopWhatsAppCampaigns?.();
     await stopYoutubeImportWorker?.();
@@ -292,6 +299,45 @@ export function registerBackgroundJobs(
   });
 
   return paymentEventQueue;
+}
+
+const VIDEO_CHECK_INTERVAL_MS = 2 * 60_000;
+
+/** Lesson videos whose "ready" from Veo Media never arrived. */
+function startVideoCheck(
+  app: FastifyInstance,
+  mediaService: MediaService,
+): () => Promise<void> {
+  const stopping = new AbortController();
+  let activeCycle: Promise<void> | null = null;
+  const timer = setInterval(() => {
+    if (activeCycle) return;
+    activeCycle = mediaService
+      .checkWaitingVeoMediaVideos({ logger: app.log, signal: stopping.signal })
+      .then((moved) => {
+        if (moved > 0) {
+          app.log.info(
+            { job: "veo-media-check", moved },
+            "Videos updated without their Veo Media event",
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        app.log.error(
+          { err: error, job: "veo-media-check" },
+          "Checking videos at Veo Media failed",
+        );
+      })
+      .finally(() => {
+        activeCycle = null;
+      });
+  }, VIDEO_CHECK_INTERVAL_MS);
+  timer.unref();
+  return async () => {
+    stopping.abort();
+    clearInterval(timer);
+    await activeCycle;
+  };
 }
 
 const WHATSAPP_SWEEP_JOB = "whatsapp-webhook-sweep";
