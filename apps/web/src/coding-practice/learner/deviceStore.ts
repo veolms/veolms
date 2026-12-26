@@ -122,7 +122,8 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
   }
   // It fits nowhere (a huge paste): nobody's work is dropped for nothing.
   try {
-    for (const [name, value] of removed) store.setItem(name, value);
+    for (const [name, value] of removed)
+      if (store.getItem(name) === null) store.setItem(name, value);
   } catch {
     /* another tab took the room */
   }
