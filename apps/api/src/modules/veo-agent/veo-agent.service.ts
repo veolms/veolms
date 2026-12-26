@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 
 import {
   VEO_AGENT_LIMITS,
-  supportCategoryFitsKind,
+  supportFeedbackCategories,
+  supportTicketCategorySchema,
   taskCategories,
   type ChatAttachment,
   type ChatMessage,
@@ -20,12 +21,19 @@ import { config } from "../../config.ts";
 import { AppError, httpError } from "../../lib/errors.ts";
 import { createAcademyBrandService } from "../academy/academy-brand.service.ts";
 import type { AiService } from "../ai/index.ts";
-import { findUserById } from "../auth/authentication/authentication.repository.ts";
+import {
+  findUserById,
+  listUserRoleNames,
+} from "../auth/authentication/authentication.repository.ts";
 import type {
   AiDecisionAnswer,
   AiDecisionPart,
 } from "../ai/providers/provider.ts";
-import type { ChatAssistantBridge } from "../chat/index.ts";
+import {
+  SpeechProviderError,
+  type ChatAssistantBridge,
+  type TranscriptionProvider,
+} from "../chat/index.ts";
 import type { SupportService } from "../support/support.service.ts";
 import { assertRealDay, indiaClock } from "../tasks/tasks.dates.ts";
 import type { TasksService } from "../tasks/tasks.service.ts";
@@ -82,6 +90,9 @@ const MB = 1024 * 1024;
 const FILE_WAITS_MS = 30 * 60_000;
 const FILE_TEXT_CHARS = 20_000;
 const TEXT_MIMES = /^(text\/|application\/(json|csv|x-ndjson))/;
+/** The largest voice message listened to, and how many of one message. */
+const VOICE_BYTES = 10 * MB;
+const VOICE_FILES = 5;
 const INFRA_CODES = new Set([
   "AI_DISABLED",
   "AI_NOT_CONFIGURED",
@@ -97,6 +108,17 @@ export interface VeoAgentDeps {
   support: SupportService;
   logger: { warn: (...args: unknown[]) => void };
   now?: () => Date;
+  /** Speech-to-text for voice messages; null when it is not set up. */
+  transcriber?: () => TranscriptionProvider | null;
+}
+
+/** What a message's voice recordings said. */
+interface Heard {
+  said: string[];
+  /** Why nothing more could be read from one of them. */
+  problem: "failed" | "silent" | null;
+  /** Speech-to-text was asked just now, which takes a while. */
+  listened: boolean;
 }
 
 /** The message the agent is reading, and who sent it. */
@@ -107,6 +129,8 @@ interface Turn {
   seq: number;
   /** The message with the words: `seq`, unless a file was sent first. */
   wordsSeq: number;
+  /** Set when `wordsSeq` is a voice message whose file comes along too. */
+  voiceSeq?: number | undefined;
   isTeam: boolean;
   /** A team member who may write to learners first. */
   canMessage: boolean;
@@ -287,6 +311,135 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       }),
       questions,
     });
+  }
+
+  /** A card read again: with the voice message that gave its words. */
+  async function withVoice(turn: Turn, voiceSeq: number | undefined) {
+    if (!voiceSeq) return turn;
+    const voice = await readMessage(turn.roomId, voiceSeq);
+    return voice
+      ? {
+          ...turn,
+          voiceSeq,
+          attachments: [...turn.attachments, ...voice.attachments],
+        }
+      : turn;
+  }
+
+  // --------------------------------------------------------------- voice
+
+  /** The words of one voice recording: "" when there are none. */
+  async function transcribe(
+    userId: string,
+    message: ChatMessage,
+    voice: ChatAttachment,
+    provider: TranscriptionProvider,
+  ): Promise<string> {
+    const entry = {
+      userId,
+      roomId: message.roomId,
+      sourceSeq: message.seq,
+      action: "transcribe",
+    };
+    const started = Date.now();
+    try {
+      const opened = await chat.openFile(
+        VEO_AGENT_USER_ID,
+        message.roomId,
+        voice.id,
+        VOICE_BYTES,
+      );
+      if (!opened) {
+        throw new SpeechProviderError(
+          "rejected",
+          "The recording is too large.",
+        );
+      }
+      const chunks: Buffer[] = [];
+      for await (const chunk of opened.stream) {
+        chunks.push(Buffer.from(chunk as Uint8Array));
+      }
+      const heard = await provider.transcribeFile({
+        bytes: Buffer.concat(chunks),
+        fileName: opened.name,
+        mimeType: opened.mimeType,
+        // People greet it by name, which would otherwise be misheard.
+        terms: await chat.speechKeyterms([await veoAgentName(database)]),
+      });
+      const ms = heard.durationMs ?? voice.durationMs;
+      await audit({
+        ...entry,
+        detail: {
+          seconds: ms === null ? null : Math.round(ms / 1000),
+          tookMs: Date.now() - started,
+        },
+      });
+      return heard.text;
+    } catch (error) {
+      // Never the words: only what kind of failure it was.
+      const code = error instanceof SpeechProviderError ? error.code : "failed";
+      await audit({
+        ...entry,
+        ok: false,
+        errorCode: code,
+        detail: { tookMs: Date.now() - started },
+      });
+      throw error;
+    }
+  }
+
+  /**
+   * What the message's voice recordings say: saved words are used as they
+   * are, new ones are saved and shown under the message. Null when the
+   * message was deleted meanwhile.
+   */
+  async function hearVoice(
+    userId: string,
+    message: ChatMessage,
+  ): Promise<Heard | null> {
+    const heard: Heard = { said: [], problem: null, listened: false };
+    const voices = message.attachments
+      .filter((file) => file.kind === "audio")
+      .slice(0, VOICE_FILES);
+    for (const voice of voices) {
+      if (voice.transcript) {
+        heard.said.push(voice.transcript);
+        continue;
+      }
+      const provider = deps.transcriber?.();
+      if (!provider) continue;
+      heard.listened = true;
+      try {
+        const text = await transcribe(userId, message, voice, provider);
+        if (!text) {
+          heard.problem ??= "silent";
+          continue;
+        }
+        const saved = await chat.saveTranscript({
+          roomId: message.roomId,
+          seq: message.seq,
+          uploadId: voice.id,
+          transcript: text,
+        });
+        if (!saved) return null;
+        heard.said.push(text);
+      } catch (error) {
+        heard.problem = "failed";
+        // Not the error itself: a failed save could quote the words.
+        const known = error instanceof SpeechProviderError;
+        logger.warn(
+          known
+            ? { code: error.code, reason: error.message }
+            : { reason: (error as Error).name },
+          "veo-agent could not transcribe a voice message",
+        );
+      }
+    }
+    // Listening takes a while: a message deleted meanwhile is not answered.
+    if (heard.listened && !(await readMessage(message.roomId, message.seq))) {
+      return null;
+    }
+    return heard;
   }
 
   // -------------------------------------------------------- conversation
@@ -635,6 +788,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   ): Promise<ProposalRow | null> {
     if (outcome.type === "chat") return null;
     const isDraft = outcome.type === "draft";
+    const what = isDraft ? outcome.draft : outcome.ask;
     const row = await repo.insertProposal(database, {
       id: crypto.randomUUID(),
       roomId: turn.roomId,
@@ -643,7 +797,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       item: index,
       kind: isDraft ? outcome.draft.kind : "ask",
       state: isDraft ? "pending" : "needs_input",
-      draft: isDraft ? outcome.draft : outcome.ask,
+      // The files go with the first item only.
+      draft:
+        turn.voiceSeq && index === 0
+          ? { ...what, voiceSeq: turn.voiceSeq }
+          : what,
       question: isDraft ? null : outcome.question,
       decisionModel: meta.model,
       promptVersion: PROMPT_VERSION,
@@ -718,7 +876,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       });
       // A message to a learner takes no file sent before it.
       if (u.intent === "message") {
-        turn = { ...turn, seq: turn.wordsSeq, attachments: [] };
+        turn = {
+          ...turn,
+          seq: turn.wordsSeq,
+          voiceSeq: undefined,
+          attachments: [],
+        };
       }
       if (u.intent === "chat") {
         const topic = pickTopic(result.answers);
@@ -727,7 +890,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           // Just talk: a file sent before it does not go along.
           turn.seq === turn.wordsSeq
             ? turn
-            : { ...turn, seq: turn.wordsSeq, attachments: [] },
+            : {
+                ...turn,
+                seq: turn.wordsSeq,
+                voiceSeq: undefined,
+                attachments: [],
+              },
           item.index,
           {
             type: "ask",
@@ -848,6 +1016,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           preamble: item.preamble,
           itemIndex: item.index,
           people: [],
+          ...(turn.voiceSeq && item.first ? { voiceSeq: turn.voiceSeq } : {}),
         } satisfies StoredAsk,
         question: null,
         decisionModel: model,
@@ -910,6 +1079,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         message.sender?.id === userId &&
         message.attachments.length > 0 &&
         !message.body.trim() &&
+        // A voice message that was heard has its words.
+        !message.attachments.some((file) => file.transcript) &&
         Date.parse(words.createdAt) - Date.parse(message.createdAt) <=
           FILE_WAITS_MS &&
         !(await repo.hasProposalsFor(database, roomId, message.seq)),
@@ -964,43 +1135,76 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
     await audit({ userId, roomId, sourceSeq: seq, action: "turn" });
 
-    // An answer typed to a question: what it said so far plus this.
+    const heard = await hearVoice(userId, message);
+    if (!heard) return;
+    // What they wrote and what they said, read as one.
+    const words = [body, ...heard.said]
+      .filter(Boolean)
+      .join("\n")
+      .slice(0, VEO_AGENT_LIMITS.textMax);
+
+    // An answer to a question: what it said so far plus this.
     const open = await repo.findOpenQuestion(database, roomId, userId);
-    if (open && body && (await continueMessage(userId, open, message, body))) {
+    const openDraft = open ? storedDraftOf(open) : null;
+    // A spoken name is written with a full stop after it.
+    const answer =
+      heard.said.length > 0 &&
+      openDraft?.kind === "ask" &&
+      openDraft.awaiting === "recipient_name"
+        ? words.replace(/[.!?।]+$/u, "")
+        : words;
+    if (
+      open &&
+      words &&
+      (await continueMessage(userId, open, message, answer))
+    ) {
       return;
     }
-    let text = body;
+    let text = words;
     let supersede: ProposalRow | null = null;
-    const openDraft = open ? storedDraftOf(open) : null;
     if (
       open &&
       openDraft?.kind === "ask" &&
       (openDraft.awaiting === "details" ||
         openDraft.awaiting === "assignee_name") &&
-      body
+      words
     ) {
       text =
-        `${openDraft.preamble ? `${openDraft.preamble}\n` : ""}${openDraft.itemText}\n${body}`.slice(
+        `${openDraft.preamble ? `${openDraft.preamble}\n` : ""}${openDraft.itemText}\n${words}`.slice(
           0,
           VEO_AGENT_LIMITS.textMax,
         );
       supersede = open;
-    } else if (open) {
+    } else if (open && !(heard.problem && !words)) {
       // A new message about something else leaves the old question behind.
+      // One that could not be heard does not: the answer may still be typed.
       await change(open.id, { state: "cancelled", question: null });
     }
     if (supersede) {
       await change(supersede.id, { state: "cancelled", question: null });
     }
 
+    // Typed words, or a voice message that was heard, may be about a file
+    // sent just before them.
+    const wordsOnly =
+      message.attachments.length === 0 ||
+      (heard.said.length > 0 &&
+        message.attachments.every((file) => file.kind === "audio"));
     const source =
-      !supersede && body && message.attachments.length === 0
+      !supersede && words && wordsOnly
         ? await fileWaitingForWords(userId, message)
         : null;
-    const turn = {
+    let turn: Turn = {
       ...(await turnOf(userId, source ?? message, text)),
       wordsSeq: seq,
     };
+    if (source && message.attachments.length > 0) {
+      turn = {
+        ...turn,
+        voiceSeq: seq,
+        attachments: [...turn.attachments, ...message.attachments],
+      };
+    }
     const files = await readFiles(turn);
     // Jev reads words only: a photo, voice note or video needs a caption.
     if (!text.trim() && files.fileTexts.length === 0) {
@@ -1010,10 +1214,16 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         sourceSeq: seq,
         action: "needs_caption",
       });
+      const why =
+        heard.problem === "failed"
+          ? "I couldn't listen to that just now."
+          : heard.problem === "silent"
+            ? "I couldn't hear any words in that."
+            : "I can't see or hear files yet.";
       await say(
         roomId,
         seq,
-        `I can't see or hear files yet. Tell me in a few words what this is about${turn.isTeam ? " and who it's for" : ""}.`,
+        `${why} Tell me in a few words what this is about${turn.isTeam ? " and who it's for" : ""}.`,
         `caption-${roomId}-${seq}`,
       );
       return;
@@ -1066,6 +1276,24 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
   }
 
+  /** The turns running or waiting, per chat. */
+  const turns = new Map<string, Promise<void>>();
+
+  /**
+   * One turn at a time in a chat, in the order sent: a voice message takes a
+   * while to hear, and what is typed after it must not be read first.
+   */
+  function inTurn(roomId: string, run: () => Promise<void>) {
+    const next = (turns.get(roomId) ?? Promise.resolve())
+      .then(run)
+      .catch((error) => logger.warn({ err: error }, "veo-agent turn failed"))
+      .finally(() => {
+        if (turns.get(roomId) === next) turns.delete(roomId);
+      });
+    turns.set(roomId, next);
+    return next;
+  }
+
   /** The chat's hook: only a person's message in their own agent chat. */
   async function onMessage(event: {
     roomId: string;
@@ -1075,16 +1303,20 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     if (!config.VEO_AGENT_ENABLED || event.senderId === VEO_AGENT_USER_ID) {
       return;
     }
+    await inTurn(event.roomId, () => readTurn(event));
+  }
+
+  async function readTurn(event: {
+    roomId: string;
+    seq: number;
+    senderId: string;
+  }) {
     const conversation = await repo.findConversationByRoom(
       database,
       event.roomId,
     );
     if (!conversation || conversation.user_id !== event.senderId) return;
-    try {
-      await handleTurn(event.senderId, event.roomId, event.seq);
-    } catch (error) {
-      logger.warn({ err: error }, "veo-agent turn failed");
-    }
+    await handleTurn(event.senderId, event.roomId, event.seq);
   }
 
   // ------------------------------------------------------------- the API
@@ -1328,19 +1560,23 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         next.title = makeTitle(next.content) || next.title;
       }
       if (body.category !== undefined) {
-        if (
-          !supportCategoryFitsKind(
-            next.ticketKind,
-            body.category as SupportTicketCategory,
-          )
-        ) {
+        // The type says which it is: a report or feedback.
+        const category = supportTicketCategorySchema.safeParse(body.category);
+        if (!category.success) {
           throw httpError(
             400,
             "SUPPORT_CATEGORY_INVALID",
             "That category does not fit.",
           );
         }
-        next.category = body.category as SupportTicketCategory;
+        next.category = category.data;
+        next.ticketKind = (
+          supportFeedbackCategories as readonly string[]
+        ).includes(category.data)
+          ? "feedback"
+          : "problem";
+        // A report has a priority; feedback's is not used.
+        next.priority ??= "medium";
       }
       if (body.priority !== undefined) next.priority = body.priority;
       next.unsure = next.unsure.filter(
@@ -1390,8 +1626,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
     const message = await readMessage(row.room_id, Number(row.source_seq));
     if (!message) throw conflict("That message is gone.");
-    const turn = await turnOf(userId, message, message.body);
+    const turn = await withVoice(
+      await turnOf(userId, message, message.body),
+      ask.voiceSeq,
+    );
     const files = { fileTexts: [], skipped: 0 };
+    const voice = ask.voiceSeq ? { voiceSeq: ask.voiceSeq } : {};
     const item = {
       text: ask.itemText,
       preamble: ask.preamble,
@@ -1452,10 +1692,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         ? {
             kind: outcome.draft.kind,
             state: "pending",
-            draft: outcome.draft,
+            draft: { ...outcome.draft, ...voice },
             question: null,
           }
-        : { draft: outcome.ask, question: outcome.question },
+        : { draft: { ...outcome.ask, ...voice }, question: outcome.question },
     );
     return respond(userId, done);
   }
@@ -1470,7 +1710,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const message = await readMessage(row.room_id, Number(row.source_seq));
     if (!message) throw conflict("That message is gone.");
     await repo.deleteProposal(database, row.id);
-    const turn = await turnOf(userId, message, message.body);
+    const turn = await withVoice(
+      await turnOf(userId, message, message.body),
+      failed.voiceSeq,
+    );
     const files = await readFiles(turn);
     await audit({
       userId,
@@ -1500,6 +1743,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   /** Copies the message's files to a support ticket (its own storage). */
   async function ticketFiles(userId: string, roomId: string, turn: Turn) {
     const ids: string[] = [];
+    // Their roles decide whether the storage limit applies: staff have none.
+    const roles = await listUserRoleNames(database, userId);
     for (const file of turn.attachments.slice(0, 5)) {
       const opened = await chat.openFile(
         VEO_AGENT_USER_ID,
@@ -1508,13 +1753,17 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         50 * MB,
       );
       if (!opened) continue;
-      const stored = await support.uploadAttachment(userId, {
-        filename: opened.name,
-        mimetype: opened.mimeType,
-        stream: opened.stream,
-        isTruncated: () => false,
-        dimensions: () => ({ width: null, height: null }),
-      });
+      const stored = await support.uploadAttachment(
+        userId,
+        {
+          filename: opened.name,
+          mimetype: opened.mimeType,
+          stream: opened.stream,
+          isTruncated: () => false,
+          dimensions: () => ({ width: null, height: null }),
+        },
+        roles,
+      );
       ids.push(stored.id);
     }
     return ids;
@@ -1591,11 +1840,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     };
     let id: string;
     if (draft.withFiles && draft.attachmentCount > 0) {
-      const made = await tasks.createFromMessage(userId, {
-        roomId: row.room_id,
-        seq: Number(row.source_seq),
-        ...common,
-      });
+      const made = await tasks.createFromMessage(
+        userId,
+        { roomId: row.room_id, seq: Number(row.source_seq), ...common },
+        draft.voiceSeq ? [draft.voiceSeq] : [],
+      );
       id = made.detail.task.id;
       if (made.detail.description !== draft.description) {
         await tasks.update(userId, id, { description: draft.description });
@@ -1628,7 +1877,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         ? await ticketFiles(
             userId,
             row.room_id,
-            await turnOf(userId, message, ""),
+            await withVoice(await turnOf(userId, message, ""), draft.voiceSeq),
           )
         : [];
     const created = await support.createTicket(

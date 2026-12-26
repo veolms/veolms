@@ -222,6 +222,7 @@ export function createUploadsService(
     height: number | null;
     duration_ms: number | null;
     waveform: number[] | null;
+    transcript?: string | null;
   }): ChatAttachment {
     return {
       id: upload.id,
@@ -233,6 +234,7 @@ export function createUploadsService(
       height: upload.height,
       durationMs: upload.duration_ms,
       waveform: upload.waveform,
+      transcript: upload.transcript ?? null,
       url: chatUploadUrl(upload.id),
     };
   }

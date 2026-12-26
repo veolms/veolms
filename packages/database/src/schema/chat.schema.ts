@@ -122,6 +122,8 @@ export interface ChatAttachmentRef {
   height: number | null;
   durationMs: number | null;
   waveform: number[] | null;
+  /** A voice message's words, once worked out. A forwarded copy has none. */
+  transcript?: string;
   /** The sender deleted the file to free space: "This file was deleted". */
   removed?: boolean;
 }
@@ -139,6 +141,12 @@ export interface ChatUploadTable {
   duration_ms: number | null;
   waveform: JSONColumnType<number[] | null, string | null, string | null>;
   storage_key: string;
+  /** Migration 20261224120000: a voice message's words. */
+  transcript: ColumnType<
+    string | null,
+    string | null | undefined,
+    string | null
+  >;
   status: Generated<"pending" | "ready" | "attached">;
   /** A forwarded copy: shares another upload's stored file (no new space). */
   is_copy: Generated<boolean>;
