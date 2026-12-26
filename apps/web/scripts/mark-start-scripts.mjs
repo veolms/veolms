@@ -37,13 +37,27 @@ async function* htmlFiles(directory) {
   }
 }
 
-export async function markStartScripts(clientBuildDirectory) {
+/** The scripts a page imports before it can run. */
+export function pageImports(html) {
+  return Array.from(
+    html.matchAll(PAGE_IMPORT),
+    // A copy: a name cut from a page would keep the whole page in memory.
+    (match) => Buffer.from(match[1] ?? match[2]).toString(),
+  );
+}
+
+/**
+ * `imports`: the scripts some pages import, already read from them; without
+ * it they are read from every page of the build.
+ */
+export async function markStartScripts(clientBuildDirectory, { imports } = {}) {
   const assets = path.join(clientBuildDirectory, "assets");
-  const pending = new Set();
-  for await (const file of htmlFiles(clientBuildDirectory)) {
-    const html = await readFile(file, "utf8");
-    for (const match of html.matchAll(PAGE_IMPORT)) {
-      pending.add(match[1] ?? match[2]);
+  const pending = new Set(imports);
+  if (!imports) {
+    for await (const file of htmlFiles(clientBuildDirectory)) {
+      for (const name of pageImports(await readFile(file, "utf8"))) {
+        pending.add(name);
+      }
     }
   }
   const start = new Set();

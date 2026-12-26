@@ -237,6 +237,12 @@ export const couponListItemSchema = z.strictObject({
   isActive: z.boolean().default(true),
   redemptionCount: z.number().int().nonnegative().default(0),
   createdAt: z.string().or(z.date()),
+  /**
+   * The highest percentage it takes off any course, when courses have
+   * different rates: "Up to 55% off". Null when it gives every course the
+   * same, which `discountType` and `discountValue` then say.
+   */
+  upToPercent: z.number().int().positive().nullable().optional(),
 });
 export type CouponListItem = z.infer<typeof couponListItemSchema>;
 

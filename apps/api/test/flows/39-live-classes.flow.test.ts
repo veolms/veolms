@@ -794,14 +794,18 @@ await test("cancelling a meeting closes its running room", async () => {
 });
 
 let guests = 0;
-/** A meeting anyone may join, and a guest for it (joins are rate limited). */
-async function openMeeting(title: string) {
+/**
+ * A meeting anyone may join (or `inviteOnly`), and a guest for it (joins are
+ * rate limited).
+ */
+async function openMeeting(title: string, inviteOnly = false) {
   guests += 1;
   const guest = await signedUpLearner(flow, `liveguest${guests}`);
   const created = await admin.post<Meeting>("/v1/meetings", {
     title,
     timeZone: "Asia/Kolkata",
-    linkAccess: "anyone",
+    linkAccess: inviteOnly ? "invited" : "anyone",
+    inviteeUserIds: inviteOnly ? [guest.userId] : [],
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const { sessionId, workshop } = created.body.data!;
@@ -813,6 +817,10 @@ async function openMeeting(title: string) {
     join: () => guest.client.post<LiveJoinResponse>(`${base}/join`),
     end: () => admin.post<LiveRoomStatus>(`${base}/end`),
     cancel: () => admin.post<Meeting>(`/v1/meetings/${workshop.id}/cancel`),
+    removeGuest: () =>
+      admin.patch<Meeting>(`/v1/meetings/${workshop.id}`, {
+        removeUserIds: [guest.userId],
+      }),
     state: async () =>
       (
         await flow.database
@@ -899,6 +907,32 @@ await test("a meeting cancelled while someone joins ends with no room and no tok
       .execute();
     assert.equal(inside.length, 0, `${call}: nobody noted as inside`);
   }
+});
+
+await test("a guest taken off an invite-only meeting while joining gets no token", async () => {
+  const stays = await openMeeting("Guest stays", true);
+  const letIn = await stays.join();
+  assert.equal(letIn.status, 200, JSON.stringify(letIn.body));
+  assert.ok(letIn.body.data?.token);
+
+  const meeting = await openMeeting("Guest removed", true);
+  livekit.before = async (current) => {
+    if (current !== "RoomService/ListParticipants") return;
+    livekit.before = null;
+    const removed = await meeting.removeGuest();
+    assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  };
+  const joined = await meeting.join();
+  livekit.before = null;
+  assert.equal(joined.status, 403, JSON.stringify(joined.body));
+  assert.equal(joined.body.error?.code, "MEETING_INVITE_REQUIRED");
+  const inside = await flow.database
+    .selectFrom("live_attendance")
+    .select("id")
+    .where("session_id", "=", meeting.sessionId)
+    .where("left_at", "is", null)
+    .execute();
+  assert.equal(inside.length, 0, "not noted as inside");
 });
 
 await test("a token from before the cancellation doesn't bring the room back", async () => {

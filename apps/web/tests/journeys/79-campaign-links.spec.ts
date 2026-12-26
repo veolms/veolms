@@ -2,7 +2,8 @@
  * Campaign links (docs/campaign-tracking.md): changing one leaves what someone
  * else changed on it meanwhile, a coupon outside the loaded list still shows
  * in its preview, and a guest who opens one and then signs in keeps the visit,
- * and is told when their account cannot use its coupon.
+ * and is told when their account cannot use its coupon. One link to the courses
+ * page shows every course with its coupon taken off.
  */
 import type { Page } from "@playwright/test";
 
@@ -196,4 +197,93 @@ test("a link's coupon the account has used up stops the purchase and says so", a
     page.getByRole("button", { name: "Pay Now" }).first(),
   ).toBeEnabled();
   expect(orders).toBe(0);
+});
+
+test("no other coupon can be entered while Pay waits for the link's one", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const coupon = await createCoupon(page);
+  const link = await createLink(page, {
+    destination: "/courses",
+    couponCode: coupon.code,
+  });
+  const course = await academy.createCourse({ price: 900 });
+  await academy.signedInLearner("pays_early");
+
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let asked = 0;
+  await page.route(/\/v1\/checkout\/preview$/u, async (route) => {
+    asked += 1;
+    await held;
+    await route.continue();
+  });
+  const order = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/checkout/orders"),
+  );
+  await page.goto(`/courses/${course.slug}/overview?vl=${link.id}`);
+  const pay = page
+    .getByRole("region", { name: "Course pricing and enrollment" })
+    .getByRole("button", { name: "Pay Now" });
+  await expect(pay).toBeEnabled({ timeout: 60_000 });
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await pay.click();
+  await page.getByRole("button", { name: "Have a coupon?" }).first().click();
+  await expect(
+    page.getByRole("textbox", { name: "Coupon code" }).first(),
+  ).toBeDisabled();
+
+  answer();
+  expect((await order).postDataJSON()).toMatchObject({
+    couponCode: coupon.code,
+  });
+});
+
+test("one link shows every course's price with its coupon", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const [most, usual, free] = [
+    await academy.createCourse({ price: 1000 }),
+    await academy.createCourse({ price: 800 }),
+    await academy.createCourse({ pricing: "free" }),
+  ];
+  const coupon = await createCoupon(page, {
+    discountRules: [
+      {
+        targetType: "course",
+        targetId: most.id,
+        discountType: "percentage",
+        discountValue: 55,
+      },
+    ],
+  });
+  const link = await createLink(page, {
+    destination: "/courses",
+    couponCode: coupon.code,
+    offerTitle: "The sale is on!",
+    celebration: "poppers",
+  });
+  await page.context().clearCookies();
+
+  await page.goto(`/courses?vl=${link.id}`);
+  const offer = page.locator("[data-link-offer-banner]");
+  await expect(offer).toContainText("The sale is on!", { timeout: 60_000 });
+  await expect(offer).toContainText("Up to 55% off");
+  const cardOf = (title: string) =>
+    page.locator("[data-course-card]").filter({ hasText: title });
+  await expect(cardOf(most.title)).toContainText("₹450");
+  await expect(cardOf(most.title)).toContainText(
+    `You save ₹550 with ${coupon.code}`,
+  );
+  await expect(cardOf(usual.title)).toContainText("₹640");
+  await expect(cardOf(free.title)).not.toContainText(coupon.code);
+
+  // A later load, without the link's id, keeps the prices.
+  await page.goto("/courses");
+  await expect(cardOf(most.title)).toContainText("₹450", { timeout: 60_000 });
 });

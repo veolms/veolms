@@ -87,14 +87,26 @@ export async function findTemplateIdByName(
   return row?.id ?? null;
 }
 
+/**
+ * A visit sent again is not added twice, but goes to the visitor it came
+ * with last: another tab may have set the browser's cookie in between, and
+ * that is the id the browser keeps.
+ */
 export async function insertVisits(
   database: DatabaseExecutor,
   visits: readonly VisitRow[],
 ): Promise<void> {
+  // One insert cannot change the same row twice: the last one counts.
+  const once = [...new Map(visits.map((visit) => [visit.id, visit])).values()];
   await database
     .insertInto("site_visits")
-    .values(visits)
-    .onConflict((conflict) => conflict.column("id").doNothing())
+    .values(once)
+    .onConflict((conflict) =>
+      conflict.column("id").doUpdateSet((eb) => ({
+        visitor_id: eb.ref("excluded.visitor_id"),
+        user_id: eb.fn.coalesce("site_visits.user_id", "excluded.user_id"),
+      })),
+    )
     .execute();
 }
 

@@ -382,7 +382,7 @@ export function CourseCard({
   // border there: it would hold the thumbnail a pixel off each edge.
   return (
     <article
-      className={`${ALT_DRAG_TEXT_SELECT_CLASSES} group relative min-w-0 overflow-hidden rounded-2xl border max-[640px]:border-x-0 transition-[background-color,box-shadow,opacity,border-color] duration-200 ${
+      className={`${ALT_DRAG_TEXT_SELECT_CLASSES} group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border max-[640px]:border-x-0 transition-[background-color,box-shadow,opacity,border-color] duration-200 ${
         isDeleting
           ? "border-(--card-border,var(--border)) bg-(--card-surface,var(--surface)) bg-(image:--raised-surface-image) opacity-60 pointer-events-none select-none"
           : `border-(--card-border,var(--border)) bg-(--card-surface,var(--surface)) bg-(image:--raised-surface-image) shadow-(--card-shadow) hover:bg-(--card-surface-hover,var(--hover)) hover:shadow-(--card-hover-shadow) ${raisedCourseCardClasses}`
@@ -394,7 +394,7 @@ export function CourseCard({
       data-deleting={isDeleting ? "true" : undefined}
     >
       <div
-        className="relative aspect-video overflow-hidden rounded-t-2xl"
+        className="relative aspect-video shrink-0 overflow-hidden rounded-t-2xl"
         data-course-card-media
       >
         {/* A course with no image keeps the card's surface, a shade darker,
@@ -454,7 +454,7 @@ export function CourseCard({
       </div>
 
       <div
-        className="relative flex min-h-46 flex-col px-4 pt-3 pb-4"
+        className="relative flex min-h-46 flex-1 flex-col px-4 pt-3 pb-4"
         data-course-card-details
       >
         <a

@@ -224,16 +224,22 @@ function PanelEditForm({
     () => readKept(keptKey, isKeptText) ?? initialContent,
   );
   const draft = createDiscussionDraft(text);
+  // Back to the first words is a change too once others were sent: the page
+  // can go on showing the first ones for a moment after the save.
+  const sent = useRef(false);
   const change = (next: string) => {
     setText(next);
-    // Back to the first words while others are being saved is a change too.
-    writeKept(keptKey, next === initialContent && !saving ? null : next);
+    const unchanged = next === initialContent && !sent.current && !saving;
+    writeKept(keptKey, unchanged ? null : next);
   };
   const save = () => {
     const content = draft.markdown.trim();
     if (!hasDiscussionDraftContent(draft) || saving) return;
-    if (content === initialContent.trim()) onCancel();
-    else onSave(content);
+    if (content === initialContent.trim() && !sent.current) onCancel();
+    else {
+      sent.current = true;
+      onSave(content);
+    }
   };
   const onKeyDownCapture = (event: ReactKeyboardEvent) => {
     if (event.key === "Escape") {
@@ -1372,7 +1378,9 @@ export function DiscussionPanelContent({
               onRequestFocus={() =>
                 setComposerFocusRequest((request) => request + 1)
               }
-              onFocusHandled={() => undefined}
+              // Once only: asked for again at each drawing of the panel, the
+              // focus would leave an edit being typed.
+              onFocusHandled={() => setComposerFocusRequest(0)}
               onSubmit={submitReply}
               courseId={card.courseId || undefined}
               className="grid grid-rows-[auto_auto] overflow-hidden bg-(--surface) transition-colors duration-150 focus-within:bg-[color-mix(in_srgb,var(--surface)_92%,var(--canvas))]"
