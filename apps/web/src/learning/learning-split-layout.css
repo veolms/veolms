@@ -154,7 +154,8 @@
     .courses-app:is(
       [data-split-frame],
       :root[data-split-frame-prerendered]
-        :has(> .courses-main-frame [data-split-frame-pane])
+        :has(> .courses-main-frame [data-split-frame-pane]),
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ) {
     --split-frame-page-width: var(--learning-curriculum-width, 400px);
   }
@@ -165,7 +166,8 @@
   :root[data-content-layout="framed"]
     .courses-main-frame:is(
       [data-split-frame],
-      :root[data-split-frame-prerendered] :has([data-split-frame-pane])
+      :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     )[data-learning-frame-reveal]::before {
     --split-frame-space: inherit;
     right: var(--split-frame-space);
@@ -181,7 +183,8 @@
     .courses-app:is(
       [data-split-frame],
       :root[data-split-frame-prerendered]
-        :has(> .courses-main-frame [data-split-frame-pane])
+        :has(> .courses-main-frame [data-split-frame-pane]),
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ):has(> .courses-main-frame[data-learning-frame-reveal])::after {
     opacity: 0;
     transition: opacity 90ms ease-out;
@@ -195,7 +198,9 @@
       :is(
         [data-split-frame],
         :root[data-split-frame-prerendered]
-          :has(> .courses-main-frame [data-split-frame-pane])
+          :has(> .courses-main-frame [data-split-frame-pane]),
+        :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"]
+          *
       )
     )::after {
     content: none;
@@ -206,7 +211,9 @@
       :is(
         [data-split-frame],
         :root[data-split-frame-prerendered]
-          :has(> .courses-main-frame [data-split-frame-pane])
+          :has(> .courses-main-frame [data-split-frame-pane]),
+        :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"]
+          *
       )
     )
     > [data-frame-edge="shell"] {
@@ -216,7 +223,8 @@
   :root[data-content-layout="framed"]
     .courses-main-frame:is(
       [data-split-frame],
-      :root[data-split-frame-prerendered] :has([data-split-frame-pane])
+      :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ) {
     & [data-learning-split-lesson] {
       box-sizing: border-box;
@@ -247,7 +255,8 @@
   :root[data-content-layout="framed"]
     .courses-main-frame:is(
       [data-split-frame],
-      :root[data-split-frame-prerendered] :has([data-split-frame-pane])
+      :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ):has(
       [data-learning-player-motion][data-learning-player-motion="idle"],
       [data-learning-player-motion][data-learning-player-motion="dragging"],
