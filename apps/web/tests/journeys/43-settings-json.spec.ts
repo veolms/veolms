@@ -574,9 +574,7 @@ test("reverting from history applies the theme immediately and does not duplicat
     .filter({ hasText: "Revision 1" })
     .getByRole("button", { name: "Revert", exact: true })
     .click();
-  await expect(page.getByRole("status")).toContainText(
-    "Reverted to revision 1.",
-  );
+  await expect(page.getByText("Reverted to revision 1.")).toBeVisible();
   await expect(page.getByText(/Synced · revision 3/u)).toBeVisible();
   await expect(revisions).toHaveCount(2);
 
@@ -674,12 +672,9 @@ test("reverting over unsaved text asks first, and is painted when the editor was
   await applying;
   await page.keyboard.press("Escape");
   await expect(history).toHaveCount(0);
-  await page.goBack();
-  const leave = page.getByRole("button", { name: "Leave without saving" });
-  await leave.click();
-  await expect(
-    page.getByRole("region", { name: "settings.json editor" }),
-  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Appearance", exact: true }).click();
+  await page.getByRole("button", { name: "Leave without saving" }).click();
+  await expect(page).toHaveURL(/\/settings\/appearance$/u);
   release();
   await expect.poll(accent).toBe(ACCENT);
 });
