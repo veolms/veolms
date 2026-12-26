@@ -152,8 +152,6 @@ export function forgetChatDrafts() {
   holdWhileUnsent();
   drafts = new Map();
   mentioned = new Map();
-  drafts = new Map();
-  mentioned = new Map();
   try {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(MENTIONS_KEY);
