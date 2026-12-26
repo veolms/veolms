@@ -816,7 +816,7 @@ function ChatRow({
                             className="mr-[3px] inline align-[-2px]"
                           />
                           {draft
-                            ? plainPreview(draft)
+                            ? draftPreview(draft)
                             : waitingFilesLabel(draftFiles)}
                         </>
                       ) : draftVoice ? (
