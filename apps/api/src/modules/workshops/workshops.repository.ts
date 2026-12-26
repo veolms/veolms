@@ -428,17 +428,17 @@ const listAggregates = (now: Date) => [
   sql<string | null>`(
     select s.id from workshop_sessions s
     where s.workshop_id = workshops.id and s.ends_at > ${now}
-    order by s.starts_at asc limit 1
+    order by s.starts_at asc, s.id asc limit 1
   )`.as("next_session_id"),
   sql<Date | null>`(
     select s.ends_at from workshop_sessions s
     where s.workshop_id = workshops.id and s.ends_at > ${now}
-    order by s.starts_at asc limit 1
+    order by s.starts_at asc, s.id asc limit 1
   )`.as("next_session_ends_at"),
   sql<WorkshopSessionDelivery | null>`(
     select s.delivery from workshop_sessions s
     where s.workshop_id = workshops.id and s.ends_at > ${now}
-    order by s.starts_at asc limit 1
+    order by s.starts_at asc, s.id asc limit 1
   )`.as("next_session_delivery"),
   sql<number>`(
     select count(*)::int from workshop_sessions s where s.workshop_id = workshops.id
@@ -542,17 +542,47 @@ export async function findRegistration(
     .executeTakeFirst();
 }
 
-/** Locks the workshop row for the rest of the transaction. */
+/** Locks the workshop row for the rest of the transaction; its status now. */
 export async function lockWorkshop(
   database: DatabaseExecutor,
   workshopId: string,
-): Promise<void> {
-  await database
+): Promise<WorkshopRow["status"] | undefined> {
+  const row = await database
+    .selectFrom("workshops")
+    .select("status")
+    .where("id", "=", workshopId)
+    .forUpdate()
+    .executeTakeFirst();
+  return row?.status;
+}
+
+export async function isCancelledMeeting(
+  database: DatabaseExecutor,
+  workshopId: string,
+): Promise<boolean> {
+  const row = await database
     .selectFrom("workshops")
     .select("id")
     .where("id", "=", workshopId)
-    .forUpdate()
+    .where("kind", "=", "meeting")
+    .where("status", "=", "cancelled")
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+/** Sessions of cancelled meetings whose room still runs. */
+export async function listCancelledMeetingRooms(
+  database: DatabaseExecutor,
+): Promise<string[]> {
+  const rows = await database
+    .selectFrom("workshop_sessions as s")
+    .innerJoin("workshops as w", "w.id", "s.workshop_id")
+    .select("s.id")
+    .where("s.live_state", "=", "live")
+    .where("w.kind", "=", "meeting")
+    .where("w.status", "=", "cancelled")
     .execute();
+  return rows.map((row) => row.id);
 }
 
 export async function countActiveRegistrations(
@@ -844,38 +874,6 @@ export async function listRegistrants(
     .execute()) as WorkshopRegistrantRow[];
 }
 
-/** The accounts behind these addresses, deleted ones too (any case). */
-export async function listAccountsByEmails(
-  database: DatabaseExecutor,
-  emails: readonly string[],
-): Promise<
-  Map<string, { id: string; displayName: string; isDeleted: boolean }>
-> {
-  if (emails.length === 0) return new Map();
-  const rows = await database
-    .selectFrom("users")
-    .select([
-      "id",
-      "display_name",
-      "is_deleted",
-      sql<string>`lower(email)`.as("email"),
-    ])
-    .where(sql`lower(email)`, "in", emails)
-    // A live account wins over a deleted one in the map below.
-    .orderBy("is_deleted", "desc")
-    .execute();
-  return new Map(
-    rows.map((row) => [
-      row.email,
-      {
-        id: row.id,
-        displayName: row.display_name,
-        isDeleted: row.is_deleted,
-      },
-    ]),
-  );
-}
-
 export async function findUserIdByEmail(
   database: DatabaseExecutor,
   email: string,
@@ -1074,6 +1072,7 @@ export async function countAllLearners(
 export async function countCourseLearners(
   database: DatabaseExecutor,
   courseIds: readonly string[],
+  now: Date,
 ): Promise<Map<string, number>> {
   if (courseIds.length === 0) return new Map();
   const rows = await database
@@ -1084,12 +1083,48 @@ export async function countCourseLearners(
     .where((eb) =>
       eb.or([
         eb("access_expires_at", "is", null),
-        eb("access_expires_at", ">", new Date()),
+        eb("access_expires_at", ">", now),
       ]),
     )
     .groupBy("course_id")
     .execute();
   return new Map(rows.map((row) => [row.course_id, Number(row.total)]));
+}
+
+/** People registered for a course's workshop who are not in that course. */
+export async function countGuestsOutsideCourse(
+  database: DatabaseExecutor,
+  workshopIds: readonly string[],
+  now: Date,
+): Promise<Map<string, number>> {
+  if (workshopIds.length === 0) return new Map();
+  const rows = await database
+    .selectFrom("workshop_registrations as r")
+    .innerJoin("workshops as w", "w.id", "r.workshop_id")
+    .select(["r.workshop_id", (eb) => eb.fn.countAll<number>().as("total")])
+    .where("r.workshop_id", "in", [...workshopIds])
+    .where("r.cancelled_at", "is", null)
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("enrollments as e")
+            .select("e.id")
+            .whereRef("e.course_id", "=", "w.course_id")
+            .whereRef("e.user_id", "=", "r.user_id")
+            .where("e.status", "=", "active")
+            .where((inner) =>
+              inner.or([
+                inner("e.access_expires_at", "is", null),
+                inner("e.access_expires_at", ">", now),
+              ]),
+            ),
+        ),
+      ),
+    )
+    .groupBy("r.workshop_id")
+    .execute();
+  return new Map(rows.map((row) => [row.workshop_id, Number(row.total)]));
 }
 
 /** One page of the attendance list, with the total for the pager. */
@@ -1203,15 +1238,24 @@ export async function listMeetingInvitees(
     user_id: string;
     display_name: string | null;
     avatar_data_url: string | null;
+    declined_at: Date | null;
   }[]
 > {
   return await database
     .selectFrom("workshop_registrations as r")
     .innerJoin("users as u", "u.id", "r.user_id")
-    .select(["r.user_id", "u.display_name", "u.avatar_data_url"])
+    .select([
+      "r.user_id",
+      "u.display_name",
+      "u.avatar_data_url",
+      "r.declined_at",
+    ])
     .where("r.workshop_id", "=", workshopId)
     .where("r.cancelled_at", "is", null)
     .orderBy("r.registered_at", "asc")
+    // Guests invited together share the time: keep them in one order.
+    .orderBy("u.display_name", "asc")
+    .orderBy("r.user_id", "asc")
     .execute();
 }
 

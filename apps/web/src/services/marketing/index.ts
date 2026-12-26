@@ -17,6 +17,7 @@ export {
   useMarketingOverview,
   useMarketingRecipients,
   useMarketingReport,
+  useMarketingSources,
   usePeopleLists,
   usePeopleOfList,
   useReadyEmailTemplate,

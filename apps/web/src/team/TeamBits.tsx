@@ -1,4 +1,5 @@
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
+import { beneathBackEntry } from "../navigation/useBackDismiss";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import type { Icon } from "@phosphor-icons/react";
@@ -176,8 +177,12 @@ export function RowMenu({
                 role="menuitem"
                 disabled={item.disabled}
                 onClick={() => {
-                  setOpen(false);
-                  item.onSelect();
+                  // The menu's Back entry goes first: a question the choice
+                  // raises would be closed along with it.
+                  beneathBackEntry(() => {
+                    setOpen(false);
+                    item.onSelect();
+                  });
                 }}
                 className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-(--hover) disabled:cursor-default disabled:opacity-50 ${item.danger ? "text-rose-500" : "text-(--text)"}`}
               >

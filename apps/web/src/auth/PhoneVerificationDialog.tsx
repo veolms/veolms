@@ -191,6 +191,16 @@ export default function PhoneVerificationDialog({
     }
   };
 
+  // Closed while the code was being checked: the number is verified all the
+  // same, but the learner no longer asked to go on to paying.
+  const openRef = useRef(true);
+  useEffect(() => {
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, []);
+
   // Sent once, as the pop-up opens (an effect, so once in strict mode too).
   const sentToSavedRef = useRef(false);
   useEffect(() => {
@@ -215,7 +225,7 @@ export default function PhoneVerificationDialog({
           { refresh: true },
         );
       }
-      onVerified();
+      if (openRef.current) onVerified();
     } catch (error) {
       // The server's wording covers every case at length; one line is
       // enough here.

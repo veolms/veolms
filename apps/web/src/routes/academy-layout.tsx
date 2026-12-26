@@ -1062,12 +1062,7 @@ export default function AcademyLayout() {
 
   useEffect(() => {
     const navigateByNumber = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        isEditingShortcutTarget(event.target) ||
-        // With a pop-up open the page behind it takes no keys.
-        isModalOpen()
-      )
+      if (event.defaultPrevented || isEditingShortcutTarget(event.target))
         return;
 
       const cycleDirection =

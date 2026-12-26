@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { useCurrentUser } from "../services/auth";
 import { accountScopedStorageKey } from "../store/accountScopedStorage";
 
@@ -15,28 +15,43 @@ export const UNSAVED_WRITING_SELECTOR = "[data-unsaved-writing]";
 export const isKeptText = (value: unknown): value is string =>
   typeof value === "string";
 
+// The one copy every box on the page reads, so words written to a key late (an
+// edit the server refused) show in whichever box holds that key by now, and
+// only there. It also stands in when browser storage is unavailable.
+const kept = new Map<string, unknown>();
+const listeners = new Set<() => void>();
+
+/** Calls `listener` after every write; returns how to stop. */
+export function subscribeKept(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export function readKept<T>(
   key: string,
   isValid: (value: unknown) => value is T,
 ): T | null {
   if (typeof window === "undefined") return null;
-  try {
-    const value: unknown = JSON.parse(
-      window.sessionStorage.getItem(key) ?? "null",
-    );
-    return isValid(value) ? value : null;
-  } catch {
-    return null;
+  if (!kept.has(key)) {
+    try {
+      kept.set(key, JSON.parse(window.sessionStorage.getItem(key) ?? "null"));
+    } catch {
+      return null;
+    }
   }
+  const value = kept.get(key);
+  return isValid(value) ? value : null;
 }
 
 export function writeKept(key: string, value: unknown) {
+  kept.set(key, value);
   try {
     if (value === null) window.sessionStorage.removeItem(key);
     else window.sessionStorage.setItem(key, JSON.stringify(value));
   } catch {
     // The words stay in memory when browser storage is unavailable.
   }
+  listeners.forEach((listener) => listener());
 }
 
 /** The signed-in account's own key for `key`. */
@@ -51,33 +66,35 @@ export function useKeptWriting<T>(
   isValid: (value: unknown) => value is T,
 ) {
   const key = useAccountKey(name);
-  // Read after mounting: the server's render cannot see the tab's storage.
-  const [value, setValue] = useState<T | null>(null);
-  useEffect(() => {
-    setValue(readKept(key, isValid));
-  }, [key, isValid]);
-
-  const set = useCallback(
-    (next: T | null | ((current: T | null) => T | null)) => {
-      setValue((current) => {
-        const resolved =
-          typeof next === "function"
-            ? (next as (current: T | null) => T | null)(current)
-            : next;
-        writeKept(key, resolved);
-        return resolved;
-      });
-    },
-    [key],
+  const value = useSyncExternalStore(
+    subscribeKept,
+    () => readKept(key, isValid),
+    // The server's render cannot see the tab's storage.
+    () => null,
   );
 
-  /** Puts words the server refused back, also after the box has gone. */
+  const set = useCallback(
+    (next: T | null | ((current: T | null) => T | null)) =>
+      writeKept(
+        key,
+        typeof next === "function"
+          ? (next as (current: T | null) => T | null)(readKept(key, isValid))
+          : next,
+      ),
+    [key, isValid],
+  );
+
+  /**
+   * Puts words the server refused back, for the account that sent them and
+   * also after the box has gone. Newer words stay and are returned.
+   */
   const putBack = useCallback(
-    (refused: T) => {
-      if (readKept(key, isValid) === null) writeKept(key, refused);
-      set((current) => current ?? refused);
+    (refused: T): T | null => {
+      const newer = readKept(key, isValid);
+      if (newer === null) writeKept(key, refused);
+      return newer;
     },
-    [key, isValid, set],
+    [key, isValid],
   );
 
   return [value, set, putBack] as const;

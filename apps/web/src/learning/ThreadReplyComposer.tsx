@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PaperPlaneTiltIcon as PaperPlaneTilt } from "@phosphor-icons/react/PaperPlaneTilt";
 import {
   revokeLocalAttachmentPreview,
@@ -8,7 +8,13 @@ import type { Comment } from "./CommentCard";
 import { CommentFormattingToolbar } from "./CommentFormattingToolbar";
 import { DiscussionAvatar } from "./DiscussionAvatar";
 import { AttachmentComposerPreview } from "./discussion-attachments";
-import { isKeptText, readKept, useAccountKey, writeKept } from "./keptWriting";
+import {
+  isKeptText,
+  readKept,
+  subscribeKept,
+  useAccountKey,
+  writeKept,
+} from "./keptWriting";
 import type { DiscussionFormattingState } from "./discussion-editor/commands";
 import {
   DiscussionEditor,
@@ -16,7 +22,6 @@ import {
 } from "./discussion-editor/DiscussionEditor";
 import {
   createDiscussionDraft,
-  createEmptyDiscussionDraft,
   hasDiscussionDraftContent,
   type DiscussionDraft,
 } from "./discussion-editor/types";
@@ -28,9 +33,7 @@ import {
 const sendingReplies = new Set<string>();
 
 const keptReply = (key: string) =>
-  createDiscussionDraft(
-    (sendingReplies.has(key) ? null : readKept(key, isKeptText)) ?? "",
-  );
+  sendingReplies.has(key) ? null : readKept(key, isKeptText);
 
 const REPLY_PLACEHOLDER_TEXT = "Write a reply…";
 
@@ -77,7 +80,8 @@ export function ThreadReplyComposer({
   onSubmit: (
     draft: DiscussionDraft,
     attachments?: LocalComposerAttachment[],
-    onCreateFailure?: () => void,
+    /** `postId`: the post's server id, which it may have got meanwhile. */
+    onCreateFailure?: (postId: string) => void,
   ) => Promise<boolean> | boolean;
   courseId?: string;
   /** Set for a viewer who may not reply: the box is shown, and reaching
@@ -90,15 +94,23 @@ export function ThreadReplyComposer({
   // The reply is kept per post for the tab, so closing the panel or opening
   // another lesson does not lose it.
   const entryKey = entry.clientId ?? entry.id;
-  const storageKey = useAccountKey(
-    `veolms-reply-draft-${entry.serverId ?? entryKey}`,
-  );
+  const keyBase = useAccountKey("veolms-reply-draft-");
+  const storageKey = `${keyBase}${entry.serverId ?? entryKey}`;
+  // Where a reply waits that was written before the post had its server id.
+  const earlyKey = `${keyBase}${entryKey}`;
+  // A refused reply waits here while another one is in the box.
+  const waitingKey = `${storageKey}-waiting`;
+  const keptDraft = () =>
+    createDiscussionDraft(
+      keptReply(storageKey) ??
+        keptReply(earlyKey) ??
+        keptReply(waitingKey) ??
+        "",
+    );
   // One reply box: this post, for this account. The post's server id may
   // still arrive while a reply is being written.
   const draftOwner = useAccountKey(String(entryKey));
-  const [draft, setDraft] = useState<DiscussionDraft>(() =>
-    keptReply(storageKey),
-  );
+  const [draft, setDraft] = useState<DiscussionDraft>(keptDraft);
   // Swapped while rendering: the editor for another post reads its text as
   // it mounts.
   const [shownOwner, setShownOwner] = useState(draftOwner);
@@ -107,14 +119,11 @@ export function ThreadReplyComposer({
   const [draftRestoreToken, setDraftRestoreToken] = useState(0);
   if (shownOwner !== draftOwner) {
     setShownOwner(draftOwner);
-    setDraft(keptReply(storageKey));
+    setDraft(keptDraft());
     setDraftRestoreToken((current) => current + 1);
   }
-  useEffect(() => {
-    writeKept(storageKey, draft.markdown || null);
-  }, [storageKey, draft]);
   const draftRef = useRef(draft);
-  const entryKeyRef = useRef(entryKey);
+  const draftOwnerRef = useRef(draftOwner);
   const isMountedRef = useRef(false);
   const [replyAttachments, setReplyAttachments] = useState<
     LocalComposerAttachment[]
@@ -128,7 +137,9 @@ export function ThreadReplyComposer({
   const [submitError, setSubmitError] = useState("");
   // The editor is the heaviest part of the panel. Its place is held by a
   // look-alike until the panel has stopped sliding in, or until the reader
-  // goes to write, whichever comes first.
+  // goes to write, whichever comes first. The look-alike takes the typing
+  // until the editor stands there; this is the look-alike once it was used.
+  const usedLookAlikeRef = useRef<HTMLTextAreaElement | null>(null);
   const [editorMounted, setEditorMounted] = useState(
     editorReady && !onGuestIntent,
   );
@@ -148,11 +159,36 @@ export function ThreadReplyComposer({
 
   useEffect(() => {
     draftRef.current = draft;
-  }, [draft]);
+    writeKept(storageKey, draft.markdown || null);
+    if (earlyKey !== storageKey) writeKept(earlyKey, null);
+    // In the box now: it waits no more.
+    if (draft.markdown && draft.markdown === keptReply(waitingKey))
+      writeKept(waitingKey, null);
+  }, [storageKey, earlyKey, waitingKey, draft]);
 
   useEffect(() => {
-    entryKeyRef.current = entryKey;
-  }, [entryKey]);
+    draftOwnerRef.current = draftOwner;
+  }, [draftOwner]);
+
+  // A reply refused after its box had gone comes back to this one while
+  // nothing is written here and no file is chosen for another reply.
+  useEffect(
+    () =>
+      subscribeKept(() => {
+        const returned = keptReply(storageKey);
+        if (!returned || hasDiscussionDraftContent(draftRef.current)) return;
+        if (replyAttachmentsRef.current.length > 0) {
+          // Taken from the box first: each write calls this listener again.
+          writeKept(storageKey, null);
+          writeKept(waitingKey, returned);
+          return;
+        }
+        draftRef.current = createDiscussionDraft(returned);
+        setDraft(draftRef.current);
+        setDraftRestoreToken((current) => current + 1);
+      }),
+    [storageKey, waitingKey],
+  );
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -174,9 +210,25 @@ export function ThreadReplyComposer({
       return [];
     });
     setSubmitError("");
-  }, [entryKey]);
+  }, [draftOwner]);
 
-  useEffect(() => {
+  // The editor gets the words, the cursor and the focus in the same step that
+  // takes the look-alike away: left without a focused field for a moment, the
+  // sheet around it takes the focus for itself, and the next keys are lost.
+  useLayoutEffect(() => {
+    const lookAlike = usedLookAlikeRef.current;
+    if (!editorController || !lookAlike) return;
+    usedLookAlikeRef.current = null;
+    // Letters typed after the editor had read its text.
+    if (editorController.getMarkdown() !== draft.markdown)
+      editorController.insertMarkdown(draft.markdown, {
+        from: 0,
+        to: Infinity,
+      });
+    const cursor = lookAlike.selectionEnd;
+    editorController.insertMarkdown("", { from: cursor, to: cursor });
+  }, [editorController, draft.markdown]);
+  useLayoutEffect(() => {
     if (!editorController || focusRequest <= 0) return;
     editorController.focus();
     onFocusHandled(entry.id, focusRequest);
@@ -191,26 +243,29 @@ export function ThreadReplyComposer({
     setSubmitError("");
     const submittedDraft = draft;
     const submittedAttachments = replyAttachments;
-    const submittedEntryKey = entryKey;
     // A refused reply is kept again, unless something newer is.
-    const keepAgain = () => {
+    const keepAgain = (key = storageKey) => {
       sendingReplies.delete(storageKey);
-      if (readKept(storageKey, isKeptText) === null)
-        writeKept(storageKey, submittedDraft.markdown || null);
+      const newer = readKept(key, isKeptText);
+      if (newer === null) writeKept(key, submittedDraft.markdown || null);
+      else if (newer !== submittedDraft.markdown)
+        writeKept(`${key}-waiting`, submittedDraft.markdown);
     };
     const stillHere = () =>
-      isMountedRef.current && entryKeyRef.current === submittedEntryKey;
+      isMountedRef.current && draftOwnerRef.current === draftOwner;
     sendingReplies.add(storageKey);
     // A reply that failed to post used to leave only a toast: the composer
     // had already been emptied, so the text was gone. Put it back, but only
     // into this thread's composer and only while it is still empty, so it
     // never replaces newer input.
-    const restoreSubmittedReply = () => {
-      if (!stillHere()) {
-        keepAgain();
-        return;
-      }
+    const restoreSubmittedReply = (postId: string) => {
+      restoreInThisBox();
+      // Also kept: the box may be about to go to another account.
+      keepAgain(`${keyBase}${postId}`);
+    };
+    const restoreInThisBox = () => {
       if (
+        !stillHere() ||
         hasDiscussionDraftContent(draftRef.current) ||
         replyAttachmentsRef.current.length > 0
       ) {
@@ -249,9 +304,12 @@ export function ThreadReplyComposer({
       if (readKept(storageKey, isKeptText) === submittedDraft.markdown)
         writeKept(storageKey, null);
       if (stillHere()) {
-        setDraft(createEmptyDiscussionDraft());
+        // One refused while this one was written comes next.
+        const waiting = keptReply(waitingKey);
+        setDraft(createDiscussionDraft(waiting ?? ""));
         setReplyAttachments([]);
-        setComposerKey((k) => k + 1);
+        if (waiting) setDraftRestoreToken((current) => current + 1);
+        else setComposerKey((k) => k + 1);
         setSubmitError("");
       }
     } catch {
@@ -266,30 +324,34 @@ export function ThreadReplyComposer({
   const handleControllerChange = (
     controller: DiscussionEditorController | null,
   ) => {
-    setEditorController(controller);
+    // Not taken back while one editor makes way for another: the look-alike
+    // only stands in for the first.
+    if (controller) setEditorController(controller);
   };
 
   const composerAvatar = currentUser?.avatar || "";
 
   // Sized and set like the empty editor (its measures and its font variable
   // are in `atomic-editor.css`), so nothing moves or changes face when the
-  // editor takes its place. It is a text box
-  // to assistive technology too, and turns into the editor as soon as it is
-  // clicked or tabbed into.
+  // editor takes its place. It turns into the editor as soon as it is clicked
+  // or tabbed into.
   const editorPlaceholder = (
-    <div
-      role="textbox"
-      tabIndex={0}
+    <textarea
+      rows={1}
+      readOnly={Boolean(onGuestIntent)}
       data-thread-reply-editor-placeholder
-      aria-multiline="true"
       aria-label={`Reply to ${entry.name}`}
-      aria-placeholder={REPLY_PLACEHOLDER_TEXT}
+      placeholder={REPLY_PLACEHOLDER_TEXT}
+      value={draft.markdown}
+      onChange={(event) => setDraft(createDiscussionDraft(event.target.value))}
       onClick={openEditor}
-      onFocus={onGuestIntent ? undefined : openEditor}
-      className="min-h-11 w-full cursor-text px-4 py-2.5 font-(family-name:--app-font-family) text-[0.9375rem] leading-[1.6] text-(--muted) outline-none"
-    >
-      {REPLY_PLACEHOLDER_TEXT}
-    </div>
+      onFocus={(event) => {
+        if (onGuestIntent) return;
+        usedLookAlikeRef.current = event.currentTarget;
+        openEditor();
+      }}
+      className="block max-h-53 min-h-11 w-full resize-none border-0 bg-transparent px-4 py-2.5 font-(family-name:--app-font-family) text-[0.9375rem] leading-[1.6] text-(--text) outline-none [scrollbar-width:none] field-sizing-content placeholder:text-(--muted) placeholder:opacity-100"
+    />
   );
 
   return (
@@ -302,35 +364,38 @@ export function ThreadReplyComposer({
       }
       className={className}
     >
-      {editorMounted ? (
-        <DiscussionEditor
-          documentId={
-            draftRestoreToken === 0
-              ? `thread-reply-${entry.id}`
-              : `thread-reply-${entry.id}-restored-${draftRestoreToken}`
-          }
-          resetToken={composerKey}
-          value={draft}
-          label={`Reply to ${entry.name}`}
-          placeholderText={REPLY_PLACEHOLDER_TEXT}
-          autoGrow
-          courseId={courseId}
-          mentionsEnabled={true}
-          fallback={editorPlaceholder}
-          onChange={setDraft}
-          onControllerChange={handleControllerChange}
-          onFormattingStateChange={setFormattingState}
-          onAttachmentError={(message) => setSubmitError(message ?? "")}
-          onAttachmentSelected={(attachment) => {
-            setReplyAttachments((prev) => [...prev, attachment]);
-          }}
-          // Enter posts the reply (Shift+Enter for a new line), as in the
-          // lesson's comment box.
-          onSubmitShortcut={() => void submit()}
-        />
-      ) : (
-        editorPlaceholder
-      )}
+      {/* Both in one place: the look-alike stays until the editor is ready. */}
+      <div className="grid *:col-start-1 *:row-start-1 *:min-w-0">
+        {editorMounted && (
+          <div className={editorController ? undefined : "invisible"}>
+            <DiscussionEditor
+              documentId={
+                draftRestoreToken === 0
+                  ? `thread-reply-${entry.id}`
+                  : `thread-reply-${entry.id}-restored-${draftRestoreToken}`
+              }
+              resetToken={composerKey}
+              value={draft}
+              label={`Reply to ${entry.name}`}
+              placeholderText={REPLY_PLACEHOLDER_TEXT}
+              autoGrow
+              courseId={courseId}
+              mentionsEnabled={true}
+              onChange={setDraft}
+              onControllerChange={handleControllerChange}
+              onFormattingStateChange={setFormattingState}
+              onAttachmentError={(message) => setSubmitError(message ?? "")}
+              onAttachmentSelected={(attachment) => {
+                setReplyAttachments((prev) => [...prev, attachment]);
+              }}
+              // Enter posts the reply (Shift+Enter for a new line), as in the
+              // lesson's comment box.
+              onSubmitShortcut={() => void submit()}
+            />
+          </div>
+        )}
+        {!editorController && editorPlaceholder}
+      </div>
       <AttachmentComposerPreview
         attachments={replyAttachments}
         onRemove={(id) => {

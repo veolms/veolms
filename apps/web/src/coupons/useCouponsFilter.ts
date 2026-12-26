@@ -110,7 +110,9 @@ export function useCouponsFilter({ enabled }: { enabled: boolean }) {
   );
 
   // A coupon starts or ends while the page is open: only then is the list
-  // read again, so its status, the counts and the filters still agree.
+  // read again, so its status, the counts and the filters still agree. With a
+  // status filter it may be one that is not in the list yet.
+  const hiddenMayTurn = filters.status.selected.length > 0;
   const checkedAt = useRef(Date.now());
   useEffect(() => {
     const timer = setInterval(() => {
@@ -121,10 +123,10 @@ export function useCouponsFilter({ enabled }: { enabled: boolean }) {
           getCouponStatus(coupon, now),
       );
       checkedAt.current = now;
-      if (turned) void refetch();
+      if (turned || (hiddenMayTurn && !document.hidden)) void refetch();
     }, STATUS_CLOCK_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [coupons, refetch]);
+  }, [coupons, hiddenMayTurn, refetch]);
 
   return {
     ...list,

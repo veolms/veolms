@@ -51,7 +51,14 @@ export function useSidePanelSwipe(step: SidePanelStep | undefined) {
       surface.style.transform = dx ? `translate3d(${dx}px,0,0)` : "";
     };
 
+    /** The gesture is over without a step: the sheet goes back. */
+    const cancel = () => {
+      if (gesture?.axis === "x") setOffset(0, true);
+      gesture = null;
+    };
+
     const onTouchStart = (event: TouchEvent) => {
+      cancel();
       const touch = event.touches[0];
       const target = event.target as Element | null;
       gesture =
@@ -68,7 +75,8 @@ export function useSidePanelSwipe(step: SidePanelStep | undefined) {
     const onTouchMove = (event: TouchEvent) => {
       const touch = event.touches[0];
       const current = stepRef.current;
-      if (!gesture || !touch || !current || event.touches.length !== 1) return;
+      if (event.touches.length !== 1) cancel();
+      if (!gesture || !touch || !current) return;
       const dx = touch.clientX - gesture.x;
       const dy = touch.clientY - gesture.y;
       if (gesture.axis === null) {
@@ -114,12 +122,12 @@ export function useSidePanelSwipe(step: SidePanelStep | undefined) {
       passive: false,
     });
     win.addEventListener("touchend", onTouchEnd, { capture: true });
-    win.addEventListener("touchcancel", onTouchEnd, { capture: true });
+    win.addEventListener("touchcancel", cancel, { capture: true });
     return () => {
       surface.removeEventListener("touchstart", onTouchStart);
       win.removeEventListener("touchmove", onTouchMove, { capture: true });
       win.removeEventListener("touchend", onTouchEnd, { capture: true });
-      win.removeEventListener("touchcancel", onTouchEnd, { capture: true });
+      win.removeEventListener("touchcancel", cancel, { capture: true });
     };
   }, [surface]);
 

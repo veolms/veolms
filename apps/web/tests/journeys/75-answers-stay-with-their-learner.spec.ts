@@ -143,13 +143,8 @@ test("a quiz stays open when the connection drops while the page gets other part
   await expect(page.getByRole("menuitem", { name: "Logout" })).toBeVisible();
 });
 
-test("code typed on a shared computer is not shown to the next learner", async ({
-  page,
-  context,
-  academy,
-}) => {
-  // The lab's code editor is built on first use by the dev server.
-  test.setTimeout(300_000);
+/** A coding lab on a course's first lesson, and how its page is opened. */
+async function doubleItLab(page: Page, academy: Academy) {
   const course = await academy.createCourse({ pricing: "free" });
   const response = await fetch(`${CONTROL_URL}/note-labs`, {
     method: "POST",
@@ -175,6 +170,17 @@ test("code typed on a shared computer is not shown to the next learner", async (
     await page.getByRole("menuitem", { name: "Coding practice" }).click();
     await expect(code).toBeVisible({ timeout: 90_000 });
   };
+  return { course, code, openLab };
+}
+
+test("code typed on a shared computer is not shown to the next learner", async ({
+  page,
+  context,
+  academy,
+}) => {
+  // The lab's code editor is built on first use by the dev server.
+  test.setTimeout(300_000);
+  const { course, code, openLab } = await doubleItLab(page, academy);
 
   const first = await academy.signedInLearner("labfirst");
   await academy.giveCourse(first, course);

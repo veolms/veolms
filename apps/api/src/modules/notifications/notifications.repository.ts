@@ -10,6 +10,7 @@ import type {
   NotificationDeliveryLane,
   NotificationDeliveryTable,
 } from "@veolms/database";
+import { QUIET_HOURS_URGENT_TYPES } from "@veolms/contracts";
 import { sql, type Kysely, type Selectable } from "kysely";
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
 import { escapeLikePattern } from "../../lib/like-pattern.ts";
@@ -352,6 +353,7 @@ export async function createNotification(
       title: input.title,
       body: input.body,
       deep_link: input.deepLink,
+      breaks_quiet_hours: QUIET_HOURS_URGENT_TYPES.includes(input.type),
       read_at: null,
       archived_at: null,
     })
@@ -373,6 +375,25 @@ export async function createNotification(
     .where("type", "=", input.type)
     .executeTakeFirstOrThrow();
   return existing.id;
+}
+
+/** Which of these people were sent a calendar entry for this workshop. */
+export async function listCalendarInvitedUserIds(
+  database: DatabaseExecutor,
+  workshopId: string,
+  userIds: readonly string[],
+): Promise<Set<string>> {
+  const rows = await database
+    .selectFrom("notification_deliveries as d")
+    .innerJoin("notifications as n", "n.id", "d.notification_id")
+    .select("n.recipient_user_id")
+    .distinct()
+    .where("n.recipient_user_id", "in", [...userIds])
+    .where("d.channel", "=", "email")
+    .where("d.status", "=", "sent")
+    .where(sql<string>`d.payload->'calendar'->>'workshopId'`, "=", workshopId)
+    .execute();
+  return new Set(rows.map((row) => row.recipient_user_id));
 }
 
 export async function createDelivery(
@@ -483,6 +504,7 @@ export async function claimEmailDeliveries(
               select 1
               from notifications n
               where n.id = notification_deliveries.notification_id
+                and not n.breaks_quiet_hours
                 and (
                   exists (
                     select 1

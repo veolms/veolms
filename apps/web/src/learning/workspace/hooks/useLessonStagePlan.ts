@@ -372,7 +372,15 @@ export function useLessonStagePlan({
       return "article" in stage
         ? {
             ...stage,
-            refusedPrompts: { 401: loginPrompt, 403: accessPrompt },
+            refusedPrompts: {
+              401: loginPrompt,
+              403: accessPrompt,
+              viewerAccess: [
+                isAuthenticated,
+                courseAccessQuery.data?.access === "full",
+                courseAccessQuery.data?.openSectionIds,
+              ].join(),
+            },
           }
         : stage;
     }
@@ -434,7 +442,9 @@ export function useLessonStagePlan({
     };
   }, [
     cannotStream,
+    courseAccessQuery.data?.access,
     courseAccessQuery.data?.openSectionIds,
+    isAuthenticated,
     courseOverview?.course?.id,
     courseUnavailable,
     lessonDescriptionState,

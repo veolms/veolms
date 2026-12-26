@@ -1128,7 +1128,6 @@ export function CoursesPage({
     username,
     prepareCourseEditorEdit,
     role,
-    setRole,
     setSidebarMode,
     sidebarWidth,
     setTheme,

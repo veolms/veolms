@@ -50,6 +50,15 @@ function keepSavedQuiz(qc: QueryClient, quiz: Quiz) {
   );
 }
 
+/**
+ * A question was taken out or came back: the quiz is read again, and with it
+ * the quiz list, whose rows count the questions.
+ */
+export function refreshQuizQuestions(qc: QueryClient, quizId: string) {
+  void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+  return qc.invalidateQueries({ queryKey: quizKeys.detail(quizId) });
+}
+
 export function useCreateQuiz() {
   const qc = useQueryClient();
   return useMutation({
@@ -124,8 +133,7 @@ export function useDeleteQuizQuestion() {
     // cache replaced the quiz with `{ success: true }` and the builder
     // crashed on its next render.
     onSuccess: (_data, vars) => {
-      void qc.invalidateQueries({ queryKey: quizKeys.detail(vars.quizId) });
-      void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+      void refreshQuizQuestions(qc, vars.quizId);
     },
   });
 }
@@ -320,7 +328,7 @@ export function useRestoreQuizQuestion() {
       questionId: string;
     }) => quizzesService.restoreQuestion(quizId, questionId),
     onSuccess: (_data, vars) => {
-      void qc.invalidateQueries({ queryKey: quizKeys.detail(vars.quizId) });
+      void refreshQuizQuestions(qc, vars.quizId);
     },
   });
 }

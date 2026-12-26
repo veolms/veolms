@@ -51,12 +51,17 @@ function handleKeyDown(event: KeyboardEvent) {
 
   if (event.key !== "Tab") return;
   const active = document.activeElement;
-  // In a menu of its own, drawn elsewhere on the page: left to that menu.
-  if (active && active !== document.body && !top.element.contains(active))
-    return;
-  const items = [
-    ...top.element.querySelectorAll<HTMLElement>(FOCUSABLE),
-  ].filter((item) => item.getClientRects().length > 0);
+  // A calendar opened from here is drawn elsewhere on the page and keeps the
+  // keyboard too; a menu does that by itself.
+  let holder: Element = top.element;
+  if (active && active !== document.body && !holder.contains(active)) {
+    const popUp = active.closest("[role=dialog]");
+    if (!popUp || popUp.contains(holder)) return;
+    holder = popUp;
+  }
+  const items = [...holder.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (item) => item.getClientRects().length > 0,
+  );
   const first = items[0];
   const last = items[items.length - 1];
   if (!first || !last) {
@@ -65,7 +70,7 @@ function handleKeyDown(event: KeyboardEvent) {
   }
   const atEdge =
     active === (event.shiftKey ? first : last) ||
-    active === top.element ||
+    active === holder ||
     active === document.body;
   if (!atEdge) return;
   event.preventDefault();

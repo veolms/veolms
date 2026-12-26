@@ -23,6 +23,7 @@ import {
 } from "../services/tasks";
 import { SupportComposer } from "../support/SupportComposer";
 import { useAccountKey } from "../learning/keptWriting";
+import { useAuthStore } from "../store/auth.store";
 import { useSupportDraft } from "../support/useSupportDraft";
 import { describeTaskEvent } from "./taskCatalog";
 import {
@@ -63,6 +64,7 @@ type Entry =
  */
 export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
   const { task } = detail;
+  const viewerId = useAuthStore((state) => state.user?.id);
   const entries = useMemo<Entry[]>(() => {
     // Comments and files have their own card; their event would repeat them.
     const lines: Entry[] = detail.events
@@ -96,7 +98,7 @@ export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
           ),
         )}
       </ol>
-      <CommentBox key={task.id} taskId={task.id} />
+      <CommentBox key={`${viewerId}:${task.id}`} taskId={task.id} />
     </section>
   );
 }

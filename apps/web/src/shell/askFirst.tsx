@@ -1,6 +1,7 @@
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 
+import { authStore, useAuthStore } from "../store/auth.store";
 import { ConfirmActionModal } from "./ConfirmActionModal";
 
 export interface Question {
@@ -28,7 +29,15 @@ const subscribe = (listener: () => void) => {
  * the time the person answers.
  */
 export function askFirst(question: Question, onConfirm: () => void) {
-  show({ ...question, onConfirm });
+  const asker = authStore.getState().user?.id;
+  show({
+    ...question,
+    // It runs a moment after the answer, once the pop-up's Back entry is gone:
+    // never for an account signed in meanwhile.
+    onConfirm: () => {
+      if (authStore.getState().user?.id === asker) onConfirm();
+    },
+  });
 }
 
 /** Draws the question. Once, in the shell. */
@@ -38,6 +47,10 @@ export function AskFirstHost() {
     () => asked,
     () => null,
   );
+  // Asked of one account, so never answered as another: signing in as someone
+  // else in another tab takes the question away.
+  const accountId = useAuthStore((state) => state.user?.id);
+  useEffect(() => () => show(null), [accountId]);
   if (!question) return null;
   return (
     <ConfirmActionModal

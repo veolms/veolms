@@ -96,7 +96,7 @@ export function SupportMessageEditor({
               }`}
             >
               {saving ? "Saving…" : "Save"}
-              <kbd className="ml-1.5 font-sans text-[0.68rem] opacity-70 pointer-coarse:hidden">
+              <kbd className="ml-1.5 [font-family:inherit] text-[0.68rem] opacity-70 pointer-coarse:hidden">
                 ⌘↵
               </kbd>
             </button>

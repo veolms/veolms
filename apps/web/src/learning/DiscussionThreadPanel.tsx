@@ -995,7 +995,7 @@ function ThreadSlide({
   const handleAddReply = async (
     draft: DiscussionDraft,
     attachments?: LocalComposerAttachment[],
-    onCreateFailure?: () => void,
+    onCreateFailure?: (postId: string) => void,
   ): Promise<boolean> => {
     if (isBackendMode) {
       const localAttachments = [...(attachments ?? [])];
@@ -1011,17 +1011,22 @@ function ThreadSlide({
         clientId: replyClientId,
         attachments: localAttachments.map(toInteractionAttachment),
         localAttachments,
-        dispatch: (parentServerId, replyPayload) =>
-          createReplyMutation.mutateAsync({
-            ...replyPayload,
-            __serverThreadId: parentServerId,
-            __clientId: replyClientId,
-            __localAttachments: localAttachments,
-          }),
-        onFailure: () => {
-          onCreateFailure?.();
-          onReplyCreateError?.();
+        dispatch: async (parentServerId, replyPayload) => {
+          try {
+            return await createReplyMutation.mutateAsync({
+              ...replyPayload,
+              __serverThreadId: parentServerId,
+              __clientId: replyClientId,
+              __localAttachments: localAttachments,
+            });
+          } catch (error) {
+            // Here, not in `onFailure`: that is not called once the session
+            // has ended, which is one of the ways a reply is refused.
+            onCreateFailure?.(parentServerId);
+            throw error;
+          }
         },
+        onFailure: onReplyCreateError,
       });
       return true;
     }
@@ -1797,8 +1802,16 @@ function ThreadReplyEntry({
   const [updateError, setUpdateError] = useState("");
   const replyClientId = getClientEntityId(reply);
   const replyServerId = getServerEntityId(reply);
-  const { editing, editDraft, editUnsaved, setEditText, putEditBack } =
-    useKeptReplyEdit(reply);
+  const {
+    editing,
+    editDraft,
+    editUnsaved,
+    editorRound,
+    editorFocus,
+    setEditText,
+    typeEdit,
+    putEditBack,
+  } = useKeptReplyEdit(reply);
   const [whoReactedOpen, setWhoReactedOpen] = useState(false);
   const deletion = useOptimisticDeletion("reply", replyClientId, replyServerId);
   const isEditing = optimisticEditCoordinator.isEditing("reply", replyClientId);
@@ -1931,12 +1944,13 @@ function ThreadReplyEntry({
               {editing && canParticipate ? (
                 <div data-unsaved-writing={editUnsaved || undefined}>
                   <InlineEditForm
-                    documentId={`thread-reply-edit-${reply.id}`}
+                    documentId={`thread-reply-edit-${reply.id}-${editorRound}`}
+                    autoFocus={editorFocus}
                     label={`Edit reply by ${reply.name}`}
                     value={editDraft}
                     courseId={courseId}
                     mentionsEnabled={true}
-                    onChange={(value) => setEditText(value.markdown)}
+                    onChange={(value) => typeEdit(value.markdown)}
                     onCancel={() => {
                       setEditText(null);
                       setUpdateError("");

@@ -156,7 +156,7 @@ export function KeptWorkNotice({
             className="h-8 px-3"
             variant="quiet"
             elevation="flat"
-            onClick={() => askThrowAway(drafts.keepTheirs)}
+            onClick={() => askThrowAway(() => drafts.keepTheirs(clashes))}
           >
             Keep theirs
           </Button>
@@ -189,7 +189,9 @@ export function KeptWorkNotice({
                   className="h-8 px-3"
                   variant="quiet"
                   elevation="flat"
-                  onClick={() => askThrowAway(() => drafts.forget(records))}
+                  onClick={() =>
+                    askThrowAway(() => drafts.forget(records, true))
+                  }
                 >
                   Discard
                 </Button>

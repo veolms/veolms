@@ -192,7 +192,7 @@ export function createStudentsService({
 
     // The totals describe the whole filtered population, so only the first
     // page carries them; later pages would recount the same rows.
-    const [rows, totalCount, listTotals] = await Promise.all([
+    const [rows, listTotals] = await Promise.all([
       studentsRepo.listStudentsPaginated(database, {
         ...filters,
         cursor: query.cursor,
@@ -201,11 +201,9 @@ export function createStudentsService({
       }),
       query.cursor
         ? undefined
-        : studentsRepo.countTotalStudents(database, filters),
-      query.cursor
-        ? undefined
         : studentsRepo.getStudentListTotals(database, filters),
     ]);
+    const totalCount = listTotals?.matchingStudents;
     const totals = listTotals && {
       activeLearnersCount: listTotals.activeLearners,
       totalEnrollmentsCount: listTotals.enrollments,

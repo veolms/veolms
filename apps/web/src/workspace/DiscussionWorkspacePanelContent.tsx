@@ -224,15 +224,22 @@ function PanelEditForm({
     () => readKept(keptKey, isKeptText) ?? initialContent,
   );
   const draft = createDiscussionDraft(text);
+  // Back to the first words is a change too once others were sent: the page
+  // can go on showing the first ones for a moment after the save.
+  const sent = useRef(false);
   const change = (next: string) => {
     setText(next);
-    writeKept(keptKey, next === initialContent ? null : next);
+    const unchanged = next === initialContent && !sent.current && !saving;
+    writeKept(keptKey, unchanged ? null : next);
   };
   const save = () => {
     const content = draft.markdown.trim();
     if (!hasDiscussionDraftContent(draft) || saving) return;
-    if (content === initialContent.trim()) onCancel();
-    else onSave(content);
+    if (content === initialContent.trim() && !sent.current) onCancel();
+    else {
+      sent.current = true;
+      onSave(content);
+    }
   };
   const onKeyDownCapture = (event: ReactKeyboardEvent) => {
     if (event.key === "Escape") {
@@ -768,21 +775,35 @@ export function DiscussionPanelContent({
     // Only when another post, its replies or the end of an edit bring it up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [card.id, currentUser?.id, hasPost, replyIds, editing, editingReplyId]);
+  const editKey = accountKey(
+    activeEditingReplyId
+      ? keptReplyEdit(activeEditingReplyId)
+      : keptPostEdit(card.id),
+  );
   const stopEditing = () => {
-    writeKept(
-      accountKey(
-        activeEditingReplyId
-          ? keptReplyEdit(activeEditingReplyId)
-          : keptPostEdit(card.id),
-      ),
-      null,
-    );
+    writeKept(editKey, null);
     setEditingReplyId(null);
     if (editing) onEditingChange(false);
   };
-  const afterEdit = {
-    onSuccess: () => {
-      stopEditing();
+  // The edit on screen, null once the panel has gone.
+  const openEditRef = useRef<string | null>(null);
+  useEffect(() => {
+    openEditRef.current = editKey;
+    return () => {
+      openEditRef.current = null;
+    };
+  }, [editKey]);
+  // Awaited, not given to `mutate` as callbacks: those are dropped when the
+  // panel is closed before the answer.
+  const saveEdit = async (saving: Promise<unknown>) => {
+    const submitted = readKept(editKey, isKeptText);
+    try {
+      await saving;
+      // Words typed since then are not saved yet: they stay.
+      if (readKept(editKey, isKeptText) === submitted) {
+        if (openEditRef.current === editKey) stopEditing();
+        else writeKept(editKey, null);
+      }
       setNotice?.("Changes saved");
       if (threadId) {
         void queryClient.invalidateQueries({
@@ -795,8 +816,9 @@ export function DiscussionPanelContent({
         });
       }
       refreshAfterChange();
-    },
-    onError: () => setNotice?.("Couldn't save your changes"),
+    } catch {
+      setNotice?.("Couldn't save your changes");
+    }
   };
   const editHandlers: PanelEditHandlers = {
     saving:
@@ -804,14 +826,16 @@ export function DiscussionPanelContent({
     onCancel: stopEditing,
     onSave: (content) => {
       if (activeEditingReplyId) {
-        updateReply.mutate(
-          { replyId: activeEditingReplyId, payload: { content } },
-          afterEdit,
+        void saveEdit(
+          updateReply.mutateAsync({
+            replyId: activeEditingReplyId,
+            payload: { content },
+          }),
         );
       } else if (isNote) {
-        updateNote.mutate({ content }, afterEdit);
+        void saveEdit(updateNote.mutateAsync({ content }));
       } else {
-        updateThread.mutate({ content }, afterEdit);
+        void saveEdit(updateThread.mutateAsync({ content }));
       }
     },
     // The note's pictures go with its document, so one pasted in the edit
@@ -819,8 +843,8 @@ export function DiscussionPanelContent({
     onSaveDoc: (draft) => {
       const doc = draft.noteDoc;
       if (!doc) return;
-      updateNote.mutate(
-        {
+      void saveEdit(
+        updateNote.mutateAsync({
           noteId: card.id,
           payload: { doc },
           __optimistic: {
@@ -839,8 +863,7 @@ export function DiscussionPanelContent({
               attachments: [...(draft.noteAttachments ?? [])],
             },
           },
-        },
-        afterEdit,
+        }),
       );
     },
   };
@@ -1335,11 +1358,7 @@ export function DiscussionPanelContent({
             replyFlash
               ? "after:opacity-100 after:duration-200"
               : "after:opacity-0 after:duration-700"
-          } ${
-            variant === "phone"
-              ? "pb-[max(0.75rem,var(--app-safe-area-bottom,0px))]"
-              : ""
-          }`}
+          } ${variant === "phone" ? "pb-3" : ""}`}
         >
           {isLocked ? (
             <p className="m-0 flex items-center justify-center gap-2 px-4 py-4 text-xs font-semibold text-(--muted)">
@@ -1359,7 +1378,9 @@ export function DiscussionPanelContent({
               onRequestFocus={() =>
                 setComposerFocusRequest((request) => request + 1)
               }
-              onFocusHandled={() => undefined}
+              // Once only: asked for again at each drawing of the panel, the
+              // focus would leave an edit being typed.
+              onFocusHandled={() => setComposerFocusRequest(0)}
               onSubmit={submitReply}
               courseId={card.courseId || undefined}
               className="grid grid-rows-[auto_auto] overflow-hidden bg-(--surface) transition-colors duration-150 focus-within:bg-[color-mix(in_srgb,var(--surface)_92%,var(--canvas))]"

@@ -12,6 +12,7 @@ import {
 } from "../../components/SidePanel";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import { useSupportTicket } from "../../services/support";
+import { useAuthStore } from "../../store/auth.store";
 import { useRefreshAfterRead } from "../SupportTicketView";
 import { StaffReplyBox } from "./StaffReplyBox";
 import { StaffTicketView } from "./StaffTicketView";
@@ -75,6 +76,7 @@ function PanelContent({
   onOpenRepeat: (ticketId: string) => void;
 }) {
   const ticket = useSupportTicket(ticketId, { asStaff: true });
+  const viewerId = useAuthStore((state) => state.user?.id);
   useRefreshAfterRead(ticket.data);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [openField, setOpenField] = useState<TicketField | null>(null);
@@ -156,7 +158,7 @@ function PanelContent({
       </div>
       {ticket.data ? (
         <StaffReplyBox
-          key={ticket.data.id}
+          key={`${viewerId}:${ticket.data.id}`}
           ticket={ticket.data}
           canReply={canManage}
         />

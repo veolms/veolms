@@ -16,6 +16,7 @@ import { useBesidePanel } from "../courses/course-edit/besidePanel";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import {
   useCourseCertificates,
+  useIssueCertificate,
   useRestoreCertificate,
   useRevokeCertificate,
 } from "../services/certificates";
@@ -56,6 +57,12 @@ export function CourseCertificatesSection({
   const [rowError, setRowError] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(false);
   useBesidePanel(issuing);
+  const issue = useIssueCertificate(courseId);
+  const closeIssue = () => {
+    setIssuing(false);
+    // A failure seen is done with; one still to come is kept for next time.
+    if (!issue.isPending) issue.reset();
+  };
   const [frame, setFrame] = useState<Element | null>(null);
   const findFrame = useCallback(
     (section: HTMLElement | null) =>
@@ -307,15 +314,16 @@ export function CourseCertificatesSection({
         ? createPortal(
             <SidePanel
               itemId={issuing ? "new" : null}
-              onClose={() => setIssuing(false)}
+              onClose={closeIssue}
               onReopen={() => setIssuing(true)}
               noun="certificate"
               storageKey="veolms-certificate-panel-width"
               wideList
             >
-              <CloseOnBack open={issuing} onDismiss={() => setIssuing(false)} />
+              <CloseOnBack open={issuing} onDismiss={closeIssue} />
               <IssueCertificateForm
                 courseId={courseId}
+                issue={issue}
                 onIssued={(name) =>
                   setIssuedNote(
                     `Issued ${name}'s certificate. They are emailed the PDF.`,

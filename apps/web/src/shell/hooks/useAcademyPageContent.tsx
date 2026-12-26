@@ -30,7 +30,7 @@ import { CreatorDashboardSkeleton } from "../../home/creator/CreatorDashboardSke
 import { LearnerHomeContent } from "../LearnerHomeContent";
 import { COURSE_OVERVIEW_CHUNK_URL_PLACEHOLDER } from "../../routing/routeChunkPreloads";
 import { ChunkStylesheets } from "../../routing/ChunkStylesheets";
-import { isStaffRole, getWorkspaceRoleStorageKey } from "../workspaceRole";
+import { isStaffRole } from "../workspaceRole";
 import { useAcademyRouteGuardState } from "../../routing/RouteGuards";
 import { NAVIGATION_PERMISSIONS } from "../navigationPermissions";
 import { SIDEBAR_DEFAULT_WIDTH } from "../sidebarPreferences";
@@ -118,7 +118,6 @@ export interface UseAcademyPageContentArgs {
   username: string | undefined;
   prepareCourseEditorEdit: (course: Course) => void;
   role: CourseRole;
-  setRole: Dispatch<SetStateAction<CourseRole>>;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode>>;
   sidebarWidth: number;
   setTheme: Dispatch<SetStateAction<ThemePreference>>;
@@ -251,7 +250,6 @@ export function useAcademyPageContent({
   username,
   prepareCourseEditorEdit,
   role,
-  setRole,
   setSidebarMode,
   sidebarWidth,
   setTheme,
@@ -560,12 +558,6 @@ export function useAcademyPageContent({
             sessionPending={discussionsWhileSessionPending}
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
-            onSignOut={() => {
-              localStorage.removeItem(
-                getWorkspaceRoleStorageKey(activeUser?.id),
-              );
-              setRole("student");
-            }}
           />
         </Suspense>
       );

@@ -113,6 +113,15 @@ export function randomShortPath(length = 6): string {
   return path;
 }
 
+// Only what the alphabet can spell (it has no i, l or o).
+const RUDE_WORDS =
+  /fuc|fuk|fck|cum|cunt|cnt|sex|s3x|ass|a55|azz|fag|fgt|ngr|kkk|rape|wank|twat|dck|sht/u;
+
+/** Whether a made-up path reads as something rude. */
+export function isRudePath(path: string): boolean {
+  return RUDE_WORDS.test(path);
+}
+
 /**
  * Why a destination is refused, or null when it is fine: https only, a real
  * host name, no user name or password in it, and not this site or its API
@@ -153,6 +162,19 @@ export function checkDestination(
 /** A destination given as a path: a page on this site. */
 export function isPageDestination(value: string): boolean {
   return value.trim().startsWith("/");
+}
+
+/**
+ * Browsers keep a 301 for good, so a later change or pause of a link to our
+ * own page would not reach them: only other sites get one.
+ */
+export function redirectStatusOf(link: {
+  destination: string;
+  redirect_status: number;
+}): 301 | 302 {
+  return link.redirect_status === 301 && !isPageDestination(link.destination)
+    ? 301
+    : 302;
 }
 
 /**

@@ -14,6 +14,7 @@ import type {
   StudentListResponse,
 } from "@veolms/contracts";
 import { grantPlatformRole } from "@veolms/database";
+import { sql } from "kysely";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import {
@@ -388,4 +389,66 @@ test("an instructor's coupon search and counts hold only their own coupons", asy
   ]);
   assert.equal(page.matchingCount, 2);
   assert.equal(page.summary!.totalCount, 2);
+});
+
+test("the average is over the same students as the progress it adds up", async () => {
+  // Two who have finished a course; only one matches the search at first.
+  const search = `raced${process.pid}`;
+  const course = await createCourse(flow, { lessons: [{}] });
+  const [early, late] = [crypto.randomUUID(), crypto.randomUUID()];
+  await db
+    .insertInto("users")
+    .values(
+      [
+        { id: early, username: `${search}_early`, display_name: search },
+        { id: late, username: `later${process.pid}`, display_name: "Later" },
+      ].map((user) => ({ ...user, email: `${user.username}@flow.test` })),
+    )
+    .execute();
+  await db
+    .insertInto("enrollments")
+    .values(
+      [early, late].map((userId) => ({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        course_id: course.id,
+        order_id: null,
+        status: "active" as const,
+        source: "admin_grant" as const,
+        access_expires_at: null,
+      })),
+    )
+    .execute();
+  await db
+    .insertInto("learning_progress")
+    .values(
+      [early, late].map((userId) => ({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        course_id: course.id,
+        lesson_id: course.lessons[0]!.id,
+        progress_percent: 100,
+        position_seconds: null,
+        position_updated_at: null,
+      })),
+    )
+    .execute();
+
+  // The progress cannot be read until the second one matches too.
+  let asked: Promise<StudentListResponse>;
+  await db.transaction().execute(async (trx) => {
+    await sql`lock table learning_progress in access exclusive mode`.execute(
+      trx,
+    );
+    asked = firstPage<StudentListResponse>(admin, "/v1/students", { search });
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await trx
+      .updateTable("users")
+      .set({ display_name: `${search} too` })
+      .where("id", "=", late)
+      .execute();
+  });
+  const page = await asked!;
+  assert.equal(page.totals?.averageProgressPercent, 100);
+  assert.equal(page.totalCount, page.totals?.activeLearnersCount);
 });

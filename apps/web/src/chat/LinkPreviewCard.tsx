@@ -85,7 +85,10 @@ export function LinkPreviewCard({ text }: { text: string }) {
     };
   }, [url]);
 
-  if (!preview || (!preview.title && !preview.description && !preview.imageUrl)) {
+  if (
+    !preview ||
+    (!preview.title && !preview.description && !preview.imageUrl)
+  ) {
     return null;
   }
 

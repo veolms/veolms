@@ -403,6 +403,8 @@ export async function countTotalStudents(
  * and each student's progress is worked out and rounded as the service does
  * it for a row (`resolveCourseProgressPercent`), so these are what adding
  * up all the rows gives. `floor(x + 0.5)` is JavaScript's `Math.round`.
+ * How many students match comes from the same statement, so the average is
+ * never over a count read at another moment.
  */
 export async function getStudentListTotals(
   database: StudentsExecutor,
@@ -411,16 +413,18 @@ export async function getStudentListTotals(
   const creatorId = options.creatorId;
   const matching = matchingStudents(database, options).select("u.id");
   const { rows } = await sql<{
+    matching_students: number;
     active_learners: number;
     enrollments: number;
     progress_sum: number;
   }>`
-    with enrolled as materialized (
+    with matching as materialized (${matching}),
+    enrolled as materialized (
       select e.user_id, e.course_id
       from enrollments as e
       inner join courses as c on c.id = e.course_id
       where c.deleted_at is null
-        and e.user_id in (${matching})
+        and e.user_id in (select id from matching)
         ${creatorId ? sql`and c.creator_id = ${creatorId}` : sql``}
     ),
     lessons as (
@@ -458,6 +462,7 @@ export async function getStudentListTotals(
       group by enrolled.user_id
     )
     select
+      (select count(*) from matching)::int as matching_students,
       count(*)::int as active_learners,
       coalesce(sum(courses), 0)::int as enrollments,
       coalesce(sum(progress), 0)::int as progress_sum
@@ -465,6 +470,7 @@ export async function getStudentListTotals(
   `.execute(database);
   const totals = rows[0]!;
   return {
+    matchingStudents: totals.matching_students,
     activeLearners: totals.active_learners,
     enrollments: totals.enrollments,
     progressSum: totals.progress_sum,

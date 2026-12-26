@@ -17,6 +17,10 @@ export const inputClass =
 
 export const fieldClass = `${inputClass} h-11 rounded-xl`;
 
+/** The date field takes the colours of the fields around it (`inputClass`). */
+export const dateFieldColours =
+  "[--le-field:color-mix(in_srgb,var(--canvas)_75%,var(--surface))] [--le-field-line:color-mix(in_srgb,var(--text)_12%,transparent)]";
+
 export const selectTriggerClass =
   "h-11! p-0! bg-transparent! shadow-none! border-0! text-sm font-medium hover:bg-transparent! flex w-full items-center justify-between";
 

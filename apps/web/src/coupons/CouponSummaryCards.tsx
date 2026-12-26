@@ -23,18 +23,18 @@ function CouponStat({
   return (
     <div
       data-fixed-radius
-      className={`${surfaceClass} grid h-17.5 grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-1.5 gap-y-1 px-3 @max-[40rem]/coupons:rounded-none! @max-[40rem]/coupons:shadow-none! @min-[40rem]/coupons:h-18 @min-[40rem]/coupons:gap-x-2.75 @min-[40rem]/coupons:gap-y-0.5 @min-[60rem]/coupons:gap-x-3.5 @min-[60rem]/coupons:px-4.5`}
+      className={`${surfaceClass} grid h-17.5 grid-cols-[auto_minmax(0,1fr)] content-center items-center gap-x-1.5 gap-y-1 px-3 group-data-compact/coupons:rounded-none! group-data-compact/coupons:shadow-none! group-data-wide/coupons:h-18 group-data-wide/coupons:gap-x-2.75 group-data-wide/coupons:gap-y-0.5 @min-[60rem]/coupons:gap-x-3.5 @min-[60rem]/coupons:px-4.5`}
     >
       <span
         aria-hidden="true"
-        className="grid place-items-center text-sm @min-[40rem]/coupons:row-span-2 @min-[40rem]/coupons:size-9 @min-[40rem]/coupons:rounded-full @min-[40rem]/coupons:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] @min-[40rem]/coupons:text-xl"
+        className="grid place-items-center text-sm group-data-wide/coupons:row-span-2 group-data-wide/coupons:size-9 group-data-wide/coupons:rounded-full group-data-wide/coupons:bg-[color-mix(in_srgb,var(--text)_9%,transparent)] group-data-wide/coupons:text-xl"
       >
         {icon}
       </span>
       <dt className="truncate text-xs leading-4 font-medium text-(--muted)">
         {label}
       </dt>
-      <dd className="m-0 text-[1.375rem] leading-[1.15] font-bold tracking-[-0.03em] text-(--text) tabular-nums @max-[40rem]/coupons:col-span-2">
+      <dd className="m-0 text-[1.375rem] leading-[1.15] font-bold tracking-[-0.03em] text-(--text) tabular-nums group-data-compact/coupons:col-span-2">
         {value === undefined ? "–" : value.toLocaleString("en-IN")}
       </dd>
     </div>
@@ -44,7 +44,7 @@ function CouponStat({
 /** The whole library's figures, whatever is searched or filtered. */
 export function CouponSummaryCards({ summary }: { summary?: CouponSummary }) {
   return (
-    <dl className="m-0 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-[color-mix(in_srgb,var(--text)_10%,transparent)] @min-[40rem]/coupons:grid-cols-4 @min-[40rem]/coupons:gap-3 @min-[40rem]/coupons:overflow-visible @min-[40rem]/coupons:bg-transparent">
+    <dl className="m-0 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-[color-mix(in_srgb,var(--text)_10%,transparent)] group-data-wide/coupons:grid-cols-4 group-data-wide/coupons:gap-3 group-data-wide/coupons:overflow-visible group-data-wide/coupons:bg-transparent">
       <CouponStat
         icon={<Tag size="1em" weight="fill" className="text-[#fbbf24]" />}
         label="Total coupons"

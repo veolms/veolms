@@ -216,7 +216,7 @@ export function SupportNoteCard({
                 <DropdownMenuItem onClick={startEdit}>
                   <PencilSimple size={15} aria-hidden="true" />
                   <span className="flex-1">Edit note</span>
-                  <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
+                  <kbd className="[font-family:inherit] text-[0.68rem] text-(--muted) pointer-coarse:hidden">
                     E
                   </kbd>
                 </DropdownMenuItem>
@@ -227,7 +227,7 @@ export function SupportNoteCard({
                   <span className="flex-1">
                     {note.pinned ? "Unpin" : "Pin to top"}
                   </span>
-                  <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
+                  <kbd className="[font-family:inherit] text-[0.68rem] text-(--muted) pointer-coarse:hidden">
                     P
                   </kbd>
                 </DropdownMenuItem>

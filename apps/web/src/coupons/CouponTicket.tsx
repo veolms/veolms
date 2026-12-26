@@ -2,6 +2,7 @@ import { COUPON_ENDING_SOON_DAYS, type CouponStatus } from "@veolms/contracts";
 
 import { CouponCopyButton } from "./CouponCopyButton";
 import {
+  clearGreyClass,
   couponCalendarDaysLeft,
   formatCouponAmount,
   formatCouponDate,
@@ -63,7 +64,7 @@ export function CouponTicketStub({
         {amount}
       </span>
       <span
-        className={`grid flex-1 rotate-180 place-items-center pl-px text-[0.625rem] leading-3 font-extrabold tracking-[0.06em] [writing-mode:vertical-rl] ${live ? "text-[#fbbf24] [:root[data-theme=light]_&]:text-(--text)" : "text-(--muted)"}`}
+        className={`grid flex-1 rotate-180 place-items-center pl-px text-[0.625rem] leading-3 font-extrabold tracking-[0.06em] [writing-mode:vertical-rl] ${live ? "text-[#fbbf24] [:root[data-theme=light]_&]:text-(--text)" : clearGreyClass}`}
       >
         OFF
       </span>
@@ -129,7 +130,7 @@ export function CouponTicket({
           className={
             end.soon
               ? "text-orange-400 [:root[data-theme=light]_&]:text-orange-700"
-              : "text-(--muted)"
+              : clearGreyClass
           }
         >
           {end.text}

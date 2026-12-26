@@ -4,6 +4,13 @@ import { formatMoney } from "@veolms/contracts/commerce/money";
 import { elevatedCardClasses } from "../components/ElevatedCard";
 export const surfaceClass = `${elevatedCardClasses} overflow-hidden text-(--text)`;
 
+/**
+ * The theme's grey, a little nearer to the text: for grey words on a lighter
+ * ground than the page's (a ticket, a field), where some themes' own is faint.
+ */
+export const clearGreyClass =
+  "text-[color-mix(in_srgb,var(--muted)_55%,var(--text))]";
+
 export { inputClass } from "../components/formStyles";
 
 /** The server filters and counts by the same rule (`hasCouponStatus`). */
@@ -40,12 +47,13 @@ export const couponTypeOptions = [
   ["fixed", "Fixed amount"],
 ] as const satisfies readonly (readonly [Coupon["discountType"], string])[];
 
+/** Each order and what it is called turned round. */
 export const couponSortOptions = [
-  ["newest", "Newest"],
-  ["oldest", "Oldest"],
-  ["discount_high", "Highest discount"],
-  ["expiring_soon", "Expiring soon"],
-] as const satisfies readonly (readonly [CouponSort, string])[];
+  ["newest", "Newest", "Oldest"],
+  ["oldest", "Oldest", "Newest"],
+  ["discount_high", "Highest discount", "Lowest discount"],
+  ["expiring_soon", "Expiring soon", "Expiring last"],
+] as const satisfies readonly (readonly [CouponSort, string, string])[];
 
 export function couponStatusLabel(status: CouponStatus) {
   return couponStatusOptions.find(([id]) => id === status)![1];
@@ -69,20 +77,15 @@ export function formatCouponAmount(coupon: {
     : formatRupees(coupon.discountValue);
 }
 
-/** "25% off" or "₹750 off". */
+/** "25% off", "₹750 off", or "Up to 55% off" when courses' rates differ. */
 export function formatCouponDiscount(
-  coupon: Parameters<typeof formatCouponAmount>[0],
+  coupon: Parameters<typeof formatCouponAmount>[0] & {
+    upToPercent?: number | null;
+  },
 ) {
+  if (coupon.upToPercent) return `Up to ${coupon.upToPercent}% off`;
   return `${formatCouponAmount(coupon)} off`;
 }
-
-/** The dot before a status word; a coupon still to start has a ring. */
-export const couponStatusDotClass: Record<CouponStatus, string> = {
-  active: "bg-emerald-500",
-  scheduled: "shadow-[inset_0_0_0_1.5px_var(--text-secondary)]",
-  expired: "bg-rose-400",
-  draft: "bg-zinc-500",
-};
 
 /** Whole days on the calendar from today to `value`: 0 is later today. */
 export function couponCalendarDaysLeft(value: string | Date) {
@@ -204,11 +207,15 @@ export function sanitizeNumberInput(
   options?: { max?: number; min?: number },
 ): number | "" {
   if (value === "" || value === null || value === undefined) return "";
-  // A decimal is kept as typed, and saving asks for a whole number: without
-  // its point 12.5 would become 125.
+  // A decimal is kept as typed, also over the most allowed, and saving asks
+  // for a whole number: without its point 12.5 would become 125.
   let num = Math.abs(Number(value));
   if (Number.isNaN(num)) return "";
-  if (options?.max !== undefined && num > options.max) {
+  if (
+    options?.max !== undefined &&
+    num > options.max &&
+    Number.isInteger(num)
+  ) {
     num = options.max;
   }
   if (options?.min !== undefined && num < options.min) {

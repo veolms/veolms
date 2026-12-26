@@ -360,22 +360,20 @@ export function useBasicsPersistence({
       setCourseVersion(updated.version);
       courseVersionRef.current = updated.version;
 
-      // Stale-response protection: Only update baseline if we are still at targetVersion
-      if (basicsVersionRef.current === targetVersion) {
-        const newBaseline: BasicsFormState = normalizeBasicsState({
-          title: updated.title,
-          shortDescription: updated.shortDescription || "",
-          description: updated.description || "",
-          categoryId: updated.categoryId || "",
-          difficulty:
-            (updated.difficulty as BasicsFormState["difficulty"]) || "",
-          language: serverBasicsRef.current.language,
-          instructorAlias: updated.instructorAlias || "",
-          showInstructorName: serverBasicsRef.current.showInstructorName,
-        });
-        setServerBasics(newBaseline);
-        serverBasicsRef.current = newBaseline;
-      }
+      // And it holds these values: saved ones are compared with them, so a
+      // category or level put back meanwhile is still sent.
+      const newBaseline: BasicsFormState = normalizeBasicsState({
+        title: updated.title,
+        shortDescription: updated.shortDescription || "",
+        description: updated.description || "",
+        categoryId: updated.categoryId || "",
+        difficulty: (updated.difficulty as BasicsFormState["difficulty"]) || "",
+        language: serverBasicsRef.current.language,
+        instructorAlias: updated.instructorAlias || "",
+        showInstructorName: serverBasicsRef.current.showInstructorName,
+      });
+      setServerBasics(newBaseline);
+      serverBasicsRef.current = newBaseline;
       return updated;
     };
 

@@ -151,15 +151,13 @@ function flash(row: HTMLElement) {
 const RUN_GAP_MS = 5 * 60_000;
 
 /**
- * Your own message keeps its key from sending to delivered: with a new one it
- * was drawn anew, and a menu open on it closed.
+ * One row from sending to sent: a sent message keeps the id the app gave it.
+ * A row that changed its key was drawn anew, and a menu open on it was gone.
  */
-function rowKey(message: ChatMessage, viewerId: BubbleContext["viewerId"]) {
-  if (message.seq === 0) return `p${message.id}`;
-  return message.clientId && message.sender?.id === viewerId
-    ? `p${message.clientId}`
+const rowKey = (message: ChatMessage) =>
+  message.clientId
+    ? `c${message.sender?.id}:${message.clientId}`
     : `m${message.seq}`;
-}
 
 /** A message on its way, drawn as a bubble (clock tick, local previews). */
 function asMessage(
@@ -168,6 +166,7 @@ function asMessage(
 ): ChatMessage {
   return {
     id: outgoing.clientId,
+    clientId: outgoing.clientId,
     roomId: outgoing.roomId,
     seq: 0,
     eventSeq: 0,
@@ -686,7 +685,7 @@ export function MessageList({
     const previous = rows[index - 1];
     if (!previous || !sameDay(previous.createdAt, message.createdAt)) {
       days.push({
-        key: `d${rowKey(message, ctx.viewerId)}`,
+        key: rowKey(message),
         label: dayLabel(message.createdAt),
         start: index,
       });
@@ -776,7 +775,7 @@ export function MessageList({
                           ?.outgoing
                       : undefined;
                   return (
-                    <Fragment key={rowKey(message, ctx.viewerId)}>
+                    <Fragment key={rowKey(message)}>
                       {showUnread ? (
                         <div
                           data-unread-divider

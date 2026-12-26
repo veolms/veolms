@@ -21,38 +21,58 @@ export interface OrderWindow {
 
 const SUCCESSFUL = sql<boolean>`o.status in ('paid', 'partially_refunded')`;
 
-/** Processed refunds against order `o`, leaving out extra-payment refunds
+/** A refund `r` that was processed, leaving out extra-payment refunds
  * (see order.repository.ts's `notOfExtraPayment`). */
+const countedRefund = sql<boolean>`r.status = 'processed' and not exists (
+  select 1 from payments xp
+  where xp.id = r.payment_id
+    and xp.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
+)`;
+
+/** Processed refunds against order `o`. */
 const refundsOfOrder = sql<number>`(
   select coalesce(sum(r.amount), 0)
   from refunds r
-  where r.order_id = o.id and r.status = 'processed'
-    and not exists (
-      select 1 from payments xp
-      where xp.id = r.payment_id
-        and xp.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
-    )
+  where r.order_id = o.id and ${countedRefund}
 )`;
 
 /**
- * Processed refunds against order line `oi`. An order-level refund (one not
- * tied to a line) is shared over the lines by what each cost.
+ * Processed refunds against order line `oi`. What was refunded on the whole
+ * order (not tied to a line) is shared over the lines by what each cost, in
+ * whole minor units that add up to it: each line's share rounded down, and
+ * the units left over to the largest remainders, ties by line id. So no
+ * total of lines, rounded on its own, gains or loses a unit.
  */
-const refundsOfLine = sql<number>`(
-  select coalesce(sum(case when r.order_item_id = oi.id then r.amount
-    else r.amount::numeric * oi.final_amount / nullif((
-      select sum(line.final_amount) from order_items line
-      where line.order_id = o.id
-    ), 0) end), 0)
+const refundsOfLine = sql<number>`((
+  select coalesce(sum(r.amount), 0)
   from refunds r
-  where r.order_id = o.id and r.status = 'processed'
-    and (r.order_item_id = oi.id or r.order_item_id is null)
-    and not exists (
-      select 1 from payments xp
-      where xp.id = r.payment_id
-        and xp.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
-    )
-)`;
+  where r.order_id = o.id and r.order_item_id = oi.id and ${countedRefund}
+) + coalesce((
+  select shared.units
+  from (
+    select id, units + (row_number() over (order by remainder desc, id)
+      <= whole - sum(units) over ())::int as units
+    from (
+      select id, whole,
+        div(whole * final_amount, total) as units,
+        mod(whole * final_amount, total) as remainder
+      from (
+        select line.id, line.final_amount,
+          sum(line.final_amount) over () as total,
+          (
+            select coalesce(sum(r.amount), 0)::numeric
+            from refunds r
+            where r.order_id = o.id and r.order_item_id is null
+              and ${countedRefund}
+          ) as whole
+        from order_items line
+        where line.order_id = o.id
+      ) priced
+      where total > 0
+    ) floored
+  ) shared
+  where shared.id = oi.id
+), 0))`;
 
 /**
  * Orders a report in `currency` counts: each order once, in the currency

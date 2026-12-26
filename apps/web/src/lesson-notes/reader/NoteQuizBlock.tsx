@@ -103,6 +103,8 @@ export function NoteQuizBlock({
   const [missedFirst, setMissedFirst] = useState(false);
   const [firstTryRight, setFirstTryRight] = useState(0);
   const [finished, setFinished] = useState(false);
+  // A retry clears the failure until it settles; its card stays meanwhile.
+  const [retrying, setRetrying] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
 
@@ -190,9 +192,9 @@ export function NoteQuizBlock({
   }
 
   const loadFailed =
-    quiz.isError &&
     !quiz.data &&
-    !(quiz.error.status >= 400 && quiz.error.status < 500);
+    (retrying ||
+      (quiz.isError && !(quiz.error.status >= 400 && quiz.error.status < 500)));
 
   return (
     <div ref={ref}>
@@ -201,7 +203,11 @@ export function NoteQuizBlock({
           <LoadError
             compact
             subject="this quiz"
-            onRetry={() => void quiz.refetch()}
+            retrying={retrying}
+            onRetry={() => {
+              setRetrying(true);
+              void quiz.refetch().finally(() => setRetrying(false));
+            }}
           />
         </section>
       ) : question ? (

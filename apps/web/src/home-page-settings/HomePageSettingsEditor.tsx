@@ -10,7 +10,7 @@ import {
   HOME_PAGE_FESTIVE_MAX_YEAR,
   HOME_PAGE_FESTIVE_MIN_YEAR,
 } from "@veolms/contracts/home-page-defaults";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { getFestiveTheme } from "../festive/festiveThemes";
@@ -103,11 +103,14 @@ function formatSavedAt(value: string) {
 function HomePageSettingsForm({
   saved,
   savedAt,
+  readFailed,
   reload,
   setNotice,
 }: {
   saved: HomePageSettings;
   savedAt: string | null;
+  /** The last read failed: `saved` can be out of date. */
+  readFailed: boolean;
   /** Reads what is saved now. */
   reload: () => Promise<HomePageSettingsResponse | undefined>;
   setNotice?: (message: string) => void;
@@ -141,14 +144,26 @@ function HomePageSettingsForm({
       : getApiError(updateSettings.error).message
     : saveHeroVideo.isError
       ? `The laptop video could not be saved: ${getApiError(saveHeroVideo.error).message} Save changes to try again.`
-      : null;
+      : readFailed
+        ? "The home page settings could not be loaded."
+        : null;
 
+  // Only a refusal is cleared: resetting a save still running would lose its
+  // answer, and the next save would be refused as out of date.
+  const clearSaveErrors = () => {
+    if (updateSettings.isError) updateSettings.reset();
+    if (saveHeroVideo.isError) saveHeroVideo.reset();
+  };
+
+  // Which laptop video was chosen last: an earlier one still waiting to be
+  // saved on its own is no longer wanted.
+  const videoChoice = useRef(0);
   const update = <Key extends keyof HomePageSettings>(
     key: Key,
     value: HomePageSettings[Key],
   ) => {
-    updateSettings.reset();
-    saveHeroVideo.reset();
+    clearSaveErrors();
+    if (key === "heroVideo") videoChoice.current += 1;
     setDraft((current) => ({ ...current, [key]: value }));
   };
 
@@ -159,7 +174,10 @@ function HomePageSettingsForm({
       { ...draft, expectedUpdatedAt: draftAt },
       {
         onSuccess: (result) => {
-          setDraft(result.settings);
+          // What was typed while it saved stays, unsaved.
+          setDraft((current) =>
+            current === draft ? result.settings : current,
+          );
           setDraftAt(result.updatedAt);
           setNotice?.("Home page saved.");
         },
@@ -178,7 +196,9 @@ function HomePageSettingsForm({
     heroVideo: HomePageSettings["heroVideo"],
   ) => {
     update("heroVideo", heroVideo);
+    const choice = videoChoice.current;
     const latest = (await reload()) ?? { settings: saved, updatedAt: savedAt };
+    if (videoChoice.current !== choice) return;
     saveHeroVideo.mutate(
       { ...latest.settings, heroVideo, expectedUpdatedAt: latest.updatedAt },
       {
@@ -187,7 +207,9 @@ function HomePageSettingsForm({
           setDraft((current) =>
             JSON.stringify(current) === JSON.stringify({ ...saved, heroVideo })
               ? result.settings
-              : { ...current, heroVideo: result.settings.heroVideo },
+              : videoChoice.current === choice
+                ? { ...current, heroVideo: result.settings.heroVideo }
+                : current,
           );
           setDraftAt((at) => (at === latest.updatedAt ? result.updatedAt : at));
           setNotice?.(
@@ -506,11 +528,13 @@ function HomePageSettingsForm({
             type="button"
             className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-45"
             disabled={
+              saving ||
               JSON.stringify(draft) ===
-              JSON.stringify(DEFAULT_HOME_PAGE_SETTINGS)
+                JSON.stringify(DEFAULT_HOME_PAGE_SETTINGS)
             }
             onClick={() => {
-              updateSettings.reset();
+              clearSaveErrors();
+              videoChoice.current += 1;
               setDraft(DEFAULT_HOME_PAGE_SETTINGS);
             }}
           >
@@ -519,14 +543,26 @@ function HomePageSettingsForm({
           {isDirty ? (
             <button
               type="button"
-              className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+              className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-45"
+              // What is being saved can no longer be taken back.
+              disabled={saving}
               onClick={() => {
-                updateSettings.reset();
+                clearSaveErrors();
+                videoChoice.current += 1;
                 setDraft(saved);
                 setDraftAt(savedAt);
+                if (readFailed) void reload();
               }}
             >
               Discard
+            </button>
+          ) : readFailed ? (
+            <button
+              type="button"
+              className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+              onClick={() => void reload()}
+            >
+              Try again
             </button>
           ) : null}
           <Button
@@ -562,7 +598,7 @@ export function HomePageSettingsEditor({
       label="Loading home page settings"
       className="min-h-52 py-24"
     />
-  ) : settingsQuery.isError || !settingsQuery.data ? (
+  ) : !settingsQuery.data ? (
     <div
       role="alert"
       className={`${surfaceClass} grid place-items-center gap-3 p-10 text-center`}
@@ -576,6 +612,7 @@ export function HomePageSettingsEditor({
     <HomePageSettingsForm
       saved={settingsQuery.data.settings}
       savedAt={settingsQuery.data.updatedAt}
+      readFailed={settingsQuery.isError}
       reload={async () => (await settingsQuery.refetch()).data}
       setNotice={setNotice}
     />

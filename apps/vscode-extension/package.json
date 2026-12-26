@@ -2,7 +2,7 @@
   "name": "veolms",
   "displayName": "VeoLMS",
   "description": "Open your VeoLMS courses, notes and quizzes inside the editor.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "publisher": "veolms",
   "license": "AGPL-3.0-only",

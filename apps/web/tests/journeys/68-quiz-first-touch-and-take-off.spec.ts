@@ -11,6 +11,7 @@
  * Taking a quiz off a lesson drops what was changed on the quiz and not yet
  * saved. The question says so before it happens, and Cancel changes nothing.
  */
+import type { Quiz } from "@veolms/contracts";
 import type { Page } from "@playwright/test";
 
 import { storedDrafts } from "./support/kept-work";
@@ -39,12 +40,7 @@ async function typeFirstQuestion(page: Page, lessonId: string) {
   await page
     .getByRole("button", { name: "Single choice", exact: true })
     .click({ timeout: 90_000 });
-  const { data } = (await (await added).json()) as {
-    data: {
-      id: string;
-      editableVersion: { questions: { id: string }[] };
-    };
-  };
+  const { data } = (await (await added).json()) as { data: Quiz };
   const prompt = page.getByRole("textbox", { name: "Question prompt" });
   await prompt.click();
   await page.keyboard.press("ControlOrMeta+A");
@@ -54,7 +50,7 @@ async function typeFirstQuestion(page: Page, lessonId: string) {
       storedDrafts(
         page,
         lessonId,
-        `quiz:${data.id}.question:${data.editableVersion.questions[0]!.id}`,
+        `quiz:${data.id}.question:${data.editableVersion!.questions[0]!.id}`,
       ),
     )
     .toContainEqual(expect.stringContaining(TYPED));
@@ -107,12 +103,7 @@ test("a question typed before the quiz is saved to the lesson is there on return
   // The lesson gets the quiz only when the teacher saves it there.
   const read = async () => {
     const response = await page.request.get(`${API}/quizzes/${quizId}`);
-    const body = (await response.json()) as {
-      data: {
-        assignments: { lessonId: string }[];
-        editableVersion: { questions: { prompt: string }[] } | null;
-      };
-    };
+    const body = (await response.json()) as { data: Quiz };
     return body.data;
   };
   expect((await read()).assignments).toEqual([]);

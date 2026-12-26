@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type {
-  CheckWorkshopImportResponse,
   ImportWorkshopRegistrantsResponse,
   WorkshopAdmin,
   WorkshopHomeCard,
@@ -327,105 +326,68 @@ await test("a CSV import registers accounts, creates missing ones, and reports t
   assert.equal(denied.status, 403);
 });
 
-await test("an import can be checked first: the same answer, and nothing happens", async () => {
-  // A draft, so this also shows that adding to one does email people.
-  const draft = await draftWorkshop(admin, "Checked import", {});
-  const inAlready = await signedUpLearner(flow, "wsimportin");
-  const quiet = await signedUpLearner(flow, "wsimportquiet");
-  const gone = await signedUpLearner(flow, "wsimportgone");
-  await admin.post(`/v1/workshops/admin/${draft.id}/registrants`, {
-    email: inAlready.learner.email,
+await test("a course workshop counts the guests who are not in the course", async () => {
+  const mixed = await draftWorkshop(admin, "Course and guests", {
+    courseId: course.id,
   });
-  const userId = async (email: string) =>
-    (
-      await flow.database
-        .selectFrom("users")
-        .select("id")
-        .where("email", "=", email)
-        .executeTakeFirstOrThrow()
-    ).id;
-  await flow.database
-    .insertInto("notification_preferences")
-    .values({
-      user_id: await userId(quiet.learner.email),
-      notification_type: "workshop.registered",
-      channel: "email",
-      enabled: false,
-    })
-    .execute();
-  await flow.database
-    .updateTable("users")
-    .set({ is_deleted: true })
-    .where("email", "=", gone.learner.email)
-    .execute();
-
-  const newEmail = `checked.${Date.now()}@flow.test`;
-  const rows = [
-    { email: newEmail },
-    { email: learner.learner.email.toUpperCase(), name: "Name in the file" },
-    { email: inAlready.learner.email },
-    { email: "half@" },
-    { email: newEmail },
-    { email: gone.learner.email },
-    { email: quiet.learner.email },
-  ];
-  const state = async () => {
-    const [users, registrations, events] = await Promise.all(
-      (["users", "workshop_registrations", "outbox_events"] as const).map(
-        async (table) =>
-          (await flow.database.selectFrom(table).select("id").execute()).length,
-      ),
+  const invited = async () =>
+    (await admin.get<WorkshopAdmin>(`/v1/workshops/admin/${mixed.id}`)).body
+      .data!.invitedCount;
+  const learners = await invited();
+  const guest = await signedUpLearner(flow, "wsguest");
+  // The course's learner was counted already; the guest was not.
+  for (const email of [guest.learner.email, learner.learner.email]) {
+    const added = await admin.post(
+      `/v1/workshops/admin/${mixed.id}/registrants`,
+      { email },
     );
-    return { users, registrations, events };
-  };
-  const before = await state();
-  const checked = await admin.post<CheckWorkshopImportResponse>(
-    `/v1/workshops/admin/${draft.id}/registrants/import/check`,
-    { rows },
-  );
-  assert.equal(checked.status, 200, JSON.stringify(checked.body));
-  const found = checked.body.data!.rows;
-  assert.deepEqual(
-    found.map((row) => row.outcome),
-    [
-      "new",
-      "has_account",
-      "already_in",
-      "invalid_email",
-      "duplicate",
-      "deleted_account",
-      "has_account",
-    ],
-  );
-  // The new account's name is the one it will get; an account keeps its own.
-  assert.equal(found[0]!.name, newEmail.split("@")[0]);
-  assert.notEqual(found[1]!.name, "Name in the file");
-  assert.equal(found[4]!.sameAs, 1);
-  assert.deepEqual(
-    found.map((row) => Boolean(row.noEmail)),
-    [false, false, false, false, false, false, true],
-  );
-  assert.deepEqual(await state(), before);
+    assert.ok(added.status < 300, JSON.stringify(added.body));
+  }
+  assert.equal(await invited(), learners + 1);
 
-  const imported = await admin.post<ImportWorkshopRegistrantsResponse>(
-    `/v1/workshops/admin/${draft.id}/registrants/import`,
-    { rows },
+  // Whoever's access runs out is one or the other at any moment, never both.
+  const { countCourseLearners, countGuestsOutsideCourse } =
+    await import("../../src/modules/workshops/workshops.repository.ts");
+  const counted = async (now: Date) => [
+    (await countCourseLearners(flow.database, [course.id], now)).get(course.id),
+    (await countGuestsOutsideCourse(flow.database, [mixed.id], now)).get(
+      mixed.id,
+    ),
+  ];
+  const expiry = new Date(Date.now() + 60 * 60_000);
+  const enrollment = flow.database
+    .updateTable("enrollments")
+    .where("course_id", "=", course.id)
+    .where("user_id", "=", learner.userId);
+  await enrollment.set({ access_expires_at: expiry }).execute();
+  const [inCourse = 0, guests = 0] = await counted(
+    new Date(expiry.getTime() - 1),
   );
-  assert.deepEqual(
-    {
-      added: imported.body.data?.added,
-      accountsCreated: imported.body.data?.accountsCreated,
-      alreadyRegistered: imported.body.data?.alreadyRegistered,
-      skipped: imported.body.data?.skipped.map((entry) => entry.reason),
-    },
-    {
-      added: 3,
-      accountsCreated: 1,
-      alreadyRegistered: 1,
-      skipped: ["invalid_email", "duplicate", "deleted_account"],
-    },
+  assert.deepEqual(await counted(expiry), [
+    inCourse - 1 || undefined,
+    guests + 1,
+  ]);
+  await enrollment.set({ access_expires_at: null }).execute();
+});
+
+await test("the same list sent twice at once emails each person once", async () => {
+  const twice = await draftWorkshop(admin, "Sent twice", {});
+  const people = await Promise.all(
+    ["a", "b", "c"].map((name) => signedUpLearner(flow, `wstwice${name}`)),
   );
-  // One to the person added by hand, three by the import.
+  const rows = people.map((person) => ({ email: person.learner.email }));
+  const answers = await Promise.all(
+    [1, 2].map(() =>
+      admin.post<ImportWorkshopRegistrantsResponse>(
+        `/v1/workshops/admin/${twice.id}/registrants/import`,
+        { rows },
+      ),
+    ),
+  );
+  assert.equal(
+    answers.reduce((sum, { body }) => sum + body.data!.added, 0),
+    3,
+  );
   const told = await flow.database
     .selectFrom("outbox_events")
     .select("payload")
@@ -434,25 +396,10 @@ await test("an import can be checked first: the same answer, and nothing happens
   assert.equal(
     told.filter(
       (event) =>
-        (event.payload as { workshopId: string }).workshopId === draft.id,
+        (event.payload as { workshopId: string }).workshopId === twice.id,
     ).length,
-    4,
+    3,
   );
-
-  const noAccounts = await admin.post<CheckWorkshopImportResponse>(
-    `/v1/workshops/admin/${draft.id}/registrants/import/check`,
-    {
-      rows: [{ email: `nobody.${Date.now()}@flow.test` }],
-      createAccounts: false,
-    },
-  );
-  assert.equal(noAccounts.body.data?.rows[0]?.outcome, "no_account");
-
-  const denied = await learner.client.post(
-    `/v1/workshops/admin/${draft.id}/registrants/import/check`,
-    { rows },
-  );
-  assert.equal(denied.status, 403);
 });
 
 await test("seats count only free and paid registrations", async () => {

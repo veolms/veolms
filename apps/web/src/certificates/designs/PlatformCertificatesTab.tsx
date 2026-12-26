@@ -298,6 +298,11 @@ export function PlatformCertificatesTab({
           key={editing.id}
           design={editing}
           onClose={() => openLayout(null)}
+          // Nothing is left to lose, so no question.
+          onSaved={() => {
+            setLayoutChanged(false);
+            setEditingId(null);
+          }}
           onDirtyChange={setLayoutChanged}
           setNotice={setNotice}
         />

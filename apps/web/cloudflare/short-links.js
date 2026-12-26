@@ -22,6 +22,10 @@ const PATH_MAX_LENGTH = 120;
 const PROXY_MARK = "/~/";
 const LOOKUP_TIMEOUT_MS = 3_000;
 const PROXY_TIMEOUT_MS = 15_000;
+// Link previews and crawlers are not visits (docs/campaign-tracking.md).
+// A preview names itself first ("WhatsApp/2.23"); "Cubot" is a phone maker.
+const PREVIEW_AGENT =
+  /^whatsapp\/|facebookexternalhit|facebot|slack-imgproxy|skypeuripreview|bingpreview|(?<!cu)bot\b|crawler|spider/iu;
 const PAGE_EDGE_SECONDS = 60;
 const FILE_EDGE_SECONDS = 300;
 
@@ -144,7 +148,10 @@ export async function handleShortLink(request, env, ctx) {
     });
   }
 
-  if (request.method === "GET") countVisit(link, env, ctx);
+  const agent = request.headers.get("user-agent") ?? "";
+  if (request.method === "GET" && !PREVIEW_AGENT.test(agent)) {
+    countVisit(link, env, ctx);
+  }
   if (link.mode === "rewrite") {
     return await proxy(request, link, {
       keepStorage,
@@ -155,8 +162,17 @@ export async function handleShortLink(request, env, ctx) {
   }
   // A page of this site is stored as its path: sent to it on the address
   // the visitor came on (procodrr.com stays procodrr.com).
+  const target = new URL(link.destination, url);
+  // The page counts the visitor for this link (docs/campaign-tracking.md): its
+  // id replaces any other. One that names it already is not rewritten.
+  if (
+    link.destination.startsWith("/") &&
+    target.searchParams.getAll("vl").join() !== link.id
+  ) {
+    target.searchParams.set("vl", link.id);
+  }
   return redirectTo(
-    withVisitorQuery(new URL(link.destination, url).toString(), url),
+    withVisitorQuery(target.toString(), url),
     link.redirectStatus,
   );
 }
@@ -164,7 +180,7 @@ export async function handleShortLink(request, env, ctx) {
 function redirectTo(location, status) {
   return new Response(null, {
     status: status === 301 ? 301 : 302,
-    headers: { location, "cache-control": "private, max-age=0" },
+    headers: { location, "cache-control": "no-store" },
   });
 }
 

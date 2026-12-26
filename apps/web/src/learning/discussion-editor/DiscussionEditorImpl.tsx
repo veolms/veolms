@@ -13,6 +13,7 @@ import {
 } from "@codemirror/view";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -167,6 +168,7 @@ export function DiscussionEditorImpl({
         } as CSSProperties);
   const atomicHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const hadFocusRef = useRef(false);
   const previousResetTokenRef = useRef(resetToken);
   const onChangeRef = useLatest(onChange);
   const onControllerChangeRef = useLatest(onControllerChange);
@@ -321,6 +323,19 @@ export function DiscussionEditorImpl({
     callback?.(controller);
     return () => callback?.(null);
   }, [controller, onControllerChangeRef]);
+
+  // Text put in from outside (a refused reply) comes as a new editor in the
+  // old one's place: whoever was writing in that one goes on in this one.
+  // Asked while the old one still stands, which gives up its focus as it goes.
+  useLayoutEffect(() => {
+    hadFocusRef.current = viewRef.current?.hasFocus ?? false;
+  }, [documentId]);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !hadFocusRef.current) return;
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    view.focus();
+  }, [documentId]);
 
   useEffect(() => {
     if (!autoFocus) return undefined;

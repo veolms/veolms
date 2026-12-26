@@ -698,36 +698,6 @@ export type ImportWorkshopRegistrantsResponse = z.infer<
   typeof importWorkshopRegistrantsResponseSchema
 >;
 
-/**
- * What importing these rows would do, without doing any of it. One entry for
- * each row of the request, in its order.
- */
-export const checkWorkshopImportResponseSchema = z.strictObject({
-  rows: z.array(
-    z.strictObject({
-      email: z.string(),
-      /** The name the person has, or their new account will get. */
-      name: z.string(),
-      outcome: z.enum([
-        "new",
-        "has_account",
-        "already_in",
-        "invalid_email",
-        "duplicate",
-        "deleted_account",
-        "no_account",
-      ]),
-      /** Of a "duplicate": the earlier row (1-based) with this email. */
-      sameAs: z.number().int().positive().optional(),
-      /** Would be added, but is sent no email. */
-      noEmail: z.boolean().optional(),
-    }),
-  ),
-});
-export type CheckWorkshopImportResponse = z.infer<
-  typeof checkWorkshopImportResponseSchema
->;
-
 export const workshopCourseSectionsResponseSchema = z.strictObject({
   items: z.array(z.strictObject({ id: z.uuid(), title: z.string() })),
 });

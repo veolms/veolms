@@ -186,7 +186,9 @@ async function readLimitedText(response: Response): Promise<string> {
     const { done, value } = await reader.read();
     if (done || !value) break;
     const remaining = MAX_HTML_BYTES - total;
-    chunks.push(value.byteLength > remaining ? value.slice(0, remaining) : value);
+    chunks.push(
+      value.byteLength > remaining ? value.slice(0, remaining) : value,
+    );
     total += Math.min(value.byteLength, remaining);
   }
   await reader.cancel().catch(() => undefined);
@@ -195,7 +197,9 @@ async function readLimitedText(response: Response): Promise<string> {
   );
 }
 
-async function fetchLinkPreview(rawUrl: string): Promise<LinkPreviewData | null> {
+async function fetchLinkPreview(
+  rawUrl: string,
+): Promise<LinkPreviewData | null> {
   let currentUrl = await assertPublicHttpUrl(rawUrl);
   if (!currentUrl) return null;
 

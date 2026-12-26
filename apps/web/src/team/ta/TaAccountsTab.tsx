@@ -4,6 +4,7 @@ import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "@phosphor-ic
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import type { TaAccount } from "@veolms/contracts";
 import { useDeferredValue, useState } from "react";
+import { useSearchParams } from "react-router";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { FilterBar } from "../../components/FilterBar";
 import { beneathBackEntry } from "../../navigation/useBackDismiss";
@@ -64,7 +65,11 @@ export function TaAccountsTab({
   const query = useTaAccounts();
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search.trim());
-  const [firstTab, setFirstTab] = useState<"account" | "activity">("account");
+  // In the address, so that changing it is asked about like any move away
+  // from what is being typed: the panel starts afresh only after "Leave".
+  const [searchParams] = useSearchParams();
+  const firstTab =
+    searchParams.get("view") === "activity" ? "activity" : "account";
   const accounts = query.data?.accounts ?? [];
   const shown = accounts.filter((account) => matches(account, deferredSearch));
   const panel = usePanelItem(
@@ -73,10 +78,8 @@ export function TaAccountsTab({
     (account) => account.userId,
     accounts,
   );
-  const open = (userId: string, tab: "account" | "activity") => {
-    setFirstTab(tab);
-    panel.open(userId);
-  };
+  const open = (userId: string, tab: "account" | "activity") =>
+    panel.open(userId, { view: tab === "activity" ? tab : null });
 
   return (
     <div>

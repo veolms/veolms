@@ -26,7 +26,7 @@ import type { CheckTerminal } from "./check-terminal.ts";
 import type { TerminalLab } from "./check-terminal.ts";
 import { formatChecklist, verdictLines } from "./checklist.ts";
 import { FLAVOUR } from "./flavour.ts";
-import type { LabState } from "./lab-state.ts";
+import { isFor, type LabState } from "./lab-state.ts";
 import type { RunStopped } from "./lab-run.ts";
 import { loadSuite, pickKnown, type SuiteStore } from "./lab-suite.ts";
 import type { Outbox } from "./outbox.ts";
@@ -489,6 +489,8 @@ export function createRunCheck(deps: RunCheckDeps) {
       // Who made it, fixed now: every write below goes to this account's log, and it is
       // only ever sent with this account's token, whoever signs in while the run goes on.
       const author = await deps.api.account(lab.site);
+      // Another account's folder is never run: its code would count as this one's attempt.
+      if (!isFor(lab, author)) return;
       // The run's own baseline, so a sign-in during the site's first run is noticed too.
       if (viewers.has(lab.site) && viewers.get(lab.site) !== author)
         forget(lab.site, author, labKey); // an earlier account's results are still on show

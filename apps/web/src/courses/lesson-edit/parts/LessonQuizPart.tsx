@@ -158,7 +158,11 @@ export function LessonQuizPart({
   }, [phone, closeSheet]);
   const panelOpen = sheet ? sheet.open : panel === "open";
 
-  const keys = items.map(keyOf);
+  // A quiz opened for the lesson that the lesson turns out not to have (see
+  // below): it keeps a row and an editor of its own.
+  const [spare, setSpare] = useState<string | null>(null);
+  const spareId = items.some((item) => item.quizId === spare) ? null : spare;
+  const keys = [...items.map(keyOf), ...(spareId ? [spareId] : [])];
   const [chosen, setChosen] = useState<string | null>(null);
   // A quiz with work kept from before opens first, so it is put back.
   const keptQuizRecords = useKeptRecords("quiz:");
@@ -190,13 +194,20 @@ export function LessonQuizPart({
             )[0]) ||
         null;
   const startedQuiz = useQuiz(candidate);
+  // A lesson with no quiz shows a blank one; the quiz is only made on the
+  // server once the person touches it. A delete starts that over.
+  const [touched, setTouched] = useState(false);
   if (candidate === null) setStarted(null);
   else if (candidate && startedQuiz.data) {
     // Only a published quiz can be on a lesson, so a published one may have
     // been taken off on purpose: it does not come back by itself.
     if (startedQuiz.data.versions.some((version) => version.publishedAt))
       notThis(candidate);
-    else setStarted(candidate);
+    else {
+      setStarted(candidate);
+      // Back with work kept from before: it counts as written in.
+      if (keptQuizIds.includes(candidate)) setTouched(true);
+    }
   } else if (
     candidate &&
     startedQuiz.error &&
@@ -211,13 +222,14 @@ export function LessonQuizPart({
     if (isLoading || isError || started === undefined || !setAside) return;
     const known = new Set(items.map((item) => item.quizId));
     if (started) known.add(started);
+    if (spare) known.add(spare);
     setAside(
       keptQuizRecords.filter(
         (record) =>
           !known.has(record.path.slice("quiz:".length).split(".")[0]!),
       ),
     );
-  }, [isError, isLoading, items, keptQuizRecords, setAside, started]);
+  }, [isError, isLoading, items, keptQuizRecords, setAside, spare, started]);
   const keptItem = items.find((item) => keptQuizIds.includes(item.quizId));
   const keptQuiz = started
     ? LESSON_QUIZ
@@ -231,11 +243,28 @@ export function LessonQuizPart({
       ? chosen
       : (keys[0] ?? (isLoading || isError || deciding ? null : LESSON_QUIZ));
   const [opened, setOpened] = useState<readonly string[]>([]);
-  // A lesson with no quiz shows a blank one; the quiz is only made on the
-  // server once the person touches it. A delete starts that over.
-  const [touched, setTouched] = useState(false);
   const [blankRound, setBlankRound] = useState(0);
-  if (active && !opened.includes(active)) setOpened([...opened, active]);
+  // The refresh can bring the lesson's quiz after an earlier one was opened
+  // or made here. The lesson's row and editor then show the lesson's; the
+  // earlier one keeps a row of its own, so what was typed in it stays.
+  const lessonItem = items.find((item) => item.usedIn === "lesson");
+  if (lessonItem && started && started !== lessonItem.quizId) {
+    setSpare(started);
+    setStarted(null);
+    setTouched(false);
+    setBlankRound((round) => round + 1);
+    setOpened((current) =>
+      current.includes(started) ? current : [...current, started],
+    );
+    // Someone writing in it stays with it.
+    if (touched)
+      setChosen((current) =>
+        current === null || current === LESSON_QUIZ ? started : current,
+      );
+  } else if (active && !opened.includes(active)) {
+    setOpened([...opened, active]);
+  }
+  const spareQuiz = useQuiz(spareId);
   const select = (key: string) => {
     setChosen(key);
     // The list's note quizzes show what was published since.
@@ -283,7 +312,6 @@ export function LessonQuizPart({
       .find((el) => el.getClientRects().length > 0)
       ?.focus();
 
-  const lessonItem = items.find((item) => item.usedIn === "lesson");
   const published = items.filter((item) => item.status === "published").length;
   // The lesson's own quiz, until it has one: a row to write it in, beside
   // the quizzes its notes use.
@@ -317,6 +345,16 @@ export function LessonQuizPart({
               : count(item.questionCount, "question", "questions")) +
             (item.hasUnpublishedChanges ? " · unpublished changes" : ""),
     })),
+    ...(spareId
+      ? [
+          {
+            id: spareId,
+            title: spareQuiz.data?.title ?? "Quiz",
+            status: { tone: "draft" as const, label: "Draft" },
+            line: "Not attached yet",
+          },
+        ]
+      : []),
   ];
 
   const header = (
@@ -439,6 +477,7 @@ export function LessonQuizPart({
                 saveMode="page"
                 deferNewQuiz={!touched}
                 initialQuizId={started}
+                onQuizStarted={setStarted}
                 active={shown && key === active}
                 courseId={courseId}
                 lessonId={lessonId}
@@ -470,7 +509,7 @@ export function LessonQuizPart({
                 settingsContainer={hosts[key] ?? null}
                 settingsOpen={panelOpen}
                 onPublished={refreshNoteLinks}
-                previewHref={notePreview}
+                previewHref={key === spare ? null : notePreview}
               />
             )}
           </Suspense>

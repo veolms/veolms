@@ -2,7 +2,11 @@ import { PauseIcon as Pause } from "@phosphor-icons/react/Pause";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
-import { setActiveVoice, setActiveVoiceVisible } from "./voicePlayback";
+import {
+  clearActiveVoice,
+  setActiveVoice,
+  setActiveVoiceVisible,
+} from "./voicePlayback";
 
 import { whenNear } from "../lib/whenNear";
 import { cn } from "../lib/utils";
@@ -99,7 +103,11 @@ let playing: HTMLAudioElement | null = null;
 
 /** `audio` is about to play: the one that plays now stops. */
 export function takeVoicePlayback(audio: HTMLAudioElement) {
-  if (playing && playing !== audio) playing.pause();
+  if (playing && playing !== audio) {
+    playing.pause();
+    // Its bar goes too: Play there would start it over this one.
+    clearActiveVoice(playing);
+  }
   playing = audio;
 }
 

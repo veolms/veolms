@@ -182,6 +182,7 @@ export function QuizEnrollmentCard({
    * and keeps the pay button out of reach meanwhile.
    */
   const confirmPaidOrder = async (orderId: string) => {
+    closedWindow.stopWatching();
     paymentConfirmationRef.current?.abort();
     const confirmation = new AbortController();
     paymentConfirmationRef.current = confirmation;
@@ -205,6 +206,8 @@ export function QuizEnrollmentCard({
 
   /** A window that closed with a payment for it perhaps still on its way. */
   const followUpUnansweredClose = async (orderId: string) => {
+    // One watcher for an order: two would both open what was bought.
+    paymentConfirmationRef.current?.abort();
     setIsProcessing(false);
     setConfirmationNotice(null);
     setErrorMessage(unansweredCloseMessage("quiz"));

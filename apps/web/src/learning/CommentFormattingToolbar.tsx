@@ -94,6 +94,13 @@ export function CommentFormattingToolbar({
   const placeLinkBox = useCallback((box: HTMLDivElement | null) => {
     const toolbar = box?.parentElement;
     if (!box || !toolbar) return;
+    // Safari before 17 has no top layer: the box covers the toolbar instead,
+    // the one place there that nothing cuts off.
+    if (!("showPopover" in HTMLElement.prototype)) {
+      box.style.cssText = "position:absolute;inset:0;width:auto;z-index:1";
+      box.querySelector("input")?.focus({ preventScroll: true });
+      return;
+    }
     box.showPopover();
     const place = () => {
       const bar = toolbar.getBoundingClientRect();

@@ -14,7 +14,8 @@ import {
   type StorageFileKindTotal,
   type StorageFileSort,
 } from "@veolms/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "../components/Button";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
@@ -263,6 +264,14 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
   const [previewing, setPreviewing] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // In the newest window open over the page: it keeps the keyboard, and lies
+  // over the ones before it. Looked up again as one opens or closes.
+  const [failureHome, setFailureHome] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    if (!failure) return;
+    const open = document.querySelectorAll("[aria-modal=true]");
+    setFailureHome(open[open.length - 1] ?? document.body);
+  }, [failure, confirming, previewing]);
   // Searched on the server, so paging, the chips' counts and "Select all"
   // count only the files that match.
   const [query, setQuery] = useState("");
@@ -530,11 +539,16 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
         </p>
       ) : null}
 
-      <ToastNotification
-        message={failure}
-        type="error"
-        onDismiss={() => setFailure(null)}
-      />
+      {failureHome
+        ? createPortal(
+            <ToastNotification
+              message={failure}
+              type="error"
+              onDismiss={() => setFailure(null)}
+            />,
+            failureHome,
+          )
+        : null}
 
       {files.isLoading ? (
         <div

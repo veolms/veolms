@@ -227,6 +227,7 @@ export const MessageBubble = memo(function MessageBubble({
   const shownBody = collapsed
     ? closeCutCode(
         message.body.slice(0, LONG_MESSAGE_CHARS).replace(/\s+\S*$/, ""),
+        message.body,
       )
     : message.body;
   const bigEmoji = emojiOnlyCount(message.body);
@@ -820,8 +821,9 @@ export const MessageBubble = memo(function MessageBubble({
             className={cn(
               "absolute top-0 right-0 opacity-0 group-hover/message:opacity-100 focus-within:opacity-100",
               // Touch: holding the message selects it; the unseen arrow
-              // must not take taps meant for what is under it.
-              "[@media(hover:none)]:pointer-events-none",
+              // must not take taps meant for what is under it. One still on
+              // its way can't be selected: this is how it is discarded.
+              message.seq > 0 && "[@media(hover:none)]:pointer-events-none",
               menuOpen && "opacity-100",
             )}
           >

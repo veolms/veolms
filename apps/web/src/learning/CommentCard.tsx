@@ -1463,8 +1463,16 @@ function ReplyCard({
     onError: (error) =>
       onCopyTextNotice?.(error.message || "That change could not be saved."),
   });
-  const { editing, editDraft, editUnsaved, setEditText, putEditBack } =
-    useKeptReplyEdit(reply);
+  const {
+    editing,
+    editDraft,
+    editUnsaved,
+    editorRound,
+    editorFocus,
+    setEditText,
+    typeEdit,
+    putEditBack,
+  } = useKeptReplyEdit(reply);
   const [editError, setEditError] = useState("");
   const [localLiked, setLocalLiked] = useState<boolean | null>(null);
   const [localReaction, setLocalReaction] = useState<
@@ -1639,12 +1647,13 @@ function ReplyCard({
               {editing && canParticipate ? (
                 <div data-unsaved-writing={editUnsaved || undefined}>
                   <InlineEditForm
-                    documentId={`reply-edit-${reply.id}`}
+                    documentId={`reply-edit-${reply.id}-${editorRound}`}
+                    autoFocus={editorFocus}
                     label={`Edit reply by ${reply.name}`}
                     value={editDraft}
                     courseId={courseId}
                     mentionsEnabled={true}
-                    onChange={(value) => setEditText(value.markdown)}
+                    onChange={(value) => typeEdit(value.markdown)}
                     onCancel={() => {
                       setEditText(null);
                       setEditError("");
@@ -1778,6 +1787,7 @@ interface InlineEditFormProps {
   value: DiscussionDraft;
   courseId?: string;
   mentionsEnabled?: boolean;
+  autoFocus?: boolean;
   onChange: (value: DiscussionDraft) => void;
   onCancel: () => void;
   onSave: () => void;
@@ -1789,6 +1799,7 @@ export function InlineEditForm({
   value,
   courseId,
   mentionsEnabled = true,
+  autoFocus = true,
   onChange,
   onCancel,
   onSave,
@@ -1815,7 +1826,7 @@ export function InlineEditForm({
           documentId={documentId}
           label={label}
           placeholderText="Write a reply…"
-          autoFocus
+          autoFocus={autoFocus}
           className="min-h-18 max-h-56"
           courseId={courseId}
           mentionsEnabled={mentionsEnabled}

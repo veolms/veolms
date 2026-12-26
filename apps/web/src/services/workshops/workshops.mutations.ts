@@ -1,6 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
-  CheckWorkshopImportResponse,
   ImportWorkshopRegistrantsRequest,
   ImportWorkshopRegistrantsResponse,
   WorkshopRegistrantsResponse,
@@ -200,18 +199,6 @@ export function useRemoveWorkshopRegistrant() {
       workshopsService.removeRegistrant(workshopId, userId),
     onSuccess: (registrants, { workshopId }) =>
       refresh(workshopId, registrants),
-  });
-}
-
-/** What a list would do, before anything is added or emailed. */
-export function useCheckWorkshopImport() {
-  return useMutation<
-    CheckWorkshopImportResponse,
-    ApiError,
-    { workshopId: string } & ImportWorkshopRegistrantsRequest
-  >({
-    mutationFn: ({ workshopId, ...payload }) =>
-      workshopsService.checkImport(workshopId, payload),
   });
 }
 

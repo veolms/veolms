@@ -277,6 +277,10 @@ export function WorkshopsAdminPage({
             key={meeting}
             meetingId={meeting}
             onCreated={(id) => beneathBackEntry(() => showMeeting(id))}
+            onCancelled={() => {
+              setNotice?.("Meeting cancelled.");
+              beneathBackEntry(close);
+            }}
           />
         ) : openWorkshop ? (
           <Suspense

@@ -24,6 +24,9 @@ import {
 } from "./discussionHiddenPosts";
 import type { DiscussionWorkspaceCard } from "./discussions-workspace.adapter";
 
+/** Posts being deleted: the row, its menus and the panel share it. */
+const deleting = new Set<string>();
+
 interface UseDiscussionWorkspaceCardActionsOptions {
   card: DiscussionWorkspaceCard;
   destination: string | null;
@@ -327,13 +330,13 @@ export function useDiscussionWorkspaceCardActions({
   };
 
   const deleteItem = () => {
-    if (!canDelete) return;
+    if (!canDelete || deleting.has(card.id)) return;
     if (!confirmingDelete) {
       setConfirmingDelete(true);
       return;
     }
     setConfirmingDelete(false);
-    announceDiscussionPostDeleted(card.id);
+    deleting.add(card.id);
 
     const itemType = isNote ? "note" : isReply ? "reply" : "thread";
     const snapshot = removeFromDiscussionsWorkspaceCache(queryClient, {
@@ -348,6 +351,7 @@ export function useDiscussionWorkspaceCardActions({
           : learningInteractionsService.deleteThread(card.id);
     void request
       .then(() => {
+        announceDiscussionPostDeleted(card.id);
         setNotice?.(
           `${deleteNoun === "Q&A" ? deleteNoun : deleteNoun[0]!.toUpperCase() + deleteNoun.slice(1)} deleted`,
         );
@@ -361,7 +365,8 @@ export function useDiscussionWorkspaceCardActions({
       .catch(() => {
         restoreDiscussionsWorkspaceCacheSnapshot(queryClient, snapshot);
         setNotice?.(`Couldn't delete ${deleteNoun}`);
-      });
+      })
+      .finally(() => deleting.delete(card.id));
   };
 
   return {

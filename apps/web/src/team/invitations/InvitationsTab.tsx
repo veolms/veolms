@@ -264,16 +264,22 @@ export function InvitationsTab({
     </InPanelSlot>
   );
 
-  if (query.isPending) return <ListSkeleton />;
-
-  if (query.isError) {
+  // "Invite people" works without the list, so its panel is drawn here too.
+  if (query.isPending || query.isError) {
     return (
-      <LoadError
-        icon={EnvelopeSimple}
-        title="Unable to load invitations"
-        message={query.error.message}
-        onRetry={() => void query.refetch()}
-      />
+      <>
+        {query.isPending ? (
+          <ListSkeleton />
+        ) : (
+          <LoadError
+            icon={EnvelopeSimple}
+            title="Unable to load invitations"
+            message={query.error.message}
+            onRetry={() => void query.refetch()}
+          />
+        )}
+        {sidePanel}
+      </>
     );
   }
 

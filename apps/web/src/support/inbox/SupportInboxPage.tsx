@@ -272,7 +272,7 @@ function SupportInbox({
 
       {list.isPending ? (
         <ListSkeleton />
-      ) : list.error && !list.data ? (
+      ) : list.error && tickets.length === 0 ? (
         <ElevatedCard padded className="text-sm text-(--muted)">
           {list.error.message}{" "}
           <button

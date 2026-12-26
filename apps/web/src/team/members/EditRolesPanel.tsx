@@ -32,6 +32,24 @@ export type RolesHolder = Pick<
   | "roles"
 > & { title?: string | null };
 
+/** The same roles in any order are the same text. */
+const idList = (ids: readonly string[]) => [...ids].sort().join(" ");
+
+/**
+ * A field that takes on what is saved until it is edited: a change made by
+ * someone else is shown, and never sent back as this person's own.
+ */
+function useFollowing(saved: string) {
+  const [field, setField] = useState({ saved, value: saved });
+  if (field.saved !== saved)
+    setField({
+      saved,
+      value: field.value.trim() === field.saved.trim() ? saved : field.value,
+    });
+  const set = (value: string) => setField((now) => ({ ...now, value }));
+  return [field.value, set] as const;
+}
+
 /**
  * Change a member's roles and title, or the roles an invitation will grant.
  * The title is their badge in chat, discussions and profile. Drawn in the
@@ -55,9 +73,11 @@ export function EditRolesPanel({
   onCancel?: () => void;
   setNotice?: (message: ToastMessage) => void;
 }) {
-  const [roleIds, setRoleIds] = useState(member.roles.map((role) => role.id));
+  const savedRoles = idList(member.roles.map((role) => role.id));
+  const [roleList, setRoleList] = useFollowing(savedRoles);
+  const roleIds = roleList ? roleList.split(" ") : [];
   const savedTitle = member.title ?? "";
-  const [title, setTitle] = useState(savedTitle);
+  const [title, setTitle] = useFollowing(savedTitle);
   const [error, setError] = useState<string | null>(null);
   const { can } = useTeamAccess();
   const setMemberRoles = useSetTeamMemberRoles();
@@ -67,9 +87,7 @@ export function EditRolesPanel({
     setMemberRoles.isPending ||
     setMemberTitle.isPending ||
     updateInvitation.isPending;
-  const rolesChanged =
-    roleIds.length !== member.roles.length ||
-    roleIds.some((id) => !member.roles.some((role) => role.id === id));
+  const rolesChanged = roleList !== savedRoles;
   const titleChanged = title.trim() !== savedTitle.trim();
   const name = member.name || member.email;
   const removes = roleIds.length === 0;
@@ -173,7 +191,7 @@ export function EditRolesPanel({
         </FieldLabel>
         <RolePicker
           selected={roleIds}
-          onChange={setRoleIds}
+          onChange={(ids) => setRoleList(idList(ids))}
           idPrefix={`edit-role-${member.userId ?? member.invitationId}`}
         />
         {error ? (

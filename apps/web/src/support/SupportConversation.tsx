@@ -168,8 +168,9 @@ const quietButtonClasses =
   "inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-(--surface) px-3.5 text-sm font-semibold text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] ring-inset transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-45";
 
 /**
- * Where a reply is written (its `key` is the ticket): the learner answers the team; staff answer the
- * learner, or leave an internal note only staff see.
+ * Where a reply is written (its `key` is the account and the ticket): the
+ * learner answers the team; staff answer the learner, or leave an internal
+ * note only staff see.
  */
 export function SupportReplyBox({
   ticket,
@@ -215,7 +216,7 @@ export function SupportReplyBox({
               type="button"
               role="tab"
               aria-selected={mode === value}
-              onClick={() => setMode(value)}
+              onClick={() => draft.setMode(value)}
               className="h-8 rounded-md px-3 text-[0.8rem] font-semibold text-(--text-secondary) transition-colors hover:text-(--text) aria-selected:bg-(--surface) aria-selected:text-(--text) aria-selected:shadow-sm"
             >
               {label}

@@ -180,7 +180,7 @@ export function PropertyPicker<Value extends string>({
               className="h-10 min-w-0 flex-1 bg-transparent text-sm text-(--text) outline-none placeholder:text-(--muted)"
             />
             {shortcutKey ? (
-              <kbd className="rounded border border-[color-mix(in_srgb,var(--text)_14%,transparent)] px-1.5 font-sans text-[0.68rem] font-semibold text-(--muted)">
+              <kbd className="rounded border border-[color-mix(in_srgb,var(--text)_14%,transparent)] px-1.5 [font-family:inherit] text-[0.68rem] font-semibold text-(--muted)">
                 {shortcutKey}
               </kbd>
             ) : null}
@@ -254,7 +254,7 @@ export function PropertyPicker<Value extends string>({
                       className="shrink-0 text-(--accent-ink,var(--accent))"
                     />
                   ) : option.shortcut ? (
-                    <kbd className="rounded border border-[color-mix(in_srgb,var(--text)_14%,transparent)] px-1.5 font-sans text-[0.68rem] font-semibold text-(--muted)">
+                    <kbd className="rounded border border-[color-mix(in_srgb,var(--text)_14%,transparent)] px-1.5 [font-family:inherit] text-[0.68rem] font-semibold text-(--muted)">
                       {option.shortcut}
                     </kbd>
                   ) : null}

@@ -221,3 +221,60 @@ test("a photo sent with no connection waits and goes by itself when the connecti
     .toBe(1);
   await expect(waiting(page)).toHaveCount(0);
 });
+
+test("the menu opened on a message while it is being sent stays open once it is sent", async ({
+  page,
+  academy,
+}) => {
+  await openGroupChat(page, academy);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/chat\/rooms\/[^/]+\/messages$/u, async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  const box = page.getByRole("textbox", { name: "Type a message" });
+  await box.fill("on its way");
+  await box.press("Enter");
+  await page
+    .getByRole("log", { name: "Messages" })
+    .getByText("on its way")
+    .click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Reply" })).toBeVisible();
+  const info = page.getByRole("menuitem", { name: "Message info" });
+  await expect(info).toHaveCount(0);
+
+  release();
+  // Only a sent message has its info: the same menu, now for the sent one.
+  await expect(info).toBeVisible();
+  await page.getByRole("menuitem", { name: "Reply" }).click();
+  await expect(
+    page.getByRole("button", { name: "Cancel reply" }),
+  ).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("a message still uploading can be discarded", async ({
+    page,
+    context,
+    academy,
+  }) => {
+    const store = await keepChatFiles(context);
+    const { roomId } = await openGroupChat(page, academy);
+    store.holdUploads = true;
+    await startRecording(page);
+    await page.getByRole("button", { name: "Send voice message" }).tap();
+    const log = page.getByRole("log", { name: "Messages" });
+    await expect(log.getByRole("img", { name: "Sending" })).toBeVisible();
+    await log.getByRole("button", { name: "Message options" }).tap();
+    await page.getByRole("menuitem", { name: "Delete" }).tap();
+    await expect(log.getByRole("img", { name: "Sending" })).toHaveCount(0);
+    expect(await serverVoiceMessages(page, roomId)).toEqual([]);
+  });
+});

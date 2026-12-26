@@ -194,18 +194,15 @@ export function ChatList({
   // A group its admins turned off goes with the archived chats too.
   const isArchived = (room: ChatRoomSummary) =>
     room.me.archived || room.status === "archived";
-  // Counted the way the list shows them: an empty private chat is not listed.
-  const archivedCount =
-    rooms?.filter(
-      (room) =>
-        isArchived(room) && !(room.kind === "direct" && room.lastSeq === 0),
-    ).length ?? 0;
-  const listedRoomIds = new Set((rooms ?? []).map((room) => room.id));
+  // A private chat joins the list with its first message, as in WhatsApp:
+  // opening someone's chat from their name or profile adds nothing.
+  const listed = (rooms ?? []).filter(
+    (room) => room.kind !== "direct" || room.lastSeq > 0,
+  );
+  const archivedCount = listed.filter(isArchived).length;
+  const listedRoomIds = new Set(listed.map((room) => room.id));
   const term = search.trim();
-  const visible = (rooms ?? []).filter((room) => {
-    // A private chat joins the list with its first message, as in WhatsApp:
-    // opening someone's chat from their name or profile adds nothing.
-    if (room.kind === "direct" && room.lastSeq === 0) return false;
+  const visible = listed.filter((room) => {
     if (isArchived(room) !== archivedView) return false;
     // Loose, like the app's other search boxes: typos, parts of words and
     // any order ("bhupsh", "node backend") still find the chat.
