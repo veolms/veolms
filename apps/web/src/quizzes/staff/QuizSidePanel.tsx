@@ -315,7 +315,7 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
                 role={seesResults ? "tabpanel" : undefined}
                 className="grid min-h-[calc(100%-3rem)] min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5"
               >
-                {quiz.lessons.length > 1 && lesson ? (
+                {section !== "details" && quiz.lessons.length > 1 && lesson ? (
                   <LessonPicker
                     quiz={quiz}
                     courses={courses}
@@ -329,6 +329,21 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
                     assignmentId={lesson?.assignmentId}
                     canChange={props.can.publish}
                     onStatus={props.onStatus}
+                    pickLesson={
+                      quiz.lessons.length > 1 && lesson
+                        ? (row) => (
+                            <LessonPicker
+                              quiz={quiz}
+                              courses={courses}
+                              assignmentId={lesson.assignmentId}
+                              onPick={(assignmentId) =>
+                                onPlace({ lesson: assignmentId })
+                              }
+                              trigger={row}
+                            />
+                          )
+                        : undefined
+                    }
                   />
                 ) : !lesson ? (
                   <Nothing>

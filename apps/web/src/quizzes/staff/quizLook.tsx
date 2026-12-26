@@ -2,6 +2,7 @@ import { ArchiveIcon as Archive } from "@phosphor-icons/react/Archive";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type { QuizStatus, StaffQuizList } from "@veolms/contracts";
 
@@ -36,6 +37,7 @@ export const QUIZ_RESULT = {
     Icon: CircleHalf,
     tone: "text-amber-400",
   },
+  being_checked: { label: "Being checked", Icon: Clock, tone: "text-blue-400" },
   not_attempted: {
     label: "Not attempted",
     Icon: Circle,

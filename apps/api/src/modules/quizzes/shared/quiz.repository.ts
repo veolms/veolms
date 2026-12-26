@@ -1178,7 +1178,14 @@ export async function listAttemptsForAssignments(
   if (assignmentIds.length === 0) return [];
   return await database
     .selectFrom("quiz_attempts")
-    .select(["id", "assignment_id", "status", "score_percentage", "is_passed"])
+    .select([
+      "id",
+      "assignment_id",
+      "status",
+      "score_percentage",
+      "is_passed",
+      "grading_next_at",
+    ])
     .where("user_id", "=", userId)
     .where("assignment_id", "in", [...assignmentIds])
     .orderBy("created_at", "desc")
@@ -1709,6 +1716,7 @@ export async function listAnalyticsAttempts(
       "score_percentage as scorePercentage",
       "created_at as createdAt",
       "submitted_at as submittedAt",
+      "grading_next_at",
     ])
     .where("assignment_id", "=", assignmentId)
     .orderBy("created_at", "desc")

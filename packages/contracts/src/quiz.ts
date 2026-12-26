@@ -616,11 +616,22 @@ export const staffQuizListSchema = z.strictObject({
   }),
 });
 
+/** A student's standing on a quiz, by their latest attempt. */
+export const quizStudentResultSchema = z.enum([
+  "passed",
+  "failed",
+  "in_progress",
+  /** Handed in; a written answer has no score yet. */
+  "being_checked",
+  "not_attempted",
+]);
+
 export const quizAnalyticsSchema = z.strictObject({
   assignedStudents: z.number().int().nonnegative(),
   attempted: z.number().int().nonnegative(),
   passed: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
+  beingChecked: z.number().int().nonnegative(),
   notAttempted: z.number().int().nonnegative(),
   averageScore: z.number().nonnegative(),
   highestScore: z.number().nonnegative(),
@@ -644,7 +655,7 @@ export const quizAnalyticsSchema = z.strictObject({
       latestMarks: z
         .strictObject({ obtained: nonNegativeNumber, max: nonNegativeNumber })
         .nullable(),
-      status: z.enum(["passed", "failed", "in_progress", "not_attempted"]),
+      status: quizStudentResultSchema,
       lastAttempt: z.string().nullable(),
     }),
   ),
@@ -773,7 +784,7 @@ export const studentQuizReportSchema = z.strictObject({
       attempts: z.number().int().nonnegative(),
       bestScore: z.number().nullable(),
       latestScore: z.number().nullable(),
-      status: z.enum(["passed", "failed", "in_progress", "not_attempted"]),
+      status: quizStudentResultSchema,
     }),
   ),
 });

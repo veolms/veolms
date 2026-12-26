@@ -3,10 +3,16 @@ import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { ListBulletsIcon as ListBullets } from "@phosphor-icons/react/ListBullets";
 import type { FormEvent, ReactNode } from "react";
 import { useState } from "react";
+import { useQueries } from "@tanstack/react-query";
 
 import { SidePanelHeader, useSidePanel } from "../../components/SidePanel";
 import { useCourseEditor, useMyCourses } from "../../services/courses";
-import { useCourseQuizAssignments } from "../../services/quizzes";
+import {
+  quizKeys,
+  quizzesService,
+  useCourseQuizAssignments,
+} from "../../services/quizzes";
+import { useAuthStore } from "../../store/auth.store";
 import { TaskMenu } from "../../tasks/TaskMenu";
 import {
   taskFieldClasses,
@@ -14,6 +20,7 @@ import {
   taskQuietClasses,
   taskSendClasses,
 } from "../../tasks/taskStyles";
+import { quizzesStartedFor } from "../quizBuilderDraft";
 import { CourseCover } from "./quizLook";
 
 export interface NewQuizDraft {
@@ -65,21 +72,42 @@ export function CreateQuizPanel({
         .filter((lesson) => !taken.has(lesson.id))
     : [];
   const lesson = free.find((item) => item.id === draft.lessonId);
+  // A quiz begun on this lesson and never put on it is the one the editor
+  // reopens, by the same rule (LessonQuizPart): still there, never published.
+  // shortcut: with several, the editor may prefer one with unsaved work.
+  const accountId = useAuthStore((state) => state.user?.id);
+  const started = useQueries({
+    queries: (accountId && lesson
+      ? quizzesStartedFor(accountId, lesson.id)
+      : []
+    ).map((id) => ({
+      queryKey: quizKeys.detail(id),
+      queryFn: () => quizzesService.get(id),
+      staleTime: 30_000,
+      retry: false,
+    })),
+  });
+  const looking = started.some((query) => query.isPending);
+  const earlier = started.find((query) =>
+    query.data?.versions.every((version) => !version.publishedAt),
+  )?.data;
   const failed = Boolean(
     draft.courseId && (editor.isError || assignments.isError),
   );
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (looking) return;
     const gap: Missing | null = !course
       ? "course"
       : !lesson
         ? "lesson"
-        : !draft.title.trim()
+        : !earlier && !draft.title.trim()
           ? "title"
           : null;
     setMissing(gap);
-    if (!gap) onCreate({ ...draft, title: draft.title.trim() });
+    // The earlier quiz keeps its own name.
+    if (!gap) onCreate({ ...draft, title: earlier ? "" : draft.title.trim() });
   };
 
   const field = (
@@ -201,29 +229,40 @@ export function CreateQuizPanel({
               }
             />,
           )}
-          {field(
-            "title",
-            "Title",
-            "Write a title first",
-            <input
-              id="new-quiz-title"
-              value={draft.title}
-              maxLength={255}
-              placeholder="What is it about?"
-              onChange={(event) => {
-                setMissing(null);
-                onDraft({
-                  ...draft,
-                  title: event.target.value,
-                  typed: Boolean(event.target.value.trim()),
-                });
-              }}
-              className={taskFieldClasses}
-            />,
+          {earlier ? (
+            <p
+              role="status"
+              className="m-0 text-[0.8125rem]/5 text-pretty wrap-anywhere text-(--text-secondary)"
+            >
+              This lesson already has an unfinished quiz,{" "}
+              <b className="font-semibold text-(--text)">{earlier.title}</b>. It
+              opens, so no new title is needed.
+            </p>
+          ) : (
+            field(
+              "title",
+              "Title",
+              "Write a title first",
+              <input
+                id="new-quiz-title"
+                value={draft.title}
+                maxLength={255}
+                placeholder="What is it about?"
+                onChange={(event) => {
+                  setMissing(null);
+                  onDraft({
+                    ...draft,
+                    title: event.target.value,
+                    typed: Boolean(event.target.value.trim()),
+                  });
+                }}
+                className={taskFieldClasses}
+              />,
+            )
           )}
           <p className="m-0 text-[0.8125rem]/5 text-(--muted)">
-            It starts as a draft. You add the questions next, and learners see
-            it when you publish it.
+            Nothing is saved until you write something. Then it is a draft, and
+            learners see it when you publish it.
           </p>
         </div>
         <div className="flex shrink-0 justify-end gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4.5 py-3">
@@ -238,7 +277,7 @@ export function CreateQuizPanel({
             Cancel
           </button>
           <button type="submit" className={taskSendClasses}>
-            Create quiz
+            Write the questions
           </button>
         </div>
       </form>

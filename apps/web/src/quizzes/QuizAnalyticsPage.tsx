@@ -65,7 +65,8 @@ export function QuizAnalyticsPage({
         onWriteQuiz={(courseId, lessonId, quizTitle) =>
           void navigate(getLessonEditPath(courseId, lessonId, "quiz"), {
             replace: true,
-            state: { quizTitle },
+            // No title when an earlier quiz of the lesson is reopened.
+            state: quizTitle ? { quizTitle } : undefined,
           })
         }
       />

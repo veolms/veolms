@@ -59,6 +59,13 @@ export function QuizStudents({
   const found = shownStudents(students, filter);
   const left = found.length - shown;
   const byEmail = students.some((student) => student.studentEmail);
+  // Offered only while it would find someone, or is already picked.
+  const results = RESULTS.filter(
+    (result) =>
+      result !== "being_checked" ||
+      filter.result.selected.includes(result) ||
+      students.some((student) => student.status === result),
+  );
   return (
     <>
       <div className="-mb-2 flex gap-2.5">
@@ -100,7 +107,7 @@ export function QuizStudents({
           groups={[
             {
               id: "result",
-              options: RESULTS.map((result) => ({
+              options: results.map((result) => ({
                 id: result,
                 label: QUIZ_RESULT[result].label,
                 leading: <ResultIcon result={result} />,

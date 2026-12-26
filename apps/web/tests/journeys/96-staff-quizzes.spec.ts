@@ -120,7 +120,7 @@ test("staff find a quiz, change its status, open a student and start a new one",
   await page.getByRole("textbox", { name: "Title" }).fill(`Scope ${label}`);
   await page
     .locator("form")
-    .getByRole("button", { name: "Create quiz" })
+    .getByRole("button", { name: "Write the questions" })
     .click();
   await expect(page).toHaveURL(
     new RegExp(`/lessons/${course.lessons[1]!.id}\\?part=quiz`, "u"),

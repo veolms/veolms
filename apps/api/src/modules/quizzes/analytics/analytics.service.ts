@@ -7,13 +7,17 @@ import {
 } from "../shared/quiz.types.ts";
 import { AppError } from "../../../lib/errors.ts";
 import * as repo from "../shared/quiz.repository.ts";
-import { presentQuizSubmission } from "./submission.presenter.ts";
+import {
+  isBeingChecked,
+  presentQuizSubmission,
+} from "./submission.presenter.ts";
 import { displayAvatarUrl } from "../../avatars/index.ts";
 
 type AnalyticsRow = Awaited<
   ReturnType<typeof repo.listAnalyticsAttempts>
 >[number];
-type StudentStatus = "passed" | "failed" | "in_progress" | "not_attempted";
+type StudentStatus =
+  "passed" | "failed" | "in_progress" | "being_checked" | "not_attempted";
 
 function pct(value: number, total: number) {
   return total ? (value / total) * 100 : 0;
@@ -105,15 +109,20 @@ export function createAnalyticsService(options: QuizServiceOptions) {
     const students = studentIds.map((studentId) => {
       const records = grouped.get(studentId) ?? [];
       const latest = records[0];
+      // Handed in with a written answer nobody has scored: no result yet.
+      const waiting = Boolean(latest && isBeingChecked(latest));
       const status: StudentStatus =
         latest?.status === "in_progress"
           ? "in_progress"
-          : latest && ["graded", "submitted", "expired"].includes(latest.status)
-            ? Number(latest.scorePercentage ?? 0) >=
-              Number(assignment.pass_percentage)
-              ? "passed"
-              : "failed"
-            : "not_attempted";
+          : waiting
+            ? "being_checked"
+            : latest &&
+                ["graded", "submitted", "expired"].includes(latest.status)
+              ? Number(latest.scorePercentage ?? 0) >=
+                Number(assignment.pass_percentage)
+                ? "passed"
+                : "failed"
+              : "not_attempted";
       return {
         studentId,
         attemptCount: records.length,
@@ -125,7 +134,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
         // The latest score as marks out of the quiz total ("6 / 21"), the
         // way the course team reads it. None until an attempt is closed.
         latestMarks:
-          latest && isClosed(latest.status)
+          latest && isClosed(latest.status) && !waiting
             ? {
                 obtained: Number(latest.scoreObtained ?? 0),
                 max: totalOf(latest),
@@ -160,6 +169,9 @@ export function createAnalyticsService(options: QuizServiceOptions) {
       attempted: students.filter((student) => student.attemptCount > 0).length,
       passed: students.filter((student) => student.status === "passed").length,
       failed: students.filter((student) => student.status === "failed").length,
+      beingChecked: students.filter(
+        (student) => student.status === "being_checked",
+      ).length,
       notAttempted: students.filter(
         (student) => student.status === "not_attempted",
       ).length,
@@ -316,11 +328,14 @@ export function createAnalyticsService(options: QuizServiceOptions) {
       const status: StudentStatus =
         latest?.status === "in_progress"
           ? "in_progress"
-          : latest && ["graded", "submitted", "expired"].includes(latest.status)
-            ? latest.is_passed
-              ? "passed"
-              : "failed"
-            : "not_attempted";
+          : latest && isBeingChecked(latest)
+            ? "being_checked"
+            : latest &&
+                ["graded", "submitted", "expired"].includes(latest.status)
+              ? latest.is_passed
+                ? "passed"
+                : "failed"
+              : "not_attempted";
       return {
         assignmentId: assignment.id,
         quizId: assignment.quiz_id,

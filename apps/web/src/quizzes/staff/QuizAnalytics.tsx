@@ -10,6 +10,7 @@ const BAR = {
   passed: "bg-emerald-500",
   failed: "bg-rose-400",
   in_progress: "bg-amber-400",
+  being_checked: "bg-blue-400",
   not_attempted: "bg-[color-mix(in_srgb,var(--text)_28%,transparent)]",
 } as const;
 
@@ -18,10 +19,14 @@ export function QuizAnalytics({ data }: { data: AssignmentAnalytics }) {
   const counts = {
     passed: data.passed,
     failed: data.failed,
-    in_progress: data.attempted - data.passed - data.failed,
+    in_progress: data.attempted - data.passed - data.failed - data.beingChecked,
+    being_checked: data.beingChecked,
     not_attempted: data.notAttempted,
   };
-  const keys = Object.keys(counts) as (keyof typeof counts)[];
+  // Four lines always; a fifth only while something waits for its score.
+  const keys = (Object.keys(counts) as (keyof typeof counts)[]).filter(
+    (key) => key !== "being_checked" || counts[key] > 0,
+  );
   const rate = passRate(data);
   const top = [
     [

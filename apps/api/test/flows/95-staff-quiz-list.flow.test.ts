@@ -286,4 +286,83 @@ await test("a learner has no list", async () => {
   assert.equal(response.status, 403);
 });
 
+await test("an answer nobody has checked yet is neither passed nor failed", async () => {
+  const quizId = await newQuiz("Epsilon being checked");
+  const checked = await createCourse(flow, {
+    pricing: "free",
+    title: "Written course",
+    lessons: [{}],
+  });
+  const on = await attach(checked, 0, quizId);
+  await take(checked, on, true);
+  await take(checked, on, false);
+  // As a written answer waits for its score: handed in, no score, a check due.
+  const waiting = await flow.database
+    .selectFrom("quiz_attempts")
+    .select(["id", "user_id"])
+    .where("assignment_id", "=", on)
+    .where("score_percentage", ">", 50)
+    .executeTakeFirstOrThrow();
+  await flow.database
+    .updateTable("quiz_attempts")
+    .set({
+      status: "submitted",
+      score_obtained: null,
+      score_percentage: null,
+      is_passed: null,
+      grading_next_at: new Date(Date.now() + 86_400_000),
+    })
+    .where("id", "=", waiting.id)
+    .execute();
+
+  const analytics = await admin.get<{
+    attempted: number;
+    passed: number;
+    failed: number;
+    beingChecked: number;
+    notAttempted: number;
+    assignedStudents: number;
+    averageScore: number;
+    students: {
+      studentId: string;
+      status: string;
+      latestScore: number | null;
+      latestMarks: unknown;
+    }[];
+  }>(`/v1/quiz-assignments/${on}/analytics`);
+  assert.equal(analytics.status, 200, JSON.stringify(analytics.body));
+  const data = analytics.body.data!;
+  assert.deepEqual(
+    [data.attempted, data.passed, data.failed, data.beingChecked],
+    [2, 0, 1, 1],
+  );
+  assert.equal(
+    data.passed + data.failed + data.beingChecked + data.notAttempted,
+    data.assignedStudents,
+  );
+  assert.equal(data.averageScore, 0);
+  const student = data.students.find((s) => s.studentId === waiting.user_id)!;
+  assert.deepEqual(
+    [student.status, student.latestScore, student.latestMarks],
+    ["being_checked", null, null],
+  );
+
+  const report = await admin.get<{
+    completedQuizzes: number;
+    quizzes: { assignmentId: string; status: string }[];
+  }>(`/v1/students/${waiting.user_id}/quiz-report`);
+  assert.equal(report.status, 200, JSON.stringify(report.body));
+  assert.equal(
+    report.body.data!.quizzes.find((q) => q.assignmentId === on)!.status,
+    "being_checked",
+  );
+  assert.equal(report.body.data!.completedQuizzes, 0);
+
+  const row = (await list(admin, `?quizId=${quizId}`)).quizzes[0]!;
+  assert.deepEqual(
+    [row.results!.attempted, row.results!.passed, row.results!.failed],
+    [2, 0, 1],
+  );
+});
+
 await flow.close();
