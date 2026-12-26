@@ -161,6 +161,7 @@ import {
 } from "../learning/lessonOpeningState";
 import { LessonOpeningOverlay } from "../learning/LessonOpeningOverlay";
 import { TabHistoryProvider } from "../editing/history";
+import "../downloads/registerDownloadsPages";
 import {
   getDestinationPath,
   getMatchedRouteDescriptor,
