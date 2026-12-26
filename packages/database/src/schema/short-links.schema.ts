@@ -31,3 +31,14 @@ export interface ShortLinkTable {
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
+
+/**
+ * A staff page's short link, `/s/<code>`. `path` is the page's address with its
+ * query, which can hold typed search words: never log it.
+ */
+export interface PageLinkTable {
+  code: string;
+  path: string;
+  created_by: string | null;
+  created_at: Generated<Date>;
+}

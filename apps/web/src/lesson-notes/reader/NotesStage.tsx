@@ -12,6 +12,7 @@ import type { NoteLabBlock, NoteQuizBlock } from "@veolms/contracts";
 import { noteHeadings } from "@veolms/lesson-notes";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
+import { isNetworkFailure } from "../../lib/offline-data";
 import { useLearnerLessonNote } from "../../services/lesson-notes";
 import { useEmbedMode } from "../../shell/embedMode";
 import {
@@ -292,14 +293,20 @@ export default function NotesStage({
     body = (
       <NotesStageMessage
         role="alert"
-        title="The notes could not be loaded"
+        title={
+          isNetworkFailure(note.error)
+            ? "These notes need the internet"
+            : "The notes could not be loaded"
+        }
         actions={
           <Button type="button" onClick={() => void note.refetch()}>
             Try again
           </Button>
         }
       >
-        {note.error?.message}
+        {isNetworkFailure(note.error)
+          ? "They are not saved on this device. Connect and try again."
+          : note.error?.message}
       </NotesStageMessage>
     );
   }

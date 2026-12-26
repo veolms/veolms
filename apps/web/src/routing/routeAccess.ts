@@ -262,6 +262,7 @@ const LOGIN_PROMPT_PATH_ROOTS = [
   "/chat",
   "/practice",
   "/coupons",
+  "/s",
   "/home-page",
   "/marketing",
   "/platform",
