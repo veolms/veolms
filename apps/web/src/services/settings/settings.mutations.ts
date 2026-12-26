@@ -3,6 +3,7 @@ import type {
   CreateSettingsRequest,
   SettingsRecord,
   SettingsResponse,
+  SettingsRevisionSummary,
   UpdateSettingsRequest,
 } from "@veolms/contracts";
 
@@ -41,6 +42,16 @@ export function publishSettingsRecord(
   return true;
 }
 
+/** Drops a history answer still on its way: it predates the change just saved. */
+async function refreshRevisions(
+  queryClient: ReturnType<typeof useQueryClient>,
+  accountId: string | null,
+): Promise<void> {
+  const queryKey = settingsKeys.revisions(accountId);
+  await queryClient.cancelQueries({ queryKey, exact: true });
+  await queryClient.invalidateQueries({ queryKey });
+}
+
 interface CreateSettingsVariables {
   accountId: string | null;
   settings: CreateSettingsRequest["settings"];
@@ -70,12 +81,13 @@ export function useCreateSettings() {
     onSuccess: (record, variables) => {
       if (activeAccountId() !== variables.accountId) return;
       publishSettingsRecord(queryClient, variables.accountId, record);
+      void refreshRevisions(queryClient, variables.accountId);
     },
   });
 }
 
-/** Replaces settings.json under the revision the editor loaded. */
-export function useUpdateSettings() {
+/** Applies settings.json and records a revision when the effective theme changes. */
+export function useApplySettings() {
   const queryClient = useQueryClient();
   return useMutation<SettingsRecord, ApiError, UpdateSettingsVariables>({
     mutationFn: async ({ accountId, revision, settings }) => {
@@ -84,11 +96,40 @@ export function useUpdateSettings() {
           "The active account changed before settings.json was saved.",
         );
       }
-      return settingsService.update(accountId, revision, settings);
+      return settingsService.apply(accountId, revision, settings);
     },
     onSuccess: (record, variables) => {
       if (activeAccountId() !== variables.accountId) return;
       publishSettingsRecord(queryClient, variables.accountId, record);
+      void refreshRevisions(queryClient, variables.accountId);
+    },
+  });
+}
+
+interface RenameSettingsRevisionVariables {
+  accountId: string | null;
+  revisionId: string;
+  name: string;
+}
+
+export function useRenameSettingsRevision() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    SettingsRevisionSummary,
+    ApiError,
+    RenameSettingsRevisionVariables
+  >({
+    mutationFn: async ({ accountId, revisionId, name }) => {
+      if (!accountId || activeAccountId() !== accountId) {
+        throw new Error(
+          "The active account changed before the revision was renamed.",
+        );
+      }
+      return settingsService.renameRevision(accountId, revisionId, name);
+    },
+    onSuccess: (_result, variables) => {
+      if (activeAccountId() !== variables.accountId) return;
+      void refreshRevisions(queryClient, variables.accountId);
     },
   });
 }
