@@ -19,3 +19,14 @@ export function startFileDownload(url: string): void {
   // The frame only has to live until the browser has taken the download over.
   window.setTimeout(() => frame.remove(), DOWNLOAD_FRAME_LIFETIME_MS);
 }
+
+/** Saves a file the app already holds, under `fileName`. */
+export function saveBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  // Not at once: the browser may still be reading it.
+  window.setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_FRAME_LIFETIME_MS);
+}

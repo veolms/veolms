@@ -73,6 +73,11 @@ export function resolveActiveRouteSection(input: {
    * the first one, Home, until the user arrived.
    */
   menuKnown?: boolean;
+  /**
+   * A plugin's page: it lights its own menu entry, or nothing. Neither the
+   * section navigated from nor the first entry stands in for it.
+   */
+  ownEntryOnly?: boolean;
 }): string | undefined {
   const {
     routeSection,
@@ -80,8 +85,10 @@ export function resolveActiveRouteSection(input: {
     navigationMatch,
     navigationItems,
     menuKnown = true,
+    ownEntryOnly = false,
   } = input;
   if (routeSection === NOT_FOUND_SECTION) return NOT_FOUND_SECTION;
+  if (ownEntryOnly) return navigationMatch?.label;
   if (originSection !== undefined) return originSection;
   return (
     navigationMatch?.label ??
