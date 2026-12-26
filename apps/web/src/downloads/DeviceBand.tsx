@@ -11,14 +11,15 @@ export function DeviceBand({
   onDevice,
   total,
   size,
-  online,
+  offlineText,
   onRemoveAll,
 }: {
   onDevice: number;
   total: number;
   /** "420 MB" */
   size: string;
-  online: boolean;
+  /** Set while there is no internet. */
+  offlineText: string | null;
   onRemoveAll: () => void;
 }) {
   return (
@@ -31,11 +32,11 @@ export function DeviceBand({
         {onDevice} of {total} {lessonWord(total)} on this device
       </h2>
       <p className="m-0 text-[0.86rem] text-(--muted) tabular-nums">{size}</p>
-      {online ? null : (
+      {offlineText ? (
         <p role="status" className="m-0 text-[0.86rem] font-medium">
-          No internet. Your downloaded lessons still play.
+          {offlineText}
         </p>
-      )}
+      ) : null}
       <button
         type="button"
         className={`${quietButtonClasses} self-start text-(--danger)!`}

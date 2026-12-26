@@ -30,6 +30,7 @@ import {
   describeCourseCopies,
   errorText,
   formatDeviceBytes,
+  offlineNotice,
   totalBytes,
 } from "./downloadText";
 import { useDeviceCourses } from "./useDeviceLibrary";
@@ -47,7 +48,7 @@ export function DownloadsListPage({
 }: OfflineLibraryPagesProps) {
   const navigate = useNavigate();
   const online = useOnlineStatus();
-  const { courses, loading } = useDeviceCourses(library);
+  const { courses, loading, loaded, lessons } = useDeviceCourses(library);
   const [{ q }, setAddress] = useAddressFilters(["q"]);
   const search = useSearchBox(q, (text) => setAddress({ q: text }));
   const [searchOpen, setSearchOpen] = useState(false);
@@ -78,7 +79,10 @@ export function DownloadsListPage({
             Icon: DownloadSimple,
             title: "No downloads yet",
             body: "Open a lesson's menu and press Download to watch it here without the internet.",
-            action: { label: "Go to Courses", onClick: () => goTo("/courses") },
+            // Offline it would only lead back here.
+            action: online
+              ? { label: "Go to Courses", onClick: () => goTo("/courses") }
+              : undefined,
           }
         : !shown.length
           ? {
@@ -131,13 +135,13 @@ export function DownloadsListPage({
         )}
       </header>
 
-      {online ? null : (
+      {online || !loaded ? null : (
         <p
           role="status"
           className="mt-4 flex items-center gap-2 text-[0.85rem] font-medium text-(--text) max-[640px]:px-(--application-page-inline-gutter)"
         >
           <CloudSlash size={18} className="shrink-0" aria-hidden="true" />
-          No internet. Your downloaded lessons still play.
+          {offlineNotice(lessons)}
         </p>
       )}
 

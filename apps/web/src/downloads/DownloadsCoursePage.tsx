@@ -27,6 +27,7 @@ import {
   formatDeviceBytes,
   lessonWord,
   readyCount,
+  offlineNotice,
   totalBytes,
 } from "./downloadText";
 import {
@@ -46,6 +47,7 @@ export function DownloadsCoursePage({
 }: OfflineLibraryPagesProps & { courseSlug: string }) {
   const navigate = useNavigate();
   const { courses, loading, loaded, lessons } = useDeviceCourses(library);
+  const online = useOnlineStatus();
   const course = courses.find((entry) => entry.slug === courseSlug);
   const kept = lessons.some((lesson) => lesson.courseSlug === courseSlug);
 
@@ -83,10 +85,13 @@ export function DownloadsCoursePage({
         Icon: DownloadSimple,
         title: "No downloads yet",
         body: "Open a lesson's menu and press Download to watch it here without the internet.",
-        action: {
-          label: "Go to Courses",
-          onClick: () => void navigate("/courses"),
-        },
+        // Offline it would only lead back here.
+        action: online
+          ? {
+              label: "Go to Courses",
+              onClick: () => void navigate("/courses"),
+            }
+          : undefined,
       }}
     />
   );
@@ -173,7 +178,7 @@ function DeviceCoursePage({
             onDevice={onDevice}
             total={course.lectures}
             size={formatDeviceBytes(totalBytes(copies))}
-            online={online}
+            offlineText={online ? null : offlineNotice(copies)}
             onRemoveAll={() =>
               setRemoving({
                 ids: copies.map((copy) => copy.id),
