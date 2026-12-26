@@ -78,6 +78,7 @@ import {
   taskLabelClasses,
   taskQuietClasses,
   taskSendClasses,
+  taskFaceClasses,
 } from "./taskStyles";
 import type { TaskChanges } from "./useTaskChanges";
 
@@ -327,8 +328,7 @@ function TaskView({
   );
   const assigneeValue = (
     <>
-      {/* A step off the line's own colour, or the face has no circle. */}
-      <span className="flex *:bg-[color-mix(in_srgb,var(--text)_14%,var(--surface-strong))]!">
+      <span className={taskFaceClasses}>
         <PersonFace person={task.assignee} size={20} />
       </span>
       <span className="truncate">{called(task.assignee, viewerId)}</span>

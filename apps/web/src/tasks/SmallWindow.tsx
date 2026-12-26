@@ -13,6 +13,7 @@ import {
   PopoverTrigger,
 } from "../components/ui/popover";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
+import { taskCircleClasses } from "./taskStyles";
 
 /**
  * A small window (Forward, Edit, Delete): a round icon, a title and one line,
@@ -58,7 +59,7 @@ export function SmallWindow({
       <div className="flex shrink-0 items-start gap-3">
         <span
           aria-hidden="true"
-          className={`grid size-10 shrink-0 place-items-center rounded-full bg-(--surface-strong) ${danger ? "text-rose-500" : "text-(--muted)"}`}
+          className={`grid size-10 shrink-0 place-items-center rounded-full ${taskCircleClasses} ${danger ? "text-rose-500" : "text-(--muted)"}`}
         >
           <WindowIcon size={19} />
         </span>

@@ -8,6 +8,7 @@ import { useAuthStore } from "../store/auth.store";
 import { SmallWindow } from "./SmallWindow";
 import { PersonFace } from "./taskFields";
 import {
+  taskFaceClasses,
   taskFieldClasses,
   taskLabelClasses,
   taskQuietClasses,
@@ -100,7 +101,7 @@ function ForwardFields({
         onChange={(event) => setSearch(event.target.value)}
         placeholder="Find a person"
         aria-label="Find a person"
-        className={taskFieldClasses}
+        className={`${taskFieldClasses} shrink-0`}
       />
       <div
         role="radiogroup"
@@ -137,7 +138,9 @@ function ForwardFields({
                 aria-hidden="true"
                 className={`size-4.5 shrink-0 rounded-full border-solid ${person.id === personId ? "border-[5px] border-(--accent)" : "border border-[color-mix(in_srgb,var(--text)_35%,transparent)]"}`}
               />
-              <PersonFace person={person} size={24} />
+              <span className={taskFaceClasses}>
+                <PersonFace person={person} size={24} />
+              </span>
               <span className="truncate">
                 {person.name}
                 {person.id === viewerId ? " (you)" : ""}
