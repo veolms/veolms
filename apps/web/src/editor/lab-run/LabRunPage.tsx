@@ -136,6 +136,7 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       const result = await runLab(runner, lesson, files, "all", {
         onProgress: setReport,
       });
+      if (result.cancelled) return;
       setReport(result);
       // The editor shows the count in its list and status bar; a failed
       // report only means it shows nothing new.

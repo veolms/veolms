@@ -4,9 +4,20 @@ import type { CodingFile, SubmitCodingRequest } from "@veolms/contracts";
  * What the device keeps for coding lessons: the code being written (saved
  * on every change, so a crash or a closed tab loses nothing), a submit that
  * could not reach the server, and which hints were opened. Capped so many
- * lessons never fill the browser's storage: the 30 most recent drafts and
- * about 1 MB in all, oldest dropped first.
+ * lessons never fill the browser's storage: each account's 30 most recent
+ * drafts and about 1 MB in all, oldest dropped first.
+ *
+ * Everything is kept per account (`deviceKey`): on a shared computer the next
+ * learner never sees, saves, submits or pushes out the last one's work.
+ * Entries from before that name no account: they are never read, and make
+ * room for whoever writes next.
  */
+
+/** Null while no account is known: nothing is read or kept then. */
+export const deviceKey = (
+  userId: string | null | undefined,
+  assignmentId: string,
+) => (userId ? `${userId}:${assignmentId}` : null);
 
 const DRAFT_PREFIX = "veolms:coding-draft:";
 const DRAFT_INDEX = "veolms:coding-drafts";
@@ -25,8 +36,6 @@ export interface DeviceDraft {
    * server's clock), so the two copies are compared on one clock.
    */
   serverAt?: number;
-  /** Read from a copy that names no account; see `readDeviceDraft`. */
-  unowned?: true;
 }
 
 interface IndexEntry {
@@ -64,86 +73,45 @@ function writeIndex(index: IndexEntry[]) {
   }
 }
 
-function readDraft(id: string): DeviceDraft | null {
-  const draft = readJson<DeviceDraft>(DRAFT_PREFIX + id);
+export function readDeviceDraft(key: string | null): DeviceDraft | null {
+  const draft = key && readJson<DeviceDraft>(DRAFT_PREFIX + key);
   return draft && Array.isArray(draft.files) ? draft : null;
 }
 
-/** Drafts are kept per account; a shared computer has several learners. */
-const draftId = (userId: string, assignmentId: string) =>
-  `${userId}:${assignmentId}`;
-
-/**
- * The account's own draft. A copy kept before drafts had an account is shown
- * only when it last saw exactly the account's server copy (`serverAt`, to the
- * millisecond). That makes another learner's very unlikely but proves nothing,
- * so it comes back `unowned`, and it is only read here: it stays where it is
- * until newer drafts push it out.
- */
-export function readDeviceDraft(
-  userId: string | null | undefined,
-  assignmentId: string,
-  serverAt: number,
-): DeviceDraft | null {
-  if (!userId) return null;
-  const own = readDraft(draftId(userId, assignmentId));
-  if (own) return own;
-  const old = readDraft(assignmentId);
-  if (!old || !serverAt || old.serverAt !== serverAt) return null;
-  return { ...old, unowned: true };
-}
-
-export function writeDeviceDraft(
-  userId: string | null | undefined,
-  assignmentId: string,
-  draft: DeviceDraft,
-) {
-  if (!userId) return;
-  const id = draftId(userId, assignmentId);
+export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
   const store = storage();
-  if (!store) return;
+  if (!store || !key) return;
   const text = JSON.stringify(draft);
-  let index = readIndex().filter((entry) => entry.id !== id);
-  index.unshift({ id: id, size: text.length });
-  const removed: [key: string, text: string][] = [];
-  const drop = (entry: IndexEntry) => {
-    const key = DRAFT_PREFIX + entry.id;
-    const old = store.getItem(key);
-    if (old !== null) removed.push([key, old]);
-    store.removeItem(key);
-  };
-  // Storage that throws must not fail the save this follows.
-  try {
-    // Oldest out first, by count and by size.
-    let total = index.reduce((sum, entry) => sum + entry.size, 0);
-    while (
-      index.length > MAX_DRAFTS ||
-      (total > MAX_TOTAL_CHARS && index.length > 1)
-    ) {
-      const dropped = index.pop()!;
-      total -= dropped.size;
-      drop(dropped);
-    }
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        store.setItem(DRAFT_PREFIX + id, text);
-        writeIndex(index);
-        return;
-      } catch {
-        // Quota: drop the oldest other draft and try again.
-        const dropped = index.length > 1 ? index.pop() : undefined;
-        if (!dropped) break;
-        drop(dropped);
-      }
-    }
-  } catch {
-    /* storage is blocked: undone below as far as it lets us */
+  const account = key.slice(0, key.indexOf(":") + 1);
+  const mine: IndexEntry[] = [{ id: key, size: text.length }];
+  const others: IndexEntry[] = [];
+  for (const entry of readIndex()) {
+    if (entry.id === key) continue;
+    const theirs = entry.id.includes(":") && !entry.id.startsWith(account);
+    (theirs ? others : mine).push(entry);
   }
-  // Not stored after all: nothing had to make room for it.
-  try {
-    for (const [key, old] of removed) store.setItem(key, old);
-  } catch {
-    /* storage is blocked by now */
+  // Oldest out first, by count and by size.
+  let total = mine.reduce((sum, entry) => sum + entry.size, 0);
+  while (
+    mine.length > MAX_DRAFTS ||
+    (total > MAX_TOTAL_CHARS && mine.length > 1)
+  ) {
+    const dropped = mine.pop()!;
+    total -= dropped.size;
+    store.removeItem(DRAFT_PREFIX + dropped.id);
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      store.setItem(DRAFT_PREFIX + key, text);
+      writeIndex([...mine, ...others]);
+      return;
+    } catch {
+      // The browser has no room left: drop the oldest other draft and try
+      // again, another account's only when this one has no more to give.
+      const dropped = mine.length > 1 ? mine.pop() : others.pop();
+      if (!dropped) return;
+      store.removeItem(DRAFT_PREFIX + dropped.id);
+    }
   }
 }
 
@@ -206,14 +174,15 @@ export function dropUnownedPendingSubmit(assignmentId: string) {
   }
 }
 
-export function readOpenedHints(assignmentId: string): string[] {
-  const hints = readJson<string[]>(HINTS_PREFIX + assignmentId);
+export function readOpenedHints(key: string | null): string[] {
+  const hints = key && readJson<string[]>(HINTS_PREFIX + key);
   return Array.isArray(hints) ? hints : [];
 }
 
-export function writeOpenedHints(assignmentId: string, hintIds: string[]) {
+export function writeOpenedHints(key: string | null, hintIds: string[]) {
+  if (!key) return;
   try {
-    storage()?.setItem(HINTS_PREFIX + assignmentId, JSON.stringify(hintIds));
+    storage()?.setItem(HINTS_PREFIX + key, JSON.stringify(hintIds));
   } catch {
     /* kept for this visit only */
   }
@@ -245,8 +214,8 @@ export interface DeviceTimer {
   again?: boolean;
 }
 
-export function readTimer(assignmentId: string): DeviceTimer | null {
-  const timer = readJson<DeviceTimer>(TIMER_PREFIX + assignmentId);
+export function readTimer(key: string | null): DeviceTimer | null {
+  const timer = key && readJson<DeviceTimer>(TIMER_PREFIX + key);
   return timer &&
     typeof timer.elapsed === "number" &&
     Number.isFinite(timer.elapsed) &&
@@ -255,11 +224,11 @@ export function readTimer(assignmentId: string): DeviceTimer | null {
     : null;
 }
 
-export function writeTimer(assignmentId: string, timer: DeviceTimer | null) {
+export function writeTimer(key: string | null, timer: DeviceTimer | null) {
+  if (!key) return;
   try {
-    if (timer)
-      storage()?.setItem(TIMER_PREFIX + assignmentId, JSON.stringify(timer));
-    else storage()?.removeItem(TIMER_PREFIX + assignmentId);
+    if (timer) storage()?.setItem(TIMER_PREFIX + key, JSON.stringify(timer));
+    else storage()?.removeItem(TIMER_PREFIX + key);
   } catch {
     /* kept for this visit only */
   }

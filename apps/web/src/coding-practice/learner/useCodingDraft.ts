@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CodingFile, CodingLesson } from "@veolms/contracts";
+import { useQueryClient } from "@tanstack/react-query";
+import type {
+  CodingFile,
+  CodingLesson,
+  CurrentUserResponse,
+} from "@veolms/contracts";
 import { useCurrentUser } from "../../services/auth";
+import { authKeys } from "../../services/auth/auth.keys";
 import { codingPracticeService } from "../../services/coding-practice";
-import { readDeviceDraft, writeDeviceDraft } from "./deviceStore";
+import { deviceKey, readDeviceDraft, writeDeviceDraft } from "./deviceStore";
 import type { ActiveTime } from "./useActiveTime";
 import type { SaveStatus } from "./WorkspaceHeaderParts";
 
@@ -46,22 +52,23 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   const starter = lesson.exercise.starterFiles;
   /** Staff trying a question as a student: the code is kept nowhere. */
   const preview = lesson.preview === true;
-  // The device copy belongs to the account this screen was opened for.
+  // Whose code this is: fixed, so it is never saved as another account's when
+  // someone else signs in (in another tab) while it is open.
   const userId = useCurrentUser().data?.id;
-  const ownerRef = useRef(userId);
-  ownerRef.current ??= userId;
-  const owner = ownerRef.current;
-  // Another account signed in, in another tab: this code is not theirs, so it
-  // is kept neither under the first account nor on the server, now theirs.
-  const keepsNothing = useRef(preview);
-  keepsNothing.current = preview || Boolean(userId && userId !== owner);
+  const [owner] = useState(userId);
+  const key = deviceKey(owner, assignmentId);
+  const queryClient = useQueryClient();
+  const isMine = useCallback(
+    () =>
+      queryClient.getQueryData<CurrentUserResponse>(authKeys.me())?.id ===
+      owner,
+    [queryClient, owner],
+  );
 
   const initial = useMemo(() => {
+    const device = preview ? null : readDeviceDraft(key);
     const server = lesson.draft;
     const serverAt = server ? Date.parse(server.updatedAt) || 0 : 0;
-    const device = preview
-      ? null
-      : readDeviceDraft(owner, assignmentId, serverAt);
     const deviceWins =
       device !== null &&
       (!server ||
@@ -73,28 +80,17 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
       : server
         ? { versionId: server.versionId, files: server.files }
         : null;
-    const files = overlayFiles(starter, chosen?.files);
-    const unowned = deviceWins && device.unowned === true;
     return {
       serverAt: Math.max(serverAt, deviceWins ? (device.serverAt ?? 0) : 0),
-      files,
+      files: overlayFiles(starter, chosen?.files),
       fromOlderVersion: Boolean(chosen && chosen.versionId !== versionId),
-      unowned,
-      // Code nobody has shown to be this learner's is not sent to the server
-      // until they go on with it.
-      serverSnapshot: JSON.stringify(
-        editableOnly(
-          unowned
-            ? files
-            : server
-              ? overlayFiles(starter, server.files)
-              : starter,
-        ),
-      ),
+      serverSnapshot: server
+        ? JSON.stringify(editableOnly(overlayFiles(starter, server.files)))
+        : JSON.stringify(editableOnly(starter)),
     };
     // Read once when the lesson's exercise is opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assignmentId, versionId, owner]);
+  }, [assignmentId, versionId]);
 
   const [files, setFiles] = useState<CodingFile[]>(initial.files);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("saved");
@@ -109,43 +105,28 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   /** The server's copy as this device last had it (server clock). */
   const serverAt = useRef(initial.serverAt);
 
-  // The account was not known yet on the first render: its device copy is
-  // taken up now, unless the learner has typed meanwhile.
-  const shown = useRef(initial);
-  useEffect(() => {
-    if (shown.current === initial) return;
-    const untouched = filesRef.current === shown.current.files;
-    shown.current = initial;
-    if (!untouched) return;
-    filesRef.current = initial.files;
-    setFiles(initial.files);
-    setFromOlderVersion(initial.fromOlderVersion);
-    serverAt.current = initial.serverAt;
-    serverSnapshot.current = initial.serverSnapshot;
-  }, [initial]);
-
   const keepOnDevice = useCallback(
     (current: CodingFile[]) =>
-      keepsNothing.current ||
-      writeDeviceDraft(owner, assignmentId, {
+      preview ||
+      writeDeviceDraft(key, {
         versionId,
         files: editableOnly(current),
         savedAt: Date.now(),
         serverAt: serverAt.current || undefined,
       }),
-    [owner, assignmentId, versionId],
+    [key, versionId, preview],
   );
 
   // Kept on the device a moment after every change.
+  const deviceSaveWaits = useRef(false);
   useEffect(() => {
-    // Not under this account while the learner has not touched it.
-    if (initial.unowned && files === initial.files) return undefined;
-    const timer = window.setTimeout(
-      () => keepOnDevice(files),
-      DEVICE_SAVE_DELAY_MS,
-    );
+    deviceSaveWaits.current = true;
+    const timer = window.setTimeout(() => {
+      deviceSaveWaits.current = false;
+      keepOnDevice(files);
+    }, DEVICE_SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [keepOnDevice, files, initial]);
+  }, [keepOnDevice, files]);
 
   // And on the server a few seconds after typing stops, so another device,
   // or this one after its storage was cleared, finds it too.
@@ -153,10 +134,9 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   useEffect(() => {
     if (preview) return undefined;
     const timer = window.setTimeout(() => {
-      if (keepsNothing.current) return;
       const current = editableOnly(filesRef.current);
       const text = JSON.stringify(current);
-      if (saving.current) return;
+      if (saving.current || !isMine()) return;
       if (text === serverSnapshot.current) {
         setSaveStatus((status) => (status === "unsaved" ? "saved" : status));
         return;
@@ -191,10 +171,10 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
         });
     }, SERVER_SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [assignmentId, versionId, files, keepOnDevice, preview]);
+  }, [assignmentId, versionId, files, keepOnDevice, preview, isMine]);
 
   const flushToServer = useCallback(() => {
-    if (keepsNothing.current) return;
+    if (preview || !isMine()) return;
     const current = JSON.stringify(editableOnly(filesRef.current));
     if (current === serverSnapshot.current) return;
     serverSnapshot.current = current;
@@ -202,21 +182,30 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
       versionId,
       files: editableOnly(filesRef.current),
     });
-  }, [assignmentId, versionId]);
+  }, [assignmentId, versionId, preview, isMine]);
 
-  // Leaving the lesson, closing the tab, or switching apps on a phone.
+  // Leaving the lesson, closing the tab, or switching apps on a phone. The
+  // device's copy goes under its owner's key, so it is kept even when another
+  // account has signed in; the server only gets it from its owner.
   useEffect(() => {
-    const onHidden = () => {
-      if (document.visibilityState === "hidden") flushToServer();
-    };
-    window.addEventListener("pagehide", flushToServer);
-    document.addEventListener("visibilitychange", onHidden);
-    return () => {
-      window.removeEventListener("pagehide", flushToServer);
-      document.removeEventListener("visibilitychange", onHidden);
+    const keepNow = () => {
+      if (deviceSaveWaits.current) {
+        deviceSaveWaits.current = false;
+        keepOnDevice(filesRef.current);
+      }
       flushToServer();
     };
-  }, [flushToServer]);
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") keepNow();
+    };
+    window.addEventListener("pagehide", keepNow);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", keepNow);
+      document.removeEventListener("visibilitychange", onHidden);
+      keepNow();
+    };
+  }, [flushToServer, keepOnDevice]);
 
   // The ref moves with every keystroke, before React re-renders: Run or
   // Submit pressed in the same moment as an edit (Ctrl+Enter right after a

@@ -632,6 +632,7 @@ export function startControlServer(
         answer,
         entry,
         noteOnly,
+        hints,
       } = (await readJson(request)) as {
         courseId: string;
         lessonId: string;
@@ -642,6 +643,7 @@ export function startControlServer(
         entry: { file: string; name: string };
         /** Not in the learners' lab lists: opened from the notes only. */
         noteOnly?: boolean;
+        hints?: { id: string; body: string }[];
       };
       const author = await staff();
       const created = await author.post<{ id: string }>(
@@ -659,6 +661,7 @@ export function startControlServer(
           starterFiles: [{ path: entry.file, content: starter }],
           solutionFiles: [{ path: entry.file, content: answer }],
           entry,
+          hints,
           tests: {
             format: "cases",
             cases: [
