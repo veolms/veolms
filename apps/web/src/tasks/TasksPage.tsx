@@ -40,8 +40,6 @@ type View = "mine" | "given" | "team";
 type StatusChip =
   "open" | "todo" | "doing" | "done" | "overdue" | "stuck" | "all";
 const ANY = "any";
-/** The server sends no more names to choose from: a full list may lack some. */
-const TEAM_LIST_LIMIT = 200;
 const STATUS_CHIPS: readonly StatusChip[] = [
   "open",
   "todo",
@@ -107,19 +105,17 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const priority =
     PRIORITY_ORDER.find((value) => value === address.priority) ?? ANY;
   const sort = SORTS.find((value) => value === address.sort) ?? "newest";
-  // The team's tab only; a person who is not on the team filters nothing.
+  // The team's tab only.
   const named = fullId(address.assignee);
-  const people = team.data?.people;
   const assignee =
-    view === "team" &&
-    (named === "none" ||
-      (isUuid(named) &&
-        (people
-          ? people.length >= TEAM_LIST_LIMIT ||
-            people.some((person) => person.id === named)
-          : !team.isError)))
-      ? named
-      : ANY;
+    view === "team" && (named === "none" || isUuid(named)) ? named : ANY;
+  const people = team.data?.people ?? [];
+  // Not among the names to choose from: the list is still loading or stops
+  // before them (200), or they left the team with tasks still open.
+  const unlisted =
+    assignee !== ANY &&
+    assignee !== "none" &&
+    !people.some((person) => person.id === assignee);
   const setAssignee = (id: string) =>
     setAddress({ assignee: id === ANY ? "" : shortId(id) });
 
@@ -274,17 +270,24 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
         <div className="ml-auto flex flex-wrap gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
           {view === "team" ? (
             <SupportSelect
-              // Until the names are here it would show the id itself.
-              value={people || assignee === "none" ? assignee : ANY}
+              value={assignee}
               onValueChange={setAssignee}
               ariaLabel="Assignee"
               className="w-48 max-sm:col-span-2 max-sm:w-full"
               options={[
                 [ANY, "Assignee: Anyone"],
                 ["none", "Nobody has it"],
-                ...(team.data?.people ?? []).map(
-                  (person) => [person.id, person.name] as const,
-                ),
+                ...(unlisted
+                  ? [
+                      [
+                        assignee,
+                        stats.data?.people?.find(
+                          ({ person }) => person.id === assignee,
+                        )?.person.name ?? "One person",
+                      ] as const,
+                    ]
+                  : []),
+                ...people.map((person) => [person.id, person.name] as const),
               ]}
             />
           ) : null}

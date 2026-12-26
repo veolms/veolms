@@ -312,17 +312,12 @@ test("a person of the overview who is not in the list to choose from still filte
     assigneeId: member.userId,
   });
   await createTask(page, { title: `${label} mine` });
-  // The list to choose from stops at 200 names: here it stops before them.
+  // It stops at 200 names, and lacks who left the team with open tasks.
   await page.route(/\/v1\/tasks\/team/u, async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    const others = json.data.people.filter(
+    json.data.people = json.data.people.filter(
       (person: { id: string }) => person.id !== member.userId,
-    );
-    json.data.people = Array.from({ length: 200 }, (_, at) =>
-      at < others.length
-        ? others[at]
-        : { ...others[0], id: crypto.randomUUID(), name: `Name ${at}` },
     );
     await route.fulfill({ response, json });
   });
@@ -335,6 +330,8 @@ test("a person of the overview who is not in the list to choose from still filte
     .click();
   await expect(card(page, `${label} mine`)).toHaveCount(0);
   await expect(card(page, `${label} theirs`)).toBeVisible();
+  // The menu says who, not an id.
+  await expect(person(page)).toHaveAccessibleName(new RegExp(label, "u"));
   await page.reload();
   await expect(card(page, `${label} theirs`)).toBeVisible({ timeout: 60_000 });
   await expect(card(page, `${label} mine`)).toHaveCount(0);
