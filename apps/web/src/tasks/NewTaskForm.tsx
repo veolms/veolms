@@ -1,8 +1,13 @@
 import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
 import { TASK_TITLE_MAX_CHARS, type TaskPriority } from "@veolms/contracts";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { FilterChips } from "../components/FilterChips";
+import {
+  SidePanelHeader,
+  UnsavedPanelGuard,
+  useSidePanel,
+} from "../components/SidePanel";
 import { useAuthStore } from "../store/auth.store";
 import { useCreateTask, tasksService, useTaskTeam } from "../services/tasks";
 import { QUEUE_PRIORITIES } from "../support/inbox/supportQueueCatalog";
@@ -11,7 +16,6 @@ import { SupportSelect } from "../support/SupportSelect";
 import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { useSupportDraft } from "../support/useSupportDraft";
 import { dayFromToday } from "./taskCatalog";
-import { TaskDialog } from "./TaskDialog";
 import {
   taskFieldClasses,
   taskLabelClasses,
@@ -29,14 +33,13 @@ const DUE_CHIPS: ReadonlyArray<{ id: Due; label: string }> = [
 const NOBODY = "none";
 const PRIORITIES: readonly TaskPriority[] = ["urgent", "high", "medium", "low"];
 
-/** Make a task: a title, what it is about (with files), who has it, when it is due. */
-export function NewTaskDialog({
-  onClose,
+/** Make a task, in the Tasks page's side panel: a title, what it is about (with files), who has it, when it is due. */
+export function NewTaskForm({
   onCreated,
 }: {
-  onClose: () => void;
   onCreated: (taskId: string) => void;
 }) {
+  const { close } = useSidePanel();
   const viewerId = useAuthStore((state) => state.user?.id) ?? null;
   const team = useTaskTeam();
   const create = useCreateTask();
@@ -73,6 +76,7 @@ export function NewTaskDialog({
     !draft.failed &&
     !create.isPending &&
     (due !== "date" || Boolean(date));
+  const createdRef = useRef(false);
   const submit = () => {
     if (!canSend) return;
     create.mutate(
@@ -86,88 +90,108 @@ export function NewTaskDialog({
           ? { attachmentIds: draft.attachmentIds }
           : {}),
       },
-      { onSuccess: (created) => onCreated(created.task.id) },
+      {
+        onSuccess: (created) => {
+          createdRef.current = true;
+          onCreated(created.task.id);
+        },
+      },
     );
   };
 
   return (
-    <TaskDialog title="New task" onClose={onClose}>
+    <>
+      <UnsavedPanelGuard
+        unsaved={
+          Boolean(trimmed) ||
+          draft.hasText ||
+          draft.attachments.length > 0 ||
+          picked !== undefined ||
+          priority !== "medium" ||
+          due !== "none"
+        }
+        allows={() => createdRef.current}
+        description="The task is not created yet. If you leave, what you filled in is lost."
+      />
+      <SidePanelHeader title="New task" />
       <form
         onSubmit={(event) => {
           event.preventDefault();
           submit();
         }}
-        className="flex flex-col gap-4"
+        className="flex min-h-0 flex-1 flex-col"
       >
-        <label className="flex flex-col gap-1.5">
-          <span className={taskLabelClasses}>Title</span>
-          <input
-            autoFocus
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            maxLength={TASK_TITLE_MAX_CHARS}
-            placeholder="What needs doing?"
-            className={taskFieldClasses}
-          />
-        </label>
-        <div className="flex flex-col gap-1.5">
-          <span className={taskLabelClasses}>Details and files</span>
-          <SupportComposer
-            state={draft}
-            documentId="task-new"
-            label="Task details"
-            placeholder="Add what is needed, a link, a screenshot or a video…"
-            minHeightClassName="min-h-28"
-          />
-        </div>
-        <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+        <div className="@container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-5">
+          <label className="flex flex-col gap-1.5">
+            <span className={taskLabelClasses}>Title</span>
+            <input
+              autoFocus
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              maxLength={TASK_TITLE_MAX_CHARS}
+              placeholder="What needs doing?"
+              className={taskFieldClasses}
+            />
+          </label>
           <div className="flex flex-col gap-1.5">
-            <span className={taskLabelClasses}>Assign to</span>
-            <SupportSelect
-              value={assignee}
-              onValueChange={setPicked}
-              ariaLabel="Assign to"
-              options={options}
+            <span className={taskLabelClasses}>Details and files</span>
+            <SupportComposer
+              state={draft}
+              documentId="task-new"
+              label="Task details"
+              placeholder="Add what is needed, a link, a screenshot or a video…"
+              minHeightClassName="min-h-28"
             />
           </div>
-          <div className="flex flex-col gap-1.5">
-            <span className={taskLabelClasses}>Priority</span>
-            <SupportSelect
-              value={priority}
-              onValueChange={setPriority}
-              ariaLabel="Priority"
-              options={PRIORITIES.map(
-                (value) => [value, QUEUE_PRIORITIES[value].label] as const,
-              )}
-            />
+          <div className="grid gap-3 @xs:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <span className={taskLabelClasses}>Assign to</span>
+              <SupportSelect
+                value={assignee}
+                onValueChange={setPicked}
+                ariaLabel="Assign to"
+                options={options}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className={taskLabelClasses}>Priority</span>
+              <SupportSelect
+                value={priority}
+                onValueChange={setPriority}
+                ariaLabel="Priority"
+                options={PRIORITIES.map(
+                  (value) => [value, QUEUE_PRIORITIES[value].label] as const,
+                )}
+              />
+            </div>
           </div>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <span className={taskLabelClasses}>Due</span>
-          <FilterChips
-            ariaLabel="Due day"
-            items={DUE_CHIPS}
-            value={due}
-            onChange={setDue}
-            wrap
-          />
-          {due === "date" ? (
-            <ThemedDateTimePicker
-              dateOnly
-              ariaLabel="Due date"
-              value={date}
-              min={dayFromToday()}
-              onChange={setDate}
+          <div className="flex flex-col gap-1.5">
+            <span className={taskLabelClasses}>Due</span>
+            <FilterChips
+              ariaLabel="Due day"
+              items={DUE_CHIPS}
+              value={due}
+              onChange={setDue}
+              wrap
             />
+            {due === "date" ? (
+              <ThemedDateTimePicker
+                dateOnly
+                ariaLabel="Due date"
+                value={date}
+                min={dayFromToday()}
+                onChange={setDate}
+              />
+            ) : null}
+          </div>
+          {create.error ? (
+            <p role="alert" className="m-0 text-xs font-medium text-rose-500">
+              {create.error.message}
+            </p>
           ) : null}
         </div>
-        {create.error ? (
-          <p role="alert" className="m-0 text-xs font-medium text-rose-500">
-            {create.error.message}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <button type="button" className={taskQuietClasses} onClick={onClose}>
+        <div className="flex shrink-0 justify-end gap-2 border-t border-(--border) p-4">
+          <button type="button" className={taskQuietClasses} onClick={close}>
             Cancel
           </button>
           <button type="submit" className={taskSendClasses} disabled={!canSend}>
@@ -176,6 +200,6 @@ export function NewTaskDialog({
           </button>
         </div>
       </form>
-    </TaskDialog>
+    </>
   );
 }

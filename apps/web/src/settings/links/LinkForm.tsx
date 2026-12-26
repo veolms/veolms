@@ -13,7 +13,13 @@ import {
   DEFAULT_OFFER_TITLE,
   utmWord,
 } from "@veolms/contracts";
-import { useEffect, useState, type ComponentType, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type FormEvent,
+} from "react";
 
 import { Button } from "../../components/Button";
 import { Checkbox } from "../../components/Checkbox";
@@ -22,6 +28,7 @@ import {
   filterSelectTriggerClasses,
 } from "../../components/FilterBar";
 import { filterChipClassName } from "../../components/FilterChips";
+import { UnsavedPanelGuard } from "../../components/SidePanel";
 import { getCouponStatus } from "../../coupons/couponHelpers";
 import { useDebounce } from "../../hooks/useDebounce";
 import { getApiError } from "../../lib/api-error";
@@ -178,7 +185,7 @@ function bodyOf(
 }
 
 /**
- * Creates a link, or edits one (`link`), inside the Links drawer: the page it
+ * Creates a link, or edits one (`link`), in the Links side panel: the page it
  * opens, where it will be shared, its coupon and message; the rest is under
  * More options. What is typed but not created or saved is kept on the device.
  */
@@ -208,6 +215,8 @@ export function LinkForm({
     draft.setValue((current) => ({ ...current, ...changes }));
   const [more, setMore] = useState(link?.mode === "rewrite");
   const [error, setError] = useState<string | null>(null);
+  // Saved, or given up with Cancel: nothing is left to ask about.
+  const finishedRef = useRef(false);
   const create = useCreateShortLink();
   const update = useUpdateShortLink();
   const saving = create.isPending || update.isPending;
@@ -314,6 +323,7 @@ export function LinkForm({
           ? await update.mutateAsync({ id: link.id, body: changes })
           : link;
         draft.forget();
+        finishedRef.current = true;
         onSaved(updated);
         return;
       }
@@ -321,6 +331,7 @@ export function LinkForm({
       const copy = copyWhenReady(made.then(linkAddress));
       const saved = await made;
       draft.forget();
+      finishedRef.current = true;
       onSaved(saved, copy);
     } catch (caught) {
       setError(getApiError(caught).message);
@@ -344,7 +355,12 @@ export function LinkForm({
       className="flex min-h-0 flex-1 flex-col"
       aria-label={link ? `Edit ${link.path}` : "New link"}
     >
-      <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5 sm:p-6">
+      <UnsavedPanelGuard
+        unsaved={draft.isKept}
+        allows={() => finishedRef.current}
+        description="Your changes to this link are not saved yet. If you leave, they are kept on this device only, until you open it again."
+      />
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-5">
         {draft.restored && <RestoredNotice onStartOver={draft.startOver} />}
 
         <div>
@@ -511,7 +527,7 @@ export function LinkForm({
           type="button"
           aria-expanded={more || pathRefused}
           onClick={() => setMore((open) => !open)}
-          className="flex cursor-pointer items-center gap-1.5 self-start border-none bg-transparent p-0 text-sm font-semibold text-(--accent)"
+          className="flex cursor-pointer items-center gap-1.5 self-start border-none bg-transparent p-0 text-sm font-semibold text-(--accent-ink,var(--accent))"
         >
           More options
           <CaretDown
@@ -570,7 +586,7 @@ export function LinkForm({
                       {result.suggestion && (
                         <button
                           type="button"
-                          className="font-semibold text-(--accent) underline-offset-2 hover:underline"
+                          className="font-semibold text-(--accent-ink,var(--accent)) underline-offset-2 hover:underline"
                           onClick={() =>
                             patch({ path: result.suggestion!.slice(1) })
                           }
@@ -580,6 +596,18 @@ export function LinkForm({
                       )}
                     </span>
                   )
+                ) : check.isError && debouncedPath === form.path.trim() ? (
+                  <span className="inline-flex flex-wrap items-center gap-1 text-rose-500">
+                    <WarningCircle size={14} weight="fill" aria-hidden />
+                    We couldn&rsquo;t check this address.
+                    <button
+                      type="button"
+                      className="font-semibold text-(--accent-ink,var(--accent)) underline-offset-2 hover:underline"
+                      onClick={() => void check.refetch()}
+                    >
+                      Try again
+                    </button>
+                  </span>
                 ) : (
                   "Checking…"
                 )}
@@ -715,12 +743,13 @@ export function LinkForm({
         )}
       </div>
 
-      <div className="flex justify-end gap-2 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-4 sm:px-6">
+      <div className="flex justify-end gap-2 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-4">
         <Button
           variant="quiet"
           className="h-10 rounded-[10px] px-4 text-sm font-semibold"
           onClick={() => {
             draft.forget();
+            finishedRef.current = true;
             onCancel();
           }}
         >

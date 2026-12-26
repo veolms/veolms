@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { ChatRoomSummary } from "@veolms/contracts";
 import { useRef, useState } from "react";
 
+import { LoadError } from "../components/LoadError";
 import { getApiError } from "../lib/api-error";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
@@ -12,6 +13,7 @@ import type { ChatRoomList } from "../services/chat/chat.service";
 import { useMyCourses } from "../services/courses";
 import { ChatToggle, ListPanelHeader } from "./ChatControls";
 import { ChatListSkeleton } from "./ChatSkeletons";
+import { askFirst } from "../shell/askFirst";
 
 /**
  * Staff: a group per course, like adding groups to a WhatsApp community.
@@ -167,7 +169,16 @@ export function CourseGroupsPanel({
             onChange={(next) =>
               next
                 ? void turnOn(course.id, room)
-                : room && void turnOff(course.id, room)
+                : room &&
+                  askFirst(
+                    {
+                      title: `Turn off the group for ${course.title}?`,
+                      description:
+                        "It disappears from every learner's Chats. Its messages are kept, and you can turn it on again.",
+                      confirmLabel: "Turn off",
+                    },
+                    () => void turnOff(course.id, room),
+                  )
             }
           />
         </span>
@@ -199,6 +210,13 @@ export function CourseGroupsPanel({
       </label>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6">
         {courses.isLoading ? <ChatListSkeleton /> : null}
+        {courses.isError && !courses.data ? (
+          <LoadError
+            subject="your courses"
+            error={courses.error}
+            onRetry={() => void courses.refetch()}
+          />
+        ) : null}
         {on.length > 0 ? (
           <>
             <h3 className="m-0 px-3 pt-3 pb-1 text-[0.8rem] font-semibold text-(--accent-ink)">

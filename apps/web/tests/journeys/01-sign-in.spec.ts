@@ -173,3 +173,37 @@ test("pressing Cancel on 'Sign out?' keeps the learner signed in", async ({
   await page.reload();
   await expect(profileButton(page, learner.displayName)).toBeVisible();
 });
+
+test("whoever must set up two-step sign-in and can't do it now can sign out", async ({
+  page,
+  academy,
+}) => {
+  const learner = await academy.signedInLearner("mustsetup");
+  // The academy asks two-step sign-in of this account.
+  await page.route("**/v1/auth/me", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const body = await response.json();
+    // Signed out, the answer holds nobody.
+    const user = body.data?.user ?? body.data;
+    if (!user) return route.fulfill({ response });
+    Object.assign(user, {
+      mfaVerified: false,
+      totpEnabled: false,
+      passkeyEnabled: false,
+      mfaMandatory: true,
+    });
+    return route.fulfill({ response, json: body });
+  });
+
+  await page.goto("/mfa-setup");
+  await expect(
+    page.getByRole("heading", { name: "Secure your account" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+
+  await expect(loginButton(page)).toBeVisible();
+  await page.reload();
+  await expect(loginButton(page)).toBeVisible();
+  await expect(profileButton(page, learner.displayName)).toHaveCount(0);
+});

@@ -94,7 +94,8 @@ function ItemRow({
       {item.quiz ? (
         <span className="inline-flex items-center gap-1.5 text-xs text-(--text-secondary)">
           <Lightbulb size={14} weight="bold" aria-hidden="true" />
-          {item.quiz.questionCount} questions
+          {item.quiz.questionCount} question
+          {item.quiz.questionCount === 1 ? "" : "s"}
           <Chip tone={item.quiz.status === "published" ? "live" : "draft"}>
             {item.quiz.status === "published" ? "Published" : "Draft"}
           </Chip>
@@ -111,7 +112,7 @@ function ItemRow({
               href={`/practice/${encodeURIComponent(courseId)}/${encodeURIComponent(item.coding.assignmentId)}?preview=1`}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 font-semibold text-(--accent) no-underline hover:underline"
+              className="inline-flex items-center gap-1 font-semibold text-(--accent-ink,var(--accent)) no-underline hover:underline"
             >
               Try as student
               <ArrowSquareOut size={12} weight="bold" aria-hidden="true" />
@@ -243,7 +244,7 @@ export function CourseQuestionAiCard({
     <>
       <ElevatedCard as="section" className="grid gap-2 px-4 py-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent)">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">
             <Sparkle size={16} weight="fill" aria-hidden="true" />
           </span>
           <div className="min-w-[min(100%,14rem)] flex-1">

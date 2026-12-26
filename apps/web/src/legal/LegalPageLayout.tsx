@@ -68,7 +68,7 @@ const PROSE = [
   "[&_h3]:mt-6 [&_h3]:mb-2 [&_h3]:text-[17px] [&_h3]:font-bold [&_h3]:text-(--text)",
   "[&_ul]:mb-3.5 [&_ul]:flex [&_ul]:flex-col [&_ul]:gap-2.5 [&_ul>li]:relative [&_ul>li]:pl-5 [&_ul>li]:leading-[1.65]",
   "[&_ul>li]:before:absolute [&_ul>li]:before:top-[0.68em] [&_ul>li]:before:left-0.5 [&_ul>li]:before:size-1.5 [&_ul>li]:before:rounded-full [&_ul>li]:before:bg-(--accent) [&_ul>li]:before:content-['']",
-  "[&_ol]:mb-3.5 [&_ol]:list-decimal [&_ol]:space-y-2.5 [&_ol]:pl-6 [&_ol>li]:pl-1 [&_ol>li]:marker:font-semibold [&_ol>li]:marker:text-(--accent)",
+  "[&_ol]:mb-3.5 [&_ol]:list-decimal [&_ol]:space-y-2.5 [&_ol]:pl-6 [&_ol>li]:pl-1 [&_ol>li]:marker:font-semibold [&_ol>li]:marker:text-(--accent-ink,var(--accent))",
   "[&_address]:not-italic",
   "[&_table]:my-4 [&_table]:block [&_table]:w-full [&_table]:overflow-x-auto [&_table]:rounded-xl [&_table]:border [&_table]:border-(--border) [&_table]:text-sm [&_table]:leading-6",
   "[&_th]:bg-(--surface) [&_th]:px-3.5 [&_th]:py-2.5 [&_th]:text-left [&_th]:font-semibold [&_th]:text-(--text) [&_th]:align-top",
@@ -176,7 +176,7 @@ function SideNavigation({ currentPath }: { currentPath: string }) {
                 }`}
               >
                 <Icon
-                  className={`size-4.5 shrink-0 ${current ? "text-(--accent)" : "text-(--muted)"}`}
+                  className={`size-4.5 shrink-0 ${current ? "text-(--accent-ink,var(--accent))" : "text-(--muted)"}`}
                 />
                 {page.title}
               </Link>
@@ -364,7 +364,7 @@ export function LegalPageLayout({
 
           <div className="mt-6 flex flex-wrap items-center gap-4 rounded-2xl border border-(--border) bg-(--surface) p-5 sm:p-6">
             <div className="hidden size-11 shrink-0 items-center justify-center rounded-xl bg-(--accent-soft) sm:flex">
-              <ChatCircle className="size-5 text-(--accent)" />
+              <ChatCircle className="size-5 text-(--accent-ink,var(--accent))" />
             </div>
             <div className="min-w-50 flex-1">
               <div className="text-[15px] font-bold text-(--text) sm:text-base">

@@ -11,17 +11,25 @@
     var(--application-page-inline-gutter, 0px) +
       var(--discussion-hub-inline-padding, 0px)
   );
-  --discussion-badge-qna-ink: #8b5cf6;
+  --discussion-badge-qna-ink: oklch(
+    from #8b5cf6 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+  );
   --discussion-badge-qna-fill: color-mix(in srgb, #8b5cf6 20%, var(--surface));
-  --discussion-badge-comment-ink: #3b82f6;
+  --discussion-badge-comment-ink: oklch(
+    from #3b82f6 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+  );
   --discussion-badge-comment-fill: color-mix(
     in srgb,
     #3b82f6 20%,
     var(--surface)
   );
-  --discussion-badge-note-ink: #eab308;
+  --discussion-badge-note-ink: oklch(
+    from #eab308 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+  );
   --discussion-badge-note-fill: color-mix(in srgb, #eab308 20%, var(--surface));
-  --discussion-badge-answered-ink: #f59e0b;
+  --discussion-badge-answered-ink: oklch(
+    from #fbbf24 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+  );
   --discussion-badge-answered-fill: color-mix(
     in srgb,
     #f59e0b 20%,

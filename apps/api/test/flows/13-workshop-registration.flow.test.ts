@@ -69,6 +69,7 @@ await test("visitors see published workshops and their page, never the meeting l
   const item = list.body.data!.upcoming.find((entry) => entry.id === open.id);
   assert.ok(item, "the published workshop is listed");
   assert.ok(item.nextSessionId, "the next session is named for Join");
+  assert.equal(item.nextSessionDelivery, "external");
   assert.equal(JSON.stringify(list.body).includes("meet.google.com"), false);
 
   const page = await visitor.get<WorkshopPublic>(`/v1/workshops/${open.slug}`);
@@ -84,6 +85,27 @@ await test("visitors see published workshops and their page, never the meeting l
     (await visitor.get(`/v1/workshops/${open.slug}/me`)).status,
     401,
   );
+});
+
+await test("the list says when the next class runs inside the site", async () => {
+  const inSite = await publishedWorkshop(admin, {
+    title: "In-site class",
+    sessions: [
+      {
+        startsAt: inDays(2),
+        endsAt: new Date(
+          new Date(inDays(2)).getTime() + 60 * 60_000,
+        ).toISOString(),
+        timeZone: "Asia/Kolkata",
+        delivery: "live",
+      },
+    ],
+  });
+  const list = await flow
+    .visitor()
+    .get<WorkshopPublicListResponse>("/v1/workshops");
+  const item = list.body.data!.upcoming.find((entry) => entry.id === inSite.id);
+  assert.equal(item?.nextSessionDelivery, "live");
 });
 
 await test("every learner is in an open free workshop without registering", async () => {

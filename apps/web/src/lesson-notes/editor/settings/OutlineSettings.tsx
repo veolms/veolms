@@ -105,8 +105,7 @@ export function OutlineSettings({
         </ul>
       ) : (
         <SettingsHint>
-          No ideas or headings yet. Add an idea from the tools on the left, or a
-          heading.
+          No ideas or headings yet. Add an idea from the tools, or a heading.
         </SettingsHint>
       )}
       <SettingsHint>

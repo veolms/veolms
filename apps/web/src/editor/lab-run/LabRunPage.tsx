@@ -4,7 +4,10 @@ import { useNativeBridge } from "@veolms/react-webview-bridge";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import type { CodingLesson, SubmitCodingResponse } from "@veolms/contracts";
 import { Button } from "../../components/Button";
-import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
+import {
+  CenteredLoadingSpinner,
+  LoadingSpinnerIcon,
+} from "../../components/LoadingSpinner";
 import { runLab, submissionBody } from "../../coding-practice/learner/labRun";
 import { withServerResults } from "../../coding-practice/learner/serverCheck";
 import { SubmitVerdict } from "../../coding-practice/learner/SubmitVerdict";
@@ -20,6 +23,7 @@ import { createDiscussionDraft } from "../../learning/discussion-editor/types";
 import { getApiError } from "../../lib/api-error";
 import { editor } from "../../native-bridge/editor";
 import { productName } from "../../routing/routeDescriptors";
+import { useCurrentUser } from "../../services/auth";
 import {
   serverChecksLab,
   useCodingPractice,
@@ -39,6 +43,9 @@ export function LabRunPage() {
   const [params] = useSearchParams();
   const id = params.get("assignment");
   const assignmentId = id && UUID.test(id) ? id : null;
+  // Another account signing in empties the cache: seen here, so the lab is
+  // asked for again.
+  useCurrentUser();
   const practice = useCodingPractice(assignmentId);
   if (!assignmentId)
     return (
@@ -49,16 +56,24 @@ export function LabRunPage() {
     );
   if (practice.isPending)
     return (
-      <main className="flex min-h-dvh items-center justify-center">
-        <LoadingSpinnerIcon size={24} />
+      <main className="min-h-dvh">
+        <CenteredLoadingSpinner
+          className="min-h-dvh"
+          label="Loading the lab"
+          size={24}
+        />
       </main>
     );
-  if (practice.isError)
+  // A lost connection keeps the lab that is here; a refusal does not.
+  const refused = [401, 403, 404].includes(getApiError(practice.error).status);
+  if (!practice.data || refused)
     return (
       <EditorCard
         title="This lab did not open"
         note={getApiError(practice.error).message}
-      />
+      >
+        <Button onClick={() => void practice.refetch()}>Try again</Button>
+      </EditorCard>
     );
   return <LabRun lesson={practice.data} />;
 }
@@ -67,11 +82,20 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
   const { exercise } = lesson;
   const assignmentId = lesson.assignment.id;
   const runner = useMemo(() => createRunner(), []);
-  useEffect(() => () => runner.dispose(), [runner]);
+  const leftRef = useRef(false);
+  useEffect(() => {
+    leftRef.current = false;
+    return () => {
+      leftRef.current = true;
+      runner.dispose();
+    };
+  }, [runner]);
 
   const [report, setReport] = useState<RunReport | null>(null);
   const [checking, setChecking] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [checkNote, setCheckNote] = useState<string | null>(null);
+  // Apart from the check's: Run in the terminal says nothing about the check.
+  const [runNote, setRunNote] = useState<string | null>(null);
   const [ignoredEdits, setIgnoredEdits] = useState(false);
   const statement = useMemo(
     () => createDiscussionDraft(exercise.statement),
@@ -108,13 +132,15 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
     if (runningRef.current) return;
     runningRef.current = true;
     setChecking(true);
-    setNote(null);
+    setCheckNote(null);
+    setRunNote(null);
     setIgnoredEdits(false);
     submitter.clearOutcome();
     try {
       const read = await editor.readLabFiles(assignmentId);
+      if (leftRef.current) return;
       if (!read) {
-        setNote(OPEN_FROM_EDITOR);
+        setCheckNote(OPEN_FROM_EDITOR);
         return;
       }
       setIgnoredEdits(read.ignoredEdits);
@@ -122,6 +148,7 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       const result = await runLab(runner, lesson, files, "all", {
         onProgress: setReport,
       });
+      if (result.cancelled) return;
       setReport(result);
       // The editor shows the count in its list and status bar; a failed
       // report only means it shows nothing new.
@@ -142,7 +169,9 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       // The tested files, not whatever is on disk by now.
       submitter.submit(submissionBody(lesson, files, result));
     } catch (error) {
-      setNote(error instanceof Error ? error.message : "Something went wrong.");
+      setCheckNote(
+        error instanceof Error ? error.message : "Something went wrong.",
+      );
     } finally {
       runningRef.current = false;
       setChecking(false);
@@ -156,12 +185,22 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
     submitter,
   ]);
 
+  const [starting, setStarting] = useState(false);
+  const run = () => {
+    setStarting(true);
+    setRunNote(null);
+    void editor
+      .runLab(assignmentId)
+      .catch(() => setRunNote("The lab could not be run. Try again."))
+      .finally(() => setStarting(false));
+  };
+
   const outcome = submitter.outcome;
   const busy = checking;
 
   let results;
-  if (note) {
-    results = <p className="px-4 py-4 text-sm text-(--text)">{note}</p>;
+  if (checkNote) {
+    results = <p className="px-4 py-4 text-sm text-(--text)">{checkNote}</p>;
   } else if (checking || (report && !outcome)) {
     results = (
       <p
@@ -184,8 +223,13 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
           }
           kind={exercise.kind}
           showHiddenDetails={exercise.settings.showHiddenInputs}
-          onGoToLine={() => {}}
           hideVerdict={report !== null}
+          // Outside the editor there is no button to press.
+          emptyText={
+            outsideEditor
+              ? "Results show here after “Check my answer”."
+              : "Press “Check my answer” to see your results."
+          }
         />
       </>
     );
@@ -216,7 +260,8 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
           <Button
             variant="quiet"
             elevation="flat"
-            onClick={() => void editor.runLab(assignmentId).catch(() => {})}
+            disabled={starting}
+            onClick={run}
           >
             <Play size={16} weight="fill" aria-hidden="true" />
             Run
@@ -233,6 +278,9 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
         aria-label="Test results"
         role="region"
       >
+        {runNote ? (
+          <p className="px-4 pt-4 text-sm text-(--text)">{runNote}</p>
+        ) : null}
         {results}
       </div>
     </main>

@@ -1,6 +1,8 @@
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { DashboardRange, Permission } from "@veolms/contracts";
+import { ElevatedCard } from "./components/ElevatedCard";
+import { LoadError } from "./components/LoadError";
 import { NAVIGATION_PERMISSIONS } from "./shell/navigationPermissions";
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { ChartBarIcon as ChartBar } from "@phosphor-icons/react/ChartBar";
@@ -61,10 +63,13 @@ export const CreatorDashboard = memo(function CreatorDashboard({
   const {
     data: dashboardResponse,
     isLoading: isDashboardLoading,
-    isError: isDashboardError,
+    isError: dashboardFailed,
+    error: dashboardError,
     isFetching: isDashboardFetching,
     refetch: refetchDashboard,
   } = useDashboard(range);
+  // A failed refresh keeps the numbers that are on screen.
+  const isDashboardError = dashboardFailed && !dashboardResponse;
   const dashboardUnavailable =
     isRefreshing ||
     isDashboardLoading ||
@@ -259,7 +264,16 @@ export const CreatorDashboard = memo(function CreatorDashboard({
         </div>
       </header>
 
-      {metricCards.length > 0 ? (
+      {metricCards.length > 0 && isDashboardError && !isRefreshing ? (
+        <ElevatedCard as="section" aria-label="Academy overview">
+          <LoadError
+            compact
+            subject="your numbers"
+            error={dashboardError}
+            onRetry={() => void refetchDashboard()}
+          />
+        </ElevatedCard>
+      ) : metricCards.length > 0 ? (
         <section className="creator-kpi-grid" aria-label="Academy overview">
           {metricCards.map(
             ({

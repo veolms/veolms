@@ -8,6 +8,7 @@ import {
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { Button } from "../components/Button";
 import { getApiError } from "../lib/api-error";
+import { askFirst } from "../shell/askFirst";
 
 /** The parts of a TanStack mutation the field drives. */
 interface LogoMutation<TInput> {
@@ -158,11 +159,20 @@ export function LogoUploadField({
             disabled={busy}
             className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-rose-500 focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60"
             onClick={() => {
-              upload.reset();
-              setFileProblem(null);
-              remove.mutate(undefined, {
-                onSuccess: () => setNotice?.(removedNotice),
-              });
+              askFirst(
+                {
+                  title: "Remove this picture?",
+                  description: "To get it back you have to upload it again.",
+                  confirmLabel: "Remove",
+                },
+                () => {
+                  upload.reset();
+                  setFileProblem(null);
+                  remove.mutate(undefined, {
+                    onSuccess: () => setNotice?.(removedNotice),
+                  });
+                },
+              );
             }}
           >
             {remove.isPending ? (

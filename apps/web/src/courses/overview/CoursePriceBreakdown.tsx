@@ -49,7 +49,7 @@ export function CoursePriceBreakdown({
           </dd>
           {sale ? (
             <>
-              <dt className="min-w-0 truncate text-(--muted)">
+              <dt className="min-w-0 break-words text-(--muted)">
                 {sale.name ?? "Sale discount"} ({sale.label})
               </dt>
               <dd className={discountClasses}>−{sale.discount}</dd>
@@ -57,7 +57,7 @@ export function CoursePriceBreakdown({
           ) : null}
           {coupon ? (
             <>
-              <dt className="min-w-0 truncate text-(--muted)">
+              <dt className="min-w-0 break-words text-(--muted)">
                 Coupon discount ({coupon.code})
               </dt>
               <dd className={discountClasses}>−{coupon.discount}</dd>

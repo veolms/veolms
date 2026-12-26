@@ -105,6 +105,7 @@ export function CourseSupportAmountPicker({
               <button
                 key={preset.id}
                 type="button"
+                aria-pressed={selectedPreset === preset.id}
                 onClick={() => {
                   onSelectPreset(preset.id);
                   onVoluntaryAmountChange(preset.value);
@@ -127,6 +128,7 @@ export function CourseSupportAmountPicker({
               <button
                 key="custom-btn"
                 type="button"
+                aria-pressed={false}
                 onClick={() => {
                   onSelectPreset("custom");
                   const entry = readCustomAmount(
@@ -149,7 +151,7 @@ export function CourseSupportAmountPicker({
               key="custom-input-pill"
               className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-(--accent) bg-[color-mix(in_srgb,var(--surface-strong)_85%,var(--canvas))] px-2.5 transition-all focus-within:ring-2 focus-within:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)]"
             >
-              <span className="text-xs font-bold text-(--accent)">
+              <span className="text-xs font-bold text-(--accent-ink,var(--accent))">
                 {getCurrencySymbol(currency)}
               </span>
               <input
@@ -195,7 +197,7 @@ export function CourseSupportAmountPicker({
                     onCustomAmountErrorChange(null);
                   }}
                   aria-label="Clear custom amount"
-                  className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-(--muted) hover:text-(--text)"
+                  className="relative inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full text-(--muted) after:absolute after:-inset-y-3 after:-right-3 after:-left-1 hover:text-(--text)"
                 >
                   <X size={11} weight="bold" />
                 </button>

@@ -154,7 +154,7 @@
   padding: 0;
   border: 0;
   border-radius: 4px;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: transparent;
   font: inherit;
   font-size: 0.82rem;
@@ -193,7 +193,7 @@
     var(--auth-line, rgba(255, 255, 255, 0.15))
   );
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
 }
 
 .auth-two-factor__secondary-button:disabled {

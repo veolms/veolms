@@ -53,9 +53,17 @@ export function useThreadStaffActions({
     id && homeList.data?.hiddenThreadIds?.includes(id),
   );
 
-  const mark = (action: "pin" | "unpin" | "heart" | "unheart") => {
+  // `saved` runs once the server has agreed, also when the card that asked
+  // has moved; a refusal is told by the hooks' own `onError`.
+  const whenSaved = (request: Promise<unknown>, saved: () => void) =>
+    void request.then(saved, () => {});
+
+  const mark = (
+    action: "pin" | "unpin" | "heart" | "unheart",
+    saved: () => void = () => {},
+  ) => {
     if (!id || !courseId) return;
-    markMutation.mutate({
+    const request = markMutation.mutateAsync({
       thread: {
         id,
         courseId,
@@ -65,32 +73,36 @@ export function useThreadStaffActions({
       },
       action,
     });
+    whenSaved(request, saved);
   };
 
   return {
     canMark,
     canPin: canMark && Boolean(thread.lessonId),
     isPinned,
-    togglePin: () => {
-      mark(isPinned ? "unpin" : "pin");
-      onNotice?.(
-        isPinned
-          ? "Unpinned from the lesson."
-          : "Pinned to the top of the lesson's discussion.",
-      );
-    },
+    togglePin: () =>
+      mark(isPinned ? "unpin" : "pin", () =>
+        onNotice?.(
+          isPinned
+            ? "Unpinned from the lesson."
+            : "Pinned to the top of the lesson's discussion.",
+        ),
+      ),
     setHeart: (give: boolean) => mark(give ? "heart" : "unheart"),
     canFeature: canFeature && homeList.isSuccess,
     onHomePage: onHomePage && !hiddenOnHome,
     toggleHomePage: () => {
       if (!id) return;
       const showing = onHomePage && !hiddenOnHome;
-      homeMutation.mutate({
-        threadId: id,
-        action: showing ? "remove" : "add",
-      });
-      onNotice?.(
-        showing ? "Removed from the home page." : "Added to the home page.",
+      whenSaved(
+        homeMutation.mutateAsync({
+          threadId: id,
+          action: showing ? "remove" : "add",
+        }),
+        () =>
+          onNotice?.(
+            showing ? "Removed from the home page." : "Added to the home page.",
+          ),
       );
     },
   };

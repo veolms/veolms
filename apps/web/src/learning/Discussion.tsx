@@ -39,7 +39,12 @@ import {
   getAllowedVisibility,
   isValidNoteDeepLinkId,
   isStoredEntries,
+  isStoredEdit,
+  isEditedEntry,
+  entryOfEdit,
+  writtenText,
 } from "./discussion/discussionEntries";
+import { useNewEntryDraft } from "./discussion/useNewEntryDraft";
 import { keepEntryCentered } from "./discussion/keepEntryCentered";
 import type {
   DiscussionProps,
@@ -59,6 +64,12 @@ import {
   isStoredNoteDocDraft,
 } from "./note-doc/noteDocDraft";
 import { scheduleWarmUp } from "../lib/scheduleWarmUp";
+import {
+  readKept,
+  useAccountKey,
+  useKeptWriting,
+  writeKept,
+} from "./keptWriting";
 export {
   threadEntriesShareIdentity,
   mergeDirectThreadCommentIdentity,
@@ -1093,18 +1104,25 @@ function DiscussionInner({
   );
 
   const storageBase = `veolms-learning-${persistenceKey}-discussion`;
-  const [draft, setDraft] = useSessionStorageState<DiscussionDraft>(
+  const newPost = useNewEntryDraft(
     `${storageBase}-markdown-draft-v1`,
-    initialDraft,
     isStoredDiscussionDraft,
+    initialDraft,
   );
+  const { draft, setDraft } = newPost;
+  // While the new note's editor brings in a Notion paste, a refused note is
+  // not put back: that would replace the editor and drop the paste.
+  const newNoteBusyRef = useRef(false);
   // A note is written in the notes editor, in a draft of its own: switching
   // between Note and the other kinds converts neither.
-  const [noteDraft, setNoteDraft] = useSessionStorageState<DiscussionDraft>(
+  const newNote = useNewEntryDraft(
     `${storageBase}-note-doc-draft-v1`,
-    initialNoteDocDraft,
     isStoredNoteDocDraft,
+    initialNoteDocDraft,
+    () => newNoteBusyRef.current,
   );
+  const { draft: noteDraft, setDraft: setNoteDraft } = newNote;
+  const draftRestoreToken = newPost.restored + newNote.restored;
   const [composerAttachments, setComposerAttachments] = useState<
     LocalComposerAttachment[]
   >([]);
@@ -1121,16 +1139,20 @@ function DiscussionInner({
     [],
   );
 
-  const draftRef = useRef(draft);
-  const noteDraftRef = useRef(noteDraft);
-  const isMountedRef = useRef(false);
+  // Files picked for a comment belong to the account that picked them: the
+  // next one to sign in over the lesson does not get them.
+  const attachmentsOwnerRef = useRef(currentUser?.id);
+  useEffect(() => {
+    if (!currentUser?.id || attachmentsOwnerRef.current === currentUser.id)
+      return;
+    if (attachmentsOwnerRef.current) {
+      composerAttachmentsRef.current.forEach(revokeLocalAttachmentPreview);
+      setComposerAttachments([]);
+    }
+    attachmentsOwnerRef.current = currentUser.id;
+  }, [currentUser?.id]);
 
-  useEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
-  useEffect(() => {
-    noteDraftRef.current = noteDraft;
-  }, [noteDraft]);
+  const isMountedRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -1139,56 +1161,41 @@ function DiscussionInner({
     };
   }, []);
 
-  // The editor reads its text only when it mounts, so a draft put back after
-  // a failed post is shown by giving the new-entry editor a fresh identity.
-  const [draftRestoreToken, setDraftRestoreToken] = useState(0);
-  // While the new note's editor brings in a Notion paste, a refused note is
-  // not put back: that would replace the editor and drop the paste.
-  const newNoteBusyRef = useRef(false);
-
   // A failed post used to leave only a toast: the composer had already been
   // emptied, so the text was gone. Put the submitted snapshot back, but only
-  // into a composer that is still empty, so it never replaces newer input.
+  // while nothing newer is written, so it never replaces newer input.
   const restoreSubmittedDraft = (
     submittedDraft: DiscussionDraft,
     submittedAttachments: readonly LocalComposerAttachment[],
   ) => {
     if (submittedDraft.noteDoc) {
-      if (
-        !isMountedRef.current ||
-        newNoteBusyRef.current ||
-        hasDiscussionDraftContent(noteDraftRef.current)
-      ) {
-        return;
-      }
-      noteDraftRef.current = submittedDraft;
-      setNoteDraft(submittedDraft);
-      setDraftRestoreToken((current) => current + 1);
+      newNote.putBack(submittedDraft);
       return;
     }
     if (
-      !isMountedRef.current ||
-      hasDiscussionDraftContent(draftRef.current) ||
-      composerAttachmentsRef.current.length > 0
+      isMountedRef.current &&
+      attachmentsOwnerRef.current === currentUser?.id
     ) {
-      return;
+      if (
+        hasDiscussionDraftContent(newPost.draftRef.current) ||
+        composerAttachmentsRef.current.length > 0
+      ) {
+        return;
+      }
+      // The failed creation already released these previews, so a restored
+      // image or video needs a new one.
+      const restoredAttachments = submittedAttachments.map((attachment) =>
+        attachment.localPreviewUrl
+          ? {
+              ...attachment,
+              localPreviewUrl: URL.createObjectURL(attachment.file),
+            }
+          : attachment,
+      );
+      composerAttachmentsRef.current = restoredAttachments;
+      setComposerAttachments(restoredAttachments);
     }
-
-    // The failed creation already released these previews, so a restored
-    // image or video needs a new one.
-    const restoredAttachments = submittedAttachments.map((attachment) =>
-      attachment.localPreviewUrl
-        ? {
-            ...attachment,
-            localPreviewUrl: URL.createObjectURL(attachment.file),
-          }
-        : attachment,
-    );
-    draftRef.current = submittedDraft;
-    composerAttachmentsRef.current = restoredAttachments;
-    setDraft(submittedDraft);
-    setComposerAttachments(restoredAttachments);
-    setDraftRestoreToken((current) => current + 1);
+    newPost.putBack(submittedDraft);
   };
 
   const sanitizeStoredEntries = (items: Comment[]): Comment[] =>
@@ -1219,7 +1226,24 @@ function DiscussionInner({
     ]);
   }, [isBackendMode, postedEntries, setPostedEntries]);
 
-  const [editingEntry, setEditingEntry] = useState<EditingEntry | null>(null);
+  const [editingEntry, setEditingEntry, putEditBack] = useKeptWriting(
+    `${storageBase}-editing-v1`,
+    isStoredEdit,
+  );
+  // An edit another post's edit took the editor from. It waits for Edit to be
+  // pressed on its own post again.
+  const asideBase = useAccountKey(`${storageBase}-edit-aside`);
+  const asideKey = (edit: Pick<EditingEntry, "id" | "serverId">) =>
+    `${asideBase}-${edit.serverId ?? edit.id}`;
+  const keepRefusedEdit = (refused: EditingEntry) => {
+    const open = putEditBack(refused);
+    if (open && open.serverId !== refused.serverId)
+      writeKept(asideKey(refused), refused);
+  };
+  const [editOpenRequest, setEditOpenRequest] = useState(0);
+  const editUnsaved =
+    editingEntry !== null &&
+    writtenText(editingEntry.draft) !== editingEntry.original;
   const [openThread, setOpenThread] = useState<OpenDiscussionThread | null>(
     null,
   );
@@ -1938,9 +1962,9 @@ function DiscussionInner({
       }
 
       if (editingEntry) {
-        const note = combinedEntries.find(
-          (entry) => getClientEntityId(entry) === String(editingEntry.id),
-        );
+        const note =
+          combinedEntries.find((entry) => isEditedEntry(entry, editingEntry)) ??
+          entryOfEdit(editingEntry);
         const noteServerId = note ? getServerEntityId(note) : undefined;
         if (!noteServerId) {
           setNotice("This note is still being posted.");
@@ -1999,12 +2023,9 @@ function DiscussionInner({
           await request;
           return true;
         } catch (error) {
-          // The editor closed when the edit was sent, and a note from the
-          // notes editor can be a whole page: a refused edit goes back in
-          // the editor as it was sent, unless another edit is open by now.
-          if (doc) {
-            setEditingEntry((current) => current ?? submittedEdit);
-          }
+          // The editor closed when the edit was sent: a refused edit goes
+          // back in the editor as it was sent.
+          keepRefusedEdit(submittedEdit);
           setNotice(
             noteRefusalNotice(error) ??
               "Failed to update note. Please try again.",
@@ -2086,9 +2107,9 @@ function DiscussionInner({
         submittedVisibility === "private" ? "public" : submittedVisibility;
 
       if (editingEntry) {
-        const thread = combinedEntries.find(
-          (entry) => getClientEntityId(entry) === String(editingEntry.id),
-        );
+        const thread =
+          combinedEntries.find((entry) => isEditedEntry(entry, editingEntry)) ??
+          entryOfEdit(editingEntry);
         const threadServerId = thread ? getServerEntityId(thread) : undefined;
         if (!threadServerId) {
           setNotice("This discussion entry is still being posted.");
@@ -2111,6 +2132,10 @@ function DiscussionInner({
           plainText: activeDraft.plainText,
           visibility: threadVisibility,
         };
+        const submittedEdit: EditingEntry = {
+          ...editingEntry,
+          draft: activeDraft,
+        };
         try {
           const request = updateThreadMutation.mutateAsync({
             threadId: threadServerId,
@@ -2131,6 +2156,7 @@ function DiscussionInner({
           await request;
           return true;
         } catch (error) {
+          keepRefusedEdit(submittedEdit);
           setNotice("Failed to update discussion entry. Please try again.");
           return false;
         }
@@ -2369,12 +2395,29 @@ function DiscussionInner({
     }
     const entryKind =
       entry.entryKind ?? (entry.isQuestion ? "question" : "comment");
-    setEditingEntry({
+    const draft = entry.content ?? createDiscussionDraft(entry.text);
+    const next: EditingEntry = {
       id: entry.id,
-      draft: entry.content ?? createDiscussionDraft(entry.text),
+      serverId: getServerEntityId(entry),
+      original: writtenText(draft),
+      draft,
       entryKind,
       visibility: getAllowedVisibility(entryKind, entry.visibility ?? "public"),
-    });
+      before: {
+        text: entry.text,
+        content: draft,
+        visibility: entry.visibility,
+      },
+    };
+    // Edit pressed again on the post already being edited opens what was
+    // typed, not the saved text.
+    if (!editingEntry || !isEditedEntry(entry, editingEntry)) {
+      if (editingEntry && editUnsaved)
+        writeKept(asideKey(editingEntry), editingEntry);
+      setEditingEntry(readKept(asideKey(next), isStoredEdit) ?? next);
+      writeKept(asideKey(next), null);
+    }
+    setEditOpenRequest((request) => request + 1);
     setNotice("");
   };
 
@@ -2762,7 +2805,11 @@ function DiscussionInner({
 
   return (
     <TimeAgoBuiltAt value={builtDiscussions?.updatedAt}>
-      <section className="learning-discussion" aria-label="Lesson discussion">
+      <section
+        className="learning-discussion"
+        aria-label="Lesson discussion"
+        data-unsaved-writing={editUnsaved || undefined}
+      >
         <ToastNotification
           message={creationToast}
           type="error"
@@ -2790,6 +2837,8 @@ function DiscussionInner({
             entryKind={activeEntryKind}
             visibility={activeVisibility}
             editingEntryId={editingEntry?.id ?? null}
+            editOpenRequest={editOpenRequest}
+            editUnsaved={editUnsaved}
             notice={notice}
             entryFilter={entryFilter}
             selectedEntryFilter={selectedEntryFilter}
@@ -2902,7 +2951,15 @@ function DiscussionInner({
               }
             }}
             onSubmit={submitEntry}
-            onCancelEdit={() => setEditingEntry(null)}
+            onCancelEdit={() => {
+              if (!editingEntry) return;
+              // Runs a moment after "Discard": only the edit it was asked
+              // about goes, not one opened since.
+              setEditingEntry((current) =>
+                current?.id === editingEntry.id ? null : current,
+              );
+              writeKept(asideKey(editingEntry), null);
+            }}
             onEntryFilterChange={chooseEntryFilter}
             onFeedViewChange={chooseFeedView}
             onLike={onLike}

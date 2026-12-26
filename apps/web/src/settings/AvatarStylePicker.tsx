@@ -13,6 +13,8 @@ import type { UserAvatar } from "@veolms/contracts";
 
 import { GoogleBrandIcon } from "../auth/SocialBrandIcons";
 import { ResponsiveAvatar } from "../components/ResponsiveAvatar";
+import { useBackdropPress } from "../components/layers/useBackdropPress";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 
 export interface AvatarStylePickerProps {
   open: boolean;
@@ -210,6 +212,14 @@ export function AvatarStylePicker({
     return () => clearTimeout(timeoutId);
   }, [isPreviewLoading]);
 
+  const closeDialog = () => {
+    if (isSaving) return;
+    dialogRef.current?.close();
+    onClose();
+  };
+  const backdropPress = useBackdropPress(closeDialog);
+  useBackDismiss({ enabled: !isSaving, open, onDismiss: closeDialog });
+
   const handleShuffle = () => {
     if (isSaving || isPreviewLoading) return;
     setIsPreviewLoading(true);
@@ -217,12 +227,6 @@ export function AvatarStylePicker({
   };
 
   if (!open) return null;
-
-  const closeDialog = () => {
-    if (isSaving) return;
-    dialogRef.current?.close();
-    onClose();
-  };
 
   const confirm = async () => {
     if (isSaving) return;
@@ -252,6 +256,7 @@ export function AvatarStylePicker({
       className="settings-profile__privacy-dialog settings-profile__avatar-dialog"
       aria-modal="true"
       aria-labelledby="avatar-picker-dialog-title"
+      {...backdropPress}
       onCancel={(event) => {
         event.preventDefault();
         closeDialog();
@@ -346,7 +351,7 @@ export function AvatarStylePicker({
                   >
                     <CircleNotch
                       size={32}
-                      className="animate-spin text-(--accent)"
+                      className="animate-spin text-(--accent-ink,var(--accent))"
                     />
                   </div>
                 )}
@@ -373,7 +378,7 @@ export function AvatarStylePicker({
                 <>
                   <CircleNotch
                     size={13}
-                    className="animate-spin text-(--accent)"
+                    className="animate-spin text-(--accent-ink,var(--accent))"
                     aria-hidden="true"
                   />
                   Shuffling...

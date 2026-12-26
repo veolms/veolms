@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
@@ -8,7 +8,13 @@ import { Button } from "../../components/Button";
 import { ChoiceButtons } from "../../components/lesson-editor/ChoiceButtons";
 import { OutlinedItem } from "../../components/lesson-editor/OutlinedItem";
 import { Switch } from "../../home-page-settings/homePageSettingsControls";
-import { IconAction, LAB_FIELD, LAB_LABEL, MONO } from "../shared/ui";
+import {
+  IconAction,
+  InvalidValue,
+  LAB_FIELD,
+  LAB_LABEL,
+  MONO,
+} from "../shared/ui";
 
 const COMPARE_OPTIONS: {
   value: CodingTestCase["compare"];
@@ -42,27 +48,32 @@ function JsonCell({
   const shown = wrapArray ? toJson(value).slice(1, -1) : toJson(value);
   const [text, setText] = useState(shown);
   const [invalid, setInvalid] = useState(false);
+  const problemId = useId();
   return (
-    <textarea
-      aria-label={label}
-      aria-invalid={invalid}
-      value={text}
-      rows={1}
-      spellCheck={false}
-      onChange={(event) => {
-        setText(event.target.value);
-        try {
-          const parsed = JSON.parse(
-            wrapArray ? `[${event.target.value}]` : event.target.value,
-          );
-          setInvalid(false);
-          onChange(parsed);
-        } catch {
-          setInvalid(true);
-        }
-      }}
-      className={`${LAB_FIELD} min-h-9.5 resize-y py-2 ${MONO} ${invalid ? "border-(--danger)!" : ""}`}
-    />
+    <>
+      <textarea
+        aria-label={label}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? problemId : undefined}
+        value={text}
+        rows={1}
+        spellCheck={false}
+        onChange={(event) => {
+          setText(event.target.value);
+          try {
+            const parsed = JSON.parse(
+              wrapArray ? `[${event.target.value}]` : event.target.value,
+            );
+            setInvalid(false);
+            onChange(parsed);
+          } catch {
+            setInvalid(true);
+          }
+        }}
+        className={`${LAB_FIELD} min-h-9.5 resize-y py-2 ${MONO} ${invalid ? "border-(--danger)!" : ""}`}
+      />
+      {invalid ? <InvalidValue id={problemId} /> : null}
+    </>
   );
 }
 

@@ -11,6 +11,7 @@ import { SealQuestionIcon as SealQuestion } from "@phosphor-icons/react/SealQues
 import { UserCircleIcon as UserCircle } from "@phosphor-icons/react/UserCircle";
 import type { Icon } from "@phosphor-icons/react";
 
+import { readableTone } from "../lib/tone";
 import { StatusIcon } from "./inbox/supportQueueCatalog";
 import type {
   SupportTicketCategory,
@@ -35,7 +36,7 @@ export const SUPPORT_CATEGORIES: Record<
     label: "Video or playback",
     short: "Video",
     icon: PlayCircle,
-    color: "#60a5fa",
+    color: readableTone("#60a5fa"),
     placeholder:
       "Which lesson, and what happens? A time in the video helps us find it.",
   },
@@ -43,14 +44,14 @@ export const SUPPORT_CATEGORIES: Record<
     label: "Course access",
     short: "Access",
     icon: LockKey,
-    color: "#fbbf24",
+    color: readableTone("#fbbf24"),
     placeholder: "Which course, and what do you see instead of the lessons?",
   },
   payment: {
     label: "Payment or billing",
     short: "Payment",
     icon: CreditCard,
-    color: "#fb923c",
+    color: readableTone("#fb923c"),
     placeholder:
       "What happened with the payment? Your order number or UPI reference helps.",
   },
@@ -58,28 +59,28 @@ export const SUPPORT_CATEGORIES: Record<
     label: "Login or account",
     short: "Account",
     icon: UserCircle,
-    color: "#2dd4bf",
+    color: readableTone("#2dd4bf"),
     placeholder: "What happens when you try to sign in or change your account?",
   },
   bug: {
     label: "Something's broken",
     short: "Bug",
     icon: Bug,
-    color: "#f472b6",
+    color: readableTone("#f472b6"),
     placeholder: "What happened? What did you expect to happen instead?",
   },
   other: {
     label: "Something else",
     short: "Other",
     icon: DotsThreeCircle,
-    color: "#a7b0c5",
+    color: readableTone("#a7b0c5"),
     placeholder: "Tell us what's wrong and we'll look into it.",
   },
   post: {
     label: "A post or comment",
     short: "Post",
     icon: ChatCircleDots,
-    color: "#f87171",
+    color: readableTone("#f87171"),
     placeholder:
       "Why should the team look at this post? Spam, abuse, wrong information…",
   },
@@ -87,28 +88,28 @@ export const SUPPORT_CATEGORIES: Record<
     label: "Idea or suggestion",
     short: "Idea",
     icon: Lightbulb,
-    color: "#fbbf24",
+    color: readableTone("#fbbf24"),
     placeholder: "What would make ProCodrr better for you?",
   },
   like: {
     label: "Something I like",
     short: "Like",
     icon: Heart,
-    color: "#f0729a",
+    color: readableTone("#f0729a"),
     placeholder: "What do you enjoy? We'd love to do more of it.",
   },
   confusing: {
     label: "Confusing or hard to use",
     short: "Confusing",
     icon: SealQuestion,
-    color: "#2dd4bf",
+    color: readableTone("#2dd4bf"),
     placeholder: "What was confusing, and where?",
   },
   content: {
     label: "Course content",
     short: "Content",
     icon: BookOpenText,
-    color: "#a9b4ff",
+    color: readableTone("#a9b4ff"),
     placeholder: "Which lesson, and what could be clearer or added?",
   },
 };
@@ -145,7 +146,7 @@ export const SUPPORT_STATUSES: Record<SupportTicketStatus, SupportStatusInfo> =
       label: "Open",
       staffLabel: "Open",
       dot: "bg-(--accent)",
-      chip: "bg-(--accent)/14 text-(--accent)",
+      chip: "bg-(--accent)/14 text-(--accent-ink,var(--accent))",
     },
     in_progress: {
       label: "In progress",
@@ -169,7 +170,7 @@ export const SUPPORT_STATUSES: Record<SupportTicketStatus, SupportStatusInfo> =
       label: "Sent",
       staffLabel: "New",
       dot: "bg-(--accent)",
-      chip: "bg-(--accent)/14 text-(--accent)",
+      chip: "bg-(--accent)/14 text-(--accent-ink,var(--accent))",
     },
     reviewed: {
       label: "Read by the team",
@@ -199,11 +200,11 @@ export const FEEDBACK_STATUS_ORDER = [
 ] as const satisfies readonly SupportTicketStatus[];
 
 export const SUPPORT_RATINGS = [
-  { value: 1, label: "Terrible", color: "#f87171" },
-  { value: 2, label: "Bad", color: "#fb923c" },
-  { value: 3, label: "Okay", color: "#fbbf24" },
-  { value: 4, label: "Good", color: "#a3e635" },
-  { value: 5, label: "Love it", color: "#4ade80" },
+  { value: 1, label: "Terrible", color: readableTone("#f87171") },
+  { value: 2, label: "Bad", color: readableTone("#fb923c") },
+  { value: 3, label: "Okay", color: readableTone("#fbbf24") },
+  { value: 4, label: "Good", color: readableTone("#a3e635") },
+  { value: 5, label: "Love it", color: readableTone("#4ade80") },
 ] as const;
 
 const MOUTHS: Record<number, string> = {

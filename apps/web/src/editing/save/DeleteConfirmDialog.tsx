@@ -27,6 +27,8 @@ export function DeleteConfirmDialog({
 }: DeleteConfirmDialogProps) {
   const [answer, setAnswer] = useState<UsesAnswer | null>(null);
 
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
     const ask = question?.uses;
     if (!question || !ask) return undefined;
@@ -42,7 +44,7 @@ export function DeleteConfirmDialog({
     return () => {
       current = false;
     };
-  }, [question]);
+  }, [question, attempt]);
 
   // An answer for an earlier question shows nothing.
   const known = answer?.question === question ? answer : null;
@@ -73,13 +75,30 @@ export function DeleteConfirmDialog({
           {question?.detail ? (
             <span className="mt-1 block">{question.detail}</span>
           ) : null}
+          {question?.uses && !known ? (
+            <span role="status" className="mt-1 block">
+              Checking what uses it…
+            </span>
+          ) : null}
           {lines.map((line) => (
             <span key={line} className="mt-1 block">
               {line}
             </span>
           ))}
           {known && "failed" in known ? (
-            <span className="mt-1 block">{"Couldn't check what uses it."}</span>
+            <span className="mt-1 block">
+              {"Couldn't check what uses it."}{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setAnswer(null);
+                  setAttempt((count) => count + 1);
+                }}
+                className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent) hover:underline"
+              >
+                Check again
+              </button>
+            </span>
           ) : null}
         </>
       }

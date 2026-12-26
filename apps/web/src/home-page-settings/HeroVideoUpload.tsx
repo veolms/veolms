@@ -8,7 +8,7 @@ import {
   YoutubeImportPanel,
   type VideoSource,
 } from "../components/youtube-import/YoutubeImportPanel";
-import { useBeforeUnloadWarning } from "../hooks/useBeforeUnloadWarning";
+import { useUnsavedOnPage } from "../editing/PageUnsaved";
 import {
   useMediaSource,
   useUploadVideo,
@@ -137,8 +137,9 @@ export function HeroVideoUpload({
   const canImportFromYoutube = useYoutubeImportAvailability(true);
   const importing = canImportFromYoutube && source === "youtube";
 
-  useBeforeUnloadWarning(upload.isPending);
-  // Leaving the page stops an upload that is still being sent.
+  // Leaving the page stops an upload that is still being sent, so it is asked
+  // about. Another Platform tab does not: the tabs stay.
+  useUnsavedOnPage(upload.isPending);
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const start = (event: ChangeEvent<HTMLInputElement>) => {

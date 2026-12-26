@@ -11,18 +11,16 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { MfaQrCode } from "../../auth/MfaQrCode";
 import { Button } from "../../components/Button";
-import { useModalLayer } from "../../components/layers/useModalLayer";
-import {
-  SlideOverPanel,
-  SlideOverStepButtons,
-} from "../../components/SlideOverPanel";
+import { SidePanelHeader } from "../../components/SidePanel";
 import { TimeAgo } from "../../components/TimeAgo";
 import { ConfirmDeleteModal } from "../../ConfirmDeleteModal";
 import { getApiError } from "../../lib/api-error";
 import { CHANNEL_LOOKS } from "../../marketing/sources/channels";
-import { scheduleActiveLayerRestoration } from "../../navigation/useBackDismiss";
 import { formatCurrency } from "../../orders/orderHelpers";
-import { useDeleteShortLink, useUpdateShortLink } from "../../services/links";
+import {
+  useUpdateShortLink,
+  type useDeleteShortLink,
+} from "../../services/links";
 import { LinkStatusBadge, LinkTypeBadge, useCopiedText } from "./LinkBadges";
 import { LinkForm } from "./LinkForm";
 import {
@@ -165,126 +163,24 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The Links drawer: the new-link form, or a link's details with previous and
- * next buttons to step through the table. It stays mounted from one link to
- * the next, so it has one Back entry, and on closing the focus returns to
- * what opened it.
- */
-export function LinkDrawer({
-  link,
-  justCopied,
-  editing,
-  onEdit,
-  onEditDone,
-  onCreated,
-  onDeleted,
-  onClose,
-  step,
-}: {
-  /** None for a new link. */
-  link: ShortLink | undefined;
-  /** It was just made, and its address copied. */
-  justCopied: boolean;
-  editing: boolean;
-  onEdit: () => void;
-  onEditDone: () => void;
-  onCreated: (link: ShortLink, copy?: Promise<boolean>) => void;
-  onDeleted: (id: string) => void;
-  onClose: () => void;
-  step: {
-    hasPrev: boolean;
-    hasNext: boolean;
-    onPrev: () => void;
-    onNext: () => void;
-  };
-}) {
-  const panelRef = useRef<HTMLElement>(null);
-  useModalLayer(panelRef, onClose);
-  // The address changed under the drawer: its Back entry goes on top again.
-  useEffect(scheduleActiveLayerRestoration, [link?.id]);
-  // The button pressed may be gone or disabled now: the focus stays in here.
-  useEffect(() => {
-    const active = document.activeElement;
-    if (
-      !active ||
-      active === document.body ||
-      (active instanceof HTMLButtonElement && active.disabled)
-    )
-      panelRef.current?.focus({ preventScroll: true });
-  }, [link?.id, editing]);
-  // Here, not in the details: the previous and next buttons wait for it too.
-  const remove = useDeleteShortLink();
-
-  return (
-    <SlideOverPanel
-      panelRef={panelRef}
-      className="max-w-[500px] outline-none"
-      label={link ? `Link ${link.path}` : "New link"}
-      title={
-        link
-          ? (link.name ?? <span className="font-mono">{link.path}</span>)
-          : "New link"
-      }
-      onClose={onClose}
-      headerActions={
-        link && !editing ? (
-          <SlideOverStepButtons
-            {...step}
-            hasPrev={step.hasPrev && !remove.isPending}
-            hasNext={step.hasNext && !remove.isPending}
-            noun="link"
-          />
-        ) : null
-      }
-      headerContent={
-        link && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <LinkTypeBadge link={link} />
-            <LinkStatusBadge isActive={link.isActive} />
-          </div>
-        )
-      }
-    >
-      {link ? (
-        <LinkDetails
-          key={link.id}
-          link={link}
-          justCopied={justCopied}
-          editing={editing}
-          onEdit={onEdit}
-          onEditDone={onEditDone}
-          remove={remove}
-          onDeleted={onDeleted}
-        />
-      ) : (
-        <LinkForm onCancel={onClose} onSaved={onCreated} />
-      )}
-    </SlideOverPanel>
-  );
-}
-
-/**
- * A link's details, as a student's are: the address to share, what it gives
+ * A link's details in the side panel: the address to share, what it gives
  * and what came of it; pause or resume, edit (the form takes their place) and
  * delete.
  */
-function LinkDetails({
+export function LinkDetailsPanel({
   link,
   justCopied,
-  editing,
-  onEdit,
-  onEditDone,
   remove,
   onDeleted,
 }: {
   link: ShortLink;
+  /** It was just made, and its address copied. */
   justCopied: boolean;
-  editing: boolean;
-  onEdit: () => void;
-  onEditDone: () => void;
+  /** The list's own: the previous and next buttons wait for it too. */
   remove: ReturnType<typeof useDeleteShortLink>;
   onDeleted: (id: string) => void;
 }) {
+  const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const update = useUpdateShortLink();
@@ -298,6 +194,20 @@ function LinkDetails({
     (link.celebration && link.celebration !== "none"),
   );
 
+  // The button pressed may be gone or disabled now: the focus stays in here.
+  const badgesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (
+      !active ||
+      active === document.body ||
+      (active instanceof HTMLButtonElement && active.disabled)
+    )
+      badgesRef.current
+        ?.closest<HTMLElement>("[data-side-panel]")
+        ?.focus({ preventScroll: true });
+  }, [editing]);
+
   const toggleActive = () => {
     setError(null);
     update.mutate(
@@ -308,16 +218,25 @@ function LinkDetails({
 
   return (
     <>
+      <SidePanelHeader
+        title={link.name ?? <span className="font-mono">{link.path}</span>}
+      />
+      <div
+        ref={badgesRef}
+        className="flex shrink-0 flex-wrap items-center gap-2 px-5 pt-4"
+      >
+        <LinkTypeBadge link={link} />
+        <LinkStatusBadge isActive={link.isActive} />
+      </div>
       {editing ? (
         <LinkForm
-          key={link.id}
           link={link}
-          onCancel={onEditDone}
-          onSaved={onEditDone}
+          onCancel={() => setEditing(false)}
+          onSaved={() => setEditing(false)}
         />
       ) : (
         <>
-          <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5 sm:p-6">
+          <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5">
             <ShareAddress
               address={address}
               copied={justCopied || copied === "address"}
@@ -410,7 +329,7 @@ function LinkDetails({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-4 sm:px-6">
+          <div className="flex flex-wrap items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] p-4">
             <Button
               variant="danger"
               className="h-10 gap-1.5 rounded-[10px] px-3 text-sm font-semibold"
@@ -437,7 +356,7 @@ function LinkDetails({
             <Button
               className="h-10 gap-1.5 rounded-[10px] px-4 text-sm font-semibold"
               disabled={remove.isPending}
-              onClick={onEdit}
+              onClick={() => setEditing(true)}
             >
               <PencilSimple size={16} weight="bold" aria-hidden />
               Edit

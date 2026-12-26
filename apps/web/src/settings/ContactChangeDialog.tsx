@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { PhoneIcon as Phone } from "@phosphor-icons/react/Phone";
@@ -9,16 +8,13 @@ import type { ContactChangeResponse, ContactChannel } from "@veolms/contracts";
 
 import { OtpCodeInput } from "../auth/OtpCodeInput";
 import { usePhoneCodeWords } from "../auth/usePhoneCodeWords";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import {
   useConfirmNewContact,
   useProveCurrentContact,
   useSendNewContactCode,
   useStartContactChange,
 } from "../services/auth";
-
-const FOCUSABLE =
-  'button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 type Step =
   | { kind: "starting" }
@@ -53,7 +49,6 @@ export function ContactChangeDialog({
   const errorId = useId();
   const codeFieldId = useId();
   const valueFieldId = useId();
-  const cardRef = useRef<HTMLFormElement | null>(null);
   const [step, setStep] = useState<Step>({ kind: "starting" });
   const [code, setCode] = useState("");
   const [value, setValue] = useState("");
@@ -67,45 +62,6 @@ export function ContactChangeDialog({
     proveCurrent.isPending ||
     sendNewCode.isPending ||
     confirmNew.isPending;
-
-  // Closing also steps back over the dialog's history entry, so a Back
-  // pressed afterwards leaves the page instead of landing on the dialog.
-  const dismiss = useBackDismiss({ open: true, onDismiss: onClose });
-  const close = () => dismiss(() => undefined);
-
-  // Focus goes back to what opened the dialog (the Change button).
-  useEffect(() => {
-    const opener =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    return () => {
-      if (opener?.isConnected) opener.focus();
-    };
-  }, []);
-
-  /** Escape closes; Tab and Shift+Tab stay among the dialog's controls. */
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLFormElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      close();
-      return;
-    }
-    if (event.key !== "Tab" || !cardRef.current) return;
-    const focusable = [
-      ...cardRef.current.querySelectorAll<HTMLElement>(FOCUSABLE),
-    ];
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
 
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -201,7 +157,8 @@ export function ContactChangeDialog({
   const sentTo = askingCode ? step.change.sentTo : null;
 
   return createPortal(
-    <div
+    <ModalOverlay
+      onClose={onClose}
       className="settings-profile__verification-dialog-overlay"
       role="dialog"
       aria-modal="true"
@@ -209,9 +166,7 @@ export function ContactChangeDialog({
       aria-describedby={descriptionId}
     >
       <form
-        ref={cardRef}
-        className="settings-profile__verification-dialog-card"
-        onKeyDown={onKeyDown}
+        className="settings-profile__verification-dialog-card max-h-full overflow-y-auto!"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -225,7 +180,7 @@ export function ContactChangeDialog({
           type="button"
           className="settings-profile__verification-dialog-close"
           aria-label="Close"
-          onClick={close}
+          onClick={onClose}
         >
           <X size={14} weight="bold" />
         </button>
@@ -347,7 +302,7 @@ export function ContactChangeDialog({
             <button
               type="button"
               className="settings-profile__verification-dialog-submit"
-              onClick={close}
+              onClick={onClose}
               autoFocus
             >
               Done
@@ -357,7 +312,7 @@ export function ContactChangeDialog({
               <button
                 type="button"
                 className="settings-profile__verification-dialog-cancel"
-                onClick={close}
+                onClick={onClose}
               >
                 Cancel
               </button>
@@ -383,7 +338,7 @@ export function ContactChangeDialog({
           )}
         </div>
       </form>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

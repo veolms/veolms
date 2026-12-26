@@ -89,6 +89,11 @@ test("a new price on a published course waits for Save price", async ({
     page.getByText(/Restored your unsaved changes from/u),
   ).toBeVisible();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
+  // It asks first: the kept words can't be brought back.
+  await page
+    .getByRole("dialog", { name: "Discard your unsaved changes?" })
+    .getByRole("button", { name: "Discard", exact: true })
+    .click();
   await expect(
     page.getByRole("textbox", { name: "Selling price" }),
   ).toHaveValue("3999");
@@ -116,9 +121,63 @@ test("a wrong price says why and is not saved", async ({ page, academy }) => {
     page.getByText(/Restored your unsaved changes from/u),
   ).toBeVisible();
   await page.getByRole("button", { name: "Discard", exact: true }).click();
+  // It asks first: the kept words can't be brought back.
+  await page
+    .getByRole("dialog", { name: "Discard your unsaved changes?" })
+    .getByRole("button", { name: "Discard", exact: true })
+    .click();
   await expect(
     page.getByRole("textbox", { name: "Selling price" }),
   ).toHaveValue("4999");
+});
+
+test("a price typed while a slow disk is still busy is offered back after a reload", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Slow disk price",
+    status: "draft",
+    pricing: "paid",
+    price: 4999,
+  });
+  // A disk that takes ten seconds over each write the page waits for.
+  await page.addInitScript(() => {
+    const begin = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (stores, mode, options) {
+      const transaction = begin.call(this, stores, mode, options);
+      if (
+        this.name === "veolms-editor-drafts" &&
+        options?.durability === "strict"
+      ) {
+        document.documentElement.dataset.diskBusy = "true";
+        const store = transaction.objectStore(transaction.objectStoreNames[0]!);
+        const until = Date.now() + 10_000;
+        const busy = () => {
+          if (Date.now() < until) store.count().onsuccess = busy;
+        };
+        busy();
+      }
+      return transaction;
+    };
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  await page.getByRole("textbox", { name: "Original price" }).fill("9999");
+  await page.waitForFunction(
+    () => document.documentElement.dataset.diskBusy === "true",
+  );
+  await page.getByRole("textbox", { name: "Selling price" }).fill("12000");
+  await expect(
+    page.getByText("Sale price cannot be greater than original price."),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByText(/Restored your unsaved changes from/u),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "Selling price" }),
+  ).toHaveValue("12000");
 });
 
 test("fixed access of 30 days stays 30 days", async ({ page, academy }) => {
@@ -167,4 +226,38 @@ test("a partial access price being typed survives closing and opening its row", 
   await expect(price).toBeHidden();
   await row.click();
   await expect(price).toHaveValue("1499");
+});
+
+test("emptying a quiz price on sale does not say the quizzes are free", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Quiz pass course",
+    pricing: "paid",
+    price: 4999,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  await page
+    .getByRole("button", { name: "Paid, course quiz pass" })
+    .or(page.getByRole("radio", { name: "Paid, course quiz pass" }))
+    .click({ timeout: 60_000 });
+  const staysFree = page.getByText("Until then they stay free.");
+  await expect(staysFree).toBeVisible();
+
+  const price = page.getByRole("textbox", { name: "Quiz pass price" });
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().includes("quiz") &&
+      response.request().method() !== "GET" &&
+      response.ok(),
+  );
+  await price.fill("499");
+  await saved;
+  await price.fill("");
+  await expect(
+    page.getByText("Price must be a whole number greater than 0."),
+  ).toBeVisible();
+  await expect(staysFree).toHaveCount(0);
 });

@@ -71,7 +71,7 @@ export function OpenInEditorButton({
       <DropdownMenuTrigger
         className={BUTTON_CLASS}
         aria-label={`Open ${lessonTitle} in your editor`}
-        title="Open in VS Code"
+        title="Open in your editor"
       >
         <EditorLogo app="vscode" size={16} />
       </DropdownMenuTrigger>

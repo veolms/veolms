@@ -7,7 +7,6 @@ import type {
   SupportMessage,
   SupportTicketDetail,
 } from "@veolms/contracts/support";
-import { useState } from "react";
 
 import { TimeAgo } from "../components/TimeAgo";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
@@ -17,6 +16,7 @@ import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMark
 import { createDiscussionDraft } from "../learning/discussion-editor/types";
 import { supportFileUrl, usePostSupportMessage } from "../services/support";
 import { SupportComposer } from "./SupportComposer";
+import { useAuthStore } from "../store/auth.store";
 import { useSupportDraft } from "./useSupportDraft";
 
 export function toAttachmentItems(
@@ -100,7 +100,7 @@ function MessageItem({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-sm font-semibold text-(--text)">{name}</span>
           {fromTeam ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-(--accent)/14 px-2 py-0.5 text-[0.68rem] font-bold tracking-wide text-(--accent) uppercase">
+            <span className="inline-flex items-center gap-1 rounded-full bg-(--accent)/14 px-2 py-0.5 text-[0.68rem] font-bold tracking-wide text-(--accent-ink,var(--accent)) uppercase">
               <SealCheck size={12} weight="fill" aria-hidden="true" />
               ProCodrr team
             </span>
@@ -164,8 +164,9 @@ const quietButtonClasses =
   "inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-(--surface) px-3.5 text-sm font-semibold text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] ring-inset transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-45";
 
 /**
- * Where a reply is written: the learner answers the team; staff answer the
- * learner, or leave an internal note only staff see.
+ * Where a reply is written (its `key` is the account and the ticket): the
+ * learner answers the team; staff answer the learner, or leave an internal
+ * note only staff see.
  */
 export function SupportReplyBox({
   ticket,
@@ -175,9 +176,13 @@ export function SupportReplyBox({
   /** False for staff who may read reports but not answer them. */
   canReply?: boolean;
 }) {
-  const draft = useSupportDraft();
+  const viewerId = useAuthStore((state) => state.user?.id);
+  const keepAs = `${viewerId}:ticket:${ticket.id}`;
+  const draft = useSupportDraft("", undefined, keepAs);
   const post = usePostSupportMessage(ticket.id, ticket.viewerIsStaff);
-  const [mode, setMode] = useState<"reply" | "note">("reply");
+  // Kept with the text: a private note put aside or refused must not come
+  // back as a reply to the student.
+  const mode = draft.mode === "note" ? "note" : "reply";
   const staff = ticket.viewerIsStaff;
   const note = staff && mode === "note";
   const canSend =
@@ -196,14 +201,15 @@ export function SupportReplyBox({
 
   const send = (close = false) => {
     if (!canSend) return;
-    post.mutate(
-      {
+    // A promise, not `onSuccess`: that is not called once the panel moved
+    // on, and the sent message would wait here as if it were not sent.
+    draft.clearOnceSent(
+      post.mutateAsync({
         content: draft.draft.markdown,
         attachmentIds: draft.attachmentIds,
         internal: note,
         ...(close && closingStatus ? { status: closingStatus } : {}),
-      },
-      { onSuccess: () => draft.reset() },
+      }),
     );
   };
 
@@ -238,7 +244,7 @@ export function SupportReplyBox({
               type="button"
               role="tab"
               aria-selected={mode === value}
-              onClick={() => setMode(value)}
+              onClick={() => draft.setMode(value)}
               className="h-8 rounded-md px-3 text-[0.8rem] font-semibold text-(--text-secondary) transition-colors hover:text-(--text) aria-selected:bg-(--surface) aria-selected:text-(--text) aria-selected:shadow-sm"
             >
               {label}

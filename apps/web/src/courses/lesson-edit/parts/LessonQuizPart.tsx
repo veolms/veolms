@@ -26,8 +26,11 @@ import {
 } from "../../../components/lesson-editor/useStoredLayoutState";
 import { useEdgeResize } from "../../../components/lesson-editor/useEdgeResize";
 import { getCoursePlayerPath } from "../../../learning/coursePlayerNavigation";
+import { getApiError, isFinalRefusal } from "../../../lib/api-error";
+import { quizzesStartedFor } from "../../../quizzes/quizBuilderDraft";
 import { QuizSwitcher } from "../../../quizzes/part/QuizSwitcher";
 import { useRefreshNoteLinks } from "../../../services/lesson-notes";
+import { useQuiz } from "../../../services/quizzes";
 import { useLessonQuizzes, type LessonQuizItem } from "../useLessonQuizzes";
 
 // The quiz builder is large: fetched when the Quiz part first opens.
@@ -155,39 +158,113 @@ export function LessonQuizPart({
   }, [phone, closeSheet]);
   const panelOpen = sheet ? sheet.open : panel === "open";
 
-  const keys = items.map(keyOf);
+  // A quiz opened for the lesson that the lesson turns out not to have (see
+  // below): it keeps a row and an editor of its own.
+  const [spare, setSpare] = useState<string | null>(null);
+  const spareId = items.some((item) => item.quizId === spare) ? null : spare;
+  const keys = [...items.map(keyOf), ...(spareId ? [spareId] : [])];
   const [chosen, setChosen] = useState<string | null>(null);
   // A quiz with work kept from before opens first, so it is put back.
   const keptQuizRecords = useKeptRecords("quiz:");
   const keptQuizIds = keptQuizRecords.map(
     (record) => record.path.slice("quiz:".length).split(".")[0],
   );
+  // The lesson's quiz is attached only on Save as draft or Publish. Left
+  // before that, saved or not, it is opened again: one with work kept first.
+  // Decided once, when the server has answered: undefined until then.
+  const drafts = useEditorDrafts();
+  const [started, setStarted] = useState<string | null>();
+  const [notStarted, setNotStarted] = useState<readonly string[]>([]);
+  const notThis = (id: string) => setNotStarted((ids) => [...ids, id]);
+  const candidate =
+    started !== undefined || isLoading || isError || (drafts && !drafts.ready)
+      ? undefined
+      : (!hasLessonQuiz &&
+          drafts &&
+          quizzesStartedFor(drafts.userId, lessonId)
+            .filter(
+              (id) =>
+                !notStarted.includes(id) &&
+                !items.some((item) => item.quizId === id),
+            )
+            .sort(
+              (a, b) =>
+                Number(keptQuizIds.includes(b)) -
+                Number(keptQuizIds.includes(a)),
+            )[0]) ||
+        null;
+  const startedQuiz = useQuiz(candidate);
+  // A lesson with no quiz shows a blank one; the quiz is only made on the
+  // server once the person touches it. A delete starts that over.
+  const [touched, setTouched] = useState(false);
+  if (candidate === null) setStarted(null);
+  else if (candidate && startedQuiz.data) {
+    // Only a published quiz can be on a lesson, so a published one may have
+    // been taken off on purpose: it does not come back by itself.
+    if (startedQuiz.data.versions.some((version) => version.publishedAt))
+      notThis(candidate);
+    else {
+      setStarted(candidate);
+      // Back with work kept from before: it counts as written in.
+      if (keptQuizIds.includes(candidate)) setTouched(true);
+    }
+  } else if (
+    candidate &&
+    startedQuiz.error &&
+    isFinalRefusal(getApiError(startedQuiz.error).status)
+  )
+    notThis(candidate);
+  const startedFailed = Boolean(candidate && startedQuiz.isError);
+  const deciding = !hasLessonQuiz && started === undefined;
   // Kept work of a quiz no longer on the lesson: the "was deleted" line.
-  const setAside = useEditorDrafts()?.setAside;
+  const setAside = drafts?.setAside;
   useEffect(() => {
-    if (isLoading || !setAside) return;
+    if (isLoading || isError || started === undefined || !setAside) return;
     const known = new Set(items.map((item) => item.quizId));
+    if (started) known.add(started);
+    if (spare) known.add(spare);
     setAside(
       keptQuizRecords.filter(
         (record) =>
           !known.has(record.path.slice("quiz:".length).split(".")[0]!),
       ),
     );
-  }, [isLoading, items, keptQuizRecords, setAside]);
+  }, [isError, isLoading, items, keptQuizRecords, setAside, spare, started]);
   const keptItem = items.find((item) => keptQuizIds.includes(item.quizId));
-  const keptQuiz = keptItem ? keyOf(keptItem) : undefined;
+  const keptQuiz = started
+    ? LESSON_QUIZ
+    : keptItem
+      ? keyOf(keptItem)
+      : undefined;
   // Chosen for good: the record leaves the list once it is put back.
   if (chosen === null && keptQuiz) setChosen(keptQuiz);
   const active =
     chosen === LESSON_QUIZ || (chosen !== null && keys.includes(chosen))
       ? chosen
-      : (keys[0] ?? (isLoading || isError ? null : LESSON_QUIZ));
+      : (keys[0] ?? (isLoading || isError || deciding ? null : LESSON_QUIZ));
   const [opened, setOpened] = useState<readonly string[]>([]);
-  // A lesson with no quiz shows a blank one; the quiz is only made on the
-  // server once the person touches it. A delete starts that over.
-  const [touched, setTouched] = useState(false);
   const [blankRound, setBlankRound] = useState(0);
-  if (active && !opened.includes(active)) setOpened([...opened, active]);
+  // The refresh can bring the lesson's quiz after an earlier one was opened
+  // or made here. The lesson's row and editor then show the lesson's; the
+  // earlier one keeps a row of its own, so what was typed in it stays.
+  const lessonItem = items.find((item) => item.usedIn === "lesson");
+  if (lessonItem && started && started !== lessonItem.quizId) {
+    setSpare(started);
+    setStarted(null);
+    setTouched(false);
+    setBlankRound((round) => round + 1);
+    setOpened((current) =>
+      current.includes(started) ? current : [...current, started],
+    );
+    // Someone writing in it stays with it.
+    if (touched)
+      setChosen((current) =>
+        current === null || current === LESSON_QUIZ ? started : current,
+      );
+  } else if (active && !opened.includes(active)) {
+    setOpened([...opened, active]);
+  }
+  const spareQuiz = useQuiz(spareId);
   const select = (key: string) => {
     setChosen(key);
     // The list's note quizzes show what was published since.
@@ -235,11 +312,10 @@ export function LessonQuizPart({
       .find((el) => el.getClientRects().length > 0)
       ?.focus();
 
-  const lessonItem = items.find((item) => item.usedIn === "lesson");
   const published = items.filter((item) => item.status === "published").length;
   // The lesson's own quiz, until it has one: a row to write it in, beside
   // the quizzes its notes use.
-  const lessonRow = !isLoading && !isError && !hasLessonQuiz;
+  const lessonRow = !isLoading && !isError && !hasLessonQuiz && !deciding;
 
   const switcherItems = [
     ...(lessonRow
@@ -269,6 +345,16 @@ export function LessonQuizPart({
               : count(item.questionCount, "question", "questions")) +
             (item.hasUnpublishedChanges ? " · unpublished changes" : ""),
     })),
+    ...(spareId
+      ? [
+          {
+            id: spareId,
+            title: spareQuiz.data?.title ?? "Quiz",
+            status: { tone: "draft" as const, label: "Draft" },
+            line: "Not attached yet",
+          },
+        ]
+      : []),
   ];
 
   const header = (
@@ -342,8 +428,10 @@ export function LessonQuizPart({
           />
         </div>
       ) : null}
-      {isLoading && !active ? FALLBACK : null}
-      {isError ? (
+      {(isLoading || (deciding && !isError && !startedFailed)) && !active
+        ? FALLBACK
+        : null}
+      {isError || startedFailed ? (
         <div className="px-5 py-6 xl:px-7">
           <div
             role="alert"
@@ -352,7 +440,13 @@ export function LessonQuizPart({
             <strong className="text-[calc(0.94rem*var(--le-scale,1))] text-(--text)">
               The quizzes could not be loaded
             </strong>
-            <Button variant="helper" elevation="flat" onClick={refetch}>
+            <Button
+              variant="helper"
+              elevation="flat"
+              onClick={
+                startedFailed ? () => void startedQuiz.refetch() : refetch
+              }
+            >
               Try again
             </Button>
           </div>
@@ -382,11 +476,14 @@ export function LessonQuizPart({
                 phoneLayout
                 saveMode="page"
                 deferNewQuiz={!touched}
+                initialQuizId={started}
+                onQuizStarted={setStarted}
                 active={shown && key === active}
                 courseId={courseId}
                 lessonId={lessonId}
                 lessonTitle={lessonTitle}
                 onQuizDeleted={() => {
+                  setStarted(null);
                   setTouched(false);
                   setBlankRound((round) => round + 1);
                   setOpened((current) =>
@@ -412,7 +509,7 @@ export function LessonQuizPart({
                 settingsContainer={hosts[key] ?? null}
                 settingsOpen={panelOpen}
                 onPublished={refreshNoteLinks}
-                previewHref={notePreview}
+                previewHref={key === spare ? null : notePreview}
               />
             )}
           </Suspense>

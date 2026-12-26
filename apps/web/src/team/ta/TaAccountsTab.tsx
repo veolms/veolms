@@ -1,10 +1,13 @@
+import { InPanelSlot } from "../../components/PanelSlot";
 import { ChalkboardTeacherIcon as ChalkboardTeacher } from "@phosphor-icons/react/ChalkboardTeacher";
 import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "@phosphor-icons/react/ClockCounterClockwise";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import type { TaAccount } from "@veolms/contracts";
 import { useDeferredValue, useState } from "react";
+import { useSearchParams } from "react-router";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { FilterBar } from "../../components/FilterBar";
+import { beneathBackEntry } from "../../navigation/useBackDismiss";
 import { useTaAccounts } from "../../services/ta-accounts";
 import type { ToastMessage } from "../../ToastNotification";
 import { formatLastActive } from "../teamFormat";
@@ -19,12 +22,13 @@ import {
   rowDividerClassName,
   tableHeaderClassName,
 } from "../TeamBits";
+import { PanelRowButton } from "../../components/PanelRowButton";
+import { SidePanel } from "../../components/SidePanel";
+import { usePanelItem } from "../../components/usePanelItem";
 import { ManageTaPanel } from "./ManageTaPanel";
 
 const columns =
   "md:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,0.9fr)_2.5rem]";
-
-type Opened = { userId: string; tab: "account" | "activity" } | null;
 
 function accountStatus(account: TaAccount) {
   if (account.status === "suspended") {
@@ -61,9 +65,21 @@ export function TaAccountsTab({
   const query = useTaAccounts();
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search.trim());
-  const [opened, setOpened] = useState<Opened>(null);
+  // In the address, so that changing it is asked about like any move away
+  // from what is being typed: the panel starts afresh only after "Leave".
+  const [searchParams] = useSearchParams();
+  const firstTab =
+    searchParams.get("view") === "activity" ? "activity" : "account";
   const accounts = query.data?.accounts ?? [];
   const shown = accounts.filter((account) => matches(account, deferredSearch));
+  const panel = usePanelItem(
+    "account",
+    shown,
+    (account) => account.userId,
+    accounts,
+  );
+  const open = (userId: string, tab: "account" | "activity") =>
+    panel.open(userId, { view: tab === "activity" ? tab : null });
 
   return (
     <div>
@@ -115,15 +131,10 @@ export function TaAccountsTab({
                 return (
                   <li
                     key={account.userId}
-                    className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3.5 transition-colors hover:bg-(--hover) md:gap-4 ${columns} ${rowDividerClassName}`}
+                    data-open={panel.item === account ? "" : undefined}
+                    className={`item-look relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3.5 md:gap-4 ${columns} ${rowDividerClassName}`}
                   >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpened({ userId: account.userId, tab: "account" })
-                      }
-                      className="flex min-w-0 cursor-pointer items-center gap-3 text-left"
-                    >
+                    <div className="flex min-w-0 items-center gap-3">
                       <PersonAvatar
                         name={account.displayName}
                         email={account.email}
@@ -131,13 +142,18 @@ export function TaAccountsTab({
                       />
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-bold text-(--text)">
-                          {account.displayName}
+                          <PanelRowButton
+                            open={panel.item === account}
+                            onOpen={() => open(account.userId, "account")}
+                          >
+                            {account.displayName}
+                          </PanelRowButton>
                         </span>
                         <span className="mt-0.5 block truncate font-mono text-xs text-(--muted)">
                           {account.email}
                         </span>
                       </span>
-                    </button>
+                    </div>
 
                     <span className="col-span-2 row-start-2 min-w-0 text-sm text-(--text-secondary) md:col-span-1 md:row-start-auto">
                       {account.main && account.mainState === "ok" ? (
@@ -167,7 +183,7 @@ export function TaAccountsTab({
                       {formatLastActive(account.lastSignInAt)}
                     </span>
 
-                    <div className="col-start-2 row-start-1 flex justify-end md:col-start-auto md:row-start-auto">
+                    <div className="relative col-start-2 row-start-1 flex justify-end md:col-start-auto md:row-start-auto">
                       <RowMenu
                         label={`Actions for ${account.displayName}`}
                         title={account.email}
@@ -175,20 +191,12 @@ export function TaAccountsTab({
                           {
                             label: "Manage and sign in",
                             icon: GearSix,
-                            onSelect: () =>
-                              setOpened({
-                                userId: account.userId,
-                                tab: "account",
-                              }),
+                            onSelect: () => open(account.userId, "account"),
                           },
                           {
                             label: "Activity",
                             icon: ClockCounterClockwise,
-                            onSelect: () =>
-                              setOpened({
-                                userId: account.userId,
-                                tab: "activity",
-                              }),
+                            onSelect: () => open(account.userId, "activity"),
                           },
                         ]}
                       />
@@ -201,15 +209,24 @@ export function TaAccountsTab({
         </ElevatedCard>
       )}
 
-      {opened ? (
-        <ManageTaPanel
-          key={`${opened.userId}:${opened.tab}`}
-          userId={opened.userId}
-          initialTab={opened.tab}
-          onClose={() => setOpened(null)}
-          setNotice={setNotice}
-        />
-      ) : null}
+      <InPanelSlot>
+        <SidePanel
+          noun="account"
+          storageKey="veolms-team-panel-width"
+          wideList
+          {...panel.props}
+        >
+          {panel.item ? (
+            <ManageTaPanel
+              key={`${panel.item.userId}:${firstTab}`}
+              userId={panel.item.userId}
+              initialTab={firstTab}
+              onClose={() => beneathBackEntry(panel.close)}
+              setNotice={setNotice}
+            />
+          ) : null}
+        </SidePanel>
+      </InPanelSlot>
     </div>
   );
 }

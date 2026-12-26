@@ -10,6 +10,8 @@ interface DraftEnvelope<TValue> {
   version: number;
   updatedAt: number;
   value: TValue;
+  /** The server's value the change was made on, where the editor checks it. */
+  base?: TValue;
 }
 
 interface IndexedDbRecord {
@@ -161,6 +163,7 @@ const parseDraft = <TValue>(
 export const saveAutosyncDraft = <TValue>(
   key: AutosyncKey,
   value: TValue,
+  base?: TValue,
 ): void => {
   const storageKey = getAutosyncDraftKey(key);
   let serialized: string;
@@ -169,6 +172,7 @@ export const saveAutosyncDraft = <TValue>(
       version: DRAFT_VERSION,
       updatedAt: Date.now(),
       value,
+      base,
     } satisfies DraftEnvelope<TValue>);
   } catch {
     return;

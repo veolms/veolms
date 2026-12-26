@@ -86,6 +86,9 @@ interface LearningWorkspaceProps {
   quizAssignment?: MyQuizAssignment | null;
   quizAssignments?: readonly MyQuizAssignment[] | null;
   quizAssignmentLoading?: boolean;
+  /** The learner's own quiz list could not be loaded at all. */
+  quizAssignmentsFailed?: boolean;
+  onRetryQuizAssignments?: () => void;
 }
 
 export function LearningWorkspace({
@@ -115,6 +118,8 @@ export function LearningWorkspace({
   quizAssignment = null,
   quizAssignments = null,
   quizAssignmentLoading = false,
+  quizAssignmentsFailed = false,
+  onRetryQuizAssignments,
 }: LearningWorkspaceProps) {
   const {
     isAuthenticated,
@@ -913,6 +918,9 @@ export function LearningWorkspace({
             nextLessonId={nextLessonId}
             onSelectLesson={onSelectLesson}
             quizAssignmentLoading={quizAssignmentLoading}
+            quizAssignmentsAnswered={quizAssignments !== null}
+            quizAssignmentsFailed={quizAssignmentsFailed}
+            onRetryQuizAssignments={onRetryQuizAssignments}
             courseQuizAssignments={courseQuizAssignments}
             isDedicatedQuizLesson={isDedicatedQuizLesson}
             hasLessonQuiz={hasLessonQuiz}
@@ -1050,7 +1058,7 @@ export function LearningWorkspace({
         snapToSequentialPoints={phoneLessonDrawer}
         showSwipeHandle={phoneLessonDrawer}
         swipeDirection={phoneLessonDrawer ? "down" : "right"}
-        swipeHandleClassName="pointer-events-none absolute inset-x-0 top-0 z-30 pt-[3px] after:pointer-events-auto group-data-[swipe-axis=y]/drawer-popup:h-7 group-data-[swipe-direction=down]/drawer-popup:items-start after:bg-white/75"
+        swipeHandleClassName="pointer-events-none absolute inset-x-0 top-0 z-30 pt-[3px] after:pointer-events-auto group-data-[swipe-axis=y]/drawer-popup:h-7 group-data-[swipe-direction=down]/drawer-popup:items-start after:bg-white/75 [:root[data-theme=light]_&]:after:bg-[color-mix(in_srgb,var(--text)_55%,transparent)]"
         triggerId="learning-course-content-trigger"
       >
         <CourseLessonsDrawerContent

@@ -117,7 +117,7 @@ export function IncludedCoursesList({
                 <CaretRight
                   size={16}
                   weight="bold"
-                  className="shrink-0 text-(--muted) transition-colors group-hover:text-(--accent)"
+                  className="shrink-0 text-(--muted) transition-colors group-hover:text-(--accent-ink,var(--accent))"
                   aria-hidden="true"
                 />
               </a>

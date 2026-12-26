@@ -259,6 +259,13 @@ function EditForm({
                   ...(team.data?.people ?? []).map(
                     (person) => [person.id, person.name] as const,
                   ),
+                  // Until the team loads, the draft's person still has a name.
+                  ...(draft.assignee &&
+                  !team.data?.people.some(
+                    (one) => one.id === draft.assignee?.id,
+                  )
+                    ? [[draft.assignee.id, draft.assignee.name] as const]
+                    : []),
                 ]}
                 searchable
                 ariaLabel="For"

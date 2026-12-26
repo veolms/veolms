@@ -11,7 +11,6 @@ import {
   SlideOverPanel,
   SlideOverStepButtons,
 } from "../../components/SlideOverPanel";
-import { useBackDismiss } from "../../navigation/useBackDismiss";
 import { useQuizSubmission } from "../../services/quizzes";
 import { ThemedSelect, type ThemedSelectOption } from "../../ThemedSelect";
 import { formatMarksOutOf } from "../quizMarks";
@@ -55,11 +54,10 @@ function formatDateTime(value: string) {
 }
 
 /**
- * Escape closes the panel and the arrow keys step to the previous or next
- * student, the same keys as the Orders page's details panel. Ignored while
+ * The arrow keys step to the previous or next student, the same keys as the Orders page's details panel. Ignored while
  * typing or while a menu (the attempt picker) is open.
  */
-function usePanelKeys(onClose: () => void, step: QuizSubmissionStep) {
+function usePanelKeys(step: QuizSubmissionStep) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
@@ -77,13 +75,12 @@ function usePanelKeys(onClose: () => void, step: QuizSubmissionStep) {
         document.querySelector("dialog[open], [role=alertdialog]")
       )
         return;
-      if (event.key === "Escape") onClose();
-      else if (event.key === "ArrowLeft" && step.hasPrev) step.onPrev();
+      if (event.key === "ArrowLeft" && step.hasPrev) step.onPrev();
       else if (event.key === "ArrowRight" && step.hasNext) step.onNext();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, step]);
+  }, [step]);
 }
 
 /**
@@ -103,17 +100,9 @@ export function QuizSubmissionPanel({
   const data = submission.data;
   const closeRef = useRef<HTMLButtonElement>(null);
 
-  usePanelKeys(onClose, step);
-  // The panel covers the page, so Back closes it rather than leaving Quizzes.
-  useBackDismiss({ open: true, onDismiss: onClose });
-  // Focus moves into the panel and returns to the student row on close.
+  usePanelKeys(step);
   useEffect(() => {
-    const opener =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
     closeRef.current?.focus({ preventScroll: true });
-    return () => opener?.focus({ preventScroll: true });
   }, []);
 
   const name = data?.student.name ?? studentName;

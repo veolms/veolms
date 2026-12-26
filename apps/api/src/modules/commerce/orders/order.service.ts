@@ -26,7 +26,10 @@ import {
   planAdminOrderPageFetch,
   validatePagedOrderSliceOptions,
 } from "./admin-orders-pagination.ts";
-import { listOrderIdsWithPendingRefund } from "../refunds/refund.repository.ts";
+import {
+  listOrderIdsWithPendingRefund,
+  sumProcessedRefundsByOrderIds,
+} from "../refunds/refund.repository.ts";
 import {
   adminOrderConditions,
   allOf,
@@ -235,24 +238,28 @@ export function createOrderService({
       throw CommerceErrors.ORDER_NOT_FOUND(orderId);
     }
 
-    const [items, payments, users, coupons, refundWaiting] = await Promise.all([
-      orderRepo.listOrderItemSummariesByOrderIds(database, [order.id]),
-      orderRepo.listPaymentsForOrders(database, [order.id]),
-      scope.type === "academy"
-        ? orderRepo.listUsersByIds(database, [order.user_id])
-        : Promise.resolve([]),
-      scope.type === "academy" && order.coupon_id
-        ? orderRepo.listCouponCodesByIds(database, [order.coupon_id])
-        : Promise.resolve([]),
-      scope.type === "academy"
-        ? listOrderIdsWithPendingRefund(database, [order.id])
-        : Promise.resolve(new Set<string>()),
-    ]);
+    const [items, payments, users, coupons, refundWaiting, refunded] =
+      await Promise.all([
+        orderRepo.listOrderItemSummariesByOrderIds(database, [order.id]),
+        orderRepo.listPaymentsForOrders(database, [order.id]),
+        scope.type === "academy"
+          ? orderRepo.listUsersByIds(database, [order.user_id])
+          : Promise.resolve([]),
+        scope.type === "academy" && order.coupon_id
+          ? orderRepo.listCouponCodesByIds(database, [order.coupon_id])
+          : Promise.resolve([]),
+        scope.type === "academy"
+          ? listOrderIdsWithPendingRefund(database, [order.id])
+          : Promise.resolve(new Set<string>()),
+        sumProcessedRefundsByOrderIds(database, [order.id]),
+      ]);
 
     if (scope.type === "user") {
       const [learnerOrder] = await withRefundOptions(
         scope.id,
-        await withThumbnails([toLearnerOrder(order, items, payments[0])]),
+        await withThumbnails([
+          toLearnerOrder(order, items, payments[0], refunded.get(order.id)),
+        ]),
       );
       return learnerOrder!;
     }
@@ -264,6 +271,7 @@ export function createOrderService({
       couponCode: coupons[0]?.code,
       payment: payments[0],
       refundWaiting: refundWaiting.has(order.id),
+      refundedAmount: refunded.get(order.id),
     });
   }
 
@@ -422,7 +430,7 @@ export function createOrderService({
     ];
 
     // Batch load relations in parallel
-    const [allItems, payments, users, coupons, refundWaiting] =
+    const [allItems, payments, users, coupons, refundWaiting, refunded] =
       await Promise.all([
         orderRepo.listOrderItemSummariesByOrderIds(database, orderIds),
         orderRepo.listPaymentsForOrders(database, orderIds),
@@ -435,6 +443,7 @@ export function createOrderService({
         scope.type === "academy"
           ? listOrderIdsWithPendingRefund(database, orderIds)
           : Promise.resolve(new Set<string>()),
+        sumProcessedRefundsByOrderIds(database, orderIds),
       ]);
 
     // Index batch loaded relations
@@ -458,6 +467,7 @@ export function createOrderService({
                 order,
                 itemsByOrderId.get(order.id) ?? [],
                 paymentsByOrderId.get(order.id),
+                refunded.get(order.id),
               ),
             ),
           ),
@@ -480,6 +490,7 @@ export function createOrderService({
             : undefined,
           payment: paymentsByOrderId.get(order.id),
           refundWaiting: refundWaiting.has(order.id),
+          refundedAmount: refunded.get(order.id),
         }),
       ),
       nextCursor,

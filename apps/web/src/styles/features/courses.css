@@ -638,12 +638,12 @@
 }
 
 .profile-menu__role-icon--student {
-  color: #5da9ff;
+  color: oklch(from #5da9ff clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__role-icon--admin,
 .profile-menu__role-icon--creator {
-  color: #a16cff;
+  color: oklch(from #a16cff clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item .profile-menu__check {
@@ -651,19 +651,19 @@
 }
 
 .profile-menu__item-icon--profile {
-  color: #5da9ff;
+  color: oklch(from #5da9ff clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item-icon--notifications {
-  color: #f1be4b;
+  color: oklch(from #f1be4b clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item-icon--orders {
-  color: #d68eea;
+  color: oklch(from #d68eea clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item-icon--sidebar {
-  color: #63c8d5;
+  color: oklch(from #63c8d5 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item--logout {

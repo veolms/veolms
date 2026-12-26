@@ -36,7 +36,7 @@ export const QUEUE_STATUSES: Record<SupportTicketStatus, QueueStatusInfo> = {
   open: {
     icon: Circle,
     weight: "bold",
-    tone: "text-(--accent)",
+    tone: "text-(--accent-ink,var(--accent))",
     description: "New, nobody has looked at it yet",
   },
   in_progress: {
@@ -60,7 +60,7 @@ export const QUEUE_STATUSES: Record<SupportTicketStatus, QueueStatusInfo> = {
   new: {
     icon: Circle,
     weight: "bold",
-    tone: "text-(--accent)",
+    tone: "text-(--accent-ink,var(--accent))",
     description: "Nobody has read it yet",
   },
   reviewed: {
@@ -203,7 +203,7 @@ export function AssigneeAvatar({
   }
   return (
     <span
-      className="grid shrink-0 place-items-center rounded-full bg-(--accent)/20 font-bold text-(--accent)"
+      className="grid shrink-0 place-items-center rounded-full bg-(--accent)/20 font-bold text-(--accent-ink,var(--accent))"
       style={{ width: size, height: size, fontSize: size * 0.4 }}
       aria-hidden="true"
     >

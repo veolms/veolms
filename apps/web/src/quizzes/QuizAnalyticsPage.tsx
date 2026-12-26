@@ -6,8 +6,14 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { useQueries } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
+import { LoadError } from "../components/LoadError";
+import { PanelRowButton } from "../components/PanelRowButton";
+import { SidePanel } from "../components/SidePanel";
+import { withKeepScroll } from "../shell/applicationScroll";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ChartBarIcon as ChartBar } from "@phosphor-icons/react/ChartBar";
@@ -32,6 +38,7 @@ import {
   StatCard,
 } from "../components/analytics/StatTiles";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { getApiError } from "../lib/api-error";
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 import { useMyCourses } from "../services/courses";
 import { useStudents } from "../services/students";
@@ -47,6 +54,7 @@ import {
   useStudentQuizReport,
   useMyQuizzes,
 } from "../services/quizzes";
+import { QuizPanel } from "./QuizPanel";
 import { SelectCourseForQuizModal } from "./SelectCourseForQuizModal";
 import { formatMarksOutOf } from "./quizMarks";
 import { useStudentOutcomeFilter } from "./useStudentOutcomeFilter";
@@ -71,6 +79,8 @@ const preloadSubmissionPanel = () => void loadSubmissionPanel();
 
 interface Props {
   role: "student" | "creator";
+  /** The quiz open in the panel; none when closed. */
+  openQuiz?: string | null;
   onNavigatePage?: (destination: string) => void;
 }
 
@@ -187,14 +197,20 @@ function InfiniteScrollSentinel({
   );
 }
 
-export function QuizAnalyticsPage({ role, onNavigatePage }: Props) {
+export function QuizAnalyticsPage({
+  role,
+  openQuiz = null,
+  onNavigatePage,
+}: Props) {
   const capabilities = useCapabilities({ enabled: role === "creator" });
   // A team member without quiz.read (a thumbnail editor) sees the quizzes
   // they take, as a learner does, not an authoring hub they cannot use.
   // Nothing is asked for until that is known.
   if (role === "creator" && !capabilities.isFetched) return null;
   if (role === "creator" && capabilities.can("quiz.read")) {
-    return <InstructorQuizHub onNavigatePage={onNavigatePage} />;
+    return (
+      <InstructorQuizHub openQuiz={openQuiz} onNavigatePage={onNavigatePage} />
+    );
   }
   return <LearnerQuizDashboard onNavigatePage={onNavigatePage} />;
 }
@@ -263,11 +279,48 @@ function HubTabs({
   );
 }
 
-function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
+function InstructorQuizHub({
+  openQuiz,
+  onNavigatePage,
+}: Pick<Props, "onNavigatePage"> & { openQuiz: string | null }) {
+  const navigate = useNavigate();
   const [view, setView] = useState<InstructorView>("overview");
   const [isSelectCourseModalOpen, setSelectCourseModalOpen] = useState(false);
   const quizzes = useMyQuizzes();
   const { can } = useCapabilities();
+  const quizzesLoadError =
+    quizzes.isError && !quizzes.data ? (
+      <LoadError
+        subject="your quizzes"
+        message="They are safe. Check your connection and try again."
+        error={quizzes.error}
+        onRetry={() => void quizzes.refetch()}
+      />
+    ) : null;
+
+  const [search, setSearch] = useState("");
+  const debouncedSearch = useDebounce(search, DEFAULT_DEBOUNCE_DELAY_MS);
+  const [status, setStatus] = useState<QuizStatus | "all">("all");
+  const allQuizzes = quizzes.data ?? [];
+  const visible = allQuizzes.filter(
+    (quiz) =>
+      (status === "all" || quiz.status === status) &&
+      fuzzyMatches(debouncedSearch, quiz.title),
+  );
+
+  // Opening adds a step for Back; moving on and closing replace it.
+  const showQuiz = (id: string | null) =>
+    void navigate(id ? `/quizzes/${id}` : "/quizzes", {
+      replace: openQuiz !== null,
+      state: withKeepScroll(null),
+    });
+  // The panel's arrows follow the list in view.
+  const listed = view === "library" ? visible : allQuizzes;
+  const openIndex = listed.findIndex((quiz) => quiz.id === openQuiz);
+  const stepTo = (index: number) => {
+    const quiz = listed[index];
+    if (quiz) showQuiz(quiz.id);
+  };
 
   // Without quiz.create no button offers to start one.
   const handleOpenCreateQuiz = can("quiz.create")
@@ -298,7 +351,11 @@ function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
       <HubTabs value={view} onChange={setView} />
       {view === "overview" ? (
         <InstructorOverview
-          quizzes={quizzes.data ?? []}
+          quizzes={allQuizzes}
+          isLoading={quizzes.isLoading}
+          loadError={quizzesLoadError}
+          openQuiz={openQuiz}
+          onOpenQuiz={showQuiz}
           onNavigatePage={onNavigatePage}
           onSelectView={setView}
           onOpenCreateQuiz={handleOpenCreateQuiz}
@@ -306,9 +363,16 @@ function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
       ) : null}
       {view === "library" ? (
         <QuizLibrary
-          quizzes={quizzes.data ?? []}
+          hasQuizzes={allQuizzes.length > 0}
+          visible={visible}
+          search={search}
+          onSearchChange={setSearch}
+          status={status}
+          onStatusChange={setStatus}
           isLoading={quizzes.isLoading}
-          onNavigatePage={onNavigatePage}
+          loadError={quizzesLoadError}
+          openQuiz={openQuiz}
+          onOpenQuiz={showQuiz}
           onOpenCreateQuiz={handleOpenCreateQuiz}
         />
       ) : null}
@@ -319,17 +383,46 @@ function InstructorQuizHub({ onNavigatePage }: Pick<Props, "onNavigatePage">) {
         onClose={() => setSelectCourseModalOpen(false)}
         onNavigatePage={onNavigatePage}
       />
+
+      <SidePanel
+        itemId={openQuiz}
+        noun="quiz"
+        storageKey="veolms-quiz-panel-width"
+        onClose={() => showQuiz(null)}
+        onReopen={showQuiz}
+        wideList
+        wideItem
+        step={{
+          hasPrev: openIndex > 0,
+          hasNext: openIndex >= 0 && openIndex < listed.length - 1,
+          onPrev: () => stepTo(openIndex - 1),
+          onNext: () => stepTo(openIndex + 1),
+        }}
+      >
+        {openQuiz ? (
+          <QuizPanel quizId={openQuiz} onSelectQuiz={showQuiz} />
+        ) : null}
+      </SidePanel>
     </main>
   );
 }
 
 function InstructorOverview({
   quizzes,
+  isLoading,
+  loadError,
+  openQuiz,
+  onOpenQuiz,
   onNavigatePage,
   onSelectView,
   onOpenCreateQuiz,
 }: {
   quizzes: NonNullable<ReturnType<typeof useMyQuizzes>["data"]>;
+  isLoading: boolean;
+  /** Shown in place of the numbers and lists when the quizzes failed. */
+  loadError: ReactNode;
+  openQuiz: string | null;
+  onOpenQuiz: (quizId: string) => void;
   onNavigatePage?: (destination: string) => void;
   onSelectView?: (view: InstructorView) => void;
   onOpenCreateQuiz?: () => void;
@@ -374,6 +467,13 @@ function InstructorOverview({
     (quiz) => quiz.status === "published",
   ).length;
   const drafts = quizzes.filter((quiz) => quiz.status === "draft").length;
+
+  // A refusal (4xx) is not a failure here: some team members may read the
+  // results of a few courses only.
+  const failedResults = [courses, ...allCourseAnalyticsQueries].filter(
+    (query) =>
+      query.isError && !query.data && getApiError(query.error).status >= 500,
+  );
 
   const totalAssignedAssessmentsAcrossAll = useMemo(() => {
     return allCourseAnalyticsQueries.reduce((sum, q) => {
@@ -478,7 +578,7 @@ function InstructorOverview({
   };
 
   return (
-    <div className="grid gap-3.5 sm:gap-6">
+    <div className="@container/quiz-hub grid gap-3.5 sm:gap-6">
       <section
         className="relative overflow-hidden rounded-[14px] sm:rounded-[24px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[linear-gradient(120deg,color-mix(in_srgb,var(--accent)_18%,var(--surface)),var(--surface)_55%,color-mix(in_srgb,var(--canvas)_80%,var(--surface)))] p-3 sm:p-8"
         style={{ boxShadow: "var(--card-shadow)" }}
@@ -487,7 +587,7 @@ function InstructorOverview({
           className="pointer-events-none absolute -top-24 right-0 size-72 rounded-full bg-(--accent)/10 blur-3xl"
           aria-hidden="true"
         />
-        <div className="relative grid gap-4 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-center">
+        <div className="relative grid gap-4 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_19rem] @max-3xl/quiz-hub:grid-cols-1 lg:items-center">
           <div>
             <div className="flex size-9 sm:size-11 items-center justify-center rounded-xl bg-(--accent) text-(--on-accent) shadow-lg shadow-(--accent-shadow)/30">
               <ChartBar
@@ -529,201 +629,237 @@ function InstructorOverview({
               triggerClassName="!h-9 sm:!h-10 !rounded-[9px] sm:!rounded-[10px] !border !border-[color-mix(in_srgb,var(--text)_12%,transparent)] !bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] !px-2.5 sm:!px-3.5 !text-xs sm:!text-sm !font-semibold !text-(--text) focus:!border-(--accent)"
             />
             <p className="text-xs text-(--muted)">
-              {courseId
-                ? `${assignedCount} assigned assessment${assignedCount === 1 ? "" : "s"} in this course`
-                : `${totalAssignedAssessmentsAcrossAll} assigned assessment${totalAssignedAssessmentsAcrossAll === 1 ? "" : "s"} across ${courseList.length} course${courseList.length === 1 ? "" : "s"}`}
+              {failedResults.length > 0
+                ? "The counts could not be loaded."
+                : courseId
+                  ? `${assignedCount} assigned assessment${assignedCount === 1 ? "" : "s"} in this course`
+                  : `${totalAssignedAssessmentsAcrossAll} assigned assessment${totalAssignedAssessmentsAcrossAll === 1 ? "" : "s"} across ${courseList.length} course${courseList.length === 1 ? "" : "s"}`}
             </p>
           </div>
         </div>
       </section>
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          icon={<ChartBar size={20} weight="bold" />}
-          label="Total quizzes"
-          value={quizzes.length}
-          detail={`${published} published · ${drafts} drafts`}
-        />
-        <StatCard
-          icon={<Users size={20} weight="bold" />}
-          label="Enrolled learners"
-          value={
-            courseId
-              ? courseAnalytics.isLoading
-                ? "—"
-                : (analytics?.students ?? 0)
-              : (totalLearnersAcrossAll ?? (studentsQuery.isLoading ? "—" : 0))
-          }
-          detail={courseId ? "Enrolled in this course" : "Across all courses"}
-        />
-        <StatCard
-          icon={<Gauge size={20} weight="bold" />}
-          label="Average score"
-          value={
-            courseId
-              ? courseAnalytics.isLoading
-                ? "—"
-                : hasCourseAttempts
-                  ? percent(analytics?.averageQuizScore)
-                  : "—"
-              : allCoursesMetrics.averageScore !== null
-                ? `${allCoursesMetrics.averageScore}%`
-                : "—"
-          }
-          detail={
-            courseId
-              ? assignedCount === 0
-                ? "No assessments in this course"
-                : hasCourseAttempts
-                  ? "Course-wide average"
-                  : "No graded attempts yet"
-              : allCoursesMetrics.averageScore !== null
-                ? "Across courses with attempts"
-                : totalAssignedAssessmentsAcrossAll > 0
-                  ? "No graded attempts yet"
-                  : "No assessments assigned yet"
-          }
-        />
-        <StatCard
-          icon={<CheckCircle size={20} weight="bold" />}
-          label="Pass rate"
-          value={
-            courseId
-              ? courseAnalytics.isLoading
-                ? "—"
-                : hasCourseAttempts
-                  ? percent(analytics?.passRate)
-                  : "—"
-              : allCoursesMetrics.passRate !== null
-                ? `${allCoursesMetrics.passRate}%`
-                : "—"
-          }
-          detail={
-            courseId
-              ? assignedCount === 0
-                ? "No assessments in this course"
-                : hasCourseAttempts
-                  ? "Latest graded outcomes"
-                  : "No graded attempts yet"
-              : allCoursesMetrics.passRate !== null
-                ? "Across courses with attempts"
-                : totalAssignedAssessmentsAcrossAll > 0
-                  ? "No graded attempts yet"
-                  : "No assessments assigned yet"
-          }
-          tone="success"
-        />
-      </div>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
-        <section
-          className={`${surfaceClass} overflow-hidden`}
-          aria-labelledby="recent-quizzes-title"
-        >
-          <SectionHeading
-            title="Recent assessments"
-            description="Your latest quiz content and publishing state."
-            action={
-              <button
-                type="button"
-                onClick={() =>
-                  onSelectView
-                    ? onSelectView("library")
-                    : onNavigatePage?.("/quizzes")
+      {loadError ?? (
+        <>
+          {failedResults.length > 0 ? (
+            <section className={surfaceClass} aria-label="Quiz results">
+              <LoadError
+                compact
+                subject="the quiz results"
+                error={failedResults[0]?.error}
+                onRetry={() =>
+                  failedResults.forEach((query) => void query.refetch())
                 }
-                className="text-sm font-semibold text-(--accent) hover:underline cursor-pointer"
-              >
-                View library
-              </button>
-            }
-          />
-          <div className="divide-y divide-(--border)">
-            {recentQuizzes.map((quiz) => (
-              <QuizLibraryRow
-                key={quiz.id}
-                quiz={quiz}
-                onEdit={() => onNavigatePage?.(`/quizzes/${quiz.id}`)}
               />
-            ))}
-            <InfiniteScrollSentinel
-              hasMore={hasMoreRecentQuizzes}
-              onLoadMore={loadMoreRecentQuizzes}
-            />
-            {quizzes.length === 0 ? (
-              <EmptyState
-                icon={<ChartBar size={22} />}
-                title="No quizzes yet"
-                message="Create your first assessment to start measuring learning outcomes."
+            </section>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-2 xl:grid-cols-4 @max-3xl/quiz-hub:grid-cols-2">
+              <StatCard
+                icon={<ChartBar size={20} weight="bold" />}
+                label="Total quizzes"
+                value={isLoading ? "—" : quizzes.length}
+                detail={
+                  isLoading
+                    ? "Loading"
+                    : `${published} published · ${drafts} drafts`
+                }
+              />
+              <StatCard
+                icon={<Users size={20} weight="bold" />}
+                label="Enrolled learners"
+                value={
+                  courseId
+                    ? courseAnalytics.isLoading
+                      ? "—"
+                      : (analytics?.students ?? 0)
+                    : (totalLearnersAcrossAll ??
+                      (studentsQuery.isLoading ? "—" : 0))
+                }
+                detail={
+                  courseId ? "Enrolled in this course" : "Across all courses"
+                }
+              />
+              <StatCard
+                icon={<Gauge size={20} weight="bold" />}
+                label="Average score"
+                value={
+                  courseId
+                    ? courseAnalytics.isLoading
+                      ? "—"
+                      : hasCourseAttempts
+                        ? percent(analytics?.averageQuizScore)
+                        : "—"
+                    : allCoursesMetrics.averageScore !== null
+                      ? `${allCoursesMetrics.averageScore}%`
+                      : "—"
+                }
+                detail={
+                  courseId
+                    ? assignedCount === 0
+                      ? "No assessments in this course"
+                      : hasCourseAttempts
+                        ? "Course-wide average"
+                        : "No graded attempts yet"
+                    : allCoursesMetrics.averageScore !== null
+                      ? "Across courses with attempts"
+                      : totalAssignedAssessmentsAcrossAll > 0
+                        ? "No graded attempts yet"
+                        : "No assessments assigned yet"
+                }
+              />
+              <StatCard
+                icon={<CheckCircle size={20} weight="bold" />}
+                label="Pass rate"
+                value={
+                  courseId
+                    ? courseAnalytics.isLoading
+                      ? "—"
+                      : hasCourseAttempts
+                        ? percent(analytics?.passRate)
+                        : "—"
+                    : allCoursesMetrics.passRate !== null
+                      ? `${allCoursesMetrics.passRate}%`
+                      : "—"
+                }
+                detail={
+                  courseId
+                    ? assignedCount === 0
+                      ? "No assessments in this course"
+                      : hasCourseAttempts
+                        ? "Latest graded outcomes"
+                        : "No graded attempts yet"
+                    : allCoursesMetrics.passRate !== null
+                      ? "Across courses with attempts"
+                      : totalAssignedAssessmentsAcrossAll > 0
+                        ? "No graded attempts yet"
+                        : "No assessments assigned yet"
+                }
+                tone="success"
+              />
+            </div>
+          )}
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)] @max-3xl/quiz-hub:grid-cols-1">
+            <section
+              className={`${surfaceClass} overflow-hidden`}
+              aria-labelledby="recent-quizzes-title"
+            >
+              <SectionHeading
+                title="Recent assessments"
+                description="Your latest quiz content and publishing state."
                 action={
-                  onOpenCreateQuiz ? (
-                    <Button onClick={onOpenCreateQuiz}>
-                      <Plus size={17} weight="bold" />
-                      <span>Create quiz</span>
-                    </Button>
-                  ) : undefined
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelectView
+                        ? onSelectView("library")
+                        : onNavigatePage?.("/quizzes")
+                    }
+                    className="text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline cursor-pointer"
+                  >
+                    View library
+                  </button>
                 }
               />
-            ) : null}
-          </div>
-        </section>
-        <section
-          className={`${surfaceClass} p-2.5 sm:p-6`}
-          aria-labelledby="quiz-actions-title"
-        >
-          <SectionHeading
-            title="Quick actions"
-            description="Keep your assessment workflow moving."
-          />
-          <div className="mt-5 grid gap-2">
-            {/* Left out without quiz.create, as the header's button is. */}
-            {onOpenCreateQuiz ? (
-              <QuickAction
-                icon={<Plus size={19} weight="bold" />}
-                title="Create a quiz"
-                detail="Start a new draft"
-                onClick={onOpenCreateQuiz}
+              <div className="divide-y divide-(--border)">
+                {recentQuizzes.map((quiz) => (
+                  <QuizLibraryRow
+                    key={quiz.id}
+                    quiz={quiz}
+                    open={quiz.id === openQuiz}
+                    onEdit={() => onOpenQuiz(quiz.id)}
+                  />
+                ))}
+                <InfiniteScrollSentinel
+                  hasMore={hasMoreRecentQuizzes}
+                  onLoadMore={loadMoreRecentQuizzes}
+                />
+                {isLoading ? (
+                  <LoadingRows />
+                ) : quizzes.length === 0 ? (
+                  <EmptyState
+                    icon={<ChartBar size={22} />}
+                    title="No quizzes yet"
+                    message="Create your first assessment to start measuring learning outcomes."
+                    action={
+                      onOpenCreateQuiz ? (
+                        <Button onClick={onOpenCreateQuiz}>
+                          <Plus size={17} weight="bold" />
+                          <span>Create quiz</span>
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                ) : null}
+              </div>
+            </section>
+            <section
+              className={`${surfaceClass} p-2.5 sm:p-6`}
+              aria-labelledby="quiz-actions-title"
+            >
+              <SectionHeading
+                title="Quick actions"
+                description="Keep your assessment workflow moving."
               />
-            ) : null}
-            <QuickAction
-              icon={<ChartBar size={19} weight="bold" />}
-              title="Review analytics"
-              detail="Find learner friction"
-              onClick={() =>
-                onSelectView
-                  ? onSelectView("analytics")
-                  : onNavigatePage?.("/analytics")
-              }
-            />
-            <QuickAction
-              icon={<Eye size={19} weight="bold" />}
-              title="Preview learner view"
-              detail="Check an attempt flow"
-              onClick={handlePreviewLearnerView}
-            />
+              <div className="mt-5 grid gap-2">
+                {/* Left out without quiz.create, as the header's button is. */}
+                {onOpenCreateQuiz ? (
+                  <QuickAction
+                    icon={<Plus size={19} weight="bold" />}
+                    title="Create a quiz"
+                    detail="Start a new draft"
+                    onClick={onOpenCreateQuiz}
+                  />
+                ) : null}
+                <QuickAction
+                  icon={<ChartBar size={19} weight="bold" />}
+                  title="Review analytics"
+                  detail="Find learner friction"
+                  onClick={() =>
+                    onSelectView
+                      ? onSelectView("analytics")
+                      : onNavigatePage?.("/analytics")
+                  }
+                />
+                <QuickAction
+                  icon={<Eye size={19} weight="bold" />}
+                  title="Preview learner view"
+                  detail="Check an attempt flow"
+                  onClick={handlePreviewLearnerView}
+                />
+              </div>
+            </section>
           </div>
-        </section>
-      </div>
+        </>
+      )}
     </div>
   );
 }
 
 function QuizLibrary({
-  quizzes,
+  hasQuizzes,
+  visible,
+  search,
+  onSearchChange,
+  status,
+  onStatusChange,
   isLoading,
-  onNavigatePage,
+  loadError,
+  openQuiz,
+  onOpenQuiz,
   onOpenCreateQuiz,
 }: {
-  quizzes: NonNullable<ReturnType<typeof useMyQuizzes>["data"]>;
+  /** The academy has quizzes, whatever the search and filter leave. */
+  hasQuizzes: boolean;
+  visible: NonNullable<ReturnType<typeof useMyQuizzes>["data"]>;
+  search: string;
+  onSearchChange: (search: string) => void;
+  status: QuizStatus | "all";
+  onStatusChange: (status: QuizStatus | "all") => void;
   isLoading: boolean;
-  onNavigatePage?: (destination: string) => void;
+  loadError: ReactNode;
+  openQuiz: string | null;
+  onOpenQuiz: (quizId: string) => void;
   onOpenCreateQuiz?: () => void;
 }) {
-  const [search, setSearch] = useState("");
-  const debouncedSearch = useDebounce(search, DEFAULT_DEBOUNCE_DELAY_MS);
-  const [status, setStatus] = useState<QuizStatus | "all">("all");
-  const visible = quizzes.filter(
-    (quiz) =>
-      (status === "all" || quiz.status === status) &&
-      fuzzyMatches(debouncedSearch, quiz.title),
-  );
   const {
     displayedItems: displayedLibraryQuizzes,
     hasMore: hasMoreLibraryQuizzes,
@@ -770,7 +906,7 @@ function QuizLibrary({
             />
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => onSearchChange(event.target.value)}
               placeholder="Search quizzes by title..."
               className={`${inputClass} w-full !pl-9 !pr-16`}
               aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
@@ -780,7 +916,7 @@ function QuizLibrary({
           </label>
           <ThemedSelect
             value={status}
-            onValueChange={(val) => setStatus(val as QuizStatus | "all")}
+            onValueChange={(val) => onStatusChange(val as QuizStatus | "all")}
             options={[
               ["all", "All statuses"],
               ["published", "Published"],
@@ -799,8 +935,8 @@ function QuizLibrary({
               <QuizLibraryRow
                 key={quiz.id}
                 quiz={quiz}
-                expanded
-                onEdit={() => onNavigatePage?.(`/quizzes/${quiz.id}`)}
+                open={quiz.id === openQuiz}
+                onEdit={() => onOpenQuiz(quiz.id)}
               />
             ))
           : null}
@@ -808,17 +944,18 @@ function QuizLibrary({
           hasMore={hasMoreLibraryQuizzes}
           onLoadMore={loadMoreLibraryQuizzes}
         />
-        {!isLoading && visible.length === 0 ? (
+        {loadError}
+        {!isLoading && !loadError && visible.length === 0 ? (
           <EmptyState
             icon={<MagnifyingGlass size={22} />}
             title="No matching quizzes"
             message={
-              quizzes.length
+              hasQuizzes
                 ? "Try another search or status filter."
                 : "Create your first quiz to build your assessment library."
             }
             action={
-              !quizzes.length && onOpenCreateQuiz ? (
+              !hasQuizzes && onOpenCreateQuiz ? (
                 <Button onClick={onOpenCreateQuiz}>
                   <Plus size={17} weight="bold" />
                   <span>Create quiz</span>
@@ -920,6 +1057,9 @@ function InstructorAnalytics() {
   }, [assignmentId, assignments.data]);
 
   const analytics = courseAnalytics.data;
+  const courseLoadFailed = [courses, assignments, courseAnalytics].find(
+    (query) => query.isError && !query.data,
+  );
 
   const courseOptions: readonly ThemedSelectOption[] = useMemo(
     () => quizCourses.map((course) => [course.id, course.title] as const),
@@ -947,7 +1087,7 @@ function InstructorAnalytics() {
   } = useInfiniteList(outcomes.visible, 20);
 
   return (
-    <div className="grid gap-3.5 sm:gap-6">
+    <div className="@container/quiz-hub grid grid-cols-[minmax(0,1fr)] gap-3.5 sm:gap-6">
       <section className={`${surfaceClass} p-3 sm:p-7`}>
         <div className="flex flex-col gap-3.5 md:flex-row md:items-end md:justify-between">
           <div>
@@ -980,7 +1120,7 @@ function InstructorAnalytics() {
           </div>
         </div>
       </section>
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 xl:@max-3xl/quiz-hub:grid-cols-4 lg:@max-lg/quiz-hub:grid-cols-2">
         <StatCard
           label="Assigned"
           value={assignmentAnalytics.data?.assignedStudents ?? "—"}
@@ -1038,7 +1178,7 @@ function InstructorAnalytics() {
           tone="danger"
         />
       </div>
-      <div className="grid gap-3.5 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.6fr)]">
+      <div className="grid gap-3.5 sm:gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.6fr)] @max-3xl/quiz-hub:grid-cols-1">
         <section
           className={`${surfaceClass} overflow-hidden`}
           aria-labelledby="assessment-breakdown-title"
@@ -1117,7 +1257,7 @@ function InstructorAnalytics() {
                   setAssignmentId(quiz.assignmentId);
                   setStudentId(null);
                 }}
-                className="text-left font-semibold hover:text-(--accent)"
+                className="text-left font-semibold hover:text-(--accent-ink,var(--accent))"
               >
                 {quiz.quizTitle}
                 <span className="mt-1 block text-xs font-normal text-(--muted) sm:hidden">
@@ -1141,7 +1281,24 @@ function InstructorAnalytics() {
             hasMore={hasMoreQuizzes}
             onLoadMore={loadMoreQuizzes}
           />
-          {!analytics?.quizzes.length ? (
+          {courseLoadFailed ? (
+            <LoadError
+              subject="the results"
+              message="They are safe. Check your connection and try again."
+              error={courseLoadFailed.error}
+              onRetry={() => void courseLoadFailed.refetch()}
+            />
+          ) : courses.isLoading ||
+            courseAnalytics.isLoading ||
+            assignments.isLoading ? (
+            <LoadingRows />
+          ) : !readsResults ? (
+            <EmptyState
+              icon={<ChartBar size={22} />}
+              title="You can't see learner results"
+              message="Ask an admin of your academy to let you see them."
+            />
+          ) : !analytics?.quizzes.length ? (
             <EmptyState
               icon={<ChartBar size={22} />}
               title="No course analytics yet"
@@ -1646,7 +1803,7 @@ function LearnerQuizCard({
       className="flex min-h-56 flex-col p-3 sm:p-5 transition-all duration-200 hover:-translate-y-0.5"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/12 text-(--accent)">
+        <div className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent))">
           <ChartBar size={20} weight="bold" />
         </div>
         <span
@@ -1713,36 +1870,41 @@ function LearnerQuizCard({
 
 function QuizLibraryRow({
   quiz,
+  open,
   onEdit,
-  expanded = false,
 }: {
   quiz: NonNullable<ReturnType<typeof useMyQuizzes>["data"]>[number];
+  open: boolean;
   onEdit: () => void;
-  expanded?: boolean;
 }) {
   const published = quiz.publishedVersionCount;
   return (
     <div
-      className={`flex flex-col gap-3 sm:gap-4 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4 ${expanded ? "hover:bg-(--hover)" : ""}`}
+      data-open={open ? "" : undefined}
+      className={`item-look relative flex flex-col gap-3 sm:gap-4 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:px-7 sm:py-4`}
     >
       <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-        <div className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+        <div className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <ChartBar size={18} className="sm:hidden" weight="bold" />
           <ChartBar size={20} className="hidden sm:block" weight="bold" />
         </div>
         <div className="min-w-0">
           <p className="truncate font-semibold text-sm sm:text-base">
-            {quiz.title}
+            <PanelRowButton open={open} onOpen={onEdit}>
+              {quiz.title}
+            </PanelRowButton>
           </p>
           <p className="mt-0.5 sm:mt-1 text-[0.72rem] sm:text-xs text-(--muted)">
-            {quiz.questionCount} questions · {published} published version
+            {quiz.questionCount} question
+            {quiz.questionCount === 1 ? "" : "s"} · {published} published
+            version
             {published === 1 ? "" : "s"} · Updated {formatDate(quiz.updatedAt)}
           </p>
         </div>
       </div>
       <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 sm:shrink-0">
         {quiz.inNote ? (
-          <span className="rounded-full border border-(--accent)/20 bg-(--accent)/10 px-2.5 py-0.5 text-[0.65rem] font-bold text-(--accent) sm:py-1 sm:text-[0.68rem]">
+          <span className="rounded-full border border-(--accent)/20 bg-(--accent)/10 px-2.5 py-0.5 text-[0.65rem] font-bold text-(--accent-ink,var(--accent)) sm:py-1 sm:text-[0.68rem]">
             In a note
           </span>
         ) : null}
@@ -1760,7 +1922,7 @@ function QuizLibraryRow({
         <button
           type="button"
           onClick={onEdit}
-          className="inline-flex h-8 sm:h-9 items-center justify-center gap-1.5 rounded-[8px] sm:rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,var(--canvas))] px-2.5 sm:px-3.5 text-xs font-semibold text-(--text) shadow-[var(--card-compact-shadow)] hover:border-[color-mix(in_srgb,var(--text)_25%,transparent)] hover:bg-(--hover) transition-all cursor-pointer"
+          className="relative inline-flex h-8 sm:h-9 items-center justify-center gap-1.5 rounded-[8px] sm:rounded-[9px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,var(--canvas))] px-2.5 sm:px-3.5 text-xs font-semibold text-(--text) shadow-[var(--card-compact-shadow)] hover:border-[color-mix(in_srgb,var(--text)_25%,transparent)] hover:bg-(--hover) transition-all cursor-pointer"
         >
           <span>Open</span>
           <ArrowRight size={14} weight="bold" />
@@ -1808,7 +1970,7 @@ function FilterTabs<Value extends string>({
           className={`rounded-md text-xs font-semibold ${compact ? "flex min-w-0 flex-col items-center px-1.5 py-1.5" : "px-2.5 py-1 sm:px-3 sm:py-1.5"} ${value === key ? "bg-(--surface) text-(--text) shadow-sm" : "text-(--muted) hover:text-(--text)"}`}
         >
           <span
-            className={compact ? "max-w-full truncate leading-4" : undefined}
+            className={compact ? "max-w-full text-center leading-4" : undefined}
           >
             {text}
           </span>
@@ -1842,7 +2004,7 @@ function QuickAction({
       onClick={onClick}
       className="flex items-center gap-2.5 sm:gap-3.5 rounded-[12px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,var(--canvas))] p-2.5 sm:p-3.5 text-left shadow-[var(--card-compact-shadow)] transition-all hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)] hover:bg-[color-mix(in_srgb,var(--surface-strong)_90%,var(--surface))] cursor-pointer group"
     >
-      <span className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/12 text-(--accent) group-hover:scale-105 transition-transform">
+      <span className="flex size-9 sm:size-10 shrink-0 items-center justify-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent)) group-hover:scale-105 transition-transform">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
@@ -1854,7 +2016,7 @@ function QuickAction({
         </span>
       </span>
       <ArrowRight
-        className="ml-auto text-(--muted) group-hover:text-(--accent) transition-colors"
+        className="ml-auto text-(--muted) group-hover:text-(--accent-ink,var(--accent)) transition-colors"
         size={16}
         weight="bold"
       />

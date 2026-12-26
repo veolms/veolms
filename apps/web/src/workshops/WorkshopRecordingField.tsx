@@ -95,6 +95,7 @@ export function WorkshopRecordingField({
   index,
   disabled,
   course,
+  onUploadingChange,
 }: {
   workshopId: string;
   session: WorkshopSessionAdmin;
@@ -102,6 +103,8 @@ export function WorkshopRecordingField({
   disabled: boolean;
   /** Set for a course workshop: the recording becomes a lesson of it. */
   course: { id: string; title: string } | null;
+  /** An upload started or ended: leaving now would stop it. */
+  onUploadingChange: (sessionId: string, uploading: boolean) => void;
 }) {
   const sections = useWorkshopCourseSections(workshopId, {
     enabled: Boolean(course) && !session.recordingLessonId,
@@ -123,6 +126,10 @@ export function WorkshopRecordingField({
 
   useBeforeUnloadWarning(upload.isPending);
   useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    onUploadingChange(session.id, upload.isPending);
+    return () => onUploadingChange(session.id, false);
+  }, [onUploadingChange, session.id, upload.isPending]);
 
   const save = (mediaId: string | null) => {
     setProblem(null);
@@ -185,7 +192,7 @@ export function WorkshopRecordingField({
       {session.recordingMediaId && !upload.isPending ? (
         <div className={`grid gap-1.5 p-3 ${insetClass}`}>
           {session.recordingReadyAt ? (
-            <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-600">
+            <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-500">
               <CheckCircle size={16} weight="fill" />
               {course
                 ? "Recording is ready in the course"
@@ -199,7 +206,7 @@ export function WorkshopRecordingField({
               href={session.recordingLessonPath}
               target="_blank"
               rel="noreferrer"
-              className="justify-self-start text-xs font-semibold text-(--accent) hover:underline"
+              className="justify-self-start text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Published as a lesson of {course?.title ?? "the course"}. Open it
             </a>

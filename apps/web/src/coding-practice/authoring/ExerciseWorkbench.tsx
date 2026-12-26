@@ -757,7 +757,7 @@ export function ExerciseWorkbench({
                               <FunctionIcon
                                 size={15}
                                 aria-hidden="true"
-                                className="shrink-0 text-(--accent)"
+                                className="shrink-0 text-(--accent-ink,var(--accent))"
                               />
                               <input
                                 value={form.entry.name ?? ""}

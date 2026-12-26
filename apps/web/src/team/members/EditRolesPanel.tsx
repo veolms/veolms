@@ -1,7 +1,7 @@
 import { TEAM_TITLE_MAX_LENGTH, type TeamMember } from "@veolms/contracts";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "../../components/Button";
-import { SlideOverPanel } from "../../components/SlideOverPanel";
+import { SidePanelHeader, UnsavedPanelGuard } from "../../components/SidePanel";
 import {
   useSetTeamMemberRoles,
   useSetTeamMemberTitle,
@@ -18,6 +18,7 @@ import {
   PersonAvatar,
 } from "../TeamBits";
 import { useTeamAccess } from "../useTeamAccess";
+import { askFirst } from "../../shell/askFirst";
 
 /** Whose roles change: a member, or an invitation not yet taken up. */
 export type RolesHolder = Pick<
@@ -31,22 +32,52 @@ export type RolesHolder = Pick<
   | "roles"
 > & { title?: string | null };
 
+/** The same roles in any order are the same text. */
+const idList = (ids: readonly string[]) => [...ids].sort().join(" ");
+
+/**
+ * A field that takes on what is saved until it is edited: a change made by
+ * someone else is shown, and never sent back as this person's own.
+ */
+function useFollowing(saved: string) {
+  const [field, setField] = useState({ saved, value: saved });
+  if (field.saved !== saved)
+    setField({
+      saved,
+      value: field.value.trim() === field.saved.trim() ? saved : field.value,
+    });
+  const set = (value: string) => setField((now) => ({ ...now, value }));
+  return [field.value, set] as const;
+}
+
 /**
  * Change a member's roles and title, or the roles an invitation will grant.
- * The title is their badge in chat, discussions and profile.
+ * The title is their badge in chat, discussions and profile. Drawn in the
+ * `SidePanel` of the list it was opened from.
  */
 export function EditRolesPanel({
   member,
-  onClose,
+  heading,
+  details,
+  onSaved,
+  onCancel,
   setNotice,
 }: {
   member: RolesHolder;
-  onClose: () => void;
+  /** The panel's title, when it is not about the roles alone. */
+  heading?: string;
+  /** More about the person, above the fields. */
+  details?: ReactNode;
+  onSaved?: () => void;
+  /** Goes back to what the panel showed before; left out, there is no Cancel. */
+  onCancel?: () => void;
   setNotice?: (message: ToastMessage) => void;
 }) {
-  const [roleIds, setRoleIds] = useState(member.roles.map((role) => role.id));
+  const savedRoles = idList(member.roles.map((role) => role.id));
+  const [roleList, setRoleList] = useFollowing(savedRoles);
+  const roleIds = roleList ? roleList.split(" ") : [];
   const savedTitle = member.title ?? "";
-  const [title, setTitle] = useState(savedTitle);
+  const [title, setTitle] = useFollowing(savedTitle);
   const [error, setError] = useState<string | null>(null);
   const { can } = useTeamAccess();
   const setMemberRoles = useSetTeamMemberRoles();
@@ -56,9 +87,7 @@ export function EditRolesPanel({
     setMemberRoles.isPending ||
     setMemberTitle.isPending ||
     updateInvitation.isPending;
-  const rolesChanged =
-    roleIds.length !== member.roles.length ||
-    roleIds.some((id) => !member.roles.some((role) => role.id === id));
+  const rolesChanged = roleList !== savedRoles;
   const titleChanged = title.trim() !== savedTitle.trim();
   const name = member.name || member.email;
   const removes = roleIds.length === 0;
@@ -92,7 +121,7 @@ export function EditRolesPanel({
             ? `Title for ${name} saved.`
             : `Roles for ${name} saved.`,
       });
-      onClose();
+      onSaved?.();
     } catch (cause) {
       setError(
         (cause as { message?: string }).message ?? "Something went wrong.",
@@ -101,12 +130,13 @@ export function EditRolesPanel({
   };
 
   return (
-    <SlideOverPanel
-      label={`Roles for ${name}`}
-      title={member.userId ? "Edit roles and title" : "Change roles"}
-      onClose={onClose}
-      closeLabel="Close"
-    >
+    <>
+      <UnsavedPanelGuard unsaved={rolesChanged || titleChanged} />
+      <SidePanelHeader
+        title={
+          heading ?? (member.userId ? "Edit roles and title" : "Change roles")
+        }
+      />
       <PanelBody>
         <div className="mb-6 flex items-center gap-3">
           <PersonAvatar
@@ -125,6 +155,7 @@ export function EditRolesPanel({
             </span>
           </span>
         </div>
+        {details}
         {member.userId ? (
           <div className="mb-6">
             <FieldLabel
@@ -160,7 +191,7 @@ export function EditRolesPanel({
         </FieldLabel>
         <RolePicker
           selected={roleIds}
-          onChange={setRoleIds}
+          onChange={(ids) => setRoleList(idList(ids))}
           idPrefix={`edit-role-${member.userId ?? member.invitationId}`}
         />
         {error ? (
@@ -170,14 +201,16 @@ export function EditRolesPanel({
         ) : null}
       </PanelBody>
       <PanelFooter>
-        <Button
-          elevation="flat"
-          motion="static"
-          variant="quiet"
-          onClick={onClose}
-        >
-          Cancel
-        </Button>
+        {onCancel ? (
+          <Button
+            elevation="flat"
+            motion="static"
+            variant="quiet"
+            onClick={onCancel}
+          >
+            Cancel
+          </Button>
+        ) : null}
         <Button
           elevation="flat"
           motion="static"
@@ -187,7 +220,19 @@ export function EditRolesPanel({
             blocked ||
             (member.userId ? !rolesChanged && !titleChanged : false)
           }
-          onClick={() => void save()}
+          onClick={() => {
+            if (removes)
+              askFirst(
+                {
+                  title: `Remove ${name} from the team?`,
+                  description:
+                    "They lose every team role now. You can add them again later.",
+                  confirmLabel: "Remove",
+                },
+                () => void save(),
+              );
+            else void save();
+          }}
         >
           {pending
             ? "Saving…"
@@ -198,6 +243,6 @@ export function EditRolesPanel({
                 : "Save roles"}
         </Button>
       </PanelFooter>
-    </SlideOverPanel>
+    </>
   );
 }

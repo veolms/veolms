@@ -84,6 +84,12 @@ export function NotificationCard({
 }: NotificationCardProps) {
   const TypeIcon = ICONS[notification.iconType];
 
+  // Opens its page and marks it read; with no page, only marks it.
+  const open = () => {
+    if (!notification.isRead) onMarkRead(notification.id);
+    if (notification.actionUrl) onOpen?.(notification.actionUrl);
+  };
+
   return (
     // The title's button is stretched over the row, so a click anywhere opens
     // it; the menu's button sits above that.
@@ -92,6 +98,13 @@ export function NotificationCard({
       tabIndex={0}
       data-read={notification.isRead}
       data-open={menuOpen || undefined}
+      onKeyDown={(event) => {
+        // The row itself has the keyboard (Tab, J or K), not a button in it.
+        if (event.key !== "Enter" || event.target !== event.currentTarget)
+          return;
+        event.preventDefault();
+        open();
+      }}
       aria-label={`${notification.isRead ? "" : "Unread. "}${notification.title}. ${notification.fullTimestamp}`}
       className="group relative flex items-start gap-3 rounded-xl py-3 pr-3 pl-4 outline-none hover:bg-(--hover) focus-visible:bg-(--hover) data-open:bg-(--hover) sm:pr-4"
     >
@@ -117,14 +130,10 @@ export function NotificationCard({
               notification.isRead ? "font-medium" : "font-bold"
             }`}
           >
-            {/* Opens its page and marks it read; with no page, only marks it. */}
             {!notification.isRead || notification.actionUrl ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (!notification.isRead) onMarkRead(notification.id);
-                  if (notification.actionUrl) onOpen?.(notification.actionUrl);
-                }}
+                onClick={open}
                 className="line-clamp-2 cursor-pointer text-left after:absolute after:inset-0 after:content-['']"
               >
                 {notification.title}

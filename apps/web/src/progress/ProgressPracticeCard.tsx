@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
 import { ElevatedCard } from "../components/ElevatedCard";
+import { LoadError } from "../components/LoadError";
 import { TimeAgo } from "../components/TimeAgo";
 import { CODE_TONES } from "../coding-practice/shared/ui";
 import { practicePath } from "../coding-practice/lab/practicePaths";
@@ -34,7 +35,9 @@ export function ProgressPracticeCard() {
 
   // Older /practice links and "back to practice" land on this section.
   const wanted = location.hash === `#${SECTION_ID}`;
-  const ready = Boolean(data);
+  // Stays true while a failed load is asked for again.
+  const failed = !data && stats.errorUpdateCount > 0;
+  const ready = Boolean(data) || failed;
   useEffect(() => {
     if (!wanted || !ready) return undefined;
     // After the router has restored the page's scroll (it does so after
@@ -60,6 +63,18 @@ export function ProgressPracticeCard() {
     [courses.data],
   );
 
+  if (failed) {
+    return (
+      <section id={SECTION_ID} ref={section} className="grid scroll-mt-6">
+        <LoadError
+          subject="your coding practice"
+          error={stats.error}
+          onRetry={() => void stats.refetch()}
+          retrying={stats.isFetching}
+        />
+      </section>
+    );
+  }
   if (!data) return null;
   const total =
     data.available.easy + data.available.medium + data.available.hard;
@@ -88,6 +103,15 @@ export function ProgressPracticeCard() {
         <SolvedCard stats={data} />
         <PracticeCalendar stats={data} />
       </div>
+      {!courses.data && courses.errorUpdateCount > 0 ? (
+        <LoadError
+          compact
+          subject="your questions by course"
+          error={courses.error}
+          onRetry={() => void courses.refetch()}
+          retrying={courses.isFetching}
+        />
+      ) : null}
       {ordered.length ? (
         <ElevatedCard padded className="grid gap-3">
           <h3 className="text-sm font-semibold text-(--text)">
@@ -115,7 +139,7 @@ export function ProgressPracticeCard() {
                         className="h-9 w-12 shrink-0 rounded-md object-cover sm:h-10 sm:w-16"
                       />
                     ) : (
-                      <span className="flex h-9 w-12 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent) sm:h-10 sm:w-16">
+                      <span className="flex h-9 w-12 shrink-0 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent)) sm:h-10 sm:w-16">
                         <CodeGlyph size={18} weight="bold" aria-hidden="true" />
                       </span>
                     )}

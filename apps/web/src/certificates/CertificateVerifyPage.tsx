@@ -240,6 +240,12 @@ export function CertificateVerifyPage() {
               {downloadError}
             </p>
           ) : null}
+          {/* The dialog closes before the server answers. */}
+          {correct.error && !renaming ? (
+            <p className="m-0 text-[0.82rem] text-rose-500" role="alert">
+              Your name was not updated. {correct.error.message}
+            </p>
+          ) : null}
           <CertificateShareActions
             certificate={{
               ...own,

@@ -4,7 +4,7 @@
 export const NOTE_HAIRLINE_COLOR =
   "border-[color-mix(in_srgb,var(--text)_14%,transparent)]";
 
-/** A quiet card: bookmarks, embeds that are links, math. */
+/** A quiet card: bookmarks, embeds that are links, math source. */
 export const NOTE_CARD_CLASS =
   "rounded-lg bg-(--note-default-bg) ring-1 ring-inset ring-[color-mix(in_srgb,var(--text)_9%,transparent)]";
 

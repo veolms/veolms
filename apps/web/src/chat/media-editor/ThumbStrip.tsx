@@ -216,7 +216,14 @@ export function ThumbStrip({
           {files.length > 1 ? (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute bottom-0.5 left-1 z-10 text-[0.65rem] font-bold text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.7)]"
+              className={cn(
+                "pointer-events-none absolute bottom-0.5 left-1 z-10 text-[0.65rem] font-bold",
+                // White over a picture; the text colour on a plain file tile.
+                (file.kind === "image" || file.kind === "video") &&
+                  file.previewUrl
+                  ? "text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.7)]"
+                  : "text-(--text)",
+              )}
             >
               {index + 1}
             </span>

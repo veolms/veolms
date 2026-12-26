@@ -9,6 +9,7 @@ import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { IconTile } from "../../components/lesson-editor/IconTile";
 import { InnerList } from "../../components/lesson-editor/InnerList";
+import { useEditorPhone } from "../../components/lesson-editor/useEditorPhone";
 import { STRIP_HIDDEN } from "../../components/lesson-editor/InnerListItem";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
 import type { ListState } from "../../components/lesson-editor/useStoredLayoutState";
@@ -212,6 +213,7 @@ export function LessonPracticePanel({
   const [creating, setCreating] = useState<"blank" | "ai" | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [fromAi, setFromAi] = useState(false);
+  const phone = useEditorPhone();
   // Without a remembered state from the page, the list keeps its own.
   const [ownListState, setOwnListState] = useState<ListState>("open");
   const list = (exercises.data ?? []).filter((exercise) =>
@@ -314,6 +316,10 @@ export function LessonPracticePanel({
   // lab's form) beside it.
   const shownListState = listState ?? ownListState;
   const setListState = onListStateChange ?? setOwnListState;
+  // On a phone the list leaves no room for the lab or form it opens.
+  const makeRoom = () => {
+    if (phone) setListState("closed");
+  };
 
   const newLab = canManage ? (
     <div className="grid gap-1.5">
@@ -323,7 +329,10 @@ export function LessonPracticePanel({
         aria-label="New lab"
         title="New lab"
         disabled={creating === "blank"}
-        onClick={() => setCreating("blank")}
+        onClick={() => {
+          setCreating("blank");
+          makeRoom();
+        }}
         className="h-9 w-full overflow-hidden whitespace-nowrap [:where([data-list-state=strip])_&]:w-9 [:where([data-list-state=strip])_&]:justify-start [:where([data-list-state=strip])_&]:px-2.25"
       >
         <Plus size={18} weight="bold" aria-hidden="true" className="shrink-0" />
@@ -334,7 +343,10 @@ export function LessonPracticePanel({
           variant="quiet"
           elevation="flat"
           disabled={creating === "ai"}
-          onClick={() => setCreating("ai")}
+          onClick={() => {
+            setCreating("ai");
+            makeRoom();
+          }}
           className="h-9 w-full overflow-hidden whitespace-nowrap [:where([data-list-state=strip])_&]:hidden"
         >
           <Sparkle
@@ -387,6 +399,7 @@ export function LessonPracticePanel({
             setCreating(null);
             setFromAi(false);
             setEditingId(exercise.id);
+            makeRoom();
           }}
         />
       ))}
@@ -427,6 +440,10 @@ export function LessonPracticePanel({
                 ? "Make one with New lab, or from a note."
                 : "Labs made for this lesson show here."}
             </span>
+            {/* The list with this button starts closed on a phone. */}
+            {phone && shownListState === "closed" ? (
+              <div className="mt-3">{newLab}</div>
+            ) : null}
           </div>
         )}
       </div>

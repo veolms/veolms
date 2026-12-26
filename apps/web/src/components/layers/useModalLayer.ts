@@ -11,6 +11,24 @@ interface ModalLayer {
 /** Open pop-ups, the newest last: only that one answers the keyboard. */
 const layers: ModalLayer[] = [];
 
+/**
+ * Whether anything over the page holds it: page shortcuts stand down then.
+ * `except` names a layer that does not count, such as a full-screen page.
+ */
+export function isModalOpen(except?: string): boolean {
+  return [
+    ...document.querySelectorAll(
+      "[aria-modal=true]:not(dialog), dialog[open], [data-dialog-open], [data-modal=true] > [data-slot=drawer-popup][data-open]",
+    ),
+  ].some((layer) => !except || !layer.matches(except));
+}
+
+/** Whether `target` is in the newest pop-up, which then takes its Escape. */
+export function isInTopModalLayer(target: EventTarget | null): boolean {
+  const top = layers[layers.length - 1];
+  return Boolean(top && target instanceof Node && top.element.contains(target));
+}
+
 const FOCUSABLE =
   "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [contenteditable=true], [tabindex]:not([tabindex='-1'])";
 
@@ -24,14 +42,6 @@ function handleKeyDown(event: KeyboardEvent) {
     if (!top.close || target?.closest("[role=menu], [role=listbox]")) return;
     const nativeDialog = document.querySelector("dialog[open]");
     if (nativeDialog && !nativeDialog.contains(top.element)) return;
-    // A pop-up opened over it has its own Escape.
-    const covered = [...document.querySelectorAll("[aria-modal=true]")].some(
-      (popUp) =>
-        !top.element.contains(popUp) &&
-        top.element.compareDocumentPosition(popUp) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    if (covered) return;
     event.preventDefault();
     // Whatever is under this pop-up must not take the same press.
     event.stopImmediatePropagation();
@@ -72,8 +82,8 @@ function handleKeyDown(event: KeyboardEvent) {
  * behind stays still, the keyboard stays inside and goes back to where it
  * was afterwards, and Escape and the phone's Back close the top one only.
  *
- * The tablet's side panel uses it. Without `onClose` the pop-up keeps its own
- * ways to close.
+ * `ModalOverlay` and `SlideOverFrame` use it, so a pop-up built on either has
+ * it already. Without `onClose` the pop-up keeps its own ways to close.
  *
  * Returns a function that closes it and then does something else, such as
  * opening another page: Back from there returns to the page, not to a closed
@@ -144,16 +154,4 @@ export function useModalLayer(
     open: true,
     onDismiss: () => onCloseRef.current?.(),
   });
-}
-
-/**
- * Whether anything over the page holds it: page shortcuts stand down then.
- * `except` names a layer that does not count, such as a full-screen page.
- */
-export function isModalOpen(except?: string): boolean {
-  return [
-    ...document.querySelectorAll(
-      "[aria-modal=true]:not(dialog), dialog[open], [data-dialog-open], [data-modal=true] > [data-slot=drawer-popup][data-open]",
-    ),
-  ].some((layer) => !except || !layer.matches(except));
 }

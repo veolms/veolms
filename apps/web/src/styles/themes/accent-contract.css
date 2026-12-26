@@ -1,36 +1,37 @@
 /* Accent fills and accent-colored copy have different contrast needs on the
    deepest palettes. Keep the brand fill intact while giving small text a
-   foreground value that clears WCAG AA on its card surface. */
+   foreground value that clears WCAG AA on every surface, also on a 15% tint
+   of the accent. */
 :root[data-palette] {
   --accent-ink: var(--accent);
 }
 
 :root[data-theme="light"][data-palette="brainwave"] {
-  --accent-ink: #0060b8;
+  --accent-ink: #005eb4;
 }
 
 :root[data-theme="dark"][data-palette="midnight"] {
-  --accent-ink: #7590e8;
+  --accent-ink: #7892e8;
 }
 
 :root[data-theme="dark"][data-palette="graphite"] {
-  --accent-ink: #b198ff;
+  --accent-ink: #b39bff;
 }
 
 :root[data-theme="dark"][data-palette="signal"] {
-  --accent-ink: #ee667d;
+  --accent-ink: #ef6b81;
 }
 
 :root[data-theme="dark"][data-palette="live"] {
-  --accent-ink: #ff5c77;
+  --accent-ink: #ff637c;
 }
 
 :root[data-theme="dark"][data-palette="barbie"] {
-  --accent-ink: #f071b4;
+  --accent-ink: #f075b6;
 }
 
 :root[data-theme="dark"][data-palette="brainwave"] {
-  --accent-ink: #6cbbff;
+  --accent-ink: #72beff;
 }
 
 :root[data-theme="dark"][data-palette="violet"] {
@@ -46,49 +47,61 @@
 }
 
 :root[data-theme="light"][data-palette="aurora"] {
-  --accent-ink: #077067;
+  --accent-ink: #076d64;
 }
 
 :root[data-theme="light"][data-palette="barbie"] {
-  --accent-ink: #b41f67;
+  --accent-ink: #ad1e63;
 }
 
 :root[data-theme="light"][data-palette="ember"] {
-  --accent-ink: #ab3e07;
+  --accent-ink: #a43c07;
 }
 
 :root[data-theme="dark"][data-palette="ember"] {
-  --accent-ink: #ff903e;
+  --accent-ink: #ff9446;
 }
 
 :root[data-theme="light"][data-palette="graphite"] {
-  --accent-ink: #6946dd;
+  --accent-ink: #6543d4;
 }
 
 :root[data-theme="light"][data-palette="grove"] {
-  --accent-ink: #167142;
+  --accent-ink: #156c3f;
 }
 
 :root[data-theme="light"][data-palette="lilac"] {
-  --accent-ink: #7e40b6;
+  --accent-ink: #7a3eb1;
 }
 
 :root[data-theme="dark"][data-palette="lilac"] {
-  --accent-ink: #c899ff;
+  --accent-ink: #cb9fff;
 }
 
 :root[data-theme="dark"][data-palette="ocean"] {
-  --accent-ink: #92acff;
+  --accent-ink: #97b0ff;
 }
 
 :root[data-theme="dark"][data-palette="rose"] {
-  --accent-ink: #fc87a4;
+  --accent-ink: #fc8da9;
 }
 
 :root[data-theme="light"][data-palette="signal"] {
-  --accent-ink: #b81c3c;
+  --accent-ink: #b21b3a;
 }
 
 :root[data-theme="light"][data-palette="live"] {
-  --accent-ink: #c00027;
+  --accent-ink: #b80025;
+}
+
+:root[data-theme="light"][data-palette="ocean"] {
+  --accent-ink: #3153c6;
+}
+
+:root[data-theme="light"][data-palette="rose"] {
+  --accent-ink: #b11645;
+}
+
+:root[data-theme="light"][data-palette="sunlit"] {
+  --accent-ink: #7d5900;
 }

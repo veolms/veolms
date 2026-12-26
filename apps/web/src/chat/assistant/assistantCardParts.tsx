@@ -34,7 +34,10 @@ export function StepIcon({ state }: { state: AssistantCardStep["state"] }) {
       return (
         <CircleNotch
           size={17}
-          className={cn(common, "animate-spin text-(--accent)")}
+          className={cn(
+            common,
+            "animate-spin text-(--accent-ink,var(--accent))",
+          )}
           aria-hidden="true"
         />
       );

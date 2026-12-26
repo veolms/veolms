@@ -1,6 +1,6 @@
 /**
  * The Students page keeps its search in the address (`?q=`): opening a
- * student and coming back with "Back to Students" shows the same search and
+ * student beside the list and closing them shows the same search and
  * results, and so does a reload.
  */
 import { expect, test } from "./support/test";
@@ -23,9 +23,9 @@ test("the students search survives opening a student, Back and a reload", async 
 
   await row.click();
   await expect(page).toHaveURL(
-    new RegExp(`/students/${learner.username}$`, "u"),
+    new RegExp(`/students/${learner.username}\\?q=${learner.username}$`, "u"),
   );
-  await page.getByRole("button", { name: "Back to Students" }).click();
+  await page.getByRole("button", { name: /^Close/ }).click();
 
   await expect(page).toHaveURL(
     new RegExp(`/students\\?q=${learner.username}$`, "u"),
@@ -39,4 +39,25 @@ test("the students search survives opening a student, Back and a reload", async 
   await expect(page.locator("#students-search-input")).toHaveValue(
     learner.username,
   );
+});
+
+test("a student opened from Add student closes back to the list", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const learner = await academy.createLearner("addthenopen");
+  await academy.signInAsAdmin();
+  await page.goto(`/students?q=${learner.username}&student=new`);
+  const adding = page.getByRole("textbox", { name: "Email" });
+  await expect(adding).toBeVisible({ timeout: 60_000 });
+
+  await page.getByText(learner.displayName, { exact: true }).first().click();
+  await expect(page).toHaveURL(
+    new RegExp(`/students/${learner.username}\\?`, "u"),
+  );
+  await expect(adding).toHaveCount(0);
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await expect(page).toHaveURL(/\/students(\?|$)/u);
+  await expect(adding).toHaveCount(0);
 });

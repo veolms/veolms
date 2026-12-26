@@ -20,6 +20,43 @@ const DESCRIPTION_LINK_TEXT = "font-normal text-(--accent-ink,var(--accent))";
 const DESCRIPTION_PREVIEW_LINE_COUNT = 2;
 
 /**
+ * `*text*` and `_text_` without their marks. One pass over the line: a mark
+ * that finds no partner ends the search for its kind, so none is searched
+ * for twice.
+ */
+function withoutEmphasis(text: string) {
+  const unpaired = new Set<string>();
+  let shown = "";
+  let from = 0;
+  for (let at = 0; at < text.length; at += 1) {
+    const mark = text[at]!;
+    if (
+      (mark !== "*" && mark !== "_") ||
+      unpaired.has(mark) ||
+      (at > 0 && (at === from || /\w/.test(text[at - 1]!))) ||
+      !/\S/.test(text[at + 1] ?? " ")
+    )
+      continue;
+    let end = at + 2;
+    while (
+      end < text.length &&
+      (text[end] !== mark ||
+        /\s/.test(text[end - 1]!) ||
+        /\w/.test(text[end + 1] ?? " "))
+    )
+      end += 1;
+    if (end >= text.length) {
+      unpaired.add(mark);
+      continue;
+    }
+    shown += text.slice(from, at) + text.slice(at + 1, end);
+    from = end + 1;
+    at = end;
+  }
+  return shown + text.slice(from);
+}
+
+/**
  * The collapsed preview keeps the description's own line breaks: each
  * written line gets one row, and only the first couple are shown.
  */
@@ -28,8 +65,27 @@ function getDescriptionPreviewLines(markdown: string) {
     .split(/\r?\n/)
     .map((line) =>
       line
-        .replace(/^[#\s>*-]+/, "")
-        .replace(/[`*_[\]()]/g, "")
+        .replace(/^(?:[#\s>-]|\*(?=\s|[\s*]*$))+/, "")
+        // Only Markdown's own marks go. Code between backticks (the odd
+        // parts) stays as written.
+        .split(/`([^`]*)`/)
+        .map((part, index) =>
+          index % 2
+            ? part
+            : withoutEmphasis(
+                part
+                  // Linear however it is typed: the text stops at the next
+                  // bracket, an escaped one (`\[`) is part of it and starts
+                  // no link, and the address can be read one way only (with
+                  // at most one pair of brackets in it).
+                  .replace(
+                    /\\.|!?\[((?:\\.|[^\][\\])*)\]\((?:[^()\s]*\([^()\s]*\))?[^()]*\)/g,
+                    (found, label?: string) => label ?? found,
+                  )
+                  .replace(/\*\*|~~/g, ""),
+              ),
+        )
+        .join("")
         .trim(),
     )
     .filter((line) => line.length > 0);
@@ -246,7 +302,7 @@ export function LessonDescription({
             aria-controls={contentId}
             aria-label="Show less of the lesson description"
             onClick={() => collapse()}
-            className={`inline rounded-lg pl-0 ml-0 pr-1 ${DESCRIPTION_LINK_TEXT} transition-colors hover:text-(--accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)`}
+            className={`inline rounded-lg pl-0 ml-0 pr-1 ${DESCRIPTION_LINK_TEXT} transition-colors hover:text-(--accent-ink,var(--accent)) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)`}
           >
             Show less
           </button>
