@@ -181,6 +181,18 @@ describe("the labs in the left bar", () => {
     assert.equal(choices.get("node"), true);
   });
 
+  it("does not fold by itself a course that was open by default", async () => {
+    const over: { last?: { courseId: string } } = {};
+    const { list } = setup([node, js], over);
+    await list.read();
+    await list.toggle("js");
+    over.last = { courseId: "js" };
+    assert.deepEqual(
+      (await coursesOf(list)).courses.map((c) => c.open),
+      [true, true],
+    );
+  });
+
   it("keeps the other courses when one outline cannot be read", async () => {
     const { list } = setup([{ id: "bad", error: new ApiError(500, "no") }, js]);
     const { courses, failed } = await coursesOf(list);
@@ -252,6 +264,28 @@ describe("the next lab to offer", () => {
     assert.deepEqual(from("Even"), ["node", "Echo"]);
   });
 
+  it("takes the later lab over an earlier unfinished one", async () => {
+    const three = outline("t", lesson("L", [lab("A"), lab("B"), lab("C")]));
+    assert.deepEqual(
+      titleOf(
+        nextInBar(await bar(three), { courseId: "t", assignmentId: "B" }),
+      ),
+      ["t", "C"],
+    );
+  });
+
+  it("stays in its own course before the courses listed above it", async () => {
+    assert.deepEqual(
+      titleOf(
+        nextInBar(await bar(js, node), {
+          courseId: "node",
+          assignmentId: "Hello",
+        }),
+      ),
+      ["node", "Echo"],
+    );
+  });
+
   it("goes on to the second course when the first is finished", async () => {
     const done = outline("done", lesson("L", [lab("Old", "node", true)]));
     assert.deepEqual(
@@ -266,7 +300,7 @@ describe("the next lab to offer", () => {
   });
 
   it("starts at the first listed course with nothing opened", async () => {
-    assert.deepEqual(titleOf(nextInBar(await bar(empty, js, node))), [
+    assert.deepEqual(titleOf(nextInBar(await bar(empty, js))), [
       "js",
       "Reverse",
     ]);

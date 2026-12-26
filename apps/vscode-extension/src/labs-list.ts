@@ -130,7 +130,10 @@ export function createLabsList(deps: {
     }
     const current = shown.find((c) => c.id === last?.courseId) ?? shown[0];
     for (const course of shown) {
-      course.open = deps.opened.get(course.id) ?? course === current;
+      // Once drawn open it stays so: another lab opening must not fold it.
+      course.open =
+        deps.opened.get(course.id) ??
+        (drawn.get(course.id) || course === current);
       drawn.set(course.id, course.open);
     }
     return { kind: "courses", courses: shown, failed };
