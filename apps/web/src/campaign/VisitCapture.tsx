@@ -111,8 +111,9 @@ export function VisitCapture() {
           setSignedOutVisits((count) => count + 1);
         }
         if (!offer) return;
-        // A course's own link answers with that course's rate only.
-        if (!/^\/courses\/./u.test(found.body.path)) knowLinkOffer(offer);
+        knowLinkOffer(offer, {
+          everyCourse: !/^\/courses\/./u.test(found.body.path),
+        });
         keepLinkOffer(offer);
         showOffer(offer);
       })

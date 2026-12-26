@@ -120,9 +120,12 @@ A link to the courses page (`/courses`) is one link for every course:
   them with the offer (`coupon.coursePrices`), so the list never promises
   another price than checkout charges.
 - `GET /v1/visits/offers/:linkId` gives the offer as it stands now, for a later
-  page load. It counts no visit.
+  page load, and every five minutes while the list is open. It counts no visit.
+  A coupon staff changed on the link is followed; one that ends goes at once.
 - A coupon with different rates per course is called by its highest one, as in
-  "Up to 55% off", here and wherever staff pick a coupon.
+  "Up to 55% off", here and wherever staff pick a coupon. Bundles do not count.
+- The rupee price and the one abroad each stand for themselves. A price that
+  changed since the offer was worked out shows without the coupon until then.
 
 Codes can be guessed: a coupon on a link is public. Limits belong on the coupon.
 

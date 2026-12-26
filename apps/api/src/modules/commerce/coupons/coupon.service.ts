@@ -369,20 +369,12 @@ export function createCouponService({
     if (varied.length === 0) return new Map();
     const courses = await listPublishedCoursePrices(database);
     return new Map(
-      varied.map(({ coupon, own }) => {
-        const onCourses =
-          highestPercentOff(couponCoursePrices(coupon, own, courses)) ?? 0;
-        // A bundle's rate counts too when it is a plain percentage.
-        const onBundles = own
-          .filter(
-            (rule) =>
-              rule.target_type === "bundle" &&
-              rule.discount_type === "percentage" &&
-              rule.max_discount_amount === null,
-          )
-          .map((rule) => Number(rule.discount_value));
-        return [coupon.id, Math.max(onCourses, ...onBundles) || null];
-      }),
+      // Courses only, as a link's offer says it: a bundle's rate is not what
+      // a visitor of the course list gets.
+      varied.map(({ coupon, own }) => [
+        coupon.id,
+        highestPercentOff(couponCoursePrices(coupon, own, courses)),
+      ]),
     );
   }
 
