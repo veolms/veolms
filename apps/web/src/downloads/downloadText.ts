@@ -12,16 +12,15 @@ export function formatDeviceBytes(bytes: number): string {
 export const totalBytes = (copies: readonly OfflineLesson[]) =>
   copies.reduce((sum, copy) => sum + copy.bytes, 0);
 
-export const isFetching = (copy: OfflineLesson) =>
+const isFetching = (copy: OfflineLesson) =>
   copy.state === "downloading" || copy.state === "waiting";
 
-export const formatPercent = (progress: number) =>
+const formatPercent = (progress: number) =>
   `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`;
 
-export const lessonWord = (count: number) =>
-  count === 1 ? "lesson" : "lessons";
+const lessonWord = (count: number) => (count === 1 ? "lesson" : "lessons");
 
-export const readyCount = (copies: readonly OfflineLesson[]) =>
+const readyCount = (copies: readonly OfflineLesson[]) =>
   copies.filter((copy) => copy.state === "ready").length;
 
 /** A course card's line: what is here, or how far the fetching is. */

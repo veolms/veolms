@@ -1,5 +1,5 @@
 /**
- * One course as this device knows it: the course page's answer kept with the
+ * One course as this device knows it: the overview answer kept with the
  * downloads, the kept lessons, and the progress this browser holds. Nothing
  * here asks the server.
  */
@@ -7,9 +7,8 @@
 import type { CourseOverviewResponse } from "@veolms/contracts";
 import type { OfflineLesson } from "@veolms/web-core";
 import type { Course } from "../courses/catalogue";
-import { formatCourseDuration, formatDuration } from "../courses/courseAdapter";
+import { formatCourseDuration } from "../courses/courseAdapter";
 import { getCatalogueCardProgressPercent } from "../learning/catalogueCardProgress";
-import type { CourseSection, Lesson } from "../learning/courseContent";
 import { adaptCourseOverviewToCurriculum } from "../learning/courseCurriculumAdapter";
 import type { LocalLearningProgressItem } from "../learning/learningProgressStorage";
 
@@ -26,27 +25,9 @@ export interface SavedCourse {
   signedIn: boolean;
 }
 
-export interface DeviceLessonRow {
-  /** Its place in the list. */
-  number: number;
-  /** The number in the lesson's address. */
-  openNumber: number;
-  lessonId: string;
-  title: string;
-  contentType: string;
-  done: boolean;
-  copy: OfflineLesson | null;
-}
-
 export interface DeviceCourse {
   slug: string;
   course: Course;
-  shortDescription: string | undefined;
-  /** Every section, as the course page lists them. */
-  sections: CourseSection[];
-  /** The sections are the course's own, from its saved overview. */
-  outlined: boolean;
-  rows: ReadonlyMap<number, DeviceLessonRow>;
   copies: readonly OfflineLesson[];
   /** The lesson pressing the course opens. */
   playNumber: number;
@@ -76,73 +57,20 @@ export function buildDeviceCourse(
   }
 
   const adapted = overview ? adaptCourseOverviewToCurriculum(overview) : null;
-  const rows = new Map<number, DeviceLessonRow>();
-  const unplaced = new Set(copies);
-  const byLessonId = new Map(copies.map((copy) => [copy.lessonId, copy]));
-  const addRow = (row: Omit<DeviceLessonRow, "done">): Lesson => {
-    const done = doneIds.has(row.lessonId) || doneNumbers.has(row.openNumber);
-    rows.set(row.number, { ...row, done });
-    if (row.copy) unplaced.delete(row.copy);
-    const seconds = adapted?.lessonsByNumber.get(row.number)?.durationSeconds;
-    return [
-      row.number,
-      row.title,
-      seconds ? formatDuration(seconds) : "",
-      done ? "done" : "todo",
-      false,
-      row.contentType as Lesson[5],
-      row.lessonId,
-    ];
-  };
-
-  const lessonIds = new Set(
-    [...(adapted?.lessonsByNumber.values() ?? [])].map((lesson) => lesson.id),
+  const numberById = new Map(
+    [...(adapted?.lessonsByNumber ?? [])].map(([number, lesson]) => [
+      lesson.id,
+      number,
+    ]),
   );
-  // A kept lesson is found by its id; its number only when the id is gone,
-  // since lessons can have moved since it was downloaded.
-  const byNumber = new Map(
-    copies
-      .filter((copy) => !lessonIds.has(copy.lessonId))
-      .map((copy) => [copy.lessonNumber, copy]),
-  );
-  const sections: CourseSection[] = (adapted?.sections ?? []).map(
-    (section) => ({
-      ...section,
-      lessons: section.lessons.map(([number]) => {
-        const lesson = adapted!.lessonsByNumber.get(number)!;
-        return addRow({
-          number,
-          openNumber: number,
-          lessonId: lesson.id,
-          title: lesson.title,
-          contentType: lesson.contentType ?? "video",
-          copy: byLessonId.get(lesson.id) ?? byNumber.get(number) ?? null,
-        });
-      }),
-    }),
-  );
-
-  // Kept lessons the saved course does not list (or there is no saved
-  // course): a section of their own, so each can be played and removed.
-  if (unplaced.size) {
-    const first = rows.size;
-    const rest = [...unplaced].sort((a, b) => a.lessonNumber - b.lessonNumber);
-    sections.push({
-      id: sections.length + 1,
-      title: overview ? "Other downloaded lessons" : "Downloaded lessons",
-      progress: `0/${rest.length}`,
-      lessons: rest.map((copy, index) =>
-        addRow({
-          number: overview ? first + index + 1 : copy.lessonNumber,
-          openNumber: copy.lessonNumber,
-          lessonId: copy.lessonId,
-          title: copy.lessonTitle,
-          contentType: "video",
-          copy,
-        }),
-      ),
-    });
-  }
+  // A kept lesson opens at the number it has now: lessons can have moved
+  // since it was downloaded.
+  const kept = copies
+    .map((copy) => ({
+      copy,
+      number: numberById.get(copy.lessonId) ?? copy.lessonNumber,
+    }))
+    .sort((a, b) => a.number - b.number);
 
   const lectures = adapted ? adapted.totalLessons : copies.length;
   const percent = getCatalogueCardProgressPercent({
@@ -155,17 +83,16 @@ export function buildDeviceCourse(
     (sum, lesson) => sum + (lesson.durationSeconds ?? 0),
     0,
   );
-  const playable = [...rows.values()]
-    .filter((row) => row.copy?.playable)
-    .sort((a, b) => a.number - b.number);
+  const playable = kept.filter(({ copy }) => copy.playable);
+  // With none that plays, the first kept one: its page says why.
   const chosen =
-    playable.find((row) => row.openNumber === saved.lastLesson) ??
-    playable.find((row) => !row.done) ??
+    playable.find(({ number }) => number === saved.lastLesson) ??
+    playable.find(
+      ({ copy, number }) =>
+        !doneIds.has(copy.lessonId) && !doneNumbers.has(number),
+    ) ??
     playable[0] ??
-    // None plays: the first kept one, whose page says why.
-    [...rows.values()]
-      .filter((row) => row.copy)
-      .sort((a, b) => a.number - b.number)[0];
+    kept[0];
 
   return {
     slug,
@@ -177,7 +104,7 @@ export function buildDeviceCourse(
       // Cards show neither.
       level: "Beginner",
       category: "Development",
-      sections: sections.length,
+      sections: adapted?.sections.length ?? 1,
       lectures,
       progress: percent,
       started: progress.some((item) => item.progressPercent > 0),
@@ -188,11 +115,7 @@ export function buildDeviceCourse(
       lifecycleStatus: "published",
       isApi: true,
     },
-    shortDescription: overview?.course.shortDescription?.trim() || undefined,
-    sections,
-    outlined: overview !== null,
-    rows,
     copies,
-    playNumber: chosen?.openNumber ?? copies[0]?.lessonNumber ?? 1,
+    playNumber: chosen?.number ?? 1,
   };
 }
