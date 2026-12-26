@@ -200,7 +200,6 @@ export type TaskFromMessageRequest = z.infer<
   typeof taskFromMessageRequestSchema
 >;
 
-/** Change a task by its number. Giving it to someone else is a forward. */
 /** For Undo: change only if these are still so, else the answer is 409. */
 export const taskStillSchema = z.strictObject({
   status: taskStatusSchema.optional(),
@@ -210,6 +209,7 @@ export const taskStillSchema = z.strictObject({
 });
 export type TaskStill = z.infer<typeof taskStillSchema>;
 
+/** Change a task by its number. Giving it to someone else is a forward. */
 export const taskUpdateRequestSchema = z
   .strictObject({
     status: taskStatusSchema.optional(),
