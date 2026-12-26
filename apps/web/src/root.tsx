@@ -247,7 +247,13 @@ export function Layout({ children }: LayoutProps) {
   // The preference scripts run before hydration so they can prevent visual
   // flashes. Snapshot the already-mutated document into React's first render;
   // the server uses the deterministic defaults above.
-  const initialLayoutDomState = getInitialLayoutDomState();
+  //
+  // Once, never again. Pages mark the root while they are open (Chats takes
+  // the page's padding off with `data-chat-page`). Read again in the render
+  // that leaves such a page, the mark was still there, and React wrote it
+  // back after the page had removed it: Home and Discussions then had no
+  // space at their edges until a reload.
+  const [initialLayoutDomState] = useState(getInitialLayoutDomState);
 
   return (
     <html
