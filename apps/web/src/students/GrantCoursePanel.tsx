@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { useGrantCourseAccess } from "../services/access";
-import { accessEndFromInput, CourseAccessFields } from "./CourseAccessFields";
+import {
+  accessEndFromInput,
+  CourseAccessFields,
+  NO_END_DATE,
+} from "./CourseAccessFields";
 import {
   boxFooterClasses,
   boxMainClasses,
@@ -30,7 +34,8 @@ export function GrantCoursePanel({
   onGranted: (count: number) => void;
 }) {
   const [courseIds, setCourseIds] = useState<string[]>([]);
-  const [accessEnd, setAccessEnd] = useState("");
+  const [accessEnd, setAccessEnd] = useState<string | null>(null);
+  const [dateError, setDateError] = useState<string>();
   const [error, setError] = useState<string | null>(null);
   const grant = useGrantCourseAccess();
   // A partly failed grant leaves some courses held: they are no longer picked.
@@ -42,6 +47,10 @@ export function GrantCoursePanel({
       return;
     }
     setError(null);
+    if (accessEnd === "") {
+      setDateError(NO_END_DATE);
+      return;
+    }
     grant.mutate(
       { userId, courseIds: picked, validUntil: accessEndFromInput(accessEnd) },
       {
@@ -73,8 +82,12 @@ export function GrantCoursePanel({
             onSelectedIdsChange={setCourseIds}
             excludedIds={heldCourseIds}
             accessEnd={accessEnd}
-            onAccessEndChange={setAccessEnd}
+            onAccessEndChange={(value) => {
+              setAccessEnd(value);
+              setDateError(undefined);
+            }}
             error={error ?? undefined}
+            dateError={dateError}
           />
         </div>
         <div className={boxFooterClasses}>

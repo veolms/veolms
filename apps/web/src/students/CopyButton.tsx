@@ -2,6 +2,8 @@ import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 
+import { copyTextToClipboard } from "../lib/clipboard";
+
 const COPIED_MS = 1800;
 
 /**
@@ -25,16 +27,16 @@ export function CopyButton({
   iconSize?: number;
   children: ReactNode;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!copied) return undefined;
-    const timer = window.setTimeout(() => setCopied(false), COPIED_MS);
+    if (copied === null) return undefined;
+    const timer = window.setTimeout(() => setCopied(null), COPIED_MS);
     return () => window.clearTimeout(timer);
   }, [copied]);
 
   const copy = (event: MouseEvent) => {
     event.stopPropagation();
-    void navigator.clipboard?.writeText(text).then(() => setCopied(true));
+    void copyTextToClipboard(text).then(setCopied);
   };
 
   return (
@@ -58,8 +60,13 @@ export function CopyButton({
           <Copy size={iconSize} />
         )}
       </span>
-      <span role="status" className="sr-only">
-        {copied ? `${text} copied` : ""}
+      <span
+        role="status"
+        className={
+          copied === false ? "shrink-0 text-xs text-(--danger)" : "sr-only"
+        }
+      >
+        {copied === null ? "" : copied ? `${text} copied` : "Couldn't copy"}
       </span>
     </button>
   );

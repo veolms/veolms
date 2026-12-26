@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
-import type { Invoice, StudentCourseDetail } from "@veolms/contracts";
+import type { ReactNode } from "react";
+import type { StudentCourseDetail } from "@veolms/contracts";
 
 import { formatCurrency } from "../orders/orderHelpers";
+import { useOrderInvoice } from "../services/orders";
 import { ordersService } from "../services/orders/orders.service";
 import { fullDate } from "./studentDates";
 import {
@@ -23,29 +24,17 @@ export function downloadInvoice(orderId: string) {
 export function StudentInvoiceBox({
   orderId,
   course,
-  studentName,
   anchor,
   onClose,
 }: {
   orderId: string;
+  /** The course whose card asked: its refund date. */
   course: StudentCourseDetail;
-  studentName: string;
   anchor: Element | null;
   onClose: () => void;
 }) {
-  const [invoice, setInvoice] = useState<Invoice | null>(null);
-  const [failed, setFailed] = useState(false);
   // Asking for it also gives the order its number, the first time.
-  useEffect(() => {
-    let left = false;
-    ordersService.getInvoice(orderId, "admin").then(
-      (found) => !left && setInvoice(found),
-      () => !left && setFailed(true),
-    );
-    return () => {
-      left = true;
-    };
-  }, [orderId]);
+  const { data: invoice, isError } = useOrderInvoice(orderId, "admin");
 
   const row = (label: string, value: ReactNode, total = false) => (
     <div
@@ -65,7 +54,7 @@ export function StudentInvoiceBox({
       onClose={onClose}
     >
       <div className="px-4 py-2 text-sm">
-        {failed ? (
+        {isError && !invoice ? (
           <p role="alert" className="m-0 py-2">
             The invoice could not be opened. Please try again.
           </p>
@@ -73,8 +62,23 @@ export function StudentInvoiceBox({
           <p className="m-0 py-2 text-(--muted)">Loading the invoice…</p>
         ) : (
           <dl className="m-0">
-            {row("Billed to", studentName)}
-            {row("Course", course.courseTitle)}
+            {row("Billed to", invoice.buyer.name)}
+            <div className="py-1.5">
+              <dt className="sr-only">Lines</dt>
+              <dd className="m-0 grid gap-1.5">
+                {invoice.items.map((item, index) => (
+                  <span key={index} className="flex justify-between gap-4">
+                    <span className="min-w-0 break-words">
+                      {item.title}
+                      {item.quantity > 1 ? ` × ${item.quantity}` : ""}
+                    </span>
+                    <span className="shrink-0 font-semibold tabular-nums">
+                      {formatCurrency(item.finalAmount, invoice.currency)}
+                    </span>
+                  </span>
+                ))}
+              </dd>
+            </div>
             {row("Paid on", fullDate(invoice.paidAt ?? invoice.createdAt))}
             {course.refundedAt
               ? row("Refunded", fullDate(course.refundedAt))

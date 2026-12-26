@@ -17,12 +17,18 @@ const FIELD =
 export function StudentRefundBox({
   order,
   courseTitle,
+  orderCourses,
+  linkedCourses,
   anchor,
   onClose,
   setNotice,
 }: {
   order: AdminOrder;
   courseTitle: string;
+  /** Every course the student has from this order, this one among them. */
+  orderCourses: readonly string[];
+  /** Courses open to the student only because another course brings them. */
+  linkedCourses: readonly string[];
   anchor: Element | null;
   onClose: () => void;
   setNotice?: (message: string) => void;
@@ -33,6 +39,7 @@ export function StudentRefundBox({
     setRefundType,
     partialAmountInr,
     setPartialAmountInr,
+    partialAmount: typed,
     reason,
     setReason,
     transferReference,
@@ -50,7 +57,6 @@ export function StudentRefundBox({
     isPending,
   } = useRefundForm(order, onClose, setNotice);
 
-  const typed = parseFloat(partialAmountInr);
   const amount =
     refundType === "full"
       ? formatCurrency(remainingAmount, order.currency)
@@ -58,6 +64,11 @@ export function StudentRefundBox({
         ? `${currencySymbol}${typed.toLocaleString()}`
         : "";
   const keeps = keepsAccess || preserveAccess;
+  // A line without a course of its own is a bundle.
+  const coversMore =
+    order.items.length > 1 ||
+    orderCourses.length > 1 ||
+    order.items[0]?.courseId === null;
 
   return (
     <StudentBox
@@ -67,10 +78,20 @@ export function StudentRefundBox({
     >
       <form noValidate onSubmit={handleSubmit}>
         <div className="grid gap-3 px-4 py-3 text-sm">
-          {order.items.length > 1 ? (
+          {coversMore ? (
             <p className="m-0 text-xs text-(--muted)">
-              This order paid for {order.items.length} things. A refund is of
-              the whole order.
+              Order {order.orderNumber} paid for{" "}
+              {order.items.map((item) => item.titleSnapshot).join(", ")}. A
+              refund is of this whole order, not of one course.
+              {!keeps && orderCourses.length > 1
+                ? ` These courses may lose access: ${orderCourses.join(", ")}.`
+                : ""}
+            </p>
+          ) : null}
+          {!keeps && linkedCourses.length > 0 ? (
+            <p className="m-0 text-xs text-(--muted)">
+              Courses that came with another course may end too:{" "}
+              {linkedCourses.join(", ")}.
             </p>
           ) : null}
           {paidByManualTransfer ? (

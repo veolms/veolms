@@ -53,6 +53,7 @@ import {
   useLeaveChat,
   useRefreshChatRooms,
   useStarredMessages,
+  useIsRecording,
   useTypingNames,
   useUpdateMyChatState,
 } from "../services/chat";
@@ -577,6 +578,7 @@ function ChatRow({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [choosingMute, setChoosingMute] = useState(false);
   const typing = useTypingNames(room.id);
+  const doing = useIsRecording(room.id) ? "recording audio…" : "typing…";
   // An unsent message shows instead of the last one (WhatsApp, Telegram).
   const draft = useChatDraft(room.id);
   const draftVoice = useChatDraftVoice(room.id);
@@ -775,8 +777,8 @@ function ChatRow({
             {typing.length > 0 ? (
               <span className="min-w-0 flex-1 truncate font-medium text-(--accent-ink)">
                 {room.kind === "direct"
-                  ? "typing…"
-                  : `${typing[0]!.split(" ")[0]} is typing…`}
+                  ? doing
+                  : `${typing[0]!.split(" ")[0]} is ${doing}`}
               </span>
             ) : (
               <>

@@ -106,6 +106,23 @@ await test("typing, room and removed events round-trip", () => {
     userId: USER_A,
     name: "Riya   S",
   });
+  // Recording and its end have letters of their own: an older process
+  // drops them instead of reading them into the name.
+  for (const [activity, letter] of [
+    ["recording", "v"],
+    ["stopped", "x"],
+  ] as const) {
+    const event = {
+      type: "typing" as const,
+      roomId: ROOM,
+      userId: USER_A,
+      name: "Riya",
+      activity,
+    };
+    const [payload] = encodeChatEvent(event);
+    assert.equal(payload![0], letter);
+    assert.deepEqual(decodeChatEvent(payload!), event);
+  }
   const room = encodeChatEvent({ type: "room", roomId: ROOM, eventSeq: 44 });
   assert.deepEqual(decodeChatEvent(room[0]!), {
     type: "room",

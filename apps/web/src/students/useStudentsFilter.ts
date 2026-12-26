@@ -1,4 +1,4 @@
-import type { StudentListParams } from "@veolms/contracts";
+import { MAX_STUDENT_COURSES, type StudentListParams } from "@veolms/contracts";
 
 import { fullId, isUuid } from "../components/addressIds";
 import type { MultiSelectValue } from "../components/MultiSelectFilter";
@@ -73,10 +73,16 @@ export function useStudentsFilter({
   // options are here, the address is believed.
   const known =
     courseIds ?? address.course.split(/[.,]/).map(fullId).filter(isUuid);
-  const [, reversed, sort] = /^(-?)(.*)$/.exec(address.sort)!;
+  const reversed = address.sort.startsWith("-");
+  const sort = reversed ? address.sort.slice(1) : address.sort;
   const sortBy = studentSortOptions.find(([id]) => id === sort)?.[0];
+  const chosen = readSelection(address.course, address.xc, known);
+  // The server takes no more: the first of them are used, and the page says so.
+  const tooManyCourses = chosen.selected.length > MAX_STUDENT_COURSES;
   const filters: StudentFilters = {
-    course: readSelection(address.course, address.xc, known),
+    course: tooManyCourses
+      ? { ...chosen, selected: chosen.selected.slice(0, MAX_STUDENT_COURSES) }
+      : chosen,
     type:
       showsType && (address.type === "free" || address.type === "paid")
         ? address.type
@@ -113,6 +119,7 @@ export function useStudentsFilter({
   return {
     filters,
     query,
+    tooManyCourses,
     search: searchBox.text,
     setSearch: searchBox.type,
     // Only what differs: another filter set a moment ago is not here yet.

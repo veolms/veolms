@@ -29,6 +29,7 @@ import {
 } from "./chat.outbox";
 import {
   getTypingSnapshot,
+  isRecordingIn,
   isChatStreamLive,
   setChatLinkOpener,
   startChatStream,
@@ -220,6 +221,12 @@ export function useTypingNames(roomId: string | null): string[] {
   const names = () =>
     (roomId ? getTypingSnapshot().get(roomId) : undefined) ?? NOBODY;
   return useSyncExternalStore(subscribeTyping, names, names);
+}
+
+/** Whether those names are recording a voice message rather than typing. */
+export function useIsRecording(roomId: string | null): boolean {
+  const recording = () => (roomId ? isRecordingIn(roomId) : false);
+  return useSyncExternalStore(subscribeTyping, recording, recording);
 }
 
 const NOTHING: OutgoingMessage[] = [];

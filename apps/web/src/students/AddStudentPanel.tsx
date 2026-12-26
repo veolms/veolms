@@ -15,6 +15,7 @@ import { secondaryButtonClassName } from "../team/TeamBits";
 import {
   accessEndFromInput,
   CourseAccessFields,
+  NO_END_DATE,
   FIELD_CLASS,
 } from "./CourseAccessFields";
 import { StudentAvatar } from "./StudentAvatar";
@@ -43,7 +44,7 @@ export function AddStudentPanel({
   const [email, setEmail] = useState("");
   const [phoneNo, setPhoneNo] = useState("");
   const [courseIds, setCourseIds] = useState<string[]>([]);
-  const [accessEnd, setAccessEnd] = useState("");
+  const [accessEnd, setAccessEnd] = useState<string | null>(null);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const createStudent = useCreateStudent();
   const [coursesField, setCoursesField] = useState<HTMLElement | null>(null);
@@ -51,6 +52,10 @@ export function AddStudentPanel({
   const courses = useCourses().data?.courses ?? [];
 
   const save = () => {
+    if (courseIds.length > 0 && accessEnd === "") {
+      setErrors({ courseIds: NO_END_DATE });
+      return;
+    }
     const parsed = studentCreateRequestSchema.safeParse({
       displayName,
       email,
@@ -127,7 +132,7 @@ export function AddStudentPanel({
         unsaved={
           Boolean(displayName.trim() || email.trim() || phoneNo.trim()) ||
           courseIds.length > 0 ||
-          accessEnd !== ""
+          accessEnd !== null
         }
         allows={panel.allows}
         description="The student is not added yet. If you leave, what you filled in is lost."
@@ -282,9 +287,11 @@ export function AddStudentPanel({
               <span className="mt-1.5 text-xs text-(--muted)">
                 {courseIds.length === 0
                   ? "You can also add them later."
-                  : accessEnd
-                    ? `Access until ${fullDate(accessEnd)}.`
-                    : "Lifetime access."}
+                  : accessEnd === null
+                    ? "Lifetime access."
+                    : accessEnd
+                      ? `Access until ${fullDate(accessEnd)}.`
+                      : "No last day chosen yet."}
               </span>
               {fieldError("courseIds")}
               {choosing ? (
@@ -298,7 +305,15 @@ export function AddStudentPanel({
                       selectedIds={courseIds}
                       onSelectedIdsChange={setCourseIds}
                       accessEnd={accessEnd}
-                      onAccessEndChange={setAccessEnd}
+                      onAccessEndChange={(value) => {
+                        setAccessEnd(value);
+                        setErrors(({ courseIds: _, ...others }) => others);
+                      }}
+                      dateError={
+                        errors.courseIds === NO_END_DATE
+                          ? NO_END_DATE
+                          : undefined
+                      }
                     />
                   </div>
                   <div className={boxFooterClasses}>

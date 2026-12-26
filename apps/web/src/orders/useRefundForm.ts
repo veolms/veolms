@@ -13,6 +13,16 @@ import {
 } from "./orderRefundHelpers";
 
 /**
+ * A typed amount in major units, or NaN: digits, with no more decimals than
+ * the currency has. `parseFloat` read "1,000" as 1.
+ */
+function typedAmount(text: string, currency: string) {
+  const decimals = Math.round(Math.log10(minorUnitsPerMajor(currency)));
+  const shape = decimals ? `^\\d+(\\.\\d{1,${decimals}})?$` : "^\\d+$";
+  return new RegExp(shape, "u").test(text.trim()) ? Number(text) : Number.NaN;
+}
+
+/**
  * Paying money back for one order: what is typed, what it may be, and the one
  * call that does it. The Orders window and the box on a student's course both
  * use it. Mount it afresh per opening, so nothing carries over.
@@ -51,8 +61,8 @@ export function useRefundForm(
   const smallestAmount = 1 / minorUnitsPerMajor(currency);
   // A smaller refund never takes the course away; one that returns all that
   // is left does, like a full refund.
-  const keepsAccess =
-    refundType === "partial" && !(parseFloat(partialAmountInr) >= remaining);
+  const partialAmount = typedAmount(partialAmountInr, currency);
+  const keepsAccess = refundType === "partial" && !(partialAmount >= remaining);
   // The field was labelled ₹ whatever currency the order was paid in.
   const currencySymbol = getCurrencySymbol(currency);
   // An order paid by manual transfer has no gateway payment to refund: staff
@@ -66,18 +76,21 @@ export function useRefundForm(
 
     let amountPaise: number | undefined;
     if (refundType === "partial") {
-      const parsedInr = parseFloat(partialAmountInr);
-      if (isNaN(parsedInr) || parsedInr <= 0) {
-        setErrorMessage("Please enter a valid partial refund amount.");
+      if (!(partialAmount > 0)) {
+        setErrorMessage(
+          "Enter the amount in digits only, with no commas, such as 1000.",
+        );
         return;
       }
-      if (parsedInr > remaining) {
+      if (partialAmount > remaining) {
         setErrorMessage(
           `Partial refund cannot exceed what is left to refund (${formatCurrency(remainingAmount, order.currency)}).`,
         );
         return;
       }
-      amountPaise = Math.round(parsedInr * minorUnitsPerMajor(order.currency));
+      amountPaise = Math.round(
+        partialAmount * minorUnitsPerMajor(order.currency),
+      );
     }
 
     const outside = toOutsideRefundInput(
@@ -123,6 +136,7 @@ export function useRefundForm(
     setRefundType,
     partialAmountInr,
     setPartialAmountInr,
+    partialAmount,
     reason,
     setReason,
     transferReference,

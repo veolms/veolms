@@ -4,6 +4,7 @@ import type { Database, DatabaseExecutor } from "@veolms/database";
 import { exactCursorTimestamp, isCursorUuid } from "../../lib/keyset.ts";
 import { escapeLikePattern } from "../../lib/like-pattern.ts";
 import { fuzzyMatchesAny } from "../../lib/fuzzy-search.ts";
+import { refundsOfLine } from "../analytics/analytics.repository.ts";
 
 export type StudentsExecutor = DatabaseExecutor;
 
@@ -263,27 +264,28 @@ export function decodeStudentListCursor(
 }
 
 /**
- * Whether the user `userId` bought a course and was not refunded all of it:
- * an order with money in it, still paid in whole or in part. For a creator,
- * only an order that opened one of their courses.
+ * Bought a course or bundle that still has money in it: a line of a paid
+ * order, less what was refunded of that line (Analytics' own sum, which
+ * shares a whole-order refund over the lines). For a creator, only a line
+ * that opened one of their courses.
  */
 function hasPaid(userId: string, creatorId?: string) {
   return sql<boolean>`exists (
-    select 1 from orders as o_paid
-    where o_paid.user_id = ${sql.ref(userId)}
-      and o_paid.status in ('paid', 'partially_refunded')
-      and o_paid.total_amount > 0
-      and exists (
-        select 1 from order_items as i_paid
-        where i_paid.order_id = o_paid.id
-          and i_paid.item_type in ('course', 'bundle')
-      )
+    select 1 from orders as o
+    inner join order_items as oi on oi.order_id = o.id
+    where o.user_id = ${sql.ref(userId)}
+      and o.status in ('paid', 'partially_refunded')
+      and oi.item_type in ('course', 'bundle')
+      and oi.final_amount > ${refundsOfLine}
       ${
         creatorId
-          ? sql`and exists (
-              select 1 from enrollments as e_paid
-              where e_paid.order_id = o_paid.id
-                and e_paid.course_id in ${ownedCourseIds(creatorId)}
+          ? sql`and (
+              oi.course_id in ${ownedCourseIds(creatorId)}
+              or (oi.item_type = 'bundle' and exists (
+                select 1 from enrollments as e_paid
+                where e_paid.order_id = o.id
+                  and e_paid.course_id in ${ownedCourseIds(creatorId)}
+              ))
             )`
           : sql``
       }
