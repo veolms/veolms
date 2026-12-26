@@ -3,6 +3,27 @@ import {
   type OfflineDataProvider,
 } from "@veolms/web-core";
 import { isClientError } from "./api-error";
+import { queryClient } from "./query-client";
+
+/** On the `meta` of every query that may be answered from this device. */
+export const OFFLINE_FALLBACK_META = { offlineFallback: true };
+
+let answeredFromDevice = false;
+
+// What the device answered counts as fresh, and a query that failed while the
+// page was opened offline is not asked again by react-query, which thought it
+// was online all along. Both are asked again as the network returns.
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    const fromDevice = answeredFromDevice;
+    answeredFromDevice = false;
+    void queryClient.invalidateQueries({
+      predicate: (query) =>
+        isNetworkFailure(query.state.error) ||
+        (fromDevice && query.meta?.offlineFallback === true),
+    });
+  });
+}
 
 /**
  * Whether a request failed because there was no network: the app client's
@@ -34,6 +55,7 @@ export async function withOfflineFallback<T>(
     if (!provider) throw error;
     const kept = await fallback(provider).catch(() => null);
     if (kept === null || kept === undefined) throw error;
+    answeredFromDevice = true;
     return kept as T;
   }
 }
@@ -45,6 +67,7 @@ export async function withOfflineFallback<T>(
  */
 export const OFFLINE_FALLBACK_QUERY = {
   networkMode: "offlineFirst" as const,
+  meta: OFFLINE_FALLBACK_META,
   retry: (failureCount: number, error: unknown) =>
     failureCount < 1 &&
     !isClientError(error) &&
