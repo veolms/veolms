@@ -146,7 +146,17 @@ test("a replacement for a processing video remains attached after reopening", as
     (response) =>
       response.url().includes(`/courses/${course.id}/editor`) && response.ok(),
   );
-  expect(JSON.stringify(await editor.json())).toContain(newId);
+  const body = await editor.json();
+  expect(JSON.stringify(body)).toContain(newId);
+  // The second lesson holds this file too, so look at the first one's own.
+  const replaced = body.data.sections
+    .flatMap(
+      (section: {
+        lessons?: { id: string; contentMediaId?: string | null }[];
+      }) => section.lessons ?? [],
+    )
+    .find((item: { id: string }) => item.id === course.lessons[0]!.id);
+  expect(replaced?.contentMediaId).toBe(newId);
   const reopenSection = page.getByRole("button", { name: "Expand section" });
   if (await reopenSection.count()) await reopenSection.first().click();
   const collapsed = page.getByRole("button", {
