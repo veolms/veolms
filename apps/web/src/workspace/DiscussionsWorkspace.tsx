@@ -55,6 +55,7 @@ import {
   scrollKeyboardFocusedTabIntoView,
 } from "../accessibility/rovingTabFocus";
 import type { NavigateTo } from "../routing/navigation";
+import { useReturnAddress } from "../routing/sectionReturn";
 import {
   normalizeDiscussionTab,
   rememberDiscussionTab,
@@ -1973,6 +1974,7 @@ export function DiscussionsWorkspace({
   // The course filter: "all", one course id, or several joined by commas
   // (?course=a,b). The raw value also names the list for scroll memory.
   const selectedCourseId = searchParams.get("course") || "all";
+  useReturnAddress({ course: searchParams.get("course") });
   const selectedCourseIds =
     selectedCourseId === "all"
       ? []
@@ -2273,6 +2275,9 @@ export function DiscussionsWorkspace({
     window.addEventListener("popstate", writePage);
     return () => window.removeEventListener("popstate", writePage);
   }, [currentPage, location.key]);
+  useReturnAddress({
+    [DISCUSSION_PAGE_PARAM]: currentPage > 1 ? String(currentPage) : null,
+  });
 
   const cards = useMemo(
     () =>
@@ -2767,6 +2772,11 @@ export function DiscussionsWorkspace({
     openPanelCard && !panelIsEmpty
       ? getDiscussionWorkspaceItemKey(openPanelCard)
       : null;
+  const returnPanelKey = pendingPanelKey ?? openPanelUrlKey;
+  useReturnAddress({
+    [OPEN_DISCUSSION_PARAM]:
+      returnPanelKey && toOpenDiscussionParam(returnPanelKey),
+  });
   useEffect(() => {
     if (pendingPanelKey) return;
     const url = new URL(window.location.href);

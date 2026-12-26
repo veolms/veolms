@@ -6,6 +6,7 @@
  */
 import type { Page, Route } from "@playwright/test";
 
+import { shortId } from "../../src/components/addressIds";
 import { API } from "./support/chatFiles";
 import { expect, test, type Academy, type TestLearner } from "./support/test";
 
@@ -340,6 +341,45 @@ test("Activity on a TA account with unsaved edits asks before dropping them", as
   ).toBeVisible();
 });
 
+test("the same when the account is named by its short id, as after a click", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const main = await academy.createLearner("tamain");
+  const { account } = await post(page, "/team/ta-accounts", {
+    mainUserId: main.userId,
+    email: `ta-${unique()}@flow.test`,
+  });
+
+  await page.goto(`/team/ta-accounts?account=${shortId(account.userId)}`);
+  const panel = page.getByRole("complementary", { name: "Account details" });
+  await panel
+    .getByRole("button", { name: /Edit/u })
+    .first()
+    .click({ timeout: 60_000 });
+  const title = panel.getByRole("textbox", { name: "Title" });
+  await title.fill("Typed and not saved");
+
+  const chooseActivity = async () => {
+    await page
+      .getByRole("button", { name: `Actions for ${account.displayName}` })
+      .click();
+    await page.getByRole("menuitem", { name: "Activity" }).click();
+  };
+  const question = page.getByRole("dialog", { name: "Leave without saving?" });
+  await chooseActivity();
+  await question.getByRole("button", { name: "Stay" }).click();
+  await expect(question).toBeHidden();
+  await expect(title).toHaveValue("Typed and not saved");
+
+  await chooseActivity();
+  await question.getByRole("button", { name: "Leave" }).click();
+  await expect(
+    panel.getByRole("tab", { name: "Activity", selected: true }),
+  ).toBeVisible();
+});
+
 test("a View member that was not confirmed is not carried out later", async ({
   page,
   academy,
@@ -398,9 +438,11 @@ test("a View member that was not confirmed is not carried out later", async ({
   // Asked for and gone through, the member opens.
   await page.getByRole("tab", { name: "Invitations" }).click();
   await viewMember();
-  await expect(page).toHaveURL(
-    new RegExp(`/team/members\\?person=${member.userId}`, "u"),
-  );
+  await expect
+    .poll(() => new URL(page.url()).href)
+    .toMatch(
+      new RegExp(`/team/members\\?person=${shortId(member.userId)}$`, "u"),
+    );
 });
 
 test("saving a title leaves the roles another admin just gave", async ({

@@ -6,6 +6,7 @@ import {
 import { getNavigationDestination } from "../navigation";
 import type { NavigationItemWithMetadata } from "../navigation";
 import type { NavigateTo } from "../../routing/navigation";
+import { openMenuSection } from "../../routing/sectionReturn";
 import type { DrawerDismissThen } from "@/components/ui/drawer";
 import { getLearningMobileMenuSnapPoint } from "../academyShellGeometry";
 
@@ -106,7 +107,7 @@ export function useMobileMenuActions({
   ) => {
     setEdgeSidebarOpen(false);
     dismissMobileMenuThen(() => {
-      onNavigatePage?.(getNavigationDestination(item ?? label));
+      openMenuSection(onNavigatePage, getNavigationDestination(item ?? label));
     });
   };
 

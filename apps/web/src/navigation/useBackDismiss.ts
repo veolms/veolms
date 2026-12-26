@@ -1,6 +1,10 @@
 import { useCallback, useId, useLayoutEffect, useRef } from "react";
 
+import { withKeepScroll } from "../shell/applicationScroll";
+
 const OVERLAY_HISTORY_STATE_KEY = "__veolmsOverlayHistoryEntry";
+/** In the state of an item's entry: its list is the entry right under it. */
+const ITEM_STEP_KEY = "veolmsItemStep";
 
 interface BackDismissLayer {
   /** `false`: it stays open (it asks first), and keeps its Back entry. */
@@ -29,6 +33,151 @@ const getOverlayHistoryEntryId = (state: unknown) => {
   return typeof entryId === "string" ? entryId : null;
 };
 
+/** The position of the page's own entry, under the layers' entries. */
+let pageIndex = 0;
+/** What was written to a layer's entry and has not reached the page's yet. */
+let writtenAbove: {
+  index: number;
+  state: Record<string, unknown>;
+  url: string;
+} | null = null;
+
+const getHistoryIndex = () => {
+  const { idx } = (window.history.state ?? {}) as { idx?: unknown };
+  return typeof idx === "number" ? idx : -1;
+};
+
+interface ItemStep {
+  /** The item's position; a mark copied to another entry does not count. */
+  index: number;
+  /** The names in the address that belong to the item, not to the list. */
+  own: readonly string[];
+}
+/** The item's step the tab stands on (or a layer over it), and its search. */
+let itemStep: (ItemStep & { search: string }) | null = null;
+
+const getItemStep = (state: unknown): ItemStep | undefined =>
+  (state as { usr?: Record<string, ItemStep | undefined> } | null)?.usr?.[
+    ITEM_STEP_KEY
+  ];
+
+const noteItemStep = () => {
+  const { state } = window.history;
+  const step = getItemStep(state);
+  itemStep =
+    step &&
+    (step.index === getHistoryIndex() ||
+      getOverlayHistoryEntryId(state) !== null)
+      ? { ...step, search: window.location.search }
+      : null;
+};
+
+/** Written over an item's entry (the next item, a filter): it stays one. */
+const keepItemStep = (state: unknown, samePage: boolean) => {
+  const step = getItemStep(window.history.state);
+  if (!step || !samePage) return state;
+  const written = state as { usr?: object } | null;
+  return { ...written, usr: { ...written?.usr, [ITEM_STEP_KEY]: step } };
+};
+
+/**
+ * Back on the list from its item, in whatever way: the list has the filters
+ * chosen beside the item, and stays where it is scrolled to.
+ */
+const returnToList = (left: NonNullable<typeof itemStep>) => {
+  const search = new URLSearchParams(left.search);
+  for (const name of left.own) search.delete(name);
+  const { state } = window.history;
+  window.history.replaceState(
+    { ...state, usr: withKeepScroll(state?.usr) },
+    "",
+    `${window.location.pathname}${search.size ? `?${search}` : ""}`,
+  );
+};
+
+/**
+ * A filter chosen in an open menu replaces the address while the menu's own
+ * entry is on top. The entry stays the menu's, and the new address goes down
+ * to the page with the next step back; without this the old address stayed
+ * under it, as one more stop for Back per choice.
+ *
+ * Called before the router starts: the browser calls the listeners on
+ * `window` in the order they were added, and the router must read the new
+ * address, not the old one.
+ */
+export const handAddressDownFromLayers = () => {
+  noteItemStep();
+  // Reloaded with a layer open: its entry still has the newest address, and
+  // the page's own entry, under it, the one from before.
+  if (getOverlayHistoryEntryId(window.history.state) !== null) {
+    const state = { ...window.history.state };
+    delete state[OVERLAY_HISTORY_STATE_KEY];
+    writtenAbove = {
+      index: getHistoryIndex(),
+      state,
+      url: window.location.href,
+    };
+  }
+  const { history, location } = window;
+  // On `history` itself: the router and the pages write to it directly.
+  const replaceState = history.replaceState.bind(history);
+  const pushState = history.pushState.bind(history);
+  history.pushState = (...entry) => {
+    pushState(...entry);
+    noteItemStep();
+  };
+  const write: History["replaceState"] = (written: unknown, unused, url) => {
+    // Some pages write `null` here (a lesson's quiz): the entry keeps its
+    // position, which the steps back below are counted by.
+    const idx = getHistoryIndex();
+    const given = idx < 0 ? written : { idx, ...(written as object | null) };
+    const entryId = getOverlayHistoryEntryId(history.state);
+    const { pathname } = url == null ? location : new URL(url, location.href);
+    const samePage = pathname === location.pathname;
+    const state = keepItemStep(
+      given,
+      pathname.split("/")[1] === location.pathname.split("/")[1],
+    );
+    if (entryId === null || !samePage) {
+      // Not for a page opened above it: Back from there still comes past.
+      if (writtenAbove && getHistoryIndex() <= writtenAbove.index)
+        writtenAbove = null;
+      replaceState(state, unused, url);
+      return;
+    }
+    const own = { ...(state as Record<string, unknown> | null) };
+    delete own[OVERLAY_HISTORY_STATE_KEY];
+    replaceState({ ...own, [OVERLAY_HISTORY_STATE_KEY]: entryId }, unused, url);
+    writtenAbove = {
+      index: getHistoryIndex(),
+      state: own,
+      url: location.href,
+    };
+  };
+  history.replaceState = (...entry) => {
+    write(...entry);
+    noteItemStep();
+  };
+
+  window.addEventListener("popstate", () => {
+    const index = getHistoryIndex();
+    const left = itemStep;
+    noteItemStep();
+    if (left && index === left.index - 1) {
+      writtenAbove = null;
+      returnToList(left);
+      return;
+    }
+    if (!writtenAbove || index >= writtenAbove.index) return;
+    const { state, url } = writtenAbove;
+    writtenAbove = null;
+    // On another layer's entry (a window under its menu) it is kept again,
+    // for the next step. More than one step at a time comes down as well.
+    if (index >= pageIndex && new URL(url).pathname === location.pathname)
+      history.replaceState({ ...state, idx: index }, "", url);
+  });
+};
+
 const scheduleStaleEntryCleanup = () => {
   if (staleEntryCleanupFrame !== null) return;
 
@@ -54,6 +203,11 @@ const getTopmostActiveLayer = () => {
  */
 const layerHistoryState = (historyState: object, entryId: string) => {
   const idx = (historyState as { idx?: unknown }).idx;
+  if (
+    typeof idx === "number" &&
+    getOverlayHistoryEntryId(historyState) === null
+  )
+    pageIndex = idx;
   return {
     ...historyState,
     ...(typeof idx === "number" ? { idx: idx + 1 } : {}),
@@ -187,6 +341,77 @@ export function beneathBackEntry(navigate: () => void): void {
   window.addEventListener("popstate", onPopState);
   const fallbackTimer = window.setTimeout(finish, 1000);
   window.history.back();
+}
+
+/** The mark for the entry an item opened from its list is about to get. */
+export const itemStepState = (own: readonly string[]) => ({
+  [ITEM_STEP_KEY]: { index: getHistoryIndex() + 1, own } satisfies ItemStep,
+});
+
+/** What waits for the step back of a closing item; none under way: `null`. */
+let afterClosing: ((waited: boolean) => void)[] | null = null;
+
+/** Runs at once, or when the item that is closing has gone. */
+export function afterItemClosed(then: (waited: boolean) => void): void {
+  if (afterClosing) afterClosing.push(then);
+  else then(false);
+}
+
+const stepBack = (then: () => void) => {
+  const finish = () => {
+    window.removeEventListener("popstate", finish);
+    window.clearTimeout(fallbackTimer);
+    // The router starts its own move inside this event.
+    window.setTimeout(then, 0);
+  };
+  window.addEventListener("popstate", finish);
+  const fallbackTimer = window.setTimeout(finish, 1000);
+  window.history.back();
+};
+
+/**
+ * Closes an item. One opened from its list goes back to the list's own
+ * entry; replaced instead, the list stood in the history twice, and Back
+ * from it seemed to do nothing. An item opened by a link has no list under
+ * it: `showList` puts the list in its place.
+ */
+export function closeItemStep(showList: () => void): void {
+  if (afterClosing) return;
+  if (!getItemStep(window.history.state)) {
+    showList();
+    return;
+  }
+  const waiting: ((waited: boolean) => void)[] = [];
+  afterClosing = waiting;
+  const finish = () => {
+    afterClosing = null;
+    for (const then of waiting) then(true);
+  };
+  // A layer over the item (its own frame, a question) goes first. One that
+  // is closing takes its entry away itself, by the next frame.
+  const close = (tries: number) => {
+    const { state } = window.history;
+    const entryId = getOverlayHistoryEntryId(state);
+    if (entryId !== null) {
+      if (tries === 0) finish();
+      else if (activeLayers.has(entryId) && !steppingBeneath)
+        beneathBackEntry(() => close(tries - 1));
+      else
+        window.setTimeout(() => {
+          if (getOverlayHistoryEntryId(window.history.state) === entryId)
+            stepBack(() => close(tries - 1));
+          else close(tries - 1);
+        }, 50);
+      return;
+    }
+    if (getItemStep(state)?.index === getHistoryIndex()) {
+      stepBack(finish);
+      return;
+    }
+    showList();
+    finish();
+  };
+  close(5);
 }
 
 /**

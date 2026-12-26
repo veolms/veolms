@@ -5,6 +5,8 @@ import {
   type PlaybackSummary,
 } from "@veolms/web-core";
 
+import { currentAddressWithoutSearchText } from "./currentAddress";
+
 /**
  * Core's side of visitor analytics: the moments it reports, handed to
  * whatever sink a plugin registered (see `registerAnalyticsSink` in
@@ -19,11 +21,6 @@ const UTM_KEYS = [
   "utm_term",
   "utm_content",
 ] as const;
-
-function currentPath(): string {
-  if (typeof window === "undefined") return "";
-  return `${window.location.pathname}${window.location.search}`;
-}
 
 function readUtm(): Record<string, string> | undefined {
   if (typeof window === "undefined") return undefined;
@@ -49,7 +46,7 @@ export function trackPageView(): void {
   const event: AnalyticsEvent = {
     name: "page_view",
     at: new Date().toISOString(),
-    path: currentPath(),
+    path: currentAddressWithoutSearchText(),
   };
   if (!referrerReported) {
     referrerReported = true;
@@ -72,7 +69,7 @@ export function trackAnalyticsEvent(
   sink.track({
     name,
     at: new Date().toISOString(),
-    path: currentPath(),
+    path: currentAddressWithoutSearchText(),
     ...fields,
   });
 }

@@ -59,6 +59,8 @@ export const COURSE_ENROLMENT_WORDS_SESSION_KEY_PREFIX =
   "veolms-course-enrolment-words:";
 export const NOTIFICATION_SUMMARY_SESSION_KEY_PREFIX =
   "veolms-notification-summary:";
+/** Where each menu section was left (see `routing/sectionReturn.ts`). */
+export const SECTION_RETURN_SESSION_KEY_PREFIX = "veolms-section-return:";
 /** Where in a course to carry on (`<prefix><user id>:<course key>`). */
 export const RESUME_CONTEXT_SESSION_KEY_PREFIX = "veolms-resume-context:";
 /** Today's learning against the daily goal (the laptop on the home). */
@@ -138,6 +140,7 @@ export function isAccountSessionStorageKey(key: string): boolean {
     key.startsWith(COURSE_ACCESS_SESSION_KEY_PREFIX) ||
     key.startsWith(COURSE_ENROLMENT_WORDS_SESSION_KEY_PREFIX) ||
     key.startsWith(NOTIFICATION_SUMMARY_SESSION_KEY_PREFIX) ||
+    key.startsWith(SECTION_RETURN_SESSION_KEY_PREFIX) ||
     key.startsWith(RESUME_CONTEXT_SESSION_KEY_PREFIX) ||
     key.startsWith(LEARNING_SUMMARY_SESSION_KEY_PREFIX) ||
     key.startsWith(LESSON_DISCUSSION_COUNTS_SESSION_KEY_PREFIX) ||

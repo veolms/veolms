@@ -7,6 +7,7 @@ import {
   type NavigationItem,
 } from "./navigation";
 import { leavesClickToBrowser, navigationHref } from "./navigationLink";
+import { useMenuAddress } from "../routing/sectionReturn";
 import type { NavigationItemWithMetadata } from "./navigation";
 import type { SidebarPreferences } from "../settings/settingsPreferences";
 import type { NavigateTo } from "../routing/navigation";
@@ -48,6 +49,7 @@ export function MobileSheetProfileMenu({
   onNavigatePage,
   setLogoutConfirmOpen,
 }: MobileSheetProfileMenuProps) {
+  const menuAddress = useMenuAddress();
   // prettier-ignore
   return (
     <div className="mobile-menu-sheet__scroll overflow-x-hidden pb-11">
@@ -74,7 +76,7 @@ export function MobileSheetProfileMenu({
                   return (
                     <a
                       key={label}
-                      href={navigationHref(getNavigationDestination(item))}
+                      href={navigationHref(menuAddress(getNavigationDestination(item)))}
                       data-control-radius-surface=""
                       className={active ? "is-active" : ""}
                       style={

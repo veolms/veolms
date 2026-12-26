@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useSearchParams } from "react-router";
 
+import { fullId } from "../../components/addressIds";
 import { Button } from "../../components/Button";
 import {
   elevatedCardClasses,
@@ -99,7 +100,9 @@ export function LinksManager({
   const links = useShortLinks({ enabled: allowed });
   const [filters, setFilters] = useState<LinkFilters>(DEFAULT_LINK_FILTERS);
   const [searchParams] = useSearchParams();
-  const opened = searchParams.get(PARAM);
+  const named = searchParams.get(PARAM);
+  // Long, as the link's own id is: the address writes it short.
+  const opened = named && fullId(named);
   const isNew = opened === NEW;
   /** The open link now, for what finishes after it was asked for. */
   const openedRef = useRef(opened);

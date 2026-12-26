@@ -84,6 +84,9 @@ import {
 export interface WorkshopFormProps {
   /** The workshop to edit; "create" for a new one. */
   workshopId: string;
+  /** Kept by the page, in the address. */
+  editorTab: EditorTab;
+  onEditorTabChange: (tab: EditorTab) => void;
   /** The first save of a new workshop made it. The form stays as it is. */
   onCreated: (workshopId: string) => void;
   /** Deleted, or not found: the panel closes. */
@@ -120,7 +123,7 @@ function FieldLabel({
   );
 }
 
-type EditorTab = "details" | "recordings" | "attendance";
+export type EditorTab = "details" | "recordings" | "attendance";
 
 const EDITOR_TABS: readonly (readonly [EditorTab, string])[] = [
   ["details", "Setup"],
@@ -367,6 +370,8 @@ function moreOptionsProblem(form: FormState): boolean {
  */
 export function WorkshopForm({
   workshopId,
+  editorTab,
+  onEditorTabChange,
   onCreated,
   onDone,
   setNotice,
@@ -419,7 +424,6 @@ export function WorkshopForm({
   const publishMutation = usePublishWorkshop();
   const unpublishMutation = useUnpublishWorkshop();
   const cancelMutation = useCancelWorkshop();
-  const [editorTab, setEditorTab] = useState<EditorTab>("details");
   const [recordingsOpened, setRecordingsOpened] = useState(false);
   if (editorTab === "recordings" && !recordingsOpened)
     setRecordingsOpened(true);
@@ -929,7 +933,7 @@ export function WorkshopForm({
       />
       {header}
       {workshop ? (
-        <EditorTabs value={editorTab} onChange={setEditorTab} />
+        <EditorTabs value={editorTab} onChange={onEditorTabChange} />
       ) : null}
       <form
         onSubmit={(event) => {

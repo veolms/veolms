@@ -18,7 +18,7 @@ import { newCampaignPath } from "../../marketingHelpers";
 import { MarketingOverviewCard } from "../../MarketingOverviewCard";
 import { MarketingToolbar } from "../../MarketingToolbar";
 import { NoticeBanner } from "../../marketingUi";
-import { useAddressFilters } from "../../useAddressFilters";
+import { useAddressFilters } from "../../../components/useAddressFilters";
 import {
   CAMPAIGN_STATUS_TONES,
   CAMPAIGN_STATUS_WORDS,
