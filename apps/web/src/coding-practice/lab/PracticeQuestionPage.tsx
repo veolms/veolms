@@ -18,6 +18,7 @@ import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { getApiError } from "../../lib/api-error";
 import { useDocumentTitle } from "../../routing/useDocumentTitle";
+import { useCurrentUser } from "../../services/auth";
 import {
   useCodingPractice,
   useCoursePractice,
@@ -59,7 +60,10 @@ export function PracticeQuestionPage() {
   const returnPath = returnPathOf(location.state);
   // ?preview=1: staff try the newest version (from the question editor).
   const [search] = useSearchParams();
-  const practice = useCodingPractice(questionId, {
+  // This device keeps the learner's code under their account, so nothing
+  // opens, and no code is asked for, before the account is known.
+  const account = useCurrentUser();
+  const practice = useCodingPractice(account.data ? questionId : null, {
     preview: search.get("preview") === "1",
   });
   const courseId = practice.data?.assignment.courseId ?? null;
@@ -104,13 +108,14 @@ export function PracticeQuestionPage() {
     index >= 0 && index < items.length - 1 ? items[index + 1] : undefined;
 
   let body;
-  if (practice.isLoading) body = <Waiting label="Opening the question" />;
-  else if (practice.error || !practice.data) {
-    const error = getApiError(practice.error);
+  if (practice.isLoading || account.isPending)
+    body = <Waiting label="Opening the question" />;
+  else if (!account.data || practice.error || !practice.data) {
+    const error = getApiError(account.data ? practice.error : account.error);
     body = (
       <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
         <p className="max-w-md text-sm text-(--text-secondary)">
-          {error.status === 401
+          {account.data === null || error.status === 401
             ? "Sign in to practise."
             : error.status === 404
               ? "This question is not available any more."
@@ -128,8 +133,8 @@ export function PracticeQuestionPage() {
     body = (
       <Suspense fallback={<Waiting label="Opening the editor" />}>
         <CodingWorkspace
-          // A new version (after "Reload") or another question starts fresh.
-          key={`${practice.data.assignment.id}:${practice.data.exercise.versionId}`}
+          // A new version (after "Reload"), question or account starts fresh.
+          key={`${account.data.id}:${practice.data.assignment.id}:${practice.data.exercise.versionId}`}
           lesson={practice.data}
           context={`Practice · ${practice.data.assignment.lessonTitle ?? "Course"}`}
           onPassed={() => {}}

@@ -31,6 +31,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 
 import { clearAllCaches } from "@veolms/api-core";
 import type {
+  CodingHint,
   CreateQuizQuestionRequest,
   Quiz,
   QuizAssignment,
@@ -594,6 +595,7 @@ export function startControlServer(
         answer,
         entry,
         noteOnly,
+        hints,
       } = (await readJson(request)) as {
         courseId: string;
         lessonId: string;
@@ -604,6 +606,7 @@ export function startControlServer(
         entry: { file: string; name: string };
         /** Not in the learners' lab lists: opened from the notes only. */
         noteOnly?: boolean;
+        hints?: (Pick<CodingHint, "id" | "body"> & Partial<CodingHint>)[];
       };
       const author = await staff();
       const created = await author.post<{ id: string }>(
@@ -621,6 +624,7 @@ export function startControlServer(
           starterFiles: [{ path: entry.file, content: starter }],
           solutionFiles: [{ path: entry.file, content: answer }],
           entry,
+          hints,
           tests: {
             format: "cases",
             cases: [
