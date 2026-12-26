@@ -27,7 +27,11 @@ function useStoreTask() {
     queryClient.setQueryData([...taskKeys.detail(task.task.id), account], task);
     // Its row shows what was saved at once, before the list is asked again.
     queryClient.setQueriesData<{ pages: TaskListResponse[] }>(
-      { queryKey: taskKeys.lists() },
+      {
+        queryKey: taskKeys.lists(),
+        // Not the next account's: a task can carry what only this one may see.
+        predicate: ({ queryKey }) => queryKey.at(-1) === account,
+      },
       (list) =>
         list && {
           ...list,
