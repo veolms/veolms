@@ -19,12 +19,15 @@ import { roomAvatarUrl } from "./chatIcon";
 export function ForwardDialog({
   fromRoomId,
   seqs,
+  attachmentIds,
   onClose,
   onDone,
   onToast,
 }: {
   fromRoomId: string;
   seqs: readonly number[];
+  /** Only these files of the message go. */
+  attachmentIds?: string[];
   onClose: () => void;
   /** Sent somewhere: leave selection, and open the chat if it was one. */
   onDone: (roomIds: string[]) => void;
@@ -56,7 +59,12 @@ export function ForwardDialog({
 
   function send() {
     forward.mutate(
-      { fromRoomId, seqs: [...seqs], toRoomIds: picked },
+      {
+        fromRoomId,
+        seqs: [...seqs],
+        toRoomIds: picked,
+        ...(attachmentIds ? { attachmentIds } : {}),
+      },
       {
         onSuccess: ({ results }) => {
           const failed = results.filter((r) => r.error);

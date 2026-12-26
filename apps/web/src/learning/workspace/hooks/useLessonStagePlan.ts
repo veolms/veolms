@@ -53,13 +53,15 @@ import { isPlaceholderLesson } from "../../staticLessonPage";
 
 /**
  * Bootstrap failures that are not a fault: the learner must sign in or get
- * the course, or the lesson has no video. Everything else that stops a
- * video from being prepared is reported as a `page_error` incident.
+ * the course, the lesson has no video, or its download may not play offline.
+ * Everything else that stops a video from being prepared is reported as a
+ * `page_error` incident.
  */
 const EXPECTED_BOOTSTRAP_REFUSALS = new Set([
   "UNAUTHORIZED",
   "MFA_REQUIRED",
   "MEDIA_NOT_FOUND",
+  "OFFLINE_LESSON_UNAVAILABLE",
 ]);
 
 export interface UseLessonStagePlanArgs {
@@ -289,6 +291,17 @@ export function useLessonStagePlan({
   const cannotStream = Boolean(
     playbackBootstrap && cannotStreamLesson(playbackBootstrap.manifestUrl),
   );
+  // A video refused for want of a network is asked for again as soon as
+  // there is one. A lesson that is playing has no failure, and is left alone.
+  const failedOffline =
+    playbackBootstrapError?.code === "OFFLINE_LESSON_UNAVAILABLE" ||
+    playbackBootstrapError?.code === "NETWORK_UNAVAILABLE";
+  useEffect(() => {
+    if (!failedOffline) return;
+    window.addEventListener("online", retryPlaybackBootstrap);
+    return () => window.removeEventListener("online", retryPlaybackBootstrap);
+  }, [failedOffline, retryPlaybackBootstrap]);
+
   const playbackAccessError = useMemo<
     LessonVideoPlayerProps["playbackAccessError"]
   >(() => {

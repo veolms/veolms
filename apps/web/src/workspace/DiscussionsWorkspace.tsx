@@ -54,6 +54,7 @@ import {
   scrollKeyboardFocusedTabIntoView,
 } from "../accessibility/rovingTabFocus";
 import type { NavigateTo } from "../routing/navigation";
+import { useReturnAddress } from "../routing/sectionReturn";
 import {
   normalizeDiscussionTab,
   rememberDiscussionTab,
@@ -1967,6 +1968,7 @@ export function DiscussionsWorkspace({
   // The course filter: "all", one course id, or several joined by commas
   // (?course=a,b). The raw value also names the list for scroll memory.
   const selectedCourseId = searchParams.get("course") || "all";
+  useReturnAddress({ course: searchParams.get("course") });
   const selectedCourseIds =
     selectedCourseId === "all"
       ? []
@@ -2277,6 +2279,9 @@ export function DiscussionsWorkspace({
     window.addEventListener("popstate", writePage);
     return () => window.removeEventListener("popstate", writePage);
   }, [currentPage, location.key]);
+  useReturnAddress({
+    [DISCUSSION_PAGE_PARAM]: currentPage > 1 ? String(currentPage) : null,
+  });
 
   const cards = useMemo(
     () =>
@@ -2780,6 +2785,11 @@ export function DiscussionsWorkspace({
     openPanelCard && !panelIsEmpty
       ? getDiscussionWorkspaceItemKey(openPanelCard)
       : null;
+  const returnPanelKey = pendingPanelKey ?? openPanelUrlKey;
+  useReturnAddress({
+    [OPEN_DISCUSSION_PARAM]:
+      returnPanelKey && toOpenDiscussionParam(returnPanelKey),
+  });
   useEffect(() => {
     if (pendingPanelKey) return;
     const url = new URL(window.location.href);
@@ -3343,11 +3353,19 @@ export function DiscussionsWorkspace({
 
                 if (!isActivePanel) {
                   return isAdjacentPanel ? (
-                    <DiscussionWorkspaceSkeletonList
-                      mode="preview"
-                      variant={panelTab}
-                      previewCount={cards.length}
-                    />
+                    // In the same boxes as the list it stands for.
+                    <div className="discussion-hub__layout">
+                      <div className="discussion-hub__feed">
+                        <div className="discussion-hub__thread-list">
+                          <DiscussionWorkspaceSkeletonList
+                            mode="preview"
+                            variant={panelTab}
+                            previewCount={cards.length}
+                            withinFeed
+                          />
+                        </div>
+                      </div>
+                    </div>
                   ) : (
                     <div
                       className="discussion-hub__layout"

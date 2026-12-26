@@ -27,6 +27,7 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -38,6 +39,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
 import {
@@ -279,6 +281,8 @@ export const Composer = forwardRef<
   const [emojiKeyboardSelected, setEmojiKeyboardSelected] = useState(false);
   const [emojiLoading, setEmojiLoading] = useState(false);
   const emojiListboxId = useId();
+  // Back closes the emoji panel before it leaves the chat (as the "+" menu).
+  useBackDismiss({ open: emojiOpen, onDismiss: () => setEmojiOpen(false) });
   // The assistant's commands ("/", or the first word being typed).
   const commandListboxId = useId();
   const [commandIndex, setCommandIndex] = useState(0);
@@ -302,6 +306,25 @@ export const Composer = forwardRef<
   });
   const waitingVoice = useChatDraftVoice(room.id);
   const isGroup = room.kind !== "direct";
+  // The other side sees "recording audio…" while this runs, through the
+  // same call as "typing…". It ends when the recording is sent, cancelled,
+  // held at the length limit, or the chat is left.
+  const tellsRecording =
+    recorder.state === "recording" &&
+    !recorder.limitReached &&
+    room.kind !== "course" &&
+    !onSendFirst;
+  useEffect(() => {
+    if (!tellsRecording) return;
+    const say = (activity: "recording" | "stopped") =>
+      void chatService.typing(room.id, activity).catch(() => {});
+    say("recording");
+    const timer = window.setInterval(() => say("recording"), TYPING_EVERY_MS);
+    return () => {
+      window.clearInterval(timer);
+      say("stopped");
+    };
+  }, [tellsRecording, room.id]);
   /**
    * Files are picked: the box is the send screen's caption. Not in
    * Claude's chat: there they wait in the box, as in the Claude app.
@@ -435,7 +458,8 @@ export const Composer = forwardRef<
       const startsSentence = base.trim() === "" || /[.?!]\s*$/.test(base);
       const words = tidyDictation(said, startsSentence);
       const gap = base && words && !/\s$/.test(base) ? " " : "";
-      updateText((base + gap + words).slice(0, CHAT_BODY_MAX_CHARS));
+      // Past one message's length it is all kept, and the note says so.
+      updateText(base + gap + words);
       requestAnimationFrame(() => {
         const area = textareaRef.current;
         if (area) area.scrollTop = area.scrollHeight;
@@ -606,17 +630,34 @@ export const Composer = forwardRef<
     if (replyTo) textareaRef.current?.focus({ preventScroll: true });
   }, [replyTo]);
 
-  const isLongText = text.includes("\n") || text.length > 60;
+  // Text that no longer fits on one line beside the buttons gets the full
+  // width. It keeps it until cut back to less than where it wrapped, so the
+  // box never flips to and fro. Not the send screen's caption.
+  const [wrapAt, setWrapAt] = useState<number | null>(null);
+  const isLongText =
+    !staged &&
+    (text.includes("\n") || (wrapAt !== null && text.length >= wrapAt));
 
-  // Grow with the text, up to about eight lines (also when the box comes
-  // back after Speak to text took its place).
-  const speechIdle = speech.phase === "idle";
-  useEffect(() => {
+  // Speak to text and a recording take the box's place: it comes back as a
+  // new element, one line high until it is measured again.
+  const boxShown = speech.phase === "idle" && recorder.state !== "recording";
+
+  // Grow with the text, up to about eight lines.
+  useLayoutEffect(() => {
     const area = textareaRef.current;
     if (!area) return;
     area.style.height = "auto";
+    if (wrapAt !== null && text.length < wrapAt) setWrapAt(null);
+    else if (
+      wrapAt === null &&
+      !isLongText &&
+      text &&
+      area.scrollHeight > area.clientHeight + 4
+    ) {
+      setWrapAt(text.length);
+    }
     area.style.height = `${Math.min(area.scrollHeight, 200)}px`;
-  }, [text, staged, isLongText, speechIdle]);
+  }, [text, staged, isLongText, wrapAt, boxShown]);
 
   // The box moved to the send screen or back: on a computer it is ready to
   // type in again.
@@ -742,6 +783,8 @@ export const Composer = forwardRef<
     }
     const next =
       value.slice(0, active.start) + suggestion.emoji + value.slice(active.end);
+    // An emoji that would take the message past its length is not put in:
+    // what was typed stays as it is.
     if (next.length > CHAT_BODY_MAX_CHARS) {
       clearEmojiQuery();
       onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`);
@@ -789,6 +832,13 @@ export const Composer = forwardRef<
     if (listening) dictation.stop();
     clearEmojiQuery();
     const body = text.trim();
+    // Too long, new or edited: the text stays in the box to be shortened.
+    if (body.length > CHAT_BODY_MAX_CHARS) {
+      onError(
+        `Messages can be up to ${CHAT_BODY_MAX_CHARS.toLocaleString("en-IN")} characters. Shorten this one to send it.`,
+      );
+      return;
+    }
     if (editing) {
       // Nothing to save: the edit stays open (Cancel editing leaves it).
       if (!body) return;
@@ -806,10 +856,6 @@ export const Composer = forwardRef<
       return;
     }
     if (!body && files.length === 0) return;
-    if (body.length > CHAT_BODY_MAX_CHARS) {
-      onError(`Messages can be up to ${CHAT_BODY_MAX_CHARS} characters.`);
-      return;
-    }
     if (onSendFirst) {
       if (!body || sendingFirst) return;
       setSendingFirst(true);
@@ -1062,6 +1108,9 @@ export const Composer = forwardRef<
         ) : null}
         <div className="min-w-0 flex-1">
           <ReplyQuoteBody
+            // A new quote starts clean: another message’s photo never stands
+            // in while this one’s loads.
+            key={(editing ?? replyTo)?.clientId ?? (editing ?? replyTo)?.id}
             title={
               editing
                 ? "Edit message"
@@ -1225,7 +1274,6 @@ export const Composer = forwardRef<
         ref={textareaRef}
         rows={1}
         value={text}
-        maxLength={CHAT_BODY_MAX_CHARS}
         aria-controls={showEmojiSuggestions ? emojiListboxId : undefined}
         aria-activedescendant={activeEmojiOptionId ?? undefined}
         placeholder={
@@ -1468,7 +1516,7 @@ export const Composer = forwardRef<
   );
   // Speak to text takes the message box's place, wherever that box is: under
   // the send screen nobody could see it, or finish it.
-  const speaking = !speechIdle;
+  const speaking = speech.phase !== "idle";
   const speechBar = speaking ? (
     <SpeakToTextBar
       speech={speech}
@@ -1504,6 +1552,24 @@ export const Composer = forwardRef<
     </button>
   );
 
+  // Near the limit and past it: nothing typed or pasted is ever cut off.
+  const length = text.trim().length;
+  const lengthNote =
+    length > CHAT_BODY_MAX_CHARS - 200 ? (
+      <p
+        aria-live="polite"
+        className={cn(
+          "m-0 px-2 pt-1 text-right text-[0.7rem] tabular-nums",
+          length > CHAT_BODY_MAX_CHARS
+            ? "font-semibold text-red-500"
+            : "text-(--muted)",
+        )}
+      >
+        {length.toLocaleString("en-IN")} of{" "}
+        {CHAT_BODY_MAX_CHARS.toLocaleString("en-IN")} characters
+        {length > CHAT_BODY_MAX_CHARS ? ": too long to send, shorten it" : null}
+      </p>
+    ) : null;
   const slowNote =
     room.slowModeSeconds > 0 && !room.me.canModerate ? (
       <p className="m-0 px-2 pt-1 text-[0.7rem] text-(--muted)">
@@ -1561,6 +1627,7 @@ export const Composer = forwardRef<
                       {messageBox}
                     </div>
                   )}
+                  {lengthNote}
                   {slowNote}
                 </div>
               }
@@ -1743,6 +1810,7 @@ export const Composer = forwardRef<
         </div>
       )}
 
+      {staged ? null : lengthNote}
       {staged ? null : slowNote}
 
       <input

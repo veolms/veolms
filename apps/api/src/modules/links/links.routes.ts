@@ -178,6 +178,22 @@ const linksRoutes: RoutePlugin = async (app, options) => {
     controller.resolve,
   );
 
+  app.get(
+    "/links/open/*",
+    {
+      schema: {
+        operationId: "openShortLink",
+        tags: ["Links"],
+        summary: "Open the link at a path",
+        description:
+          "Public: the web server of a site without the website Worker asks it for an address that is no file. Redirects and counts the visit; 404 when there is no active link.",
+        params: z.object({ "*": z.string() }),
+        response: { 404: errorResponse("No active link at the path.") },
+      },
+    },
+    controller.open,
+  );
+
   app.post(
     "/links/visits",
     {

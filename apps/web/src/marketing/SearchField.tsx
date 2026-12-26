@@ -1,8 +1,7 @@
 import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react/MagnifyingGlass";
-import { useEffect, useRef, useState } from "react";
 
 import { filterControlClasses } from "../components/FilterBar";
-import { useDebounce } from "../hooks/useDebounce";
+import { useSearchBox } from "../components/useAddressFilters";
 import { cn } from "../lib/utils";
 
 /** A list's search box: tells the list once typing rests. */
@@ -19,22 +18,7 @@ export function SearchField({
   onSearch: (search: string) => void;
   className?: string;
 }) {
-  const [text, setText] = useState(value);
-  const debounced = useDebounce(text, 300).trim();
-  const told = useRef(value);
-
-  useEffect(() => {
-    if (debounced === told.current) return;
-    told.current = debounced;
-    onSearch(debounced);
-  }, [debounced, onSearch]);
-  // Cleared from outside ("Clear filters").
-  useEffect(() => {
-    if (value !== told.current) {
-      told.current = value;
-      setText(value);
-    }
-  }, [value]);
+  const { text, type } = useSearchBox(value, onSearch);
 
   return (
     <label
@@ -49,7 +33,7 @@ export function SearchField({
         type="search"
         value={text}
         maxLength={100}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => type(event.target.value)}
         // In a dialog, Enter would press its main button.
         onKeyDown={(event) => {
           if (event.key === "Enter") event.preventDefault();

@@ -32,7 +32,7 @@ export interface LeaveGuardProps {
 /** The move the question stopped, to make again as the same kind. */
 type StoppedMove =
   | { kind: "push" | "replace"; location: Location }
-  | { kind: "pop"; delta: number };
+  | { kind: "pop"; index: number | null };
 
 /** React Router's place in the tab's history, kept in each entry. */
 function historyIndex(): number | null {
@@ -111,7 +111,7 @@ export function LeaveGuard({
     leavingRef.current = false;
   }, [pathname]);
   useEffect(() => {
-    // Where this entry is, to make a stopped Back or Forward again.
+    // Where this entry is, to see when a stopped Back or Forward is undone.
     indexRef.current = historyIndex();
   }, [key]);
 
@@ -126,12 +126,7 @@ export function LeaveGuard({
       return false;
     if (leavingRef.current || !active || allows?.(move)) return false;
     if (historyAction === "POP") {
-      const from = indexRef.current;
-      const to = historyIndex();
-      stoppedRef.current = {
-        kind: "pop",
-        delta: from !== null && to !== null && to !== from ? to - from : -1,
-      };
+      stoppedRef.current = { kind: "pop", index: historyIndex() };
     } else {
       stoppedRef.current = {
         kind: historyAction === "REPLACE" ? "replace" : "push",
@@ -177,7 +172,16 @@ export function LeaveGuard({
     setLeavingFrom(pathname);
     if (!stopped) return;
     if (stopped.kind === "pop") {
-      void navigate(stopped.delta);
+      // Counted now, not when it was stopped: the panel under the dialog may
+      // have its own Back entry again, or not yet. That is given back in a
+      // frame asked for before this one.
+      window.requestAnimationFrame(() => {
+        const from = historyIndex();
+        const to = stopped.index;
+        void navigate(
+          from !== null && to !== null && to !== from ? to - from : -1,
+        );
+      });
       return;
     }
     const { pathname: to, search, hash, state } = stopped.location;

@@ -1,3 +1,4 @@
+import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
 import { AtIcon as At } from "@phosphor-icons/react/At";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
@@ -19,6 +20,7 @@ import type { ChatThread, OutgoingMessage } from "../services/chat";
 import { StorageFullNotice } from "../storage/StorageFullNotice";
 import { useHasMouse } from "./useHasMouse";
 import { dayLabel, sameDay } from "./chatFormat";
+import { LOST_PHOTO } from "./ChatImage";
 import { DAY_PILL } from "./chatTheme";
 import { useFloatingDayChip } from "./useFloatingDayChip";
 import { FailedMark } from "./BubbleMeta";
@@ -190,7 +192,11 @@ function asMessage(
       height: file.height ?? null,
       durationMs: file.durationMs ?? null,
       waveform: file.waveform ?? null,
-      url: file.previewUrl ?? "blob:pending",
+      url:
+        file.previewUrl ??
+        (file.kind === "image" && outgoing.status === "failed"
+          ? LOST_PHOTO
+          : "blob:pending"),
     })),
     pinned: false,
     createdAt: outgoing.createdAt,
@@ -216,9 +222,12 @@ export function MessageList({
   onRetry,
   onDiscard,
   typing = [],
+  recording = false,
 }: {
   /** Who is typing now: a bubble of moving dots under the last message. */
   typing?: readonly string[];
+  /** Those people are recording a voice message: a microphone, not dots. */
+  recording?: boolean;
   /** The chat shown, for where it was left (see `leftAt`). */
   roomId: string;
   thread: ChatThread;
@@ -696,8 +705,13 @@ export function MessageList({
   rows.forEach((message, index) => {
     const previous = rows[index - 1];
     if (!previous || !sameDay(previous.createdAt, message.createdAt)) {
+      // By its date, not its first message: sending that one, or loading
+      // earlier ones of the day, must not draw the whole day anew. (A wrong
+      // device clock can open one date twice.)
+      const date = new Date(message.createdAt).toDateString();
+      const again = days.filter((day) => day.key.startsWith(date)).length;
       days.push({
-        key: rowKey(message),
+        key: again ? `${date} ${again}` : date,
         label: dayLabel(message.createdAt),
         start: index,
       });
@@ -830,8 +844,10 @@ export function MessageList({
                 role="status"
                 aria-label={
                   ctx.isGroup
-                    ? `${typing.slice(0, 2).join(", ")} typing`
-                    : "Typing"
+                    ? `${typing.slice(0, 2).join(", ")} ${recording ? "recording audio" : "typing"}`
+                    : recording
+                      ? "Recording audio"
+                      : "Typing"
                 }
               >
                 {ctx.isGroup ? (
@@ -841,11 +857,17 @@ export function MessageList({
                       : `${typing.slice(0, 2).join(", ")}${typing.length > 2 ? " +" + (typing.length - 2) : ""}`}
                   </span>
                 ) : null}
-                <span className="chat-typing-dots" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
+                {recording ? (
+                  <span className="chat-recording-mic" aria-hidden="true">
+                    <Microphone size={20} weight="fill" />
+                  </span>
+                ) : (
+                  <span className="chat-typing-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                )}
               </div>
             </div>
           ) : null}

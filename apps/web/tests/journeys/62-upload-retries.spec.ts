@@ -4,6 +4,7 @@
  * says so and offers Retry; a failed replacement offers to send the new file
  * again, never to "Retry Transcoding" the old video; the bar of a video sent
  * in several parts only ever moves forward, also when a part is sent again.
+ * A small video goes up in one request, not in parts, and is sent again too.
  *
  * Storage and transcoding are outside VeoLMS: see support/videoUploadStub.ts.
  */
@@ -43,7 +44,8 @@ test("a part that storage refuses once is sent again by itself", async ({
   await academy.signInAsAdmin();
   // The first answer is a server error; the next one is fine.
   const stub = await stubVideoUpload(context, course.lessons[1]!.mediaId!, {
-    partAnswers: [503],
+    parts: 1,
+    storageAnswers: [503],
   });
 
   await chooseVideoInFirstLesson(page, course.id);
@@ -51,7 +53,41 @@ test("a part that storage refuses once is sent again by itself", async ({
   await expect(
     page.getByText("Processing", { exact: true }).first(),
   ).toBeVisible({ timeout: 60_000 });
-  expect(stub.partRequests()).toBe(2);
+  expect(stub.storageRequests()).toBe(2);
+  expect(stub.started).toEqual({ whole: 0, inParts: 1 });
+});
+
+test("a small video goes up in one request, sent again by itself or by Retry", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    status: "draft",
+    lessons: [
+      { title: "Video lesson", video: "none" },
+      { title: "Queued media fixture", video: "queued" },
+    ],
+  });
+  await academy.signInAsAdmin();
+  // A server error is tried again by itself; the 400 after it is final.
+  const stub = await stubVideoUpload(context, course.lessons[1]!.mediaId!, {
+    storageAnswers: [503, 400],
+  });
+
+  await chooseVideoInFirstLesson(page, course.id);
+
+  await expect(
+    page.getByText("Storage upload failed with status 400.").first(),
+  ).toBeVisible({ timeout: 60_000 });
+  expect(stub.storageRequests()).toBe(2);
+  await page.getByRole("button", { name: "Retry Upload" }).click();
+  await expect(
+    page.getByText("Processing", { exact: true }).first(),
+  ).toBeVisible({ timeout: 60_000 });
+  expect(stub.storageRequests()).toBe(3);
+  expect(stub.started).toEqual({ whole: 2, inParts: 0 });
 });
 
 test("an upload storage refuses for good says so, and Retry sends it again", async ({
@@ -69,7 +105,8 @@ test("an upload storage refuses for good says so, and Retry sends it again", asy
   });
   await academy.signInAsAdmin();
   await stubVideoUpload(context, course.lessons[1]!.mediaId!, {
-    partAnswers: [400],
+    parts: 1,
+    storageAnswers: [400],
   });
 
   await chooseVideoInFirstLesson(page, course.id);
@@ -98,7 +135,8 @@ test("a failed replacement offers to send the new file again, not Retry Transcod
   });
   await academy.signInAsAdmin();
   await stubVideoUpload(context, course.lessons[1]!.mediaId!, {
-    partAnswers: [400],
+    parts: 1,
+    storageAnswers: [400],
   });
 
   await chooseVideoInFirstLesson(page, course.id);
@@ -159,7 +197,7 @@ test("the bar never goes back when a part is sent again by itself", async ({
   });
   await academy.signInAsAdmin();
   // Parts 1 to 3 arrive at once; part 4 is half sent when storage refuses it.
-  await stubVideoUpload(context, course.lessons[1]!.mediaId!, {
+  const stub = await stubVideoUpload(context, course.lessons[1]!.mediaId!, {
     parts: 4,
     slowPart: { part: 4, answers: [503], delayMs: 1_500 },
   });
@@ -171,6 +209,7 @@ test("the bar never goes back when a part is sent again by itself", async ({
     page.getByText("Processing", { exact: true }).first(),
   ).toBeVisible({ timeout: 60_000 });
   expectNeverBack(await barNumbers());
+  expect(stub.started).toEqual({ whole: 0, inParts: 1 });
 });
 
 test("the bar never goes back after Retry either", async ({
@@ -188,7 +227,7 @@ test("the bar never goes back after Retry either", async ({
   });
   await academy.signInAsAdmin();
   // Part 4 is refused for good after it was half sent; Retry then works.
-  await stubVideoUpload(context, course.lessons[1]!.mediaId!, {
+  const stub = await stubVideoUpload(context, course.lessons[1]!.mediaId!, {
     parts: 4,
     slowPart: { part: 4, answers: [400], delayMs: 1_500 },
   });
@@ -204,4 +243,5 @@ test("the bar never goes back after Retry either", async ({
     page.getByText("Processing", { exact: true }).first(),
   ).toBeVisible({ timeout: 60_000 });
   expectNeverBack(await barNumbers());
+  expect(stub.started).toEqual({ whole: 0, inParts: 1 });
 });

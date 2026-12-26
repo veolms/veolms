@@ -53,6 +53,7 @@ import {
   useLeaveChat,
   useRefreshChatRooms,
   useStarredMessages,
+  useIsRecording,
   useTypingNames,
   useUpdateMyChatState,
 } from "../services/chat";
@@ -92,6 +93,11 @@ import { blockQuestion, leaveGroupQuestion } from "./chatQuestions";
 type Filter = "all" | "unread" | "courses" | "direct" | "requests";
 export type ListPanel =
   "chats" | "archived" | "new" | "newGroup" | "starred" | "settings" | "groups";
+
+/** One line is shown, so only the start is formatted: a very long draft
+    took seconds to go through. */
+const draftPreview = (draft: string) =>
+  plainPreview(draft.trimStart().slice(0, 300));
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "all", label: "All" },
@@ -385,7 +391,7 @@ export function ChatList({
               <VeoAgentStartRow
                 listedRoomIds={listedRoomIds}
                 onOpen={onSelect}
-                onError={onToast}
+                onStart={onStartDirect}
               />
             </>
           ) : null}
@@ -574,6 +580,7 @@ function ChatRow({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [choosingMute, setChoosingMute] = useState(false);
   const typing = useTypingNames(room.id);
+  const doing = useIsRecording(room.id) ? "recording audio…" : "typing…";
   // An unsent message shows instead of the last one (WhatsApp, Telegram).
   const draft = useChatDraft(room.id);
   const draftVoice = useChatDraftVoice(room.id);
@@ -774,8 +781,8 @@ function ChatRow({
             {typing.length > 0 ? (
               <span className="min-w-0 flex-1 truncate font-medium text-(--accent-ink)">
                 {room.kind === "direct"
-                  ? "typing…"
-                  : `${typing[0]!.split(" ")[0]} is typing…`}
+                  ? doing
+                  : `${typing[0]!.split(" ")[0]} is ${doing}`}
               </span>
             ) : (
               <>
@@ -809,7 +816,7 @@ function ChatRow({
                             className="mr-[3px] inline align-[-2px]"
                           />
                           {draft
-                            ? plainPreview(draft)
+                            ? draftPreview(draft)
                             : waitingFilesLabel(draftFiles)}
                         </>
                       ) : draftVoice ? (
@@ -822,7 +829,7 @@ function ChatRow({
                           Voice message, {formatDuration(draftVoice.durationMs)}
                         </>
                       ) : (
-                        plainPreview(draft!)
+                        draftPreview(draft!)
                       )}
                     </>
                   ) : (
