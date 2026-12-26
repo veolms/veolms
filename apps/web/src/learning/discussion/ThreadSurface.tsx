@@ -1220,7 +1220,12 @@ export function ThreadSurface({
           className="py-4 text-center text-xs text-(--muted)"
           data-testid="learning-feed-end"
         >
-          You’ve reached the end.
+          {!online &&
+          entryFilter === "all" &&
+          (capabilities.allowComments || capabilities.allowQa) &&
+          entries.every((entry) => entry.entryKind === "note")
+            ? "Comments need the internet."
+            : "You’ve reached the end."}
         </p>
       )}
       {entries.length === 0 && (
