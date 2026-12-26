@@ -812,8 +812,9 @@ export function MessageList({
           ))}
           {typing.length > 0 ? (
             <div className="mt-2.5 flex px-2 sm:px-3" aria-live="polite">
+              {/* The leaf of a received message (MessageBubble). */}
               <div
-                className="relative rounded-lg rounded-tl-none bg-(--chat-in) px-3 py-2.5 shadow-[0_1px_0.5px_rgb(0_0_0/0.13)]"
+                className="rounded-[20px] rounded-tl-[6px] bg-(--chat-in) px-3.5 py-3"
                 role="status"
                 aria-label={
                   ctx.isGroup
@@ -821,13 +822,6 @@ export function MessageList({
                     : "Typing"
                 }
               >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 8 13"
-                  className="absolute top-0 -left-2 h-3.25 w-2 -scale-x-100 fill-(--chat-in)"
-                >
-                  <path d="M0 0h8L1.5 9.5C1 10.3 0 10 0 9z" />
-                </svg>
                 {ctx.isGroup ? (
                   <span className="mb-1 block max-w-48 truncate text-[0.72rem] font-semibold text-(--accent-ink)">
                     {typing.length === 1
