@@ -2,6 +2,7 @@ import {
   getOfflineDataProvider,
   type OfflineDataProvider,
 } from "@veolms/web-core";
+import { isClientError } from "./api-error";
 
 /**
  * Whether a request failed because there was no network: the app client's
@@ -36,3 +37,16 @@ export async function withOfflineFallback<T>(
     return kept as T;
   }
 }
+
+/**
+ * For a query with an offline fallback. It runs even while the browser says
+ * there is no network, and then is not retried: react-query holds a retry
+ * until the network is back, so a missing copy would load for ever.
+ */
+export const OFFLINE_FALLBACK_QUERY = {
+  networkMode: "offlineFirst" as const,
+  retry: (failureCount: number, error: unknown) =>
+    failureCount < 1 &&
+    !isClientError(error) &&
+    !(isNetworkFailure(error) && !navigator.onLine),
+};
