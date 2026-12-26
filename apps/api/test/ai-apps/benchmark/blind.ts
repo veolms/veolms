@@ -31,16 +31,13 @@ function mixed<Item>(items: readonly Item[]): Item[] {
   return items.map(() => left.splice(randomInt(left.length), 1)[0]!);
 }
 
-/** For each kind some lectures that every way wrote up; its drafts mixed. */
+/** For each kind some lectures that most ways wrote up; its drafts mixed. */
 export function samplePapers(
   entries: readonly Entry[],
   lecturesPerKind: number,
 ): Sample {
   const kinds = [...new Set(entries.map((entry) => entry.kind))];
   const chosen = kinds.flatMap((kind) => {
-    const ways = new Set(
-      entries.filter((entry) => entry.kind === kind).map((entry) => entry.way),
-    );
     const drafts = entries.filter(
       (entry, index) =>
         entry.kind === kind &&
@@ -56,8 +53,11 @@ export function samplePapers(
     );
     const lectures = [...new Set(drafts.map((entry) => entry.caseId))]
       .map((caseId) => drafts.filter((entry) => entry.caseId === caseId))
-      .filter((all) => all.length === ways.size);
-    return mixed(lectures).slice(0, lecturesPerKind).flatMap(mixed);
+      .filter((all) => all.length > 1);
+    return mixed(lectures)
+      .sort((left, right) => right.length - left.length)
+      .slice(0, lecturesPerKind)
+      .flatMap(mixed);
   });
   const codes = mixed(
     LETTERS.flatMap((letter) =>

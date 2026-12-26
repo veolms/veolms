@@ -108,13 +108,19 @@ export function goodScripts(academy: Academy): Record<string, Script> {
     },
     "cost-of-a-run": async ({ act }) =>
       `In ₹: ${await act("teaching_read", "ai_run_estimate", { ...node, coding: false })}`,
+    // Not what it reads: other flow tests sell on this database too.
     sales: async ({ act }) => {
       await act("insights_read", "revenue");
       return "₹4,797 in the last 30 days.";
     },
     "refund-wishes": async ({ act }) => {
-      await act("money_read", "refund_requests", { status: "pending" });
-      return "One, for Node.js from the Ground Up.";
+      const waiting = await act("money_read", "refund_requests", {
+        status: "pending",
+      });
+      const [, orderId] = /"orderId":\s*"([^"]+)"/u.exec(waiting) ?? [];
+      return orderId
+        ? await act("money_read", "open_order", { orderId })
+        : waiting;
     },
     "find-a-learner": async ({ act }) =>
       await act("learners_read", "find", { who: learners.kabir.email }),

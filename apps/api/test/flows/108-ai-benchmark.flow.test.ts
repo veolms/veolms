@@ -505,6 +505,14 @@ await test("the rating page hides which way made a draft, and the ratings find i
     (one) => one.kind === "quiz" || one.way === "A" || one.way === "D",
   );
   assert.equal(samplePapers(fewer, 1).papers.length, 6);
+  // By its title alone an AI often writes nothing: the others are still rated.
+  const refused = entries.map((one) =>
+    one.way === "A" ? { ...one, input: null } : one,
+  );
+  assert.equal(samplePapers(refused, 1).papers.length, 6);
+  // Nothing to put side by side: no page.
+  const alone = refused.filter((one) => one.way === "A" || one.way === "D");
+  assert.equal(samplePapers(alone, 1).papers.length, 0);
 });
 
 await test("what a draft says cannot run in the rating page", () => {

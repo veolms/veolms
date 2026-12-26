@@ -217,7 +217,9 @@ if (left.some((run) => !isDone(done.entries, run.id)))
     "Not all of it is done. Start it again with the same options: what is done is not paid again.",
   );
 console.info(
-  `The report: ${file("report.md")}. To rate drafts blind: ${file("rate-these.html")}`,
+  existsSync(file("rate-these.html"))
+    ? `The report: ${file("report.md")}. To rate drafts blind: ${file("rate-these.html")}`
+    : `The report: ${file("report.md")}. No lecture has two drafts to rate side by side.`,
 );
 await mcp.close();
 await flow.close();

@@ -250,11 +250,25 @@ export async function seedAcademy(
     .updateTable("orders")
     .set({ invoice_pdf_key: "invoices/sample.pdf" })
     .execute();
-  ok(
-    await riya.client.post(`/v1/orders/${orders.riya}/refund-requests`, {
+  // Asked in the app it is paid back at once; one that staff must answer waits.
+  await db
+    .insertInto("refund_requests")
+    .values({
+      id: crypto.randomUUID(),
+      order_id: orders.riya,
+      user_id: riya.userId,
       reason: "Riya here, I bought it twice by mistake.",
-    }),
-  );
+      status: "pending",
+    })
+    .execute();
+  // The tasks count on it: 1,999 + 799 + 1,999 rupees sold.
+  const paid = await db
+    .selectFrom("orders")
+    .select("id")
+    .where("id", "in", Object.values(orders))
+    .where("status", "=", "paid")
+    .execute();
+  assert.equal(paid.length, 3, "an order of the made-up academy is not paid");
 
   // A quiz learners take, with one wrong try.
   const quiz = ok(
