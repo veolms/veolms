@@ -362,7 +362,12 @@ function TaskView({
   return (
     <div className="flex flex-col gap-4">
       <UnsavedPanelGuard unsaved={!unchanged} allows={allows} />
-      <div ref={topRef} aria-hidden="true" className="relative -top-3 -mb-4" />
+      {/* Has a height, or the window cannot follow it while a sheet rises. */}
+      <div
+        ref={topRef}
+        aria-hidden="true"
+        className="relative -top-3 -mb-[17px] h-px"
+      />
       <header className="flex flex-col gap-2">
         <div className="flex items-start gap-2">
           <h2 className="m-0 min-w-0 flex-1 text-xl leading-snug font-bold tracking-[-0.02em] text-(--text) [overflow-wrap:anywhere]">
