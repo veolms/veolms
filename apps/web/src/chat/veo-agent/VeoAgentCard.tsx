@@ -19,7 +19,7 @@ import {
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
-import { Button } from "../../components/Button";
+import { Button, buttonClassName } from "../../components/Button";
 import { getApiError } from "../../lib/api-error";
 import { cn } from "../../lib/utils";
 import {
@@ -167,10 +167,16 @@ function EditForm({
 
   const categoryOptions = isTask
     ? taskCategories.map((one) => [one, titleCase(one)] as const)
-    : (draft.ticketKind === "feedback"
-        ? FEEDBACK_CATEGORY_ORDER
-        : PROBLEM_CATEGORY_ORDER
-      ).map((one) => [one, SUPPORT_CATEGORIES[one].label] as const);
+    : // Every type, problems first: picking one of the other kind turns a
+      // report into feedback, or back.
+      [...PROBLEM_CATEGORY_ORDER, ...FEEDBACK_CATEGORY_ORDER].map(
+        (one) => [one, SUPPORT_CATEGORIES[one].label] as const,
+      );
+  // Feedback has no priority.
+  const showPriority =
+    draft.priority !== null &&
+    (isTask ||
+      (PROBLEM_CATEGORY_ORDER as readonly string[]).includes(category));
 
   const save = () => {
     const body: VeoAgentEditRequest = {};
@@ -180,8 +186,7 @@ function EditForm({
     if (description !== text) body.description = description;
     if (category !== draft.category)
       body.category = category as VeoAgentEditRequest["category"];
-    if (draft.priority !== null && priority !== draft.priority)
-      body.priority = priority;
+    if (showPriority && priority !== draft.priority) body.priority = priority;
     if (isTask) {
       const was = draft.assignee?.id ?? NOBODY;
       if (assignee !== was)
@@ -234,7 +239,7 @@ function EditForm({
             ariaLabel="Type"
           />
         </div>
-        {draft.priority !== null ? (
+        {showPriority ? (
           <div className="flex flex-col gap-1">
             <span className={taskLabelClasses}>Priority</span>
             <SupportSelect
@@ -351,7 +356,8 @@ function useBefore(until: string | null): boolean {
 /**
  * The Veo Agent's answer to one message: what it understood as a card
  * (a task or a support ticket) to Confirm, Edit or Cancel, a question with
- * buttons, or what was made with a link and Undo. Nothing exists until
+ * buttons, or what was made: a task with a link and Undo, a support ticket
+ * with a button that opens it. Nothing exists until
  * Confirm; the agent only reads and proposes.
  */
 export function VeoAgentCard({
@@ -608,13 +614,24 @@ export function VeoAgentCard({
         </p>
       ) : null}
 
-      {card.state === "confirmed" && card.result ? (
+      {card.state === "confirmed" && card.result?.kind === "ticket" ? (
+        // A ticket the team already has is not taken back from here.
+        <div>
+          <Link
+            to={card.result.path}
+            className={buttonClassName({ elevation: "flat" })}
+          >
+            Open ticket
+            {card.result.number ? ` #${card.result.number}` : ""}
+          </Link>
+        </div>
+      ) : card.state === "confirmed" && card.result ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <Link
             to={card.result.path}
             className="inline-flex items-center gap-1.5 text-[0.88rem] font-semibold text-(--accent-ink) hover:underline"
           >
-            {card.result.kind === "task" ? "Open task" : "Open ticket"}
+            Open task
             {card.result.number ? ` #${card.result.number}` : ""}
           </Link>
           {canUndo ? (

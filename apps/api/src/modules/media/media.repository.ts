@@ -425,12 +425,17 @@ export async function insertVideoJob(
     .values({
       status: "queued",
       ...rest,
+      // The time left is worked out from here (processing-estimate.ts).
+      ...(rest.status === "processing" ? { started_at: new Date() } : {}),
       video_metadata: video_metadata
         ? JSON.stringify(video_metadata)
         : undefined,
     })
     .execute();
 }
+
+/** Keeps a job's first start, or makes it now. */
+const startedByNow = () => sql<Date>`coalesce(started_at, ${new Date()})`;
 
 export async function updateVideoJobStatus(
   database: Kysely<Database>,
@@ -446,6 +451,9 @@ export async function updateVideoJobStatus(
     .updateTable("video_jobs")
     .set({
       ...values,
+      ...(values.status === "processing" ? { started_at: startedByNow() } : {}),
+      // Queued again: its next run is timed from its own start.
+      ...(values.status === "queued" ? { started_at: null } : {}),
       updated_at: new Date(),
     })
     .where("id", "=", jobId)
@@ -466,6 +474,7 @@ export async function markVideoJobProcessing(
     .set({
       status: sql<VideoJobStatus>`case when status = 'ready' then 'ready' else 'processing' end`,
       progress_percent: progressPercent,
+      started_at: startedByNow(),
       error_message: null,
       updated_at: new Date(),
     })

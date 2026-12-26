@@ -677,11 +677,14 @@ export function createTasksService({
   /**
    * Makes a task from a chat message the person is in: its text becomes the
    * description, its files come along by reference. A message has one task:
-   * asking again answers the existing one.
+   * asking again answers the existing one. `alsoSeqs`: other messages of
+   * that chat whose files come along too (the agent's: a voice message
+   * saying what a photo sent before it is about).
    */
   async function createFromMessage(
     userId: string,
     body: TaskFromMessageRequest,
+    alsoSeqs: readonly number[] = [],
   ): Promise<{ detail: TaskDetailResponse; created: boolean }> {
     if (!(await access.isTeamMember(userId))) throw forbidden();
     assertRealDay(body.dueOn);
@@ -757,7 +760,9 @@ export function createTasksService({
           to: people.get(assigneeId)?.name ?? null,
         });
       }
-      await repository.copyChatFilesToTask(trx, id, body.roomId, body.seq);
+      for (const seq of [body.seq, ...alsoSeqs]) {
+        await repository.copyChatFilesToTask(trx, id, body.roomId, seq);
+      }
       await taskNotes.assigned(trx, {
         taskId: id,
         title,

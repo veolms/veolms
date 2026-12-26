@@ -38,7 +38,6 @@ import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
 import { FunnelIcon as Funnel } from "@phosphor-icons/react/Funnel";
 import { GlobeIcon as Globe } from "@phosphor-icons/react/Globe";
 import { LockIcon as Lock } from "@phosphor-icons/react/Lock";
-import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { NoteIcon as Note } from "@phosphor-icons/react/Note";
 import { PaperPlaneTiltIcon as PaperPlaneTilt } from "@phosphor-icons/react/PaperPlaneTilt";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
@@ -85,10 +84,6 @@ import {
   DrawerTitle,
 } from "../components/ui/drawer";
 import {
-  SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
-  SearchShortcutHint,
-} from "../searchShortcut";
-import {
   adaptDiscussionWorkspaceItem,
   type DiscussionWorkspaceCard,
 } from "./discussions-workspace.adapter";
@@ -107,10 +102,16 @@ import {
 import { DiscussionWorkspaceListRow } from "./DiscussionWorkspaceRow";
 import { isRightPanelShortcut } from "../keyboardShortcuts";
 import { DiscussionWorkspacePanel } from "./DiscussionWorkspacePanel";
-import { getReactionConfig } from "../learning/reactions/reactionConstants";
+import { ReactionIcon } from "../learning/reactions/ReactionIcon";
 import { WhoReactedModal } from "../learning/reactions/WhoReactedModal";
 import { useSettingsTabShortcuts } from "../settings/useSettingsTabShortcuts";
 import { DiscussionCourseThumbnailsContext } from "./DiscussionCourseThumbnail";
+import {
+  DiscussionSearchField,
+  discussionSearchScopeClasses,
+  discussionTabsBesideSearchClasses,
+} from "./DiscussionSearchField";
+import { usePinnedDiscussionSearch } from "./usePinnedDiscussionSearch";
 import { useDiscussionWorkspaceReport } from "./useDiscussionWorkspaceReport";
 import { useDiscussionWorkspaceCardLongPress } from "./useDiscussionWorkspaceCardLongPress";
 import {
@@ -195,6 +196,17 @@ const chooseDiscussionTabScrollPosition = (
     left: current.left,
     top: Math.max(stickPoint, remembered?.top ?? 0),
   };
+};
+
+/**
+ * Where new search results open: at their start, with the search and the tabs
+ * where they are. Sent to the page's top instead, the search pinned beside
+ * the tabs would leave from under the typing.
+ */
+const chooseDiscussionSearchScrollPosition = (): ApplicationScrollPosition => {
+  const current = readApplicationScrollPosition();
+  const stickPoint = getDiscussionStickPoint() ?? 0;
+  return { left: current.left, top: Math.min(current.top, stickPoint) };
 };
 
 /** The address parameter that names the discussion open in the panel. */
@@ -1216,18 +1228,9 @@ function DiscussionWorkspaceCommentCard({
             >
               {thread.topReactions && thread.topReactions.length > 0 ? (
                 <span className="mr-0.5 flex items-center -space-x-1">
-                  {thread.topReactions.slice(0, 3).map((r, i) => {
-                    const cfg = getReactionConfig(r);
-                    const RIcon = cfg.icon;
-                    return (
-                      <span
-                        key={`${r}-${i}`}
-                        className={`relative inline-flex h-4 w-4 items-center justify-center rounded-full ${cfg.colorClass}`}
-                      >
-                        <RIcon size={13} weight="fill" />
-                      </span>
-                    );
-                  })}
+                  {thread.topReactions.slice(0, 3).map((r, i) => (
+                    <ReactionIcon key={`${r}-${i}`} type={r} size={16} />
+                  ))}
                 </span>
               ) : (
                 <ThumbsUp size={15} weight="fill" aria-hidden="true" />
@@ -1598,18 +1601,9 @@ function DiscussionWorkspaceNoteCard({
             >
               {note.topReactions && note.topReactions.length > 0 ? (
                 <span className="mr-0.5 flex items-center -space-x-1">
-                  {note.topReactions.slice(0, 3).map((r, i) => {
-                    const cfg = getReactionConfig(r);
-                    const RIcon = cfg.icon;
-                    return (
-                      <span
-                        key={`${r}-${i}`}
-                        className={`relative inline-flex h-4 w-4 items-center justify-center rounded-full ${cfg.colorClass}`}
-                      >
-                        <RIcon size={13} weight="fill" />
-                      </span>
-                    );
-                  })}
+                  {note.topReactions.slice(0, 3).map((r, i) => (
+                    <ReactionIcon key={`${r}-${i}`} type={r} size={16} />
+                  ))}
                 </span>
               ) : (
                 <ThumbsUp size={15} weight="fill" aria-hidden="true" />
@@ -2138,8 +2132,10 @@ export function DiscussionsWorkspace({
     onNavigatePage(currentDiscussionPath, {
       captureScroll: !reset,
       canRestoreScroll: canRestoreDiscussionScroll,
+      chooseScrollPosition: reset
+        ? chooseDiscussionSearchScrollPosition
+        : undefined,
       exact: true,
-      resetScroll: reset,
       replace: true,
       scrollRestorationKey: destinationKey,
       sourceScrollRestorationKey: discussionRestorationKey,
@@ -2151,11 +2147,17 @@ export function DiscussionsWorkspace({
     previousEffectiveSearchRef.current = effectiveSearch;
     onNavigatePage(currentDiscussionPath, {
       captureScroll: false,
+      chooseScrollPosition: chooseDiscussionSearchScrollPosition,
       exact: true,
       replace: true,
-      resetScroll: true,
+      scrollRestorationKey: discussionRestorationKey,
     });
-  }, [currentDiscussionPath, effectiveSearch, onNavigatePage]);
+  }, [
+    currentDiscussionPath,
+    discussionRestorationKey,
+    effectiveSearch,
+    onNavigatePage,
+  ]);
 
   const navigateTab = (id: DiscussionTab) => {
     rememberDiscussionTab(id);
@@ -2165,8 +2167,10 @@ export function DiscussionsWorkspace({
     onNavigatePage(`/discussions/${id}${suffix ? `?${suffix}` : ""}`, {
       captureScroll: effectiveSearch.length === 0,
       canRestoreScroll: canRestoreDiscussionScroll,
-      chooseScrollPosition: chooseDiscussionTabScrollPosition,
-      resetScroll: effectiveSearch.length > 0,
+      chooseScrollPosition:
+        effectiveSearch.length > 0
+          ? chooseDiscussionSearchScrollPosition
+          : chooseDiscussionTabScrollPosition,
       scrollRestorationKey: getRestorationKeyForTab(id),
       sourceScrollRestorationKey: discussionRestorationKey,
     });
@@ -2382,7 +2386,10 @@ export function DiscussionsWorkspace({
       captureScroll: effectiveSearch.length === 0,
       canRestoreScroll: canRestoreDiscussionScroll,
       exact: true,
-      resetScroll: effectiveSearch.length > 0,
+      chooseScrollPosition:
+        effectiveSearch.length > 0
+          ? chooseDiscussionSearchScrollPosition
+          : undefined,
       replace: true,
       scrollRestorationKey: getRestorationKeyForTab(activeTab, {
         courseId: normalizedCourseId,
@@ -2466,7 +2473,10 @@ export function DiscussionsWorkspace({
       captureScroll: effectiveSearch.length === 0,
       canRestoreScroll: canRestoreDiscussionScroll,
       exact: true,
-      resetScroll: effectiveSearch.length > 0,
+      chooseScrollPosition:
+        effectiveSearch.length > 0
+          ? chooseDiscussionSearchScrollPosition
+          : undefined,
       replace: true,
       scrollRestorationKey: destinationKey,
       sourceScrollRestorationKey: discussionRestorationKey,
@@ -2704,6 +2714,9 @@ export function DiscussionsWorkspace({
   }, [cards, isWorkspacePending, openPanel, openPanelCard, tabSwitchPending]);
   // The sticky tabs and filters' height, for the list's minimum height.
   const stickyRegionRef = useRef<HTMLDivElement>(null);
+  const hubRef = useRef<HTMLDivElement>(null);
+  const headerEndRef = useRef<HTMLDivElement>(null);
+  usePinnedDiscussionSearch(hubRef, headerEndRef, tablistRef);
   const [stickyRegionHeight, setStickyRegionHeight] = useState(0);
   useEffect(() => {
     const region = stickyRegionRef.current;
@@ -3155,7 +3168,8 @@ export function DiscussionsWorkspace({
     <SearchHighlightProvider value={effectiveSearch}>
       <div className="flex min-w-0 items-start">
         <div
-          className={`discussion-hub min-w-0 flex-1 ${elevatedCardTokenScopeClasses}`}
+          ref={hubRef}
+          className={`discussion-hub min-w-0 flex-1 ${discussionSearchScopeClasses} ${elevatedCardTokenScopeClasses}`}
           data-discussion-hub-page=""
           style={
             {
@@ -3165,43 +3179,38 @@ export function DiscussionsWorkspace({
           aria-labelledby="discussions-title"
         >
           <header className="discussion-hub__header">
-            <div>
+            <div className="min-w-0 min-[781px]:pr-[max(188px,min(448px,calc(100%-230px)))]">
               <h1 id="discussions-title">Discussions</h1>
-              <p>All your discussions in one place.</p>
+              <p className="truncate">All your discussions in one place.</p>
             </div>
-            <label className="discussion-hub__search">
-              <MagnifyingGlass size={19} aria-hidden="true" />
-              <span className="sr-only">Search discussions</span>
-              <input
-                id="workspace-discussions-search-input"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={
-                  isQnaTab
-                    ? "Search your questions..."
-                    : isCommentsTab
-                      ? "Search your comments..."
-                      : isNotesTab
-                        ? "Search your notes..."
-                        : isMentionsTab
-                          ? "Search mentions..."
-                          : isFollowingTab
-                            ? "Search followed discussions..."
-                            : isBookmarksTab
-                              ? "Search bookmarks"
-                              : "Search discussions by title or keyword..."
-                }
-                data-search-shortcut-target
-                aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
-              />
-              <SearchShortcutHint />
-            </label>
           </header>
+          <DiscussionSearchField
+            value={query}
+            onChange={setQuery}
+            placeholder={
+              isQnaTab
+                ? "Search your questions..."
+                : isCommentsTab
+                  ? "Search your comments..."
+                  : isNotesTab
+                    ? "Search your notes..."
+                    : isMentionsTab
+                      ? "Search mentions..."
+                      : isFollowingTab
+                        ? "Search followed discussions..."
+                        : isBookmarksTab
+                          ? "Search bookmarks"
+                          : "Search discussions by title or keyword..."
+            }
+          />
+          {/* Where the header ends: it scrolls with the page, so it tells
+              where the tabs stick and when the search joins them. */}
+          <div ref={headerEndRef} aria-hidden="true" className="-mb-px h-px" />
 
           <div ref={stickyRegionRef} className="discussion-hub__sticky-region">
             <nav
               ref={tablistRef}
-              className="discussion-hub__tabs page-tabs"
+              className={`discussion-hub__tabs page-tabs ${discussionTabsBesideSearchClasses}`}
               aria-label="Discussion views"
               role="tablist"
             >

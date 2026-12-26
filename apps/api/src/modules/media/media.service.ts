@@ -482,6 +482,8 @@ const VEO_MEDIA_ENCODING = new Set([
   "ready",
 ]);
 const VEO_MEDIA_PROGRESS_EVERY_MS = 3_000;
+/** How long a learner's page waits for the percentage before going without. */
+const VEO_MEDIA_PROGRESS_WAIT_MS = 2_000;
 
 /** A video is asked about once no event came for this long, … */
 const VEO_MEDIA_CHECK_AFTER_MS = 2 * 60_000;
@@ -2040,6 +2042,63 @@ export function createMediaService({
   }
 
   /**
+   * How far a job is: what is stored, or for a video Veo Media is encoding,
+   * its own percentage, asked for at most every few seconds and stored.
+   */
+  async function readVideoJobPercent(
+    videoId: string,
+    job: {
+      job_id: string | null;
+      job_status: string | null;
+      progress_percent: number | string | null;
+      veo_media_video_id: string | null;
+    },
+  ): Promise<number> {
+    const stored = Number(job.progress_percent ?? 0);
+    if (!veoMedia || !job.veo_media_video_id || !job.job_id) return stored;
+    if (!VEO_MEDIA_ENCODING.has(job.job_status ?? "")) {
+      veoMediaProgressAskedAt.delete(videoId);
+      return stored;
+    }
+    if (
+      Date.now() - (veoMediaProgressAskedAt.get(videoId) ?? 0) <
+      VEO_MEDIA_PROGRESS_EVERY_MS
+    ) {
+      return stored;
+    }
+    veoMediaProgressAskedAt.set(videoId, Date.now());
+    // Up to 99: only the ready webhook says every size is in.
+    const percent = await veoMedia.getProgress(job.veo_media_video_id).then(
+      ({ percent }) => Math.min(99, Math.floor(Number(percent))),
+      () => Number.NaN,
+    );
+    if (!(percent > stored)) return stored;
+    await mediaRepo.raiseVideoJobProgress(database, job.job_id, percent);
+    return percent;
+  }
+
+  /** The same for a learner's page, which a slow or failed read never holds up. */
+  async function readVideoJobPercentSoon(
+    videoId: string,
+    job: Parameters<typeof readVideoJobPercent>[1],
+  ): Promise<number> {
+    const stored = Number(job.progress_percent ?? 0);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        readVideoJobPercent(videoId, job),
+        new Promise<number>((resolve) => {
+          timer = setTimeout(resolve, VEO_MEDIA_PROGRESS_WAIT_MS, stored);
+        }),
+      ]);
+    } catch {
+      return stored;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * Fetches transcoding progress for a video asset.
    */
   async function getVideoJobProgress(
@@ -2072,31 +2131,7 @@ export function createMediaService({
     }
 
     const status = progress.job_status;
-    let progressPercent = Number(progress.progress_percent ?? 0);
-    const veoMediaVideoId = progress.veo_media_video_id;
-    if (veoMedia && veoMediaVideoId) {
-      if (!VEO_MEDIA_ENCODING.has(status)) {
-        veoMediaProgressAskedAt.delete(videoId);
-      } else if (
-        Date.now() - (veoMediaProgressAskedAt.get(videoId) ?? 0) >=
-        VEO_MEDIA_PROGRESS_EVERY_MS
-      ) {
-        veoMediaProgressAskedAt.set(videoId, Date.now());
-        // Up to 99: only the ready webhook says every size is in.
-        const percent = await veoMedia.getProgress(veoMediaVideoId).then(
-          ({ percent }) => Math.min(99, Math.floor(Number(percent))),
-          () => Number.NaN,
-        );
-        if (percent > progressPercent) {
-          await mediaRepo.raiseVideoJobProgress(
-            database,
-            progress.job_id,
-            percent,
-          );
-          progressPercent = percent;
-        }
-      }
-    }
+    const progressPercent = await readVideoJobPercent(videoId, progress);
 
     if (status === "completed" && progress.media_status !== "ready") {
       await mediaRepo.updateMediaAssetStatus(database, videoId, "ready");
@@ -2227,10 +2262,15 @@ export function createMediaService({
       // Told how far along it is, so the learner sees an estimate and not
       // just "check back later".
       const job = await mediaRepo.findVideoJobProgress(database, mediaId);
-      const percent = Math.max(
-        0,
-        Math.min(100, Math.floor(Number(job?.progress_percent ?? 0))),
-      );
+      const percent = job
+        ? Math.max(
+            0,
+            Math.min(
+              100,
+              Math.floor(await readVideoJobPercentSoon(mediaId, job)),
+            ),
+          )
+        : 0;
       throw new AppError(
         409,
         "MEDIA_NOT_READY",

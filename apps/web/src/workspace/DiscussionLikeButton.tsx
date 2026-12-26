@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState, useEffect } from "react";
+import { useLayoutEffect, useRef, type MouseEvent } from "react";
 import type { DiscussionReactionType } from "@veolms/contracts";
 import { ThumbsUpIcon as ThumbsUp } from "@phosphor-icons/react/ThumbsUp";
 import {
@@ -7,7 +7,12 @@ import {
   prefersReducedMotion,
 } from "../components/likeFeedback";
 import { getReactionConfig } from "../learning/reactions/reactionConstants";
+import { ReactionIcon } from "../learning/reactions/ReactionIcon";
 import { ReactionPicker } from "../learning/reactions/ReactionPicker";
+import {
+  reactionPressClasses,
+  useReactionPress,
+} from "../learning/reactions/useReactionPress";
 
 /**
  * The like button of the Discussions page: the thumb and the count alone
@@ -28,15 +33,8 @@ export function DiscussionLikeButton({
   noun?: string;
   iconSize?: number;
 }) {
-  const [showPicker, setShowPicker] = useState(false);
-  const [keyboardFocusedPicker, setKeyboardFocusedPicker] = useState(false);
-  const hoverTimer = useRef<number | undefined>(undefined);
-  const closeTimer = useRef<number | undefined>(undefined);
-  const touchStartPos = useRef<{ x: number; y: number } | null>(null);
-  const isTouchRef = useRef(false);
-  const touchMovedRef = useRef(false);
-
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   const iconRef = useRef<HTMLSpanElement>(null);
   const numberRef = useRef<HTMLSpanElement>(null);
   const rollRef = useRef<"up" | "down" | null>(null);
@@ -46,7 +44,6 @@ export function DiscussionLikeButton({
     userReaction ?? (liked ? "like" : null);
   const isReacted = Boolean(activeReaction);
   const activeConfig = getReactionConfig(activeReaction);
-  const ActiveIcon = isReacted ? activeConfig.icon : ThumbsUp;
 
   // The number rolls in from below when it goes up and from above when it
   // goes down, after the press that changed it.
@@ -66,83 +63,11 @@ export function DiscussionLikeButton({
     );
   }, [shown]);
 
-  useEffect(() => {
-    return () => {
-      window.clearTimeout(hoverTimer.current);
-      window.clearTimeout(closeTimer.current);
-    };
-  }, []);
-
-  const handleMouseEnter = () => {
-    window.clearTimeout(closeTimer.current);
-    window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => {
-      setShowPicker(true);
-    }, 280);
-  };
-
-  const handleMouseLeave = () => {
-    window.clearTimeout(hoverTimer.current);
-    closeTimer.current = window.setTimeout(() => {
-      setShowPicker(false);
-    }, 250);
-  };
-
-  const handlePickerMouseEnter = () => {
-    window.clearTimeout(closeTimer.current);
-  };
-
-  const handlePickerMouseLeave = () => {
-    setShowPicker(false);
-  };
-
-  const handleTouchStart = (e: React.TouchEvent<HTMLButtonElement>) => {
-    const touch = e.touches[0];
-    if (!touch) return;
-    touchStartPos.current = { x: touch.clientX, y: touch.clientY };
-    touchMovedRef.current = false;
-    isTouchRef.current = true;
-  };
-
-  const handleTouchMove = (e: React.TouchEvent<HTMLButtonElement>) => {
-    if (!touchStartPos.current) return;
-    const touch = e.touches[0];
-    if (!touch) return;
-    const dx = Math.abs(touch.clientX - touchStartPos.current.x);
-    const dy = Math.abs(touch.clientY - touchStartPos.current.y);
-    if (dx > 10 || dy > 10) {
-      touchMovedRef.current = true;
-      touchStartPos.current = null;
-    }
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent<HTMLButtonElement>) => {
-    if (!touchMovedRef.current && isTouchRef.current) {
-      e.preventDefault();
-      setShowPicker((prev) => !prev);
-    }
-    touchStartPos.current = null;
-    window.setTimeout(() => {
-      isTouchRef.current = false;
-    }, 400);
-  };
-
-  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+  const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     if (e.detail > 1) return;
 
-    window.clearTimeout(hoverTimer.current);
-    window.clearTimeout(closeTimer.current);
-
-    if (isTouchRef.current) {
-      isTouchRef.current = false;
-      return;
-    }
-
-    if (showPicker) {
-      setShowPicker(false);
-      return;
-    }
+    if (press.endsHold()) return;
 
     const willLike = !liked;
     rollRef.current = willLike ? "up" : "down";
@@ -155,18 +80,9 @@ export function DiscussionLikeButton({
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setKeyboardFocusedPicker(true);
-      setShowPicker(true);
-    }
-  };
-
   const handleSelectReaction = (reaction: DiscussionReactionType) => {
-    setShowPicker(false);
-    setKeyboardFocusedPicker(false);
-    buttonRef.current?.focus();
+    press.close();
+    buttonRef.current?.focus({ preventScroll: true });
 
     if (activeReaction === reaction) {
       rollRef.current = "down";
@@ -179,17 +95,19 @@ export function DiscussionLikeButton({
     }
   };
 
+  const press = useReactionPress({
+    buttonRef,
+    rowRef,
+    onSelect: handleSelectReaction,
+  });
+
   const target = noun ? ` ${noun}` : "";
   const ariaLabel = `${liked ? `Remove ${activeConfig.label} reaction` : "Like"}${target}, ${shown} ${
     shown === 1 ? "like" : "likes"
   }`;
 
   return (
-    <div
-      className="relative inline-flex items-center"
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-    >
+    <div className="relative inline-flex items-center" {...press.hoverProps}>
       <button
         ref={buttonRef}
         type="button"
@@ -197,41 +115,35 @@ export function DiscussionLikeButton({
         aria-label={ariaLabel}
         data-comment-like
         onClick={handleClick}
-        onKeyDown={handleKeyDown}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        className={`relative tap-area inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-(--accent) ${
+        onKeyDown={press.onKeyDown}
+        className={`${reactionPressClasses} relative tap-area inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[0.8125rem] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-(--accent) ${
           isReacted
             ? activeConfig.colorClass
             : "text-(--muted) hover:text-(--text)"
         }`}
       >
         <span ref={iconRef} className="relative inline-grid place-items-center">
-          <ActiveIcon
-            size={iconSize}
-            weight={isReacted ? "fill" : "regular"}
-            aria-hidden="true"
-          />
+          {activeReaction ? (
+            <ReactionIcon type={activeReaction} size={iconSize + 2} />
+          ) : (
+            <ThumbsUp size={iconSize} className="m-px" aria-hidden="true" />
+          )}
         </span>
         <span className="text-xs font-medium sm:text-sm">
           {isReacted ? activeConfig.label : "Like"}
         </span>
       </button>
 
-      {showPicker && (
+      {press.openedBy && (
         <ReactionPicker
           anchorRef={buttonRef}
+          rowRef={rowRef}
           currentReaction={activeReaction}
+          pointedAt={press.pointedAt}
+          onPoint={press.setPointedAt}
           onSelect={handleSelectReaction}
-          onClose={() => {
-            setShowPicker(false);
-            setKeyboardFocusedPicker(false);
-            buttonRef.current?.focus();
-          }}
-          onMouseEnter={handlePickerMouseEnter}
-          onMouseLeave={handlePickerMouseLeave}
-          autoFocusFirst={keyboardFocusedPicker}
+          onClose={press.close}
+          autoFocusFirst={press.openedBy === "keyboard"}
         />
       )}
     </div>

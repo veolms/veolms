@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
+import { FULLSCREEN_LESSONS_SIZED_CLASS } from "../fullscreenLessonsDrag";
 import { resolveLearningBackgroundSurface } from "../learningPagePreview";
 import { getLearningReturnLocation } from "../learningReturnLocation";
 import {
@@ -2486,6 +2487,7 @@ export function LessonVideoPlayer({
           ? `${MINI_PLAYER_VIDEO_CORNERS_CLASS} !shadow-none`
           : fullscreenCoursePanelActive
             ? cn(
+                FULLSCREEN_LESSONS_SIZED_CLASS,
                 "border-0 !aspect-video !h-auto !max-h-full !w-(--learning-fullscreen-video-width) !max-w-none !translate-x-(--learning-fullscreen-video-offset-x) !shrink-0 !rounded-none !shadow-none [[data-fullscreen-lessons-beside=wide]_&]:!h-full [[data-fullscreen-lessons-beside=wide]_&]:!aspect-auto",
                 // `!aspect-video`: a real full screen sets `aspect-ratio: auto`
                 // on the player (player.css), which with `!h-auto` left it

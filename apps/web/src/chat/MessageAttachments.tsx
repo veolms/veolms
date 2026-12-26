@@ -141,6 +141,7 @@ export function MessageAttachments({
             src={chatService.fileUrl(attachment)}
             durationMs={attachment.durationMs}
             waveform={attachment.waveform}
+            transcript={attachment.transcript}
             outgoing={outgoing}
             readBlob={() => chatService.readFileBlob(attachment)}
           />

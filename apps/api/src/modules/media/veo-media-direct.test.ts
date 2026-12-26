@@ -6,6 +6,11 @@ import {
   isNewerVeoMediaPlayback,
   veoMediaJobStatus,
 } from "./media.service.ts";
+import {
+  insertVideoJob,
+  markVideoJobProcessing,
+  updateVideoJobStatus,
+} from "./media.repository.ts";
 import { signVeoMediaPlaybackToken } from "../../services/veo-media.ts";
 
 const MEDIA_ID = "550e8400-e29b-41d4-a716-446655440001";
@@ -661,4 +666,128 @@ void test("a video not at Veo Media, or finished there, is not asked about", asy
       assert.equal(state.job.progress_percent, undefined);
     },
   );
+});
+
+void test("a learner who opens an encoding Veo Media video is told its real percent and the time left", async () => {
+  const state = {
+    asset: {
+      media_status: "uploaded",
+      job_id: "job-1",
+      job_status: "processing",
+      progress_percent: 0,
+      started_at: new Date(Date.now() - 60_000),
+      veo_media_video_id: VEO_ID,
+    },
+    job: { id: "job-1", video_id: MEDIA_ID, status: "processing" } as Record<
+      string,
+      unknown
+    >,
+    lesson: veoMediaLesson({ media_status: "uploaded" }),
+  };
+  const processing = async () => {
+    const service = serviceFor(fakeDatabase(state), apiConfig);
+    const error = await service.getPlaybackBootstrap("course", 1, learner).then(
+      () => assert.fail("not ready yet"),
+      (reason: { code: string; details: unknown }) => reason,
+    );
+    assert.equal(error.code, "MEDIA_NOT_READY");
+    return (
+      error.details as {
+        processing: { percent: number; secondsLeft: number | null };
+      }
+    ).processing;
+  };
+
+  await withFetch(
+    () => Response.json({ percent: 25 }),
+    async () => {
+      const { percent, secondsLeft } = await processing();
+      assert.equal(percent, 25);
+      // A quarter in a minute: three more minutes.
+      assert.ok(secondsLeft && Math.abs(secondsLeft - 180) <= 2);
+      assert.equal(state.job.progress_percent, 25);
+    },
+  );
+
+  // Veo Media failing leaves what was last known.
+  state.asset.progress_percent = 25;
+  await withFetch(
+    () => Response.json({ error: { code: "boom" } }, { status: 500 }),
+    async () => assert.equal((await processing()).percent, 25),
+  );
+});
+
+void test("a learner is not kept waiting for a slow answer about the percent", async () => {
+  const state = {
+    asset: {
+      media_status: "uploaded",
+      job_id: "job-1",
+      job_status: "processing",
+      progress_percent: 10,
+      started_at: new Date(Date.now() - 60_000),
+      veo_media_video_id: VEO_ID,
+    },
+    job: { id: "job-1", video_id: MEDIA_ID, status: "processing" },
+    lesson: veoMediaLesson({ media_status: "uploaded" }),
+  };
+  await withFetch(
+    () => new Promise<Response>(() => undefined) as unknown as Response,
+    async () => {
+      const asked = Date.now();
+      await assert.rejects(
+        serviceFor(fakeDatabase(state), apiConfig).getPlaybackBootstrap(
+          "course",
+          1,
+          learner,
+        ),
+        (error: { details: { processing: { percent: number } } }) =>
+          error.details.processing.percent === 10,
+      );
+      assert.ok(Date.now() - asked < 4_000);
+    },
+  );
+});
+
+void test("a job's start is saved when it starts processing, and cleared when it is queued again", async () => {
+  const written: Array<Record<string, unknown>> = [];
+  const db = {
+    insertInto: () => ({
+      values: (values: Record<string, unknown>) => {
+        written.push(values);
+        return { execute: async () => undefined };
+      },
+    }),
+    updateTable: () => {
+      const query = {
+        set: (values: Record<string, unknown>) => {
+          written.push(values);
+          return query;
+        },
+        where: () => query,
+        execute: async () => undefined,
+      };
+      return query;
+    },
+  } as never;
+  const job = {
+    id: "job-1",
+    video_id: MEDIA_ID,
+    video_key: "x.mp4",
+    output_prefix: "x",
+    video_size: 1,
+    qualities: [],
+  };
+
+  await insertVideoJob(db, { ...job, status: "processing" });
+  assert.ok(written.at(-1)!.started_at instanceof Date);
+  await insertVideoJob(db, { ...job, status: "queued" });
+  assert.equal(written.at(-1)!.started_at, undefined);
+  await markVideoJobProcessing(db, "job-1", 5);
+  assert.ok(written.at(-1)!.started_at);
+  await updateVideoJobStatus(db, "job-1", { status: "processing" });
+  assert.ok(written.at(-1)!.started_at);
+  await updateVideoJobStatus(db, "job-1", { status: "queued" });
+  assert.equal(written.at(-1)!.started_at, null);
+  await updateVideoJobStatus(db, "job-1", { status: "completed" });
+  assert.ok(!("started_at" in written.at(-1)!), "the start is left alone");
 });
