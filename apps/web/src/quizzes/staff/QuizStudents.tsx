@@ -144,7 +144,8 @@ export function QuizStudents({
               </b>
               <span className="truncate text-[0.84375rem] text-(--muted)">
                 {student.attemptCount
-                  ? `${plural(student.attemptCount, "attempt")}${student.lastAttempt ? `, ${ago(student.lastAttempt)}` : ""}`
+                  ? // A clock alone does not say what it waits for.
+                    `${student.status === "being_checked" ? QUIZ_RESULT.being_checked.label : plural(student.attemptCount, "attempt")}${student.lastAttempt ? `, ${ago(student.lastAttempt)}` : ""}`
                   : "Not attempted"}
               </span>
             </span>
