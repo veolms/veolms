@@ -463,6 +463,17 @@ export function MessageList({
       readIfInView();
     });
     observer.observe(content);
+    // The message box growing (files waiting in it, a reply) takes height
+    // from the list: the last message stays in view over it.
+    let lastBoxHeight = box.clientHeight;
+    const boxObserver = new ResizeObserver(() => {
+      const height = box.clientHeight;
+      if (Math.abs(height - lastBoxHeight) < 1) return;
+      lastBoxHeight = height;
+      if (initialisedRef.current && atBottomRef.current)
+        box.scrollTop = box.scrollHeight;
+    });
+    boxObserver.observe(box);
     // The reader taking over ends the hold at the divider or a message.
     const release = () => {
       readerScrolledAtRef.current = Date.now();
@@ -478,6 +489,7 @@ export function MessageList({
     document.addEventListener("visibilitychange", onShown);
     return () => {
       observer.disconnect();
+      boxObserver.disconnect();
       document.removeEventListener("visibilitychange", onShown);
       box.removeEventListener("wheel", release);
       box.removeEventListener("touchmove", release);
