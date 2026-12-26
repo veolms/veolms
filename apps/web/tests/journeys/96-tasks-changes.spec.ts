@@ -86,6 +86,7 @@ test("a new task being sent is one resting form, until it is made or refused", a
   const priority = page.getByRole("button", { name: /^Priority: /u }).last();
   const create = page.getByRole("button", { name: "Create task" });
   const close = page.getByRole("button", { name: "Close panel" });
+  const file = page.getByRole("complementary").getByText("kept-note.txt");
   const sendLeaveAndReturn = async () => {
     await create.click();
     await close.click();
@@ -101,6 +102,17 @@ test("a new task being sent is one resting form, until it is made or refused", a
     await open();
     await field.fill(title);
     await details.fill("the details");
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: /attach/iu }).click();
+    await (
+      await chooser
+    ).setFiles({
+      name: "kept-note.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("kept"),
+    });
+    await expect(file).toBeVisible();
+    await expect(create).toBeEnabled();
     await priority.click();
     await page.getByRole("menuitem", { name: "High" }).click();
     await sendLeaveAndReturn();
@@ -108,6 +120,7 @@ test("a new task being sent is one resting form, until it is made or refused", a
     await expect(field).toBeEditable();
     await expect(field).toHaveValue(title);
     await expect(details).toContainText("the details");
+    await expect(file).toBeVisible();
     await expect(priority).toHaveAccessibleName("Priority: High");
   });
 
@@ -117,6 +130,7 @@ test("a new task being sent is one resting form, until it is made or refused", a
     slow.pass();
     await expect(field).toHaveValue("");
     await expect(details).not.toContainText("the details");
+    await expect(file).toHaveCount(0);
     await expect(field).toBeEditable();
     await expect(
       page.getByRole("button", { name: title, exact: true }),
