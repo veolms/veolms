@@ -41,6 +41,7 @@ import {
   readVideoProcessing,
   type VideoProcessing,
 } from "../../player/VideoProcessingNotice";
+import { useProcessingVideoCheck } from "./useProcessingVideoCheck";
 import { reportPlaybackIncident } from "../../player/playbackIncidents";
 import {
   cannotStreamLesson,
@@ -276,6 +277,15 @@ export function useLessonStagePlan({
     setPlaybackBootstrap,
     setPlaybackBootstrapError,
   ]);
+  useProcessingVideoCheck({
+    active:
+      requestsLessonPlayback &&
+      playbackBootstrapError?.code === "MEDIA_NOT_READY",
+    courseSlug,
+    selectedLesson,
+    setPlaybackBootstrap,
+    setPlaybackBootstrapError,
+  });
   const cannotStream = Boolean(
     playbackBootstrap && cannotStreamLesson(playbackBootstrap.manifestUrl),
   );
@@ -510,12 +520,15 @@ export function useLessonStagePlan({
   ]);
   // A video that could not be prepared is an incident too: the learner
   // sees "Something went wrong" (or "This is taking a while") where the
-  // player would be, and the playback summary never starts.
+  // player would be, and the playback summary never starts. Told by what
+  // went wrong, so asking again for a video still being prepared does not
+  // count it once more each time.
+  const failureCode = playbackBootstrapError?.code;
+  const failureStatus = playbackBootstrapError?.status ?? 0;
   useEffect(() => {
-    const error = playbackBootstrapError;
-    if (!error || !courseSlug) return;
-    if (EXPECTED_BOOTSTRAP_REFUSALS.has(error.code)) return;
-    if (error.status === 401 || error.status === 403) return;
+    if (!failureCode || !courseSlug) return;
+    if (EXPECTED_BOOTSTRAP_REFUSALS.has(failureCode)) return;
+    if (failureStatus === 401 || failureStatus === 403) return;
     reportPlaybackIncident(
       "page_error",
       {
@@ -530,11 +543,11 @@ export function useLessonStagePlan({
         bufferAheadSeconds: null,
       },
       {
-        code: error.code,
-        httpStatus: error.status > 0 ? error.status : null,
+        code: failureCode,
+        httpStatus: failureStatus > 0 ? failureStatus : null,
       },
     );
-  }, [courseSlug, playbackBootstrapError, selectedLesson]);
+  }, [courseSlug, failureCode, failureStatus, selectedLesson]);
   // A lesson this browser cannot stream is counted too, with the iOS
   // version in its code, so the learners on old iPhones can be told apart.
   const cannotStreamShown = cannotStream && requestsLessonPlayback;
