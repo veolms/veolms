@@ -42,7 +42,6 @@ import {
   coursesLessonContent,
   coursesNotesDraft,
   coursesNotesLinkOptions,
-  coursesContentLink,
 } from "./course-read.tools.ts";
 import { getCourseOutline, listMyCourses } from "./courses.tools.ts";
 import { getConfusionSummary, getLectureMaterial } from "./lecture.tools.ts";
@@ -110,7 +109,6 @@ export const VEO_AI_TOOLS: readonly AnyTool<ToolServices, ReadToolServices>[] =
     coursesLessonContent,
     coursesNotesDraft,
     coursesNotesLinkOptions,
-    coursesContentLink,
     coursesSettings,
     coursesAccessAndPrice,
     coursesIncludeOptions,

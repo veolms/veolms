@@ -528,36 +528,11 @@ await test("notes_link_options lists what may be linked and what the draft links
   });
 });
 
-await test("content_link asks for the file's link and never for playback", async () => {
-  // A method the fake does not have would throw.
-  const { output, checks } = await read(
-    "content_link",
-    { courseId: COURSE, lessonId: LESSON, contentType: "document" },
-    {
-      curriculum: {
-        getLessonContentLink: async () => ({
-          ...PRIVATE,
-          url: "https://signed.test/file",
-          mimeType: "application/pdf",
-          expiresAt: WHEN,
-        }),
-      },
-    },
-  );
-  assert.deepEqual(output, {
-    url: "https://signed.test/file",
-    mimeType: "application/pdf",
-    expiresAt: WHEN,
-  });
-  assert.deepEqual(checks, [["lesson.content.update", COURSE]]);
-});
-
 await test("a lesson of another course is not found, before anything is read", async () => {
   for (const [action, more] of [
     ["lesson_content", {}],
     ["notes_draft", {}],
     ["notes_link_options", {}],
-    ["content_link", { contentType: "document" }],
   ] as const)
     await assert.rejects(
       read(action, { courseId: COURSE, lessonId: OTHER, ...more }, {}),

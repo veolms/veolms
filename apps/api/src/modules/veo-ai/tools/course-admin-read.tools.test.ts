@@ -168,16 +168,13 @@ await test("include_options and categories are lists of short labels", async () 
   });
 });
 
-await test("media_status by file: how far it is and where it came from", async () => {
+await test("media_status by file: how far it is", async () => {
   let asked: unknown[] = [];
   const media = {
     getVideoJobProgress: async (...args: unknown[]) => {
       asked = args;
       return { status: "processing", progressPercent: 40, error: null };
     },
-    getMediaSource: async () => ({
-      source: { url: "https://youtu.be/x", title: "T", channel: "Riya" },
-    }),
   };
   const input = { mediaId: OTHER };
   const { output, checks } = await read("media_status", input, { media });
@@ -185,7 +182,6 @@ await test("media_status by file: how far it is and where it came from", async (
   assert.deepEqual(output, {
     status: "processing",
     percent: 40,
-    sourceUrl: "https://youtu.be/x",
     importStatus: null,
     mediaId: OTHER,
   });
@@ -220,7 +216,6 @@ await test("media_status by lesson: how its YouTube import stands", async () => 
   assert.deepEqual(output, {
     status: null,
     percent: null,
-    sourceUrl: null,
     importStatus: "downloading",
     mediaId: OTHER,
   });

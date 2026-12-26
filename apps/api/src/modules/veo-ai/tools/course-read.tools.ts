@@ -3,8 +3,6 @@ import {
   coursesCatalogueOutputSchema,
   coursesCheckBeforePublishInputSchema,
   coursesCheckBeforePublishOutputSchema,
-  coursesContentLinkInputSchema,
-  coursesContentLinkOutputSchema,
   coursesHomePreviewInputSchema,
   coursesHomePreviewOutputSchema,
   coursesLessonContentInputSchema,
@@ -390,28 +388,5 @@ export const coursesNotesLinkOptions = defineTool({
       })),
     ];
     return { options: both(options), links: both(links) };
-  },
-});
-
-export const coursesContentLink = defineTool({
-  ...onCourse,
-  name: "courses_content_link",
-  action: "content_link",
-  help: {
-    does: "A link to a lesson's file that works for a short time. Not for playing its video.",
-    example: { ...ofLesson, contentType: "document" },
-  },
-  input: coursesContentLinkInputSchema,
-  output: coursesContentLinkOutputSchema,
-  permission: "lesson.content.update",
-  run: async (services: ToolServices, actor, input) => {
-    await requireLesson(services, input.courseId, input.lessonId);
-    return await services.reads.curriculum.getLessonContentLink(
-      input.courseId,
-      input.lessonId,
-      input.contentType,
-      actor.id,
-      actor.roles,
-    );
   },
 });

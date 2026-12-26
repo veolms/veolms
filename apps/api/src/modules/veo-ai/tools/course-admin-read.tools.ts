@@ -158,24 +158,19 @@ export const coursesMediaStatus = defineTool({
         mediaId: found.import?.mediaId ?? null,
         status: null,
         percent: null,
-        sourceUrl: null,
         importStatus: found.import?.status ?? null,
       };
     }
     // The input schema lets nothing else through.
     const file = mediaId!;
-    const [progress, from] = await Promise.all([
-      orNull(
-        ["JOB_NOT_FOUND"],
-        media.getVideoJobProgress(file, actor.id, actor.roles),
-      ),
-      media.getMediaSource(file, actor.id, actor.roles),
-    ]);
+    const progress = await orNull(
+      ["JOB_NOT_FOUND"],
+      media.getVideoJobProgress(file, actor.id, actor.roles),
+    );
     return {
       mediaId: file,
       status: progress?.status ?? null,
       percent: progress?.progressPercent ?? null,
-      sourceUrl: from.source?.url ?? null,
       importStatus: null,
     };
   },

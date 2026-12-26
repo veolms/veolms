@@ -8,11 +8,7 @@ import {
   linkedCourseItemSchema,
   partialAccessCourseSchema,
 } from "./course/course.ts";
-import {
-  lessonContentKindSchema,
-  lessonContentTypeSchema,
-  lessonMediaLinkResponseSchema,
-} from "./course/lesson-content.ts";
+import { lessonContentTypeSchema } from "./course/lesson-content.ts";
 import { lessonNoteStatusSchema } from "./course/lesson-notes.ts";
 import { videoJobStatusSchema } from "./media.ts";
 import { thingUsesQuerySchema } from "./restore.ts";
@@ -24,8 +20,8 @@ import { YOUTUBE_IMPORT_STATUSES } from "./youtube-import.ts";
 
 /**
  * The `courses_read` door (chat-first design, section 4). What an output
- * names is all an AI app gets: no person, and no signed address but
- * `content_link`'s.
+ * names is all an AI app gets: no person, and no address of a
+ * lesson's video or file.
  */
 
 const nothing = z.strictObject({});
@@ -192,11 +188,6 @@ export const coursesNotesLinkOptionsOutputSchema = z.object({
   links: z.array(noteLink.extend({ title: z.string().nullable() })),
 });
 
-export const coursesContentLinkInputSchema = ofLesson.extend({
-  contentType: lessonContentKindSchema,
-});
-export const coursesContentLinkOutputSchema = lessonMediaLinkResponseSchema;
-
 export const coursesSettingsInputSchema = ofCourse;
 export const coursesSettingsOutputSchema = z.object({
   settings: settings.nullable(),
@@ -256,8 +247,6 @@ export const coursesMediaStatusOutputSchema = z.object({
   /** Null when the file was never sent for processing. */
   status: videoJobStatusSchema.nullable(),
   percent: z.number().nullable(),
-  /** The YouTube page the video was imported from. */
-  sourceUrl: z.string().nullable(),
   importStatus: z.enum(YOUTUBE_IMPORT_STATUSES).nullable(),
 });
 

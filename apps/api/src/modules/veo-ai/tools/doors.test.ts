@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { VEO_AI_DOOR_KIND } from "@veolms/contracts";
+import { z } from "zod";
 import { findJob, jobsOf } from "./registry.ts";
 import { VEO_AI_TOOLS } from "./tools.ts";
 
@@ -23,6 +24,22 @@ await test("every job sits in a door whose kind fits it", () => {
       `${tool.name} (${tool.kind}) in ${tool.door} (${doorKind})`,
     );
   }
+});
+
+await test("no read gives an address: an AI app gets a lesson's words, not its video", () => {
+  const giving = VEO_AI_TOOLS.filter(
+    (tool) =>
+      tool.kind === "read" &&
+      // The reading links staff typed for a workshop.
+      tool.name !== "team_open_workshop" &&
+      /"\w*(url|href)":/iu.test(
+        JSON.stringify(z.toJSONSchema(tool.output, { unrepresentable: "any" })),
+      ),
+  );
+  assert.deepEqual(
+    giving.map((tool) => tool.name),
+    [],
+  );
 });
 
 await test("door and action name one job only", () => {
@@ -58,7 +75,6 @@ await test("door and action name one job only", () => {
       "lesson_content",
       "notes_draft",
       "notes_link_options",
-      "content_link",
       "settings",
       "access_and_price",
       "include_options",

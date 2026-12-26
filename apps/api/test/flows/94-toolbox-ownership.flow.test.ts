@@ -126,7 +126,6 @@ Object.assign(onA, {
   courses_lesson_content: lessonOfA,
   courses_notes_draft: lessonOfA,
   courses_notes_link_options: lessonOfA,
-  courses_content_link: { ...lessonOfA, contentType: "video" },
   courses_settings: { courseId: courseA.id },
   courses_access_and_price: { courseId: courseA.id },
   courses_media_status: { mediaId: mediaA },

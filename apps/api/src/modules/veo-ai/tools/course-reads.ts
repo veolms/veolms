@@ -46,7 +46,7 @@ export interface CourseReads {
   >;
   curriculum: Reads<
     ReturnType<typeof createCurriculumService>,
-    "getLessonContentLink" | "listLessonContents"
+    "listLessonContents"
   >;
   /** A quiz inside published notes; no answers. */
   noteQuizzes: { load: (quizId: string) => ReturnType<typeof loadNoteQuiz> };
@@ -79,7 +79,7 @@ export interface CourseReads {
   categories: Reads<ReturnType<typeof createCategoryService>, "listCategories">;
   media: Reads<
     ReturnType<typeof createMediaService>,
-    "getVideoJobProgress" | "getMediaSource" | "getMultipartUploadStatus"
+    "getVideoJobProgress" | "getMultipartUploadStatus"
   >;
   youtubeImports: Reads<
     ReturnType<typeof createYoutubeImportService>,
