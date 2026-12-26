@@ -29,17 +29,21 @@ export function isChunkLoadError(error: unknown): boolean {
   return error instanceof Error && CHUNK_ERROR_PATTERN.test(error.message);
 }
 
-const holds = new Set<symbol>();
+/** Each hold, with whether it gives way to a player whose files are gone. */
+const holds = new Map<symbol, () => boolean>();
 
 /**
  * Keeps the page from being reloaded by itself until the returned function
  * is called: for what a reload would cut off and the page cannot tell from
  * its document (a meeting, a recording, a quiz being answered, files or
- * changes not yet saved).
+ * changes not yet saved). `givesWay` says when the hold does not count
+ * against `ownPartMissing` (see reloadOnceForNewBuild).
  */
-export function holdPageReload(): () => void {
+export function holdPageReload(
+  givesWay: () => boolean = () => false,
+): () => void {
   const hold = Symbol();
-  holds.add(hold);
+  holds.set(hold, givesWay);
   return () => {
     holds.delete(hold);
   };
@@ -146,12 +150,23 @@ function lessonLeftPaused(): boolean {
   );
 }
 
+export interface ReloadRequest {
+  /**
+   * Asked by a class stream or recording whose own player files a release
+   * took: there is nothing of it on screen to cut off, and only a reload
+   * brings it back.
+   */
+  ownPartMissing?: boolean;
+}
+
 /** Whether the page can be reloaded by itself without anyone losing anything. */
-export function isPageReloadSafe(): boolean {
+export function isPageReloadSafe({
+  ownPartMissing = false,
+}: ReloadRequest = {}): boolean {
   return (
     // A live class on the call, or its recording.
-    !document.querySelector("[data-live-class]") &&
-    holds.size === 0 &&
+    (ownPartMissing || !document.querySelector("[data-live-class]")) &&
+    [...holds.values()].every((givesWay) => ownPartMissing && givesWay()) &&
     !hasActiveLessonVideoUpload() &&
     !lessonVideoPlaying() &&
     !lessonNotPlayedYet() &&
@@ -180,13 +195,13 @@ export function takeWaitingBuild(): void {
  * Reloads the page unless the browser is offline, something would be lost by
  * it, or it was already reloaded for this a moment ago.
  */
-export function reloadOnceForNewBuild(): boolean {
+export function reloadOnceForNewBuild(request?: ReloadRequest): boolean {
   if (typeof window === "undefined") return false;
   // The upload tray says a new version is ready instead.
   if (hasActiveLessonVideoUpload()) noteNewBuildWaiting();
   // Offline, a file fails for want of a connection, and a reload can lose the
   // app: the build waits for a change of page once back online.
-  if (navigator.onLine === false || !isPageReloadSafe()) {
+  if (navigator.onLine === false || !isPageReloadSafe(request)) {
     noteNewBuild();
     return false;
   }

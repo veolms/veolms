@@ -172,7 +172,7 @@ export function LiveStreamPlayer({
           tries === 0 &&
           isChunkLoadError(error) &&
           navigator.onLine &&
-          reloadOnceForNewBuild()
+          reloadOnceForNewBuild({ ownPartMissing: true })
         ) {
           return;
         }
