@@ -502,6 +502,16 @@ export function createChatRepository() {
         .executeTakeFirst();
     },
 
+    /** Holds the chat until the transaction ends, against another answer. */
+    async lockRoom(trx: Executor, roomId: string) {
+      await trx
+        .selectFrom("chat_rooms")
+        .select("id")
+        .where("id", "=", roomId)
+        .forUpdate()
+        .execute();
+    },
+
     /**
      * Accepts a chat request, for the room and the person asked in one step.
      * Nothing happens (undefined) when it is no longer open, so an answer

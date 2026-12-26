@@ -557,7 +557,7 @@ export function createRoomViews(
       summary.me.canPost &&
       summary.peer &&
       (await access.isChatStaff(db, summary.peer.id)) &&
-      !(await access.isTeamMember(db, userId)) &&
+      !(await access.isTeamMemberNow(db, userId)) &&
       (await repository.countSenderMessages(db, room.id, summary.peer.id)) === 0
     ) {
       summary.me.canPost = false;

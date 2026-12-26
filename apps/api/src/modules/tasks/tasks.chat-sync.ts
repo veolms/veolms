@@ -147,22 +147,17 @@ export function createTaskChatSync(runtime: ChatRuntime) {
     // A chat between two team members that was still a request is now open for
     // both, whoever had asked. Someone who left the team can still forward a
     // task they own; their request keeps waiting for an answer.
-    if (
-      opened.room.directStatus === "requested" &&
-      (await runtime.access.bothOnTeamNow(
-        database,
-        change.actorId,
-        change.assigneeId,
-      )) &&
-      (
-        await repository.blocksBetween(
-          database,
-          change.actorId,
-          change.assigneeId,
-        )
-      ).length === 0
-    ) {
-      const accepted = await repository.acceptDirectRequest(database, roomId);
+    if (opened.room.directStatus === "requested") {
+      const { actorId, assigneeId } = change;
+      const accepted = await database.transaction().execute(async (trx) => {
+        await repository.lockRoom(trx, roomId);
+        const blocks = await repository.blocksBetween(trx, actorId, assigneeId);
+        if (blocks.length > 0) return undefined;
+        if (!(await runtime.access.bothOnTeamNow(trx, actorId, assigneeId))) {
+          return undefined;
+        }
+        return await repository.acceptDirectRequest(trx, roomId);
+      });
       if (accepted) {
         await repository.publish(
           database,

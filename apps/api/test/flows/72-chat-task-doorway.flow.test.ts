@@ -390,28 +390,66 @@ await test("a forward does not open a request between two people when one blocke
   assert.equal(await statusOf(roomId), "requested");
 });
 
-await test("a request declined while it is being accepted stays declined", async () => {
-  const { to, roomId } = await openRequest("dwrace");
-  let accepting: ReturnType<typeof to.client.post> | undefined;
+/** Runs `act` while `hold` keeps rows locked, until `act` waits for them. */
+async function whileHeld(
+  hold: (trx: typeof flow.database) => Promise<unknown>,
+  act: () => Promise<{ status: number }>,
+  whenWaiting: () => Promise<void> = async () => {},
+) {
+  let acting: Promise<{ status: number }> | undefined;
   await flow.database.transaction().execute(async (trx) => {
-    await trx
-      .updateTable("chat_rooms")
-      .set({ direct_status: "declined" })
-      .where("id", "=", roomId)
-      .execute();
-    // Accepting reads the request as still open, then waits for this row.
-    accepting = to.client.post(`/v1/chat/direct/${roomId}/accept`);
+    await hold(trx);
+    acting = act();
     for (let tries = 0; ; tries += 1) {
       const waiting = await sql`
         select 1 from pg_locks
         where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))
       `.execute(trx);
       if (waiting.rows.length > 0) break;
-      assert.ok(tries < 200, "accepting never reached the locked chat");
+      assert.ok(tries < 200, "it never reached the locked chat");
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
+    await whenWaiting();
   });
-  await accepting;
+  assert.equal((await acting)?.status, 200);
+}
+
+await test("a block waits for an answer being written, then still declines an open request", async () => {
+  const { from, to, roomId } = await openRequest("dwhold");
+  await whileHeld(
+    (trx) =>
+      trx
+        .selectFrom("chat_rooms")
+        .select("id")
+        .where("id", "=", roomId)
+        .forUpdate()
+        .execute(),
+    () => to.client.put(`/v1/chat/blocks/${from.userId}`),
+    async () => {
+      // Seen halfway, a forward could accept between the block and its decline.
+      const blocks = await flow.database
+        .selectFrom("chat_user_blocks")
+        .select("blocker_id")
+        .where("blocker_id", "=", to.userId)
+        .execute();
+      assert.equal(blocks.length, 0);
+    },
+  );
+  assert.equal(await statusOf(roomId), "declined");
+});
+
+await test("a request declined while it is being accepted stays declined", async () => {
+  const { to, roomId } = await openRequest("dwrace");
+  await whileHeld(
+    (trx) =>
+      trx
+        .updateTable("chat_rooms")
+        .set({ direct_status: "declined" })
+        .where("id", "=", roomId)
+        .execute(),
+    // Accepting reads the request as still open, then waits for the chat.
+    () => to.client.post(`/v1/chat/direct/${roomId}/accept`),
+  );
   assert.equal(await statusOf(roomId), "declined");
 });
 
@@ -437,6 +475,31 @@ await test("a team role that runs out stops counting at once", async () => {
     .where("user_id", "=", pat.userId)
     .execute();
   const refused = await write(pat.client, direct, "Still here");
+  assert.equal(refused.status, 403, JSON.stringify(refused.body));
+});
+
+await test("a team role that ran out no longer lets someone write to staff first", async () => {
+  const me = ok<{ id: string }>(await admin.get("/v1/auth/me"));
+  const kim = await signedUpLearner(flow, "dwkim");
+  await flow.database
+    .insertInto("role_assignments")
+    .values({
+      id: crypto.randomUUID(),
+      user_id: kim.userId,
+      role_id: SYSTEM_ROLES.instructor.id,
+      scope_type: "platform",
+      expires_at: new Date(Date.now() + 3_600_000),
+    })
+    .execute();
+  await forwardOwn(kim, me.id);
+  const direct = await directRoom(kim.userId, me.id);
+  ok(await write(kim.client, direct, "It is for Friday"), 201);
+  await flow.database
+    .updateTable("role_assignments")
+    .set({ expires_at: new Date(Date.now() - 1_000) })
+    .where("user_id", "=", kim.userId)
+    .execute();
+  const refused = await write(kim.client, direct, "One more thing");
   assert.equal(refused.status, 403, JSON.stringify(refused.body));
 });
 

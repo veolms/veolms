@@ -611,20 +611,24 @@ export function createDirectService(
       if (isSystemNoticesUserId(targetId)) throw ChatErrors.noticesOnly();
       const [target] = await repository.getPeople(database, [targetId]);
       if (!target) throw ChatErrors.userNotFound();
-      await repository.block(database, userId, targetId);
-      // An open request from them is declined at the same time.
-      const room = await repository.findDirectRoom(
-        database,
-        directKey(userId, targetId),
-      );
-      if (
-        room?.direct_status === "requested" &&
-        room.requested_by === targetId
-      ) {
-        await repository.updateRoom(database, room.id, {
-          direct_status: "declined",
-        });
-      }
+      const key = directKey(userId, targetId);
+      // An open request from them is declined at the same time. The chat is
+      // held meanwhile, so a forwarded task cannot accept it in between.
+      const room = await database.transaction().execute(async (trx) => {
+        const found = await repository.findDirectRoom(trx, key);
+        if (found) await repository.lockRoom(trx, found.id);
+        await repository.block(trx, userId, targetId);
+        const current = await repository.findDirectRoom(trx, key);
+        if (
+          current?.direct_status === "requested" &&
+          current.requested_by === targetId
+        ) {
+          await repository.updateRoom(trx, current.id, {
+            direct_status: "declined",
+          });
+        }
+        return current;
+      });
       if (room) {
         const updated = await repository.updateRoom(database, room.id, {});
         if (updated) {

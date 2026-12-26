@@ -277,12 +277,9 @@ export function createChatAccess(repository: ChatRepository) {
     return directAllowed(db, policy, a, b);
   }
 
-  /**
-   * `isTeamMember` for both, read fresh: a role given until a set time must
-   * stop counting when that time comes, not when the cache runs out.
-   */
+  /** `isTeamMemberNow` for both. */
   async function bothOnTeamNow(db: Executor, a: string, b: string) {
-    return (await readTeamMember(db, a)) && (await readTeamMember(db, b));
+    return (await isTeamMemberNow(db, a)) && (await isTeamMemberNow(db, b));
   }
 
   /**
@@ -338,12 +335,16 @@ export function createChatAccess(repository: ChatRepository) {
    * student (a TA, an editor, a reviewer...).
    */
   async function isTeamMember(db: Executor, userId: string) {
-    return teamMemberCache.fetch(userId, () => readTeamMember(db, userId), {
+    return teamMemberCache.fetch(userId, () => isTeamMemberNow(db, userId), {
       tags: [cacheTags.user(userId)],
     });
   }
 
-  async function readTeamMember(db: Executor, userId: string) {
+  /**
+   * `isTeamMember` read fresh: a role given until a set time must stop
+   * counting when that time comes, not when the cache runs out.
+   */
+  async function isTeamMemberNow(db: Executor, userId: string) {
     return (
       (await readChatStaff(db, userId)) ||
       (await listPlatformRoleNames(db, userId)).some(
@@ -373,6 +374,7 @@ export function createChatAccess(repository: ChatRepository) {
     receiptsOffIn,
     allowsTasks,
     isTeamMember,
+    isTeamMemberNow,
     isPlatformModerator,
     isChatStaff,
     isManager,
