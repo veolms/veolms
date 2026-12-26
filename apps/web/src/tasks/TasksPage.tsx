@@ -40,6 +40,8 @@ type View = "mine" | "given" | "team";
 type StatusChip =
   "open" | "todo" | "doing" | "done" | "overdue" | "stuck" | "all";
 const ANY = "any";
+/** The server sends no more names to choose from: a full list may lack some. */
+const TEAM_LIST_LIMIT = 200;
 const STATUS_CHIPS: readonly StatusChip[] = [
   "open",
   "todo",
@@ -107,20 +109,15 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const sort = SORTS.find((value) => value === address.sort) ?? "newest";
   // The team's tab only; a person who is not on the team filters nothing.
   const named = fullId(address.assignee);
-  // The list to choose from stops at 200 names; the overview has everybody
-  // with an open task, and a press there chooses them too.
-  const people = team.data &&
-    stats.data && [
-      ...team.data.people,
-      ...(stats.data.people ?? []).map(({ person }) => person),
-    ];
+  const people = team.data?.people;
   const assignee =
     view === "team" &&
     (named === "none" ||
       (isUuid(named) &&
         (people
-          ? people.some((person) => person.id === named)
-          : !team.isError && !stats.isError)))
+          ? people.length >= TEAM_LIST_LIMIT ||
+            people.some((person) => person.id === named)
+          : !team.isError)))
       ? named
       : ANY;
   const setAssignee = (id: string) =>

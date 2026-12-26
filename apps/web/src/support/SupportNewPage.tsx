@@ -45,7 +45,7 @@ function readOrigin(params: URLSearchParams) {
   return {
     path,
     reported,
-    label: label || reported,
+    label: label || reported.slice(0, 200),
     courseId: courseId && UUID_PATTERN.test(courseId) ? courseId : null,
   };
 }

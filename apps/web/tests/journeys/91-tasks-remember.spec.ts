@@ -316,8 +316,13 @@ test("a person of the overview who is not in the list to choose from still filte
   await page.route(/\/v1\/tasks\/team/u, async (route) => {
     const response = await route.fetch();
     const json = await response.json();
-    json.data.people = json.data.people.filter(
+    const others = json.data.people.filter(
       (person: { id: string }) => person.id !== member.userId,
+    );
+    json.data.people = Array.from({ length: 200 }, (_, at) =>
+      at < others.length
+        ? others[at]
+        : { ...others[0], id: crypto.randomUUID(), name: `Name ${at}` },
     );
     await route.fulfill({ response, json });
   });

@@ -439,8 +439,10 @@ test("a View member that was not confirmed is not carried out later", async ({
   await page.getByRole("tab", { name: "Invitations" }).click();
   await viewMember();
   await expect
-    .poll(() => new URL(page.url()).search)
-    .toBe(`?person=${shortId(member.userId)}`);
+    .poll(() => new URL(page.url()).href)
+    .toMatch(
+      new RegExp(`/team/members\\?person=${shortId(member.userId)}$`, "u"),
+    );
 });
 
 test("saving a title leaves the roles another admin just gave", async ({
