@@ -154,7 +154,7 @@ export function DownloadsListPage({
           <div className={getCourseCatalogueGridClasses("student")}>
             {shown.map((entry, index) => {
               const { course, slug, playNumber } = entry;
-              const href = `/downloads/${encodeURIComponent(slug)}`;
+              const href = getCoursePlayerPath(slug, playNumber);
               return (
                 <CourseCard
                   key={slug}
@@ -177,12 +177,6 @@ export function DownloadsListPage({
                       entry.copies,
                       course.lectures,
                     ),
-                    onPlay: () =>
-                      goTo(
-                        playNumber === null
-                          ? href
-                          : getCoursePlayerPath(slug, playNumber),
-                      ),
                     onRemove: () => setRemoving(entry),
                   }}
                 />

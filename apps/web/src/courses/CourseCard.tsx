@@ -341,7 +341,7 @@ export function CourseCard({
   const openThumbnail = () => {
     if (isDeleting) return;
     if (deviceCopy) {
-      deviceCopy.onPlay();
+      onNavigatePage(deviceCopy.href);
       return;
     }
     if (isPublic) {
@@ -475,10 +475,10 @@ export function CourseCard({
           className="absolute inset-0 z-10 cursor-pointer rounded-b-2xl outline-none transition-colors duration-150 hover:bg-[color-mix(in_srgb,var(--accent)_4%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--accent)_4%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
           aria-label={
             deviceCopy
-              ? `Open downloads of ${course.title}`
+              ? `Open ${course.title}`
               : `View course overview for ${course.title}`
           }
-          title={deviceCopy ? "Open downloads" : "View Course Overview"}
+          title={deviceCopy ? "Open course" : "View Course Overview"}
           data-course-card-curriculum
           {...(deviceCopy
             ? undefined
@@ -567,7 +567,6 @@ export function CourseCard({
                 <CourseCardDeviceMenu
                   copy={deviceCopy}
                   overviewPath={overviewPath}
-                  onOpen={() => onNavigatePage(deviceCopy.href)}
                   onOverview={() => onExplore(course)}
                   closeThen={closeThen}
                 />
@@ -908,7 +907,7 @@ export function CourseCard({
                 }
                 if (isDeleting) return;
                 if (deviceCopy) {
-                  deviceCopy.onPlay();
+                  onNavigatePage(deviceCopy.href);
                   return;
                 }
                 if (role === "creator") {
