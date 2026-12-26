@@ -608,13 +608,15 @@ export const Composer = forwardRef<
 
   const isLongText = text.includes("\n") || text.length > 60;
 
-  // Grow with the text, up to about eight lines.
+  // Grow with the text, up to about eight lines (also when the box comes
+  // back after Speak to text took its place).
+  const speechIdle = speech.phase === "idle";
   useEffect(() => {
     const area = textareaRef.current;
     if (!area) return;
     area.style.height = "auto";
     area.style.height = `${Math.min(area.scrollHeight, 200)}px`;
-  }, [text, staged, isLongText]);
+  }, [text, staged, isLongText, speechIdle]);
 
   // The box moved to the send screen or back: on a computer it is ready to
   // type in again.
@@ -1464,11 +1466,22 @@ export const Composer = forwardRef<
       ) : null}
     </label>
   );
+  // Speak to text takes the message box's place, wherever that box is: under
+  // the send screen nobody could see it, or finish it.
+  const speaking = !speechIdle;
+  const speechBar = speaking ? (
+    <SpeakToTextBar
+      speech={speech}
+      iconButton={iconButton}
+      sendsAtOnce={assistant && !editing}
+    />
+  ) : null;
   const sendButton = (
     <button
       type="button"
       onClick={() => send()}
-      disabled={editing ? !text.trim() : !canSend}
+      // Files never go without the caption being spoken for them.
+      disabled={speaking || (editing ? !text.trim() : !canSend)}
       aria-label={
         editing
           ? "Save"
@@ -1542,10 +1555,12 @@ export const Composer = forwardRef<
                 <div className="relative">
                   {replyBar}
                   {pickers}
-                  <div className="flex items-end gap-1">
-                    {emojiButton}
-                    {messageBox}
-                  </div>
+                  {speechBar ?? (
+                    <div className="flex items-end gap-1">
+                      {emojiButton}
+                      {messageBox}
+                    </div>
+                  )}
                   {slowNote}
                 </div>
               }
@@ -1575,12 +1590,8 @@ export const Composer = forwardRef<
           )
         : pickers}
 
-      {speech.phase !== "idle" ? (
-        <SpeakToTextBar
-          speech={speech}
-          iconButton={iconButton}
-          sendsAtOnce={assistant && !editing}
-        />
+      {speechBar && !staged ? (
+        speechBar
       ) : recorder.state === "recording" ? (
         <div className="flex items-center gap-3 py-1">
           <button
