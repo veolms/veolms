@@ -235,7 +235,7 @@ export function PropertyPicker<Value extends string>({
                     <span className="block truncate text-[0.84rem] font-semibold text-(--text)">
                       {option.label}
                       {option.note ? (
-                        <span className="ml-1 font-normal text-(--muted)">
+                        <span className="ml-1 font-normal text-(--muted) in-data-active:text-(--text-secondary)">
                           {option.note}
                         </span>
                       ) : null}

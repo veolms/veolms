@@ -44,8 +44,8 @@ export interface RowChange {
 
 const valueClasses =
   "relative inline-flex min-h-7.5 max-w-full min-w-0 items-center gap-2 px-1.75 text-sm/5.5! group-data-narrow/support:min-h-10";
-/** The same place, with a soft box around it while it is pointed at. */
-const valueButtonClasses = `${valueClasses} group-data-narrow/support:min-w-10 rounded-lg transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 data-popup-open:bg-(--hover)`;
+/** The same place, with a soft box around it while it is pointed at; its quiet words are clearer on that box. */
+const valueButtonClasses = `${valueClasses} group-data-narrow/support:min-w-10 rounded-lg transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 data-popup-open:bg-(--hover) [&:is(:hover,[data-popup-open])>*]:[--muted:var(--text-secondary)]`;
 
 /**
  * One report or feedback in the team's list: who and when, the whole
