@@ -3,7 +3,7 @@
  * away, Shift+Enter adds a new line, and the arrow beside Post picks what is
  * posted (Q&A, note) and who sees it; the button says what it will do.
  */
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import type { LearningThread } from "@veolms/contracts";
 
 import { API } from "./support/chatFiles";
@@ -647,6 +647,275 @@ test("a reply refused because the session ended is there after signing in again"
   await openLesson(page, course, 1);
   await openThread(page, "Answer me later");
   await expect(replyBox(page)).toContainText("Typed before the session ended");
+});
+
+/** The new comment's box, opened: what is written there waits in it. */
+async function openNewComment(page: Page) {
+  await page
+    .getByRole("button", { name: "Open discussion composer" })
+    .click({ timeout: 30_000 });
+  await expect(newComment(page)).toHaveAttribute("contenteditable", "true");
+}
+const newComment = (page: Page) =>
+  page.getByRole("textbox", { name: "Write a comment" });
+
+/** The session ends on the server, and the open lesson finds out. */
+async function endSession(page: Page, context: BrowserContext) {
+  await context.clearCookies();
+  // The first press may only put the open comment box away.
+  await expect(async () => {
+    await commentWith(page, "Already posted")
+      .locator("[data-comment-like]")
+      .first()
+      .click({ timeout: 3_000 });
+    await expect(
+      page.getByRole("button", { name: "Log in to join the discussion" }),
+    ).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
+}
+
+test("a comment not posted yet is shown only to the learner who wrote it, on a shared tab", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const second = await academy.createLearner("draft_reader");
+  await academy.giveCourse(second, course);
+  const first = await academy.signedInLearner("draft_writer");
+  await academy.giveCourse(first, course);
+  await postComment(page, course, "Already posted");
+
+  await openLesson(page, course, 1);
+  await openNewComment(page);
+  await newComment(page).click();
+  await page.keyboard.type("Half a thought of the first");
+  await markDocument(page);
+  await endSession(page, context);
+  await expect(page.getByText("Half a thought")).toHaveCount(0);
+
+  await signInOverLesson(page, academy, second);
+  await openNewComment(page);
+  await expect(page.getByText("Half a thought")).toHaveCount(0);
+  await newComment(page).click();
+  await page.keyboard.type("What the second writes");
+
+  expect(await isSameDocument(page)).toBe(true);
+
+  // Each finds their own again.
+  await context.clearCookies();
+  await academy.signInAs(first);
+  await openLesson(page, course, 1);
+  await openNewComment(page);
+  await expect(newComment(page)).toContainText("Half a thought of the first");
+  await expect(newComment(page)).not.toContainText("the second");
+  await context.clearCookies();
+  await academy.signInAs(second);
+  await openLesson(page, course, 1);
+  await openNewComment(page);
+  await expect(newComment(page)).toContainText("What the second writes");
+});
+
+test("a comment refused after another learner signed in goes back to its writer only", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const second = await academy.createLearner("other_reader");
+  await academy.giveCourse(second, course);
+  const first = await academy.signedInLearner("refused_writer");
+  await academy.giveCourse(first, course);
+  await postComment(page, course, "Already posted");
+
+  await openLesson(page, course, 1);
+  const held = await holdRequests(page, "POST", /\/lessons\/[^/]+\/threads$/u);
+  await openNewComment(page);
+  await newComment(page).click();
+  await page.keyboard.type("Refused much later");
+  await page.keyboard.press("Enter");
+  await expect.poll(held.asked).toBe(1);
+  await endSession(page, context);
+  await signInOverLesson(page, academy, second);
+  await openNewComment(page);
+  held.refuse();
+  await expect(
+    page.getByText("Couldn't post your comment. Please try again."),
+  ).toBeVisible();
+  await expect(page.getByText("Refused much later")).toHaveCount(0);
+
+  await context.clearCookies();
+  await academy.signInAs(first);
+  await openLesson(page, course, 1);
+  await openNewComment(page);
+  await expect(newComment(page)).toContainText("Refused much later");
+});
+
+test("a comment whose file is still on its way is not posted as the learner who signed in meanwhile", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const second = await academy.createLearner("later_poster");
+  await academy.giveCourse(second, course);
+  const first = await academy.signedInLearner("file_sender");
+  await academy.giveCourse(first, course);
+  await postComment(page, course, "Already posted");
+
+  // The tests have no file store: the upload is answered here, once the
+  // second learner is in.
+  const id = crypto.randomUUID();
+  let arrive!: () => void;
+  const arrived = new Promise<void>((resolve) => (arrive = resolve));
+  let uploading = false;
+  const answer = (path: RegExp, data: () => object) =>
+    page.route(path, async (route) => {
+      const { origin = "*" } = route.request().headers();
+      const headers = {
+        "access-control-allow-origin": origin,
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "content-type, x-csrf-token",
+      };
+      if (route.request().method() === "OPTIONS")
+        return route.fulfill({ status: 204, headers });
+      return route.fulfill({ headers, json: { success: true, data: data() } });
+    });
+  await answer(/\/attachments\/initiate$/u, () => ({
+    attachmentId: id,
+    uploadUrl: new URL("/pretend-file-store", page.url()).href,
+  }));
+  await page.route(/\/pretend-file-store$/u, async (route) => {
+    uploading = true;
+    await arrived;
+    await route.fulfill({ status: 200 });
+  });
+  await answer(/\/attachments\/complete$/u, () => ({
+    id,
+    kind: "document",
+    fileName: "plan.txt",
+    fileUrl: "/pretend-file-store",
+    mimeType: "text/plain",
+    fileSize: 8,
+  }));
+  let posted = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      /\/lessons\/[^/]+\/threads$/u.test(request.url())
+    )
+      posted += 1;
+  });
+
+  await openLesson(page, course, 1);
+  await openNewComment(page);
+  await newComment(page).click();
+  await page.keyboard.type("Mine, with a file");
+  await page
+    .getByLabel("Choose image, video, document, or code file")
+    .setInputFiles({
+      name: "plan.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("My plan."),
+    });
+  await expect(
+    page.getByRole("button", { name: "Remove plan.txt" }),
+  ).toBeVisible();
+  await newComment(page).click();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => uploading).toBe(true);
+  await endSession(page, context);
+  await signInOverLesson(page, academy, second);
+  arrive();
+  await expect(
+    page.getByText("Couldn't post your comment. Please try again."),
+  ).toBeVisible();
+  expect(posted).toBe(0);
+
+  await context.clearCookies();
+  await academy.signInAs(first);
+  await openLesson(page, course, 1);
+  await openNewComment(page);
+  await expect(newComment(page)).toContainText("Mine, with a file");
+});
+
+test("a comment from before the update survives a full browser storage", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("full_storage");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 1);
+  await page.evaluate((slug) => {
+    const text = `Written before the update. ${"More of it. ".repeat(400)}`;
+    sessionStorage.setItem(
+      `veolms-learning-${slug}-lesson-1-discussion-markdown-draft-v1`,
+      JSON.stringify({ format: "markdown", markdown: text, plainText: text }),
+    );
+    // Room for a few small things, not for the comment a second time.
+    let size = 4_000_000;
+    let filler = "";
+    while (size > 1_000) {
+      try {
+        sessionStorage.setItem("filler", filler + "x".repeat(size));
+        filler += "x".repeat(size);
+      } catch {
+        size = Math.floor(size / 2);
+      }
+    }
+    sessionStorage.setItem("filler", filler.slice(3_000));
+  }, course.slug);
+  const isThere = async () => {
+    await openNewComment(page);
+    await expect(newComment(page)).toContainText("Written before the update");
+  };
+  await page.reload();
+  await isThere();
+  // Another lesson and back, in the same page.
+  await lessonInList(page, 2).click();
+  await expect(page).toHaveURL(/lecture-2/u);
+  await lessonInList(page, 1).click();
+  await expect(page).toHaveURL(/lecture-1/u);
+  await isThere();
+  await page.reload();
+  await isThere();
+});
+
+test("a comment left half-written in a tab before drafts were kept per account is still there, once", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const second = await academy.createLearner("late_comer");
+  await academy.giveCourse(second, course);
+  const first = await academy.signedInLearner("old_draft");
+  await academy.giveCourse(first, course);
+  await openLesson(page, course, 1);
+  await expect(
+    page.getByRole("button", { name: "Open discussion composer" }),
+  ).toBeVisible();
+  await page.evaluate((slug) => {
+    const text = "Written before the update";
+    sessionStorage.setItem(
+      `veolms-learning-${slug}-lesson-1-discussion-markdown-draft-v1`,
+      JSON.stringify({
+        format: "markdown",
+        markdown: text,
+        plainText: text,
+      }),
+    );
+  }, course.slug);
+  await page.reload();
+  await openNewComment(page);
+  await expect(newComment(page)).toContainText("Written before the update");
+
+  await context.clearCookies();
+  await academy.signInAs(second);
+  await openLesson(page, course, 1);
+  await openNewComment(page);
+  await expect(newComment(page)).not.toContainText("before the update");
 });
 
 test("a reply edited in the list and in its thread at once has one text", async ({

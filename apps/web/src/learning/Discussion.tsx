@@ -44,6 +44,7 @@ import {
   entryOfEdit,
   writtenText,
 } from "./discussion/discussionEntries";
+import { useNewEntryDraft } from "./discussion/useNewEntryDraft";
 import { keepEntryCentered } from "./discussion/keepEntryCentered";
 import type {
   DiscussionProps,
@@ -1103,18 +1104,25 @@ function DiscussionInner({
   );
 
   const storageBase = `veolms-learning-${persistenceKey}-discussion`;
-  const [draft, setDraft] = useSessionStorageState<DiscussionDraft>(
+  const newPost = useNewEntryDraft(
     `${storageBase}-markdown-draft-v1`,
-    initialDraft,
     isStoredDiscussionDraft,
+    initialDraft,
   );
+  const { draft, setDraft } = newPost;
+  // While the new note's editor brings in a Notion paste, a refused note is
+  // not put back: that would replace the editor and drop the paste.
+  const newNoteBusyRef = useRef(false);
   // A note is written in the notes editor, in a draft of its own: switching
   // between Note and the other kinds converts neither.
-  const [noteDraft, setNoteDraft] = useSessionStorageState<DiscussionDraft>(
+  const newNote = useNewEntryDraft(
     `${storageBase}-note-doc-draft-v1`,
-    initialNoteDocDraft,
     isStoredNoteDocDraft,
+    initialNoteDocDraft,
+    () => newNoteBusyRef.current,
   );
+  const { draft: noteDraft, setDraft: setNoteDraft } = newNote;
+  const draftRestoreToken = newPost.restored + newNote.restored;
   const [composerAttachments, setComposerAttachments] = useState<
     LocalComposerAttachment[]
   >([]);
@@ -1131,16 +1139,20 @@ function DiscussionInner({
     [],
   );
 
-  const draftRef = useRef(draft);
-  const noteDraftRef = useRef(noteDraft);
-  const isMountedRef = useRef(false);
+  // Files picked for a comment belong to the account that picked them: the
+  // next one to sign in over the lesson does not get them.
+  const attachmentsOwnerRef = useRef(currentUser?.id);
+  useEffect(() => {
+    if (!currentUser?.id || attachmentsOwnerRef.current === currentUser.id)
+      return;
+    if (attachmentsOwnerRef.current) {
+      composerAttachmentsRef.current.forEach(revokeLocalAttachmentPreview);
+      setComposerAttachments([]);
+    }
+    attachmentsOwnerRef.current = currentUser.id;
+  }, [currentUser?.id]);
 
-  useEffect(() => {
-    draftRef.current = draft;
-  }, [draft]);
-  useEffect(() => {
-    noteDraftRef.current = noteDraft;
-  }, [noteDraft]);
+  const isMountedRef = useRef(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -1149,56 +1161,41 @@ function DiscussionInner({
     };
   }, []);
 
-  // The editor reads its text only when it mounts, so a draft put back after
-  // a failed post is shown by giving the new-entry editor a fresh identity.
-  const [draftRestoreToken, setDraftRestoreToken] = useState(0);
-  // While the new note's editor brings in a Notion paste, a refused note is
-  // not put back: that would replace the editor and drop the paste.
-  const newNoteBusyRef = useRef(false);
-
   // A failed post used to leave only a toast: the composer had already been
   // emptied, so the text was gone. Put the submitted snapshot back, but only
-  // into a composer that is still empty, so it never replaces newer input.
+  // while nothing newer is written, so it never replaces newer input.
   const restoreSubmittedDraft = (
     submittedDraft: DiscussionDraft,
     submittedAttachments: readonly LocalComposerAttachment[],
   ) => {
     if (submittedDraft.noteDoc) {
-      if (
-        !isMountedRef.current ||
-        newNoteBusyRef.current ||
-        hasDiscussionDraftContent(noteDraftRef.current)
-      ) {
-        return;
-      }
-      noteDraftRef.current = submittedDraft;
-      setNoteDraft(submittedDraft);
-      setDraftRestoreToken((current) => current + 1);
+      newNote.putBack(submittedDraft);
       return;
     }
     if (
-      !isMountedRef.current ||
-      hasDiscussionDraftContent(draftRef.current) ||
-      composerAttachmentsRef.current.length > 0
+      isMountedRef.current &&
+      attachmentsOwnerRef.current === currentUser?.id
     ) {
-      return;
+      if (
+        hasDiscussionDraftContent(newPost.draftRef.current) ||
+        composerAttachmentsRef.current.length > 0
+      ) {
+        return;
+      }
+      // The failed creation already released these previews, so a restored
+      // image or video needs a new one.
+      const restoredAttachments = submittedAttachments.map((attachment) =>
+        attachment.localPreviewUrl
+          ? {
+              ...attachment,
+              localPreviewUrl: URL.createObjectURL(attachment.file),
+            }
+          : attachment,
+      );
+      composerAttachmentsRef.current = restoredAttachments;
+      setComposerAttachments(restoredAttachments);
     }
-
-    // The failed creation already released these previews, so a restored
-    // image or video needs a new one.
-    const restoredAttachments = submittedAttachments.map((attachment) =>
-      attachment.localPreviewUrl
-        ? {
-            ...attachment,
-            localPreviewUrl: URL.createObjectURL(attachment.file),
-          }
-        : attachment,
-    );
-    draftRef.current = submittedDraft;
-    composerAttachmentsRef.current = restoredAttachments;
-    setDraft(submittedDraft);
-    setComposerAttachments(restoredAttachments);
-    setDraftRestoreToken((current) => current + 1);
+    newPost.putBack(submittedDraft);
   };
 
   const sanitizeStoredEntries = (items: Comment[]): Comment[] =>
