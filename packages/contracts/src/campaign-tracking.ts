@@ -112,6 +112,21 @@ export type OfferCelebration = z.infer<typeof offerCelebrationSchema>;
 export const DEFAULT_OFFER_TITLE = "Congratulations, offer unlocked!";
 
 /** What a link gives whoever opens it. */
+/** What one course costs with a coupon, as checkout would charge it. */
+export const couponCoursePriceSchema = z.object({
+  courseId: z.uuid(),
+  /** Whole units of the course's own currency, as its listed price. */
+  price: z.number().int().nonnegative(),
+  /** The price it was worked out from, so an outdated one can be told. */
+  listedPrice: z.number().int().nonnegative(),
+  /** What the coupon takes off that price, rounded. */
+  percentOff: z.number().int(),
+  /** The same for buyers outside India, in minor units; null without one. */
+  internationalPriceMinor: z.number().int().nonnegative().nullable(),
+  internationalListedPriceMinor: z.number().int().nonnegative().nullable(),
+});
+export type CouponCoursePrice = z.infer<typeof couponCoursePriceSchema>;
+
 export const linkOfferSchema = z.object({
   linkId: z.uuid(),
   title: z.string(),
@@ -126,6 +141,10 @@ export const linkOfferSchema = z.object({
        */
       discountType: z.enum(["percentage", "fixed"]).nullable(),
       discountValue: z.number().nullable(),
+      /** The highest saving on any course, when both above are null. */
+      upToPercent: z.number().int().positive().nullable(),
+      /** Every published course it takes something off, here or abroad. */
+      coursePrices: z.array(couponCoursePriceSchema),
       expiresAt: z.iso.datetime(),
       /** The only courses it is for; null when it is for all of them. */
       courseIds: z.array(z.uuid()).nullable(),
@@ -140,6 +159,10 @@ export const recordVisitResponseSchema = z.object({
   offer: linkOfferSchema.nullable(),
 });
 export type RecordVisitResponse = z.infer<typeof recordVisitResponseSchema>;
+
+/** The offer of a link opened before, as it stands now. */
+export const linkOfferParamsSchema = z.object({ linkId: z.uuid() });
+export type LinkOfferResponse = RecordVisitResponse;
 
 export const marketingSourcesQuerySchema = marketingAnalyticsQuerySchema.pick({
   days: true,

@@ -47,17 +47,22 @@ export function MeetingChangeForm({
   const session = meeting.workshop.sessions.find(
     (item) => item.id === meeting.sessionId,
   )!;
-  const [initial] = useState(() => ({
+  // Read anew each time: what is not touched here follows the meeting.
+  const initial = {
     title: meeting.workshop.title,
     startsAt: instantToWallValue(session.startsAt, zone),
     duration: String(durationMinutes(session.startsAt, session.endsAt)),
-  }));
+  };
   const now = useNow(5_000);
   const started =
     session.liveState === "live" || Date.parse(session.startsAt) <= now;
-  const [title, setTitle] = useState(initial.title);
-  const [startsAt, setStartsAt] = useState(initial.startsAt);
-  const [duration, setDuration] = useState(initial.duration);
+  const [typed, setTyped] = useState<Partial<typeof initial>>({});
+  const { title, startsAt, duration } = { ...initial, ...typed };
+  /** Put back to what the meeting has, it is no longer a change. */
+  const type = (part: keyof typeof initial, value: string) =>
+    setTyped(({ [part]: _before, ...others }) =>
+      value === initial[part] ? others : { ...others, [part]: value },
+    );
   const [removed, setRemoved] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const update = useUpdateMeeting();
@@ -78,6 +83,10 @@ export function MeetingChangeForm({
   const told = guests.filter((person) => !person.declined).length;
   const newStart = !started && startsAt !== initial.startsAt;
   const newLength = !started && duration !== initial.duration;
+  const timeLost =
+    started &&
+    !update.isPending &&
+    (startsAt !== initial.startsAt || duration !== initial.duration);
   const newTitle = title.trim() !== initial.title;
   const changed = newTitle || newStart || newLength || removed.length > 0;
   const tells = (newStart || newLength) && told > 0;
@@ -175,7 +184,9 @@ export function MeetingChangeForm({
           <input
             className={`${fieldClass} w-full`}
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => type("title", event.target.value)}
+            // A space at its end is no change to keep.
+            onBlur={() => type("title", title.trim())}
             disabled={update.isPending}
             maxLength={160}
           />
@@ -189,7 +200,7 @@ export function MeetingChangeForm({
               <ThemedDateTimePicker
                 id="meeting-change-starts"
                 value={startsAt}
-                onChange={setStartsAt}
+                onChange={(value) => type("startsAt", value)}
                 disabled={update.isPending}
                 ariaLabel="Starts"
                 placeholder="Date and time"
@@ -211,7 +222,7 @@ export function MeetingChangeForm({
                 <ThemedSelect
                   id="meeting-change-duration"
                   value={duration}
-                  onValueChange={setDuration}
+                  onValueChange={(value) => type("duration", value)}
                   disabled={update.isPending}
                   options={
                     DURATION_OPTIONS.some(
@@ -242,9 +253,9 @@ export function MeetingChangeForm({
             />
           </div>
         ) : null}
-        {error ? (
+        {error || timeLost ? (
           <p className="m-0 text-[0.82rem] text-rose-500" role="alert">
-            {error}
+            {error ?? "This meeting has started, so its time can't change."}
           </p>
         ) : null}
       </div>

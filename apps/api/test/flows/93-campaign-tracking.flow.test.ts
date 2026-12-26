@@ -479,6 +479,38 @@ test("a visit asked again after its answer was lost counts once", async () => {
   assert.equal(await visitCount(), before + 2);
 });
 
+test("a visit asked again after another tab got the cookie follows that cookie", async () => {
+  const visitId = randomUUID();
+  const before = await visitCount();
+  const linked = await destinationOf(offerLink);
+  // Its answer never arrives, and another tab's visit sets the cookie first.
+  ok(await arrive(flow.visitor(), linked, {}, visitId));
+  const buyer = flow.visitor();
+  ok(await arrive(buyer, "/courses", {}, randomUUID()));
+  ok(await arrive(buyer, linked, {}, visitId));
+  assert.equal(await visitCount(), before + 2);
+
+  await signUp(buyer);
+  const { orderId } = await buy(
+    buyer,
+    await createCourse(flow, { price: 300 }),
+    offerCoupon.code,
+  );
+  assert.equal((await sourceOf(orderId))?.short_link_id, offerLink.id);
+});
+
+test("two tries of one visit saved together count once", async () => {
+  const visitId = randomUUID();
+  const before = await visitCount();
+  const linked = await destinationOf(offerLink);
+  await Promise.all(
+    [flow.visitor(), flow.visitor()].map(async (client) =>
+      ok(await arrive(client, linked, {}, visitId)),
+    ),
+  );
+  assert.equal(await visitCount(), before + 1);
+});
+
 test("a link preview counts nowhere", async () => {
   const before = await visitCount();
   const bot = flow.visitor();

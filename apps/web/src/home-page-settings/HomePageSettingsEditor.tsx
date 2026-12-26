@@ -207,7 +207,9 @@ function HomePageSettingsForm({
           setDraft((current) =>
             JSON.stringify(current) === JSON.stringify({ ...saved, heroVideo })
               ? result.settings
-              : { ...current, heroVideo: result.settings.heroVideo },
+              : videoChoice.current === choice
+                ? { ...current, heroVideo: result.settings.heroVideo }
+                : current,
           );
           setDraftAt((at) => (at === latest.updatedAt ? result.updatedAt : at));
           setNotice?.(
@@ -526,8 +528,9 @@ function HomePageSettingsForm({
             type="button"
             className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-45"
             disabled={
+              saving ||
               JSON.stringify(draft) ===
-              JSON.stringify(DEFAULT_HOME_PAGE_SETTINGS)
+                JSON.stringify(DEFAULT_HOME_PAGE_SETTINGS)
             }
             onClick={() => {
               clearSaveErrors();
@@ -540,7 +543,9 @@ function HomePageSettingsForm({
           {isDirty ? (
             <button
               type="button"
-              className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+              className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-45"
+              // What is being saved can no longer be taken back.
+              disabled={saving}
               onClick={() => {
                 clearSaveErrors();
                 videoChoice.current += 1;

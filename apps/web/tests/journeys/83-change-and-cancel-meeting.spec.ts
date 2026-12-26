@@ -4,6 +4,7 @@
  * working.
  */
 import type { Page } from "@playwright/test";
+import type { Meeting } from "@veolms/contracts";
 
 import { PORTS } from "./support/ports";
 import { expect, openSecondBrowser, test } from "./support/test";
@@ -115,8 +116,8 @@ test("a moved and then cancelled meeting tells its guest once each time", async 
   await theirs.context.close();
 });
 
-/** Plans a meeting and opens it in the panel, on its change form. */
-async function openChangeForm(page: Page, title: string, startsAt: Date) {
+/** Plans a meeting and opens it in the panel. */
+async function openMeeting(page: Page, title: string, startsAt: Date) {
   await page.setViewportSize({ width: 1440, height: 900 });
   const made = await page.request.post(
     `http://127.0.0.1:${PORTS.api}/v1/meetings`,
@@ -132,6 +133,15 @@ async function openChangeForm(page: Page, title: string, startsAt: Date) {
   await page.goto("/workshops");
   await page.getByRole("tab", { name: /^Meetings/u }).click();
   await page.getByRole("button", { name: title }).first().click();
+  await expect(
+    page.getByRole("button", { name: "Change meeting" }),
+  ).toBeVisible();
+  return ((await made.json()).data as Meeting).workshop.id;
+}
+
+/** Plans a meeting and opens it in the panel, on its change form. */
+async function openChangeForm(page: Page, title: string, startsAt: Date) {
+  await openMeeting(page, title, startsAt);
   await page.getByRole("button", { name: "Change meeting" }).click();
 }
 
@@ -227,4 +237,103 @@ test("leaving asks while a new length is still being saved, though the meeting s
   await expect(question).toBeVisible();
   await question.getByRole("button", { name: "Stay" }).click();
   letGo();
+});
+
+test("a new length that was not saved before the meeting started says so", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await openChangeForm(page, "Starts unsaved", new Date(Date.now() + 40_000));
+  await page.getByRole("button", { name: /^Duration/u }).click();
+  await page.getByRole("option", { name: "2 hours", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Starts:/u })).toBeHidden({
+    timeout: 60_000,
+  });
+  await expect(
+    page.getByText("This meeting has started, so its time can't change."),
+  ).toBeVisible();
+});
+
+test("a time changed elsewhere shows in the open form, and saving a new name leaves it", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const id = await openMeeting(
+    page,
+    "Moved elsewhere",
+    new Date(Date.now() + 2 * 24 * 60 * 60_000),
+  );
+  const address = `http://127.0.0.1:${PORTS.api}/v1/meetings/${id}`;
+  const change = page.getByRole("button", { name: "Change meeting" });
+  const length = async () => {
+    const { workshop } = (await (await page.request.get(address)).json())
+      .data as Meeting;
+    const [session] = workshop.sessions;
+    return (
+      (Date.parse(session!.endsAt) - Date.parse(session!.startsAt)) / 60_000
+    );
+  };
+  // Another tab, while this one still shows the old length.
+  const moved = await page.request.patch(address, {
+    data: { durationMinutes: 120 },
+  });
+  expect(moved.ok(), await moved.text()).toBe(true);
+
+  await change.click();
+  await expect(
+    page.getByRole("button", { name: /^Duration.*2 hours/u }),
+  ).toBeVisible();
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Moved and renamed");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(change).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Moved and renamed", level: 2 }),
+  ).toBeVisible();
+  expect(await length()).toBe(120);
+});
+
+test("a length put back by hand does not undo the one set elsewhere", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const id = await openMeeting(
+    page,
+    "Put back",
+    new Date(Date.now() + 2 * 24 * 60 * 60_000),
+  );
+  const address = `http://127.0.0.1:${PORTS.api}/v1/meetings/${id}`;
+  // The form asks for the meeting again as it opens: that answer is slow.
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => {
+    letGo = resolve;
+  });
+  await page.route(/\/v1\/meetings\/[^/]+$/u, async (route) => {
+    if (route.request().method() === "GET") await held;
+    await route.fallback();
+  });
+  await page.getByRole("button", { name: "Change meeting" }).click();
+  const duration = page.getByRole("button", { name: /^Duration/u });
+  for (const length of ["2 hours", "1 hour"]) {
+    await duration.click();
+    await page.getByRole("option", { name: length, exact: true }).click();
+  }
+  const name = page.getByRole("textbox", { name: "Name", exact: true });
+  await name.fill("Put back ");
+  await name.blur();
+  await expect(page.getByText("Nothing has changed yet.")).toBeVisible();
+
+  const moved = await page.request.patch(address, {
+    data: { durationMinutes: 180, title: "Renamed elsewhere" },
+  });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  letGo();
+  await expect(
+    page.getByRole("button", { name: /^Duration.*3 hours/u }),
+  ).toBeVisible();
+  await expect(name).toHaveValue("Renamed elsewhere");
 });

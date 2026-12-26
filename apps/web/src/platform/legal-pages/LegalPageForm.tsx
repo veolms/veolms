@@ -520,10 +520,13 @@ function LegalPageDraftForm({
         {isDirty ? (
           <button
             type="button"
-            className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+            className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-45"
+            // What is being saved can no longer be taken back.
+            disabled={saving}
             onClick={() => {
               clearSaveError();
               setDraft(start);
+              setBasedOn(saved?.updatedAt ?? null);
             }}
           >
             Discard
