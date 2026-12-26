@@ -16,9 +16,8 @@ export function lessonUploadKind(contentType: string): LessonContentKind {
 
 /**
  * Uploads a lesson's file of one kind to the creator's library and returns
- * its media id, ready to attach: a video in resumable parts (it is then
- * processed), any other file in one request (in parts when large),
- * stored as its kind.
+ * its media id, ready to attach: in one request, or in parts when large.
+ * A video is then processed; any other file is stored as its kind.
  */
 export async function uploadLessonContentFile(
   kind: LessonContentKind,
