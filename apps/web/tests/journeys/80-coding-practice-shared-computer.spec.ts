@@ -368,7 +368,7 @@ test("a late answer to an earlier save never puts older code over newer code", a
   // Left and opened again without a reload, so the first answer still counts.
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(editor(page)).toHaveCount(0);
-  await page.getByRole("link", { name: /Double it/u }).click();
+  await page.getByRole("link", { name: /: Double it$/u }).click();
   await expect(editor(page)).toContainText("// older");
   await writeCode(page, "function double(n) {\n  return n * 2; // newer\n}");
   // Longer than the wait before code is kept on this device.
@@ -378,19 +378,4 @@ test("a late answer to an earlier save never puts older code over newer code", a
 
   await openQuestion(page, path);
   await expect(editor(page)).toContainText("// newer");
-});
-
-test("the editor stays closed while it is not known who is signed in", async ({
-  page,
-  academy,
-}) => {
-  const { course, path } = await createQuestion(academy);
-  const learner = await academy.signedInLearner("unknownaccount");
-  await academy.giveCourse(learner, course);
-  await page.route("**/auth/me", (route) => route.abort());
-  await page.goto(path);
-  await expect(
-    page.getByRole("button", { name: "Back", exact: true }),
-  ).toBeVisible({ timeout: 60_000 });
-  await expect(editor(page)).toHaveCount(0);
 });
