@@ -535,7 +535,11 @@ export function createStripView(deps: StripDeps) {
       return;
     }
     if (sent?.type === "continue") {
-      if (!offered || !(await openOffered(offered))) await render();
+      try {
+        if (offered) await openOffered(offered);
+      } finally {
+        await render(); // also when nothing opened: a press that waits is freed by a draw
+      }
       return;
     }
     if (!current) return;
@@ -641,7 +645,11 @@ export function createStripView(deps: StripDeps) {
       await helpFor(cur, await deps.attempts.who(cur.labKey)).click();
       await render();
     } else if (m.type === "prev" || m.type === "next") {
-      if (!(await openNeighbour(current, m.type))) await render();
+      try {
+        await openNeighbour(current, m.type);
+      } finally {
+        await render();
+      }
     } else if (m.type === "run") {
       viewing = undefined;
       note.clear();
@@ -669,28 +677,10 @@ export function createStripView(deps: StripDeps) {
       const file = join(run.folder, at.file);
       // The file's name comes from the server: it must lie inside the lab folder.
       if (!folderOf(file, [run.folder])) return;
-      const goneWords = "That file is not there any more.";
-      try {
-        await vscode.window.showTextDocument(vscode.Uri.file(file), {
-          viewColumn: columnOf(file, vscode.window.tabGroups.all),
-          selection: new vscode.Range(at.line - 1, 0, at.line - 1, 0),
-        });
-      } catch (error) {
-        deps.log(`Could not open ${file}: ${String(error)}`);
-        note.set(
-          current.labKey,
-          await deps.attempts.who(current.labKey),
-          goneWords,
-        );
-        await render();
-        return;
-      }
-      // Only when those words are up.
-      const who = await deps.attempts.who(current.labKey);
-      if (note.get(current.labKey, who) === goneWords) {
-        note.clear();
-        await render();
-      }
+      await showFile(current.labKey, file, {
+        viewColumn: columnOf(file, vscode.window.tabGroups.all),
+        selection: new vscode.Range(at.line - 1, 0, at.line - 1, 0),
+      });
     } else if (m.type === "compare") {
       await lookAt(lab, m.n);
     } else if (m.type === "output") {
@@ -706,17 +696,40 @@ export function createStripView(deps: StripDeps) {
           who: chosen.who,
           attemptId: chosen.attemptId,
         });
-      await toCode(lab);
-    } else if (m.type === "back") await toCode(lab);
+      await toCode(current.labKey, lab);
+    } else if (m.type === "back") await toCode(current.labKey, lab);
+  }
+
+  /** Opens a file of the lab; one that is gone is said on the panel until it opens again. */
+  async function showFile(
+    labKey: string,
+    file: string,
+    options?: vscode.TextDocumentShowOptions,
+  ): Promise<void> {
+    const goneWords = "That file is not there any more.";
+    try {
+      await vscode.window.showTextDocument(vscode.Uri.file(file), options);
+    } catch (error) {
+      deps.log(`Could not open ${file}: ${String(error)}`);
+      note.set(labKey, await deps.attempts.who(labKey), goneWords);
+      await render();
+      return;
+    }
+    // Only when those words are up.
+    if (note.get(labKey, await deps.attempts.who(labKey)) === goneWords) {
+      note.clear();
+      await render();
+    }
   }
 
   /** Out of an old try, to the lab's own file. */
-  async function toCode(lab: { folder: string; entry: string }): Promise<void> {
+  async function toCode(
+    labKey: string,
+    lab: { folder: string; entry: string },
+  ): Promise<void> {
     viewing = undefined;
     await render();
-    await vscode.window.showTextDocument(
-      vscode.Uri.file(join(lab.folder, lab.entry)),
-    );
+    await showFile(labKey, join(lab.folder, lab.entry));
   }
 
   async function retarget(file: string): Promise<void> {

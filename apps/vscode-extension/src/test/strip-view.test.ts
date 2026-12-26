@@ -478,10 +478,13 @@ describe("Previous and Next in the header", () => {
     const t = await panel([], "node", {
       outline: async (...x: unknown[]) => (fresh.push(x.at(2)), two),
     });
+    const draws = t.posted.length;
     t.press({ type: "next" });
     await settle();
     assert.deepEqual(t.opened(), [at]);
     assert.deepEqual(fresh, [true]);
+    // Drawn again, so the button is free also when the lab did not open.
+    assert.ok(t.posted.length > draws);
     // There is nothing before the first lab.
     t.press({ type: "prev" });
     await settle();
@@ -782,6 +785,13 @@ describe("My tries", () => {
     assert.deepEqual(restored, [3]);
     assert.equal(shownFiles.length, 1);
     assert.doesNotMatch(t.drawn(), /data-type="restore"/);
+    // A file that is gone is said on the panel.
+    gone = true;
+    t.press({ type: "compare", n: 3 });
+    await settle();
+    t.press({ type: "back" });
+    await settle();
+    assert.match(t.drawn(), /That file is not there any more\./);
   });
 
   it("compares the try that was pressed, and the results' lines still jump", async () => {

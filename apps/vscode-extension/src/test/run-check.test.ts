@@ -496,6 +496,31 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     );
   });
 
+  it("a lab does not keep saying Checking when its second run is replaced at once", async () => {
+    const t = setup({ results: [[], [result("a", true)]] });
+    const rc = createRunCheck(t.deps);
+    const seen = phases(rc);
+    const first = rc.run(lab("function"), "/f");
+    await new Promise((r) => setTimeout(r, 20));
+    const second = rc.run(lab("function"), "/f");
+    const other = rc.run(lab("function", OTHER), "/g");
+    await Promise.all([first, second, other]);
+    const ofFirst = seen.filter(([k]) => k === keyOf(ID)).map(([, p]) => p);
+    assert.equal(ofFirst.at(-1), "idle");
+  });
+
+  it("a run that cannot read the files leaves the last result on show", async () => {
+    const t = setup({ results: [[result("a", true)]] });
+    const rc = createRunCheck(t.deps);
+    const seen = phases(rc);
+    await rc.run(lab("function"), "/f");
+    (t.deps as any).readFiles = async () => {
+      throw new Error("too big");
+    };
+    await assert.rejects(rc.run(lab("function"), "/f"));
+    assert.deepEqual(seen.map(([, p]) => p).slice(-2), ["running", "finished"]);
+  });
+
   it("a run replaced by a newer run of the same lab does not end the newer run's state", async () => {
     const t = setup({ results: [[], [result("a", true)]] });
     const rc = createRunCheck(t.deps);

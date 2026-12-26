@@ -144,8 +144,13 @@ const failing = (n: number) =>
 
 export function createRunCheck(deps: RunCheckDeps) {
   const listeners = new Set<Parameters<StateEvent>[0]>();
-  const emit = (labKey: string, state: RunState) =>
+  // Labs that say "Checking…" now, whichever run said it.
+  const checking = new Set<string>();
+  const emit = (labKey: string, state: RunState) => {
+    if (state.phase === "running") checking.add(labKey);
+    else checking.delete(labKey);
     listeners.forEach((l) => l({ labKey, state }));
+  };
   // Labs showing why their run stopped: that too leaves with the account.
   const stops = new Set<string>();
   const stop = (labKey: string, message: string, link?: RunStopped["link"]) => {
@@ -480,7 +485,6 @@ export function createRunCheck(deps: RunCheckDeps) {
     const { signal } = mine;
     const labKey = `${lab.site}|${lab.assignmentId}`;
     owners.set(labKey, mine);
-    let started = false; // "running" was shown for this lab
     let finished = false;
     let keepBar = false; // the bar already says how this run ended
     const say = (...lines: string[]) => deps.terminal.write(lines);
@@ -513,7 +517,6 @@ export function createRunCheck(deps: RunCheckDeps) {
         deps.statusBar.text = "Checking…";
         deps.statusBar.show();
         barLab = labKey;
-        started = true;
         emit(labKey, { phase: "running", done: 0, total: 0 });
       });
       if (signal.aborted) return;
@@ -528,7 +531,6 @@ export function createRunCheck(deps: RunCheckDeps) {
         if (signal.aborted) return;
         const { message } = error as Error;
         await display(() => {
-          started = false; // the reason stays: it is not replaced by "idle"
           deps.terminal.clear();
           say(message);
           stop(labKey, message);
@@ -544,7 +546,6 @@ export function createRunCheck(deps: RunCheckDeps) {
         if (signal.aborted) return;
         const { message, link } = error as RunStopped;
         await display(() => {
-          started = false; // the reason stays: it is not replaced by "idle"
           deps.terminal.clear();
           say(message);
           stop(labKey, message, link);
@@ -713,8 +714,9 @@ export function createRunCheck(deps: RunCheckDeps) {
       if (newest) current = undefined;
       if (owners.get(labKey) === mine) {
         owners.delete(labKey);
-        // No way out leaves the lab stuck on "Checking…".
-        if (started && !finished) emit(labKey, { phase: "idle" });
+        // No way out leaves the lab stuck on "Checking…": back to its last result, if it has one.
+        if (checking.has(labKey))
+          emit(labKey, shown.get(labKey)?.state ?? { phase: "idle" });
       }
       // A run that ended with no result must not leave another lab's result on show.
       if (newest && !finished && !keepBar) {
