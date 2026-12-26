@@ -4,6 +4,7 @@ import {
 } from "@veolms/web-core";
 import { isClientError } from "./api-error";
 import { queryClient } from "./query-client";
+import { noteAnsweredFromDevice } from "./reachability";
 
 /** On the `meta` of every query that may be answered from this device. */
 export const OFFLINE_FALLBACK_META = { offlineFallback: true };
@@ -56,6 +57,7 @@ export async function withOfflineFallback<T>(
     const kept = await fallback(provider).catch(() => null);
     if (kept === null || kept === undefined) throw error;
     answeredFromDevice = true;
+    noteAnsweredFromDevice();
     return kept as T;
   }
 }

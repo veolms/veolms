@@ -8,6 +8,7 @@ import {
   shouldRedirectToMfaChallenge,
 } from "../routing/routeAccess";
 import { isReactRouterBuildRequest } from "./react-router-build";
+import { noteServerAnswered } from "./reachability";
 import { shouldFollowMfaRequired } from "../store/pendingMfaLogin";
 import { setApiClient } from "@veolms/web-core";
 import {
@@ -424,6 +425,8 @@ async function request<T>(
           : "Network Error";
     throw getApiError(createHttpError(message, { code, config: { url } }));
   }
+
+  noteServerAnswered();
 
   const responseBody = await readResponseBody(response).finally(release);
 
