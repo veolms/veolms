@@ -98,6 +98,7 @@ button.chk:hover{background:var(--card);color:#fff}
 .empty .big{flex:none;max-width:100%}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 body.vscode-high-contrast :is(button,.box,.card,.out,.tip){border:1px solid #fff}
+body.vscode-high-contrast .tabs [aria-pressed=true]{border-bottom:3px solid #fff}
 
 /* Short windows: less air around things, so the task and the results both stay readable. */
 @media(max-height:760px){.head{padding:7px 14px}.head h1{font-size:19px}.tabs button{min-height:44px}.big,.btn.tall,.alldone{min-height:50px}.box{min-height:92px}.scroll{padding:12px 16px}h2.t{font-size:21px}.sash{height:8px}.card{padding:10px 14px 12px;gap:8px}.diff{gap:5px 12px}.diff .out{padding:4px 12px}.btn{min-height:44px}}

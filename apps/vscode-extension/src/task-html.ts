@@ -13,6 +13,8 @@ const HEADING = /^\s*#{1,6}\s+(.*)$/;
 const RULE = /^(?=.*\|)(?=.*-)[\s|:-]+$/;
 const SPAN = /(`+)(.+?)\1/g;
 const PICTURE = /!\[[^\]]*\]\(|<img\b/i;
+/** The indent of a code block written without a fence. */
+const CODE_INDENT = /^( {4}|\t)/;
 
 /** One line's text: code spans, bold words, and a picture as its own words. */
 function inline(text: string): string {
@@ -40,11 +42,12 @@ export function taskHtml(statement: string): string {
   const out: string[] = [];
   let para: string[] = [];
   let items: string[] = [];
+  /** Lines shown as written: a table, or an indented code block. */
   let table: string[] = [];
   /** The open list's first number; undefined for bullets. */
   let start: number | undefined;
   let code: { lines: string[]; fence: string; indent: number } | undefined;
-  /** A picture or a table: the screen does not draw it. */
+  /** A picture, a table or a nested list: the screen does not draw it. */
   let more = false;
 
   const flush = () => {
@@ -87,6 +90,16 @@ export function taskHtml(statement: string): string {
       flush();
       continue;
     }
+    // Under an open paragraph or list an indented line only goes on with it.
+    if (
+      !para.length &&
+      !items.length &&
+      CODE_INDENT.test(line) &&
+      (table.length || !ITEM.test(line))
+    ) {
+      table.push(line.replace(CODE_INDENT, ""));
+      continue;
+    }
     if (PICTURE.test(line.replace(SPAN, ""))) more = true;
     const piped = line.trimStart().startsWith("|");
     // A table without outer pipes is known by the line under its header.
@@ -107,6 +120,8 @@ export function taskHtml(statement: string): string {
       flush();
       out.push(`<h3>${inline(heading[1]!)}</h3>`);
     } else if (item) {
+      // A nested list is drawn flat: offer the whole task.
+      if (/^(\s{2}|\t)/.test(line)) more = true;
       const number = item[1] === undefined ? undefined : Number(item[1]);
       if (para.length || (number === undefined) !== (start === undefined))
         flush();

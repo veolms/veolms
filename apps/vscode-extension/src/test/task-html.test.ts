@@ -54,6 +54,33 @@ describe("task html", () => {
     assert.ok(taskHtml("```\nleft open").includes("left open</div>"));
   });
 
+  it("an indented code block keeps its lines, in its own box", () => {
+    const out = taskHtml(
+      "Example:\n\n    add(1, 2); // 3\n      * two\n\tadd(2, 2); // 4\nAfter.",
+    );
+    assert.ok(
+      out.includes(
+        '<p>Example:</p><div class="out">add(1, 2); // 3\n  * two\nadd(2, 2); // 4</div><p>After.</p>',
+      ),
+      out,
+    );
+    // Indented under an open paragraph or list, a line only goes on with it.
+    assert.match(taskHtml("One\n    two"), /<p>One two<\/p>/);
+    assert.match(taskHtml("- one\n    two"), /<li>one two<\/li>/);
+  });
+
+  it('a nested list is drawn flat, and offers "Read the whole task"', () => {
+    for (const task of [
+      "- an object with\n  - name\n  - age",
+      "1. one\n   - inside",
+      "- one\n\n    - inside",
+    ]) {
+      assert.match(taskHtml(task), whole, task);
+      assert.doesNotMatch(taskHtml(task), /class="out"/, task);
+    }
+    assert.doesNotMatch(taskHtml("- one\n- two"), whole);
+  });
+
   it("inline code, bold words and headings lose their marks", () => {
     const out = taskHtml(
       "## Rules\nReturn `a ** b` for **every** number, not __dirname or 2**10 and 3**2.",
