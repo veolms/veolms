@@ -3,6 +3,10 @@ import type { CSSProperties, ReactNode, Ref } from "react";
 import { deepGroundClasses } from "../components/ElevatedCard";
 import { LongScrollElasticScroller } from "../components/elastic-scroller";
 import { usePageScrollportRef } from "../components/elastic-scroller/pageScrollport";
+import { NeedsInternet } from "../components/NeedsInternet";
+import { OfflineLine } from "../components/OfflineLine";
+import { useEnrolledCourses } from "../services/enrollments";
+import { useNeedsInternet } from "./useNeedsInternet";
 import type { CourseRole } from "../courses/catalogue";
 import { AcademyRouteSkeleton } from "../routing/AcademyRouteSkeleton";
 import { FrameEdge } from "./FrameEdge";
@@ -85,6 +89,14 @@ export function ShellMainFrame({
   // On a phone the document scrolls, not the main box (see
   // `usePageScrollportRef`); the control is set up again when that changes.
   const pageScrollportRef = usePageScrollportRef(mainScrollportRef);
+  const needsInternet = useNeedsInternet(cataloguePathname, effectiveRole);
+  // Chats put the line in their list, and the downloads have their own.
+  const lineHere =
+    !renderMain && !/^\/(?:chat|downloads)(?:\/|$)/.test(cataloguePathname);
+  // Only read what is already there: when those courses were last answered.
+  const { dataUpdatedAt } = useEnrolledCourses({ enabled: false });
+  const showsKeptCourses =
+    !needsInternet && (page === "home" || page === "courses");
   // prettier-ignore
   return (
     <div
@@ -174,6 +186,12 @@ export function ShellMainFrame({
           }
           minScrollScreens={renderMain ? 1 : 2}
         />
+        {lineHere ? (
+          <OfflineLine
+            className="sticky top-0 z-40 mb-3"
+            updatedAt={showsKeptCourses ? dataUpdatedAt : undefined}
+          />
+        ) : null}
         <div
           ref={learningMotionStageRef}
           className={
@@ -218,7 +236,7 @@ export function ShellMainFrame({
                 })}
               </LearningBackgroundSurface>
             ) : null
-          ) : routeContentHeld ? (
+          ) : routeContentHeld && !needsInternet ? (
             <AcademyRouteSkeleton
               page={page}
               role={effectiveRole}
@@ -233,7 +251,7 @@ export function ShellMainFrame({
               behindLesson={false}
               keepBox={keepLessonPageBoxes}
             >
-              {renderPageContent()}
+              {needsInternet ? <NeedsInternet /> : renderPageContent()}
             </LearningBackgroundSurface>
           )}
           {renderMain && !routeContentBlocked ? (
