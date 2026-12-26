@@ -746,6 +746,8 @@ export const learnerOrderSchema = z.strictObject({
   paymentSummary: orderPaymentSummarySchema.nullable(),
   items: z.array(orderItemSummarySchema),
   createdAt: z.string().or(z.date()),
+  /** What has been refunded of it so far. Absent from older servers. */
+  refundedAmount: z.number().int().nonnegative().optional(),
   /** The refund option, on a paid purchase with something to return. */
   refund: learnerOrderRefundSchema.optional(),
 });
@@ -768,6 +770,8 @@ export const adminOrderSchema = z.strictObject({
   discountAmount: z.number().int().nonnegative(),
   taxAmount: z.number().int().nonnegative(),
   totalAmount: z.number().int().nonnegative(),
+  /** What has been refunded of it so far. Absent from older servers. */
+  refundedAmount: z.number().int().nonnegative().optional(),
   /** Creator earnings after platform/PG commission (paise). Null when unknown. */
   afterCommissionAmount: z.number().int().nonnegative().nullable(),
   items: z.array(orderItemSummarySchema),

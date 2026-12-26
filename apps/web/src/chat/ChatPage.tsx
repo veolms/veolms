@@ -402,6 +402,8 @@ export function ChatPage() {
         withWhatsApp={capabilities.can("whatsapp.answer")}
         rooms={rooms.data?.rooms}
         loading={rooms.isLoading}
+        error={rooms.error}
+        onRetry={() => void rooms.refetch()}
         requestsCount={rooms.data?.requestsCount ?? 0}
         selectedId={roomId}
         viewerId={viewerId}
@@ -506,6 +508,14 @@ export function ChatPage() {
           ) : roomId && room.isError ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-(--chat-bg) p-8 text-center text-(--muted)">
               <p className="m-0">{getApiError(room.error).message}</p>
+              <button
+                type="button"
+                onClick={() => void room.refetch()}
+                disabled={room.isFetching}
+                className="cursor-pointer border-0 bg-transparent font-semibold text-(--accent-ink) underline"
+              >
+                Try again
+              </button>
               <button
                 type="button"
                 onClick={() => open(null)}

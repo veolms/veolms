@@ -93,7 +93,20 @@ export function StorageSpaceSummary() {
     <>
       {!data ? (
         <p className="m-0 py-2 text-[0.76rem] text-(--muted)">
-          {storage.isError ? "Couldn’t load your media storage." : "Loading…"}
+          {storage.isError ? (
+            <>
+              Couldn’t load your media storage.{" "}
+              <button
+                type="button"
+                onClick={() => void storage.refetch()}
+                className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink) hover:underline"
+              >
+                Try again
+              </button>
+            </>
+          ) : (
+            "Loading…"
+          )}
         </p>
       ) : (
         <div className="grid gap-3 py-1">

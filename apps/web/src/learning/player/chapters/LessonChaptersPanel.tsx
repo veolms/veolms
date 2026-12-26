@@ -6,7 +6,7 @@ import {
   useChapters,
   usePlayerTheme,
 } from "@veolms/video-player";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "../../../lib/utils";
 import { LessonChapterRows } from "./LessonChapterRows";
@@ -14,6 +14,7 @@ import {
   MINI_PLAYER_THEME,
   usePlayerLayoutPreferences,
 } from "../useLearningPlayerTheme";
+import { useModalLayer } from "../../../components/layers/useModalLayer";
 
 // A full screen the page draws itself (Safari on iPhone) counts as one.
 const subscribeToFullscreen = (onChange: () => void) => {
@@ -43,6 +44,18 @@ export interface LessonChaptersPanelProps {
   onClose: () => void;
 }
 
+/** The floating panel is a pop-up over the page, for as long as it is open. */
+function FloatingPanelLayer({
+  panelRef,
+  onClose,
+}: {
+  panelRef: RefObject<HTMLElement | null>;
+  onClose: () => void;
+}) {
+  useModalLayer(panelRef, onClose);
+  return null;
+}
+
 /**
  * Stays mounted while closed so both directions of the slide animate; the
  * closed panel is inert and hidden from assistive technology.
@@ -62,6 +75,7 @@ export function LessonChaptersPanel({
     : MINI_PLAYER_THEME;
   const { activeChapterId, chapters } = useChapters();
   const listRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const inPlayer = placement === "player";
   const fullscreen = useSyncExternalStore(
     subscribeToFullscreen,
@@ -92,7 +106,11 @@ export function LessonChaptersPanel({
 
   const panel = (
     <aside
+      ref={panelRef}
       id={id}
+      tabIndex={-1}
+      role={floating && open ? "dialog" : undefined}
+      aria-modal={floating && open ? true : undefined}
       aria-label="Chapters"
       aria-hidden={open ? undefined : true}
       inert={open ? undefined : true}
@@ -100,7 +118,7 @@ export function LessonChaptersPanel({
       data-video-player-control-layer={inPlayer && !floating ? "" : undefined}
       style={inPlayer ? getPlayerThemeStyle(playerTheme) : undefined}
       className={cn(
-        "pointer-events-auto flex flex-col transition-[translate,visibility,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+        "pointer-events-auto flex flex-col outline-none transition-[translate,visibility,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
         floating
           ? "fixed top-[max(12px,var(--app-inset-top))] right-[calc(0.75rem+var(--app-inset-right))] z-[901] h-[calc(100dvh-max(12px,var(--app-inset-top))-max(10px,var(--app-inset-bottom)))] w-[min(24rem,calc(100vw-1.5rem))] rounded-[18px]"
           : "absolute inset-y-0 right-0",
@@ -127,7 +145,7 @@ export function LessonChaptersPanel({
               "flex items-center gap-2 text-xs font-semibold tracking-[0.08em] uppercase",
               inPlayer
                 ? "text-(--video-player-menu-text-muted)"
-                : "text-(--accent)",
+                : "text-(--accent-ink,var(--accent))",
             )}
           >
             Chapters
@@ -183,6 +201,9 @@ export function LessonChaptersPanel({
         onClick={onClose}
       />
       {panel}
+      {open ? (
+        <FloatingPanelLayer panelRef={panelRef} onClose={onClose} />
+      ) : null}
     </>,
     document.body,
   );

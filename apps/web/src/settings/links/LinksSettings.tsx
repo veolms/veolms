@@ -17,7 +17,7 @@ export function LinksSettings({
       isAuthenticated={isAuthenticated}
       heading={
         <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent)/12 text-(--accent)">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent))">
             <LinkSimple size={22} weight="duotone" aria-hidden />
           </span>
           <div>

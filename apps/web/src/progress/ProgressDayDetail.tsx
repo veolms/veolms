@@ -20,7 +20,7 @@ function CourseThumbnail({ course }: { course: LearningHistoryCourse }) {
     return (
       <span
         aria-hidden="true"
-        className="grid aspect-video w-16 shrink-0 place-items-center rounded-md bg-(--accent)/12 text-(--accent)"
+        className="grid aspect-video w-16 shrink-0 place-items-center rounded-md bg-(--accent)/12 text-(--accent-ink,var(--accent))"
       >
         <BookOpen size={16} weight="duotone" />
       </span>
@@ -111,7 +111,7 @@ export function ProgressDayDetail({
             standing === "beyond"
               ? "bg-emerald-500/12 text-emerald-500"
               : standing === "completed"
-                ? "bg-(--accent)/12 text-(--accent)"
+                ? "bg-(--accent)/12 text-(--accent-ink,var(--accent))"
                 : "bg-(--text)/6 text-(--muted)"
           }`}
         >

@@ -39,6 +39,10 @@ import {
   getAllowedVisibility,
   isValidNoteDeepLinkId,
   isStoredEntries,
+  isStoredEdit,
+  isEditedEntry,
+  entryOfEdit,
+  writtenText,
 } from "./discussion/discussionEntries";
 import { keepEntryCentered } from "./discussion/keepEntryCentered";
 import type {
@@ -59,6 +63,12 @@ import {
   isStoredNoteDocDraft,
 } from "./note-doc/noteDocDraft";
 import { scheduleWarmUp } from "../lib/scheduleWarmUp";
+import {
+  readKept,
+  useAccountKey,
+  useKeptWriting,
+  writeKept,
+} from "./keptWriting";
 export {
   threadEntriesShareIdentity,
   mergeDirectThreadCommentIdentity,
@@ -1219,7 +1229,24 @@ function DiscussionInner({
     ]);
   }, [isBackendMode, postedEntries, setPostedEntries]);
 
-  const [editingEntry, setEditingEntry] = useState<EditingEntry | null>(null);
+  const [editingEntry, setEditingEntry, putEditBack] = useKeptWriting(
+    `${storageBase}-editing-v1`,
+    isStoredEdit,
+  );
+  // An edit another post's edit took the editor from. It waits for Edit to be
+  // pressed on its own post again.
+  const asideBase = useAccountKey(`${storageBase}-edit-aside`);
+  const asideKey = (edit: Pick<EditingEntry, "id" | "serverId">) =>
+    `${asideBase}-${edit.serverId ?? edit.id}`;
+  const keepRefusedEdit = (refused: EditingEntry) => {
+    const open = putEditBack(refused);
+    if (open && open.serverId !== refused.serverId)
+      writeKept(asideKey(refused), refused);
+  };
+  const [editOpenRequest, setEditOpenRequest] = useState(0);
+  const editUnsaved =
+    editingEntry !== null &&
+    writtenText(editingEntry.draft) !== editingEntry.original;
   const [openThread, setOpenThread] = useState<OpenDiscussionThread | null>(
     null,
   );
@@ -1938,9 +1965,9 @@ function DiscussionInner({
       }
 
       if (editingEntry) {
-        const note = combinedEntries.find(
-          (entry) => getClientEntityId(entry) === String(editingEntry.id),
-        );
+        const note =
+          combinedEntries.find((entry) => isEditedEntry(entry, editingEntry)) ??
+          entryOfEdit(editingEntry);
         const noteServerId = note ? getServerEntityId(note) : undefined;
         if (!noteServerId) {
           setNotice("This note is still being posted.");
@@ -1999,12 +2026,9 @@ function DiscussionInner({
           await request;
           return true;
         } catch (error) {
-          // The editor closed when the edit was sent, and a note from the
-          // notes editor can be a whole page: a refused edit goes back in
-          // the editor as it was sent, unless another edit is open by now.
-          if (doc) {
-            setEditingEntry((current) => current ?? submittedEdit);
-          }
+          // The editor closed when the edit was sent: a refused edit goes
+          // back in the editor as it was sent.
+          keepRefusedEdit(submittedEdit);
           setNotice(
             noteRefusalNotice(error) ??
               "Failed to update note. Please try again.",
@@ -2086,9 +2110,9 @@ function DiscussionInner({
         submittedVisibility === "private" ? "public" : submittedVisibility;
 
       if (editingEntry) {
-        const thread = combinedEntries.find(
-          (entry) => getClientEntityId(entry) === String(editingEntry.id),
-        );
+        const thread =
+          combinedEntries.find((entry) => isEditedEntry(entry, editingEntry)) ??
+          entryOfEdit(editingEntry);
         const threadServerId = thread ? getServerEntityId(thread) : undefined;
         if (!threadServerId) {
           setNotice("This discussion entry is still being posted.");
@@ -2111,6 +2135,10 @@ function DiscussionInner({
           plainText: activeDraft.plainText,
           visibility: threadVisibility,
         };
+        const submittedEdit: EditingEntry = {
+          ...editingEntry,
+          draft: activeDraft,
+        };
         try {
           const request = updateThreadMutation.mutateAsync({
             threadId: threadServerId,
@@ -2131,6 +2159,7 @@ function DiscussionInner({
           await request;
           return true;
         } catch (error) {
+          keepRefusedEdit(submittedEdit);
           setNotice("Failed to update discussion entry. Please try again.");
           return false;
         }
@@ -2369,12 +2398,29 @@ function DiscussionInner({
     }
     const entryKind =
       entry.entryKind ?? (entry.isQuestion ? "question" : "comment");
-    setEditingEntry({
+    const draft = entry.content ?? createDiscussionDraft(entry.text);
+    const next: EditingEntry = {
       id: entry.id,
-      draft: entry.content ?? createDiscussionDraft(entry.text),
+      serverId: getServerEntityId(entry),
+      original: writtenText(draft),
+      draft,
       entryKind,
       visibility: getAllowedVisibility(entryKind, entry.visibility ?? "public"),
-    });
+      before: {
+        text: entry.text,
+        content: draft,
+        visibility: entry.visibility,
+      },
+    };
+    // Edit pressed again on the post already being edited opens what was
+    // typed, not the saved text.
+    if (!editingEntry || !isEditedEntry(entry, editingEntry)) {
+      if (editingEntry && editUnsaved)
+        writeKept(asideKey(editingEntry), editingEntry);
+      setEditingEntry(readKept(asideKey(next), isStoredEdit) ?? next);
+      writeKept(asideKey(next), null);
+    }
+    setEditOpenRequest((request) => request + 1);
     setNotice("");
   };
 
@@ -2762,7 +2808,11 @@ function DiscussionInner({
 
   return (
     <TimeAgoBuiltAt value={builtDiscussions?.updatedAt}>
-      <section className="learning-discussion" aria-label="Lesson discussion">
+      <section
+        className="learning-discussion"
+        aria-label="Lesson discussion"
+        data-unsaved-writing={editUnsaved || undefined}
+      >
         <ToastNotification
           message={creationToast}
           type="error"
@@ -2790,6 +2840,8 @@ function DiscussionInner({
             entryKind={activeEntryKind}
             visibility={activeVisibility}
             editingEntryId={editingEntry?.id ?? null}
+            editOpenRequest={editOpenRequest}
+            editUnsaved={editUnsaved}
             notice={notice}
             entryFilter={entryFilter}
             selectedEntryFilter={selectedEntryFilter}

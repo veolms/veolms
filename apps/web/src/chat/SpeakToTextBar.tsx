@@ -50,7 +50,7 @@ function OutputChip({ speech }: { speech: SpeakToText }) {
               </span>
             </span>
             {option.id === speech.output ? (
-              <Check size={16} className="text-(--accent)" />
+              <Check size={16} className="text-(--accent-ink,var(--accent))" />
             ) : null}
           </DropdownMenuItem>
         ))}
@@ -87,7 +87,7 @@ export function SpeakToTextBar({
         </button>
         <CircleNotch
           size={20}
-          className="shrink-0 animate-spin text-(--accent) motion-reduce:animate-none"
+          className="shrink-0 animate-spin text-(--accent-ink,var(--accent)) motion-reduce:animate-none"
           aria-hidden="true"
         />
         <span className="min-w-0 flex-1 truncate text-[0.9rem] text-(--muted)">

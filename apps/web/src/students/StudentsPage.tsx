@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
@@ -24,7 +24,8 @@ import { StudentFiltersBar } from "./StudentFiltersBar";
 import { StudentsTableSkeleton } from "./StudentsTableSkeleton";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { withKeepScroll } from "../shell/applicationScroll";
-import { rememberStudentsListSearch } from "./studentsListPath";
+import { SidePanel } from "../components/SidePanel";
+import { StudentDetails } from "./StudentDetails";
 
 const AddStudentPanel = lazy(() =>
   import("./AddStudentPanel").then((module) => ({
@@ -32,12 +33,23 @@ const AddStudentPanel = lazy(() =>
   })),
 );
 
+const NEW = "new";
+/** No username has a colon. */
+const NEW_STUDENT_ID = "student:new";
+
 export interface StudentsPageProps {
+  /** The student open in the panel (`/students/<username>`). */
+  openUsername?: string | null;
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
 }
 
-export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
+export function StudentsPage({
+  openUsername = null,
+  onNavigatePage,
+  setNotice,
+}: StudentsPageProps) {
+  const navigate = useNavigate();
   // The search is kept in the address (`?q=`): Back from a student, a
   // reload or a shared link brings the same results back.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -56,9 +68,30 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
     "recent" | "name" | "courses" | "progress"
   >("recent");
   const [isCourseFilterOpen, setIsCourseFilterOpen] = useState(false);
-  const [addingStudent, setAddingStudent] = useState(false);
   const { can } = useCapabilities();
   const canAddStudents = can("student.create");
+  // In the query, as any word after /students/ can be a username.
+  const addingStudent =
+    canAddStudents && !openUsername && searchParams.get("student") === NEW;
+  const showAdding = (adding: boolean) =>
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (adding) next.set("student", NEW);
+        else next.delete("student");
+        return next;
+      },
+      { replace: !adding, state: withKeepScroll(null) },
+    );
+  const startAdding = () => {
+    if (!openUsername) return showAdding(true);
+    const query = new URLSearchParams(searchParams);
+    query.set("student", NEW);
+    void navigate(`/students?${query}`, {
+      replace: true,
+      state: withKeepScroll(null),
+    });
+  };
 
   // A course card's "Manage Students" link opens this page with ?course=<id>,
   // which used to be ignored. It is read once and becomes the course filter
@@ -107,11 +140,6 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
     // Follows the typed search only; the address is what it writes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch]);
-  useEffect(() => {
-    rememberStudentsListSearch(
-      addressQuery ? `?q=${encodeURIComponent(addressQuery)}` : "",
-    );
-  }, [addressQuery]);
 
   const cleanSearch = debouncedSearch.replace(/^@+/, "").trim();
 
@@ -133,6 +161,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
     isError,
     hasNextPage = false,
     isFetchingNextPage,
+    isFetchNextPageError,
     isFetching,
     isPlaceholderData,
     fetchNextPage,
@@ -147,29 +176,9 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
 
   const totalCount = data?.pages[0]?.totalCount ?? students.length;
 
-  // Compute aggregate metrics from loaded students
-  const metrics = useMemo(() => {
-    const activeLearnersCount = students.filter(
-      (s) => s.enrolledCoursesCount > 0,
-    ).length;
-    const totalEnrollmentsCount = students.reduce(
-      (acc, s) => acc + s.enrolledCoursesCount,
-      0,
-    );
-    const avgProgress =
-      students.length > 0
-        ? Math.round(
-            students.reduce((acc, s) => acc + s.averageProgressPercent, 0) /
-              students.length,
-          )
-        : 0;
-
-    return {
-      activeLearnersCount,
-      totalEnrollmentsCount,
-      avgProgress,
-    };
-  }, [students]);
+  // Over every student that matches, counted by the server with the first
+  // page: the rows loaded so far would make the numbers grow while scrolling.
+  const totals = data?.pages[0]?.totals;
 
   const resetFilters = () => {
     setSearchQuery("");
@@ -178,6 +187,57 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
     setCourseFilter("all");
     setStatusFilter("all");
     setSortBy("recent");
+  };
+
+  // Opening adds a step for Back; moving on and closing replace it. The search
+  // stays in the address throughout: taken from what was typed, as a press
+  // right after typing comes before `searchParams` has the new one.
+  const showStudent = (username: string | null) => {
+    const query = new URLSearchParams(searchParams);
+    // "Add student" gives way to the student opened.
+    query.delete("student");
+    if (debouncedSearch) query.set("q", debouncedSearch);
+    else query.delete("q");
+    void navigate(
+      {
+        pathname: username
+          ? `/students/${encodeURIComponent(username)}`
+          : "/students",
+        search: query.toString(),
+      },
+      { replace: openUsername !== null, state: withKeepScroll(null) },
+    );
+  };
+  const openIndex = students.findIndex(
+    (student) => student.username === openUsername,
+  );
+  // What a next page still loading is checked against; none once left.
+  const latestView = useRef<{
+    openUsername: string | null;
+    queryFilter: typeof queryFilter;
+  } | null>(null);
+  useEffect(() => {
+    latestView.current = { openUsername, queryFilter };
+    return () => {
+      latestView.current = null;
+    };
+  });
+  const stepTo = (index: number) => {
+    const student = students[index];
+    if (student) showStudent(student.username);
+    else if (index === students.length && !isFetchingNextPage)
+      // Past the last loaded one: the next page first.
+      void fetchNextPage().then(({ data: loaded }) => {
+        // Closed, another one opened, or the filters changed meanwhile.
+        const current = latestView.current;
+        if (
+          current?.openUsername !== openUsername ||
+          current.queryFilter !== queryFilter
+        )
+          return;
+        const next = loaded?.pages.flatMap((page) => page.students)[index];
+        if (next) showStudent(next.username);
+      });
   };
 
   return (
@@ -203,8 +263,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
           {canAddStudents ? (
             <button
               type="button"
-              onClick={() => setAddingStudent(true)}
-              aria-haspopup="dialog"
+              onClick={startAdding}
               className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
             >
               <UserPlus size={18} weight="bold" className="shrink-0" />
@@ -212,30 +271,13 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
             </button>
           ) : null}
           <span
-            className="hidden sm:inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-(--accent)/12 text-(--accent)"
+            className="hidden sm:inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-(--accent)/12 text-(--accent-ink,var(--accent))"
             aria-hidden="true"
           >
             <Users size={26} weight="duotone" />
           </span>
         </div>
       </header>
-
-      {addingStudent ? (
-        <Suspense fallback={null}>
-          <AddStudentPanel
-            canGrantCourses={can("student.access.manage")}
-            onClose={() => setAddingStudent(false)}
-            onCreated={(student) => {
-              setAddingStudent(false);
-              setNotice?.(
-                student.welcomeEmailSent
-                  ? `${student.displayName} was added. We emailed ${student.email} how to sign in.`
-                  : `${student.displayName} was added, but the welcome email could not be sent. They can still sign in with ${student.email}.`,
-              );
-            }}
-          />
-        </Suspense>
-      ) : null}
 
       {/* Key Stats Summary Banner */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3.5 mb-6">
@@ -245,10 +287,10 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
           className="p-3 sm:p-5 transition-all duration-200"
         >
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
+            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide">
               Total Learners
             </p>
-            <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+            <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
               <Users size={18} weight="duotone" />
             </span>
           </div>
@@ -264,7 +306,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
           className="p-3 sm:p-5 transition-all duration-200"
         >
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
+            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide">
               Active Learners
             </p>
             <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/12 text-emerald-500">
@@ -272,7 +314,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
             </span>
           </div>
           <p className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-(--text)">
-            {metrics.activeLearnersCount.toLocaleString()}
+            {(totals?.activeLearnersCount ?? 0).toLocaleString()}
           </p>
           <p className="mt-1 text-xs text-(--muted)">Enrolled in courses</p>
         </ElevatedCard>
@@ -283,15 +325,15 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
           className="p-3 sm:p-5 transition-all duration-200"
         >
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
+            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide">
               Total Enrollments
             </p>
-            <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+            <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
               <GraduationCap size={18} weight="duotone" />
             </span>
           </div>
           <p className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-(--text)">
-            {metrics.totalEnrollmentsCount.toLocaleString()}
+            {(totals?.totalEnrollmentsCount ?? 0).toLocaleString()}
           </p>
           <p className="mt-1 text-xs text-(--muted)">Course enrollments</p>
         </ElevatedCard>
@@ -302,7 +344,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
           className="p-3 sm:p-5 transition-all duration-200"
         >
           <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide truncate">
+            <p className="text-[0.7rem] sm:text-xs font-semibold text-(--muted) tracking-wide">
               Avg Completion
             </p>
             <span className="flex size-7 sm:size-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/12 text-amber-500">
@@ -310,7 +352,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
             </span>
           </div>
           <p className="mt-2 text-xl sm:text-2xl font-bold tracking-tight text-(--text)">
-            {metrics.avgProgress}%
+            {totals?.averageProgressPercent ?? 0}%
           </p>
           <p className="mt-1 text-xs text-(--muted)">Overall learning rate</p>
         </ElevatedCard>
@@ -338,7 +380,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
       <main className="w-full min-w-0" aria-label="Students List">
         {isLoading ? (
           <StudentsTableSkeleton />
-        ) : isError ? (
+        ) : isError && !data ? (
           // Error State
           <ElevatedCard
             as="div"
@@ -365,6 +407,8 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
           // Modern ProCodrr Students Table
           <StudentsTable
             students={students}
+            openUsername={openUsername}
+            onOpenStudent={showStudent}
             totalCount={totalCount}
             isLoading={isLoading}
             isTransitioning={
@@ -372,6 +416,7 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
             }
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
+            isFetchNextPageError={isFetchNextPageError}
             fetchNextPage={fetchNextPage}
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
@@ -408,6 +453,51 @@ export function StudentsPage({ onNavigatePage, setNotice }: StudentsPageProps) {
           </ElevatedCard>
         )}
       </main>
+
+      <SidePanel
+        itemId={addingStudent ? NEW_STUDENT_ID : openUsername}
+        noun="student"
+        storageKey="veolms-student-panel-width"
+        onClose={() => (addingStudent ? showAdding(false) : showStudent(null))}
+        onReopen={(id) =>
+          id === NEW_STUDENT_ID ? showAdding(true) : showStudent(id)
+        }
+        wideList
+        step={
+          addingStudent
+            ? undefined
+            : {
+                hasPrev: openIndex > 0,
+                hasNext:
+                  openIndex >= 0 &&
+                  (openIndex < students.length - 1 || hasNextPage),
+                onPrev: () => stepTo(openIndex - 1),
+                onNext: () => stepTo(openIndex + 1),
+              }
+        }
+      >
+        {addingStudent ? (
+          <Suspense fallback={null}>
+            <AddStudentPanel
+              canGrantCourses={can("student.access.manage")}
+              onCreated={(student) =>
+                setNotice?.(
+                  student.welcomeEmailSent
+                    ? `${student.displayName} was added. We emailed ${student.email} how to sign in.`
+                    : `${student.displayName} was added, but the welcome email could not be sent. They can still sign in with ${student.email}.`,
+                )
+              }
+            />
+          </Suspense>
+        ) : openUsername ? (
+          <StudentDetails
+            key={openUsername}
+            username={openUsername}
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
+        ) : null}
+      </SidePanel>
     </div>
   );
 }

@@ -157,9 +157,7 @@ export function ReactionPicker({
               onSelect(type);
             }}
             className={`group relative flex h-9 w-9 items-center justify-center rounded-full transition-transform duration-150 hover:scale-125 focus-visible:outline-2 focus-visible:outline-(--accent) ${
-              isSelected
-                ? "bg-(--surface-sunken) scale-110"
-                : "hover:bg-(--surface-sunken)"
+              isSelected ? "bg-(--hover) scale-110" : "hover:bg-(--hover)"
             }`}
           >
             <span

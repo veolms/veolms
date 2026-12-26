@@ -97,7 +97,7 @@ export function CourseReviewHeader({
           title={isBookmarked ? "Bookmarked" : "Bookmark"}
           className={`flex h-10 w-10 items-center justify-center rounded-xl border border-(--border) transition-all hover:bg-(--hover) hover:text-(--text) cursor-pointer ${
             isBookmarked
-              ? "bg-(--accent-soft) text-(--accent) border-(--accent-border)"
+              ? "bg-(--accent-soft) text-(--accent-ink) border-(--accent-border)"
               : "text-(--muted)"
           }`}
         >

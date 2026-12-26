@@ -27,7 +27,7 @@ export function WorkshopStateCard({
       className={`${surfaceClass} relative isolate grid min-h-80 place-items-center content-center px-6 py-12 text-center`}
     >
       <AccentGlow />
-      <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/15 text-(--accent) ring-1 ring-(--accent)/25">
+      <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/15 text-(--accent-ink,var(--accent)) ring-1 ring-(--accent)/25">
         {icon}
       </span>
       <h2 className="mt-4 text-lg font-semibold">{title}</h2>

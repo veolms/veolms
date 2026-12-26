@@ -117,13 +117,14 @@ export function LeaveGuard({
 
   const blocker = useBlocker((move) => {
     const { currentLocation, nextLocation, historyAction } = move;
-    if (leavingRef.current || !active || allows?.(move)) return false;
     // A pop-up's own Back entry has this page's address: nothing is left.
+    // Before `allows`, which may save and get ready to go.
     if (
       currentLocation.pathname === nextLocation.pathname &&
       currentLocation.search === nextLocation.search
     )
       return false;
+    if (leavingRef.current || !active || allows?.(move)) return false;
     if (historyAction === "POP") {
       const from = indexRef.current;
       const to = historyIndex();

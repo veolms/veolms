@@ -80,6 +80,8 @@ export const updateMeetingRequestSchema = z.strictObject({
   startsAt: z.iso.datetime().optional(),
   durationMinutes: z.number().int().min(15).max(480).optional(),
   linkAccess: meetingLinkAccessSchema.optional(),
+  /** Guests to take out; they are not told. */
+  removeUserIds: z.array(z.uuid()).max(MEETING_MAX_INVITEES).optional(),
 });
 export type UpdateMeetingRequest = z.infer<typeof updateMeetingRequestSchema>;
 
@@ -95,11 +97,15 @@ export const meetingSchema = z.strictObject({
   sessionId: z.uuid(),
   /** The class page, relative to the site. */
   joinPath: z.string(),
+  /** Whether the reader made it: only they change or cancel it. */
+  canChange: z.boolean(),
   invitees: z.array(
     z.strictObject({
       userId: z.uuid(),
       name: z.string(),
       avatarUrl: z.string().nullable(),
+      /** Said "I'm not going": not told of a change or a cancellation. */
+      declined: z.boolean(),
     }),
   ),
 });

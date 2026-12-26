@@ -17,7 +17,7 @@ export function CalendarConsentPrompt({ enabled }: { enabled: boolean }) {
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-(--accent)/25 bg-(--accent)/6 p-3.5 sm:flex-row sm:items-center">
-      <span className="hidden size-9 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent) sm:flex">
+      <span className="hidden size-9 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent)) sm:flex">
         <CalendarPlus size={19} weight="bold" />
       </span>
       <p className="m-0 min-w-0 flex-1 text-[0.86rem] leading-5 text-(--text)">

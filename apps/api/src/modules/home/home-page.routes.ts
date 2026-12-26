@@ -230,6 +230,7 @@ const homePageRoutes: RoutePlugin = async (app, options) => {
           400: errorResponse("Invalid settings"),
           401: errorResponse("Unauthorized"),
           403: errorResponse("Forbidden"),
+          409: errorResponse("Saved somewhere else since (HOME_PAGE_CHANGED)"),
           503: errorResponse("Settings storage is not available yet"),
         },
       },

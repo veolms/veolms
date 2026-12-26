@@ -16,6 +16,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   CHAT_BODY_MAX_CHARS,
   CHAT_MAX_ATTACHMENTS_PER_MESSAGE,
+  CHAT_VOICE_MAX_SECONDS,
   CHAT_UPLOAD_MIME_TYPES,
   type ChatMessage,
   type ChatRoomDetail,
@@ -52,6 +53,11 @@ import {
   chatDraftFiles,
   chatDrafts as drafts,
 } from "../store/chatDrafts.store";
+import {
+  chatDraftVoices,
+  useChatDraftVoice,
+  type DraftVoice,
+} from "../store/chatDraftVoices.store";
 import { chatMediaEdits } from "../store/chatMediaEdits.store";
 import { isTouchOnlyDevice, useChatPrefs } from "../store/chatPrefs.store";
 import { ChatFileError, prepareFile } from "./chatMedia";
@@ -92,7 +98,13 @@ import { tidyDictation, useDictation } from "./useDictation";
 import { SpeakToTextBar } from "./SpeakToTextBar";
 import { fitSpeech, useSpeakToText } from "./useSpeakToText";
 import { quoteMediaOf, quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
-import { looksLikeAudioFile, useVoiceRecorder } from "./useVoiceRecorder";
+import {
+  looksLikeAudioFile,
+  useVoiceRecorder,
+  type VoiceRecording,
+} from "./useVoiceRecorder";
+import { WaitingVoice } from "./WaitingVoice";
+import { useAssistantName } from "../services/assistant";
 import {
   matchAssistantCommands,
   type AssistantCommand,
@@ -207,6 +219,7 @@ export const Composer = forwardRef<
   ref,
 ) {
   const client = useQueryClient();
+  const assistantName = useAssistantName(assistant);
   // A quote from another chat is a "Reply privately" (from a group).
   const privateQuote =
     replyTo && replyTo.roomId !== room.id
@@ -234,6 +247,7 @@ export const Composer = forwardRef<
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const mentionStartRef = useRef<number | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const emojiPanelRef = useRef<HTMLDivElement>(null);
   const [emojiQuery, setEmojiQuery] = useState<EmojiTrigger | null>(null);
   const emojiSpanRef = useRef<EmojiTrigger | null>(null);
   const emojiRequestRef = useRef(0);
@@ -261,13 +275,23 @@ export const Composer = forwardRef<
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
   const lastTypingRef = useRef(0);
-  const recorder = useVoiceRecorder();
+  // Left before it was sent: it waits in this chat, like unsent text.
+  const recorder = useVoiceRecorder({
+    onLeave: (recording) => chatDraftVoices.set(room.id, recording),
+  });
+  const waitingVoice = useChatDraftVoice(room.id);
   const isGroup = room.kind !== "direct";
   /**
    * Files are picked: the box is the send screen's caption. Not in
    * Claude's chat: there they wait in the box, as in the Claude app.
    */
   const staged = files.length > 0 && mediaSlot !== null && !assistant;
+
+  /** A picked @name, kept with the chat's draft so it still notifies. */
+  function addMention(person: { id: string; name: string }) {
+    setMentions((current) => new Map(current).set(person.id, person.name));
+    drafts.addMention(room.id, person.id, person.name);
+  }
 
   function clearMentionQuery() {
     mentionStartRef.current = null;
@@ -471,7 +495,7 @@ export const Composer = forwardRef<
     speechLeftoverRef.current = "";
     setText(drafts.get(room.id) ?? "");
     setFiles(chatDraftFiles.get<OutgoingFile>(room.id));
-    setMentions(new Map());
+    setMentions(new Map(drafts.mentions(room.id)));
     mentionStartRef.current = null;
     setMentionQuery(null);
     clearEmojiQuery();
@@ -508,6 +532,34 @@ export const Composer = forwardRef<
       live = false;
     };
   }, [emojiQuery, emojiOpen, mentionQuery]);
+
+  // The emoji panel closes like a menu: Escape, wherever the focus is, and
+  // a press outside it.
+  useEffect(() => {
+    if (!emojiOpen) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setEmojiOpen(false);
+      textareaRef.current?.focus();
+    };
+    const onPress = (event: PointerEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        !emojiPanelRef.current?.contains(target) &&
+        !target.closest("[data-emoji-toggle]")
+      )
+        setEmojiOpen(false);
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onPress, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onPress, true);
+    };
+  }, [emojiOpen]);
 
   const lastEditedRef = useRef<ChatMessage | null>(null);
   useEffect(() => {
@@ -613,7 +665,7 @@ export const Composer = forwardRef<
       const caret = area?.selectionStart ?? text.length;
       const lead = text.slice(0, caret);
       const before = `${lead}${lead && !/\s$/.test(lead) ? " " : ""}@${person.name} `;
-      setMentions((current) => new Map(current).set(person.id, person.name));
+      addMention(person);
       updateText(before + text.slice(caret));
       requestAnimationFrame(() => {
         area?.focus({ preventScroll: true });
@@ -649,7 +701,7 @@ export const Composer = forwardRef<
     }
     const next = `${value.slice(0, active.start)}@${person.name} ${value.slice(active.end)}`;
     const afterMention = active.start + person.name.length + 2;
-    setMentions((current) => new Map(current).set(person.id, person.name));
+    addMention(person);
     clearMentionQuery();
     updateText(next);
     requestAnimationFrame(() => {
@@ -720,7 +772,9 @@ export const Composer = forwardRef<
     clearEmojiQuery();
     const body = text.trim();
     if (editing) {
-      if (!body || body === editing.body) {
+      // Nothing to save: the edit stays open (Cancel editing leaves it).
+      if (!body) return;
+      if (body === editing.body) {
         onDoneEditing();
         setText(draftBeforeEditRef.current);
         return;
@@ -811,8 +865,7 @@ export const Composer = forwardRef<
     }
   }
 
-  async function sendVoice() {
-    const recording = await recorder.stop();
+  async function sendVoice(recording: VoiceRecording | DraftVoice | null) {
     if (!recording) return;
     // A broken file is never sent as if it were fine: nobody could play it.
     if (!(await looksLikeAudioFile(recording.blob, recording.mimeType))) {
@@ -821,7 +874,15 @@ export const Composer = forwardRef<
       );
       return;
     }
-    void enqueueMessage(client, viewerId, {
+    // One that waited in this chat, rather than one just recorded.
+    const waited = "clientId" in recording ? recording : null;
+    if (waited && !(await chatDraftVoices.take(waited))) {
+      onError("That recording was already sent or deleted.");
+      return;
+    }
+    const clientId = waited?.clientId ?? crypto.randomUUID();
+    const message = {
+      clientId,
       roomId: room.id,
       body: "",
       replyTo: replyTo
@@ -838,19 +899,26 @@ export const Composer = forwardRef<
       mentionAll: false,
       files: [
         {
-          localId: crypto.randomUUID(),
+          // One per message, so a second tab's copy is the same file.
+          localId: clientId,
           file: recording.blob,
-          kind: "audio",
+          kind: "audio" as const,
           name: `Voice message ${new Date().toISOString().slice(0, 16).replace("T", " ")}.${recording.mimeType.includes("mp4") ? "m4a" : "weba"}`,
           mimeType: recording.mimeType,
           durationMs: recording.durationMs,
           waveform: recording.waveform,
-          previewUrl: null,
+          previewUrl: URL.createObjectURL(recording.blob),
           progress: 0,
           attachment: null,
         },
       ],
-    });
+    };
+    void enqueueMessage(
+      client,
+      viewerId,
+      message,
+      waited ? () => chatDraftVoices.handedOver(waited) : undefined,
+    );
     onCancelReply();
   }
 
@@ -980,7 +1048,7 @@ export const Composer = forwardRef<
         <div
           id={commandListboxId}
           role="listbox"
-          aria-label="Claude commands"
+          aria-label={`${assistantName} commands`}
           className="absolute right-3 bottom-full left-3 z-40 mb-1 max-h-72 overflow-y-auto rounded-xl border border-(--chat-line) bg-(--chat-in) p-1 shadow-[0_18px_48px_rgb(0_0_0/0.3)]"
         >
           {commandOptions.map((command) => (
@@ -1008,7 +1076,7 @@ export const Composer = forwardRef<
                   {command.label}
                 </span>
                 <span className="block truncate text-[0.75rem] text-(--muted)">
-                  {command.hint}
+                  {command.hint.replace("Claude", () => assistantName)}
                 </span>
               </span>
             </button>
@@ -1058,6 +1126,7 @@ export const Composer = forwardRef<
 
       {emojiOpen ? (
         <EmojiPanel
+          ref={emojiPanelRef}
           // WhatsApp: the panel spans the chat above the message box.
           className="absolute inset-x-2 bottom-full z-40 mb-2"
           onPick={(emoji) => {
@@ -1083,6 +1152,7 @@ export const Composer = forwardRef<
       className={cn(iconButton, emojiOpen && "text-(--accent-ink)")}
       aria-label="Emoji"
       aria-expanded={emojiOpen}
+      data-emoji-toggle
       onClick={() => {
         clearEmojiQuery();
         setEmojiOpen((open) => !open);
@@ -1111,7 +1181,7 @@ export const Composer = forwardRef<
           listening
             ? "Listening… speak now"
             : assistant
-              ? "Message Claude, or type / for commands"
+              ? `Message ${assistantName}, or type / for commands`
               : files.length > 0
                 ? "Add a caption"
                 : "Type a message"
@@ -1303,7 +1373,7 @@ export const Composer = forwardRef<
             speech.secondsLeft <= 0
               ? "You've used today's Speak to text minutes"
               : assistant
-                ? "Speak to text: speak, and the text is sent to Claude"
+                ? `Speak to text: speak, and the text is sent to ${assistantName}`
                 : "Speak to text: speak, then edit the text before sending"
           }
           className="relative -mr-1.5 mb-1 ml-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-end rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-40"
@@ -1349,7 +1419,7 @@ export const Composer = forwardRef<
     <button
       type="button"
       onClick={() => send()}
-      disabled={!canSend && !editing}
+      disabled={editing ? !text.trim() : !canSend}
       aria-label={
         editing
           ? "Save"
@@ -1466,7 +1536,10 @@ export const Composer = forwardRef<
             <Trash size={22} />
           </button>
           <span
-            className="size-2.5 animate-pulse rounded-full bg-red-500"
+            className={cn(
+              "size-2.5 rounded-full bg-red-500",
+              !recorder.limitReached && "animate-pulse",
+            )}
             aria-hidden="true"
           />
           <span
@@ -1475,27 +1548,44 @@ export const Composer = forwardRef<
           >
             {formatDuration(recorder.elapsedMs)}
           </span>
-          <div
-            className="flex h-8 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden"
-            aria-hidden="true"
-          >
-            {recorder.levels.map((level, index) => (
-              <span
-                key={index}
-                className="w-[3px] shrink-0 rounded-full bg-(--accent)"
-                style={{ height: `${Math.max(10, level)}%` }}
-              />
-            ))}
-          </div>
+          {recorder.limitReached ? (
+            <p
+              role="status"
+              className="m-0 min-w-0 flex-1 text-[0.8rem] text-(--muted)"
+            >
+              Recording stopped at the {CHAT_VOICE_MAX_SECONDS / 60} minute
+              limit.
+            </p>
+          ) : (
+            <div
+              className="flex h-8 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden"
+              aria-hidden="true"
+            >
+              {recorder.levels.map((level, index) => (
+                <span
+                  key={index}
+                  className="w-[3px] shrink-0 rounded-full bg-(--accent)"
+                  style={{ height: `${Math.max(10, level)}%` }}
+                />
+              ))}
+            </div>
+          )}
           <button
             type="button"
-            onClick={() => void sendVoice()}
+            onClick={() => void recorder.stop().then(sendVoice)}
             aria-label="Send voice message"
             className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)"
           >
             <PaperPlaneRight size={20} weight="fill" />
           </button>
         </div>
+      ) : waitingVoice && !editing && files.length === 0 ? (
+        <WaitingVoice
+          voice={waitingVoice}
+          iconButton={iconButton}
+          onDelete={() => chatDraftVoices.delete(waitingVoice)}
+          onSend={() => void sendVoice(waitingVoice)}
+        />
       ) : staged ? (
         // Its place is kept, so the messages don't move under the screen.
         <div className="h-10" aria-hidden="true" />

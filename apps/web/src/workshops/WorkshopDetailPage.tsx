@@ -18,6 +18,7 @@ import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { WifiSlashIcon as WifiSlash } from "@phosphor-icons/react/WifiSlash";
 import { AccentGlow } from "../components/AccentGlow";
 import { Button } from "../components/Button";
+import { LoadError } from "../components/LoadError";
 import { PageBackButton } from "../components/PageBackButton";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
@@ -46,7 +47,6 @@ import { WorkshopStateCard } from "./WorkshopStateCard";
 import { AddToCalendarButton } from "./AddToCalendarButton";
 import { CalendarConsentPrompt } from "./CalendarConsentPrompt";
 import { absoluteClassUrl } from "./calendarLinks";
-import { workshopEditPath } from "./WorkshopsAdminPage";
 import { WORKSHOPS_PATH } from "./WorkshopsPage";
 import { LIVE_PAGE_CLASS, ListCardHeader } from "./LivePageParts";
 import {
@@ -57,6 +57,7 @@ import {
   formatSessionTime,
   surfaceClass,
   timeZoneShortName,
+  workshopEditPath,
 } from "./workshopHelpers";
 import { formatCountdown, JOIN_OPENS_MS, useNow } from "./useNow";
 
@@ -202,7 +203,7 @@ export function WorkshopDetailPage({
             </h1>
           </div>
           <p className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[0.88rem] text-(--muted)">
-            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-(--accent)/12 px-2.5 text-[11px] font-semibold text-(--accent)">
+            <span className="inline-flex h-6 items-center gap-1 rounded-full bg-(--accent)/12 px-2.5 text-[11px] font-semibold text-(--accent-ink,var(--accent))">
               {isMeeting ? (
                 <UsersThree size={13} weight="bold" />
               ) : (
@@ -278,6 +279,8 @@ export function WorkshopDetailPage({
             <ActionPanel
               workshop={workshop}
               viewer={viewer}
+              viewerError={viewerQuery.error}
+              onRetryViewer={() => void viewerQuery.refetch()}
               signedIn={Boolean(user)}
               upcoming={upcoming}
               now={now}
@@ -293,7 +296,7 @@ export function WorkshopDetailPage({
             {upcoming ? (
               <dl className="m-0 grid gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_70%,transparent)] p-3.5 text-[13px]">
                 <div className="flex items-center gap-2.5">
-                  <dt className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+                  <dt className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
                     <CalendarBlank size={15} weight="bold" />
                     <span className="sr-only">Date</span>
                   </dt>
@@ -302,7 +305,7 @@ export function WorkshopDetailPage({
                   </dd>
                 </div>
                 <div className="flex items-center gap-2.5">
-                  <dt className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+                  <dt className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
                     <Clock size={15} weight="bold" />
                     <span className="sr-only">Time</span>
                   </dt>
@@ -383,7 +386,7 @@ export function WorkshopDetailPage({
                       className="flex items-center justify-between gap-3 px-3 py-3 text-sm font-medium text-(--text) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] sm:px-7"
                     >
                       <span className="flex min-w-0 items-center gap-2.5">
-                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/10 text-(--accent)">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/10 text-(--accent-ink,var(--accent))">
                           <Link size={15} weight="bold" />
                         </span>
                         <span className="truncate">{resource.title}</span>
@@ -463,7 +466,7 @@ function SessionRow({
         <button
           type="button"
           onClick={onWatch}
-          className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-semibold text-(--accent) hover:underline"
+          className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-semibold text-(--accent-ink,var(--accent)) hover:underline"
         >
           <PlayCircle size={16} weight="fill" />
           {session.recordingLessonPath ? "Watch in course" : "Watch recording"}
@@ -503,7 +506,7 @@ function SessionRow({
       className={`flex flex-wrap items-center justify-between gap-3 px-3 py-3.5 sm:px-7 ${index ? "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]" : ""}`}
     >
       <div className="flex min-w-0 items-center gap-3">
-        <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-xs font-bold text-(--accent)">
+        <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-xs font-bold text-(--accent-ink,var(--accent))">
           {index + 1}
         </span>
         <div className="min-w-0">
@@ -574,6 +577,8 @@ function JoinStatus({
 function ActionPanel({
   workshop,
   viewer,
+  viewerError,
+  onRetryViewer,
   signedIn,
   upcoming,
   now,
@@ -583,6 +588,9 @@ function ActionPanel({
 }: {
   workshop: WorkshopPublic;
   viewer: WorkshopViewer | undefined;
+  /** Why the check of the seat failed, when it did. */
+  viewerError: unknown;
+  onRetryViewer: () => void;
   signedIn: boolean;
   upcoming: WorkshopSessionPublic | undefined;
   now: number;
@@ -621,7 +629,8 @@ function ActionPanel({
     return frame(
       <>
         <p className="m-0 text-sm font-semibold text-rose-500">
-          This workshop was cancelled
+          This {workshop.kind === "meeting" ? "meeting" : "workshop"} was
+          cancelled
         </p>
         {workshop.cancelReason ? (
           <p className="m-0 text-[13px] text-(--muted)">
@@ -670,7 +679,8 @@ function ActionPanel({
       ) : (
         <>
           <p className="m-0 text-sm font-semibold text-(--text)">
-            This workshop has ended
+            This {workshop.kind === "meeting" ? "meeting" : "workshop"} has
+            ended
           </p>
           <p className="m-0 text-[13px] text-(--muted)">
             {hasRecording
@@ -686,7 +696,8 @@ function ActionPanel({
     // Signing in happens in the pop-up over this page, and a new visitor's
     // account is made there too, so "Join for free" is the whole step for
     // a free workshop open to everyone.
-    const openToAll = !workshop.courseId;
+    // A meeting is for the people invited to it: never "Join for free".
+    const openToAll = !workshop.courseId && workshop.kind !== "meeting";
     const free = !workshop.priceMinor;
     return frame(
       <>
@@ -710,6 +721,17 @@ function ActionPanel({
             : "You'll come back here after signing in."}
         </p>
       </>,
+    );
+  }
+
+  if (!viewer && viewerError) {
+    return frame(
+      <LoadError
+        compact
+        subject="your seat"
+        error={viewerError}
+        onRetry={onRetryViewer}
+      />,
     );
   }
 

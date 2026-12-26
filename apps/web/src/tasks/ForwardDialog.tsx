@@ -12,6 +12,7 @@ import {
   taskQuietClasses,
   taskSendClasses,
 } from "./taskStyles";
+import { LoadError } from "../components/LoadError";
 
 /**
  * Forward: the task moves to the person chosen; whoever had it keeps
@@ -69,6 +70,15 @@ export function ForwardDialog({
         >
           {team.isPending ? (
             <li className="px-2 py-3 text-sm text-(--muted)">Loading…</li>
+          ) : team.isError && !team.data ? (
+            <li>
+              <LoadError
+                compact
+                subject="your team"
+                retrying={team.isFetching}
+                onRetry={() => void team.refetch()}
+              />
+            </li>
           ) : people.length === 0 ? (
             <li className="px-2 py-3 text-sm text-(--muted)">
               Nobody to forward to.

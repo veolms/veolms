@@ -76,6 +76,19 @@ export const studentListResponseSchema = z.strictObject({
   nextCursor: z.string().nullable(),
   /** Sent with the first page only (no cursor). */
   totalCount: z.number().int().nonnegative().optional(),
+  /**
+   * Over every student that matches the search and filters, not only this
+   * page. Sent with the first page only (no cursor).
+   */
+  totals: z
+    .strictObject({
+      /** Students enrolled in at least one course. */
+      activeLearnersCount: z.number().int().nonnegative(),
+      totalEnrollmentsCount: z.number().int().nonnegative(),
+      /** The average of the students' `averageProgressPercent`. */
+      averageProgressPercent: z.number().min(0).max(100),
+    })
+    .optional(),
 });
 export type StudentListResponse = z.infer<typeof studentListResponseSchema>;
 

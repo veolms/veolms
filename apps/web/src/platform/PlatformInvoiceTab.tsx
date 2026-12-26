@@ -18,6 +18,7 @@ import {
 } from "../services/platform";
 import { InvoiceLogoField } from "./InvoiceLogoField";
 import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
+import { useUnsavedOnPage } from "../editing/PageUnsaved";
 
 /** The logo is saved by its own upload, not with the form. */
 type Field = Exclude<keyof PlatformInvoiceSettings, "logoUrl">;
@@ -101,6 +102,7 @@ function InvoiceForm({
   const isDirty = (Object.keys(saved) as (keyof PlatformInvoiceSettings)[])
     .filter((field): field is Field => field !== "logoUrl")
     .some((field) => draft[field] !== saved[field]);
+  useUnsavedOnPage(isDirty || update.isPending);
   const problems = fieldProblems(draft);
   const firstProblem = Object.values(problems)[0] ?? null;
   const saveError = update.isError ? getApiError(update.error).message : null;

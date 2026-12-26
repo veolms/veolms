@@ -3,7 +3,7 @@ import type {
   StorageEventAction,
   StorageRequestStatus,
 } from "@veolms/database";
-import { ASSISTANT_USER_IDS } from "@veolms/database";
+import { ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID } from "@veolms/database";
 import type {
   StorageFileKind,
   StorageFileSort,
@@ -582,7 +582,7 @@ export function createStorageRepository() {
             on r.user_id = u.id and r.status = 'pending'
           where settings.id
             and u.is_deleted = false
-            and u.id <> all (${[...ASSISTANT_USER_IDS]}::uuid[])
+            and u.id <> all (${[...ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID]}::uuid[])
             and not ${isStaffUser(sql.ref("u.id"))}
             ${input.userId ? sql`and u.id = ${input.userId}` : sql``}
             ${
@@ -619,7 +619,7 @@ export function createStorageRepository() {
           left join user_storage s on s.user_id = u.id
           where settings.id
             and u.is_deleted = false
-            and u.id <> all (${[...ASSISTANT_USER_IDS]}::uuid[])
+            and u.id <> all (${[...ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID]}::uuid[])
             and not ${isStaffUser(sql.ref("u.id"))}
         )
         select

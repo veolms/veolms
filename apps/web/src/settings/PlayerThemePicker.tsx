@@ -64,7 +64,7 @@ export function PlayerThemePicker({
                   <CheckCircle
                     size={16}
                     weight="fill"
-                    className="shrink-0 text-(--accent)"
+                    className="shrink-0 text-(--accent-ink,var(--accent))"
                   />
                 ) : null}
               </span>

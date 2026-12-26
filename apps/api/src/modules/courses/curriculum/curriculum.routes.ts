@@ -52,7 +52,7 @@ import { createLessonNotesService } from "../notes/lesson-notes.service.ts";
  */
 const saveLessonNoteBodySchema = z.object({
   doc: z.unknown(),
-  expectedUpdatedAt: z.iso.datetime().optional(),
+  expectedUpdatedAt: z.iso.datetime().nullable().optional(),
 });
 
 /** A note may be 1,500,000 bytes; the default 1 MB body would refuse it first. */
@@ -118,7 +118,7 @@ const curriculumRoutes: RoutePlugin = async (app, options) => {
         tags: ["Course Curriculum"],
         summary: "Save the lesson notes draft",
         description:
-          "Saves the draft; learners keep reading the published copy until it is published. The document (`lessonNoteDocSchema`) may nest blocks 32 levels deep and be up to 1,500,000 bytes; every picture is an uploaded image the saver may use. With `expectedUpdatedAt`, a draft saved since is not overwritten (409 NOTES_CHANGED).",
+          "Saves the draft; learners keep reading the published copy until it is published. The document (`lessonNoteDocSchema`) may nest blocks 32 levels deep and be up to 1,500,000 bytes; every picture is an uploaded image the saver may use. With `expectedUpdatedAt`, a draft saved since is not overwritten (409 NOTES_CHANGED); `null` means no notes existed yet.",
         params: notesParams,
         body: saveLessonNoteBodySchema,
         response: {

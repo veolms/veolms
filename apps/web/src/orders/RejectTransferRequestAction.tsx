@@ -25,7 +25,7 @@ export interface RejectTransferRequestActionProps {
 const actionClass =
   "inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 transition-colors cursor-pointer disabled:pointer-events-none disabled:opacity-50";
 const neutralClass =
-  "border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_80%,transparent)] text-(--muted) hover:border-(--accent) hover:text-(--accent)";
+  "border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface-strong)_80%,transparent)] text-(--muted) hover:border-(--accent) hover:text-(--accent-ink,var(--accent))";
 const dangerClass =
   "border-rose-500/25 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20";
 // On a span: the app's buttons inherit their font, so size and weight set

@@ -93,7 +93,10 @@ export function useShellProfileSummary({
   // from any page draws at once instead of waiting for its chunk.
   useEffect(() => {
     if (!isAuthenticated) return;
-    return scheduleWarmUp(() => void import("../../routes/chat/chat"), 8_000);
+    return scheduleWarmUp(
+      () => void import("../../routes/chat/chat").catch(() => undefined),
+      8_000,
+    );
   }, [isAuthenticated]);
   const unreadNotificationCount = notificationSummary?.unreadCount ?? 0;
   // The chat list, shared with the Chats page: the stream above writes new

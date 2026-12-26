@@ -14,6 +14,7 @@ import {
   useSearchParams,
 } from "react-router";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
+import { LoadError } from "../../components/LoadError";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { getApiError } from "../../lib/api-error";
@@ -26,6 +27,7 @@ import {
 import { canStepBack, practicePath, returnPathOf } from "./practicePaths";
 import { QuestionDrawer } from "./QuestionDrawer";
 import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
+import { useLockPageScroll } from "../../components/layers/pageScrollLock";
 
 // The editor and runner are the heavy part: their own chunk, fetched ahead
 // by the lecture and list pages while they are idle.
@@ -76,13 +78,9 @@ export function PracticeQuestionPage() {
   );
 
   // The page under the question must not scroll with it.
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
+  // Counted with the pop-ups over it: a lock on the body as well as theirs
+  // on the root broke sticky headers.
+  useLockPageScroll();
 
   // Back steps back only onto the page the question was opened from; a
   // shared link, a new tab or an older lecture link opens that page (or the
@@ -110,19 +108,29 @@ export function PracticeQuestionPage() {
   let body;
   if (practice.isLoading || account.isPending)
     body = <Waiting label="Opening the question" />;
-  else if (!account.data || practice.error || !practice.data) {
-    const error = getApiError(account.data ? practice.error : account.error);
+  else if (!account.data || !practice.data) {
+    const failed = account.data ? practice : account;
+    const error = getApiError(failed.error);
+    const signedOut = account.data === null || error.status === 401;
     body = (
       <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-        <p className="max-w-md text-sm text-(--text-secondary)">
-          {account.data === null || error.status === 401
-            ? "Sign in to practise."
-            : error.status === 404
-              ? "This question is not available any more."
-              : error.status === 403
-                ? error.message
+        {signedOut || (error.status >= 400 && error.status < 500) ? (
+          <p className="max-w-md text-sm text-(--text-secondary)">
+            {signedOut
+              ? "Sign in to practise."
+              : error.status === 404
+                ? "This question is not available any more."
                 : error.message}
-        </p>
+          </p>
+        ) : (
+          <div>
+            <LoadError
+              subject="this question"
+              message="Your saved work is safe. Check your connection and try again."
+              onRetry={() => void failed.refetch()}
+            />
+          </div>
+        )}
         <Button variant="quiet" elevation="flat" onClick={close}>
           <ArrowLeft size={16} weight="bold" aria-hidden="true" />
           Back

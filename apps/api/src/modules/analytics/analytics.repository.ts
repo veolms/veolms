@@ -21,18 +21,58 @@ export interface OrderWindow {
 
 const SUCCESSFUL = sql<boolean>`o.status in ('paid', 'partially_refunded')`;
 
-/** Processed refunds against order `o`, leaving out extra-payment refunds
+/** A refund `r` that was processed, leaving out extra-payment refunds
  * (see order.repository.ts's `notOfExtraPayment`). */
+const countedRefund = sql<boolean>`r.status = 'processed' and not exists (
+  select 1 from payments xp
+  where xp.id = r.payment_id
+    and xp.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
+)`;
+
+/** Processed refunds against order `o`. */
 const refundsOfOrder = sql<number>`(
   select coalesce(sum(r.amount), 0)
   from refunds r
-  where r.order_id = o.id and r.status = 'processed'
-    and not exists (
-      select 1 from payments xp
-      where xp.id = r.payment_id
-        and xp.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
-    )
+  where r.order_id = o.id and ${countedRefund}
 )`;
+
+/**
+ * Processed refunds against order line `oi`. What was refunded on the whole
+ * order (not tied to a line) is shared over the lines by what each cost, in
+ * whole minor units that add up to it: each line's share rounded down, and
+ * the units left over to the largest remainders, ties by line id. So no
+ * total of lines, rounded on its own, gains or loses a unit.
+ */
+const refundsOfLine = sql<number>`((
+  select coalesce(sum(r.amount), 0)
+  from refunds r
+  where r.order_id = o.id and r.order_item_id = oi.id and ${countedRefund}
+) + coalesce((
+  select shared.units
+  from (
+    select id, units + (row_number() over (order by remainder desc, id)
+      <= whole - sum(units) over ())::int as units
+    from (
+      select id, whole,
+        div(whole * final_amount, total) as units,
+        mod(whole * final_amount, total) as remainder
+      from (
+        select line.id, line.final_amount,
+          sum(line.final_amount) over () as total,
+          (
+            select coalesce(sum(r.amount), 0)::numeric
+            from refunds r
+            where r.order_id = o.id and r.order_item_id is null
+              and ${countedRefund}
+          ) as whole
+        from order_items line
+        where line.order_id = o.id
+      ) priced
+      where total > 0
+    ) floored
+  ) shared
+  where shared.id = oi.id
+), 0))`;
 
 /**
  * Orders a report in `currency` counts: each order once, in the currency
@@ -93,6 +133,9 @@ export async function getDailyOrderSeries(
       ),
       sql<number>`count(*) filter (where ${SUCCESSFUL})::int`.as("orders"),
       sql<number>`coalesce(sum(case when ${SUCCESSFUL} then ${inReport(refundsOfOrder, window.currency)} else 0 end), 0)::bigint`.as(
+        "refunded_against_paid",
+      ),
+      sql<number>`coalesce(sum(${inReport(refundsOfOrder, window.currency)}), 0)::bigint`.as(
         "refunded",
       ),
       sql<number>`count(*) filter (where o.status in ('partially_refunded', 'refunded'))::int`.as(
@@ -111,13 +154,13 @@ export async function getDailyOrderSeries(
   const rows = await query.execute();
   return rows.map((row) => {
     const grossSales = Number(row.gross);
-    const refundedAmount = Number(row.refunded);
     return {
       date: row.date,
       grossSales,
-      netRevenue: grossSales - refundedAmount,
+      // A fully refunded order is not in the gross, so not taken off again.
+      netRevenue: grossSales - Number(row.refunded_against_paid),
       orders: Number(row.orders),
-      refundedAmount,
+      refundedAmount: Number(row.refunded),
       refunds: Number(row.refunds),
     };
   });
@@ -137,11 +180,6 @@ export async function getRevenueByProduct(
   window: OrderWindow & { currency: string; limit: number },
 ): Promise<RevenueByProductRow[]> {
   const productId = sql<string>`coalesce(oi.course_id, oi.bundle_id, oi.quiz_pricing_id, oi.workshop_id, oi.id)::text`;
-  const itemRefunds = sql<number>`(
-    select coalesce(sum(r.amount), 0)
-    from refunds r
-    where r.order_item_id = oi.id and r.status = 'processed'
-  )`;
   let query = database
     .selectFrom("order_items as oi")
     .innerJoin("orders as o", "o.id", "oi.order_id")
@@ -156,7 +194,7 @@ export async function getRevenueByProduct(
       sql<number>`coalesce(sum(${inReport(sql`oi.final_amount`, window.currency)}), 0)::bigint`.as(
         "gross",
       ),
-      sql<number>`coalesce(sum(${inReport(itemRefunds, window.currency)}), 0)::bigint`.as(
+      sql<number>`coalesce(sum(${inReport(refundsOfLine, window.currency)}), 0)::bigint`.as(
         "refunded",
       ),
       sql<number>`count(distinct o.id)::int`.as("orders"),
@@ -367,27 +405,12 @@ export interface TopRevenueCourseRow {
   averageOrderValue: number;
 }
 
-/**
- * Courses by what their order lines earned. An order-level refund (one not
- * tied to a line) is counted against every course line of that order: a
- * single-course order, the usual case, is exact.
- */
+/** Courses by what their order lines earned. */
 export async function getTopRevenueCourses(
   database: Executor,
   scope: OrderScope,
   window: OrderWindow & { currency: string; limit: number },
 ): Promise<TopRevenueCourseRow[]> {
-  const lineRefunds = sql<number>`(
-    select coalesce(sum(r.amount), 0)
-    from refunds r
-    where r.order_id = o.id and r.status = 'processed'
-      and (r.order_item_id = oi.id or r.order_item_id is null)
-      and not exists (
-        select 1 from payments xp
-        where xp.id = r.payment_id
-          and xp.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
-      )
-  )`;
   let query = database
     .selectFrom("order_items as oi")
     .innerJoin("orders as o", "o.id", "oi.order_id")
@@ -398,7 +421,7 @@ export async function getTopRevenueCourses(
       sql<number>`coalesce(sum(${inReport(sql`oi.final_amount`, window.currency)}), 0)::bigint`.as(
         "gross",
       ),
-      sql<number>`coalesce(sum(${inReport(lineRefunds, window.currency)}), 0)::bigint`.as(
+      sql<number>`coalesce(sum(${inReport(refundsOfLine, window.currency)}), 0)::bigint`.as(
         "refunded",
       ),
       sql<number>`count(distinct o.id)::int`.as("orders"),

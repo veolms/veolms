@@ -30,7 +30,7 @@ export function RecentPaymentsWidget({
           <button
             type="button"
             onClick={onViewAll}
-            className="text-xs font-semibold text-(--accent) hover:underline cursor-pointer"
+            className="text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline cursor-pointer"
           >
             View all
           </button>

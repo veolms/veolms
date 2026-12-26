@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense } from "react";
 import type { DiscussionEditorProps } from "./DiscussionEditorImpl";
 
 export type {
@@ -22,25 +22,17 @@ export const preloadDiscussionEditor = () => {
   void loadDiscussionEditorImpl().catch(() => {});
 };
 
-export function DiscussionEditor({
-  fallback,
-  ...props
-}: DiscussionEditorProps & {
-  /** Shown in the editor's place until its code has arrived. */
-  fallback?: ReactNode;
-}) {
+export function DiscussionEditor(props: DiscussionEditorProps) {
   return (
     // The editor's code arrives after the composer has opened. Until then
     // its place is held at the size it will have (the caller's minimum
     // height), so the composer does not open short and then grow.
     <Suspense
       fallback={
-        fallback ?? (
-          <div
-            aria-hidden="true"
-            className={`min-h-0 w-full ${props.className ?? ""}`}
-          />
-        )
+        <div
+          aria-hidden="true"
+          className={`min-h-0 w-full ${props.className ?? ""}`}
+        />
       }
     >
       <DiscussionEditorImpl {...props} />

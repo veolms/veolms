@@ -85,7 +85,7 @@ export function LessonAudioPlayer({
               <Headphones
                 size={40}
                 weight="fill"
-                className="relative text-(--accent)"
+                className="relative text-(--accent-on-dark)"
                 aria-hidden="true"
               />
             </div>
@@ -120,7 +120,7 @@ export function LessonAudioPlayer({
                   key={index}
                   style={{ height: `${height}%` }}
                   className={`w-[3px] rounded-full transition-all duration-200 sm:w-[4px] ${
-                    isPast ? "bg-(--accent)" : "bg-white/20"
+                    isPast ? "bg-(--accent-on-dark)" : "bg-white/20"
                   }`}
                 />
               );
@@ -248,7 +248,7 @@ export function AudioSeekBar({
       <div className="relative h-1.5 w-full rounded-full bg-white/20 transition-all group-hover:h-2">
         <div
           style={{ width: `${audio.progressPercent}%` }}
-          className="h-full rounded-full bg-(--accent) shadow-[0_0_8px_var(--accent)]"
+          className="h-full rounded-full bg-(--accent-on-dark) shadow-[0_0_8px_var(--accent-on-dark)]"
         />
         <div
           style={{ left: `${audio.progressPercent}%` }}
@@ -289,7 +289,7 @@ export function AudioVolume({
           audio.setVolume(Number.parseFloat(event.target.value))
         }
         aria-label="Volume"
-        className="hidden h-1 w-16 cursor-pointer accent-(--accent) sm:block sm:w-20"
+        className="hidden h-1 w-16 cursor-pointer accent-(--accent-on-dark) sm:block sm:w-20"
       />
     </div>
   );
