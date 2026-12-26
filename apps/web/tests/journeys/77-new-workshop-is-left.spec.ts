@@ -1,7 +1,9 @@
 /**
  * A new workshop is made on the server by its first save, while its title is
- * typed. Whoever leaves while that save still runs stays where they went.
+ * typed. Whoever leaves while that save still runs stays where they went. A
+ * title used before is no reason to refuse it.
  */
+import { API } from "./support/chatFiles";
 import { expect, test } from "./support/test";
 
 test("leaving a new workshop while it is being saved does not bring you back", async ({
@@ -62,4 +64,26 @@ test("closing a list in a new workshop's form is not leaving it", async ({
   await expect(
     page.getByRole("button", { name: /^Publish/u }).first(),
   ).toBeVisible();
+});
+
+test("a second workshop with the same title is saved too, at its own address", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await academy.signInAsAdmin();
+  const title = `Weekly doubts ${Date.now().toString(36)}`;
+  const slugs: string[] = [];
+  for (let n = 0; n < 2; n++) {
+    await page.goto("/workshops/new");
+    await page.getByLabel(/^Title/u).fill(title);
+    await expect(page).toHaveURL(/\/workshops\/[^/]+\/edit$/u, {
+      timeout: 30_000,
+    });
+    const [, id] = /\/workshops\/([^/]+)\/edit$/u.exec(page.url())!;
+    const saved = await page.request.get(`${API}/workshops/admin/${id}`);
+    expect(saved.ok(), await saved.text()).toBe(true);
+    slugs.push((await saved.json()).data.slug);
+  }
+  expect(slugs[1]).toBe(`${slugs[0]}-2`);
 });
