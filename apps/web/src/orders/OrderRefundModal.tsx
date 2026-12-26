@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, useEffect } from "react";
+import { memo } from "react";
 import { createPortal } from "react-dom";
 import type { AdminOrder } from "@veolms/contracts";
 import { XIcon as X } from "@phosphor-icons/react/X";
@@ -6,20 +6,13 @@ import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-ic
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
-import { useRefundOrder } from "../services/orders";
-import { getApiError } from "../lib/api-error";
-import {
-  minorUnitsPerMajor,
-  toMajorUnits,
-} from "@veolms/contracts/commerce/money";
-import { formatCurrency, getCurrencySymbol } from "./orderHelpers";
+import { formatCurrency } from "./orderHelpers";
 import {
   OUTSIDE_REFUND_EXPLANATION,
   OUTSIDE_REFUND_REFERENCE_LABEL,
   OUTSIDE_REFUND_REFERENCE_MAX_LENGTH,
-  isPaidByManualTransfer,
-  toOutsideRefundInput,
 } from "./orderRefundHelpers";
+import { useRefundForm } from "./useRefundForm";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 // 3D design system surface tokens: 0 borders, pure tactile depth via theme-adaptive shadows & highlights
@@ -43,99 +36,31 @@ export const OrderRefundModal = memo(function OrderRefundModal({
   onClose,
   setNotice,
 }: OrderRefundModalProps) {
-  const refundMutation = useRefundOrder();
-
-  const [refundType, setRefundType] = useState<"full" | "partial">("full");
-  const [partialAmountInr, setPartialAmountInr] = useState<string>("");
-  const [reason, setReason] = useState<string>("");
-  const [transferReference, setTransferReference] = useState<string>("");
-  const [preserveAccess, setPreserveAccess] = useState<boolean>(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  // One key per opened dialog. If a submit fails with an unknown outcome
-  // (timeout, dropped connection) and the admin clicks again, the retry
-  // carries the same key, so the server resumes the first refund instead of
-  // issuing a second one. Reopening the dialog starts a new refund.
-  const openOrderId = order?.id;
-  const idempotencyKey = useMemo(
-    () => (openOrderId ? crypto.randomUUID() : undefined),
-    [openOrderId],
-  );
+  const form = useRefundForm(order, onClose, setNotice);
 
   if (!order) return null;
-
-  // Amounts are minor units; the input is typed in major units.
-  const refundedAmount = order.refundedAmount ?? 0;
-  const remainingAmount = Math.max(order.totalAmount - refundedAmount, 0);
-  const remaining = toMajorUnits(remainingAmount, order.currency);
-  const smallestAmount = 1 / minorUnitsPerMajor(order.currency);
-  // A smaller refund never takes the course away; one that returns all that
-  // is left does, like a full refund.
-  const keepsAccess =
-    refundType === "partial" && !(parseFloat(partialAmountInr) >= remaining);
-  // The field was labelled ₹ whatever currency the order was paid in.
-  const currencySymbol = getCurrencySymbol(order.currency);
-  // An order paid by manual transfer has no gateway payment to refund: staff
-  // send the money back themselves and this dialog only records it.
-  const paidByManualTransfer = isPaidByManualTransfer(order);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-
-    let amountPaise: number | undefined;
-    if (refundType === "partial") {
-      const parsedInr = parseFloat(partialAmountInr);
-      if (isNaN(parsedInr) || parsedInr <= 0) {
-        setErrorMessage("Please enter a valid partial refund amount.");
-        return;
-      }
-      if (parsedInr > remaining) {
-        setErrorMessage(
-          `Partial refund cannot exceed what is left to refund (${formatCurrency(remainingAmount, order.currency)}).`,
-        );
-        return;
-      }
-      amountPaise = Math.round(parsedInr * minorUnitsPerMajor(order.currency));
-    }
-
-    const outside = toOutsideRefundInput(
-      paidByManualTransfer,
-      transferReference,
-    );
-    if (!outside.ok) {
-      setErrorMessage(outside.message);
-      return;
-    }
-
-    try {
-      await refundMutation.mutateAsync({
-        orderId: order.id,
-        payload: {
-          amount: amountPaise,
-          reason: reason.trim() || undefined,
-          // What the box shows: another refund meanwhile can make this the last.
-          preserveAccess: keepsAccess || preserveAccess,
-          idempotencyKey,
-          outsideRefund: outside.outsideRefund,
-        },
-      });
-
-      setNotice?.(
-        paidByManualTransfer
-          ? `Refund recorded successfully for order ${order.orderNumber}.`
-          : `Refund processed successfully for order ${order.orderNumber}.`,
-      );
-      onClose();
-    } catch (err) {
-      setErrorMessage(
-        getApiError(err).message ||
-          (paidByManualTransfer
-            ? "Failed to record refund."
-            : "Failed to process refund."),
-      );
-    }
-  };
+  const {
+    refundType,
+    setRefundType,
+    partialAmountInr,
+    setPartialAmountInr,
+    reason,
+    setReason,
+    transferReference,
+    setTransferReference,
+    preserveAccess,
+    setPreserveAccess,
+    errorMessage,
+    handleSubmit,
+    refundedAmount,
+    remainingAmount,
+    remaining,
+    smallestAmount,
+    keepsAccess,
+    currencySymbol,
+    paidByManualTransfer,
+    isPending,
+  } = form;
 
   const content = (
     <ModalOverlay
@@ -365,19 +290,17 @@ export const OrderRefundModal = memo(function OrderRefundModal({
             <button
               type="button"
               onClick={onClose}
-              disabled={refundMutation.isPending}
+              disabled={isPending}
               className={SECONDARY_ACTION_CLASS}
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={refundMutation.isPending}
+              disabled={isPending}
               className="inline-flex h-9.5 items-center justify-center gap-1.5 rounded-[10px] border-none bg-rose-600 px-5 text-[0.82rem] font-bold text-white shadow-[inset_0_1px_0_color-mix(in_srgb,white_25%,transparent),0_2px_6px_rgba(225,29,72,0.35)] transition-all duration-150 hover:bg-rose-500 active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 whitespace-nowrap"
             >
-              {refundMutation.isPending && (
-                <CircleNotch size={14} className="animate-spin" />
-              )}
+              {isPending && <CircleNotch size={14} className="animate-spin" />}
               <span>
                 {paidByManualTransfer ? "Record Refund" : "Confirm Refund"}
               </span>

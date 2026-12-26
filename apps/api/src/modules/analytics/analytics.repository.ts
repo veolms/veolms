@@ -43,7 +43,7 @@ const refundsOfOrder = sql<number>`(
  * the units left over to the largest remainders, ties by line id. So no
  * total of lines, rounded on its own, gains or loses a unit.
  */
-const refundsOfLine = sql<number>`((
+export const refundsOfLine = sql<number>`((
   select coalesce(sum(r.amount), 0)
   from refunds r
   where r.order_id = o.id and r.order_item_id = oi.id and ${countedRefund}

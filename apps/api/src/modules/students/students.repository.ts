@@ -4,6 +4,7 @@ import type { Database, DatabaseExecutor } from "@veolms/database";
 import { exactCursorTimestamp, isCursorUuid } from "../../lib/keyset.ts";
 import { escapeLikePattern } from "../../lib/like-pattern.ts";
 import { fuzzyMatchesAny } from "../../lib/fuzzy-search.ts";
+import { refundsOfLine } from "../analytics/analytics.repository.ts";
 
 export type StudentsExecutor = DatabaseExecutor;
 
@@ -141,9 +142,12 @@ export interface ListStudentsOptions {
   cursor?: string;
   limit: number;
   search?: string;
-  courseId?: string;
+  courseId?: string | string[];
+  courseMode?: "include" | "exclude";
+  studentType?: "free" | "paid";
   status?: "all" | "active" | "completed" | "inactive";
-  sortBy?: "recent" | "name" | "courses" | "progress";
+  sortBy?: "recent" | "enrolled" | "name" | "courses" | "progress";
+  reverse?: boolean;
   /** Restrict to learners of this creator's courses (non-admin callers). */
   creatorId?: string;
   /** Also match the search against phone numbers (admins only). */
@@ -152,8 +156,12 @@ export interface ListStudentsOptions {
 
 export interface StudentCountOptions {
   courseId?: string | string[];
+  courseMode?: "include" | "exclude";
+  studentType?: "free" | "paid";
   search?: string;
   status?: "all" | "active" | "completed" | "inactive";
+  /** Only those who have a course (the "enrolled" order lists no others). */
+  withCourse?: boolean;
   /** Restrict to learners of this creator's courses (non-admin callers). */
   creatorId?: string;
   /** Also match the search against phone numbers (admins only). */
@@ -164,12 +172,14 @@ export type StudentListSort = NonNullable<ListStudentsOptions["sortBy"]>;
 
 export type StudentListCursor =
   | { sortBy: "recent"; createdAt: string; id: string }
+  | { sortBy: "enrolled"; enrolledAt: string; id: string }
   | { sortBy: "name"; name: string; id: string }
   | { sortBy: "courses"; courses: number; id: string }
   | { sortBy: "progress"; progress: number; id: string };
 
 const studentListSorts: readonly StudentListSort[] = [
   "recent",
+  "enrolled",
   "name",
   "courses",
   "progress",
@@ -181,6 +191,19 @@ const studentListSorts: readonly StudentListSort[] = [
  */
 export function encodeStudentListCursor(cursor: StudentListCursor): string {
   return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+/** A time as the database writes it as text, which is how the enrolled cursor
+ * keeps it. It goes back to the database as it is, so nothing else may. */
+function isDatabaseTime(value: string): boolean {
+  const day =
+    /^([1-9]\d{3}-\d\d-\d\d) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,6})?[+-](0\d|1[0-4])(:[0-5]\d)?$/.exec(
+      value,
+    )?.[1];
+  if (!day) return false;
+  const date = new Date(`${day}T00:00:00Z`);
+  // 30 February rolls over to March, so it does not come back the same.
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day);
 }
 
 export function decodeStudentListCursor(
@@ -211,6 +234,13 @@ export function decodeStudentListCursor(
         : null;
     }
 
+    if (cursor.sortBy === "enrolled") {
+      return typeof cursor.enrolledAt === "string" &&
+        isDatabaseTime(cursor.enrolledAt)
+        ? { sortBy: "enrolled", enrolledAt: cursor.enrolledAt, id: cursor.id }
+        : null;
+    }
+
     if (cursor.sortBy === "name") {
       return typeof cursor.name === "string"
         ? { sortBy: "name", name: cursor.name, id: cursor.id }
@@ -231,6 +261,35 @@ export function decodeStudentListCursor(
   } catch {
     return null;
   }
+}
+
+/**
+ * Bought a course or bundle that still has money in it: a line of a paid
+ * order, less what was refunded of that line (Analytics' own sum, which
+ * shares a whole-order refund over the lines). For a creator, only a line
+ * that opened one of their courses.
+ */
+function hasPaid(userId: string, creatorId?: string) {
+  return sql<boolean>`exists (
+    select 1 from orders as o
+    inner join order_items as oi on oi.order_id = o.id
+    where o.user_id = ${sql.ref(userId)}
+      and o.status in ('paid', 'partially_refunded')
+      and oi.item_type in ('course', 'bundle')
+      and oi.final_amount > ${refundsOfLine}
+      ${
+        creatorId
+          ? sql`and (
+              oi.course_id in ${ownedCourseIds(creatorId)}
+              or (oi.item_type = 'bundle' and exists (
+                select 1 from enrollments as e_paid
+                where e_paid.order_id = o.id
+                  and e_paid.course_id in ${ownedCourseIds(creatorId)}
+              ))
+            )`
+          : sql``
+      }
+  )`;
 }
 
 /**
@@ -267,8 +326,27 @@ function matchingStudents(
 
   const courseIds = toIdList(options.courseId);
   if (courseIds.length > 0) {
-    query = query.where((eb) =>
-      eb.exists(userEnrollments(eb, { courseIds, creatorId })),
+    query = query.where((eb) => {
+      const held = eb.exists(userEnrollments(eb, { courseIds, creatorId }));
+      return options.courseMode === "exclude" ? eb.not(held) : held;
+    });
+  }
+
+  if (options.withCourse) {
+    query = query.where(
+      sql<boolean>`exists (
+        select 1 from enrollments as e_has
+        inner join courses as c_has on c_has.id = e_has.course_id
+        where e_has.user_id = u.id and c_has.deleted_at is null
+        ${creatorId ? sql`and c_has.creator_id = ${creatorId}` : sql``}
+      )`,
+    );
+  }
+
+  if (options.studentType) {
+    const paid = hasPaid("u.id", creatorId);
+    query = query.where(
+      options.studentType === "paid" ? paid : sql<boolean>`not ${paid}`,
     );
   }
 
@@ -316,6 +394,16 @@ export async function listStudentsPaginated(
     where lp_sort.user_id = u.id
       ${creatorId ? sql`and lp_sort.course_id in ${ownedCourseIds(creatorId)}` : sql``}
   )`;
+  const key = {
+    recent: sql.ref("u.created_at"),
+    enrolled: sql.ref("newest.enrolled_at"),
+    name: sql.ref("u.display_name"),
+    courses: enrolledCoursesSort,
+    progress: progressSort,
+  }[sortBy];
+  // Names start at A; everything else starts at the newest or the most.
+  const descending = (sortBy !== "name") !== Boolean(options.reverse);
+  const direction = descending ? "desc" : "asc";
 
   let query = matchingStudents(database, options).select([
     "u.id",
@@ -325,64 +413,62 @@ export async function listStudentsPaginated(
     "u.phone_no",
     "u.avatar_data_url",
     "u.created_at",
+    // What the next page's cursor is made of. A time goes as text, which
+    // keeps the microseconds a Date would lose.
+    (sortBy === "enrolled"
+      ? sql<string>`newest.enrolled_at::text`
+      : sortBy === "courses" || sortBy === "progress"
+        ? key
+        : sql<null>`null`
+    ).as("sort_key"),
   ]);
+  // Each student's newest course date, worked out once for everybody. The
+  // join also leaves out those with no course: they have no date to go by.
+  if (sortBy === "enrolled") {
+    query = query.innerJoin(
+      sql<{ user_id: string }>`(
+        select e_new.user_id, max(e_new.created_at) as enrolled_at
+        from enrollments as e_new
+        inner join courses as c_new on c_new.id = e_new.course_id
+        where c_new.deleted_at is null
+          ${creatorId ? sql`and c_new.creator_id = ${creatorId}` : sql``}
+        group by e_new.user_id
+      )`.as("newest"),
+      (join) => join.onRef("newest.user_id", "=", "u.id"),
+    ) as unknown as typeof query;
+  }
 
   const cursor = decodeStudentListCursor(options.cursor);
   if (cursor?.sortBy === sortBy) {
-    if (cursor.sortBy === "recent") {
-      const createdAt = exactCursorTimestamp(
-        ["users"],
-        "created_at",
-        cursor.id,
-        new Date(cursor.createdAt),
-      );
-      query = query.where((eb) =>
-        eb.or([
-          eb("u.created_at", "<", createdAt),
-          eb.and([
-            eb("u.created_at", "=", createdAt),
-            eb("u.id", "<", cursor.id),
-          ]),
-        ]),
-      );
-    } else if (cursor.sortBy === "name") {
-      query = query.where((eb) =>
-        eb.or([
-          eb("u.display_name", ">", cursor.name),
-          eb.and([
-            eb("u.display_name", "=", cursor.name),
-            eb("u.id", ">", cursor.id),
-          ]),
-        ]),
-      );
-    } else if (cursor.sortBy === "courses") {
-      query = query.where(
-        sql<boolean>`(
-          ${enrolledCoursesSort} < ${cursor.courses}
-          or (${enrolledCoursesSort} = ${cursor.courses} and u.id < ${cursor.id})
-        )`,
-      );
-    } else {
-      query = query.where(
-        sql<boolean>`(
-          ${progressSort} < ${cursor.progress}
-          or (${progressSort} = ${cursor.progress} and u.id < ${cursor.id})
-        )`,
-      );
-    }
+    const after =
+      cursor.sortBy === "recent"
+        ? exactCursorTimestamp(
+            ["users"],
+            "created_at",
+            cursor.id,
+            new Date(cursor.createdAt),
+          )
+        : cursor.sortBy === "enrolled"
+          ? sql`${cursor.enrolledAt}::timestamptz`
+          : cursor.sortBy === "name"
+            ? cursor.name
+            : cursor.sortBy === "courses"
+              ? cursor.courses
+              : cursor.progress;
+    const past = sql.raw(descending ? "<" : ">");
+    query = query.where(
+      sql<boolean>`(
+        ${key} ${past} ${after}
+        or (${key} = ${after} and u.id ${past} ${cursor.id})
+      )`,
+    );
   }
 
-  if (sortBy === "name") {
-    query = query.orderBy("u.display_name", "asc").orderBy("u.id", "asc");
-  } else if (sortBy === "courses") {
-    query = query.orderBy(enrolledCoursesSort, "desc").orderBy("u.id", "desc");
-  } else if (sortBy === "progress") {
-    query = query.orderBy(progressSort, "desc").orderBy("u.id", "desc");
-  } else {
-    query = query.orderBy("u.created_at", "desc").orderBy("u.id", "desc");
-  }
-
-  return await query.limit(options.limit + 1).execute();
+  return await query
+    .orderBy(key, direction)
+    .orderBy("u.id", direction)
+    .limit(options.limit + 1)
+    .execute();
 }
 
 /**
@@ -414,6 +500,7 @@ export async function getStudentListTotals(
   const matching = matchingStudents(database, options).select("u.id");
   const { rows } = await sql<{
     matching_students: number;
+    paid_learners: number;
     active_learners: number;
     enrollments: number;
     progress_sum: number;
@@ -463,6 +550,8 @@ export async function getStudentListTotals(
     )
     select
       (select count(*) from matching)::int as matching_students,
+      (select count(*) from matching
+        where ${hasPaid("matching.id", creatorId)})::int as paid_learners,
       count(*)::int as active_learners,
       coalesce(sum(courses), 0)::int as enrollments,
       coalesce(sum(progress), 0)::int as progress_sum
@@ -471,6 +560,7 @@ export async function getStudentListTotals(
   const totals = rows[0]!;
   return {
     matchingStudents: totals.matching_students,
+    paidLearners: totals.paid_learners,
     activeLearners: totals.active_learners,
     enrollments: totals.enrollments,
     progressSum: totals.progress_sum,
@@ -589,7 +679,7 @@ export async function listEnrollmentsForUserIds(
   let query = database
     .selectFrom("enrollments as e")
     .innerJoin("courses as c", "c.id", "e.course_id")
-    .select(["e.user_id", "e.course_id"])
+    .select(["e.user_id", "e.course_id", "e.created_at"])
     .where("e.user_id", "in", userIds)
     .where("c.deleted_at", "is", null);
 
@@ -754,6 +844,11 @@ export async function getStudentEnrolledCourses(
       "e.order_id",
       "o.status as order_status",
       "o.total_amount as order_total_amount",
+      sql<Date | null>`(
+        select max(r.created_at)
+        from refunds as r
+        where r.order_id = o.id and r.status = 'processed'
+      )`.as("order_refunded_at"),
       "c.slug as course_slug",
       "c.title as course_title",
       "c.short_description as course_description",

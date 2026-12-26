@@ -838,6 +838,7 @@ export function useAcademyPageContent({
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="students" />}>
           <StudentsPage
+            sidebarPreferences={sidebarPreferences}
             openUsername={
               surfacePage === "student-details"
                 ? (surfaceUsername ?? null)
