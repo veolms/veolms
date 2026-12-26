@@ -307,13 +307,13 @@ export function TasksFiltersBar({
             aria-label="Search tasks"
             aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
             data-search-shortcut-target
-            className="w-full min-w-0 appearance-none border-0 bg-transparent p-0 text-base! text-(--text) outline-none placeholder:text-(--muted) min-[781px]:text-sm! [&::-webkit-search-cancel-button]:hidden"
+            className="w-full min-w-0 appearance-none border-0 bg-transparent p-0 text-base! text-ellipsis text-(--text) outline-none placeholder:text-(--muted) min-[781px]:text-sm! [&::-webkit-search-cancel-button]:hidden"
           />
           {filter.narrowed && total !== undefined ? (
             <>
               <span
                 role="status"
-                className="shrink-0 text-xs whitespace-nowrap text-(--muted)"
+                className="sr-only shrink-0 text-xs whitespace-nowrap text-(--muted) @min-[15rem]/search:not-sr-only"
               >
                 {total} found
               </span>
