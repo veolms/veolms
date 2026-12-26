@@ -179,6 +179,14 @@ const DEFAULT_ROOT_ATTRIBUTES: Record<string, string> = {
   "data-tab-navigation": "false",
 };
 
+// Marks a mounted page puts on the root and takes off as it closes. No head
+// script sets them, so the snapshot never takes them: after a crash on such a
+// page, the new Layout would otherwise write the mark back for good.
+const PAGE_OWNED_ATTRIBUTES = new Set([
+  "data-chat-page",
+  "data-course-wizard-active",
+]);
+
 type InitialLayoutDomState = {
   rootAttributes: Record<string, string>;
   rootStyle: Record<string, string>;
@@ -211,6 +219,7 @@ const getInitialLayoutDomState = (): InitialLayoutDomState => {
       }
       continue;
     }
+    if (PAGE_OWNED_ATTRIBUTES.has(attribute.name)) continue;
     rootAttributes[attribute.name === "class" ? "className" : attribute.name] =
       attribute.value;
   }
