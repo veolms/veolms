@@ -6,7 +6,8 @@ import { CHAT_VOICE_MAX_SECONDS } from "@veolms/contracts";
  * Records a voice message with MediaRecorder (Opus in WebM where the
  * browser can, MP4/AAC on Safari) and samples the level for a waveform of
  * up to 64 bars, as WhatsApp draws it. Recording stops by itself at the
- * length limit, and is held until it is sent or thrown away; leaving the
+ * length limit, or when the microphone is taken (a call), and is held until
+ * it is sent or thrown away; leaving the
  * page stops it too and hands it to `onLeave`.
  *
  * One recording at a time. A second tap on the microphone while the first
@@ -118,6 +119,8 @@ export function useVoiceRecorder({
   const [levels, setLevels] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [limitReached, setLimitReached] = useState(false);
+  /** Stopped by itself: held, as at the limit. */
+  const [stopped, setStopped] = useState(false);
   /** Stopped at the limit: waiting for stop() (send) or cancel(). */
   const heldRef = useRef<VoiceRecording | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -245,14 +248,17 @@ export function useVoiceRecorder({
           cleanup();
         }
         // Nobody asked for it yet: kept, never dropped.
-        if (atLimit && result && !resolveRef.current) {
+        // At the limit, or the microphone taken (a call).
+        if (result && !resolveRef.current) {
           // The box went away between the stop and now.
           if (unmountedRef.current) {
             onLeaveRef.current?.(result);
             return;
           }
           heldRef.current = result;
-          setLimitReached(true);
+          setElapsedMs(result.durationMs);
+          if (atLimit) setLimitReached(true);
+          setStopped(true);
           return;
         }
         busyRef.current = false;
@@ -336,6 +342,7 @@ export function useVoiceRecorder({
     heldRef.current = null;
     busyRef.current = false;
     setLimitReached(false);
+    setStopped(false);
     setState("idle");
     setElapsedMs(0);
     setLevels([]);
@@ -379,6 +386,7 @@ export function useVoiceRecorder({
     levels,
     error,
     limitReached,
+    stopped,
     start,
     stop,
     cancel,
