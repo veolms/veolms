@@ -653,6 +653,7 @@ export function createStripView(deps: StripDeps) {
         );
       } finally {
         pressed = false;
+        await render(); // also a run that ended with nothing to show frees the button
       }
     } else if (m.type === "task") {
       const suite = await deps.suites.read(current.labKey);

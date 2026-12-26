@@ -610,6 +610,20 @@ describe("lab page: a draw keeps what the learner had", () => {
 /* ---------- presses ---------- */
 
 describe("lab page: presses", () => {
+  it("Run says Checking at once and is sent once until a draw", () => {
+    const p = page();
+    p.draw();
+    p.click("#run");
+    p.click("#run");
+    p.key(null, { key: "Enter", ctrlKey: true });
+    assert.deepEqual(p.posted(), [{ type: "run" }]);
+    assert.match(p.$("#run").textContent, /Checking/);
+    p.draw();
+    assert.match(p.$("#run").textContent, /Run/);
+    p.click("#run");
+    assert.equal(p.posted().length, 2);
+  });
+
   it("Next says Opening at once, is sent once, and is free again after a draw", () => {
     const p = page();
     const win = {

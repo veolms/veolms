@@ -117,6 +117,14 @@ function resize(by,from){
 const sum=from[0]+from[1];if(!sum)return;
 save({share:Math.min(.8,Math.max(.2,(from[0]+by)/sum))});split();
 }
+// These take a moment: the press shows at once, until the next draw, which always comes. False: one is on its way.
+const WAIT={run:"Checking",continue:"Opening…"};
+function busy(b){
+if(one("[aria-busy]"))return false;
+b.setAttribute("aria-busy","true");
+const words=WAIT[b.dataset.type];if(words)(b.querySelector("span")||b).textContent=words;
+return true;
+}
 document.addEventListener("click",e=>{
 const b=e.target.closest("button");if(!b||b.disabled)return;
 const d=b.dataset;
@@ -131,12 +139,7 @@ show();save({});
 if(hint)one('[data-tab="'+d.tab+'"][aria-pressed]').focus({preventScroll:true});
 }else if(d.open)open(b,b.getAttribute("aria-expanded")!=="true");
 else if(d.type){
-// Opening takes a moment: the press shows at once, until the next draw, which always comes.
-if(["continue","prev","next"].includes(d.type)){
-if(one("[aria-busy]"))return;
-b.setAttribute("aria-busy","true");
-if(d.type==="continue")(b.querySelector("span")||b).textContent="Opening…";
-}
+if(["run","continue","prev","next"].includes(d.type)&&!busy(b))return;
 if(d.type==="run")toTask();
 const m={type:d.type};if(d.n)m.n=Number(d.n);post(m);
 }
@@ -159,7 +162,8 @@ if(t.id==="askText"){if(mod){stop();if(!t.readOnly)post({type:"askSend"})}return
 if(t.id==="path"||(mod&&(t.id==="body"||t.id==="method"))){stop();send();return}
 const r=q("run");
 if(!mod||!r||r.disabled)return;
-stop();toTask();post({type:"run"});
+stop();if(!busy(r))return;
+toTask();post({type:"run"});
 });
 document.addEventListener("scroll",e=>{const d=e.target.dataset;if(d&&d.pane){now.scroll[d.pane]=e.target.scrollTop;save({})}},true);
 document.addEventListener("pointerdown",e=>{const s=e.target.closest("[data-sash]");if(!s)return;e.preventDefault();s.setPointerCapture(e.pointerId);drag={y:e.clientY,from:heights()}});
