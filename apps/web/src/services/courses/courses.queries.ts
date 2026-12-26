@@ -28,7 +28,10 @@ import { courseKeys } from "./courses.keys";
 import { useAuthStore } from "../../store/auth.store";
 import { coursesService } from "./courses.service";
 import { hasValidCourseCurriculum } from "../../courses/staticCurriculum";
-import { withOfflineFallback } from "../../lib/offline-data";
+import {
+  OFFLINE_FALLBACK_META,
+  withOfflineFallback,
+} from "../../lib/offline-data";
 import { readSessionCache, writeSessionCache } from "../../lib/session-cache";
 import { readAccountCopy } from "../accountSessionCopies";
 
@@ -119,6 +122,7 @@ export function useCourseOverview(
     enabled: Boolean(idOrSlug && (options?.enabled ?? true)),
     // Offline, the course of a downloaded lesson comes from the download.
     networkMode: "offlineFirst",
+    meta: OFFLINE_FALLBACK_META,
     initialData: initialOverview,
     // Seeded data is the course as it was when the page was prerendered.
     // Dating it at zero has it checked against the API once after load, so

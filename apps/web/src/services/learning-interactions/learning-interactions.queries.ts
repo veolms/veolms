@@ -1,5 +1,6 @@
 import type { OfflineDataProvider } from "@veolms/web-core";
 import {
+  OFFLINE_FALLBACK_META,
   OFFLINE_FALLBACK_QUERY,
   withOfflineFallback,
 } from "../../lib/offline-data";
@@ -825,6 +826,7 @@ export function useLessonDiscussions(
     placeholderData: options?.keepPreviousData ? keepPreviousData : undefined,
     // Runs without a network too, for the notes kept on the device.
     networkMode: "offlineFirst",
+    meta: OFFLINE_FALLBACK_META,
     retry: false,
     staleTime: 30 * 1000,
   });
