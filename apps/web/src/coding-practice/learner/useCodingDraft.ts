@@ -81,7 +81,6 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
         ? { versionId: server.versionId, files: server.files }
         : null;
     return {
-      keptAt: device?.savedAt ?? 0,
       serverAt: Math.max(serverAt, deviceWins ? (device.serverAt ?? 0) : 0),
       files: overlayFiles(starter, chosen?.files),
       fromOlderVersion: Boolean(chosen && chosen.versionId !== versionId),
@@ -106,22 +105,24 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   /** The server's copy as this device last had it (server clock). */
   const serverAt = useRef(initial.serverAt);
 
-  /** The device copy this editor knows; any other is another editor's. */
-  const keptAt = useRef(initial.keptAt);
+  /**
+   * When this editor last gave its code to the device, taken or not: a full
+   * browser refuses it and keeps an older copy.
+   */
+  const keptAt = useRef(0);
   const keepOnDevice = useCallback(
     (current: CodingFile[]) => {
       if (preview) return;
       // An earlier editor's save may have been answered since this one opened.
       const seen = readDeviceDraft(key)?.serverAt ?? 0;
       serverAt.current = Math.max(serverAt.current, seen);
-      const savedAt = Date.now();
-      const kept = writeDeviceDraft(key, {
+      keptAt.current = Date.now();
+      writeDeviceDraft(key, {
         versionId,
         files: editableOnly(current),
-        savedAt,
+        savedAt: keptAt.current,
         serverAt: serverAt.current || undefined,
       });
-      if (kept) keptAt.current = savedAt;
     },
     [key, versionId, preview],
   );
@@ -171,7 +172,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
           // The question may have been left and opened again before this
           // answer came: that newer code stays, as newer than the server's.
           const kept = readDeviceDraft(key);
-          if (kept && kept.savedAt !== keptAt.current)
+          if (kept && kept.savedAt > keptAt.current)
             writeDeviceDraft(key, {
               ...kept,
               serverAt: Math.max(kept.serverAt ?? 0, serverAt.current),
