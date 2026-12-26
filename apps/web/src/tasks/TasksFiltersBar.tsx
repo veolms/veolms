@@ -38,7 +38,7 @@ import {
 
 /** A fixed width each, so nothing moves when a choice changes; search takes the rest. */
 const rowButton =
-  "w-39.5 min-w-0 text-sm! font-medium! not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]! not-data-open:not-hover:bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]! [&>svg:last-child]:hidden";
+  "w-30 @min-[56rem]/tasks-bar:w-39.5 min-w-0 text-sm! font-medium! not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]! not-data-open:not-hover:bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]! [&>svg:last-child]:hidden";
 
 const lead = (FilterIcon: Icon, name?: string) => (
   <>
@@ -244,7 +244,9 @@ function TaskFilterControls(props: ControlProps & { asLines?: boolean }) {
         value={filter.sort}
         defaultValue="newest"
         onChange={filter.setSort}
-        triggerClassName={triggerClassName}
+        triggerClassName={
+          asLines ? triggerClassName : `${triggerClassName} w-39.5!`
+        }
       />
     </>
   );
@@ -264,7 +266,7 @@ export function TasksFiltersBar({
 }) {
   const { filter } = controls;
   return (
-    <FilterBar ref={ref}>
+    <FilterBar ref={ref} className="@container/tasks-bar mb-4">
       <div className="flex items-center gap-2.5">
         <label
           className={`${filterControlClasses} @container/search min-w-0 flex-1 basis-0 cursor-text gap-2.5`}
