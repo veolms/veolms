@@ -16,6 +16,7 @@ export const MARKETING_PATH = "/marketing";
 export const MARKETING_AUTOMATIONS_PATH = "/marketing/automations";
 export const EMAIL_TEMPLATES_PATH = "/marketing/templates";
 export const MARKETING_ANALYTICS_PATH = "/marketing/analytics";
+export const MARKETING_LINKS_PATH = "/marketing/links";
 
 export const emailTemplatePath = (id: string) =>
   `${EMAIL_TEMPLATES_PATH}/${encodeURIComponent(id)}`;
@@ -68,6 +69,7 @@ export type MarketingView =
   | { kind: "template"; id: string }
   | { kind: "new-campaign" }
   | { kind: "analytics" }
+  | { kind: "links" }
   | { kind: "email"; id: string }
   | { kind: "automation"; key: string }
   /** The WhatsApp screens read the rest of the path themselves. */
@@ -89,6 +91,7 @@ export function marketingViewOf(pathname: string): MarketingView {
   }
   if (parts[1] === "new") return { kind: "new-campaign" };
   if (parts[1] === "analytics") return { kind: "analytics" };
+  if (parts[1] === "links") return { kind: "links" };
   return { kind: "emails" };
 }
 

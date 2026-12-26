@@ -22,7 +22,7 @@ import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { ThemedSelect } from "../ThemedSelect";
 import { QuizRichTextField } from "../quizzes/QuizRichTextField";
-import { getApiError } from "../lib/api-error";
+import { getApiError, type ApiError } from "../lib/api-error";
 import {
   autosyncManager,
   readAutosyncDraftSync,
@@ -66,6 +66,7 @@ import { WorkshopWaitingFoot } from "./WorkshopWaitingFoot";
 import {
   describeWaitingChange,
   learnersStillSee,
+  rebaseSessions,
   sameSessions,
   type WaitingParts,
 } from "./workshopWaitingChange";
@@ -247,6 +248,10 @@ function sameWorkshop(left: FormState, right: FormState): boolean {
   return text(left) === text(right);
 }
 
+function samePrice(left: FormState, right: FormState): boolean {
+  return left.isPaid === right.isPaid && left.priceRupees === right.priceRupees;
+}
+
 function sessionsPayload(
   sessions: SessionDraft[],
 ): WorkshopSessionInput[] | string {
@@ -376,14 +381,14 @@ export function WorkshopForm({
   const canManage = Boolean(user && can("workshop.manage"));
 
   // A change kept in this browser is only compared with a fresh read.
-  const [hadKeptCopy] = useState(
-    () =>
-      isEditMode &&
-      readAutosyncDraftSync({
-        entity: "workshop",
-        entityId: workshopId,
-        scope: "editor",
-      }) !== null,
+  const [keptCopy] = useState(() =>
+    isEditMode
+      ? readAutosyncDraftSync<FormState>({
+          entity: "workshop",
+          entityId: workshopId,
+          scope: "editor",
+        })
+      : null,
   );
   const {
     data: workshop,
@@ -396,7 +401,7 @@ export function WorkshopForm({
     refetchOnMount: "always",
   });
   const readingAgain =
-    hadKeptCopy && isFetchingWorkshop && !isFetchedAfterMount;
+    keptCopy !== null && isFetchingWorkshop && !isFetchedAfterMount;
   const publishCheck = useWorkshopPublishCheck(isEditMode ? workshopId : null, {
     enabled: isEditMode && workshop?.status === "draft",
   });
@@ -471,7 +476,14 @@ export function WorkshopForm({
     enabled: canManage && (!isEditMode || Boolean(workshop)) && !readingAgain,
     // A new workshop has nothing on the server to be written over.
     isKeptCopyStale: isEditMode
-      ? (base, server) => !base || !sameWorkshop(base, server)
+      ? (base, server) =>
+          !base ||
+          !sameWorkshop(base, server) ||
+          // Typed as a draft, published since: autosave no longer sends these.
+          (isPublished &&
+            keptCopy !== null &&
+            (!sameSessions(keptCopy.value.sessions, server.sessions) ||
+              !samePrice(keptCopy.value, server)))
       : undefined,
     debounceMs: 1_500,
     maxWaitMs: 60_000,
@@ -481,15 +493,27 @@ export function WorkshopForm({
         ? { valid: false, message: payload }
         : true;
     },
-    sync: async (draft) => {
+    sync: async (draft, { previousValue }) => {
       const payload = buildPayload(draft) as CreateWorkshopRequest;
       const id = workshop?.id ?? createdIdRef.current;
       if (id) {
+        // Only what was changed here: a price or seat limit someone else set
+        // meanwhile stays. A published one's price goes with Save, or with a
+        // change of whom the workshop is for.
+        const priceGoes =
+          draft.access !== previousValue.access ||
+          (!isPublished && !samePrice(draft, previousValue));
+        const seatsGo =
+          priceGoes ||
+          draft.hasCapacity !== previousValue.hasCapacity ||
+          draft.capacity !== previousValue.capacity;
         const update: UpdateWorkshopRequest = {
           ...payload,
           ...(slugLocked ? { slug: undefined } : {}),
           // Learners hear of moved sessions: only Save sends those.
           ...(isPublished ? { sessions: undefined } : {}),
+          ...(priceGoes ? {} : { priceMinor: undefined, currency: undefined }),
+          ...(seatsGo ? {} : { capacity: undefined }),
         };
         return updateMutation.mutateAsync({ workshopId: id, payload: update });
       }
@@ -567,6 +591,89 @@ export function WorkshopForm({
     );
   }, [workshopId]);
 
+  // Someone else changed the sessions while some wait here: only the changes
+  // made here go on waiting.
+  const seenSessions = useRef(saved.sessions);
+  useEffect(() => {
+    const before = seenSessions.current;
+    seenSessions.current = saved.sessions;
+    if (sameSessions(before, saved.sessions)) return;
+    setWaitingParts((current) =>
+      current.sessions
+        ? {
+            ...current,
+            sessions: rebaseSessions(before, current.sessions, saved.sessions),
+          }
+        : current,
+    );
+  }, [saved.sessions]);
+
+  /** Its sessions and price wait for Save where learners would see them. */
+  const letItWait = (sessions: SessionDraft[], priced: boolean) => {
+    const { isPaid, priceRupees, hasCapacity, capacity } = saved;
+    seenSessions.current = initialForm.sessions;
+    setWaitingParts({
+      sessions,
+      ...(priced ? { isPaid, priceRupees, hasCapacity, capacity } : {}),
+    });
+    autosync.mergeFromServer({
+      sessions: initialForm.sessions,
+      isPaid: initialForm.isPaid,
+      priceRupees: initialForm.priceRupees,
+      ...(priced
+        ? {
+            hasCapacity: initialForm.hasCapacity,
+            capacity: initialForm.capacity,
+          }
+        : {}),
+    });
+  };
+  const saveMyCopy = () => {
+    autosync.saveHeldCopy();
+    if (isPublished) letItWait(saved.sessions, !samePrice(saved, initialForm));
+  };
+  // Published by someone else while a price or time typed here had not been
+  // saved: it waits like any other from now on. Kept is what the server had
+  // before it was typed, not what someone else saved after that.
+  const draftRef = useRef<{ id: string; form: FormState } | null>(null);
+  useEffect(() => {
+    const draft = draftRef.current;
+    if (workshop && !isPublished) {
+      const before = draft?.id === workshop.id ? draft.form : initialForm;
+      const { sessions } = sameSessions(saved.sessions, initialForm.sessions)
+        ? initialForm
+        : before;
+      const { isPaid, priceRupees } = samePrice(saved, initialForm)
+        ? initialForm
+        : before;
+      draftRef.current = {
+        id: workshop.id,
+        form: { ...initialForm, sessions, isPaid, priceRupees },
+      };
+      return;
+    }
+    draftRef.current = null;
+    if (!isPublished || draft?.id !== workshop?.id || autosync.isCopyHeld)
+      return;
+    const before = draft!.form;
+    const priceTyped =
+      !samePrice(saved, before) && !samePrice(saved, initialForm);
+    const sessionsTyped =
+      !sameSessions(saved.sessions, before.sessions) &&
+      !sameSessions(saved.sessions, initialForm.sessions);
+    if (priceTyped || sessionsTyped)
+      letItWait(
+        sessionsTyped
+          ? rebaseSessions(
+              before.sessions,
+              saved.sessions,
+              initialForm.sessions,
+            )
+          : initialForm.sessions,
+        priceTyped,
+      );
+  });
+
   const payload = buildPayload(form);
   /** What is missing before it can be saved. */
   const problem = typeof payload === "string" ? payload : null;
@@ -607,7 +714,9 @@ export function WorkshopForm({
     const { sessions, isPaid, priceRupees, hasCapacity, capacity, ...rest } =
       changes;
     const seats = { hasCapacity, capacity };
-    const seatsWait = form.isPaid && !saved.isPaid;
+    // One that waits already is replaced, whatever was saved elsewhere since.
+    const seatsWait =
+      waitingParts.capacity !== undefined || (form.isPaid && !saved.isPaid);
     const given = <T extends object>(parts: T) =>
       Object.fromEntries(
         Object.entries(parts).filter(([, value]) => value !== undefined),
@@ -688,23 +797,46 @@ export function WorkshopForm({
       return;
     }
     const sessionsWait = !sameSessions(saved.sessions, form.sessions);
-    const { tells } = waiting;
+    const { tells, priceWaits } = waiting;
+    const seatsWait =
+      (priceWaits && form.isPaid !== saved.isPaid) ||
+      waitingParts.hasCapacity !== undefined ||
+      waitingParts.capacity !== undefined;
     setSavingWaiting(true);
     await run(
       async () => {
         // What saves by itself first: a save on its way holds the old times.
         await autosync.flush();
+        // The whole list of sessions goes out, so it must hold what someone
+        // else added meanwhile.
+        if (sessionsWait) {
+          const { data: latest } = await refetchWorkshop({
+            throwOnError: true,
+          });
+          if (
+            latest &&
+            !sameSessions(formFromWorkshop(latest).sessions, saved.sessions)
+          )
+            throw {
+              status: 409,
+              code: "WORKSHOP_SESSIONS_CHANGED",
+              message:
+                "Someone else changed the sessions meanwhile. Check them, then save again.",
+            } satisfies ApiError;
+        }
         const updated = formFromWorkshop(
           await updateMutation.mutateAsync({
             workshopId: workshop.id,
             payload: {
               ...(sessionsWait ? { sessions: payload.sessions } : {}),
-              ...(form.access === "everyone"
+              ...(priceWaits
                 ? {
                     priceMinor: payload.priceMinor,
                     currency: payload.currency,
-                    capacity: payload.capacity,
                   }
+                : {}),
+              ...(form.access === "everyone" && seatsWait
+                ? { capacity: payload.capacity }
                 : {}),
             },
           }),
@@ -818,7 +950,7 @@ export function WorkshopForm({
                 is saved now, newer sessions included.
               </span>
               <div className="flex flex-wrap gap-2">
-                <Button variant="quiet" onClick={autosync.saveHeldCopy}>
+                <Button variant="quiet" onClick={saveMyCopy}>
                   Save my copy
                 </Button>
                 <Button variant="quiet" onClick={autosync.discard}>

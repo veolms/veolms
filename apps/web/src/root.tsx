@@ -96,6 +96,7 @@ import {
 import { AuthPageFrame } from "./auth/AuthPageFrame";
 import { GlobalGoogleOneTap } from "./auth/GoogleOneTap";
 import { AnalyticsPageViews } from "./lib/AnalyticsPageViews";
+import { VisitCapture } from "./campaign/VisitCapture";
 import { AnalyticsIdentity } from "./lib/AnalyticsIdentity";
 import { NotificationTapHandler } from "./notifications/NotificationTapHandler";
 import { SystemBarsSync } from "./system-bars/SystemBarsSync";
@@ -573,7 +574,9 @@ export function ErrorBoundary() {
   const message = isNotFound
     ? "The page you were looking for does not exist or has moved."
     : offline
-      ? "This page needs a connection to open. Reload once you're back online."
+      ? uploading
+        ? "This page needs a connection to open. Your video uploads are still running; this page reloads when they finish."
+        : "This page needs a connection to open. Reload once you're back online."
       : isStaleBuild
         ? uploading
           ? "This tab was open during an update. Your video uploads are still running; this page reloads when they finish."
@@ -622,6 +625,7 @@ export default function Root() {
         <GlobalGoogleOneTap />
         <AnalyticsPageViews />
         <AnalyticsIdentity />
+        <VisitCapture />
         <PushDeviceRegistration />
         <NotificationTapHandler />
         <SystemBarsSync />

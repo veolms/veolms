@@ -144,6 +144,8 @@ export interface WorkshopsService {
   }>;
   /** Whether this is a meeting that was cancelled, read now. */
   isCancelledMeeting(workshopId: string): Promise<boolean>;
+  /** Refuses a guest who may not join this meeting (any more), read now. */
+  requireMeetingGuest(workshopId: string, userId: string): Promise<void>;
   /** Sessions of cancelled meetings whose room still runs. */
   listCancelledMeetingRooms(): Promise<string[]>;
   /** Attach (or clear) a session's recording; registrants are told once it is ready. */
@@ -328,6 +330,8 @@ export function createWorkshopsService({
     >[],
   ): Promise<number[]> {
     const audiences = rows.map((row) => audienceOf(row));
+    // One moment for both counts: nobody is a learner and a guest at once.
+    const now = new Date();
     const [learnerTotal, courseLearners, courseGuests] = await Promise.all([
       audiences.includes("everyone")
         ? repository.countAllLearners(database)
@@ -335,10 +339,12 @@ export function createWorkshopsService({
       repository.countCourseLearners(
         database,
         rows.flatMap((row) => (row.course_id ? [row.course_id] : [])),
+        now,
       ),
       repository.countGuestsOutsideCourse(
         database,
         rows.flatMap((row) => (row.course_id ? [row.id] : [])),
+        now,
       ),
     ]);
     return rows.map((row, index) => {
@@ -1790,6 +1796,12 @@ export function createWorkshopsService({
     liveAccess,
     isCancelledMeeting: (workshopId) =>
       repository.isCancelledMeeting(database, workshopId),
+    async requireMeetingGuest(workshopId, userId) {
+      const row = await repository.findWorkshopById(database, workshopId);
+      if (!row || !(await attends(row, userId))) {
+        throw reasonError("invite_required");
+      }
+    },
     listCancelledMeetingRooms: () =>
       repository.listCancelledMeetingRooms(database),
     setRecording,

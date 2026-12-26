@@ -802,8 +802,10 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
     ];
   },
-  "workshop.registered": async (payload) => {
+  "workshop.registered": async (payload, dependencies) => {
     const event = workshopRegisteredEventSchema.parse(payload);
+    // It may have been called off while the invitation waited.
+    if (await dependencies.isCancelledMeeting?.(event.workshopId)) return [];
     return [
       {
         recipientUserId: event.recipientUserId,
@@ -855,7 +857,13 @@ const notificationHandlers: Record<string, NotificationHandler> = {
     const event = workshopReminderEventSchema.parse(payload);
     // It may have been moved or cancelled while the reminder waited.
     if ((await dependencies.isWorkshopReminderCurrent?.(event)) === false) {
-      return [];
+      const dropped =
+        dependencies.claim &&
+        (await dependencies.forgetWorkshopReminder?.(dependencies.claim));
+      // Kept: its start time may have come back that moment. Then it is sent.
+      if (dropped || !(await dependencies.isWorkshopReminderCurrent?.(event))) {
+        return [];
+      }
     }
     const recipientUserIds =
       (await dependencies.listWorkshopRegistrantUserIds?.(event.workshopId)) ??

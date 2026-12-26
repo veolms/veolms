@@ -382,6 +382,114 @@ test("'Load latest' that cannot reach the server says so and keeps the typed tex
   expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
 });
 
+test("exporting leaves the failed save's message and 'Load latest'", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("export_first");
+  await page.goto("/settings/settings.json");
+  const editor = await expectSettingsJsonEditor(page);
+
+  await editor.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(JSON.stringify(journeySettings(), null, 2));
+  await page.route(
+    (url) =>
+      url.port === String(PORTS.api) && /\/settings$/u.test(url.pathname),
+    (route) => route.abort(),
+  );
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  const load = page.getByRole("button", { name: "Load latest" });
+  await expect(load).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+  await expect(load).toBeVisible();
+});
+
+test("cancelling an import leaves the failed save's message and 'Load latest'", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("import_changer");
+  await page.goto("/settings/settings.json");
+  const editor = await expectSettingsJsonEditor(page);
+
+  await editor.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(JSON.stringify(journeySettings(), null, 2));
+  await page.route(
+    (url) =>
+      url.port === String(PORTS.api) && /\/settings$/u.test(url.pathname),
+    (route) => route.abort(),
+  );
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  const load = page.getByRole("button", { name: "Load latest" });
+  await expect(load).toBeVisible();
+
+  const question = page.getByRole("dialog", {
+    name: "Replace your unsaved changes?",
+  });
+  const importOther = () =>
+    importSettingsFile(
+      page,
+      "settings.json",
+      JSON.parse(
+        JSON.stringify(journeySettings()).replaceAll(ACCENT, "#0f5132"),
+      ),
+    );
+  await importOther();
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toBeHidden();
+  await expect(load).toBeVisible();
+  expect(darkTokens(await exportedSettings(page))["accent"]).toBe(ACCENT);
+
+  await importOther();
+  await question.getByRole("button", { name: "Replace" }).click();
+  await expect(
+    page.getByText("Loaded settings.json. Apply to save it.", { exact: true }),
+  ).toBeVisible();
+  await expect(load).toHaveCount(0);
+});
+
+test("a save that fails while 'Load latest' reads is not hidden by an older message", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("newer_error");
+  await page.goto("/settings/settings.json");
+  const editor = await expectSettingsJsonEditor(page);
+  await editor.focus();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(JSON.stringify(journeySettings(), null, 2));
+  await importSettingsFile(page, "settings.json", { broken: true });
+  const older = page.getByText(/Could not import settings\.json/u);
+  await expect(older).toBeVisible();
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) =>
+      url.port === String(PORTS.api) && /\/settings$/u.test(url.pathname),
+    async (route) => {
+      if (route.request().method() === "POST") return route.abort();
+      await held;
+      return route.continue();
+    },
+  );
+  const load = page.getByRole("button", { name: "Load latest" });
+  await load.click();
+  await expect(load).toHaveCount(0);
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect(load).toBeVisible();
+  release();
+  const question = page.getByRole("dialog", {
+    name: "Load the latest version?",
+  });
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(load).toBeVisible();
+  await expect(older).toHaveCount(0);
+});
+
 test("'Load latest' asks before it replaces typed text with a version saved somewhere else", async ({
   page,
   academy,

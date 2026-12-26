@@ -23,9 +23,11 @@ export function Avatar({ person }: { person: Person }) {
 export function PeopleChips({
   people,
   onRemove,
+  disabled,
 }: {
   people: Person[];
   onRemove?: (userId: string) => void;
+  disabled?: boolean;
 }) {
   if (people.length === 0) return null;
   return (
@@ -41,6 +43,7 @@ export function PeopleChips({
             <button
               type="button"
               onClick={() => onRemove(person.userId)}
+              disabled={disabled}
               aria-label={`Remove ${person.name}`}
               className="flex size-5 cursor-pointer items-center justify-center rounded-full text-(--muted) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
             >

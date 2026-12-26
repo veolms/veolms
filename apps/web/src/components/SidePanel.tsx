@@ -263,6 +263,18 @@ function revealOpenRow() {
 const WRITING_BOX =
   "input, textarea, select, [contenteditable=true], .cm-editor";
 
+/** Whether the field the key was pressed in has a use for it. An empty search
+ * box has nothing for Esc to clear, so there it closes the panel. */
+function fieldKeeps(target: Element | null, key: string) {
+  if (!target?.closest(WRITING_BOX)) return false;
+  return !(
+    key === "Escape" &&
+    target instanceof HTMLInputElement &&
+    target.type === "search" &&
+    !target.value
+  );
+}
+
 /**
  * What the panel holds, with its keys: Esc closes it, ← and → step through
  * the list. They are left to a field, a menu or a pop-up over the panel that
@@ -319,7 +331,10 @@ function PanelBody({
       )
         return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(`${WRITING_BOX}, [role=menu], [role=listbox]`))
+      if (
+        fieldKeeps(target, event.key) ||
+        target?.closest("[role=menu], [role=listbox]")
+      )
         return;
       const covered = [
         ...document.querySelectorAll(
@@ -352,7 +367,7 @@ function PanelBody({
           event.key === "Escape" &&
           variant !== "desktop" &&
           event.currentTarget.contains(target) &&
-          target.closest(WRITING_BOX)
+          fieldKeeps(target, event.key)
         )
           event.preventDefault();
       }}
@@ -548,8 +563,8 @@ function PhonePanel({
         // The part of the sheet below the screen's edge is kept empty, so
         // what sits at the panel's foot (a reply box, its buttons) shows at
         // 70% too. Read here because the drawer's own variable is not
-        // inherited.
-        className="bg-(--surface) [--side-panel-below-edge:var(--drawer-snap-point-offset,0px)] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)] [&>[data-slot=drawer-content]]:pb-(--side-panel-below-edge)"
+        // inherited. Under it, room for the home bar (0 where there is none).
+        className="bg-(--surface) [--side-panel-below-edge:var(--drawer-snap-point-offset,0px)] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)] [&>[data-slot=drawer-content]]:pb-[calc(var(--side-panel-below-edge)+var(--app-inset-bottom))]"
         // Writing needs the room the keyboard takes.
         onFocus={(event) => {
           if (event.target.closest("textarea, input, [contenteditable=true]"))

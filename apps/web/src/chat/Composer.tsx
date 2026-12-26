@@ -56,6 +56,7 @@ import {
 import {
   chatDraftVoices,
   useChatDraftVoice,
+  type DraftVoice,
 } from "../store/chatDraftVoices.store";
 import { chatMediaEdits } from "../store/chatMediaEdits.store";
 import { isTouchOnlyDevice, useChatPrefs } from "../store/chatPrefs.store";
@@ -864,7 +865,7 @@ export const Composer = forwardRef<
     }
   }
 
-  async function sendVoice(recording: VoiceRecording | null) {
+  async function sendVoice(recording: VoiceRecording | DraftVoice | null) {
     if (!recording) return;
     // A broken file is never sent as if it were fine: nobody could play it.
     if (!(await looksLikeAudioFile(recording.blob, recording.mimeType))) {
@@ -873,7 +874,15 @@ export const Composer = forwardRef<
       );
       return;
     }
-    void enqueueMessage(client, viewerId, {
+    // One that waited in this chat, rather than one just recorded.
+    const waited = "clientId" in recording ? recording : null;
+    if (waited && !(await chatDraftVoices.take(waited))) {
+      onError("That recording was already sent or deleted.");
+      return;
+    }
+    const clientId = waited?.clientId ?? crypto.randomUUID();
+    const message = {
+      clientId,
       roomId: room.id,
       body: "",
       replyTo: replyTo
@@ -890,9 +899,10 @@ export const Composer = forwardRef<
       mentionAll: false,
       files: [
         {
-          localId: crypto.randomUUID(),
+          // One per message, so a second tab's copy is the same file.
+          localId: clientId,
           file: recording.blob,
-          kind: "audio",
+          kind: "audio" as const,
           name: `Voice message ${new Date().toISOString().slice(0, 16).replace("T", " ")}.${recording.mimeType.includes("mp4") ? "m4a" : "weba"}`,
           mimeType: recording.mimeType,
           durationMs: recording.durationMs,
@@ -902,7 +912,13 @@ export const Composer = forwardRef<
           attachment: null,
         },
       ],
-    });
+    };
+    void enqueueMessage(
+      client,
+      viewerId,
+      message,
+      waited ? () => chatDraftVoices.handedOver(waited) : undefined,
+    );
     onCancelReply();
   }
 
@@ -1060,7 +1076,7 @@ export const Composer = forwardRef<
                   {command.label}
                 </span>
                 <span className="block truncate text-[0.75rem] text-(--muted)">
-                  {command.hint.replace("Claude", assistantName)}
+                  {command.hint.replace("Claude", () => assistantName)}
                 </span>
               </span>
             </button>
@@ -1567,13 +1583,8 @@ export const Composer = forwardRef<
         <WaitingVoice
           voice={waitingVoice}
           iconButton={iconButton}
-          onDelete={() => chatDraftVoices.delete(room.id)}
-          onSend={() => {
-            void chatDraftVoices.take(room.id).then((voice) => {
-              if (voice) void sendVoice(voice);
-              else onError("That recording was already sent or deleted.");
-            });
-          }}
+          onDelete={() => chatDraftVoices.delete(waitingVoice)}
+          onSend={() => void sendVoice(waitingVoice)}
         />
       ) : staged ? (
         // Its place is kept, so the messages don't move under the screen.

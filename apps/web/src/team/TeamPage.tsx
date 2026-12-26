@@ -2,8 +2,8 @@ import { PaperPlaneTiltIcon as PaperPlaneTilt } from "@phosphor-icons/react/Pape
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
@@ -93,12 +93,25 @@ const TAB_PERMISSION: Record<TeamTab, "team.read" | "role.read"> = {
 };
 
 function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
+  const navigate = useNavigate();
   const { can } = useTeamAccess();
   const tabListRef = useRef<HTMLElement>(null);
   const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
-  // Whom "View member" on an invitation asked to see.
+  // Whom "View member" on an invitation asked to see. It travels with that
+  // move, so a move the person cancels asks for nobody.
   const [viewEmail, setViewEmail] = useState<string | null>(null);
+  const arrivedFor = (location.state as { viewEmail?: string } | null)
+    ?.viewEmail;
+  useEffect(() => {
+    if (!arrivedFor) return;
+    setViewEmail(arrivedFor);
+    void navigate(location, {
+      replace: true,
+      state: withKeepScroll({ ...location.state, viewEmail: undefined }),
+    });
+  }, [arrivedFor, location, navigate]);
 
   const visibleTabs = useMemo(
     () => TEAM_TABS.filter((id) => can(TAB_PERMISSION[id])),
@@ -206,10 +219,11 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
               <InvitationsTab
                 setNotice={setNotice}
                 onInvite={() => openNew("invitation")}
-                onViewMember={(email) => {
-                  setViewEmail(email);
-                  navigateTab("members");
-                }}
+                onViewMember={(email) =>
+                  void navigate("/team/members", {
+                    state: { viewEmail: email },
+                  })
+                }
               />
             )
           }

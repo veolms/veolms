@@ -1,4 +1,5 @@
 import type { DatabaseExecutor } from "@veolms/database";
+import { sql } from "kysely";
 
 import { audienceOf } from "./workshop-links.ts";
 import * as repository from "./workshops.repository.ts";
@@ -56,6 +57,46 @@ export async function isWorkshopReminderCurrent(
     workshop?.status === "published" &&
     session?.starts_at.getTime() === Date.parse(reminder.startsAt)
   );
+}
+
+/**
+ * Takes a reminder nobody was told out of the queue, so its start time is
+ * reminded after all if it comes back. It stays, and the answer is false, when
+ * it told someone, when its start time is back already, or when another worker
+ * has it by now (see the lease in `outbox.repository.ts`).
+ */
+export async function forgetWorkshopReminder(
+  database: DatabaseExecutor,
+  claim: { eventId: string; lockedUntil: Date },
+): Promise<boolean> {
+  const result = await sql`
+    delete from outbox_events o
+    where o.id = ${claim.eventId}
+      and o.event_type = 'workshop.reminder'
+      and o.status = 'processing'
+      and o.locked_until = ${claim.lockedUntil}
+      and not exists (
+        select 1 from notifications n where n.source_event_id = o.id
+      )
+      and not exists (
+        select 1
+        from workshop_sessions s
+        join workshops w on w.id = s.workshop_id
+        where s.id = (o.payload->>'sessionId')::uuid
+          and w.status = 'published'
+          and date_trunc('milliseconds', s.starts_at) =
+            (o.payload->>'startsAt')::timestamptz
+      )
+  `.execute(database);
+  return Number(result.numAffectedRows ?? 0) > 0;
+}
+
+/** Whether this is a meeting that was called off. */
+export async function isCancelledMeeting(
+  database: DatabaseExecutor,
+  workshopId: string,
+): Promise<boolean> {
+  return await repository.isCancelledMeeting(database, workshopId);
 }
 
 /** Every learner on the platform (see `listAllLearnerUserIds`). */

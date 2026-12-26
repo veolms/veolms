@@ -11,6 +11,7 @@ export * from "./learner-home.ts";
 export * from "./learner-home-plan.ts";
 export * from "./quotes.ts";
 export * from "./short-links.ts";
+export * from "./campaign-tracking.ts";
 export * from "./wishlist.ts";
 export * from "./whatsapp-marketing.ts";
 export * from "./whatsapp-chats.ts";

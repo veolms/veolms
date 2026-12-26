@@ -146,6 +146,18 @@ export interface NotificationHandlerDependencies {
     sessionId: string;
     startsAt: string;
   }): Promise<boolean>;
+  /** The queued event being handled, as this worker claimed it. */
+  claim?: { eventId: string; lockedUntil: Date };
+  /**
+   * Lets a reminder that was not sent be queued again for the same start.
+   * False when it was not this worker's to drop, or is true again.
+   */
+  forgetWorkshopReminder?(claim: {
+    eventId: string;
+    lockedUntil: Date;
+  }): Promise<boolean>;
+  /** True once a meeting was called off: nobody is invited to it any more. */
+  isCancelledMeeting?(workshopId: string): Promise<boolean>;
   /** Every learner on the platform, for a workshop announced to everyone. */
   listAllLearnerUserIds?(): Promise<string[]>;
   /** Team members whose roles grant this permission across the platform. */

@@ -1,3 +1,4 @@
+import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { Meeting, UpdateMeetingRequest } from "@veolms/contracts";
 import { useEffect, useRef, useState } from "react";
 
@@ -7,7 +8,9 @@ import { MONTH_NAMES, ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { ThemedSelect } from "../ThemedSelect";
 import { getApiError } from "../lib/api-error";
 import { useMeeting, useUpdateMeeting } from "../services/workshops";
+import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 import { PeopleChips } from "./MeetingPeopleChips";
+import { useNow } from "./useNow";
 import {
   dateFieldColours,
   DURATION_OPTIONS,
@@ -44,23 +47,27 @@ export function MeetingChangeForm({
   const session = meeting.workshop.sessions.find(
     (item) => item.id === meeting.sessionId,
   )!;
-  const [initial] = useState(() => ({
+  // Read anew each time: what is not touched here follows the meeting.
+  const initial = {
     title: meeting.workshop.title,
     startsAt: instantToWallValue(session.startsAt, zone),
     duration: String(durationMinutes(session.startsAt, session.endsAt)),
-  }));
-  const [started] = useState(
-    () =>
-      session.liveState === "live" ||
-      Date.parse(session.startsAt) <= Date.now(),
-  );
-  const [title, setTitle] = useState(initial.title);
-  const [startsAt, setStartsAt] = useState(initial.startsAt);
-  const [duration, setDuration] = useState(initial.duration);
+  };
+  const now = useNow(5_000);
+  const started =
+    session.liveState === "live" || Date.parse(session.startsAt) <= now;
+  const [typed, setTyped] = useState<Partial<typeof initial>>({});
+  const { title, startsAt, duration } = { ...initial, ...typed };
+  /** Put back to what the meeting has, it is no longer a change. */
+  const type = (part: keyof typeof initial, value: string) =>
+    setTyped(({ [part]: _before, ...others }) =>
+      value === initial[part] ? others : { ...others, [part]: value },
+    );
   const [removed, setRemoved] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const update = useUpdateMeeting();
   const savedRef = useRef(false);
+  const [askingToLeave, setAskingToLeave] = useState(false);
 
   // The button says how many are told: ask again who the guests are.
   const { refetch } = useMeeting(meeting.workshop.id);
@@ -76,6 +83,10 @@ export function MeetingChangeForm({
   const told = guests.filter((person) => !person.declined).length;
   const newStart = !started && startsAt !== initial.startsAt;
   const newLength = !started && duration !== initial.duration;
+  const timeLost =
+    started &&
+    !update.isPending &&
+    (startsAt !== initial.startsAt || duration !== initial.duration);
   const newTitle = title.trim() !== initial.title;
   const changed = newTitle || newStart || newLength || removed.length > 0;
   const tells = (newStart || newLength) && told > 0;
@@ -120,8 +131,11 @@ export function MeetingChangeForm({
           savedRef.current = true;
           onDone();
         },
-        onError: (failure) =>
-          setError(getApiError(failure).message || "Couldn't save it."),
+        onError: (failure) => {
+          setError(getApiError(failure).message || "Couldn't save it.");
+          // It may have been refused because the meeting has just started.
+          void refetch();
+        },
       },
     );
   };
@@ -129,7 +143,8 @@ export function MeetingChangeForm({
   return (
     <>
       <UnsavedPanelGuard
-        unsaved={changed}
+        // A save goes on when the meeting starts and its time no longer counts.
+        unsaved={changed || update.isPending}
         allows={() => savedRef.current}
         {...(update.isPending
           ? {
@@ -138,6 +153,23 @@ export function MeetingChangeForm({
                 "Leaving does not stop it: the change may still be saved and the guests told.",
             }
           : {})}
+      />
+      {/* Cancel stays on this page, so the guard above never sees it. */}
+      <ConfirmActionModal
+        id="meeting-change-unsaved"
+        isOpen={askingToLeave}
+        onClose={() => setAskingToLeave(false)}
+        onConfirm={onDone}
+        closeOnConfirm
+        icon={WarningCircle}
+        title="Leave without saving?"
+        description="Your changes to this meeting are not saved yet. If you leave, they are lost."
+        cancelLabel="Stay"
+        confirmLabel="Leave"
+        pendingLabel="Leave"
+        tone="danger"
+        emphasis="cancel"
+        overlayClassName="z-250"
       />
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-x-hidden overflow-y-auto p-5">
         <h2
@@ -152,7 +184,10 @@ export function MeetingChangeForm({
           <input
             className={`${fieldClass} w-full`}
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => type("title", event.target.value)}
+            // A space at its end is no change to keep.
+            onBlur={() => type("title", title.trim())}
+            disabled={update.isPending}
             maxLength={160}
           />
         </label>
@@ -165,7 +200,8 @@ export function MeetingChangeForm({
               <ThemedDateTimePicker
                 id="meeting-change-starts"
                 value={startsAt}
-                onChange={setStartsAt}
+                onChange={(value) => type("startsAt", value)}
+                disabled={update.isPending}
                 ariaLabel="Starts"
                 placeholder="Date and time"
                 className="w-full"
@@ -186,7 +222,8 @@ export function MeetingChangeForm({
                 <ThemedSelect
                   id="meeting-change-duration"
                   value={duration}
-                  onValueChange={setDuration}
+                  onValueChange={(value) => type("duration", value)}
+                  disabled={update.isPending}
                   options={
                     DURATION_OPTIONS.some(
                       ([value]) => value === initial.duration,
@@ -209,15 +246,16 @@ export function MeetingChangeForm({
             <span className={labelClass}>Guests</span>
             <PeopleChips
               people={guests}
+              disabled={update.isPending}
               onRemove={(userId) =>
                 setRemoved((current) => [...current, userId])
               }
             />
           </div>
         ) : null}
-        {error ? (
+        {error || timeLost ? (
           <p className="m-0 text-[0.82rem] text-rose-500" role="alert">
-            {error}
+            {error ?? "This meeting has started, so its time can't change."}
           </p>
         ) : null}
       </div>
@@ -230,7 +268,7 @@ export function MeetingChangeForm({
             variant="quiet"
             elevation="flat"
             className="bg-transparent! px-2.5! hover:bg-(--hover)!"
-            onClick={onDone}
+            onClick={() => (changed ? setAskingToLeave(true) : onDone())}
             disabled={update.isPending}
           >
             Cancel

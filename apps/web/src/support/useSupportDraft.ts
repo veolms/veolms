@@ -40,14 +40,36 @@ export type DraftFileUploader = (
   signal?: AbortSignal,
 ) => Promise<{ id: string }>;
 
+interface KeptMessage {
+  markdown: string;
+  attachments: SupportDraftAttachment[];
+  mode?: string;
+}
+
 /**
- * Messages half written in a panel that moved on to another ticket or task,
- * by the one they belong to. Gone on a reload, as the box always was.
+ * Messages waiting for their box, by whom they are for: one half written when
+ * the panel moved on, and those the server refused after that. The box shows
+ * the first; the next one waits until the box is empty, so nothing replaces
+ * newer words. Gone on a reload, as the box always was.
  */
-const keptDrafts = new Map<
-  string,
-  { markdown: string; attachments: SupportDraftAttachment[] }
->();
+const keptMessages = new Map<string, KeptMessage[]>();
+/** The kind of message last chosen, also while nothing is written. */
+const keptModes = new Map<string, string | undefined>();
+/** Lets the box open now for a name take a message that has just come back. */
+const openBoxes = new Map<string, () => void>();
+
+/** Takes a message out: the box that shows it holds it from now on. */
+function takeKept(
+  keepAs: string,
+  message = keptMessages.get(keepAs)?.[0],
+): KeptMessage | undefined {
+  const rest = (keptMessages.get(keepAs) ?? []).filter(
+    (item) => item !== message,
+  );
+  if (rest.length) keptMessages.set(keepAs, rest);
+  else keptMessages.delete(keepAs);
+  return message;
+}
 
 /**
  * A message being written: its text and its files. Each file is uploaded
@@ -55,19 +77,29 @@ const keptDrafts = new Map<
  * Tasks use the same draft with their own uploader.
  *
  * `keepAs` names whom it is for: the draft is put aside when its box goes
- * and is there again when the box for the same one opens. The box must have
- * that name as its `key`.
+ * and is there again when the box for the same one opens. The account is part
+ * of the name, and the box must have a `key` that changes with it.
  */
 export function useSupportDraft(
   initialMarkdown = "",
   uploadFile: DraftFileUploader = supportService.uploadAttachment,
   keepAs?: string,
 ) {
-  const [kept] = useState(() => (keepAs ? keptDrafts.get(keepAs) : undefined));
+  const [kept] = useState(() =>
+    keepAs ? keptMessages.get(keepAs)?.[0] : undefined,
+  );
+  // The message of this box that is among the kept ones.
+  const own = useRef(kept);
+  const [mode, setModeNow] = useState(() =>
+    kept ? kept.mode : keepAs ? keptModes.get(keepAs) : undefined,
+  );
   const [draft, setDraft] = useState<DiscussionDraft>(() =>
     createDiscussionDraft(kept?.markdown ?? initialMarkdown),
   );
   const [resetToken, setResetToken] = useState(0);
+  // The editor reads its text only when it mounts: a message that comes back
+  // is shown by giving it a new identity.
+  const [restoreToken, setRestoreToken] = useState(0);
   const [attachments, setAttachments] = useState<SupportDraftAttachment[]>(
     kept?.attachments ?? [],
   );
@@ -116,6 +148,18 @@ export function useSupportDraft(
   latest.current = attachments;
   const latestDraft = useRef(draft);
   latestDraft.current = draft;
+  const latestMode = useRef(mode);
+  latestMode.current = mode;
+
+  /** Which kind of message this is, for a box that offers more than one. */
+  const setMode = useCallback(
+    (next: string | undefined) => {
+      if (keepAs) keptModes.set(keepAs, next);
+      latestMode.current = next;
+      setModeNow(next);
+    },
+    [keepAs],
+  );
 
   const addAttachment = useCallback(
     (local: LocalComposerAttachment) => {
@@ -168,27 +212,47 @@ export function useSupportDraft(
     setNotice(null);
   }, []);
 
+  const show = useCallback(
+    (message: KeptMessage) => {
+      latestDraft.current = createDiscussionDraft(message.markdown);
+      latest.current = message.attachments;
+      setDraft(latestDraft.current);
+      setAttachments(message.attachments);
+      setMode(message.mode);
+      setRestoreToken((token) => token + 1);
+    },
+    [setMode],
+  );
+
   const reset = useCallback(() => {
-    if (keepAs) keptDrafts.delete(keepAs);
     for (const controller of uploads.current.values()) controller.abort();
     uploads.current.clear();
-    setAttachments((list) => {
-      list.forEach(revokeLocalAttachmentPreview);
-      return [];
-    });
-    setDraft(createEmptyDiscussionDraft());
-    setResetToken((token) => token + 1);
+    latest.current.forEach(revokeLocalAttachmentPreview);
     setNotice(null);
-  }, [keepAs]);
+    const next = keepAs ? takeKept(keepAs) : undefined;
+    if (next) {
+      show(next);
+      return;
+    }
+    latest.current = [];
+    latestDraft.current = createEmptyDiscussionDraft();
+    setAttachments(latest.current);
+    setDraft(latestDraft.current);
+    setResetToken((token) => token + 1);
+  }, [keepAs, show]);
+
+  const isEmpty = useCallback(
+    () =>
+      !hasDiscussionDraftContent(latestDraft.current) &&
+      latest.current.length === 0,
+    [],
+  );
 
   /** Puts the message aside for when its box opens again. */
-  const putAside = useCallback(() => {
-    if (!keepAs) return;
-    if (
-      hasDiscussionDraftContent(latestDraft.current) ||
-      latest.current.length > 0
-    ) {
-      keptDrafts.set(keepAs, {
+  const putAside = useCallback(
+    (refused = false) => {
+      if (!keepAs || isEmpty()) return;
+      const message: KeptMessage = {
         markdown: latestDraft.current.markdown,
         attachments: latest.current.map((item) =>
           item.state === "uploading"
@@ -199,11 +263,18 @@ export function useSupportDraft(
               }
             : item,
         ),
-      });
-    } else {
-      keptDrafts.delete(keepAs);
-    }
-  }, [keepAs]);
+        mode: latestMode.current,
+      };
+      own.current = message;
+      const others = keptMessages.get(keepAs) ?? [];
+      // What was written last is shown first.
+      keptMessages.set(
+        keepAs,
+        refused ? [...others, message] : [message, ...others],
+      );
+    },
+    [keepAs, isEmpty],
+  );
 
   // Leaving the page stops what is still uploading and frees the previews,
   // unless the message is put aside for later.
@@ -211,20 +282,36 @@ export function useSupportDraft(
   const sendingRef = useRef(false);
   useEffect(() => {
     goneRef.current = false;
+    const takeReturned = () => {
+      if (!keepAs || !isEmpty()) return;
+      const returned = takeKept(keepAs);
+      if (returned) show(returned);
+    };
+    if (keepAs) {
+      if (own.current) takeKept(keepAs, own.current);
+      openBoxes.set(keepAs, takeReturned);
+      takeReturned();
+    }
     return () => {
       goneRef.current = true;
+      if (keepAs && openBoxes.get(keepAs) === takeReturned)
+        openBoxes.delete(keepAs);
       for (const controller of uploads.current.values()) controller.abort();
       if (!keepAs) latest.current.forEach(revokeLocalAttachmentPreview);
       // On its way: put aside only if it is refused, so it is not sent twice.
-      else if (sendingRef.current) keptDrafts.delete(keepAs);
-      else putAside();
+      else if (!sendingRef.current) putAside();
     };
-  }, [keepAs, putAside]);
+  }, [keepAs, putAside, isEmpty, show]);
 
   /** Empties the box once the message is sent, also after the box has gone. */
   const clearOnceSent = useCallback(
     (request: Promise<unknown>) => {
       sendingRef.current = true;
+      const sent = {
+        mode: latestMode.current,
+        markdown: latestDraft.current.markdown,
+        files: latest.current,
+      };
       request.then(
         () => {
           sendingRef.current = false;
@@ -233,11 +320,25 @@ export function useSupportDraft(
         },
         () => {
           sendingRef.current = false;
-          if (goneRef.current && keepAs && !keptDrafts.has(keepAs)) putAside();
+          // Refused words are again what they were sent as, whichever kind was
+          // chosen meanwhile. Words changed since stay a team note if either was.
+          const same =
+            latestDraft.current.markdown === sent.markdown &&
+            latest.current === sent.files;
+          const mode =
+            same || sent.mode === "note" ? sent.mode : latestMode.current;
+          if (!goneRef.current) {
+            if (mode !== latestMode.current) setMode(mode);
+            return;
+          }
+          if (!keepAs) return;
+          latestMode.current = mode;
+          putAside(true);
+          openBoxes.get(keepAs)?.();
         },
       );
     },
-    [keepAs, putAside, reset],
+    [keepAs, putAside, reset, setMode],
   );
 
   const uploading = attachments.some((item) => item.state === "uploading");
@@ -245,7 +346,10 @@ export function useSupportDraft(
   return {
     draft,
     setDraft,
+    mode,
+    setMode,
     resetToken,
+    restoreToken,
     attachments,
     notice,
     setNotice,

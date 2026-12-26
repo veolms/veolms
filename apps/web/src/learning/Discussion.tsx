@@ -2403,6 +2403,11 @@ function DiscussionInner({
       draft,
       entryKind,
       visibility: getAllowedVisibility(entryKind, entry.visibility ?? "public"),
+      before: {
+        text: entry.text,
+        content: draft,
+        visibility: entry.visibility,
+      },
     };
     // Edit pressed again on the post already being edited opens what was
     // typed, not the saved text.

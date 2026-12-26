@@ -179,6 +179,55 @@ test("closing the payment window charges nothing: the course stays locked, and t
   await expectWholeCourseOpen(page, course);
 });
 
+test("a payment found after its window was closed is waited for once, also when 'Pay Now' is pressed again", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({ price: 599 });
+  await academy.signedInLearner("late_payment");
+  // The server keeps the order of a closed window: its payment may still
+  // come. Stood in, as the test gateway knows of none.
+  await page.route(/\/checkout\/orders\/[^/]+\/release$/u, (route) =>
+    route.fulfill({
+      json: { success: true, data: { released: false, status: "pending" } },
+    }),
+  );
+  let charged = false;
+  let opens = false;
+  let looks = 0;
+  await page.route(/\/v1\/orders\/[^/?]+$/u, async (route) => {
+    looks += 1;
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data.status = opens ? "paid" : "pending";
+    await route.fulfill({ response, json: body });
+  });
+  await page.route(/\/checkout\/orders$/u, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (charged) body.data.order.status = "paid";
+    await route.fulfill({ response, json: body });
+  });
+
+  await openCoursePage(page, course);
+  await pricing(page).getByRole("button", { name: "Pay Now" }).click();
+  await paymentWindow(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(pricing(page)).toContainText(
+    "The payment window closed before we heard back from it.",
+  );
+
+  charged = true;
+  await pricing(page).getByRole("button", { name: "Pay Now" }).click();
+  await expect(pricing(page)).toContainText("Payment received");
+  // One look at the order every five seconds, not two.
+  looks = 0;
+  await page.waitForTimeout(11_000);
+  expect(looks).toBeLessThanOrEqual(3);
+
+  opens = true;
+  await expect(page).toHaveURL(new RegExp(`/learn/${course.slug}`, "u"));
+});
+
 test("a free course: 'Enroll for Free' opens every lesson at once, with no payment window", async ({
   page,
   academy,
@@ -242,3 +291,75 @@ test("a course only staff can give is neither for sale nor free to join", async 
   await expect(page.getByRole("alert")).toBeVisible();
   await expectNoVideo(page);
 });
+
+for (const closed of [true, false]) {
+  test(`a number ${closed ? "checked after its pop-up was closed starts no payment" : "checked in its pop-up goes on to payment"}`, async ({
+    page,
+    academy,
+  }) => {
+    const course = await academy.createCourse({ price: 999 });
+    await academy.signedInLearner("phone");
+    // The first order is refused for want of a number; the codes are stood in.
+    let orders = 0;
+    await page.route("**/v1/checkout/orders", async (route) => {
+      orders += 1;
+      if (orders > 1) return route.fallback();
+      return route.fulfill({
+        status: 403,
+        json: {
+          success: false,
+          error: {
+            code: "PHONE_VERIFICATION_REQUIRED",
+            message: "Verify your mobile number first.",
+          },
+        },
+      });
+    });
+    await page.route("**/v1/auth/me/phone/otp/send", (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          data: { message: "Sent.", codeExpiresInSeconds: 600, channel: "sms" },
+        },
+      }),
+    );
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/v1/auth/me/phone/otp/verify", async (route) => {
+      await gate;
+      await route.fulfill({
+        json: { success: true, data: { message: "Verified." } },
+      });
+    });
+
+    await openCoursePage(page, course);
+    await pricing(page).getByRole("button", { name: "Pay Now" }).click();
+    const popUp = page.locator("[data-phone-verification-dialog]");
+    await popUp
+      .getByRole("textbox", { name: /number/iu })
+      .fill("9876543210", { timeout: 60_000 });
+    await popUp.getByRole("button", { name: "Send code" }).click();
+    const sent = page.waitForRequest("**/v1/auth/me/phone/otp/verify");
+    const checked = page.waitForResponse("**/v1/auth/me/phone/otp/verify");
+    await popUp
+      .getByRole("textbox", { name: "Verification code" })
+      .fill("123456");
+    await sent;
+
+    if (closed) {
+      await page.keyboard.press("Escape");
+      await expect(popUp).toBeHidden();
+    }
+    release();
+    await (await checked).finished();
+
+    if (!closed) {
+      await expect(paymentWindow(page)).toContainText("Amount: ₹999");
+      return;
+    }
+    // Time for the answer to have started an order, had it been going to.
+    await page.waitForTimeout(2000);
+    expect(orders).toBe(1);
+    await expect(paymentWindow(page)).toBeHidden();
+  });
+}

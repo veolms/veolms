@@ -211,12 +211,30 @@ export function StudentsPage({
   const openIndex = students.findIndex(
     (student) => student.username === openUsername,
   );
+  // What a next page still loading is checked against; none once left.
+  const latestView = useRef<{
+    openUsername: string | null;
+    queryFilter: typeof queryFilter;
+  } | null>(null);
+  useEffect(() => {
+    latestView.current = { openUsername, queryFilter };
+    return () => {
+      latestView.current = null;
+    };
+  });
   const stepTo = (index: number) => {
     const student = students[index];
     if (student) showStudent(student.username);
     else if (index === students.length && !isFetchingNextPage)
       // Past the last loaded one: the next page first.
       void fetchNextPage().then(({ data: loaded }) => {
+        // Closed, another one opened, or the filters changed meanwhile.
+        const current = latestView.current;
+        if (
+          current?.openUsername !== openUsername ||
+          current.queryFilter !== queryFilter
+        )
+          return;
         const next = loaded?.pages.flatMap((page) => page.students)[index];
         if (next) showStudent(next.username);
       });

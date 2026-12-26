@@ -114,7 +114,8 @@ export const OrderRefundModal = memo(function OrderRefundModal({
         payload: {
           amount: amountPaise,
           reason: reason.trim() || undefined,
-          preserveAccess,
+          // What the box shows: another refund meanwhile can make this the last.
+          preserveAccess: keepsAccess || preserveAccess,
           idempotencyKey,
           outsideRefund: outside.outsideRefund,
         },

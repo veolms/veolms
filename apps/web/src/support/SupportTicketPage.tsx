@@ -25,9 +25,7 @@ export function SupportTicketPage() {
       <ElevatedCard padded className="max-sm:px-4">
         {ticket.isPending ? (
           <TicketSkeleton />
-        ) : ticket.data ? (
-          <SupportTicketView ticket={ticket.data} />
-        ) : ticket.error.status === 404 ? (
+        ) : ticket.error?.status === 404 ? (
           <div className="py-10 text-center">
             <p className="m-0 font-semibold text-(--text)">
               We couldn&rsquo;t find this
@@ -36,6 +34,8 @@ export function SupportTicketPage() {
               It may have been removed, or it belongs to another account.
             </p>
           </div>
+        ) : ticket.data ? (
+          <SupportTicketView ticket={ticket.data} />
         ) : (
           <LoadError
             subject="your message"
