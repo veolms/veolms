@@ -85,28 +85,39 @@ export function useDeviceCourses(library: OfflineLibrary) {
     }
     return bySlug;
   }, [lessons]);
+  // What a course is read for again: a lesson added, removed or made ready.
+  // A first download saves the course's outline and picture after its lesson
+  // is listed, so a read without both is done again when a state changes.
   const wantedKey = JSON.stringify(
-    [...groups].map(([slug, list]) => [
-      slug,
-      list
-        .map((lesson) => lesson.lessonId)
-        .sort()
-        .join(),
-    ]),
+    [...groups].map(([slug, list]) => {
+      const sorted = [...list].sort((a, b) =>
+        a.lessonId.localeCompare(b.lessonId),
+      );
+      return [
+        slug,
+        sorted.map((l) => `${l.lessonId}:${l.state === "ready"}`).join(),
+        sorted.map((l) => l.state).join(),
+      ];
+    }),
   );
-  const cache = useRef(new Map<string, { key: string; saved: SavedCourse }>());
+  const cache = useRef(
+    new Map<string, { key: string; states: string; saved: SavedCourse }>(),
+  );
   const [read, setRead] = useState<ReadonlyMap<string, SavedCourse>>(
     () => new Map(),
   );
 
   useEffect(() => {
     let cancelled = false;
-    const wanted = JSON.parse(wantedKey) as [string, string][];
+    const wanted = JSON.parse(wantedKey) as [string, string, string][];
     void Promise.all(
-      wanted.map(async ([slug, key]) => {
-        if (cache.current.get(slug)?.key === key) return;
+      wanted.map(async ([slug, key, states]) => {
+        const cached = cache.current.get(slug);
+        const whole = cached?.saved.overview && cached.saved.picture;
+        if (cached?.key === key && (whole || cached.states === states)) return;
         const saved = await readSavedCourse(library, slug);
-        cache.current.set(slug, { key, saved });
+        // A read overtaken by a newer one must not replace its answer.
+        if (!cancelled) cache.current.set(slug, { key, states, saved });
       }),
     ).then(() => {
       if (cancelled) return;
