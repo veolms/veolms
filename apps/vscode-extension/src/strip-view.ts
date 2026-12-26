@@ -706,15 +706,17 @@ export function createStripView(deps: StripDeps) {
           who: chosen.who,
           attemptId: chosen.attemptId,
         });
-      viewing = undefined;
-      await render();
-    } else if (m.type === "back") {
-      viewing = undefined;
-      await render();
-      await vscode.window.showTextDocument(
-        vscode.Uri.file(join(lab.folder, lab.entry)),
-      );
-    }
+      await toCode(lab);
+    } else if (m.type === "back") await toCode(lab);
+  }
+
+  /** Out of an old try, to the lab's own file. */
+  async function toCode(lab: { folder: string; entry: string }): Promise<void> {
+    viewing = undefined;
+    await render();
+    await vscode.window.showTextDocument(
+      vscode.Uri.file(join(lab.folder, lab.entry)),
+    );
   }
 
   async function retarget(file: string): Promise<void> {

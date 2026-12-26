@@ -141,6 +141,8 @@ small{font-size:14px;font-weight:600;color:var(--now);white-space:nowrap}
 .btn.white{background:#f4f4f5;color:#171719}
 .btn.white:hover{background:#fff}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* A narrow list: the count goes under the name, so words stay whole. */
+@media(max-width:250px){header{padding-left:14px}.list{padding-inline:4px}.row{flex-wrap:wrap;gap:2px 8px;padding-inline:10px}.row>span{flex-basis:calc(100% - 34px)}.row>small{flex-basis:100%;padding-left:30px}.course>small{padding-left:24px}.lec h3{padding-inline:10px}}
 body.vscode-high-contrast button,body.vscode-high-contrast .say{border:1px solid #fff}
 `;
 

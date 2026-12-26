@@ -49,7 +49,8 @@ let told: string[] = [];
       (picking = options),
       pick(items)
     ),
-    showTextDocument: async () => {
+    showTextDocument: async (uri: unknown) => {
+      shownFiles.push(uri);
       if (gone) throw new Error("cannot open file");
     },
   },
@@ -70,6 +71,7 @@ registerHooks({
 });
 
 const SITE = "https://a.example.com";
+const shownFiles: unknown[] = [];
 /** A lab as a course outline has it. */
 const outlineLab = (assignmentId: string, done = false) => ({
   assignmentId,
@@ -760,6 +762,27 @@ describe("My tries", () => {
     status: "waiting",
     results: run(false).report.results,
   };
+
+  it("using an old try's code again goes back to the lab's own file", async () => {
+    gone = false;
+    const restored: number[] = [];
+    const t = await panel([attempt], "function", {
+      docs: {
+        scheme: "attempt",
+        text: () => "",
+        compare: async () => {},
+        restore: async (_lab: unknown, n: number) => void restored.push(n),
+      },
+    });
+    t.press({ type: "compare", n: 3 });
+    await settle();
+    shownFiles.length = 0;
+    t.press({ type: "restore", n: 3 });
+    await settle();
+    assert.deepEqual(restored, [3]);
+    assert.equal(shownFiles.length, 1);
+    assert.doesNotMatch(t.drawn(), /data-type="restore"/);
+  });
 
   it("compares the try that was pressed, and the results' lines still jump", async () => {
     gone = true;
