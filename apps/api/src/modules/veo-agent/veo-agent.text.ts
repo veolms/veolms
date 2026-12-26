@@ -116,14 +116,19 @@ export function withoutSpan(text: string, span: string): string {
     .trim();
 }
 
-/** A short title from the text: its first sentence, cut at a word. */
+/**
+ * A short title from the text: its first sentence, cut at a word. A one-word
+ * opening ("Veo.", "Help!") is passed over when more follows.
+ */
 export function makeTitle(text: string, max = 90): string {
   const first =
     text
       .split(/\r?\n/)
       .map((line) => line.trim())
       .find(Boolean) ?? "";
-  const sentence = first.split(/(?<=[.!?])\s/)[0] ?? first;
+  const sentences = first.split(/(?<=[.!?])\s+/);
+  const sentence =
+    sentences.find((one) => /\S\s+\S/.test(one)) ?? sentences[0] ?? first;
   const cleaned = sentence
     .replace(/^[-*•\d.)\s]+/, "")
     .replace(/\s+/g, " ")
