@@ -14,6 +14,7 @@ import { useCapabilities } from "../services/authorization";
 import { useCourseOptions } from "../services/courses";
 import { useStudents } from "../services/students";
 import { StudentsTable } from "./StudentsTable";
+import { MAX_STUDENT_COURSES } from "@veolms/contracts";
 import { StudentFiltersBar } from "./StudentFiltersBar";
 import { StudentStats } from "./StudentStats";
 import { useStudentsFilter } from "./useStudentsFilter";
@@ -91,6 +92,7 @@ export function StudentsPage({
     setFilters,
     clearAll,
     narrowed,
+    tooManyCourses,
   } = useStudentsFilter({
     openUsername,
     courseIds,
@@ -234,6 +236,12 @@ export function StudentsPage({
           narrowed={narrowed}
           onClear={clearAll}
         />
+        {tooManyCourses ? (
+          <p role="status" className="m-0 mt-2 text-xs text-(--muted)">
+            At most {MAX_STUDENT_COURSES} courses can be filtered at once. The
+            first {MAX_STUDENT_COURSES} chosen are used.
+          </p>
+        ) : null}
 
         <main className="mt-4 w-full min-w-0" aria-label="Students List">
           {isLoading ? (

@@ -25,5 +25,12 @@ export function listDate(value: string | Date | null | undefined): string {
   return daysAgo < 31 ? day.format(date) : month.format(date);
 }
 
-/** "22 Dec 2026". */
-export const fullDate = (value: string | Date) => full.format(new Date(value));
+/** "22 Dec 2026". A day without a time is the viewer's day, not UTC's. */
+export const fullDate = (value: string | Date) =>
+  full.format(
+    new Date(
+      typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(value)
+        ? `${value}T00:00:00`
+        : value,
+    ),
+  );

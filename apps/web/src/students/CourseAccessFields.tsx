@@ -18,7 +18,10 @@ function tomorrowInputValue(): string {
  * The end of the chosen day in the viewer's time zone, as the API takes it,
  * or null (lifetime) when no day is chosen.
  */
-export function accessEndFromInput(value: string): string | null {
+export const NO_END_DATE =
+  "Choose the last day of access, or switch Lifetime access on.";
+
+export function accessEndFromInput(value: string | null): string | null {
   return value ? new Date(`${value}T23:59:59`).toISOString() : null;
 }
 
@@ -33,15 +36,17 @@ export function CourseAccessFields({
   accessEnd,
   onAccessEndChange,
   error,
+  dateError,
 }: {
   selectedIds: readonly string[];
   onSelectedIdsChange: (ids: string[]) => void;
   /** Courses the student already has; left out of the list. */
   excludedIds?: readonly string[];
-  /** `yyyy-mm-dd`, or "" for lifetime. */
-  accessEnd: string;
-  onAccessEndChange: (value: string) => void;
+  /** null for lifetime; else `yyyy-mm-dd`, "" until a day is chosen. */
+  accessEnd: string | null;
+  onAccessEndChange: (value: string | null) => void;
   error?: string | undefined;
+  dateError?: string | undefined;
 }) {
   const { data, isLoading, isError, error: loadError, refetch } = useCourses();
   const [search, setSearch] = useState("");
@@ -74,8 +79,7 @@ export function CourseAccessFields({
         ? selectedIds.filter((id) => !shownIds.includes(id))
         : [...new Set([...selectedIds, ...shownIds])],
     );
-  const [dated, setDated] = useState(false);
-  const lifetime = !dated && !accessEnd;
+  const lifetime = accessEnd === null;
 
   const errorId = `${baseId}-error`;
 
@@ -159,14 +163,11 @@ export function CourseAccessFields({
               type="checkbox"
               role="switch"
               checked={lifetime}
-              onChange={() => {
-                setDated(lifetime);
-                onAccessEndChange("");
-              }}
+              onChange={() => onAccessEndChange(lifetime ? "" : null)}
               className="size-4 shrink-0 accent-(--accent)"
             />
           </label>
-          {lifetime ? null : (
+          {accessEnd === null ? null : (
             <label className="flex flex-col gap-1.5">
               <span className="text-xs font-semibold text-(--text-secondary)">
                 Access until
@@ -176,8 +177,21 @@ export function CourseAccessFields({
                 min={tomorrowInputValue()}
                 value={accessEnd}
                 onChange={(event) => onAccessEndChange(event.target.value)}
+                aria-invalid={dateError ? true : undefined}
+                aria-describedby={
+                  dateError ? `${baseId}-date-error` : undefined
+                }
                 className={FIELD_CLASS}
               />
+              {dateError ? (
+                <span
+                  id={`${baseId}-date-error`}
+                  role="alert"
+                  className="text-xs text-(--danger)"
+                >
+                  {dateError}
+                </span>
+              ) : null}
             </label>
           )}
         </>

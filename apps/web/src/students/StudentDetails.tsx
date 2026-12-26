@@ -588,6 +588,9 @@ export function StudentDetails({
             key={refund.order.id}
             order={refund.order}
             courseTitle={refund.course.courseTitle}
+            orderCourses={courses
+              .filter((course) => course.orderId === refund.order.id)
+              .map((course) => course.courseTitle)}
             anchor={refund.card}
             onClose={() => setRefund(null)}
             setNotice={setNotice}
@@ -598,7 +601,6 @@ export function StudentDetails({
             key={invoiceFor.course.orderId}
             orderId={invoiceFor.course.orderId}
             course={invoiceFor.course}
-            studentName={student.displayName || `@${student.username}`}
             anchor={invoiceFor.card}
             onClose={() => setInvoiceFor(null)}
           />

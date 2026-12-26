@@ -38,6 +38,8 @@ export interface StudentCourseCardProps {
 /** How the student came by the course, and when. */
 function sourceLine(course: StudentCourseDetail): string {
   if (course.refundedAt) return `Refunded ${fullDate(course.refundedAt)}`;
+  if (course.enrollmentSource === "linked_course")
+    return `Came with another course ${fullDate(course.enrolledAt)}`;
   const how =
     course.enrollmentSource === "admin_grant"
       ? "Given"

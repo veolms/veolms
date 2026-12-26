@@ -21,6 +21,7 @@ import {
 } from "./setup/flow-app.ts";
 import type { FlowClient } from "./setup/flow-app.ts";
 import { createCourse } from "./setup/flow-courses.ts";
+import { countTotalStudents } from "../../src/modules/students/students.repository.ts";
 
 const flow = await startFlowApp();
 const db = flow.database;
@@ -427,4 +428,89 @@ test("a made-up place in the list is ignored, not a server error", async () => {
       enrolledAt,
     );
   }
+});
+
+test("a course refunded out of a larger order is not paid any more", async () => {
+  /** A student with one order of two lines, one of them refunded. */
+  const sentBack = async (
+    name: string,
+    items: (string | "workshop")[],
+    refundedLine: number,
+  ) => {
+    const who = await student(`part${name}`);
+    const orderId = await order(who.id, items, "partially_refunded");
+    for (const item of items) {
+      if (item !== "workshop") await enrol(who.id, item, 1, orderId);
+    }
+    const lines = await db
+      .selectFrom("order_items")
+      .select(["id", "course_id"])
+      .where("order_id", "=", orderId)
+      .execute();
+    const line = lines.find((l) =>
+      items[refundedLine] === "workshop"
+        ? l.course_id === null
+        : l.course_id === items[refundedLine],
+    )!;
+    const paymentId = crypto.randomUUID();
+    await db
+      .insertInto("payments")
+      .values({
+        id: paymentId,
+        order_id: orderId,
+        gateway_provider: "razorpay",
+        gateway_order_id: `order_${paymentId}`,
+        amount: 200_00,
+        currency: "INR",
+        status: "captured",
+      } as never)
+      .execute();
+    await db
+      .insertInto("refunds")
+      .values({
+        id: crypto.randomUUID(),
+        order_id: orderId,
+        order_item_id: line.id,
+        payment_id: paymentId,
+        amount: 100_00,
+        currency: "INR",
+        status: "processed",
+      } as never)
+      .execute();
+    return who;
+  };
+  const teacher = await signedUpLearner(flow, "partteacher");
+  await grantPlatformRole(db, {
+    userId: teacher.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const course = await createCourse(flow, { lessons: [{}] });
+  await db
+    .updateTable("courses")
+    .set({ creator_id: teacher.userId })
+    .where("id", "=", course.id)
+    .execute();
+
+  const courseBack = await sentBack("course", ["workshop", first.id], 1);
+  const workshopBack = await sentBack("workshop", ["workshop", first.id], 0);
+  // The teacher's course went back; somebody else's stayed bought.
+  const theirsBack = await sentBack("theirs", [course.id, first.id], 0);
+
+  const isPaid = async (username: string) =>
+    (await ask(admin, { search: username, studentType: "paid" })).students
+      // The search is a fuzzy one: the others of this test match it too.
+      .some((found) => found.username === username);
+  assert.equal(await isPaid(courseBack.username), false);
+  assert.equal(await isPaid(workshopBack.username), true);
+  assert.equal(await isPaid(theirsBack.username), true);
+  // For that teacher alone, their one bought course went back. A teacher may
+  // not see payments by default, so the rule is asked itself.
+  assert.equal(
+    await countTotalStudents(db, {
+      creatorId: teacher.userId,
+      studentType: "paid",
+      search: theirsBack.username,
+    }),
+    0,
+  );
 });
