@@ -79,12 +79,10 @@ export function useNewEntryDraft(
     if (!accountId) return;
     const left = readKept(name, isValid);
     if (!left) return;
-    const words = readKept(key, isValid) ?? left;
-    // Away first: a full storage has no room for both. Back again when the
-    // account's own copy did not fit either.
+    // Away first: a full storage has no room for both.
     writeKept(name, null);
-    if (hasDiscussionDraftContent(words) && !writeKept(key, words))
-      writeKept(name, words);
+    if (hasDiscussionDraftContent(left) && !readKept(key, isValid))
+      writeKept(key, left);
   }, [accountId, isValid, key, name]);
 
   /** Puts a refused entry back for its writer, unless newer words are there. */

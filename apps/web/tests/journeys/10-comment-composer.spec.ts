@@ -846,21 +846,25 @@ test("a comment from before the update survives a full browser storage", async (
   const course = await academy.createCourse();
   const learner = await academy.signedInLearner("full_storage");
   await academy.giveCourse(learner, course);
-  await page.addInitScript(() => {
-    const store = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key, value) {
-      if (key.startsWith("veolms-account-v1:") && key.includes("draft"))
-        throw new DOMException("Full", "QuotaExceededError");
-      store.call(this, key, value);
-    };
-  });
   await openLesson(page, course, 1);
   await page.evaluate((slug) => {
-    const text = "Written before the update";
+    const text = `Written before the update. ${"More of it. ".repeat(400)}`;
     sessionStorage.setItem(
       `veolms-learning-${slug}-lesson-1-discussion-markdown-draft-v1`,
       JSON.stringify({ format: "markdown", markdown: text, plainText: text }),
     );
+    // Room for a few small things, not for the comment a second time.
+    let size = 4_000_000;
+    let filler = "";
+    while (size > 1_000) {
+      try {
+        sessionStorage.setItem("filler", filler + "x".repeat(size));
+        filler += "x".repeat(size);
+      } catch {
+        size = Math.floor(size / 2);
+      }
+    }
+    sessionStorage.setItem("filler", filler.slice(3_000));
   }, course.slug);
   const isThere = async () => {
     await openNewComment(page);
