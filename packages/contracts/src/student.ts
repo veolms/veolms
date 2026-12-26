@@ -52,12 +52,12 @@ export const studentListItemSchema = z.strictObject({
 });
 export type StudentListItem = z.infer<typeof studentListItemSchema>;
 
-/**
- * Query parameters for cursor-based paginated student lists.
- */
 /** The most courses the list can be filtered by at once. */
 export const MAX_STUDENT_COURSES = 100;
 
+/**
+ * Query parameters for cursor-based paginated student lists.
+ */
 export const studentListQuerySchema = z.object({
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),

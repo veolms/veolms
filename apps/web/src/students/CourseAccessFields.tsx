@@ -14,13 +14,14 @@ function tomorrowInputValue(): string {
   return `${tomorrow.getFullYear()}-${month}-${day}`;
 }
 
-/**
- * The end of the chosen day in the viewer's time zone, as the API takes it,
- * or null (lifetime) when no day is chosen.
- */
 export const NO_END_DATE =
   "Choose the last day of access, or switch Lifetime access on.";
 
+/**
+ * The end of the chosen day in the viewer's time zone, as the API takes it.
+ * null is lifetime. "" (dated, no day chosen yet) must be refused before it
+ * gets here, or it would be read as lifetime.
+ */
 export function accessEndFromInput(value: string | null): string | null {
   return value ? new Date(`${value}T23:59:59`).toISOString() : null;
 }
