@@ -124,16 +124,21 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
     [key, versionId, preview],
   );
 
-  // Kept on the device a moment after every change.
+  // Kept on the device a moment after every change. Only opening a question
+  // keeps nothing: that could put this copy over newer code of another tab.
+  const changed = useRef(false);
   const deviceSaveWaits = useRef(false);
   useEffect(() => {
+    // Going back to the starter is a change too, though the files are the same.
+    if (files !== initial.files) changed.current = true;
+    if (!changed.current) return undefined;
     deviceSaveWaits.current = true;
     const timer = window.setTimeout(() => {
       deviceSaveWaits.current = false;
       keepOnDevice(files);
     }, DEVICE_SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [keepOnDevice, files]);
+  }, [keepOnDevice, files, initial]);
 
   // And on the server a few seconds after typing stops, so another device,
   // or this one after its storage was cleared, finds it too.
@@ -159,12 +164,19 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
         })
         .then(({ savedAt }) => {
           serverSnapshot.current = text;
-          serverAt.current = Date.parse(savedAt) || serverAt.current;
+          // Answers can come out of order: never back to an older one.
+          serverAt.current = Math.max(
+            serverAt.current,
+            Date.parse(savedAt) || 0,
+          );
           // The question may have been left and opened again before this
           // answer came: that newer code stays, as newer than the server's.
           const kept = readDeviceDraft(key);
           if (kept && kept.savedAt !== keptAt.current)
-            writeDeviceDraft(key, { ...kept, serverAt: serverAt.current });
+            writeDeviceDraft(key, {
+              ...kept,
+              serverAt: Math.max(kept.serverAt ?? 0, serverAt.current),
+            });
           else keepOnDevice(filesRef.current);
           setSaveStatus(
             JSON.stringify(editableOnly(filesRef.current)) === text
@@ -271,6 +283,10 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
     markSaved,
     saveStatus,
     fromOlderVersion,
-    dismissOlderVersion: () => setFromOlderVersion(false),
+    /** Kept as code for this version, so the notice does not come back. */
+    dismissOlderVersion: () => {
+      setFromOlderVersion(false);
+      keepOnDevice(filesRef.current);
+    },
   };
 }

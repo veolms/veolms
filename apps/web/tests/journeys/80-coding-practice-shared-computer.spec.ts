@@ -330,6 +330,28 @@ test("code typed just before leaving is kept when the server cannot be reached",
   await expect(editor(page)).toContainText("return n * 2; // last");
 });
 
+test("starting again from the question's own code is kept when the server cannot be reached", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("startsagain");
+  await academy.giveCourse(learner, course);
+  await refuseDrafts(page);
+
+  await openQuestion(page, path);
+  await writeCode(page, "function double(n) {\n  return n; // wrong way\n}");
+  // Longer than the wait before code is kept on this device.
+  await page.waitForTimeout(1_000);
+  await page.getByRole("button", { name: "Reset to the starter code" }).click();
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(editor(page)).toContainText("return 1;");
+
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("return 1;");
+});
+
 test("a late answer to an earlier save never puts older code over newer code", async ({
   page,
   academy,
