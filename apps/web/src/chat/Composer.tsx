@@ -1546,7 +1546,7 @@ export const Composer = forwardRef<
           <span
             className={cn(
               "size-2.5 rounded-full bg-red-500",
-              !recorder.limitReached && "animate-pulse",
+              !recorder.stopped && "animate-pulse",
             )}
             aria-hidden="true"
           />
@@ -1556,13 +1556,14 @@ export const Composer = forwardRef<
           >
             {formatDuration(recorder.elapsedMs)}
           </span>
-          {recorder.limitReached ? (
+          {recorder.stopped ? (
             <p
               role="status"
               className="m-0 min-w-0 flex-1 text-[0.8rem] text-(--muted)"
             >
-              Recording stopped at the {CHAT_VOICE_MAX_SECONDS / 60} minute
-              limit.
+              {recorder.limitReached
+                ? `Recording stopped at the ${CHAT_VOICE_MAX_SECONDS / 60} minute limit.`
+                : "Recording stopped."}
             </p>
           ) : (
             <div
