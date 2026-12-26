@@ -177,6 +177,27 @@ export async function highlighterFor(language: ShikiLanguage) {
   return highlighter;
 }
 
+/** The languages kept for offline reading; any other shows as plain text. */
+const OFFLINE_LANGUAGES: ShikiLanguage[] = [
+  "bash",
+  "css",
+  "html",
+  "javascript",
+  "json",
+  "jsx",
+  "tsx",
+  "typescript",
+];
+
+/** Fetches the engine, the themes and those languages ahead of use. */
+export async function preloadCodeColours() {
+  const results = await Promise.allSettled(
+    OFFLINE_LANGUAGES.map(highlighterFor),
+  );
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
 /**
  * Some lines of a longer code, coloured from where the grammar stood after
  * the lines before them, with where it stands after them. Colouring a long
@@ -201,7 +222,8 @@ export function highlightLines(
 }
 
 function getHighlighter() {
-  highlighterPromise ??= Promise.all([
+  if (highlighterPromise) return highlighterPromise;
+  highlighterPromise = Promise.all([
     import("@shikijs/core"),
     import("@shikijs/engine-javascript"),
     import("@shikijs/themes/github-dark"),
@@ -219,6 +241,10 @@ function getHighlighter() {
         themes: [dark.default, light.default, labCodeTheme],
       }),
   );
+  // Tried again next time, as a language is.
+  highlighterPromise.catch(() => {
+    highlighterPromise = null;
+  });
   return highlighterPromise;
 }
 
