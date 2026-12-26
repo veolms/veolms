@@ -125,7 +125,7 @@ export function ReviewCard({
       {/* Star Rating & Headline Row */}
       <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
         <div
-          className="flex items-center gap-0.5 text-(--accent)"
+          className="flex items-center gap-0.5 text-(--accent-ink)"
           aria-label={`Rating: ${review.rating} out of 5 stars`}
         >
           {Array.from({ length: 5 }).map((_, idx) => (
@@ -135,7 +135,7 @@ export function ReviewCard({
               weight={idx < review.rating ? "fill" : "regular"}
               className={
                 idx < review.rating
-                  ? "text-(--accent)"
+                  ? "text-(--accent-ink)"
                   : "text-(--muted) opacity-30"
               }
             />
@@ -166,7 +166,7 @@ export function ReviewCard({
                 <span className="font-semibold text-(--text)">
                   {review.reply.authorName}
                 </span>
-                <span className="rounded-full bg-(--accent-soft) px-2 py-0.5 text-[10px] font-medium text-(--accent) border border-(--accent-border)">
+                <span className="rounded-full bg-(--accent-soft) px-2 py-0.5 text-[10px] font-medium text-(--accent-ink) border border-(--accent-border)">
                   {review.reply.authorRole}
                 </span>
                 <span className="text-(--muted) opacity-80">
@@ -189,7 +189,7 @@ export function ReviewCard({
           aria-label={`${review.helpfulCount} people found this helpful`}
           aria-pressed={review.isHelpfulByUser}
           className={`inline-flex items-center gap-1.5 transition-colors hover:text-(--text) cursor-pointer ${
-            review.isHelpfulByUser ? "font-semibold text-(--accent)" : ""
+            review.isHelpfulByUser ? "font-semibold text-(--accent-ink)" : ""
           }`}
         >
           <span className="opacity-60">•</span>

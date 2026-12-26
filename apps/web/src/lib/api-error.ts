@@ -18,6 +18,12 @@ export interface ApiError {
   details?: unknown;
 }
 
+/** The server's own answer (4xx): asking again gives the same one. */
+export function isClientError(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status >= 400 && status < 500;
+}
+
 interface HttpErrorLike {
   isAxiosError?: boolean;
   code?: string;
@@ -83,6 +89,15 @@ function isNormalisedApiError(error: unknown): error is ApiError {
     typeof candidate.code === "string" &&
     typeof candidate.message === "string"
   );
+}
+
+/**
+ * A refusal that asking again will not change (gone, no access, bad request).
+ * Not a signed-out session (401), a timeout (408) or "too many requests"
+ * (429): those pass, so the caller keeps its work and tries later.
+ */
+export function isFinalRefusal(status: number): boolean {
+  return status >= 400 && status < 500 && ![401, 408, 429].includes(status);
 }
 
 export function getApiError(error: unknown): ApiError {

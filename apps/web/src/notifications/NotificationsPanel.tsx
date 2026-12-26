@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode, Ref } from "react";
+import { useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { ChecksIcon as Checks } from "@phosphor-icons/react/Checks";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
@@ -6,7 +6,6 @@ import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import {
   DropdownMenu,
@@ -23,6 +22,10 @@ import { hasAdminRole } from "../shell/workspaceRole";
 import { ThemedSelect } from "../ThemedSelect";
 import { ChatNotificationsCard } from "./ChatNotificationsCard";
 import { NotificationCard } from "./NotificationCard";
+import {
+  createNotificationRowMenu,
+  NotificationRowMenu,
+} from "./NotificationRowMenu";
 import type { NotificationDateGroup } from "./notificationsData";
 import { useNotificationsFilter } from "./useNotificationsFilter";
 
@@ -42,7 +45,11 @@ const DATE_GROUPS: readonly [NotificationDateGroup, string][] = [
 ];
 
 const iconButton =
-  "flex size-9 cursor-pointer items-center justify-center rounded-full text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)";
+  "relative tap-area inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent)";
+
+/* Lines and field fills mixed from the text colour, so they show on every
+   palette (some have a transparent --border). */
+const fieldFill = "bg-[color-mix(in_srgb,var(--text)_8%,var(--card-surface))]";
 
 /**
  * The bell's drawer: one list of notifications, newest first, grouped by
@@ -77,6 +84,9 @@ export function NotificationsPanel({
     refetch,
   } = useNotificationsFilter(setNotice);
 
+  const [rowMenu] = useState(createNotificationRowMenu);
+  const [menuRow, setMenuRow] = useState<string | null>(null);
+
   // The drawer closes itself before it navigates.
   const open = (destination: string) => onNavigate?.(destination);
 
@@ -100,14 +110,14 @@ export function NotificationsPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex shrink-0 items-center gap-1 border-b border-(--border) py-3 pl-4 pr-3 sm:pl-5">
+      <header className="flex h-14 shrink-0 items-center pr-2 pl-5 sm:pl-6">
         <h2
           id="notifications-panel-title"
-          className="m-0 flex flex-1 items-center gap-2 text-[17px] font-bold tracking-tight text-(--text)"
+          className="m-0 flex flex-1 items-center gap-2 text-lg font-bold tracking-tight text-(--text)"
         >
           Notifications
           {unreadCount > 0 && (
-            <span className="min-w-5 rounded-full bg-(--accent) px-1.5 text-center text-[11px] leading-5 font-bold text-(--on-accent,#ffffff)">
+            <span className="min-w-5 rounded-full bg-(--accent) px-1.5 text-center text-[0.72rem] leading-5 font-bold tabular-nums text-(--on-accent,#ffffff)">
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
           )}
@@ -118,7 +128,7 @@ export function NotificationsPanel({
             aria-label="Notification options"
             title="More"
           >
-            <DotsThreeVertical size={20} weight="bold" />
+            <DotsThreeVertical size={22} weight="bold" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-60 min-w-0">
             <DropdownMenuSwitchItem
@@ -148,7 +158,7 @@ export function NotificationsPanel({
             title="Close"
             className={iconButton}
           >
-            <X size={19} />
+            <X size={20} />
           </button>
         )}
       </header>
@@ -160,17 +170,27 @@ export function NotificationsPanel({
         onCourseChange={setCourse}
       />
 
+      {unreadOnly && (
+        <div className="flex shrink-0 items-center justify-between gap-3 bg-(--accent-soft) py-1.5 pr-3 pl-5 text-[13px] text-(--text) sm:pr-4 sm:pl-6">
+          Showing unread only
+          <button
+            type="button"
+            onClick={() => setUnreadOnly(false)}
+            className="cursor-pointer rounded-full px-2.5 py-1 text-[13px]! font-semibold! text-(--accent-ink) hover:bg-(--hover)"
+          >
+            Show all
+          </button>
+        </div>
+      )}
+
       <div
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-4 sm:px-2"
         onKeyDown={handleKeys}
       >
         <ChatNotificationsCard show={unreadCount > 0} onNotice={setNotice} />
 
         {isLoading ? (
-          <CenteredLoadingSpinner
-            label="Loading notifications"
-            className="min-h-60"
-          />
+          <NotificationSkeleton />
         ) : isError ? (
           <EmptyState
             icon={<WarningCircle size={26} weight="duotone" />}
@@ -202,22 +222,31 @@ export function NotificationsPanel({
             {DATE_GROUPS.map(([group, label]) =>
               groupedNotifications[group].length > 0 ? (
                 <section key={group} aria-label={label}>
-                  <h3 className="m-0 px-4 pb-2 pt-4 text-[11px] font-bold uppercase tracking-wider text-(--muted) sm:px-5">
+                  <h3 className="m-0 px-4 pt-4 pb-1 text-[0.82rem] font-semibold text-(--muted)">
                     {label}
                   </h3>
-                  {groupedNotifications[group].map((item) => (
-                    <NotificationCard
-                      key={item.id}
-                      notification={item}
-                      onMarkRead={markAsRead}
-                      onMarkUnread={markAsUnread}
-                      onDelete={deleteNotification}
-                      onOpen={open}
-                    />
-                  ))}
+                  <div className="flex flex-col gap-0.5">
+                    {groupedNotifications[group].map((item) => (
+                      <NotificationCard
+                        key={item.id}
+                        notification={item}
+                        menu={rowMenu}
+                        menuOpen={menuRow === item.id}
+                        onMarkRead={markAsRead}
+                        onOpen={open}
+                      />
+                    ))}
+                  </div>
                 </section>
               ) : null,
             )}
+            <NotificationRowMenu
+              handle={rowMenu}
+              onOpenRow={setMenuRow}
+              onMarkRead={markAsRead}
+              onMarkUnread={markAsUnread}
+              onDelete={deleteNotification}
+            />
             <InfiniteListEnd
               hasNextPage={hasNextPage}
               isFetchingNextPage={isFetchingNextPage}
@@ -227,6 +256,29 @@ export function NotificationsPanel({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+const skeletonBar =
+  "animate-pulse rounded bg-[color-mix(in_srgb,var(--text)_9%,transparent)]";
+
+/** Five rows in the list's shape, while the first ones load. */
+function NotificationSkeleton() {
+  return (
+    <div role="status" aria-label="Loading notifications" className="pt-4">
+      {[70, 48, 62, 55, 74].map((width) => (
+        <div key={width} className="flex gap-3 py-3 pr-4 pl-4">
+          <span className={`${skeletonBar} size-9 shrink-0 rounded-full`} />
+          <span className="flex min-w-0 flex-1 flex-col gap-2 pt-1">
+            <span
+              className={`${skeletonBar} h-3.5`}
+              style={{ width: `${width}%` }}
+            />
+            <span className={`${skeletonBar} h-3 w-11/12`} />
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -260,10 +312,12 @@ function NotificationFilters({
         ])),
   ];
   return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-(--border) px-4 py-2.5 sm:px-5">
-      <label className="flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-full bg-(--surface-strong) px-3 focus-within:ring-2 focus-within:ring-(--accent)">
+    <div className="flex shrink-0 items-center gap-2 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] px-5 pb-3 sm:px-6">
+      <label
+        className={`flex h-10 min-w-0 flex-1 cursor-text items-center gap-2.5 rounded-full px-3.5 ${fieldFill} focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-(--accent)`}
+      >
         <MagnifyingGlass
-          size={16}
+          size={17}
           className="shrink-0 text-(--muted)"
           aria-hidden="true"
         />
@@ -271,9 +325,10 @@ function NotificationFilters({
           type="search"
           value={searchQuery}
           onChange={(event) => onSearchChange(event.target.value)}
-          placeholder="Search notifications"
+          placeholder="Search"
           aria-label="Search notifications"
-          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] text-(--text) placeholder-(--muted) outline-none [&::-webkit-search-cancel-button]:hidden"
+          // 16px on iPhones, so focusing it does not zoom the page.
+          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[0.9rem]! text-(--text) placeholder-(--muted) outline-none supports-[-webkit-touch-callout:none]:text-base! [&::-webkit-search-cancel-button]:hidden"
         />
         {searchQuery && (
           <button
@@ -282,7 +337,7 @@ function NotificationFilters({
             aria-label="Clear search"
             className="cursor-pointer text-(--muted) hover:text-(--text)"
           >
-            <X size={14} />
+            <X size={15} />
           </button>
         )}
       </label>
@@ -295,7 +350,13 @@ function NotificationFilters({
           ariaLabel="Filter by course"
           searchable={courseOptions.length > 8}
           searchPlaceholder="Search courses"
-          triggerClassName="h-9! min-h-9! w-40! shrink-0 sm:w-48! rounded-full! border-0! bg-(--surface-strong)! px-3! text-[13px]! font-medium text-(--text)!"
+          // As wide as the name, up to 55% of the row, then "…"; tinted
+          // while a course is chosen, so it shows that a filter is on.
+          triggerClassName={`[&>:first-child]:block! h-10! min-h-10! w-auto! max-w-[55%]! shrink-0 rounded-full! border-0! px-3.5! text-[0.86rem]! shadow-none! ${
+            course
+              ? "bg-(--accent-soft)! text-(--accent-ink)!"
+              : "bg-[color-mix(in_srgb,var(--text)_8%,var(--card-surface))]! text-(--text)!"
+          }`}
         />
       )}
     </div>
@@ -316,20 +377,20 @@ function EmptyState({
   return (
     <div className="flex min-h-72 flex-col items-center justify-center px-8 text-center">
       <div
-        className="mb-3 flex size-14 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent)"
+        className="mb-3 flex size-14 items-center justify-center rounded-full bg-(--accent-soft) text-(--accent-ink)"
         aria-hidden="true"
       >
         {icon}
       </div>
       <p className="m-0 text-base font-semibold text-(--text)">{title}</p>
-      <p className="mt-1 max-w-xs text-sm leading-relaxed text-(--muted)">
+      <p className="m-0 mt-1 max-w-xs text-sm leading-relaxed text-(--muted)">
         {text}
       </p>
       {action && (
         <button
           type="button"
           onClick={action.onClick}
-          className="mt-4 cursor-pointer rounded-full border border-(--border) px-4 py-1.5 text-sm font-semibold text-(--text) transition-colors hover:bg-(--hover)"
+          className="mt-4 h-9 cursor-pointer rounded-full border border-[color-mix(in_srgb,var(--text)_16%,transparent)] px-4 text-sm! font-semibold! text-(--text) hover:bg-(--hover)"
         >
           {action.label}
         </button>

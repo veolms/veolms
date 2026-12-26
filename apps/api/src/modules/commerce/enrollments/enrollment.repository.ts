@@ -67,6 +67,7 @@ export async function listAcademyEnrollments(
 export async function listEnrolledCoursesForUser(
   database: Executor,
   userId: string,
+  now = new Date(),
 ) {
   // A learner holding part of a course (a link that opens some of its
   // sections) is measured against those sections only.
@@ -181,7 +182,7 @@ export async function listEnrolledCoursesForUser(
     .where((eb) =>
       eb.or([
         eb("e.access_expires_at", "is", null),
-        eb("e.access_expires_at", ">", new Date()),
+        eb("e.access_expires_at", ">", now),
       ]),
     )
     // A learner keeps a course that was archived after they got it; a draft
@@ -199,6 +200,37 @@ export async function listEnrolledCoursesForUser(
 function toCourseIdList(courseId: string | string[] | undefined): string[] {
   if (!courseId) return [];
   return Array.isArray(courseId) ? courseId : [courseId];
+}
+
+/**
+ * The learner's enrollments whose access period ran out. Refunded, revoked
+ * and suspended ones are not among them, nor is a linked course that closed
+ * before its end date (its parent was refunded).
+ */
+export async function listEndedCoursesForUser(
+  database: Executor,
+  userId: string,
+  now: Date,
+) {
+  return await database
+    .selectFrom("enrollments as e")
+    .innerJoin("courses as c", "c.id", "e.course_id")
+    .select(["e.course_id", "e.access_expires_at"])
+    .where("e.user_id", "=", userId)
+    .where("e.access_expires_at", "<=", now)
+    .where((eb) =>
+      eb.or([
+        eb("e.status", "=", "active"),
+        eb.and([
+          eb("e.status", "=", "expired"),
+          eb("e.updated_at", ">=", eb.ref("e.access_expires_at")),
+        ]),
+      ]),
+    )
+    .where("c.status", "=", "published")
+    .where("c.unlisted", "=", false)
+    .where("c.deleted_at", "is", null)
+    .execute();
 }
 
 /** One learner's enrollment in one course, whatever its status. */

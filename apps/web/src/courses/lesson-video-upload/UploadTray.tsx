@@ -85,7 +85,7 @@ function UploadRow({ upload }: { upload: KeptUpload }) {
         ) : (
           <CircleNotch
             size={14}
-            className="shrink-0 animate-spin text-(--accent)"
+            className="shrink-0 animate-spin text-(--accent-ink,var(--accent))"
           />
         )}
         <span className="min-w-0 break-words">{statusText(upload)}</span>
@@ -260,7 +260,7 @@ export function UploadTray({
                   <button
                     type="button"
                     onClick={() => window.location.reload()}
-                    className="cursor-pointer border-none bg-transparent p-0 font-semibold text-(--accent) underline"
+                    className="cursor-pointer border-none bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) underline"
                   >
                     Reload now
                   </button>

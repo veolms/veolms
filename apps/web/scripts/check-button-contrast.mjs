@@ -58,9 +58,11 @@ const lessonEditorFile = path.join(
 const LEVEL_WORDS = ["--level-easy", "--level-medium", "--level-hard"];
 const LEVEL_SURFACES = ["--canvas", "--surface", "--selected"];
 
-/** Every `selector { … }` block of a flat stylesheet, comments removed. */
+/** Every `selector { … }` block of a stylesheet, comments and imports removed. */
 function readBlocks(css) {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const text = css
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/@import[^;]+;/g, "");
   const blocks = [];
   for (const match of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const declarations = new Map();

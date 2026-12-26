@@ -1,9 +1,12 @@
 import type { Comment } from "../CommentCard";
 import {
+  createDiscussionDraft,
   isDiscussionContent,
+  type DiscussionDraft,
   type DiscussionEntryKind,
   type DiscussionVisibility,
 } from "../discussion-editor/types";
+import type { EditingEntry } from "./discussionTypes";
 import {
   getClientEntityId,
   getServerEntityId,
@@ -187,3 +190,57 @@ export const isStoredEntries = (value: unknown): value is Comment[] =>
       (typeof (entry as Comment).isOwn === "undefined" ||
         typeof (entry as Comment).isOwn === "boolean"),
   );
+
+/** What counts as the words of a draft when asking whether an edit changed. */
+export const writtenText = (draft: DiscussionDraft): string =>
+  JSON.stringify(draft.noteDoc ?? draft.markdown);
+
+export const isStoredEdit = (value: unknown): value is EditingEntry => {
+  if (!value || typeof value !== "object") return false;
+  const edit = value as Partial<EditingEntry>;
+  return (
+    (typeof edit.id === "number" || typeof edit.id === "string") &&
+    typeof edit.original === "string" &&
+    typeof edit.entryKind === "string" &&
+    typeof edit.visibility === "string" &&
+    isDiscussionContent(edit.draft)
+  );
+};
+
+/** A kept edit may outlive the post's temporary id: the server id also counts. */
+export const isEditedEntry = (entry: Comment, edit: EditingEntry): boolean =>
+  getClientEntityId(entry) === String(edit.id) ||
+  (Boolean(edit.serverId) && getServerEntityId(entry) === edit.serverId);
+
+/**
+ * The post a kept edit is of, as it was when the edit began: a restored edit
+ * may be of a post on a feed page that is not loaded. None while the post
+ * itself is still being sent.
+ */
+export const entryOfEdit = (
+  edit: EditingEntry,
+):
+  | Pick<Comment, "id" | "serverId" | "text" | "content" | "visibility">
+  | undefined => {
+  if (!edit.serverId) return undefined;
+  const post = { id: edit.id, serverId: edit.serverId };
+  if (isDiscussionContent(edit.before?.content))
+    return { ...post, ...edit.before };
+  // Kept before `before` was: what can be told from the text it started from.
+  let original: unknown;
+  try {
+    original = JSON.parse(edit.original);
+  } catch {
+    return { ...post, text: edit.draft.markdown, content: edit.draft };
+  }
+  const text = typeof original === "string" ? original : edit.draft.markdown;
+  return {
+    ...post,
+    text,
+    content:
+      typeof original === "string"
+        ? createDiscussionDraft(original)
+        : { ...edit.draft, noteDoc: original as DiscussionDraft["noteDoc"] },
+    visibility: edit.visibility,
+  };
+};

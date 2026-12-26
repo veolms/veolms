@@ -1,5 +1,6 @@
 import type { TeamRole } from "@veolms/contracts";
 import { useState } from "react";
+import { LoadError } from "../components/LoadError";
 import { CheckboxIndicator } from "../components/Checkbox";
 import { useTeamRoles } from "../services/team";
 import { countOfferedPermissions, roleLabel } from "./teamFormat";
@@ -49,11 +50,14 @@ export function RolePicker({
     );
   }
 
-  if (rolesQuery.isError) {
+  if (!rolesQuery.data) {
     return (
-      <p className="text-sm text-rose-500">
-        Roles could not be loaded. {rolesQuery.error.message}
-      </p>
+      <LoadError
+        compact
+        subject="the roles"
+        error={rolesQuery.error}
+        onRetry={() => void rolesQuery.refetch()}
+      />
     );
   }
 
@@ -122,7 +126,7 @@ export function RolePicker({
         <button
           type="button"
           onClick={() => setShowAll(true)}
-          className="w-full cursor-pointer border-t border-(--border) px-3.5 py-2.5 text-left text-xs font-semibold text-(--accent) hover:bg-(--hover)"
+          className="w-full cursor-pointer border-t border-(--border) px-3.5 py-2.5 text-left text-xs font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
         >
           Show {hiddenCount} more role{hiddenCount === 1 ? "" : "s"}
         </button>

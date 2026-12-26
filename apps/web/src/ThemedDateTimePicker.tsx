@@ -18,6 +18,7 @@ import { X } from "@phosphor-icons/react/X";
 import { useBackDismiss } from "./navigation/useBackDismiss";
 // The field tokens the trigger draws with (also read by the range picker).
 import "./components/lesson-editor/field-tokens.css";
+import { dropClickOnListRow } from "./lib/pressOnListRow";
 
 export interface ThemedDateTimePickerProps {
   id?: string;
@@ -29,6 +30,13 @@ export interface ThemedDateTimePickerProps {
   className?: string;
   triggerClassName?: string;
   contentClassName?: string;
+  /**
+   * A day with no time: the value is "YYYY-MM-DD", there is no time column,
+   * and choosing a day closes the calendar.
+   */
+  dateOnly?: boolean;
+  /** The first day that can be chosen ("YYYY-MM-DD"); earlier days are off. */
+  min?: string;
 }
 
 export const MONTH_NAMES = [
@@ -92,7 +100,7 @@ export const pickerContentClassName = joinClasses(
 
 /** A month arrow in the calendar header. */
 export const pickerNavButtonClassName =
-  "flex size-7 items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--text)_10%,transparent)] text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent) active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-40";
+  "flex size-7 items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--text)_10%,transparent)] text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent)) active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-40";
 
 export interface CalendarCell {
   day: number;
@@ -157,6 +165,11 @@ function parseDateTime(value: string) {
   return { year, month: month - 1, day, hour, minute };
 }
 
+function formatToDay(year: number, month: number, day: number): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${year}-${pad(month + 1)}-${pad(day)}`;
+}
+
 function formatToDateTimeLocal(
   year: number,
   month: number,
@@ -174,11 +187,19 @@ export function ThemedDateTimePicker({
   onChange,
   disabled = false,
   ariaLabel,
-  placeholder = "Select date & time",
+  placeholder,
   className = "",
   triggerClassName = "",
   contentClassName = "",
+  dateOnly = false,
+  min,
 }: ThemedDateTimePickerProps) {
+  placeholder ??= dateOnly ? "Select date" : "Select date & time";
+  const minDay = useMemo(() => (min ? parseDateTime(min) : null), [min]);
+  const emit = (y: number, m: number, d: number, h: number, mi: number) =>
+    onChange(
+      dateOnly ? formatToDay(y, m, d) : formatToDateTimeLocal(y, m, d, h, mi),
+    );
   const triggerRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const hourListRef = useRef<HTMLDivElement>(null);
@@ -218,8 +239,9 @@ export function ThemedDateTimePicker({
   const displayLabel = useMemo(() => {
     if (!parsed) return "";
     const pad = (n: number) => String(n).padStart(2, "0");
-    return `${parsed.day} ${MONTH_NAMES[parsed.month]} ${parsed.year}, ${pad(parsed.hour)}:${pad(parsed.minute)}`;
-  }, [parsed]);
+    const day = `${parsed.day} ${MONTH_NAMES[parsed.month]} ${parsed.year}`;
+    return dateOnly ? day : `${day}, ${pad(parsed.hour)}:${pad(parsed.minute)}`;
+  }, [parsed, dateOnly]);
 
   const calculatePosition = useCallback((): PopoverPosition | null => {
     const trigger = triggerRef.current;
@@ -227,7 +249,10 @@ export function ThemedDateTimePicker({
     const rect = trigger.getBoundingClientRect();
     const viewportPadding = 10;
     const gap = 6;
-    const desiredWidth = Math.min(336, window.innerWidth - viewportPadding * 2);
+    const desiredWidth = Math.min(
+      dateOnly ? 264 : 336,
+      window.innerWidth - viewportPadding * 2,
+    );
     const desiredHeight = 356;
 
     const spaceBelow = window.innerHeight - rect.bottom - viewportPadding;
@@ -249,7 +274,7 @@ export function ThemedDateTimePicker({
       width: desiredWidth,
       side: useAbove ? "top" : "bottom",
     };
-  }, []);
+  }, [dateOnly]);
 
   const openPicker = () => {
     if (disabled) return;
@@ -306,6 +331,7 @@ export function ThemedDateTimePicker({
       ) {
         return;
       }
+      dropClickOnListRow(event);
       closePicker();
     };
     const reposition = () => {
@@ -317,10 +343,21 @@ export function ThemedDateTimePicker({
       closePicker();
     };
 
+    // Escape closes the calendar only, wherever the focus is: it stays on
+    // the field as the calendar opens.
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePicker(true);
+    };
+
+    document.addEventListener("keydown", handleEscape, true);
     document.addEventListener("pointerdown", closeFromOutside, true);
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", handleScroll, true);
     return () => {
+      document.removeEventListener("keydown", handleEscape, true);
       document.removeEventListener("pointerdown", closeFromOutside, true);
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", handleScroll, true);
@@ -361,15 +398,8 @@ export function ThemedDateTimePicker({
       setViewMonth(targetMonth);
     }
 
-    onChange(
-      formatToDateTimeLocal(
-        targetYear,
-        targetMonth,
-        targetDay,
-        activeHour,
-        activeMinute,
-      ),
-    );
+    emit(targetYear, targetMonth, targetDay, activeHour, activeMinute);
+    if (dateOnly) closePicker(true);
   };
 
   const handleSelectHour = (h: number) => {
@@ -395,7 +425,8 @@ export function ThemedDateTimePicker({
     const min = now.getMinutes();
     setViewYear(y);
     setViewMonth(m);
-    onChange(formatToDateTimeLocal(y, m, d, h, min));
+    emit(y, m, d, h, min);
+    if (dateOnly) closePicker(true);
   };
 
   const handleTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -403,14 +434,6 @@ export function ThemedDateTimePicker({
       event.preventDefault();
       if (!open) openPicker();
       else closePicker();
-    }
-  };
-
-  const handleContentKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      closePicker(true);
     }
   };
 
@@ -422,6 +445,12 @@ export function ThemedDateTimePicker({
       parsed.month === cellDate.getMonth() &&
       parsed.day === cellDate.getDate()
     );
+  };
+
+  const isBeforeMin = (day: number, monthOffset: number) => {
+    if (!minDay) return false;
+    const cellDate = new Date(viewYear, viewMonth + monthOffset, day);
+    return cellDate < new Date(minDay.year, minDay.month, minDay.day);
   };
 
   const isTodayDate = (day: number, monthOffset: number) => {
@@ -469,7 +498,7 @@ export function ThemedDateTimePicker({
             <span
               role="button"
               tabIndex={0}
-              aria-label="Clear date and time"
+              aria-label={dateOnly ? "Clear date" : "Clear date and time"}
               onClick={(e) => {
                 e.stopPropagation();
                 onChange("");
@@ -480,7 +509,7 @@ export function ThemedDateTimePicker({
                   onChange("");
                 }
               }}
-              className="p-1 rounded-md hover:text-(--text) hover:bg-white/10 transition-colors cursor-pointer"
+              className="p-1 rounded-md hover:text-(--text) hover:bg-(--hover) transition-colors cursor-pointer"
             >
               <X size={13} weight="bold" />
             </span>
@@ -489,7 +518,7 @@ export function ThemedDateTimePicker({
             size={16}
             weight="duotone"
             aria-hidden="true"
-            className="text-(--accent) shrink-0"
+            className="text-(--accent-ink,var(--accent)) shrink-0"
           />
           <span
             aria-hidden="true"
@@ -506,9 +535,10 @@ export function ThemedDateTimePicker({
           <div
             ref={contentRef}
             role="dialog"
-            aria-label={ariaLabel ?? "Date and time picker"}
+            aria-label={
+              ariaLabel ?? (dateOnly ? "Date picker" : "Date and time picker")
+            }
             aria-modal="true"
-            onKeyDown={handleContentKeyDown}
             style={
               {
                 position: "fixed",
@@ -517,7 +547,8 @@ export function ThemedDateTimePicker({
                 bottom: position.bottom,
                 width: position.width,
                 boxSizing: "border-box",
-                zIndex: 700,
+                // The menus' layer: above every pop-up.
+                zIndex: 1600,
               } as CSSProperties
             }
             className={joinClasses(pickerContentClassName, contentClassName)}
@@ -583,15 +614,16 @@ export function ThemedDateTimePicker({
                           onClick={() =>
                             handleSelectDay(cell.day, cell.monthOffset)
                           }
+                          disabled={isBeforeMin(cell.day, cell.monthOffset)}
                           aria-label={dateAriaLabel}
                           className={joinClasses(
-                            "relative flex size-7 sm:size-7.5 items-center justify-center rounded-lg text-xs transition-all cursor-pointer",
+                            "relative flex size-7 sm:size-7.5 items-center justify-center rounded-lg text-xs transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent",
                             selected
                               ? "bg-(--accent) text-(--on-accent-glyph,#000) font-bold shadow-xs scale-105 z-1"
                               : isToday
-                                ? "border border-(--accent)/70 text-(--accent) font-semibold"
+                                ? "border border-(--accent)/70 text-(--accent-ink,var(--accent)) font-semibold"
                                 : cell.isCurrentMonth
-                                  ? "font-medium text-(--text) hover:bg-(--accent)/15 hover:text-(--accent)"
+                                  ? "font-medium text-(--text) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent))"
                                   : "text-(--muted)/35 hover:text-(--muted)",
                           )}
                         >
@@ -602,80 +634,86 @@ export function ThemedDateTimePicker({
                   </div>
                 </div>
 
-                {/* Vertical divider */}
-                <div className="w-px bg-[color-mix(in_srgb,var(--text)_10%,transparent)] shrink-0" />
+                {!dateOnly && (
+                  <>
+                    {/* Vertical divider */}
+                    <div className="w-px bg-[color-mix(in_srgb,var(--text)_10%,transparent)] shrink-0" />
 
-                {/* Right: Time picker */}
-                <div className="flex flex-col w-[88px] shrink-0">
-                  <div className="flex items-center justify-center gap-1 text-[11px] font-bold text-(--text-secondary) mb-1.5">
-                    <Clock
-                      size={12}
-                      className="text-(--accent)"
-                      weight="bold"
-                    />
-                    <span>Time</span>
-                  </div>
+                    {/* Right: Time picker */}
+                    <div className="flex flex-col w-[88px] shrink-0">
+                      <div className="flex items-center justify-center gap-1 text-[11px] font-bold text-(--text-secondary) mb-1.5">
+                        <Clock
+                          size={12}
+                          className="text-(--accent-ink,var(--accent))"
+                          weight="bold"
+                        />
+                        <span>Time</span>
+                      </div>
 
-                  <div className="grid grid-cols-2 gap-1 h-[176px]">
-                    {/* Hours column */}
-                    <div
-                      ref={hourListRef}
-                      style={{ scrollbarWidth: "none" }}
-                      className="flex flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5 scroll-smooth"
-                    >
-                      {HOURS.map((h) => {
-                        const isHourSelected = activeHour === h;
-                        return (
-                          <button
-                            type="button"
-                            key={h}
-                            data-selected={isHourSelected ? "true" : undefined}
-                            onClick={() => handleSelectHour(h)}
-                            aria-label={`Hour ${String(h).padStart(2, "0")}`}
-                            className={joinClasses(
-                              "flex h-7 w-full items-center justify-center rounded-md text-xs font-semibold transition-all shrink-0 cursor-pointer",
-                              isHourSelected
-                                ? "bg-(--accent) text-(--on-accent-glyph,#000) font-bold shadow-xs"
-                                : "text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent)",
-                            )}
-                          >
-                            {String(h).padStart(2, "0")}
-                          </button>
-                        );
-                      })}
+                      <div className="grid grid-cols-2 gap-1 h-[176px]">
+                        {/* Hours column */}
+                        <div
+                          ref={hourListRef}
+                          style={{ scrollbarWidth: "none" }}
+                          className="flex flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5 scroll-smooth"
+                        >
+                          {HOURS.map((h) => {
+                            const isHourSelected = activeHour === h;
+                            return (
+                              <button
+                                type="button"
+                                key={h}
+                                data-selected={
+                                  isHourSelected ? "true" : undefined
+                                }
+                                onClick={() => handleSelectHour(h)}
+                                aria-label={`Hour ${String(h).padStart(2, "0")}`}
+                                className={joinClasses(
+                                  "flex h-7 w-full items-center justify-center rounded-md text-xs font-semibold transition-all shrink-0 cursor-pointer",
+                                  isHourSelected
+                                    ? "bg-(--accent) text-(--on-accent-glyph,#000) font-bold shadow-xs"
+                                    : "text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent))",
+                                )}
+                              >
+                                {String(h).padStart(2, "0")}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Minutes column */}
+                        <div
+                          ref={minuteListRef}
+                          style={{ scrollbarWidth: "none" }}
+                          className="flex flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5 scroll-smooth"
+                        >
+                          {MINUTES.map((m) => {
+                            const isMinuteSelected = activeMinute === m;
+                            return (
+                              <button
+                                type="button"
+                                key={m}
+                                data-selected={
+                                  isMinuteSelected ? "true" : undefined
+                                }
+                                onClick={() => handleSelectMinute(m)}
+                                aria-label={`Minute ${String(m).padStart(2, "0")}`}
+                                className={joinClasses(
+                                  "flex h-7 w-full items-center justify-center rounded-md text-xs font-semibold transition-all shrink-0 cursor-pointer",
+                                  isMinuteSelected
+                                    ? "bg-(--accent) text-(--on-accent-glyph,#000) font-bold shadow-xs"
+                                    : "text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent))",
+                                )}
+                              >
+                                {String(m).padStart(2, "0")}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
-
-                    {/* Minutes column */}
-                    <div
-                      ref={minuteListRef}
-                      style={{ scrollbarWidth: "none" }}
-                      className="flex flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5 scroll-smooth"
-                    >
-                      {MINUTES.map((m) => {
-                        const isMinuteSelected = activeMinute === m;
-                        return (
-                          <button
-                            type="button"
-                            key={m}
-                            data-selected={
-                              isMinuteSelected ? "true" : undefined
-                            }
-                            onClick={() => handleSelectMinute(m)}
-                            aria-label={`Minute ${String(m).padStart(2, "0")}`}
-                            className={joinClasses(
-                              "flex h-7 w-full items-center justify-center rounded-md text-xs font-semibold transition-all shrink-0 cursor-pointer",
-                              isMinuteSelected
-                                ? "bg-(--accent) text-(--on-accent-glyph,#000) font-bold shadow-xs"
-                                : "text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent)",
-                            )}
-                          >
-                            {String(m).padStart(2, "0")}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
+                  </>
+                )}
               </div>
 
               {/* Footer actions */}
@@ -694,17 +732,19 @@ export function ThemedDateTimePicker({
                   <button
                     type="button"
                     onClick={handleSetNow}
-                    className="text-xs font-semibold text-(--accent) hover:underline px-1.5 py-1 transition-all cursor-pointer"
+                    className="text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline px-1.5 py-1 transition-all cursor-pointer"
                   >
-                    Now
+                    {dateOnly ? "Today" : "Now"}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => closePicker(true)}
-                    className="px-3 py-1 rounded-lg bg-(--accent) text-(--on-accent-glyph,#000) text-xs font-bold shadow-xs hover:brightness-105 active:scale-95 transition-all cursor-pointer"
-                  >
-                    Done
-                  </button>
+                  {!dateOnly && (
+                    <button
+                      type="button"
+                      onClick={() => closePicker(true)}
+                      className="px-3 py-1 rounded-lg bg-(--accent) text-(--on-accent-glyph,#000) text-xs font-bold shadow-xs hover:brightness-105 active:scale-95 transition-all cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

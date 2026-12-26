@@ -26,6 +26,7 @@ import { SETTINGS_DOCUMENT_MAX_BYTES } from "@veolms/contracts/settings";
 
 import { Button } from "../components/Button";
 import { getApiError } from "../lib/api-error";
+import { askFirst } from "../shell/askFirst";
 import {
   claimSettingsWriteIntent,
   settingsKeys,
@@ -37,10 +38,7 @@ import {
 } from "../services/settings";
 import { themeRevealOriginFromClick } from "../shell/themeViewTransition";
 import { authStore } from "../store/auth.store";
-import {
-  activateCustomTheme,
-  invalidateThemeActions,
-} from "./customThemeRuntime";
+import { activateCustomTheme, claimThemeChoice } from "./customThemeRuntime";
 import {
   getActiveCustomThemeSnapshot,
   useActiveCustomTheme,
@@ -59,6 +57,7 @@ import {
 } from "./SettingsJsonEditorSkeleton";
 import { snapshotFromRecord } from "./settingsJsonRouting";
 import { createThemeFromPalette, type ThemeMode } from "./themeKit";
+import { UnsavedSettingsGuard } from "./UnsavedSettingsGuard";
 
 const SettingsJsonMonacoEditor = lazy(
   () => import("./monaco/SettingsJsonMonacoEditor"),
@@ -66,6 +65,7 @@ const SettingsJsonMonacoEditor = lazy(
 
 const SETTINGS_THEME_NAME = "My theme";
 
+const EXPORT_FAILED = "Could not export settings.json — ";
 /** Stable identity keeps the editor's marker effect from running needlessly. */
 const NO_ISSUES: readonly SettingsValidationIssue[] = [];
 
@@ -368,31 +368,59 @@ export default function SettingsJsonEditor({
 
   const reloadLatest = async () => {
     const requestAccount = accountIdRef.current;
-    const requestScope = accountScope(requestAccount);
     const requestGeneration = draftGenerationRef.current;
+    const shownError = actionError;
+    const startedOn = loadedKeyRef.current;
     setActionError(null);
     setNotice(null);
-    loadedOnceRef.current = null;
+    // Counts as loaded: otherwise the answer moves the saved baseline under a
+    // draft that is kept, and the next save overwrites the newer version.
+    loadedOnceRef.current = accountScope(requestAccount);
     const result = await settingsQuery.refetch();
     if (!isCurrentAccount(requestAccount)) return;
+    // A failed read still carries the older data; it must not replace the draft.
+    if (result.isError) {
+      setActionError(result.error.message);
+      return;
+    }
     const saved = result.data?.settings;
-    loadedOnceRef.current = requestScope;
     // Typing or importing while the reload was waiting makes this draft newer
     // than the server answer; keep it instead of replacing it.
     if (draftGenerationRef.current !== requestGeneration) return;
-    if (saved) {
-      loadThemeDocument(
-        saved.settings.methods.theme,
-        `settings:${saved.revision}`,
-        saved.revision,
-      );
+    const load = () => {
+      if (!isCurrentAccount(requestAccount)) return;
+      setActionError(null);
+      if (saved) {
+        loadThemeDocument(
+          saved.settings.methods.theme,
+          `settings:${saved.revision}`,
+          saved.revision,
+        );
+        return;
+      }
+      draftGenerationRef.current += 1;
+      loadedKeyRef.current = null;
+      setLoadedKey(null);
+      setBaseRevision(null);
+      setBaseAttempt((attempt) => attempt + 1);
+    };
+    if (textRef.current === savedTextRef.current) {
+      load();
       return;
     }
-    draftGenerationRef.current += 1;
-    loadedKeyRef.current = null;
-    setLoadedKey(null);
-    setBaseRevision(null);
-    setBaseAttempt((attempt) => attempt + 1);
+    // Cancel leaves the page as it was, message and button included, unless a
+    // save answered meanwhile: its error is newer, its success ends the old one.
+    if (loadedKeyRef.current === startedOn)
+      setActionError((shown) => shown ?? shownError);
+    askFirst(
+      {
+        title: "Load the latest version?",
+        description:
+          "What you typed here is not saved and will be replaced. Export it first to keep it.",
+        confirmLabel: "Load latest",
+      },
+      load,
+    );
   };
 
   const retryBaseDocument = () => {
@@ -414,7 +442,7 @@ export default function SettingsJsonEditor({
     // settings intent than any palette sync still in flight, and it makes a
     // pending palette transition stale.
     claimSettingsWriteIntent();
-    const applyThemeGeneration = invalidateThemeActions();
+    const applyThemeGeneration = claimThemeChoice();
     const origin = themeRevealOriginFromClick(event) ?? undefined;
     setActionError(null);
     setNotice(null);
@@ -480,25 +508,25 @@ export default function SettingsJsonEditor({
       setActionError(error.message);
     };
 
+    // Awaited, not passed to `mutate`: its callbacks are dropped once the
+    // editor unmounts, and a theme saved while leaving must still be applied.
     if (record) {
-      updateSettings.mutate(
-        {
+      void updateSettings
+        .mutateAsync({
           accountId: initiatingAccount,
           // The revision the loaded draft was based on, not whatever a
           // background read has since brought in: a newer server revision
           // must answer 409 instead of being overwritten.
           revision: baseRevision ?? record.revision,
           settings: document,
-        },
-        { onSuccess, onError },
-      );
+        })
+        .then(onSuccess, onError);
       return;
     }
 
-    createSettings.mutate(
-      { accountId: initiatingAccount, settings: document },
-      { onSuccess, onError },
-    );
+    void createSettings
+      .mutateAsync({ accountId: initiatingAccount, settings: document })
+      .then(onSuccess, onError);
   };
 
   // The file stays plain JSON, so a learner can keep it in a repository or
@@ -512,12 +540,15 @@ export default function SettingsJsonEditor({
       setNotice(null);
       setActionError(
         first
-          ? `Could not export settings.json — ${first.path}: ${first.message}`
-          : "Could not export settings.json — it is not a valid theme document.",
+          ? `${EXPORT_FAILED}${first.path}: ${first.message}`
+          : `${EXPORT_FAILED}it is not a valid theme document.`,
       );
       return;
     }
-    setActionError(null);
+    // Only its own message: a refused save keeps "Load latest" beside it.
+    setActionError((shown) =>
+      shown?.startsWith(EXPORT_FAILED) ? null : shown,
+    );
     const url = URL.createObjectURL(
       new Blob([serializeSettingsDraft(latest.draft)], {
         type: "application/json",
@@ -538,6 +569,8 @@ export default function SettingsJsonEditor({
   const loadSettingsFile = async (file: File) => {
     const requestAccount = accountIdRef.current;
     const generation = (draftGenerationRef.current += 1);
+    const shownError = actionError;
+    const startedOn = loadedKeyRef.current;
     setActionError(null);
     setNotice(null);
     if (file.size > SETTINGS_DOCUMENT_MAX_BYTES) {
@@ -581,9 +614,31 @@ export default function SettingsJsonEditor({
       return;
     }
     const next = serializeSettingsDraft(imported.draft);
-    textRef.current = next;
-    replaceExternalText(next);
-    setNotice("Loaded settings.json. Apply to save it.");
+    const load = () => {
+      if (!isCurrentAccount(requestAccount)) return;
+      setActionError(null);
+      textRef.current = next;
+      replaceExternalText(next);
+      setNotice("Loaded settings.json. Apply to save it.");
+    };
+    const typed = textRef.current;
+    if (typed === savedTextRef.current || typed === next) {
+      load();
+      return;
+    }
+    // Cancel leaves the page as it was, message and button included, unless a
+    // save answered meanwhile: its error is newer, its success ends the old one.
+    if (loadedKeyRef.current === startedOn)
+      setActionError((shown) => shown ?? shownError);
+    askFirst(
+      {
+        title: "Replace your unsaved changes?",
+        description:
+          "What you changed here is not saved. Loading this file replaces it, and it cannot be undone.",
+        confirmLabel: "Replace",
+      },
+      load,
+    );
   };
 
   const handleEditorChange = useCallback((next: string) => {
@@ -638,7 +693,8 @@ export default function SettingsJsonEditor({
     return <SettingsJsonEditorSkeleton status="Loading your settings…" />;
   }
 
-  if (settingsQuery.isError) {
+  // A failed background refresh must not take away a file already open.
+  if (settingsQuery.isError && !loadedForAccount) {
     return (
       <ErrorState
         title="Could not load your settings"
@@ -670,6 +726,7 @@ export default function SettingsJsonEditor({
 
   return (
     <div className="settings-content flex min-h-0 flex-1 flex-col">
+      <UnsavedSettingsGuard dirty={dirty} />
       <section
         aria-label="settings.json editor"
         className="flex min-h-96 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-(--border-strong) bg-(--card-surface) shadow-(--card-shadow)"
@@ -709,7 +766,7 @@ export default function SettingsJsonEditor({
                     {problemCount} {problemCount === 1 ? "problem" : "problems"}
                   </button>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[0.62rem] font-bold text-(--accent)">
+                  <span className="inline-flex items-center gap-1 text-[0.62rem] font-bold text-(--accent-ink,var(--accent))">
                     <Check size={9} weight="bold" />
                     Valid
                   </span>
@@ -806,7 +863,7 @@ export default function SettingsJsonEditor({
                 <UploadSimple
                   size={24}
                   weight="bold"
-                  className="text-(--accent)"
+                  className="text-(--accent-ink,var(--accent))"
                   aria-hidden="true"
                 />
                 <p className="m-0 text-[0.9rem] font-bold text-(--text)">

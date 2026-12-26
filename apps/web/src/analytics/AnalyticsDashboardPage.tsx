@@ -153,9 +153,14 @@ function AnalyticsContent({
       ? { from: formatDay(from), to: formatDay(to) }
       : presetAsCustom("7d");
   }, [range, requestedFrom, requestedTo]);
-  const [courseId, setCourseId] = useState<string>("all");
   const dateRangeParams = useDateRangeParams(range, customRange);
   const myCourses = useMyCourses();
+  // The address alone says which course (`?course=`), so Back changes it too.
+  // Only one of the courses in the list below counts.
+  const requestedCourseId = searchParams.get("course");
+  const courseId =
+    myCourses.data?.courses.find((course) => course.id === requestedCourseId)
+      ?.id ?? "all";
 
   const updateParams = useCallback(
     (changes: Record<string, string | null>) => {
@@ -193,25 +198,12 @@ function AnalyticsContent({
     onNavigate: selectTab,
   });
 
-  // A course card's "Analytics" link opens this page with ?course=<id>, which
-  // used to be ignored. It is read once and becomes the selected course only
-  // if it is one of the courses in the list below.
-  const [requestedCourseId, setRequestedCourseId] = useState(
-    () => searchParams.get("course") || null,
+  const changeCourse = useCallback(
+    (nextCourseId: string) => {
+      updateParams({ course: nextCourseId === "all" ? null : nextCourseId });
+    },
+    [updateParams],
   );
-  const myCourseRecords = myCourses.data?.courses;
-  useEffect(() => {
-    if (!requestedCourseId || !myCourseRecords) return;
-    setRequestedCourseId(null);
-    if (myCourseRecords.some((course) => course.id === requestedCourseId)) {
-      setCourseId(requestedCourseId);
-    }
-  }, [requestedCourseId, myCourseRecords]);
-
-  const changeCourse = useCallback((nextCourseId: string) => {
-    setRequestedCourseId(null);
-    setCourseId(nextCourseId);
-  }, []);
 
   const filters: AnalyticsTabFilters = useMemo(
     () => ({
@@ -250,8 +242,6 @@ function AnalyticsContent({
 
   const isFiltered = range !== ANALYTICS_DEFAULT_RANGE || courseId !== "all";
   const resetFilters = () => {
-    setRequestedCourseId(null);
-    setCourseId("all");
     updateParams({ range: null, course: null, from: null, to: null });
   };
   const changeRange = useCallback(

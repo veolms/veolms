@@ -14,6 +14,7 @@ import {
   CODE_BLOCK_LABEL_CLASS,
 } from "../../../components/code/HighlightedCodeBlock";
 import { languageLabel } from "../../../components/code/detectLanguage";
+import { cn } from "../../../lib/utils";
 import { NOTE_CAPTION_CLASS, NoteInlineContent } from "../../blocks";
 
 /**
@@ -31,7 +32,7 @@ function CodeBlockView({ node }: ReactNodeViewProps) {
   const lineNumbers = node.attrs.lineNumbers === true && !wrap;
   return (
     <NodeViewWrapper as="figure" className="my-1 min-w-0">
-      <div className={CODE_BLOCK_FRAME_CLASS}>
+      <div className={cn(CODE_BLOCK_FRAME_CLASS, "bg-(--le-code)")}>
         <div contentEditable={false} className={CODE_BLOCK_HEADER_CLASS}>
           <span className="flex min-w-0 items-center gap-2">
             {fileName ? (

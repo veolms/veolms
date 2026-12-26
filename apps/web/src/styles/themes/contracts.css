@@ -6,6 +6,13 @@
      phone in dark mode (24 Nov 2026). Without this the base `:root` rule
      left light palettes at `color-scheme: dark`. */
   color-scheme: only light;
+  /* The dark values in theme-contract.css are about 1.5:1 on white. */
+  --success: #166534;
+  --danger: #a3142f;
+  --warning: #8a3f00;
+  --tone-min-l: 0;
+  --tone-max-l: 0.45;
+  --switch-off-track: color-mix(in srgb, var(--text) 52%, var(--surface));
   /* Some palettes only customize their core light surfaces. Keep those
      palettes from inheriting the card materials declared by their dark
      counterpart while allowing explicit light card tokens to win. */

@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { OfferBanner } from "../campaign/OfferBanner";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
 import {
   CourseCatalogueEmptyState,
@@ -51,6 +52,7 @@ import { ShownCourseThumbnailsScript } from "./CourseCardThumbnail";
 import { CourseReorderPanel } from "./reorder/CourseReorderPanel";
 import { useCourseDragOrder } from "./reorder/useCourseDragOrder";
 import { useCourseReorder } from "./reorder/useCourseReorder";
+import { type ToastMessage } from "../ToastNotification";
 
 // Only a learner leaving a free course needs this, so it stays out of the
 // catalogue's own code.
@@ -95,6 +97,7 @@ export interface CourseCatalogueProps {
   visibleCourses: readonly Course[];
   totalCoursesCount?: number;
   hasNextPage?: boolean;
+  loadMoreFailed?: boolean;
   isFetchingNextPage?: boolean;
   onLoadMore?: () => void;
   onWishlist: (course: Course) => void;
@@ -102,7 +105,7 @@ export interface CourseCatalogueProps {
   onEditIntent?: (course: Course) => void;
   courseMenu: string | null;
   setCourseMenu: (courseId: string | null) => void;
-  setNotice: (notice: string) => void;
+  setNotice: (notice: ToastMessage) => void;
   onNavigatePage: (destination: string) => void;
   onResetCatalogue: () => void;
   isAdmin?: boolean;
@@ -117,7 +120,17 @@ export interface CourseCatalogueProps {
   deletingCourseIds?: ReadonlySet<string>;
 }
 
-export function CourseCatalogue({
+/** The course list, under the bar with the offer of a link that led here. */
+export function CourseCatalogue(props: CourseCatalogueProps) {
+  return (
+    <>
+      <OfferBanner managing={props.role !== "student"} />
+      <CourseList {...props} />
+    </>
+  );
+}
+
+function CourseList({
   activeSection,
   role,
   isAdmin = false,
@@ -136,6 +149,7 @@ export function CourseCatalogue({
   visibleCourses,
   totalCoursesCount,
   hasNextPage = false,
+  loadMoreFailed = false,
   isFetchingNextPage = false,
   onLoadMore,
   onWishlist,
@@ -498,10 +512,11 @@ export function CourseCatalogue({
                 <Heart
                   size={16}
                   weight={enrollmentFilter === "wishlist" ? "fill" : "regular"}
+                  // On the selected chip the heart takes the chip's words colour.
                   className={
                     enrollmentFilter === "wishlist"
-                      ? "text-[#d12d52]"
-                      : "text-[#ff6684]"
+                      ? undefined
+                      : "text-[oklch(from_#ff6684_clamp(var(--tone-min-l),l,var(--tone-max-l))_c_h)]"
                   }
                   aria-hidden
                 />
@@ -603,7 +618,11 @@ export function CourseCatalogue({
                 aria-hidden="true"
               />
             ) : null}
-            {isFetchingNextPage ? null : "Load more courses"}
+            {isFetchingNextPage
+              ? null
+              : loadMoreFailed
+                ? "Couldn't load more courses. Try again"
+                : "Load more courses"}
           </button>
         </div>
       ) : null}

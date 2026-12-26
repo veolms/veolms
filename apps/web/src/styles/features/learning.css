@@ -1578,6 +1578,23 @@ aside[data-learning-mini-player] {
   );
 }
 
+/* The mini window is near-black in every theme, so a light theme's words
+   inside it take dark-surface values. */
+:root[data-theme="light"] aside[data-learning-mini-player] {
+  color-scheme: dark;
+  --surface: #141416;
+  --surface-strong: #1f1f23;
+  --hover: rgb(255 255 255 / 10%);
+  --selected: rgb(255 255 255 / 14%);
+  --text: #f7f5fa;
+  --text-secondary: #ded9e3;
+  --muted: #aaa6b2;
+  --accent-ink: var(--accent-on-dark);
+  --success: #4ade80;
+  --danger: #ff9a94;
+  --warning: #fbbf24;
+}
+
 aside[data-learning-mini-player] [data-learning-mini-player-info-bar] {
   background: var(--learning-mini-player-info-bar-bg) !important;
   border-top-color: var(--learning-mini-player-chrome-border) !important;

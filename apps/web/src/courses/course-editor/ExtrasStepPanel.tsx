@@ -140,7 +140,7 @@ export function ExtrasStepPanel({
         purpose="Short lines learners see on the course page"
         trailing={
           orderSaving ? (
-            <span className="inline-flex items-center gap-1 text-[calc(0.75rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--accent)">
+            <span className="inline-flex items-center gap-1 text-[calc(0.75rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--accent-ink,var(--accent))">
               <CircleNotch
                 size={12}
                 aria-hidden="true"

@@ -7,6 +7,7 @@ export {
   SHAKA_STREAMING_DEFAULTS,
   configureShakaPlayer,
   createShakaConfiguration,
+  defaultShakaRuntimeLoader,
   getShakaMeasuredBandwidth,
   getShakaStartupBandwidthEstimate,
 } from "./shaka-internal";
@@ -14,6 +15,8 @@ export {
   isInlinableHlsPlaylist,
   playbackTokenQueryParameter,
   resolveInlinedMasterManifest,
+  pathTokenCacheKey,
+  withPathToken,
 } from "./hls-inline-manifest";
 export {
   abandonEarlyShakaPreloadSession,

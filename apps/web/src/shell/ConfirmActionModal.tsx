@@ -1,7 +1,7 @@
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import type { ComponentType, ReactNode } from "react";
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../components/Button";
 import {
@@ -9,8 +9,8 @@ import {
   loginCardCornerButtonClasses,
 } from "../auth/LoginCardParts";
 import { cn } from "../lib/utils";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
+import type { DrawerDismissThen } from "../components/ui/drawer";
 
 type ModalIconWeight = "bold" | "duotone" | "fill" | "regular";
 
@@ -74,6 +74,8 @@ export interface ConfirmActionModalProps {
    * a field confirms.
    */
   children?: ReactNode;
+  /** "wide": room for a list or a table between the words and the buttons. */
+  size?: "default" | "wide";
   /**
    * "loginCard": the login pop-up's look (see auth/LoginCardParts): a large
    * title over one quiet line, the confirming button full width with the
@@ -89,6 +91,8 @@ export interface ConfirmActionModalProps {
    * quiet one. Only in the default look.
    */
   emphasizedActions?: boolean;
+  /** For the backdrop: a higher layer, over a screen that has its own. */
+  overlayClassName?: string;
 }
 
 /** The default frame's own close button: 32px square, 8px corners. */
@@ -122,13 +126,14 @@ export function ConfirmActionModal({
   onConfirmStart,
   cancelOnly = false,
   children,
+  size = "default",
   appearance = "default",
   hideIcon = false,
   emphasizedActions = false,
+  overlayClassName,
 }: ConfirmActionModalProps) {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const fieldsRef = useRef<HTMLFormElement | null>(null);
-  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dismissThenRef = useRef<DrawerDismissThen>(null);
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
   const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
   const titleId = `${id}-title`;
@@ -136,60 +141,10 @@ export function ConfirmActionModal({
   const isDanger = tone === "danger";
   const cancelEmphasized = emphasis === "cancel" || cancelOnly;
 
-  const dismissThen = useBackDismiss({
-    enabled: !isPending,
-    open: isOpen,
-    onDismiss: onClose,
-  });
-  const dismissModal = useCallback(() => {
-    if (isPending) return;
-    dismissThen(() => {});
-  }, [dismissThen, isPending]);
+  const dismissModal = isPending ? undefined : onClose;
 
   useEffect(() => {
     if (!isOpen) return undefined;
-
-    const previousActiveElement =
-      typeof document !== "undefined"
-        ? (document.activeElement as HTMLElement | null)
-        : null;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        dismissModal();
-        return;
-      }
-
-      if (event.key !== "Tab") return;
-
-      // In page order: the close button, any fields, then the two actions.
-      const focusableElements = Array.from(
-        dialogRef.current?.querySelectorAll<
-          HTMLButtonElement | HTMLInputElement
-        >("button, input") ?? [],
-      ).filter((element) => !element.disabled);
-
-      if (!focusableElements.length) return;
-      const first = focusableElements[0]!;
-      const last = focusableElements[focusableElements.length - 1]!;
-
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-
-    // Freeze the page behind the dialog. If another panel already holds the
-    // lock, leave it alone so it is not released early (see OrderRefundModal).
-    const originalOverflow = document.body.style.overflow;
-    const lockedHere = originalOverflow !== "hidden";
-    if (lockedHere) document.body.style.overflow = "hidden";
-
     const focusTimer = window.setTimeout(
       () =>
         (
@@ -198,14 +153,8 @@ export function ConfirmActionModal({
         )?.focus(),
       50,
     );
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.clearTimeout(focusTimer);
-      if (lockedHere) document.body.style.overflow = originalOverflow;
-      previousActiveElement?.focus();
-    };
-  }, [dismissModal, isOpen]);
+    return () => window.clearTimeout(focusTimer);
+  }, [isOpen]);
 
   if (!isOpen || typeof document === "undefined") return null;
 
@@ -246,7 +195,7 @@ export function ConfirmActionModal({
         closeOnConfirm
           ? () => {
               onConfirmStart?.();
-              dismissThen(onConfirm);
+              dismissThenRef.current?.(onConfirm);
             }
           : onConfirm
       }
@@ -277,7 +226,7 @@ export function ConfirmActionModal({
           closeOnConfirm
             ? () => {
                 onConfirmStart?.();
-                dismissThen(onConfirm);
+                dismissThenRef.current?.(onConfirm);
               }
             : onConfirm
         }
@@ -317,22 +266,21 @@ export function ConfirmActionModal({
     return createPortal(
       <ModalOverlay
         tone="page"
-        onClick={dismissModal}
+        className={overlayClassName}
+        onClose={dismissModal}
+        dismissThenRef={dismissThenRef}
         role={alert ? "alertdialog" : "dialog"}
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
       >
         <div
-          ref={dialogRef}
-          className="relative w-full max-w-95 rounded-[20px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--card-surface,var(--surface)) px-[clamp(20px,6vw,28px)] pt-7 pb-6 text-(--text) animate-in zoom-in-95 duration-150"
+          className="relative max-h-full w-full max-w-95 overflow-y-auto overscroll-contain rounded-[20px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--card-surface,var(--surface)) px-[clamp(20px,6vw,28px)] pt-7 pb-6 text-(--text) animate-in zoom-in-95 duration-150"
           style={{
             boxShadow: "var(--card-floating-shadow,var(--card-shadow))",
           }}
-          onClick={(event) => event.stopPropagation()}
         >
           <button
-            ref={closeBtnRef}
             type="button"
             className={cn(loginCardCornerButtonClasses, "right-3.5")}
             onClick={dismissModal}
@@ -383,18 +331,20 @@ export function ConfirmActionModal({
   return createPortal(
     <ModalOverlay
       tone="page"
-      className="overscroll-contain"
-      onClick={dismissModal}
+      className={cn("overscroll-contain", overlayClassName)}
+      onClose={dismissModal}
+      dismissThenRef={dismissThenRef}
       role={alert ? "alertdialog" : "dialog"}
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
     >
       <div
-        ref={dialogRef}
-        className="relative max-h-full w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150 sm:p-6"
+        className={cn(
+          "relative max-h-full w-full overflow-y-auto overscroll-contain rounded-2xl border border-(--border) bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150 sm:p-6",
+          size === "wide" ? "max-w-4xl" : "max-w-md",
+        )}
         style={{ boxShadow: "var(--card-floating-shadow,var(--card-shadow))" }}
-        onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)] pb-4">
           <div className="flex min-w-0 items-center gap-3">
@@ -413,7 +363,6 @@ export function ConfirmActionModal({
           </div>
 
           <button
-            ref={closeBtnRef}
             type="button"
             className={CONFIRM_CLOSE_BUTTON_CLASS}
             onClick={dismissModal}

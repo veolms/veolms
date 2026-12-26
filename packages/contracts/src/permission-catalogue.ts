@@ -327,6 +327,11 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "Reply to learners, leave internal notes and change a report's status.",
         ["support.read"],
       ),
+      entry(
+        "whatsapp.answer",
+        "Answer WhatsApp",
+        "Read and answer the people who write to your WhatsApp number. Shows their mobile numbers.",
+      ),
     ],
   },
   {
@@ -524,6 +529,11 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "link.manage",
         "Manage links",
         "Create, edit and remove short links on the site's own domain.",
+      ),
+      entry(
+        "marketing.manage",
+        "Send marketing emails",
+        "Write and send emails to students, run automations and see their results.",
       ),
     ],
   },

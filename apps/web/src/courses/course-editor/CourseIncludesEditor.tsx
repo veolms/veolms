@@ -391,7 +391,7 @@ export function CourseIncludesEditor({
                     type="button"
                     disabled={ownOptionsQuery.isFetching}
                     onClick={() => void ownOptionsQuery.refetch()}
-                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[calc(0.78rem*var(--le-scale,1))] font-bold text-(--accent) max-sm:h-11 disabled:opacity-50"
+                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[calc(0.78rem*var(--le-scale,1))] font-bold text-(--accent-ink,var(--accent)) max-sm:h-11 disabled:opacity-50"
                   >
                     Try again
                   </button>
@@ -557,7 +557,7 @@ export function CourseIncludesEditor({
             type="button"
             disabled={busy || ownFull}
             onClick={() => openForm()}
-            className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed whitespace-nowrap max-sm:h-11 border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))] text-[calc(0.84rem*var(--le-scale,1))] font-bold text-(--accent) transition-colors hover:border-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed whitespace-nowrap max-sm:h-11 border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))] text-[calc(0.84rem*var(--le-scale,1))] font-bold text-(--accent-ink,var(--accent)) transition-colors hover:border-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Plus size={15} weight="bold" />
             {ownFull
@@ -584,7 +584,7 @@ export function CourseIncludesEditor({
               type="button"
               disabled={failedRestore.retrying || busy}
               onClick={failedRestore.onRetry}
-              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[calc(0.82rem*var(--le-scale,1))] font-bold text-(--accent) max-sm:h-11 disabled:opacity-50"
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg border-none bg-transparent px-2 text-[calc(0.82rem*var(--le-scale,1))] font-bold text-(--accent-ink,var(--accent)) max-sm:h-11 disabled:opacity-50"
             >
               {failedRestore.retrying ? "Putting back…" : "Try again"}
             </button>
@@ -671,7 +671,7 @@ export function CourseIncludesEditor({
                     {item.isPendingCreation ? (
                       <CircleNotch
                         size={16}
-                        className="animate-spin text-(--accent)"
+                        className="animate-spin text-(--accent-ink,var(--accent))"
                       />
                     ) : null}
                     <button
@@ -783,14 +783,14 @@ function OptionChip({
       {pending ? (
         <CircleNotch
           size={14}
-          className="shrink-0 animate-spin text-(--accent)"
+          className="shrink-0 animate-spin text-(--accent-ink,var(--accent))"
           aria-hidden
         />
       ) : picked ? (
         <Check
           size={14}
           weight="bold"
-          className="shrink-0 text-(--accent)"
+          className="shrink-0 text-(--accent-ink,var(--accent))"
           aria-hidden
         />
       ) : (

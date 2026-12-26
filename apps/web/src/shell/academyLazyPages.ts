@@ -15,7 +15,6 @@ import {
   notificationsPageBody,
   ordersPageBody,
   platformPageBody,
-  studentDetailsPageBody,
   studentsPageBody,
   teamPageBody,
 } from "../routing/staffPageBodies";
@@ -91,6 +90,9 @@ export const loadMobileMenuDrawerModule = () =>
     drawerTitleBody.preload(),
     drawerDescriptionBody.preload(),
   ]);
+/** Everything the phone's "You" sheet renders: the drawer and the menu. */
+export const loadMobileSheetModules = () =>
+  Promise.all([loadMobileMenuDrawerModule(), loadProfileMenuModule()]);
 export const Drawer = drawerBody.Body;
 export const DrawerContent = drawerContentBody.Body;
 export const DrawerTitle = drawerTitleBody.Body;
@@ -162,7 +164,6 @@ export const QuizDirectAttemptPage = lazy(() =>
   })),
 );
 export const StudentsPage = studentsPageBody.Body;
-export const StudentDetailsPage = studentDetailsPageBody.Body;
 export const ProgressPage = lazy(() =>
   import("../progress/ProgressPage").then((module) => ({
     default: module.ProgressPage,
@@ -174,24 +175,14 @@ export const PublicProfilePageRoute = lazy(() =>
   })),
 );
 export const PlatformPage = platformPageBody.Body;
-export const CouponBuilderPage = lazy(() =>
-  import("../coupons/CouponBuilderPage").then((module) => ({
-    default: module.CouponBuilderPage,
-  })),
-);
-export const CouponsAccessDenied = lazy(() =>
-  import("../coupons/CouponsAccessDenied").then((module) => ({
-    default: module.CouponsAccessDenied,
-  })),
-);
-export const WorkshopBuilderPage = lazy(() =>
-  import("../workshops/WorkshopBuilderPage").then((module) => ({
-    default: module.WorkshopBuilderPage,
-  })),
-);
 export const WorkshopsAccessDenied = lazy(() =>
   import("../workshops/WorkshopsAccessDenied").then((module) => ({
     default: module.WorkshopsAccessDenied,
+  })),
+);
+export const MarketingPage = lazy(() =>
+  import("../marketing/MarketingPage").then((module) => ({
+    default: module.MarketingPage,
   })),
 );
 export const WorkshopsHome = lazy(() =>

@@ -4,10 +4,9 @@ import { CourseCatalogueLoadingSkeleton } from "../courses/CourseCatalogueSkelet
 import { CreatorDashboardSkeleton } from "../home/creator/CreatorDashboardSkeleton";
 import { CouponsTableLoadingRows } from "../coupons/CouponsTableLoadingRows";
 import { LoadingRows } from "../components/analytics/StatTiles";
+import { MarketingPageSkeleton } from "../marketing/MarketingSkeletons";
 import { AnalyticsPageLoading } from "../analytics/AnalyticsPageChrome";
 import { ProgressPageSkeleton } from "../progress/ProgressPageSkeleton";
-import { QuizAuthoringLoadingSkeleton } from "../quizzes/QuizAuthoringLoadingSkeleton";
-import { StudentDetailsSkeleton } from "../students/StudentDetailsSkeleton";
 import { StudentsTableSkeleton } from "../students/StudentsTableSkeleton";
 import { CourseEditorRouteFallback } from "../shell/academyPageFallbacks";
 
@@ -40,12 +39,8 @@ export function AcademyRouteSkeleton({
     return <CouponsTableLoadingRows />;
   }
 
-  if (page === "quizzes") {
+  if (page === "quizzes" || (page === "quiz-builder" && quizId)) {
     return <LoadingRows />;
-  }
-
-  if (page === "quiz-builder" && quizId) {
-    return <QuizAuthoringLoadingSkeleton />;
   }
 
   if (page === "analytics") {
@@ -54,12 +49,12 @@ export function AcademyRouteSkeleton({
     return <AnalyticsPageLoading isAdmin={isAdmin} tab={analyticsTab} />;
   }
 
-  if (page === "students") {
+  if (page === "students" || page === "student-details") {
     return <StudentsTableSkeleton />;
   }
 
-  if (page === "student-details") {
-    return <StudentDetailsSkeleton />;
+  if (page === "marketing") {
+    return <MarketingPageSkeleton />;
   }
 
   if (page === "progress") {
@@ -80,7 +75,10 @@ export function AcademyRouteSkeleton({
       role="status"
       aria-label="Loading page"
     >
-      <CircleNotch size={26} className="animate-spin text-(--accent)" />
+      <CircleNotch
+        size={26}
+        className="animate-spin text-(--accent-ink,var(--accent))"
+      />
     </div>
   );
 }

@@ -3,8 +3,8 @@ import { isOpenEndedSession, type WorkshopHomeCard } from "@veolms/contracts";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
-import { XIcon as X } from "@phosphor-icons/react/X";
 
+import { PageTopBar, PulsePill } from "../../components/PageTopBar";
 import { liveClassPath } from "../../live/liveClassLink";
 import type { NavigateTo } from "../../routing/navigation";
 import { useWorkshopHomeList } from "../../services/workshops";
@@ -55,38 +55,40 @@ function StatusPill({
   card,
   timeZone,
   now,
+  short,
 }: {
   card: WorkshopHomeCard;
   timeZone: string;
   now: number;
+  /** A phone: "Dec 24" instead of the whole date, room for the title. */
+  short: boolean;
 }) {
   if (card.state === "live") {
-    return (
-      <span className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md bg-rose-600 px-2 text-[11px] font-bold tracking-wider text-white uppercase">
-        <span className="relative inline-flex size-1.5">
-          <span className="absolute inset-0 animate-ping rounded-full bg-white opacity-70 motion-reduce:animate-none" />
-          <span className="relative size-1.5 rounded-full bg-white" />
-        </span>
-        Live
-      </span>
-    );
+    return <PulsePill live>Live</PulsePill>;
   }
   const start = formatSessionTime(card.startsAt, timeZone);
   const today =
     dayKey(card.startsAt, timeZone) ===
     dayKey(new Date(now).toISOString(), timeZone);
+  const day = short
+    ? new Date(card.startsAt).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        timeZone,
+      })
+    : formatSessionDay(card.startsAt, timeZone);
   const label =
     card.state === "join_open"
       ? `Starts ${formatCountdown(card.startsAt, now)}`
       : today
         ? `Today ${start}`
-        : `${formatSessionDay(card.startsAt, timeZone)}, ${start}`;
+        : `${day}, ${start}`;
   return (
     <span
       className={`inline-flex h-6 shrink-0 items-center rounded-md px-2 text-[12px] font-semibold whitespace-nowrap ${
         card.state === "join_open"
-          ? "bg-emerald-500/15 text-emerald-600"
-          : "bg-(--accent)/12 text-(--accent)"
+          ? "bg-emerald-500/15 text-emerald-500"
+          : "bg-(--accent)/12 text-(--accent-ink,var(--accent))"
       }`}
     >
       {label}
@@ -201,29 +203,15 @@ export function LearnerWorkshopStrip({
 
   return (
     <section aria-label="Your workshops" className="w-full min-w-0">
-      <div
-        className={`flex h-13 min-w-0 items-center gap-2 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] pr-2 pl-1.5 sm:gap-3 sm:pr-4 sm:pl-3 ${
-          card.state === "live"
-            ? "bg-[color-mix(in_srgb,#e11d48_10%,var(--surface))]"
-            : "bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))]"
-        }`}
-      >
-        <button
-          type="button"
-          onClick={close}
-          aria-label="Close"
-          className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-(--text)"
-        >
-          <X size={15} weight="bold" />
-        </button>
-        <StatusPill card={card} timeZone={timeZone} now={now} />
+      <PageTopBar live={card.state === "live"} onClose={close}>
+        <StatusPill card={card} timeZone={timeZone} now={now} short={phone} />
         <a
           href={href}
           onClick={open}
           aria-live="polite"
           className="flex min-w-0 flex-1 items-center gap-2.5"
         >
-          <span className="truncate text-[15px] font-semibold text-(--text) hover:underline sm:text-base">
+          <span className="line-clamp-2 text-[13px] leading-tight font-semibold text-(--text) hover:underline sm:line-clamp-1 sm:text-base">
             {card.title}
           </span>
           <span className="hidden min-w-0 shrink items-center gap-1.5 text-[13px] text-(--muted) md:inline-flex">
@@ -264,7 +252,7 @@ export function LearnerWorkshopStrip({
           </div>
         ) : null}
         <BarAction card={card} href={href} onOpen={open} short={phone} />
-      </div>
+      </PageTopBar>
     </section>
   );
 }

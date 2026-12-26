@@ -29,6 +29,7 @@ export type ShellPage =
   | "courses"
   | "coupons"
   | "coupon-builder"
+  | "marketing"
   | "workshops"
   | "workshop-builder"
   | "workshops-browse"
@@ -586,6 +587,12 @@ export const routeDescriptors = {
     title: "Chats",
     description: "Course groups, team groups and private chats.",
   },
+  "chat-whatsapp": {
+    kind: "shell",
+    page: "extension",
+    title: "Chats",
+    description: "Answer the people who write to your WhatsApp number.",
+  },
   // Coding practice: pages that render their own route inside the shell.
   // /practice itself forwards to the practice section of Progress.
   practice: {
@@ -605,6 +612,118 @@ export const routeDescriptors = {
     page: "extension",
     title: "Coding practice",
     description: "Solve a coding question in the browser.",
+  },
+  marketing: {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Marketing",
+    description: "Reach your students by email and WhatsApp.",
+  },
+  "marketing-leads": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Email leads",
+    description: "People who clicked and haven't bought since.",
+  },
+  "marketing-new": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Create campaign",
+    description: "Write to your students by email or WhatsApp.",
+  },
+  "marketing-links": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Links",
+    description: "Short links to share, and what came of them.",
+  },
+  "marketing-analytics": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Marketing analytics",
+    description: "How your email and WhatsApp campaigns are doing.",
+  },
+  "marketing-templates": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Email templates",
+    description: "Emails kept to use again.",
+  },
+  "marketing-template": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Email template",
+    description: "One email template: its words and look.",
+  },
+  "marketing-automations": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Automations",
+    description: "Emails that send themselves at the right moment.",
+  },
+  "marketing-email": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Email",
+    description: "Write, send and follow one marketing email.",
+  },
+  "marketing-automation": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Automation",
+    description: "One automatic email: its words, timing and results.",
+  },
+  "marketing-whatsapp": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp campaigns",
+    description: "Send offers and updates to students on WhatsApp.",
+  },
+  "marketing-whatsapp-leads": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp leads",
+    description: "People who clicked or replied and haven't bought since.",
+  },
+  "marketing-whatsapp-message": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp campaign",
+    description: "Write, send and follow one WhatsApp campaign.",
+  },
+  "marketing-whatsapp-templates": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp templates",
+    description: "The message templates Meta has checked, and their status.",
+  },
+  "marketing-whatsapp-template-new": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Create a WhatsApp template",
+    description: "Write a message template and send it to Meta to be checked.",
+  },
+  "marketing-whatsapp-template": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp template",
+    description: "One message template: its words, status and quality.",
   },
   "support-inbox": {
     kind: "shell",
@@ -647,6 +766,22 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   team: "/team",
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
+  marketing: "/marketing",
+  "marketing-new": "/marketing/new",
+  "marketing-links": "/marketing/links",
+  "marketing-analytics": "/marketing/analytics",
+  "marketing-templates": "/marketing/templates",
+  "marketing-template": "/marketing/templates/:templateId",
+  "marketing-automations": "/marketing/automations",
+  "marketing-leads": "/marketing/leads",
+  "marketing-email": "/marketing/emails/:emailId",
+  "marketing-automation": "/marketing/automations/:automationKey",
+  "marketing-whatsapp": "/marketing/whatsapp",
+  "marketing-whatsapp-leads": "/marketing/whatsapp/leads",
+  "marketing-whatsapp-message": "/marketing/whatsapp/messages/:campaignId",
+  "marketing-whatsapp-templates": "/marketing/whatsapp/templates",
+  "marketing-whatsapp-template-new": "/marketing/whatsapp/templates/new",
+  "marketing-whatsapp-template": "/marketing/whatsapp/templates/:templateId",
   "workshop-create": "/workshops/new",
   "workshop-edit": "/workshops/:workshopId/edit",
   workshops: "/workshops",
@@ -719,6 +854,22 @@ const canonicalPathsByRouteId = {
   "platform-legal": "/platform/legal",
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
+  marketing: "/marketing",
+  "marketing-new": "/marketing/new",
+  "marketing-links": "/marketing/links",
+  "marketing-analytics": "/marketing/analytics",
+  "marketing-templates": "/marketing/templates",
+  "marketing-template": "/marketing/templates/:templateId",
+  "marketing-automations": "/marketing/automations",
+  "marketing-leads": "/marketing/leads",
+  "marketing-email": "/marketing/emails/:emailId",
+  "marketing-automation": "/marketing/automations/:automationKey",
+  "marketing-whatsapp": "/marketing/whatsapp",
+  "marketing-whatsapp-leads": "/marketing/whatsapp/leads",
+  "marketing-whatsapp-message": "/marketing/whatsapp/messages/:campaignId",
+  "marketing-whatsapp-templates": "/marketing/whatsapp/templates",
+  "marketing-whatsapp-template-new": "/marketing/whatsapp/templates/new",
+  "marketing-whatsapp-template": "/marketing/whatsapp/templates/:templateId",
   "workshop-create": "/workshops/new",
   "workshop-edit": "/workshops/:workshopId/edit",
   workshops: "/workshops",
@@ -739,6 +890,7 @@ const canonicalPathsByRouteId = {
   "support-new": "/support/new",
   certificates: "/certificates",
   chat: "/chat",
+  "chat-whatsapp": "/chat/whatsapp",
   practice: "/practice",
   reviews: "/reviews",
   quizzes: "/quizzes",
@@ -912,6 +1064,40 @@ export const getEffectiveRouteId = (
       : "home-fallback";
   }
 
+  if (routeId === "marketing-email") {
+    return /^\/marketing\/emails\/[0-9a-f-]{36}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-template") {
+    return /^\/marketing\/templates\/[0-9a-f-]{36}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-whatsapp-message") {
+    return /^\/marketing\/whatsapp\/messages\/[0-9a-f-]{36}$/.test(
+      normalizedPath,
+    )
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-whatsapp-template") {
+    return /^\/marketing\/whatsapp\/templates\/[0-9a-f-]{36}$/.test(
+      normalizedPath,
+    )
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-automation") {
+    return /^\/marketing\/automations\/[a-z_]{3,40}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
   if (routeId === "coupon-edit") {
     return /^\/coupons\/[^/]+$/.test(normalizedPath)
       ? routeId
@@ -972,8 +1158,14 @@ export const getEffectiveRouteId = (
       : "home-fallback";
   }
 
+  if (routeId === "chat-whatsapp") {
+    return /^\/chat\/whatsapp(?:\/[0-9a-f-]{36})?$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
   if (routeId === "tasks") {
-    return /^\/tasks(?:\/\d{1,18})?$/.test(normalizedPath)
+    return /^\/tasks(?:\/(?:\d{1,18}|new))?$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }

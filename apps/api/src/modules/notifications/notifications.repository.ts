@@ -10,6 +10,7 @@ import type {
   NotificationDeliveryLane,
   NotificationDeliveryTable,
 } from "@veolms/database";
+import { QUIET_HOURS_URGENT_TYPES } from "@veolms/contracts";
 import { sql, type Kysely, type Selectable } from "kysely";
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
 import { escapeLikePattern } from "../../lib/like-pattern.ts";
@@ -197,6 +198,24 @@ export async function markUnread(
     .executeTakeFirst();
 }
 
+/** One thing was dealt with for all of these people: its notices are read. */
+export async function markLinkRead(
+  database: DatabaseExecutor,
+  userIds: readonly string[],
+  type: string,
+  deepLink: string,
+): Promise<void> {
+  if (!userIds.length) return;
+  await database
+    .updateTable("notifications")
+    .set({ read_at: new Date() })
+    .where("recipient_user_id", "in", userIds)
+    .where("type", "=", type)
+    .where("deep_link", "=", deepLink)
+    .where("read_at", "is", null)
+    .execute();
+}
+
 export async function markAllRead(
   database: DatabaseExecutor,
   userId: string,
@@ -334,6 +353,7 @@ export async function createNotification(
       title: input.title,
       body: input.body,
       deep_link: input.deepLink,
+      breaks_quiet_hours: QUIET_HOURS_URGENT_TYPES.includes(input.type),
       read_at: null,
       archived_at: null,
     })
@@ -355,6 +375,25 @@ export async function createNotification(
     .where("type", "=", input.type)
     .executeTakeFirstOrThrow();
   return existing.id;
+}
+
+/** Which of these people were sent a calendar entry for this workshop. */
+export async function listCalendarInvitedUserIds(
+  database: DatabaseExecutor,
+  workshopId: string,
+  userIds: readonly string[],
+): Promise<Set<string>> {
+  const rows = await database
+    .selectFrom("notification_deliveries as d")
+    .innerJoin("notifications as n", "n.id", "d.notification_id")
+    .select("n.recipient_user_id")
+    .distinct()
+    .where("n.recipient_user_id", "in", [...userIds])
+    .where("d.channel", "=", "email")
+    .where("d.status", "=", "sent")
+    .where(sql<string>`d.payload->'calendar'->>'workshopId'`, "=", workshopId)
+    .execute();
+  return new Set(rows.map((row) => row.recipient_user_id));
 }
 
 export async function createDelivery(
@@ -436,6 +475,9 @@ export async function claimEmailDeliveries(
       : holdScheduleUserIds.length > 0
         ? sql<boolean>`n.recipient_user_id = any(${holdScheduleUserIds}::uuid[])`
         : sql<boolean>`false`;
+  // A row saved with the database's now() has microseconds and `now` whole
+  // milliseconds: due means saved before the next millisecond.
+  const dueBefore = new Date(input.now.getTime() + 1);
   return await database.transaction().execute(async (transaction) => {
     // One lane at a time: transactional mail first, bulk mail behind it and
     // capped, so a course-wide notice can never hold up a receipt.
@@ -462,6 +504,7 @@ export async function claimEmailDeliveries(
               select 1
               from notifications n
               where n.id = notification_deliveries.notification_id
+                and not n.breaks_quiet_hours
                 and (
                   exists (
                     select 1
@@ -502,7 +545,7 @@ export async function claimEmailDeliveries(
           expression.or([
             expression.and([
               expression("status", "=", "pending"),
-              expression("next_attempt_at", "<=", input.now),
+              expression("next_attempt_at", "<", dueBefore),
             ]),
             expression.and([
               expression("status", "=", "processing"),

@@ -37,11 +37,13 @@ import {
   useHaptics,
   useNativeMediaScreenHandlers,
   useNativeMediaVolume,
+  useNowPlaying,
 } from "../../native-bridge";
 import { readLearningPreferences } from "../../settings/settingsPreferences";
 import { LessonAmbientProjection } from "./LessonAmbientProjection";
 import { LessonAudioArtwork } from "./LessonAudioArtwork";
 import { LessonTroubleIllustration } from "./LessonTroubleIllustration";
+import { useLastingPlaybackFailure } from "./useLastingPlaybackFailure";
 import { useMiniPlayerSwipeVolume } from "./useMiniPlayerSwipeVolume";
 import type { SubscribeOutsideFraction } from "./useLearningMiniPlayerGestures";
 import {
@@ -67,6 +69,7 @@ import {
   lessonReadingShellClasses,
 } from "./LessonReadingStage";
 import { parseLessonMediaReading } from "../lessonWithoutVideo";
+import type { RefusedPrompts } from "./LessonMediaStage";
 import {
   LessonReadingFullscreenControls,
   LessonReadingNavigationControls,
@@ -98,6 +101,7 @@ import {
   writeVolumePreference,
 } from "./lessonPlayerPersistence";
 import { createLearningLessonVideoSource } from "./lessonVideoSource";
+import { showOriginalThumbnail } from "../../courses/courseMedia";
 import { claimNumberKeysForVideo } from "../../keyboardShortcuts";
 import {
   MINI_PLAYER_THEME,
@@ -236,7 +240,13 @@ export interface LessonVideoPlayerProps {
   description?: string | null;
   lessonTitle: string;
   lessonId?: string | number;
+  /**
+   * With it the lesson is named in the phone's media controls (see
+   * useNowPlaying); the editor's preview player leaves it out.
+   */
   courseTitle?: string;
+  /** The picture in those media controls. */
+  coverArtUrl?: string;
   lessonIndex?: number;
   totalLessons?: number;
   theaterMode: boolean;
@@ -347,6 +357,7 @@ export interface LessonVideoPlayerProps {
     message: string;
     actionLabel: string;
     onAction?: () => void;
+    refusedPrompts?: RefusedPrompts;
     /** Shown as the heading in place of the one the kind would get. */
     title?: string;
     /** A way out to another page, shown under the action. */
@@ -516,6 +527,8 @@ function LessonPictureBackdrop({
       {src ? (
         <>
           <img
+            // A new element for a new picture: a failed one stays hidden.
+            key={src}
             src={src}
             alt=""
             decoding="async"
@@ -523,7 +536,8 @@ function LessonPictureBackdrop({
             // message; the shade below keeps the message readable.
             className="size-full scale-105 object-cover opacity-70 blur-[3px]"
             onError={(event) => {
-              event.currentTarget.hidden = true;
+              if (!showOriginalThumbnail(event.currentTarget))
+                event.currentTarget.hidden = true;
             }}
           />
           <span className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgb(0_0_0/0.62)_0,rgb(0_0_0/0.32)_55%,rgb(0_0_0/0.6)_100%)] [img[hidden]+&]:hidden" />
@@ -555,6 +569,7 @@ export function LessonVideoPlayer({
   courseLessonsVideoWidthPercent = 60,
   chaptersPanelHost,
   courseTitle,
+  coverArtUrl,
   engineFactory,
   audioOnly = false,
   audioAnalysable = false,
@@ -807,6 +822,7 @@ export function LessonVideoPlayer({
         : protectedPlayback,
       segmentToken: playbackBootstrap?.segmentToken,
       segmentTokenExpiresAt: playbackBootstrap?.segmentTokenExpiresAt,
+      pathToken: playbackBootstrap?.pathToken,
       inlinedMasterManifest: playbackBootstrap?.inlinedMasterManifest,
       subtitles: playbackBootstrap?.subtitles,
       refreshSegmentToken:
@@ -865,6 +881,27 @@ export function LessonVideoPlayer({
         !playbackUnavailableMessage &&
         (playbackBootstrapPending || !playbackMedia.src)));
   const playbackPaused = playbackSuspended || holdingPreviousLesson;
+
+  const { failed: videoFailed, noteEvent: notePlaybackFailure } =
+    useLastingPlaybackFailure(mediaKey);
+  // A lesson that cannot play here (locked, a reading, failed) names nothing.
+  // One still being fetched, or whose course (and so its title) is, leaves the
+  // lesson before it named: "no video" is not the end then, as it can still
+  // turn out to be an audio lesson.
+  useNowPlaying(
+    !courseTitle ||
+      playbackAccessError ||
+      (playbackUnavailableMessage && !playbackBootstrapPending) ||
+      videoFailed
+      ? null
+      : playbackBootstrapPending || !playbackMedia.src || !lessonTitle
+        ? undefined
+        : {
+            title: lessonTitle,
+            subtitle: courseTitle,
+            artworkUrl: coverArtUrl,
+          },
+  );
   // Read by the player's events, which can arrive (the new lesson loading)
   // before the callback that handles them is replaced.
   const holdingPlaybackRef = useRef(holdingPreviousLesson);
@@ -1100,6 +1137,7 @@ export function LessonVideoPlayer({
     (event: VideoPlayerEvent) => {
       trackWatchTime(event);
       playbackTelemetry.handle(event);
+      notePlaybackFailure(event);
       if (event.type === "fullscreenchange") {
         setPlayerFullscreen(event.detail.active);
       }
@@ -1480,6 +1518,7 @@ export function LessonVideoPlayer({
       finishMiniPlayerRestore,
       swipeHeldVolumeRef,
       mediaKey,
+      notePlaybackFailure,
       playbackTelemetry,
       onLessonEnded,
       onProgressChange,
@@ -2022,6 +2061,7 @@ export function LessonVideoPlayer({
             clearBottom
             lessonTitle={lessonTitle}
             courseTitle={courseTitle}
+            refusedPrompts={playbackAccessError?.refusedPrompts}
             controlsHidden={readingControlsHidden}
             onTap={toggleReadingControls}
           />
@@ -2242,6 +2282,7 @@ export function LessonVideoPlayer({
       >
         {media.thumbnailSrc ? (
           <img
+            key={media.thumbnailSrc}
             src={media.thumbnailSrc}
             alt=""
             decoding="async"
@@ -2250,7 +2291,8 @@ export function LessonVideoPlayer({
               playbackUnavailableMessage && "opacity-30",
             )}
             onError={(event) => {
-              event.currentTarget.hidden = true;
+              if (!showOriginalThumbnail(event.currentTarget))
+                event.currentTarget.hidden = true;
             }}
           />
         ) : null}
@@ -2451,7 +2493,11 @@ export function LessonVideoPlayer({
           ? `${MINI_PLAYER_VIDEO_CORNERS_CLASS} !shadow-none`
           : fullscreenCoursePanelActive
             ? cn(
-                "border-0 !h-auto !max-h-full !w-(--learning-fullscreen-video-width) !max-w-none !translate-x-(--learning-fullscreen-video-offset-x) !shrink-0 !rounded-none !shadow-none [[data-fullscreen-lessons-beside=wide]_&]:!h-full [[data-fullscreen-lessons-beside=wide]_&]:!aspect-auto",
+                "border-0 !aspect-video !h-auto !max-h-full !w-(--learning-fullscreen-video-width) !max-w-none !translate-x-(--learning-fullscreen-video-offset-x) !shrink-0 !rounded-none !shadow-none [[data-fullscreen-lessons-beside=wide]_&]:!h-full [[data-fullscreen-lessons-beside=wide]_&]:!aspect-auto",
+                // `!aspect-video`: a real full screen sets `aspect-ratio: auto`
+                // on the player (player.css), which with `!h-auto` left it
+                // no height at all: the video and its controls vanished once
+                // the lessons opened. The wide layout below sets its own.
                 // Full screen with the lessons beside it, the video's pane
                 // is taller than the picture: with ambient mode on, the
                 // bands above and below it show the glow behind (the

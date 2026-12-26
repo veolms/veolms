@@ -33,6 +33,7 @@ import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/Warnin
 import type { NavigateTo } from "../routing/navigation";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
 import {
+  coursesService,
   useCourseEditor,
   useCoursePreview,
   useCourseValidation,
@@ -40,6 +41,8 @@ import {
   useUpdateCourseBasics,
 } from "../services/courses";
 import { CourseBannerUpload } from "./course-editor/CourseBannerUpload";
+import { CourseCoverArtUpload } from "./course-editor/CourseCoverArtUpload";
+import type { CoursePictureSave } from "./course-editor/CoursePictureUpload";
 import { isBasicsMetaEqual } from "./course-editor/basicsState";
 import { useCourseThumbnailUpload } from "./course-edit/useCourseThumbnailUpload";
 import { AddSectionButton } from "./course-edit/AddSectionButton";
@@ -343,36 +346,49 @@ function CourseEditorPage({
     thumbnailRequestIdRef,
     thumbnailMountedRef,
     flushBasicsPersistence: () => flushBasicsPersistence(),
-    saveThumbnailMediaId: async (courseId, thumbnailMediaId) => {
-      // A thumbnail removal still in its Undo wait goes first, so it cannot
-      // clear the new thumbnail after it is saved.
-      await delayedRemoval.flush();
-      const updated = await updateBasicsMutation.mutateAsync({
-        id: courseId,
-        payload: { thumbnailMediaId, version: courseVersionRef.current },
-      });
-      setCourseVersion(updated.version);
-      courseVersionRef.current = updated.version;
-    },
+    saveThumbnailMediaId: (courseId, mediaId) =>
+      savePictureMediaId("thumbnailMediaId", { courseId, mediaId }),
   });
 
-  async function saveBannerMediaId(
-    bannerMediaId: string | null,
-  ): Promise<number> {
-    const targetCourseId = currentCourseIdRef.current || currentCourseId;
-    if (!targetCourseId) {
-      throw new Error("Save the course title before adding a banner.");
-    }
+  // Pictures are saved one after another: two that finish uploading together
+  // would send the same version, and the second would be refused.
+  const pictureSavesRef = useRef<Promise<unknown>>(Promise.resolve());
+  function afterOtherPictures<T>(save: () => Promise<T>): Promise<T> {
+    const saving = pictureSavesRef.current.then(save);
+    pictureSavesRef.current = saving.catch(() => undefined);
+    return saving;
+  }
+
+  async function savePictureMediaId(
+    field: "thumbnailMediaId" | "bannerMediaId" | "coverArtMediaId",
+    { courseId, mediaId, removes }: CoursePictureSave,
+  ): Promise<void> {
     // A removal still in its Undo wait goes first, so it cannot clear the
-    // new banner after it is saved.
-    if (bannerMediaId !== null) await delayedRemoval.flush();
-    const updated = await updateBasicsMutation.mutateAsync({
-      id: targetCourseId,
-      payload: { bannerMediaId, version: courseVersionRef.current },
+    // new picture after it is saved.
+    if (mediaId !== null) await delayedRemoval.flush();
+    await afterOtherPictures(async () => {
+      // This page stays while another course is opened in it, so by now it
+      // may hold that course's version. The picture's own course is asked
+      // then. A removal always asks it: a picture it got in the meantime is
+      // not taken away.
+      const isOpen = () => currentCourseIdRef.current === courseId;
+      let version = courseVersionRef.current;
+      if (removes || !isOpen()) {
+        const { course } = await coursesService.getCourseEditor(courseId);
+        if (removes && course[field] !== removes) {
+          if (isOpen()) await refetchEditor();
+          return;
+        }
+        version = course.version;
+      }
+      const updated = await updateBasicsMutation.mutateAsync({
+        id: courseId,
+        payload: { [field]: mediaId, version },
+      });
+      if (!isOpen()) return;
+      setCourseVersion(updated.version);
+      courseVersionRef.current = updated.version;
     });
-    setCourseVersion(updated.version);
-    courseVersionRef.current = updated.version;
-    return updated.version;
   }
 
   const triggerThumbnailUpload = () => {
@@ -917,8 +933,6 @@ function CourseEditorPage({
     triggerPublishSavedBriefly,
     publishOverallStatus,
   } = usePublishStatus({
-    isPreviewModalOpen,
-    setIsPreviewModalOpen,
     isSavingPublish,
   });
 
@@ -2040,12 +2054,26 @@ function CourseEditorPage({
         removeLater={removeBasicsLater}
         bannerUpload={
           <CourseBannerUpload
+            // Another course's row starts anew.
+            key={`banner-${currentCourseId}`}
             courseId={currentCourseId}
             disabled={!isDownstreamUnlocked || isBasicsSaving}
-            serverBannerMediaId={editorData?.course.bannerMediaId}
-            serverBannerUrl={editorData?.course.bannerUrl}
+            serverMediaId={editorData?.course.bannerMediaId}
+            serverUrl={editorData?.course.bannerUrl}
             flushBasicsPersistence={flushBasicsPersistence}
-            saveBannerMediaId={saveBannerMediaId}
+            saveMediaId={(save) => savePictureMediaId("bannerMediaId", save)}
+            removeLater={removeBasicsLater}
+          />
+        }
+        coverArtUpload={
+          <CourseCoverArtUpload
+            key={`cover-art-${currentCourseId}`}
+            courseId={currentCourseId}
+            disabled={!isDownstreamUnlocked || isBasicsSaving}
+            serverMediaId={editorData?.course.coverArtMediaId}
+            serverUrl={editorData?.course.coverArtUrl}
+            flushBasicsPersistence={flushBasicsPersistence}
+            saveMediaId={(save) => savePictureMediaId("coverArtMediaId", save)}
             removeLater={removeBasicsLater}
           />
         }
@@ -2459,6 +2487,7 @@ function CourseEditorPage({
                     ...ACCESS_RULES_PANEL,
                     node: (
                       <AccessRulesPanel
+                        linkedOnly={factPricing.linkedOnly}
                         accessRules={
                           // A length waiting for "Save access" is not live:
                           // the panel says what learners get now.

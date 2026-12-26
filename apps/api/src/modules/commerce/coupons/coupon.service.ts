@@ -5,15 +5,29 @@ import type {
   CouponDiscountRule,
   CouponListItem,
   CouponListResponse,
+  CouponSort,
   CreateCouponRequest,
   ListCouponsQuery,
   UpdateCouponRequest,
 } from "@veolms/contracts";
+import { matchesFuzzyText } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
-import { hasAcademyPermission } from "../../authorization/index.ts";
-import type { CourseService } from "../../courses/index.ts";
+import { isCursorUuid } from "../../../lib/keyset.ts";
+import {
+  createAuthorizationService,
+  hasAcademyPermission,
+} from "../../authorization/index.ts";
+import {
+  listPublishedCoursePrices,
+  type CourseService,
+} from "../../courses/index.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
 import * as couponRepo from "./coupon.repository.ts";
+import {
+  couponCoursePrices,
+  highestPercentOff,
+  ratesDiffer,
+} from "./course-savings.ts";
 
 /**
  * Discounts actually given are transacted money: redemption rows store the
@@ -30,6 +44,42 @@ export interface CouponActor {
 /** An admin of the academy (role "admin"), not any other team role. */
 function isAdmin(actor: CouponActor): boolean {
   return actor.roles.some((role) => role.toLowerCase() === "admin");
+}
+
+/**
+ * A role that reaches every course covers every coupon; anyone else manages
+ * only the coupons they created.
+ */
+async function canManageCoupon(
+  database: Kysely<Database>,
+  actorId: string,
+  coupon: { created_by: string | null },
+): Promise<boolean> {
+  return (
+    (await hasAcademyPermission(database, actorId, "coupon.manage")) ||
+    coupon.created_by === actorId
+  );
+}
+
+/**
+ * The id of the coupon with this code, when this person may manage it now:
+ * having created it is not enough without coupon.manage.
+ */
+export async function findManageableCouponId(
+  database: Kysely<Database>,
+  actorId: string,
+  code: string,
+): Promise<string | undefined> {
+  // As the coupon update route: an own-course role counts.
+  const { allowed } = await createAuthorizationService(database).check({
+    userId: actorId,
+    permission: "coupon.manage",
+  });
+  if (!allowed) return undefined;
+  const coupon = await couponRepo.findCouponByCode(database, code);
+  return coupon && (await canManageCoupon(database, actorId, coupon))
+    ? coupon.id
+    : undefined;
 }
 
 export interface CouponService {
@@ -50,37 +100,49 @@ export interface CouponService {
   deleteCoupon(id: string): Promise<void>;
 }
 
-interface DecodedCouponCursor {
-  createdAt: Date;
-  id: string;
+/** `[createdAt, id]`, then what the sort goes by first, if anything else. */
+function encodeCouponCursor(
+  sortBy: CouponSort,
+  row: {
+    id: string;
+    created_at: Date;
+    discount_value: number;
+    expires_at: Date;
+  },
+): string {
+  const place: unknown[] = [row.created_at.toISOString(), row.id];
+  if (sortBy === "discount_high") place.push(row.discount_value);
+  if (sortBy === "expiring_soon") place.push(row.expires_at.toISOString());
+  return Buffer.from(JSON.stringify(place), "utf8").toString("base64url");
 }
 
-function encodeCouponCursor(cursor: DecodedCouponCursor): string {
-  return Buffer.from(
-    JSON.stringify([cursor.createdAt.toISOString(), cursor.id]),
-    "utf8",
-  ).toString("base64url");
-}
-
-function decodeCouponCursor(value: string): DecodedCouponCursor {
+function decodeCouponCursor(
+  sortBy: CouponSort,
+  value: string,
+): couponRepo.CouponCursor {
+  const dateOf = (text: unknown) => {
+    const date = new Date(typeof text === "string" ? text : Number.NaN);
+    if (Number.isNaN(date.getTime())) throw new Error("Invalid date");
+    return date;
+  };
   try {
     const decoded: unknown = JSON.parse(
       Buffer.from(value, "base64url").toString("utf8"),
     );
-    if (
-      !Array.isArray(decoded) ||
-      decoded.length !== 2 ||
-      typeof decoded[0] !== "string" ||
-      typeof decoded[1] !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(
-        decoded[1],
-      )
-    ) {
-      throw new Error("Malformed cursor");
+    if (!Array.isArray(decoded)) throw new Error("Malformed cursor");
+    const [createdAt, id, sortedBy] = decoded as unknown[];
+    if (!isCursorUuid(id)) throw new Error("Malformed cursor");
+    const place = { createdAt: dateOf(createdAt), id };
+    if (sortBy === "discount_high") {
+      // The column is a 32-bit integer; the database fails on a larger number.
+      if (sortedBy !== (Number(sortedBy) | 0))
+        throw new Error("Malformed cursor");
+      return { ...place, discountValue: sortedBy as number };
     }
-    const createdAt = new Date(decoded[0]);
-    if (Number.isNaN(createdAt.getTime())) throw new Error("Invalid date");
-    return { createdAt, id: decoded[1] };
+    if (sortBy === "expiring_soon") {
+      return { ...place, expiresAt: dateOf(sortedBy) };
+    }
+    return place;
   } catch {
     throw new AppError(
       400,
@@ -181,8 +243,9 @@ export function createCouponService({
     actor: CouponActor,
     coupon: { id: string; created_by: string | null },
   ): Promise<void> {
-    if (await coversEveryCoupon(actor, "coupon.manage")) return;
-    if (coupon.created_by !== actor.id) throw couponNotFound(coupon.id);
+    if (!(await canManageCoupon(database, actor.id, coupon))) {
+      throw couponNotFound(coupon.id);
+    }
   }
 
   /**
@@ -255,6 +318,7 @@ export function createCouponService({
   function mapToCouponListItem(
     row: Awaited<ReturnType<typeof couponRepo.listCoupons>>[number],
     redemptionCount: number,
+    upToPercent: number | null,
   ): CouponListItem {
     return {
       id: row.id,
@@ -268,7 +332,50 @@ export function createCouponService({
       isActive: row.is_active,
       redemptionCount,
       createdAt: row.created_at,
+      upToPercent,
     };
+  }
+
+  /**
+   * The coupons a search finds, by the app's own search rule
+   * (`matchesFuzzyText`), which forgives a typo in a short code where the
+   * database's `word_similarity` does not.
+   * shortcut: reads every code and description, for up to a few thousand
+   * coupons; beyond that, search in the database.
+   */
+  async function findCouponIds(search: string, scope: couponRepo.CouponScope) {
+    const coupons = await couponRepo.listCouponSearchTexts(database, scope);
+    return coupons
+      .filter((coupon) =>
+        matchesFuzzyText(search, coupon.code, coupon.description),
+      )
+      .map((coupon) => coupon.id);
+  }
+
+  /** The highest saving of each coupon whose courses have different rates. */
+  async function highestSavings(
+    coupons: Awaited<ReturnType<typeof couponRepo.listCoupons>>,
+  ): Promise<Map<string, number | null>> {
+    const rules = await couponRepo.listCouponRules(
+      database,
+      coupons.map((coupon) => coupon.id),
+    );
+    const varied = coupons
+      .map((coupon) => ({
+        coupon,
+        own: rules.filter((rule) => rule.coupon_id === coupon.id),
+      }))
+      .filter(({ coupon, own }) => ratesDiffer(coupon, own));
+    if (varied.length === 0) return new Map();
+    const courses = await listPublishedCoursePrices(database);
+    return new Map(
+      // Courses only, as a link's offer says it: a bundle's rate is not what
+      // a visitor of the course list gets.
+      varied.map(({ coupon, own }) => [
+        coupon.id,
+        highestPercentOff(couponCoursePrices(coupon, own, courses)),
+      ]),
+    );
   }
 
   async function listCoupons(
@@ -276,53 +383,75 @@ export function createCouponService({
     query?: ListCouponsQuery,
   ): Promise<CouponListResponse> {
     const limit = query?.limit ?? 30;
-    const cursor = query?.cursor ? decodeCouponCursor(query.cursor) : undefined;
+    const sortBy = query?.sortBy ?? "newest";
+    const cursor = query?.cursor
+      ? decodeCouponCursor(sortBy, query.cursor)
+      : undefined;
     const createdBy = (await coversEveryCoupon(actor, "coupon.read"))
       ? undefined
       : actor.id;
 
-    // The summary describes the whole library, so only the first page
-    // carries it; later pages would recompute the same numbers.
-    const [rows, summary] = await Promise.all([
+    const scope = { courseId: query?.courseId, createdBy };
+    const filters = {
+      ...scope,
+      ids: query?.search ? await findCouponIds(query.search, scope) : undefined,
+      status: query?.status,
+      statuses: query?.statuses,
+      statusMode: query?.statusMode,
+      discountType: query?.discountType,
+      discountTypes: query?.discountTypes,
+      discountTypeMode: query?.discountTypeMode,
+    };
+    // One moment for the list and the counts, so they agree on each status.
+    const now = new Date();
+
+    // The counts describe the whole list and the whole library, so only the
+    // first page carries them; later pages would recompute the same numbers.
+    const [rows, matchingCount, summary] = await Promise.all([
       couponRepo.listCoupons(database, {
-        courseId: query?.courseId,
-        createdBy,
+        filters,
+        now,
+        sortBy,
+        reverse: query?.reverse,
         cursor,
         limit,
       }),
       cursor
         ? undefined
-        : couponRepo.getCouponOverallSummary(database, {
-            courseId: query?.courseId,
-            createdBy,
-          }),
+        : couponRepo.countMatchingCoupons(database, filters, now),
+      cursor
+        ? undefined
+        : couponRepo.getCouponOverallSummary(database, scope, now),
     ]);
 
     const hasMore = rows.length > limit;
     const pageRows = hasMore ? rows.slice(0, limit) : rows;
 
-    const counts = await couponRepo.listCouponRedemptionCounts(
-      database,
-      pageRows.map((row) => row.id),
-    );
+    const [counts, savings] = await Promise.all([
+      couponRepo.listCouponRedemptionCounts(
+        database,
+        pageRows.map((row) => row.id),
+      ),
+      highestSavings(pageRows),
+    ]);
     const redemptionCountById = new Map(
       counts.map((row) => [row.coupon_id, Number(row.redemption_count ?? 0)]),
     );
 
     const items = pageRows.map((row) =>
-      mapToCouponListItem(row, redemptionCountById.get(row.id) ?? 0),
+      mapToCouponListItem(
+        row,
+        redemptionCountById.get(row.id) ?? 0,
+        savings.get(row.id) ?? null,
+      ),
     );
     const lastRow = pageRows.at(-1);
 
     return {
       items,
       nextCursor:
-        hasMore && lastRow
-          ? encodeCouponCursor({
-              createdAt: lastRow.created_at,
-              id: lastRow.id,
-            })
-          : null,
+        hasMore && lastRow ? encodeCouponCursor(sortBy, lastRow) : null,
+      matchingCount,
       ...(summary
         ? {
             summary: {
@@ -352,10 +481,11 @@ export function createCouponService({
     ) {
       throw couponNotFound(id);
     }
-    return mapToCoupon(
-      coupon,
-      await couponRepo.listCouponDiscountRules(database, coupon.id),
-    );
+    const [rules, redemptionCount] = await Promise.all([
+      couponRepo.listCouponDiscountRules(database, coupon.id),
+      couponRepo.countCouponRedemptionsGlobal(database, coupon.id),
+    ]);
+    return { ...mapToCoupon(coupon, rules), redemptionCount };
   }
 
   async function createCoupon(

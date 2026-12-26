@@ -6,6 +6,7 @@ import {
   optionalNotificationGroupOf,
   type OptionalNotificationGroup,
 } from "@veolms/contracts";
+import { siteApiUrl } from "@veolms/config";
 import { escapeHtml, type EmailContent } from "@veolms/services/email";
 
 import { config } from "../../config.ts";
@@ -25,12 +26,17 @@ import { config } from "../../config.ts";
 /** Long enough for an old email in an inbox; short enough to limit a leak. */
 export const UNSUBSCRIBE_TOKEN_TTL_SECONDS = 180 * 24 * 60 * 60;
 
-export interface UnsubscribeClaims {
-  userId: string;
+export type UnsubscribeClaims = {
   group: OptionalNotificationGroup;
   /** Seconds since the epoch. */
   expiresAt: number;
-}
+} & (
+  | { userId: string }
+  /** Someone without an account, by the address the email went to. */
+  | { address: string }
+);
+
+const ADDRESS_PREFIX = "a-";
 
 function base64url(input: Buffer | string): string {
   return Buffer.from(input).toString("base64url");
@@ -46,9 +52,11 @@ export function createUnsubscribeToken(
   claims: UnsubscribeClaims,
   secret: string,
 ): string {
-  const payload = base64url(
-    `${claims.userId}.${claims.group}.${claims.expiresAt}`,
-  );
+  const whose =
+    "userId" in claims
+      ? claims.userId
+      : `${ADDRESS_PREFIX}${base64url(claims.address)}`;
+  const payload = base64url(`${whose}.${claims.group}.${claims.expiresAt}`);
   return `${payload}.${sign(payload, secret)}`;
 }
 
@@ -76,17 +84,22 @@ export function verifyUnsubscribeToken(
   }
   const fields = decoded.split(".");
   if (fields.length !== 3) return null;
-  const [userId, group, expiresAtText] = fields as [string, string, string];
+  const [whose, group, expiresAtText] = fields as [string, string, string];
+  const address = whose.startsWith(ADDRESS_PREFIX)
+    ? Buffer.from(whose.slice(ADDRESS_PREFIX.length), "base64url").toString()
+    : null;
   const expiresAt = Number(expiresAtText);
   if (
-    !/^[0-9a-f-]{36}$/i.test(userId) ||
+    !(address || /^[0-9a-f-]{36}$/i.test(whose)) ||
     !isOptionalNotificationGroup(group) ||
     !Number.isInteger(expiresAt) ||
     expiresAt * 1000 <= now.getTime()
   ) {
     return null;
   }
-  return { userId, group, expiresAt };
+  return address
+    ? { address, group, expiresAt }
+    : { userId: whose, group, expiresAt };
 }
 
 function unsubscribeSecret(): string {
@@ -94,10 +107,8 @@ function unsubscribeSecret(): string {
 }
 
 /** Where the API answers, for links that must reach the API itself. */
-function apiBaseUrl(): string {
-  const base =
-    config.EMAIL_API_URL ?? new URL("/api", config.WEB_URL).toString();
-  return base.replace(/\/+$/, "");
+export function apiBaseUrl(): string {
+  return siteApiUrl(config);
 }
 
 /**
@@ -105,7 +116,7 @@ function apiBaseUrl(): string {
  * when the type cannot be turned off (security and moderation notices).
  */
 export function unsubscribeUrlFor(
-  userId: string,
+  person: string | { address: string },
   notificationType: string,
   now: Date = new Date(),
 ): string | null {
@@ -113,7 +124,7 @@ export function unsubscribeUrlFor(
   if (!group) return null;
   const token = createUnsubscribeToken(
     {
-      userId,
+      ...(typeof person === "string" ? { userId: person } : person),
       group,
       expiresAt:
         Math.floor(now.getTime() / 1000) + UNSUBSCRIBE_TOKEN_TTL_SECONDS,
@@ -157,23 +168,24 @@ export function renderUnsubscribePage(input: {
   academyName: string;
   state: "ask" | "done" | "invalid";
   groupLabel?: string;
-  settingsUrl: string;
+  /** Null for someone without an account: they have no settings. */
+  settingsUrl: string | null;
 }): string {
   const name = escapeHtml(input.academyName);
-  const settings = escapeHtml(input.settingsUrl);
+  const settings = input.settingsUrl ? escapeHtml(input.settingsUrl) : null;
   const group = input.groupLabel ? escapeHtml(input.groupLabel) : "these";
   const body =
     input.state === "ask"
       ? `<h1>Stop receiving ${group} emails?</h1>
 <p>You will no longer get ${group} emails from ${name}. Security and purchase receipts are not affected.</p>
 <form method="post"><button type="submit">Unsubscribe</button></form>
-<p class="small">Changed your mind later? Turn them back on in your <a href="${settings}">notification settings</a>.</p>`
+${settings ? `<p class="small">Changed your mind later? Turn them back on in your <a href="${settings}">notification settings</a>.</p>` : ""}`
       : input.state === "done"
         ? `<h1>You're unsubscribed</h1>
 <p>${name} will not send you ${group} emails any more.</p>
-<p class="small">You can turn them back on any time in your <a href="${settings}">notification settings</a>.</p>`
+${settings ? `<p class="small">You can turn them back on any time in your <a href="${settings}">notification settings</a>.</p>` : ""}`
         : `<h1>This link has expired</h1>
-<p>Open your <a href="${settings}">notification settings</a> to choose which emails you receive.</p>`;
+${settings ? `<p>Open your <a href="${settings}">notification settings</a> to choose which emails you receive.</p>` : ""}`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${name} emails</title>

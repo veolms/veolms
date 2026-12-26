@@ -63,7 +63,8 @@ export function QuestionEditor({
       {/* Question prompt */}
       <div>
         <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
-          Question prompt <span className="text-(--accent)">*</span>
+          Question prompt{" "}
+          <span className="text-(--accent-ink,var(--accent))">*</span>
         </span>
         <QuizRichTextField
           label="Question prompt"
@@ -82,7 +83,7 @@ export function QuestionEditor({
         <span className="block text-xs font-semibold text-(--text-secondary) mb-1.5">
           Question type
         </span>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 @max-2xl/quiz-panel:grid-cols-1 gap-2.5">
           {(authoring.forNote && authoring.questionType !== "short_answer"
             ? QUESTION_TYPES.filter((qt) => qt.type !== "short_answer")
             : QUESTION_TYPES
@@ -90,39 +91,41 @@ export function QuestionEditor({
             const isSelected = authoring.questionType === qt.type;
             const IconComp = qt.icon;
             return (
-              <div
+              <button
+                type="button"
+                aria-pressed={isSelected}
                 key={qt.type}
-                className={`relative flex items-center gap-2.5 border rounded-[10px] px-3 py-2.5 text-left transition-[border-color,background-color] duration-150 ease-out cursor-pointer ${
+                className={`relative flex w-full items-center gap-2.5 border rounded-[10px] px-3 py-2.5 text-left transition-[border-color,background-color] duration-150 ease-out cursor-pointer focus-visible:outline-2 focus-visible:outline-(--accent) ${
                   isSelected
                     ? "is-selected border-(--accent) bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]"
                     : "border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]"
                 }`}
                 onClick={() => authoring.selectType(qt.type)}
               >
-                <div
+                <span
                   className={`flex size-4 shrink-0 items-center justify-center rounded-full border-[1.5px] ${
                     isSelected ? "border-(--accent)" : "border-(--muted)"
                   }`}
                 >
                   {isSelected && (
-                    <div className="size-1.5 rounded-full bg-(--accent)" />
+                    <span className="size-1.5 rounded-full bg-(--accent)" />
                   )}
-                </div>
-                <div className="flex items-center justify-center text-(--accent) shrink-0">
+                </span>
+                <span className="flex items-center justify-center text-(--accent-ink,var(--accent)) shrink-0">
                   <IconComp
                     size={16}
                     weight={isSelected ? "fill" : "regular"}
                   />
-                </div>
-                <div className="flex flex-col min-w-0">
+                </span>
+                <span className="flex flex-col min-w-0">
                   <span className="text-(--text) text-[0.82rem] font-bold leading-tight truncate">
                     {qt.label}
                   </span>
                   <span className="text-(--muted) text-[0.70rem] truncate">
                     {qt.description}
                   </span>
-                </div>
-              </div>
+                </span>
+              </button>
             );
           })}
         </div>
@@ -163,7 +166,8 @@ export function QuestionEditor({
               }
             >
               <span className="mb-1.5 block text-xs font-semibold text-(--text-secondary)">
-                Points <span className="text-(--accent)">*</span>
+                Points{" "}
+                <span className="text-(--accent-ink,var(--accent))">*</span>
               </span>
               <input
                 type="text"
@@ -255,7 +259,7 @@ export function QuestionEditor({
           <FileText
             size={18}
             weight="duotone"
-            className="mt-0.5 shrink-0 text-(--accent)"
+            className="mt-0.5 shrink-0 text-(--accent-ink,var(--accent))"
           />
           <div className="min-w-0 flex-1">
             <span className="text-xs font-bold text-(--text) tracking-tight">
@@ -316,7 +320,7 @@ export function QuestionEditor({
                   authoring.setOptions(nextOptions);
                   authoring.scheduleAutoSaveQuestion(undefined, nextOptions);
                 }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-(--accent) hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline cursor-pointer"
               >
                 <Plus size={13} weight="bold" />
                 <span>Add option</span>
@@ -608,7 +612,7 @@ export function QuestionEditor({
                 authoring.flushQuestionSave();
                 authoring.setEditingQuestionId(null);
               }}
-              className="inline-flex items-center gap-1.5 h-8 sm:h-8.5 px-3 sm:px-3.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_32%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] text-xs font-semibold text-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))] hover:border-(--accent) transition-all duration-150 cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-8 sm:h-8.5 px-3 sm:px-3.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_32%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] text-xs font-semibold text-(--accent-ink,var(--accent)) hover:bg-[color-mix(in_srgb,var(--accent)_16%,var(--surface))] hover:border-(--accent) transition-all duration-150 cursor-pointer"
               title="Finish editing and collapse this question"
               aria-label="Done editing question"
             >

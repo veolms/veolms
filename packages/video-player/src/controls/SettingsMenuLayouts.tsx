@@ -644,17 +644,26 @@ export function SettingsSubmenuHeader({
   title,
   value,
   onBack,
+  sheet = false,
 }: {
   backIcon: ReactNode;
   menu: PlayerThemeSettingsMenu;
   title: string;
   value?: ReactNode;
   onBack: () => void;
+  /** In the phone's bottom sheet, where the header is the sheet's title. */
+  sheet?: boolean;
 }) {
   return (
     <div
       data-settings-submenu-header=""
-      className="mb-1 flex min-h-10 items-center gap-1.5 border-b border-[color-mix(in_srgb,var(--video-player-menu-text,#fff)_10%,transparent)] pb-1.5"
+      // The line under it runs from one edge of the menu to the other: the
+      // header takes the menu's padding back (8px on the popover, 10px on the
+      // sheet) and keeps its content where it was.
+      className={classNames(
+        "mb-1 flex min-h-10 items-center gap-1.5 border-b border-[color-mix(in_srgb,var(--video-player-menu-text,#fff)_10%,transparent)] pb-1.5",
+        sheet ? "-mx-2.5 px-2.5" : "-mx-2 px-2",
+      )}
     >
       <button
         type="button"
@@ -672,9 +681,11 @@ export function SettingsSubmenuHeader({
         data-settings-title=""
         className={classNames(
           "min-w-0 flex-1 truncate font-bold text-(--video-player-menu-text)",
-          menu.layout === "panel"
-            ? "text-[0.6875rem] tracking-[0.18em] uppercase"
-            : "text-sm",
+          sheet
+            ? "text-base"
+            : menu.layout === "panel"
+              ? "text-[0.6875rem] tracking-[0.18em] uppercase"
+              : "text-sm",
         )}
       >
         {title}
@@ -682,7 +693,10 @@ export function SettingsSubmenuHeader({
       {value ? (
         <span
           data-settings-submenu-value=""
-          className="shrink-0 pr-1.5 text-[0.6875rem] font-bold text-(--video-player-accent)"
+          className={classNames(
+            "shrink-0 pr-1.5 font-bold text-(--video-player-accent)",
+            sheet ? "text-sm" : "text-[0.6875rem]",
+          )}
         >
           {value}
         </span>
@@ -723,7 +737,7 @@ export function SettingsOption({
           ? "bg-(--video-player-menu-row-active,rgb(255_255_255/0.1))"
           : hoverSurfaceClass,
         menu.layout === "panel" &&
-          "rounded-none border-b border-[color-mix(in_srgb,var(--video-player-menu-text,#fff)_12%,transparent)] last:border-b-0",
+          "!rounded-none border-b border-[color-mix(in_srgb,var(--video-player-menu-text,#fff)_12%,transparent)] last:border-b-0",
       )}
       onClick={onSelect}
     >

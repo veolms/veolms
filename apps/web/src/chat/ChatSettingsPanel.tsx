@@ -15,7 +15,11 @@ import { Link } from "react-router";
 
 import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
-import { useAssistantInfo } from "../services/assistant";
+import {
+  useAssistantInfo,
+  useRemoveAssistantAvatar,
+  useUploadAssistantAvatar,
+} from "../services/assistant";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
 import { useChatProfile, useUpdateChatProfile } from "../services/chat";
@@ -49,6 +53,7 @@ import {
   CHAT_TEXT_SIZES,
   CHAT_WALLPAPERS,
 } from "./chatWallpapers";
+import { LoadError } from "../components/LoadError";
 
 type Page =
   | "root"
@@ -155,6 +160,8 @@ export function ChatSettingsPanel({
   const me = useCurrentUser();
   const canManageChat = useCapabilities().can("chat.manage");
   const assistant = useAssistantInfo();
+  const uploadAssistantAvatar = useUploadAssistantAvatar();
+  const removeAssistantAvatar = useRemoveAssistantAvatar();
   const profile = useChatProfile();
   const update = useUpdateChatProfile();
   const prefs = useChatPrefs();
@@ -182,6 +189,18 @@ export function ChatSettingsPanel({
   );
 
   if (page === "privacy") {
+    // Switches drawn without the saved choices would show, and save, guesses.
+    if (profile.isError && !profile.data)
+      return panel(
+        "Privacy",
+        "root",
+        <LoadError
+          compact
+          subject="your privacy settings"
+          retrying={profile.isFetching}
+          onRetry={() => void profile.refetch()}
+        />,
+      );
     return panel(
       "Privacy",
       "root",
@@ -486,9 +505,12 @@ export function ChatSettingsPanel({
         ) : null}
         {assistant.data?.available && assistant.data.canEditAvatar ? (
           <AssistantAvatarMenu
+            name={assistant.data.assistant?.name ?? "Claude"}
+            upload={uploadAssistantAvatar}
+            remove={removeAssistantAvatar}
             hasPhoto={Boolean(assistant.data.assistant?.avatarUrl)}
             onToast={onToast}
-            triggerAriaLabel="Update Claude assistant profile image"
+            triggerAriaLabel={`Update ${assistant.data.assistant?.name ?? "Claude"} assistant profile image`}
             triggerClassName="mb-2 flex w-full cursor-pointer items-center gap-4 rounded-xl border-0 bg-transparent px-4 py-3 text-left text-inherit hover:bg-(--chat-hover) disabled:cursor-default disabled:opacity-60"
             align="end"
           >

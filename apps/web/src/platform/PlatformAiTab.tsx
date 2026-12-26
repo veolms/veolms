@@ -40,6 +40,7 @@ import {
 } from "../settings/SettingsControls";
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
+import { askFirst } from "../shell/askFirst";
 
 /**
  * Rows with a form or a picker: on phones the control drops under the
@@ -47,7 +48,7 @@ import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
  * win over a plain utility.
  */
 const ROW_CLASS =
-  "max-[760px]:grid-cols-[34px_minmax(0,1fr)]! max-[760px]:gap-y-2! max-[760px]:[&>.settings-row__control]:col-start-2! max-[760px]:[&>.settings-row__control]:justify-start! max-[760px]:[&>.settings-row__control]:min-w-0!";
+  "max-[760px]:grid-cols-[34px_minmax(0,1fr)]! max-[760px]:gap-y-2! max-[760px]:[&>:last-child]:col-start-2! max-[760px]:[&>:last-child]:justify-start! max-[760px]:[&>:last-child]:min-w-0!";
 const FIELD = `${inputClass} w-full sm:w-64`;
 
 const FEATURE_NAMES: Record<string, string> = {
@@ -366,8 +367,13 @@ export function PlatformAiTab({
                 event.preventDefault();
                 const value = budgetValue.trim();
                 const amount = value === "" ? null : Number(value);
-                if (amount !== null && (!Number.isFinite(amount) || amount < 0))
+                if (
+                  amount !== null &&
+                  (!Number.isFinite(amount) || amount < 0)
+                ) {
+                  setNotice?.("Enter the budget as a number, such as 50.");
                   return;
+                }
                 save(
                   { monthlyBudgetUsd: amount },
                   amount === null
@@ -550,7 +556,15 @@ function ProviderRows({
               elevation="flat"
               disabled={saveProvider.isPending}
               onClick={() =>
-                save({ apiKey: null }, `${meta.label} key removed.`)
+                askFirst(
+                  {
+                    title: `Remove the ${meta.label} key?`,
+                    description: `${meta.label} models stop working on the site until you add a key again.`,
+                    confirmLabel: "Remove",
+                  },
+                  () =>
+                    void save({ apiKey: null }, `${meta.label} key removed.`),
+                )
               }
             >
               Remove
@@ -706,10 +720,20 @@ function AddedModels({
                 aria-label={`Remove ${model.label}`}
                 disabled={remove.isPending}
                 onClick={() =>
-                  remove.mutate(model.id, {
-                    onSuccess: () => setNotice?.(`${model.label} removed.`),
-                    onError: (error) => setNotice?.(getApiError(error).message),
-                  })
+                  askFirst(
+                    {
+                      title: `Remove ${model.label}?`,
+                      description:
+                        "Nobody can pick it any more. You can add it again later.",
+                      confirmLabel: "Remove",
+                    },
+                    () =>
+                      remove.mutate(model.id, {
+                        onSuccess: () => setNotice?.(`${model.label} removed.`),
+                        onError: (error) =>
+                          setNotice?.(getApiError(error).message),
+                      }),
+                  )
                 }
               >
                 <Trash size={16} />

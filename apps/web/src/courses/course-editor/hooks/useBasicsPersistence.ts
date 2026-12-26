@@ -354,25 +354,26 @@ export function useBasicsPersistence({
         payload,
       });
 
-      // Stale-response protection: Only update baseline if we are still at targetVersion
-      if (basicsVersionRef.current === targetVersion) {
-        setCourseVersion(updated.version);
-        courseVersionRef.current = updated.version;
+      // The course is at this version now, whatever was typed since: a save
+      // queued behind this one must send it, or it is refused as changed
+      // somewhere else.
+      setCourseVersion(updated.version);
+      courseVersionRef.current = updated.version;
 
-        const newBaseline: BasicsFormState = normalizeBasicsState({
-          title: updated.title,
-          shortDescription: updated.shortDescription || "",
-          description: updated.description || "",
-          categoryId: updated.categoryId || "",
-          difficulty:
-            (updated.difficulty as BasicsFormState["difficulty"]) || "",
-          language: serverBasicsRef.current.language,
-          instructorAlias: updated.instructorAlias || "",
-          showInstructorName: serverBasicsRef.current.showInstructorName,
-        });
-        setServerBasics(newBaseline);
-        serverBasicsRef.current = newBaseline;
-      }
+      // And it holds these values: saved ones are compared with them, so a
+      // category or level put back meanwhile is still sent.
+      const newBaseline: BasicsFormState = normalizeBasicsState({
+        title: updated.title,
+        shortDescription: updated.shortDescription || "",
+        description: updated.description || "",
+        categoryId: updated.categoryId || "",
+        difficulty: (updated.difficulty as BasicsFormState["difficulty"]) || "",
+        language: serverBasicsRef.current.language,
+        instructorAlias: updated.instructorAlias || "",
+        showInstructorName: serverBasicsRef.current.showInstructorName,
+      });
+      setServerBasics(newBaseline);
+      serverBasicsRef.current = newBaseline;
       return updated;
     };
 

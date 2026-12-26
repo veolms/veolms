@@ -2,6 +2,9 @@
    live with their route or component owner and are loaded when that feature
    is rendered. */
 @import "tailwindcss" source("./");
+/* `dark:` follows the app's own light/dark switch. Tailwind's default asks
+   the device, which can disagree with the theme the person chose. */
+@custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
 /* The lesson list as a phone's pull-up sheet: narrower than 820px, but not
    in the Lessons panel beside a full-screen video, which keeps the wide
    panel's look on every phone (no grab-handle notch, rounded corners). */
@@ -21,6 +24,8 @@
 @import "./styles/base/theme-contract.css";
 @import "./styles/base/foundation.css";
 @import "./styles/themes/contracts.css";
+@import "./styles/themes/tone-ink.css";
+@import "./styles/themes/accent-contract.css";
 @import "./styles/global/scrollbars.css";
 @import "./reading-mode.css";
 @import "./settings/scrollbars/scrollbarPreferences.css";
@@ -88,6 +93,64 @@
   ascent-override: 105.5%;
   descent-override: 29.7%;
   line-gap-override: 0%;
+}
+
+/*
+ * An item of a list, the same look everywhere: at rest a thin line on its
+ * edge in the section's colour (`--item-tone`, set by the shell's frame);
+ * pointed at, or open in the side panel, that colour fills it softly. Drawn
+ * as background layers, so the item keeps its own ground, shadow and
+ * corners. The open item is marked with aria-current, aria-selected or
+ * data-open.
+ */
+@utility item-look {
+  --item-line: var(--item-tone, var(--accent));
+  background-image:
+    linear-gradient(var(--item-line), var(--item-line)),
+    linear-gradient(
+      color-mix(in srgb, var(--item-line) 16%, transparent),
+      color-mix(in srgb, var(--item-line) 16%, transparent)
+    );
+  background-repeat: no-repeat;
+  background-size:
+    3px 100%,
+    0 100%;
+  transition: background-size 180ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  :root[data-theme="light"] & {
+    --item-line: color-mix(in srgb, var(--item-tone, var(--accent)) 68%, #000);
+  }
+  &:is([aria-current="true"], [aria-selected="true"], [data-open]) {
+    background-size:
+      3px 100%,
+      100% 100%;
+  }
+  @media (hover: hover) {
+    &:hover {
+      background-size:
+        3px 100%,
+        100% 100%;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/*
+ * A small button on a touch screen: takes a thumb's 44px (40px sideways, as
+ * its neighbours are close) without looking any bigger. The button must be
+ * positioned and leave its ::before free.
+ */
+@utility tap-area {
+  @media (pointer: coarse) {
+    &::before {
+      position: absolute;
+      inset: min(0px, calc((100% - 2.75rem) / 2))
+        min(0px, calc((100% - 2.5rem) / 2));
+      content: "";
+    }
+  }
 }
 
 /* Lora italic, for a line set as a quote (the home hero's supporting text).

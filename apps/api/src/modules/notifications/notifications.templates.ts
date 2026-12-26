@@ -635,6 +635,12 @@ export function renderNotificationTemplate(
       };
       break;
     }
+    case "whatsapp.message_received":
+      inApp = {
+        title: `${stringValue(data, "name")} on WhatsApp`,
+        body: stringValue(data, "preview"),
+      };
+      break;
     case "support.reply_posted":
       inApp = {
         title: `Reply to your ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")}`,
@@ -765,11 +771,12 @@ export function renderNotificationTemplate(
     case "workshop.updated": {
       const workshopTitle = stringValue(data, "workshopTitle");
       const change = optionalString(data, "change");
+      const noun = optionalString(data, "meeting") ? "Meeting" : "Workshop";
       if (change === "cancelled") {
         const reason = optionalString(data, "reason");
         const refunding = optionalString(data, "refunding") === "yes";
         inApp = {
-          title: "Workshop cancelled",
+          title: `${noun} cancelled`,
           body: [
             reason
               ? `${workshopTitle} was cancelled: ${reason}`
@@ -782,10 +789,13 @@ export function renderNotificationTemplate(
       } else {
         const when = workshopWhenLabel(data);
         inApp = {
-          title: "Workshop time changed",
-          body: when
-            ? `${workshopTitle} now starts ${when}. Your calendar entry may need updating.`
-            : `${workshopTitle} has a new schedule. See the workshop page.`,
+          title: `${noun} time changed`,
+          // A meeting's length can change alone, so it is said too.
+          body: optionalString(data, "meeting")
+            ? `${workshopTitle} now starts ${when} and lasts ${Math.round((Date.parse(stringValue(data, "endsAt")) - Date.parse(stringValue(data, "startsAt"))) / 60_000)} minutes. Your calendar entry may need updating.`
+            : when
+              ? `${workshopTitle} now starts ${when}. Your calendar entry may need updating.`
+              : `${workshopTitle} has a new schedule. See the workshop page.`,
         };
       }
       break;

@@ -126,7 +126,7 @@ export function StudentStorageAvatar({ learner }: { learner: StorageLearner }) {
   return (
     <span
       aria-hidden="true"
-      className="flex size-9 shrink-0 items-center justify-center rounded-full border border-(--border) bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))] text-xs font-bold text-(--accent)"
+      className="flex size-9 shrink-0 items-center justify-center rounded-full border border-(--border) bg-[color-mix(in_srgb,var(--accent)_15%,var(--surface))] text-xs font-bold text-(--accent-ink,var(--accent))"
     >
       {initialsOf(learner)}
     </span>

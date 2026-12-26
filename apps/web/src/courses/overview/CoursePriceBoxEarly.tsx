@@ -71,7 +71,7 @@ export function CoursePriceBoxEarly({ paid }: { paid: boolean }) {
         >
           <dt className="text-(--muted)">Price</dt>
           <dd className="m-0 text-right whitespace-nowrap text-(--text) after:content-(--course-early-box-marked)" />
-          <dt className="min-w-0 truncate text-(--muted) after:content-(--course-early-box-sale)" />
+          <dt className="min-w-0 break-words text-(--muted) after:content-(--course-early-box-sale)" />
           <dd
             className={`${discountClasses} after:content-(--course-early-box-saving)`}
           />

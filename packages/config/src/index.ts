@@ -643,6 +643,13 @@ const serverConfigSchema = z.object({
    * Unset, WEB_URL/api is assumed.
    */
   EMAIL_API_URL: z.url().optional(),
+  /**
+   * Amazon SES: the configuration set that reports delivered, bounced and
+   * spam for marketing emails, and the SNS topic it reports to. Without
+   * them those numbers are not shown.
+   */
+  EMAIL_SES_CONFIGURATION_SET: z.string().min(1).max(64).optional(),
+  EMAIL_SES_TOPIC_ARN: z.string().startsWith("arn:aws").optional(),
 
   // Notification outbox and email worker
   NOTIFICATION_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
@@ -668,6 +675,17 @@ const serverConfigSchema = z.object({
    * hour, under what most providers allow a new sending domain.
    */
   NOTIFICATION_BULK_PER_CYCLE: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(500)
+    .default(20),
+  /**
+   * Marketing emails (creator-features/34) sent per worker cycle, after the
+   * queued notices and under the same sender lock. 20 every 5 seconds is
+   * ~14,000 an hour; 0 stops marketing sends without losing the queue.
+   */
+  MARKETING_EMAILS_PER_CYCLE: z.coerce
     .number()
     .int()
     .min(0)
@@ -1016,6 +1034,19 @@ const serverConfigSchema = z.object({
   /** The approved authentication template for verification codes. */
   WHATSAPP_OTP_TEMPLATE_NAME: z.string().default("procodrr_verification_code"),
   WHATSAPP_OTP_TEMPLATE_LANGUAGE: z.string().default("en"),
+  /** The Meta app's ID, to upload template examples; read from Meta if unset. */
+  WHATSAPP_APP_ID: z.string().optional(),
+  /** WhatsApp offers. Off: campaigns are never sent, scheduled or tested. */
+  WHATSAPP_MARKETING_ENABLED: booleanEnvironmentValueSchema.default(false),
+  /** Offers sent in one pass of the worker, about once a minute. */
+  WHATSAPP_MARKETING_PER_CYCLE: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(5_000)
+    .default(300),
+  /** How much of Meta's daily limit campaigns leave for sign-in codes. */
+  WHATSAPP_CODES_RESERVE: z.coerce.number().int().min(0).default(500),
   /** Countries never sent a WhatsApp code (paid per message). Unset: none. */
   WHATSAPP_BLOCKED_COUNTRY_CODES: countryCallingCodesSchema,
 
@@ -1121,6 +1152,24 @@ const serverConfigSchema = z.object({
   MEDIACONVERT_SECRET_ACCESS_KEY: z.string().optional(),
   MEDIACONVERT_WEBHOOK_URL: z.string().url().optional(),
   MEDIACONVERT_WEBHOOK_SECRET: z.string().optional(),
+
+  /**
+   * Veo Media's API (https://media.example.com, without /v1). With the key
+   * set too, lesson videos upload straight to Veo Media, are encoded there
+   * and play from its delivery server; nothing goes through MEDIACONVERT_*.
+   */
+  VEO_MEDIA_API_URL: z.url().optional(),
+  VEO_MEDIA_API_KEY: z.string().min(1).optional(),
+  /** The Veo Media project's webhook secret; required with the two above. */
+  VEO_MEDIA_WEBHOOK_SECRET: z.string().min(1).optional(),
+  /**
+   * The Veo Media project's playback key id and secret, and its delivery
+   * server (https://delivery.example.com). With all three set, playback
+   * links are signed here, with no call to Veo Media on each play.
+   */
+  VEO_MEDIA_PLAYBACK_KEY_ID: z.string().min(1).optional(),
+  VEO_MEDIA_PLAYBACK_KEY_SECRET: z.string().min(1).optional(),
+  VEO_MEDIA_DELIVERY_URL: z.url().optional(),
 
   /**
    * AWS MediaConvert job template name.
@@ -1596,6 +1645,15 @@ export function loadServerConfig(
   if (codeCheckRunner === "lambda" && !parsed.CODE_CHECK_LAMBDA_NAME) {
     throw new Error("CODE_CHECK_RUNNER=lambda needs CODE_CHECK_LAMBDA_NAME.");
   }
+  if (
+    parsed.VEO_MEDIA_API_URL &&
+    parsed.VEO_MEDIA_API_KEY &&
+    !parsed.VEO_MEDIA_WEBHOOK_SECRET
+  ) {
+    throw new Error(
+      "VEO_MEDIA_API_URL and VEO_MEDIA_API_KEY need VEO_MEDIA_WEBHOOK_SECRET (the Veo Media project's webhook secret): without it no video would ever become ready.",
+    );
+  }
   if (deployed && codeCheckRunner === "trust" && !trustWarned) {
     trustWarned = true;
     console.warn(
@@ -1631,3 +1689,5 @@ export function loadWebConfig(environment: Record<string, string | undefined>) {
     VITE_CDN_URL: environment.VITE_CDN_URL || environment.CDN_URL,
   });
 }
+export * from "./site.ts";
+export * from "./usage-limits.ts";

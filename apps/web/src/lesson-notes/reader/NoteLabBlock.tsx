@@ -6,9 +6,11 @@ import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { practicePath } from "../../coding-practice/lab/practicePaths";
 import { CODE_TONES, FOCUS_RING } from "../../coding-practice/shared/ui";
 import { getApiError } from "../../lib/api-error";
+import { useCurrentUser } from "../../services/auth";
 import { useCodingPractice } from "../../services/coding-practice";
 import { STAGE_TONES } from "../../quizzes/attempt/QuizStage";
 import { useNearViewport } from "./useNearViewport";
+import { Button } from "../../components/Button";
 
 // The editor, runner and result views load only when a lab opens inline.
 const NoteLabPanel = lazy(() =>
@@ -88,7 +90,12 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
   const { ref, near } = useNearViewport();
   const [opened, setOpened] = useState(false);
   const location = useLocation();
-  const practice = useCodingPractice(near ? assignmentId : null);
+  // This device keeps the learner's code under their account, so none is
+  // asked for before the account is known.
+  const account = useCurrentUser();
+  const practice = useCodingPractice(
+    near && account.data ? assignmentId : null,
+  );
   const lesson = practice.data;
   const fullLabState = {
     practiceFrom: `${location.pathname}${location.search}${location.hash}`,
@@ -110,13 +117,30 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
   }
 
   let body;
-  if (practice.error) {
+  if (practice.error || (account.isError && !account.data)) {
+    body = (
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        <p className="m-0 min-w-0 flex-1 text-sm text-(--text-secondary)">
+          This lab could not be opened here.
+        </p>
+        <Button
+          variant="quiet"
+          disabled={practice.isFetching}
+          onClick={() => void practice.refetch()}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  } else if (account.data === null) {
+    // A guest, or their session ended while the lab was here: their code is
+    // kept.
     body = (
       <p className="p-4 text-sm text-(--text-secondary)">
-        This lab could not be opened here.
+        Sign in to open this lab.
       </p>
     );
-  } else if (!lesson || !exercise) {
+  } else if (!lesson || !exercise || !account.data) {
     body = (
       <ClosedLine
         title="Coding lab"
@@ -164,8 +188,8 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
         }
       >
         <NoteLabPanel
-          // A new version of the exercise starts a fresh panel.
-          key={`${lesson.assignment.id}:${lesson.exercise.versionId}`}
+          // A new version of the exercise, or another account, starts afresh.
+          key={`${account.data.id}:${lesson.assignment.id}:${lesson.exercise.versionId}`}
           lesson={lesson}
           fullLabPath={courseSlug ? fullLabPath : undefined}
           fullLabState={fullLabState}

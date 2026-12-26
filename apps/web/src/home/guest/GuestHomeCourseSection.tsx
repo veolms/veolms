@@ -1,4 +1,7 @@
 import type { CourseSummary } from "@veolms/contracts";
+import { useMemo } from "react";
+import { useLinkOffer } from "../../campaign/useLinkOffer";
+import { offerPriceMap, withOfferPrice } from "../../courses/offerPrice";
 import { CourseCard } from "../../courses/CourseCard";
 import { ShownCourseThumbnailsScript } from "../../courses/CourseCardThumbnail";
 import { CourseCardSkeleton } from "../../courses/CourseCardSkeleton";
@@ -19,6 +22,7 @@ import type { NavigateTo } from "../../routing/navigation";
 import { GUEST_HOME_COURSES_PER_SECTION } from "../guestHomeLimits";
 import { GuestHomeSectionHeader } from "./GuestHomeSectionHeader";
 import { guestHomeCourseRowBleed } from "./guestHomeSpacing";
+import { type ToastMessage } from "../../ToastNotification";
 
 /**
  * What the home page's course cards need from the page shell to behave like
@@ -31,7 +35,7 @@ export interface GuestHomeCourseCardActions {
   onOpenCourse: (course: Course, options?: CourseOpenOptions) => void;
   courseMenu: string | null;
   setCourseMenu: (courseId: string | null) => void;
-  setNotice: (notice: string) => void;
+  setNotice: (notice: ToastMessage) => void;
 }
 
 /**
@@ -91,6 +95,9 @@ export function GuestHomeCourseSection({
   // The prices in force: never the ones the list was built with (see
   // liveCoursePrices.ts).
   const coursePrices = useCoursePrices();
+  // And what the coupon of the link that brought the visitor takes off them.
+  const linkOffer = useLinkOffer();
+  const offerPrices = useMemo(() => offerPriceMap(linkOffer), [linkOffer]);
   // A row without the viewer's state is the learner home's: signed in.
   const signedIn = viewerState ? viewerState.signedIn : true;
 
@@ -141,14 +148,25 @@ export function GuestHomeCourseSection({
             : courses.map((summary) => {
                 const price = coursePriceState(coursePrices, summary.id);
                 const priceStatus = cardPriceStatus(price, signedIn);
+                const adapted = adaptCourseSummaryToCatalogueCourse(
+                  price.status === "known"
+                    ? { ...summary, pricing: price.pricing }
+                    : summary,
+                  viewerState?.enrolled,
+                  viewerState?.progress,
+                );
                 const course = {
-                  ...adaptCourseSummaryToCatalogueCourse(
-                    price.status === "known"
-                      ? { ...summary, pricing: price.pricing }
-                      : summary,
-                    viewerState?.enrolled,
-                    viewerState?.progress,
-                  ),
+                  ...adapted,
+                  ...(price.status === "known"
+                    ? {
+                        pricing: withOfferPrice(
+                          adapted.pricing,
+                          price.pricing,
+                          offerPrices?.get(summary.id),
+                          linkOffer?.coupon?.code,
+                        ),
+                      }
+                    : {}),
                   viewerStatePending: viewerState?.pending ?? false,
                   viewerStateFailed: viewerState?.failed ?? false,
                   ...(priceStatus ? { priceStatus } : {}),

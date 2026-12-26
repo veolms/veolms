@@ -13,6 +13,7 @@ import {
 } from "../../components/ui/drawer";
 import { moveCourseBy, sameOrder } from "./courseOrder";
 import { useCourseDragOrder } from "./useCourseDragOrder";
+import { askFirst } from "../../shell/askFirst";
 
 export interface CourseReorderPanelProps {
   open: boolean;
@@ -35,7 +36,7 @@ const STATUS_LABEL: Record<ManagedCourseSummary["status"], string> = {
  */
 export function CourseReorderPanel({
   open,
-  onOpenChange,
+  onOpenChange: setOpen,
   courses,
   saving,
   onSave,
@@ -55,6 +56,21 @@ export function CourseReorderPanel({
 
   const drag = useCourseDragOrder(ids, setIds);
   const changed = !sameOrder(ids, savedIds);
+  const onOpenChange = (next: boolean, details?: { cancel: () => void }) => {
+    if (next || !changed || saving) setOpen(next);
+    else {
+      // Still open while it asks.
+      details?.cancel();
+      askFirst(
+        {
+          title: "Discard the new order?",
+          description: "The courses stay in the order they had before.",
+          confirmLabel: "Discard",
+        },
+        () => setOpen(false),
+      );
+    }
+  };
   const shown = drag.order.filter((id) => byId.has(id));
 
   return (

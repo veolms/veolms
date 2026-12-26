@@ -22,6 +22,8 @@ export const meetingsService = {
     meetingId: string,
     payload: UpdateMeetingRequest,
   ): Promise<Meeting> => api.patch<Meeting>(`/meetings/${meetingId}`, payload),
+  cancel: (meetingId: string): Promise<Meeting> =>
+    api.post<Meeting>(`/meetings/${meetingId}/cancel`, {}),
   invite: (
     meetingId: string,
     userIds: string[],
@@ -83,6 +85,12 @@ export function useUpdateMeeting() {
   return useMeetingWrite(
     (input: { meetingId: string; payload: UpdateMeetingRequest }) =>
       meetingsService.update(input.meetingId, input.payload),
+  );
+}
+
+export function useCancelMeeting() {
+  return useMeetingWrite((meetingId: string) =>
+    meetingsService.cancel(meetingId),
   );
 }
 

@@ -7,10 +7,7 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 import Cropper, { type Area, type Point } from "react-easy-crop";
 import { Button } from "./Button";
 import type { PictureCropArea } from "../lib/crop-picture";
-
-// Dialogs open at once, and the page's own overflow from before the first one.
-let openDialogs = 0;
-let scrollBefore = "";
+import { useLockPageScroll } from "./layers/pageScrollLock";
 
 const DEFAULT_CROP: Point = { x: 0, y: 0 };
 const MIN_ZOOM = 1;
@@ -23,6 +20,10 @@ export interface PictureAdjustDialogProps {
   imageUrl: string;
   /** The frame's shape, width over height: 3 for the banner, 16 / 9 for a thumbnail. */
   aspect: number;
+  /** The furthest the person may zoom in; less for a picture with few pixels to spare. */
+  maxZoom?: number;
+  /** What see-through parts will be filled with; shown behind the picture. */
+  background?: string;
   title: string;
   description: string;
   isSaving: boolean;
@@ -42,6 +43,8 @@ export interface PictureAdjustDialogProps {
 export function PictureAdjustDialog({
   imageUrl,
   aspect,
+  maxZoom = MAX_ZOOM,
+  background,
   title,
   description,
   isSaving,
@@ -59,14 +62,9 @@ export function PictureAdjustDialog({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) dialog.showModal();
-    // The page behind must not scroll while the dialog is open.
-    const root = document.documentElement;
-    if (openDialogs++ === 0) scrollBefore = root.style.overflow;
-    root.style.overflow = "hidden";
-    return () => {
-      if (--openDialogs === 0) root.style.overflow = scrollBefore;
-    };
   }, []);
+  // The page behind must not scroll while the dialog is open.
+  useLockPageScroll();
 
   // Also on a plain move (Reset at 100% zoom): the kept area is always the one shown.
   const handleCropArea = useCallback((_area: Area, pixels: Area) => {
@@ -83,7 +81,7 @@ export function PictureAdjustDialog({
   const stepZoom = (delta: number) =>
     setZoom((current) =>
       Math.min(
-        MAX_ZOOM,
+        maxZoom,
         Math.max(MIN_ZOOM, Number((current + delta).toFixed(2))),
       ),
     );
@@ -167,8 +165,9 @@ export function PictureAdjustDialog({
             aspect={aspect}
             showGrid={false}
             minZoom={MIN_ZOOM}
-            maxZoom={MAX_ZOOM}
+            maxZoom={maxZoom}
             objectFit="cover"
+            style={{ mediaStyle: { backgroundColor: background } }}
             onCropChange={setCrop}
             onCropAreaChange={handleCropArea}
             onCropComplete={handleCropArea}
@@ -197,10 +196,10 @@ export function PictureAdjustDialog({
               id={`${titleId}-zoom`}
               type="range"
               min={MIN_ZOOM}
-              max={MAX_ZOOM}
+              max={maxZoom}
               step={0.05}
               value={zoom}
-              disabled={isSaving}
+              disabled={isSaving || maxZoom <= MIN_ZOOM}
               onChange={(event) => setZoom(Number(event.target.value))}
               className="min-w-0 flex-1 accent-(--accent)"
             />
@@ -208,7 +207,7 @@ export function PictureAdjustDialog({
               type="button"
               aria-label="Zoom in"
               className={zoomButtonClasses}
-              disabled={isSaving || zoom >= MAX_ZOOM}
+              disabled={isSaving || zoom >= maxZoom}
               onClick={() => stepZoom(0.1)}
             >
               <Plus size={16} weight="bold" />

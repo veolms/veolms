@@ -78,14 +78,13 @@ export function DocumentView({ attachment }: { attachment: ChatAttachment }) {
 
   if (kind === "pdf") return <PdfPages attachment={attachment} />;
 
-  const rows =
+  const lines =
     kind === "csv" && text !== null
-      ? text
-          .split(/\r?\n/)
-          .filter((line) => line.length > 0)
-          .slice(0, CSV_PREVIEW_ROWS + 1)
-          .map(csvCells)
+      ? text.split(/\r?\n/).filter((line) => line.length > 0)
       : null;
+  const rows = lines?.slice(0, CSV_PREVIEW_ROWS + 1).map(csvCells);
+  // The first line is the header.
+  const cut = (lines?.length ?? 0) > CSV_PREVIEW_ROWS + 1;
 
   return (
     <div className="flex size-full justify-center px-2 pb-2 sm:px-16 sm:pb-6">
@@ -116,6 +115,12 @@ export function DocumentView({ attachment }: { attachment: ChatAttachment }) {
               ))}
             </tbody>
           </table>
+          {cut ? (
+            <p className="sticky bottom-0 left-0 m-0 bg-slate-100 px-2 py-1 font-semibold">
+              Only the first {CSV_PREVIEW_ROWS} rows are shown. Download the
+              file to see the rest.
+            </p>
+          ) : null}
         </div>
       ) : (
         // Coloured like code in comments and messages: by the file's

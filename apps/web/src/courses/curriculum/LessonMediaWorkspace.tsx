@@ -29,6 +29,7 @@ import {
   lessonContentFileProblem,
 } from "./lessonContentFiles";
 import type { StudioLessonContentType } from "./LessonContentTypeSelector";
+import { showOriginalThumbnail } from "../courseMedia";
 import { LessonUploadDropzone } from "../LessonUploadDropzone";
 import { LessonVideoPlayer } from "../../learning/player";
 import { VideoProcessingStage } from "../../learning/player/VideoProcessingNotice";
@@ -635,13 +636,19 @@ export function LessonMediaWorkspace({
           <VideoProcessingStage secondsLeft={videoProcessing.secondsLeft} />
         ) : null}
         {videoPreviewUnavailableText && !previewFile && hasMediaAttached ? (
-          <div className="relative flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center">
+          <div
+            data-dark-surface=""
+            className="relative flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center"
+          >
             {thumbnailUrl ? (
               <img
                 src={thumbnailUrl}
                 alt=""
                 className="absolute inset-0 h-full w-full object-cover opacity-40"
-                onError={() => setFailedThumbnailUrl(thumbnailUrl)}
+                onError={(event) => {
+                  if (!showOriginalThumbnail(event.currentTarget))
+                    setFailedThumbnailUrl(thumbnailUrl);
+                }}
               />
             ) : null}
             <Video size={30} weight="fill" className="relative text-blue-400" />
@@ -1141,7 +1148,10 @@ export function LessonMediaWorkspace({
                       src={thumbnailUrl}
                       alt="Current thumbnail"
                       className="h-full w-full object-cover"
-                      onError={() => setFailedThumbnailUrl(thumbnailUrl)}
+                      onError={(event) => {
+                        if (!showOriginalThumbnail(event.currentTarget))
+                          setFailedThumbnailUrl(thumbnailUrl);
+                      }}
                     />
                   ) : onLessonPage ? (
                     <IconTile colour="teal" icon={Image} size="lg" />

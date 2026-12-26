@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from "react";
+import { LoadError } from "../components/LoadError";
 import { useCourses } from "../services/courses";
 
 const FIELD_CLASS =
@@ -42,7 +43,7 @@ export function CourseAccessFields({
   onAccessEndChange: (value: string) => void;
   error?: string | undefined;
 }) {
-  const { data, isLoading, isError } = useCourses();
+  const { data, isLoading, isError, error: loadError, refetch } = useCourses();
   const [search, setSearch] = useState("");
   const baseId = useId();
 
@@ -92,10 +93,13 @@ export function CourseAccessFields({
         >
           {isLoading ? (
             <p className="m-0 p-3 text-sm text-(--muted)">Loading courses…</p>
-          ) : isError ? (
-            <p className="m-0 p-3 text-sm text-(--danger)">
-              Could not load courses.
-            </p>
+          ) : isError && !data ? (
+            <LoadError
+              compact
+              subject="the courses"
+              error={loadError}
+              onRetry={() => void refetch()}
+            />
           ) : courses.length === 0 ? (
             <p className="m-0 p-3 text-sm text-(--muted)">
               {search ? "No course matches." : "No published course to add."}

@@ -1,4 +1,4 @@
-import { getAutosyncDraftKey, getAutosyncKey } from "./keys";
+import { encodeKeyPart, getAutosyncDraftKey, getAutosyncKey } from "./keys";
 import type { AutosyncKey } from "./types";
 
 const DRAFT_VERSION = 1;
@@ -10,6 +10,8 @@ interface DraftEnvelope<TValue> {
   version: number;
   updatedAt: number;
   value: TValue;
+  /** The server's value the change was made on, where the editor checks it. */
+  base?: TValue;
 }
 
 interface IndexedDbRecord {
@@ -161,6 +163,7 @@ const parseDraft = <TValue>(
 export const saveAutosyncDraft = <TValue>(
   key: AutosyncKey,
   value: TValue,
+  base?: TValue,
 ): void => {
   const storageKey = getAutosyncDraftKey(key);
   let serialized: string;
@@ -169,6 +172,7 @@ export const saveAutosyncDraft = <TValue>(
       version: DRAFT_VERSION,
       updatedAt: Date.now(),
       value,
+      base,
     } satisfies DraftEnvelope<TValue>);
   } catch {
     return;
@@ -208,6 +212,50 @@ export const removeAutosyncDraft = (key: AutosyncKey): void => {
   const storageKey = getAutosyncDraftKey(key);
   removeLocal(storageKey);
   void removeIndexedDb(storageKey);
+};
+
+/**
+ * Deletes drafts whose scope starts with `scopeStart` once they are older
+ * than `maxAgeMs`, also the ones nobody opens again.
+ */
+export const pruneAutosyncDrafts = (
+  scopeStart: string,
+  maxAgeMs: number,
+): void => {
+  const marker = `:${encodeKeyPart(scopeStart)}`;
+  const isOld = (key: string, serialized: string | null) => {
+    if (!key.startsWith("veolms:autosync:draft:") || !key.includes(marker))
+      return false;
+    const draft = parseDraft(serialized);
+    return !draft || Date.now() - draft.updatedAt > maxAgeMs;
+  };
+  if (canUseLocalStorage()) {
+    try {
+      for (const key of Object.keys(window.localStorage)) {
+        if (isOld(key, readLocal(key))) removeLocal(key);
+      }
+    } catch {
+      // Local storage can be unavailable in privacy-restricted contexts.
+    }
+  }
+  void openIndexedDb().then((database) => {
+    if (!database) return;
+    try {
+      const request = database
+        .transaction(INDEXED_DB_STORE, "readwrite")
+        .objectStore(INDEXED_DB_STORE)
+        .openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const record = cursor.value as IndexedDbRecord;
+        if (isOld(record.key, record.value)) cursor.delete();
+        cursor.continue();
+      };
+    } catch {
+      // Nothing kept there, or it can't be read.
+    }
+  });
 };
 
 const queryCacheStorage: AsyncStorage<string> = {

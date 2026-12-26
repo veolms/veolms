@@ -21,12 +21,17 @@ import {
 } from "../modules/notifications/index.ts";
 import { createWorkshopInviteBuilder } from "../modules/workshops/workshop-invites.ts";
 import {
+  forgetWorkshopReminder,
+  isCancelledMeeting,
   listAllLearnerUserIds,
+  isWorkshopReminderCurrent,
   listWorkshopAudienceUserIds,
 } from "../modules/workshops/workshop-audience.ts";
 import { listPlatformPermissionHolderIds } from "../modules/authorization/authorization.repository.ts";
+import { createMarketingSender } from "../modules/marketing/marketing-sender.ts";
 import { createServices } from "../services/index.ts";
 import { createEmailService } from "@veolms/services/email";
+import { isChatUnread } from "../modules/whatsapp-chats/chats.repository.ts";
 
 const database = createDatabase(config.DATABASE_URL, {
   applicationName: "veolms-notification-worker",
@@ -66,6 +71,12 @@ try {
     email,
     logger: app.log,
     config,
+    marketing: createMarketingSender({
+      database,
+      email,
+      logger: app.log,
+      config,
+    }),
     push: createPushPipeline({
       database,
       logger: app.log,
@@ -95,13 +106,23 @@ try {
             .where("course_id", "=", courseId)
             .executeTakeFirst()
         )?.quiz_notifications_enabled === true,
-      listWorkshopRegistrantUserIds: (workshopId) =>
-        listWorkshopAudienceUserIds(database, workshopId, (courseId) =>
-          audience.listActiveUserIdsForCourse(courseId),
+      listWorkshopRegistrantUserIds: (workshopId, before) =>
+        listWorkshopAudienceUserIds(
+          database,
+          workshopId,
+          (courseId) => audience.listActiveUserIdsForCourse(courseId),
+          before,
         ),
+      isWorkshopReminderCurrent: (reminder) =>
+        isWorkshopReminderCurrent(database, reminder),
+      forgetWorkshopReminder: (claim) =>
+        forgetWorkshopReminder(database, claim),
+      isCancelledMeeting: (workshopId) =>
+        isCancelledMeeting(database, workshopId),
       listAllLearnerUserIds: () => listAllLearnerUserIds(database),
       listPermissionHolderUserIds: (permissionKey) =>
         listPlatformPermissionHolderIds(database, permissionKey),
+      isWhatsAppChatUnread: (chatId) => isChatUnread(database, chatId),
     },
     recipients: {
       findRecipient: async (userId) => {

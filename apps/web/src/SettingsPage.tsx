@@ -34,6 +34,7 @@ import {
 } from "./routing/tabSessionState";
 import type { SettingsTab } from "./routing/tabSessionState";
 import { isEditingShortcutTarget } from "./keyboardShortcuts";
+import { PanelSlotContext } from "./components/PanelSlot";
 import { SwipeableTabPanel } from "./navigation/SwipeableTabPanel";
 import { cn } from "./lib/utils";
 import { authStore, useAuthStore } from "./store/auth.store";
@@ -193,6 +194,7 @@ export function SettingsPage({
   const isConfirmedGuest = isAuthReady && !isAuthenticated;
   // Staff with link.manage also get Links. Added once the page has mounted,
   // so the first render matches the prerendered tab row.
+  const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const capabilities = useCapabilities({
@@ -353,7 +355,7 @@ export function SettingsPage({
 
       const transientSurfaceIsOpen = Array.from(
         document.querySelectorAll<HTMLElement>(
-          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-side-panel]',
         ),
       ).some((element) => {
         const style = getComputedStyle(element);
@@ -381,7 +383,11 @@ export function SettingsPage({
 
   return (
     <div
-      className={cn("settings-page", settingsJsonOpen && "flex flex-col")}
+      className={cn(
+        "settings-page",
+        settingsJsonOpen &&
+          "flex flex-col max-[640px]:min-h-[calc(100dvh-var(--application-page-block-start)-var(--application-page-block-end))]! [:root[data-content-layout=edge-to-edge]_&]:min-h-[calc(100dvh-var(--application-page-block-start)-var(--application-page-block-end))]!",
+      )}
       aria-labelledby="settings-page-title"
     >
       {/* Only the section tabs stay pinned while the page scrolls; the
@@ -418,6 +424,7 @@ export function SettingsPage({
                 <button
                   type="button"
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-(--border) bg-(--card-surface) px-2.5 text-[0.74rem] font-semibold text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+                  aria-label="Open settings.json"
                   title="Open settings.json"
                   onPointerEnter={() =>
                     void preloadSettingsJsonEditor().catch(() => undefined)
@@ -430,8 +437,7 @@ export function SettingsPage({
                   }
                   onClick={() => onNavigatePage?.(SETTINGS_JSON_PATH)}
                 >
-                  <BracketsCurly size={15} weight="bold" />
-                  settings.json
+                  <BracketsCurly size={16} weight="bold" />
                 </button>
               )
             ) : null}
@@ -485,12 +491,18 @@ export function SettingsPage({
           focusable={false}
         >
           {(panelTab) =>
-            panelTab === activeTab || preparedTabs.has(panelTab)
-              ? renderSettingsTab(panelTab)
-              : null
+            panelTab === activeTab || preparedTabs.has(panelTab) ? (
+              // A tab kept ready out of sight shows no panel.
+              <PanelSlotContext
+                value={panelTab === activeTab ? panelSlot : null}
+              >
+                {renderSettingsTab(panelTab)}
+              </PanelSlotContext>
+            ) : null
           }
         </SwipeableTabPanel>
       )}
+      <div ref={setPanelSlot} className="contents" />
     </div>
   );
 }

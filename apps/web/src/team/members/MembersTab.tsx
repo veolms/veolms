@@ -1,16 +1,27 @@
+import { InPanelSlot } from "../../components/PanelSlot";
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { ChalkboardTeacherIcon as ChalkboardTeacher } from "@phosphor-icons/react/ChalkboardTeacher";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type { TeamMember } from "@veolms/contracts";
-import { useDeferredValue, useMemo, useState } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useMemo,
+  useState,
+  type ReactNode,
+  useEffect,
+  useRef,
+} from "react";
+import { useSearchParams } from "react-router";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import {
   FilterBar,
   filterControlClasses,
   filterSelectTriggerClasses,
 } from "../../components/FilterBar";
+import { beneathBackEntry } from "../../navigation/useBackDismiss";
 import {
   useRemoveTeamMember,
   useResendTeamInvitation,
@@ -26,6 +37,7 @@ import { formatLastActive, formatTeamDate, roleLabel } from "../teamFormat";
 import {
   EmptyState,
   ListSkeleton,
+  PanelBody,
   LoadError,
   PersonAvatar,
   RoleChips,
@@ -37,9 +49,14 @@ import {
   tableHeaderClassName,
   type RowMenuItem,
 } from "../TeamBits";
+import { PanelRowButton } from "../../components/PanelRowButton";
+import { usePanelItem } from "../../components/usePanelItem";
+import { SidePanel, SidePanelHeader } from "../../components/SidePanel";
 import { useTeamAccess } from "../useTeamAccess";
 import { useTaAccounts } from "../../services/ta-accounts";
 import { ManageTaPanel } from "../ta/ManageTaPanel";
+import { NEW_ITEM, useNewItem } from "../useNewItem";
+import { AddMemberPanel } from "./AddMemberPanel";
 import { EditRolesPanel } from "./EditRolesPanel";
 
 type Pending = { kind: "remove" | "cancel"; member: TeamMember } | null;
@@ -80,12 +97,98 @@ function memberStatus(member: TeamMember, now = Date.now()) {
   };
 }
 
+/** A member by their account; someone still to sign in by the invitation. */
+const personId = (member: TeamMember) =>
+  member.userId ?? member.invitationId ?? member.email;
+
+/** A person's account: their status, and their roles and title to change. */
+function MemberAccount({
+  member,
+  editable,
+  setNotice,
+}: {
+  member: TeamMember;
+  editable: boolean;
+  setNotice?: (message: ToastMessage) => void;
+}) {
+  const status = memberStatus(member);
+  const invited = member.status === "awaiting_sign_in";
+  const facts: [string, ReactNode][] = [
+    [
+      "Status",
+      <span key="status" className="text-right">
+        <StatusChip tone={status.tone}>{status.label}</StatusChip>
+        <span className="mt-1 block text-xs text-(--muted)">
+          {status.detail}
+        </span>
+      </span>,
+    ],
+    ...(invited
+      ? []
+      : ([
+          ["Joined", formatTeamDate(member.joinedAt)],
+          ["Last active", formatLastActive(member.lastActiveAt)],
+        ] as [string, ReactNode][])),
+  ];
+  const details = (
+    <dl className="m-0 mb-6 flex flex-col gap-3 text-sm">
+      {facts.map(([label, value]) => (
+        <div key={label} className="flex items-start justify-between gap-4">
+          <dt className="text-(--muted)">{label}</dt>
+          <dd className="m-0 text-(--text)">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+  if (editable)
+    return (
+      <EditRolesPanel
+        member={member}
+        heading="Account"
+        details={details}
+        setNotice={setNotice}
+      />
+    );
+  return (
+    <>
+      <SidePanelHeader title="Account" />
+      <PanelBody>
+        <div className="mb-6 flex items-center gap-3">
+          <PersonAvatar
+            name={member.name}
+            email={member.email}
+            avatarUrl={member.avatarUrl}
+          />
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-bold text-(--text)">
+              {member.name || member.email}
+            </span>
+            <span className="block truncate text-xs text-(--muted)">
+              {member.title || member.email}
+            </span>
+          </span>
+        </div>
+        {details}
+        <RoleChips roles={member.roles} />
+        <p className="mt-4 text-xs text-(--muted)">
+          You can look at this account, but not change its roles.
+        </p>
+      </PanelBody>
+    </>
+  );
+}
+
 export function MembersTab({
   setNotice,
   onAddMember,
+  viewEmail,
+  onViewed,
 }: {
   setNotice?: (message: ToastMessage) => void;
   onAddMember: () => void;
+  /** Open this person's panel, then say so with `onViewed`. */
+  viewEmail?: string | null;
+  onViewed?: () => void;
 }) {
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search.trim());
@@ -94,7 +197,6 @@ export function MembersTab({
   const currentUserId = useAuthStore((state) => state.user?.id);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [roleFilter, setRoleFilter] = useState<string>(ALL_ROLES);
-  const [editing, setEditing] = useState<TeamMember | null>(null);
   const [confirming, setConfirming] = useState<Pending>(null);
   const removeMember = useRemoveTeamMember();
   // TA accounts are looked after in their own panel (sign-in, removal).
@@ -103,7 +205,6 @@ export function MembersTab({
     () => new Set((taAccounts.data?.accounts ?? []).map((ta) => ta.userId)),
     [taAccounts.data],
   );
-  const [managingTa, setManagingTa] = useState<string | null>(null);
   const revokeInvitation = useRevokeTeamInvitation();
   const extendAccess = useResendTeamInvitation();
 
@@ -137,6 +238,59 @@ export function MembersTab({
         ? member.status === "active"
         : member.status === "awaiting_sign_in",
   );
+
+  // The open person stays open when the search or a filter leaves them out,
+  // so typing in the panel is not lost. Searched out, they are looked up by
+  // email, so that a save or a removal still shows.
+  const [searchParams] = useSearchParams();
+  const openId = searchParams.get("person");
+  const openRef = useRef<TeamMember | null>(null);
+  const listed = members.find((member) => personId(member) === openId);
+  const last =
+    openRef.current && personId(openRef.current) === openId
+      ? openRef.current
+      : undefined;
+  const wanted = (!listed && last?.email) || viewEmail || "";
+  const lookup = useTeamMembers(wanted, { enabled: Boolean(wanted) });
+  const lookedUp = Boolean(wanted && lookup.data && !lookup.isPlaceholderData);
+  const found = lookedUp
+    ? lookup.data?.pages
+        .flatMap((page) => page.members)
+        .find((member) => member.email.toLowerCase() === wanted.toLowerCase())
+    : undefined;
+  const open = listed ?? (last && lookedUp ? found : last);
+  if (open) openRef.current = open;
+
+  const { hasNextPage, isFetching, isError, fetchNextPage } = membersQuery;
+  const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
+  const panel = usePanelItem(
+    "person",
+    shown,
+    personId,
+    open ? [open] : [],
+    hasNextPage && !isFetching && !isError && openId !== NEW_ITEM
+      ? loadMore
+      : undefined,
+  );
+  const adding = useNewItem("person", canAssign, panel);
+
+  useEffect(() => {
+    if (!viewEmail || !(lookedUp || lookup.isError)) return;
+    if (found) {
+      openRef.current = found;
+      panel.open(personId(found));
+    } else {
+      setNotice?.({
+        type: "error",
+        message: lookup.isError
+          ? "Could not open that person. Try again."
+          : "That person is no longer on the team.",
+      });
+    }
+    onViewed?.();
+    // Once per request; the rest is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewEmail, lookedUp, lookup.isError]);
 
   const report = async (action: () => Promise<unknown>, success: string) => {
     try {
@@ -188,7 +342,7 @@ export function MembersTab({
               {
                 label: "Change roles",
                 icon: PencilSimple,
-                onSelect: () => setEditing(member),
+                onSelect: () => panel.open(personId(member)),
               },
             ]
           : []),
@@ -219,7 +373,7 @@ export function MembersTab({
         {
           label: "Manage TA account",
           icon: ChalkboardTeacher,
-          onSelect: () => setManagingTa(taUserId),
+          onSelect: () => panel.open(taUserId),
         },
       ];
     }
@@ -229,7 +383,7 @@ export function MembersTab({
             {
               label: "Edit roles and title",
               icon: PencilSimple,
-              onSelect: () => setEditing(member),
+              onSelect: () => panel.open(personId(member)),
             },
           ]
         : []),
@@ -314,7 +468,7 @@ export function MembersTab({
           ) : canAssign ? (
             <button
               type="button"
-              className="cursor-pointer font-semibold text-(--accent) hover:underline"
+              className="cursor-pointer font-semibold text-(--accent-ink,var(--accent)) hover:underline"
               onClick={onAddMember}
             >
               Add someone to start your team.
@@ -344,8 +498,9 @@ export function MembersTab({
                 const invited = member.status === "awaiting_sign_in";
                 return (
                   <li
-                    key={member.userId ?? member.invitationId}
-                    className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3.5 transition-colors hover:bg-(--hover) md:gap-4 ${columns} ${rowDividerClassName}`}
+                    key={personId(member)}
+                    data-open={panel.item === member ? "" : undefined}
+                    className={`item-look relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3.5 md:gap-4 ${columns} ${rowDividerClassName}`}
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <PersonAvatar
@@ -355,9 +510,12 @@ export function MembersTab({
                       />
                       <span className="min-w-0">
                         <span className="flex items-center gap-2 text-sm font-bold text-(--text)">
-                          <span className="truncate">
+                          <PanelRowButton
+                            open={panel.item === member}
+                            onOpen={() => panel.open(personId(member))}
+                          >
                             {member.name || member.email}
-                          </span>
+                          </PanelRowButton>
                           {member.userId === currentUserId ? (
                             <StatusChip tone="accent">You</StatusChip>
                           ) : null}
@@ -408,7 +566,7 @@ export function MembersTab({
                         : formatLastActive(member.lastActiveAt)}
                     </span>
 
-                    <div className="col-start-2 row-start-1 flex justify-end md:col-start-auto md:row-start-auto">
+                    <div className="relative col-start-2 row-start-1 flex justify-end md:col-start-auto md:row-start-auto">
                       <RowMenu
                         label={`Actions for ${member.name || member.email}`}
                         title={member.email}
@@ -436,21 +594,37 @@ export function MembersTab({
         </div>
       ) : null}
 
-      {editing ? (
-        <EditRolesPanel
-          member={editing}
-          onClose={() => setEditing(null)}
-          setNotice={setNotice}
-        />
-      ) : null}
-
-      {managingTa ? (
-        <ManageTaPanel
-          userId={managingTa}
-          onClose={() => setManagingTa(null)}
-          setNotice={setNotice}
-        />
-      ) : null}
+      <InPanelSlot>
+        <SidePanel
+          noun="person"
+          storageKey="veolms-team-panel-width"
+          wideList
+          {...adding.props}
+        >
+          {adding.isNew ? (
+            <AddMemberPanel setNotice={setNotice} />
+          ) : panel.item ? (
+            panel.item.userId && taUserIds.has(panel.item.userId) ? (
+              <ManageTaPanel
+                key={panel.item.userId}
+                userId={panel.item.userId}
+                onClose={() => beneathBackEntry(panel.close)}
+                setNotice={setNotice}
+              />
+            ) : (
+              <MemberAccount
+                key={personId(panel.item)}
+                member={panel.item}
+                editable={
+                  manages(panel.item) &&
+                  (panel.item.userId ? canAssign : can("team.invite"))
+                }
+                setNotice={setNotice}
+              />
+            )
+          ) : null}
+        </SidePanel>
+      </InPanelSlot>
 
       <ConfirmActionModal
         id="team-member-confirm"

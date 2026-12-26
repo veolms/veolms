@@ -13,7 +13,10 @@ export function QuizClassicHeader({ authoring }: { authoring: QuizAuthoring }) {
   // Refs from the hook, written in the quiz picker below.
   const { hasExplicitlyDeletedOrDetachedRef, lastLoadedQuizIdRef } = authoring;
   return (
-    <ElevatedCard as="div" className="le-card px-2.5 py-2 sm:p-5">
+    <ElevatedCard
+      as="div"
+      className="le-card px-2.5 py-2 sm:p-5 @max-2xl/quiz-panel:px-2.5 @max-2xl/quiz-panel:py-2"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {authoring.onBack ? (
@@ -28,21 +31,21 @@ export function QuizClassicHeader({ authoring }: { authoring: QuizAuthoring }) {
           ) : null}
           <div className="min-w-0">
             {authoring.forNote ? null : (
-              <p className="text-[0.65rem] sm:text-[0.68rem] font-bold uppercase tracking-[0.18em] text-(--accent)">
+              <p className="text-[0.65rem] sm:text-[0.68rem] font-bold uppercase tracking-[0.18em] text-(--accent-ink,var(--accent))">
                 Quiz builder
               </p>
             )}
-            <h2 className="mt-0.5 text-base sm:text-2xl font-bold tracking-tight text-(--text) truncate">
+            <h2 className="mt-0.5 text-base sm:text-2xl @max-2xl/quiz-panel:text-base font-bold tracking-tight text-(--text) truncate">
               {authoring.quizTitle || authoring.lessonTitle || "Untitled quiz"}
             </h2>
-            <p className="mt-0.5 text-xs text-(--muted) hidden sm:block">
+            <p className="mt-0.5 text-xs text-(--muted) hidden sm:block @max-2xl/quiz-panel:hidden">
               Build questions, set scoring, and publish versions for course
               delivery.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0 @max-2xl/quiz-panel:shrink">
           {authoring.quizzes.isLoading && !authoring.forNote ? (
             <span role="status" aria-label="Loading quizzes">
               <LoadingSpinnerIcon size={18} />
@@ -50,13 +53,18 @@ export function QuizClassicHeader({ authoring }: { authoring: QuizAuthoring }) {
           ) : authoring.quizOptions.length > 0 && !authoring.forNote ? (
             // A note's quiz panel shows only the quiz its block links.
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <span className="text-xs font-semibold text-(--muted) hidden md:inline">
+              <span className="text-xs font-semibold text-(--muted) hidden md:inline @max-2xl/quiz-panel:hidden">
                 Active quiz:
               </span>
-              <div className="w-36 sm:w-52">
+              <div className="w-36 sm:w-52 @max-2xl/quiz-panel:w-36">
                 <ThemedSelect
                   value={authoring.quizId ?? ""}
                   onValueChange={(val) => {
+                    if (authoring.onSelectQuiz) {
+                      if (val && val !== authoring.quizId)
+                        authoring.onSelectQuiz(val);
+                      return;
+                    }
                     hasExplicitlyDeletedOrDetachedRef.current = false;
                     authoring.resetEditor();
                     authoring.setQuizId(val || null);
@@ -82,7 +90,7 @@ export function QuizClassicHeader({ authoring }: { authoring: QuizAuthoring }) {
             // Learners see a quiz only when it is published (and its
             // course's quizzes are: Extras > Notifications and quizzes).
             <div className="flex items-center gap-1.5 sm:gap-2">
-              <span className="text-xs font-semibold text-(--muted) hidden md:inline">
+              <span className="text-xs font-semibold text-(--muted) hidden md:inline @max-2xl/quiz-panel:hidden">
                 Visibility:
               </span>
               <div className="w-34 sm:w-40">
@@ -143,18 +151,14 @@ export function QuizClassicHeader({ authoring }: { authoring: QuizAuthoring }) {
                 authoring.deleteQuizMutation.isPending ||
                 authoring.deleteAssignmentMutation.isPending
               }
-              className="h-8.5 sm:h-9 px-3 sm:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-[8px] sm:rounded-[9px] border border-red-500/60 bg-red-600/20 text-xs sm:text-sm font-semibold text-red-200 hover:bg-red-600 hover:text-white hover:border-red-600 shadow-[var(--card-compact-shadow)] transition-all cursor-pointer disabled:pointer-events-none disabled:opacity-40"
+              className="h-8.5 sm:h-9 px-3 sm:px-3.5 inline-flex items-center justify-center gap-1.5 rounded-[8px] sm:rounded-[9px] border border-(--danger) bg-red-600/10 text-xs sm:text-sm font-semibold text-(--danger) hover:bg-red-600 hover:text-white hover:border-red-600 shadow-[var(--card-compact-shadow)] transition-all cursor-pointer disabled:pointer-events-none disabled:opacity-40"
               title={
                 authoring.quizId
                   ? "Permanently delete this quiz"
                   : "No quiz loaded to delete"
               }
             >
-              <Trash
-                size={14}
-                weight="bold"
-                className="shrink-0 text-red-400 group-hover:text-white"
-              />
+              <Trash size={14} weight="bold" className="shrink-0" />
               <span>Delete quiz</span>
             </button>
           )}

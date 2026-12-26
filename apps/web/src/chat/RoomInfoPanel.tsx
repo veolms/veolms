@@ -27,7 +27,18 @@ import {
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
-import { useAssistantInfo } from "../services/assistant";
+import {
+  useAssistantInfo,
+  useRemoveAssistantAvatar,
+  useRenameAssistant,
+  useUploadAssistantAvatar,
+} from "../services/assistant";
+import {
+  useRemoveVeoAgentAvatar,
+  useRenameVeoAgent,
+  useUploadVeoAgentAvatar,
+  useVeoAgentInfo,
+} from "../services/veo-agent";
 import { AssistantAvatarMenu } from "./assistant/AssistantAvatarControl";
 import { AssistantNameEditor } from "./assistant/AssistantNameEditor";
 import {
@@ -61,6 +72,7 @@ import { teamBadge } from "../team/teamBadge";
 import { ChatImage } from "./ChatImage";
 import { VideoThumb } from "./VideoThumb";
 import type { DraftChatPerson } from "./useStartDirectChat";
+import { askFirst } from "../shell/askFirst";
 
 const SLOW_MODES = [
   { label: "Off", seconds: 0 },
@@ -95,6 +107,23 @@ function Row({
 }
 
 const section = "border-b-8 border-solid border-(--chat-bg)";
+
+/** On a photo you may change: a camera, or how the saving goes. */
+function PhotoEditMark({ saving }: { saving: string | null }) {
+  return saving ? (
+    <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 text-[0.7rem] font-semibold text-white">
+      <Camera size={24} aria-hidden="true" />
+      {saving}
+    </span>
+  ) : (
+    <span
+      aria-hidden="true"
+      className="absolute right-0 bottom-0 inline-flex size-9 items-center justify-center rounded-full border-2 border-solid border-(--chat-panel) bg-(--accent) text-(--on-accent) transition-colors group-hover/icon:bg-(--accent-hover)"
+    >
+      <Camera size={17} weight="fill" />
+    </span>
+  );
+}
 
 export function RoomInfoPanel({
   room,
@@ -151,8 +180,34 @@ export function RoomInfoPanel({
     !isGroup &&
     Boolean(assistant.data?.assistant?.userId) &&
     room.peer?.id === assistant.data?.assistant?.userId;
-  const canEditAssistantAvatar =
-    isAssistant && Boolean(assistant.data?.canEditAvatar);
+  const agent = useVeoAgentInfo(!isGroup);
+  // Your chat with Veo: the only way anyone talks to it.
+  const isAgent = !isGroup && agent.data?.roomId === room.id;
+  const renameAssistant = useRenameAssistant();
+  const uploadAssistantAvatar = useUploadAssistantAvatar();
+  const removeAssistantAvatar = useRemoveAssistantAvatar();
+  const renameAgent = useRenameVeoAgent();
+  const uploadAgentAvatar = useUploadVeoAgentAvatar();
+  const removeAgentAvatar = useRemoveVeoAgentAvatar();
+  // The chat bot here whose name and photo you may change, if any.
+  const editableBot =
+    isAssistant && assistant.data?.canEditAvatar
+      ? {
+          photoLabel: "Change assistant profile photo",
+          nameLabel: "Assistant name",
+          rename: renameAssistant,
+          upload: uploadAssistantAvatar,
+          remove: removeAssistantAvatar,
+        }
+      : isAgent && agent.data?.canEditProfile
+        ? {
+            photoLabel: "Change bot profile photo",
+            nameLabel: "Bot name",
+            rename: renameAgent,
+            upload: uploadAgentAvatar,
+            remove: removeAgentAvatar,
+          }
+        : null;
   const thread = client.getQueryData<ChatThread>(chatKeys.messages(room.id));
   const media = (thread?.messages ?? [])
     .flatMap((m) => m.attachments)
@@ -282,17 +337,13 @@ export function RoomInfoPanel({
                   group
                   size="xl"
                 />
-                <span
-                  className={cn(
-                    "absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 text-[0.7rem] font-semibold text-white transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100",
-                    iconProgress === null ? "opacity-0" : "opacity-100",
-                  )}
-                >
-                  <Camera size={24} aria-hidden="true" />
-                  {iconProgress === null
-                    ? "Change icon"
-                    : `Saving… ${Math.round(iconProgress * 100)}%`}
-                </span>
+                <PhotoEditMark
+                  saving={
+                    iconProgress === null
+                      ? null
+                      : `Saving… ${Math.round(iconProgress * 100)}%`
+                  }
+                />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="center" className="w-52 min-w-0">
                 <DropdownMenuItem onClick={() => iconInputRef.current?.click()}>
@@ -311,11 +362,14 @@ export function RoomInfoPanel({
                 ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
-          ) : canEditAssistantAvatar ? (
+          ) : editableBot ? (
             <AssistantAvatarMenu
+              name={room.title}
+              upload={editableBot.upload}
+              remove={editableBot.remove}
               hasPhoto={Boolean(room.peer?.avatarUrl)}
               onToast={onToast}
-              triggerAriaLabel="Change assistant profile photo"
+              triggerAriaLabel={editableBot.photoLabel}
               triggerClassName="group/icon relative cursor-pointer rounded-full border-0 bg-transparent p-0"
             >
               {(busy) => (
@@ -326,15 +380,7 @@ export function RoomInfoPanel({
                     assistant
                     size="xl"
                   />
-                  <span
-                    className={cn(
-                      "absolute inset-0 flex flex-col items-center justify-center gap-1 rounded-full bg-black/55 text-[0.7rem] font-semibold text-white transition-opacity group-hover/icon:opacity-100 group-focus-visible/icon:opacity-100",
-                      busy ? "opacity-100" : "opacity-0",
-                    )}
-                  >
-                    <Camera size={24} aria-hidden="true" />
-                    {busy ? "Saving…" : "Change photo"}
-                  </span>
+                  <PhotoEditMark saving={busy ? "Saving…" : null} />
                 </>
               )}
             </AssistantAvatarMenu>
@@ -343,7 +389,7 @@ export function RoomInfoPanel({
               name={room.title}
               url={roomAvatarUrl(room)}
               group={isGroup}
-              assistant={isAssistant}
+              assistant={isAssistant || isAgent}
               size="xl"
             />
           )}
@@ -411,10 +457,15 @@ export function RoomInfoPanel({
               ) : null}
             </div>
           )}
-          {canEditAssistantAvatar ? (
-            <AssistantNameEditor name={room.title} onToast={onToast} />
+          {editableBot ? (
+            <AssistantNameEditor
+              name={room.title}
+              label={editableBot.nameLabel}
+              rename={editableBot.rename}
+              onToast={onToast}
+            />
           ) : null}
-          {!isGroup && room.peer?.username ? (
+          {!isGroup && !isAgent && room.peer?.username ? (
             <p className="m-0 mt-0.5 text-[0.84rem] text-(--muted)">
               @{room.peer.username}
             </p>
@@ -422,10 +473,12 @@ export function RoomInfoPanel({
           <p className="m-0 mt-1 text-[0.86rem] text-(--muted)">
             {isGroup
               ? `${room.kind === "course" ? "Course group" : "Team group"}${room.memberCount ? ` · ${room.memberCount.toLocaleString()} members` : ""}`
-              : (room.peer && teamBadge(room.peer.role, room.peer.title)) ||
-                (isAssistant ? "Assistant" : "Learner")}
+              : isAgent
+                ? "Bot"
+                : (room.peer && teamBadge(room.peer.role, room.peer.title)) ||
+                  (isAssistant ? "Assistant" : "Learner")}
           </p>
-          {!isGroup && room.peer?.username
+          {!isGroup && !isAgent && room.peer?.username
             ? (() => {
                 const profilePath = getPublicProfilePath(room.peer.username);
                 if (!profilePath) return null;
@@ -863,13 +916,24 @@ export function RoomInfoPanel({
                               <DropdownMenuItem
                                 className="text-red-500"
                                 onClick={() =>
-                                  removeMember.mutate(
-                                    { roomId: room.id, userId: member.id },
+                                  askFirst(
                                     {
-                                      onSuccess: () =>
-                                        onToast(`${member.name} was removed.`),
-                                      onError: fail,
+                                      title: `Remove ${member.name} from the group?`,
+                                      description:
+                                        "They stop getting its messages. You can add them again later.",
+                                      confirmLabel: "Remove",
                                     },
+                                    () =>
+                                      removeMember.mutate(
+                                        { roomId: room.id, userId: member.id },
+                                        {
+                                          onSuccess: () =>
+                                            onToast(
+                                              `${member.name} was removed.`,
+                                            ),
+                                          onError: fail,
+                                        },
+                                      ),
                                   )
                                 }
                               >

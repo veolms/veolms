@@ -45,7 +45,7 @@ export function CertificateSettingsCard({
         <button
           type="button"
           onClick={() => void settings.refetch()}
-          className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent) hover:underline"
+          className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
         >
           Try again
         </button>

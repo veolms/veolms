@@ -22,6 +22,7 @@ export * from "./learning-goals.schema.ts";
 export * from "./home-page.schema.ts";
 export * from "./quotes.schema.ts";
 export * from "./short-links.schema.ts";
+export * from "./campaign-tracking.schema.ts";
 export * from "./whatsapp.schema.ts";
 export * from "./wishlist.schema.ts";
 export * from "./certificates.schema.ts";
@@ -29,6 +30,8 @@ export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
 export * from "./tasks.schema.ts";
 export * from "./workshops.schema.ts";
+export * from "./marketing.schema.ts";
+export * from "./image-uploads.schema.ts";
 export * from "./chat.schema.ts";
 export * from "./editor-tokens.schema.ts";
 export * from "./coding-practice.schema.ts";
@@ -177,7 +180,15 @@ import type { LegalPageTable } from "./legal-pages.schema.ts";
 import type { QuoteTable } from "./quotes.schema.ts";
 import type { ShortLinkTable } from "./short-links.schema.ts";
 import type {
+  OrderSourceTable,
+  SiteVisitTable,
+} from "./campaign-tracking.schema.ts";
+import type {
+  WhatsAppCampaignRecipientTable,
+  WhatsAppCampaignTable,
   WhatsAppContactTable,
+  WhatsAppTemplateMediaTable,
+  WhatsAppTemplateTable,
   WhatsAppMessageTable,
   WhatsAppWebhookEventTable,
 } from "./whatsapp.schema.ts";
@@ -237,6 +248,15 @@ import type {
   WorkshopSessionTable,
   WorkshopTable,
 } from "./workshops.schema.ts";
+import type {
+  MarketingEmailOptoutTable,
+  MarketingEmailRecipientTable,
+  MarketingEmailTable,
+  MarketingEmailTemplateTable,
+  MarketingListPersonTable,
+  MarketingListTable,
+} from "./marketing.schema.ts";
+import type { ImageUploadTable } from "./image-uploads.schema.ts";
 import type {
   ChatHiddenMessageTable,
   ChatMemberTable,
@@ -403,11 +423,17 @@ export interface Database {
   legal_pages: LegalPageTable;
   quotes: QuoteTable;
   short_links: ShortLinkTable;
+  site_visits: SiteVisitTable;
+  order_sources: OrderSourceTable;
 
   // WhatsApp (Meta Cloud API)
   whatsapp_messages: WhatsAppMessageTable;
   whatsapp_webhook_events: WhatsAppWebhookEventTable;
   whatsapp_contacts: WhatsAppContactTable;
+  whatsapp_templates: WhatsAppTemplateTable;
+  whatsapp_campaigns: WhatsAppCampaignTable;
+  whatsapp_campaign_recipients: WhatsAppCampaignRecipientTable;
+  whatsapp_template_media: WhatsAppTemplateMediaTable;
   wishlist_items: WishlistItemTable;
 
   // Course certificates
@@ -463,6 +489,16 @@ export interface Database {
   workshops: WorkshopTable;
   workshop_sessions: WorkshopSessionTable;
   workshop_registrations: WorkshopRegistrationTable;
+
+  // Email marketing
+  marketing_emails: MarketingEmailTable;
+  marketing_email_recipients: MarketingEmailRecipientTable;
+  marketing_email_templates: MarketingEmailTemplateTable;
+  marketing_email_optouts: MarketingEmailOptoutTable;
+  // People from outside the academy, for email and WhatsApp campaigns
+  marketing_lists: MarketingListTable;
+  marketing_list_people: MarketingListPersonTable;
+  image_uploads: ImageUploadTable;
   live_attendance: LiveAttendanceTable;
 
   // Chat

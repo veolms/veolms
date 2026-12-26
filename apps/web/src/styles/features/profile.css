@@ -1509,7 +1509,7 @@
   border: 0;
   border-radius: 4px;
   padding: 0;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: transparent;
   font-size: 0.78rem;
   font-weight: 650;

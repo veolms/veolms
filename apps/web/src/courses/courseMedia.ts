@@ -9,6 +9,23 @@ const COURSE_MEDIA_CDN_BASE_URL = String(
 export const COURSE_THUMBNAIL_WIDTHS = [
   160, 240, 320, 480, 640, 960, 1280,
 ] as const;
+export type CourseThumbnailWidth = (typeof COURSE_THUMBNAIL_WIDTHS)[number];
+
+const SIZED_THUMBNAIL_URL =
+  /^([^?#]*\/public\/thumbnails\/[^/?#]+)\/\d+\.webp(?=$|[?#])/;
+
+/**
+ * For an <img> whose picture failed to load: when that was a resized copy,
+ * loads the original instead (no copy can be made for some older videos) and
+ * returns true. The element is changed, not React's `src`, so a re-render
+ * keeps the original and another `src` starts over.
+ */
+export function showOriginalThumbnail(image: HTMLImageElement): boolean {
+  const original = image.src.replace(SIZED_THUMBNAIL_URL, "$1/original.webp");
+  if (original === image.src) return false;
+  image.src = original;
+  return true;
+}
 
 export function getCourseThumbnailCdnUrl(
   mediaId: string | null | undefined,
@@ -16,6 +33,31 @@ export function getCourseThumbnailCdnUrl(
 ): string | undefined {
   if (!mediaId || !COURSE_MEDIA_CDN_BASE_URL) return undefined;
   return `${COURSE_MEDIA_CDN_BASE_URL}/public/thumbnails/${encodeURIComponent(mediaId)}/${width}.webp`;
+}
+
+/**
+ * The picture a phone's media controls show for a course's lessons: its
+ * cover art, else its thumbnail (the phone crops that to a square). A
+ * protected thumbnail is left out: its address runs out and is another one
+ * in every answer. It is the one that lists no copies.
+ */
+export function getCourseCoverArtUrl(
+  course:
+    | {
+        coverArtUrl?: string;
+        thumbnailSrcSet?: readonly { url: string; width: number }[];
+      }
+    | null
+    | undefined,
+): string | undefined {
+  // The widest copy listed (1280 for most): the original can be many MB.
+  const widestCopy = course?.thumbnailSrcSet?.reduce<
+    { url: string; width: number } | undefined
+  >(
+    (widest, copy) => (copy.width > (widest?.width ?? 0) ? copy : widest),
+    undefined,
+  );
+  return course?.coverArtUrl || widestCopy?.url;
 }
 
 export function getCourseThumbnailCdnSrcSet(
@@ -33,9 +75,11 @@ export async function waitForCourseThumbnailCdnUrl(
     signal?: AbortSignal;
     timeoutMs?: number;
     pollIntervalMs?: number;
+    /** The copy to wait for: the one that will be shown. */
+    width?: CourseThumbnailWidth | "full";
   } = {},
 ): Promise<string> {
-  const url = getCourseThumbnailCdnUrl(mediaId);
+  const url = getCourseThumbnailCdnUrl(mediaId, options.width);
   if (!url) {
     throw new Error("Course thumbnail CDN URL is not configured.");
   }

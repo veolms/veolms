@@ -26,16 +26,18 @@ function errorText(error: unknown): string {
 }
 
 /**
- * Circular avatar crop/rotate tool for the chat assistant, matching Chat's
+ * Circular avatar crop/rotate tool for a chat bot, matching Chat's
  * dialog theme so it opens over Contact info or Chat Settings cleanly.
  */
 export function AssistantAvatarCropDialog({
+  name,
   imageUrl,
   fileName,
   saving,
   onClose,
   onConfirm,
 }: {
+  name: string;
   imageUrl: string;
   fileName: string;
   saving: boolean;
@@ -89,14 +91,44 @@ export function AssistantAvatarCropDialog({
 
   return (
     <ChatDialog
-      title="Edit Claude profile photo"
+      title={`Edit ${name} profile photo`}
       onClose={() => {
         if (!busy) onClose();
       }}
+      footer={
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            className="h-9 cursor-pointer rounded-full border-0 bg-transparent px-4 text-[0.86rem] font-semibold text-(--text-secondary) hover:bg-(--chat-hover) disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy || !pixels}
+            onClick={() => void confirm()}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-(--accent) px-4 text-[0.86rem] font-semibold text-(--on-accent) hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {busy ? (
+              <>
+                <CircleNotch size={16} className="animate-spin" />
+                Saving…
+              </>
+            ) : (
+              <>
+                <Check size={16} />
+                Save photo
+              </>
+            )}
+          </button>
+        </div>
+      }
     >
       <p className="m-0 mb-3 text-[0.84rem] text-(--muted)">
-        Drag to position, zoom or rotate, then save the circular photo for
-        Claude.
+        Drag to position, zoom or rotate, then save the circular photo for{" "}
+        {name}.
       </p>
       <div className="relative h-64 w-full overflow-hidden rounded-xl bg-black/80">
         <Cropper
@@ -188,35 +220,6 @@ export function AssistantAvatarCropDialog({
           {error}
         </p>
       ) : null}
-
-      <div className="mt-5 flex justify-end gap-2">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onClose}
-          className="h-9 cursor-pointer rounded-full border-0 bg-transparent px-4 text-[0.86rem] font-semibold text-(--text-secondary) hover:bg-(--chat-hover) disabled:opacity-50"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={busy || !pixels}
-          onClick={() => void confirm()}
-          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-(--accent) px-4 text-[0.86rem] font-semibold text-(--on-accent) hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {busy ? (
-            <>
-              <CircleNotch size={16} className="animate-spin" />
-              Saving…
-            </>
-          ) : (
-            <>
-              <Check size={16} />
-              Save photo
-            </>
-          )}
-        </button>
-      </div>
     </ChatDialog>
   );
 }

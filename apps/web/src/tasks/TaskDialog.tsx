@@ -1,9 +1,8 @@
 import { XIcon as X } from "@phosphor-icons/react/X";
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { ModalOverlay } from "../components/layers/ModalOverlay";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import { taskIconButtonClasses } from "./taskStyles";
 
 /**
@@ -19,30 +18,21 @@ export function TaskDialog({
   children: ReactNode;
   onClose: () => void;
 }) {
-  useBackDismiss({ open: true, onDismiss: onClose });
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
   return createPortal(
     <ModalOverlay
       tone="page"
+      // Above the chat on a phone (z-200), where a task is made from a
+      // message; under the menus and pickers inside the dialog (z-220).
+      className="z-210"
       bottomBelow="sm"
       flushBelow="sm"
-      onClick={onClose}
+      onClose={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        onClick={(event) => event.stopPropagation()}
-        className="flex max-h-[calc(100dvh-var(--app-inset-top,0px)-var(--app-inset-bottom,0px)-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-(--surface) text-(--text) shadow-[0_24px_60px_rgb(0_0_0/0.45)] max-sm:rounded-b-none"
+        className="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-(--surface) text-(--text) shadow-[0_24px_60px_rgb(0_0_0/0.45)] max-sm:rounded-b-none"
       >
         <div className="flex items-center gap-2 px-5 pt-4 pb-2">
           <h2 className="m-0 flex-1 text-lg font-semibold">{title}</h2>

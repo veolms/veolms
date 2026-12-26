@@ -26,6 +26,7 @@ export type NotificationTemplateKey =
   | "moderation.report_resolved"
   | "support.reply_posted"
   | "support.ticket_created"
+  | "whatsapp.message_received"
   | "access.validity_extended"
   | "support.assigned"
   | "chat.mentioned"
@@ -135,11 +136,34 @@ export interface NotificationHandlerDependencies {
   /** False keeps course-wide notifications off phones. */
   courseWidePush?: boolean;
   /** Everyone registered for a workshop, for its reminders. */
-  listWorkshopRegistrantUserIds?(workshopId: string): Promise<string[]>;
+  listWorkshopRegistrantUserIds?(
+    workshopId: string,
+    before?: { courseId: string | null; priceMinor: number | null },
+  ): Promise<string[]>;
+  /** False once a session was moved, cancelled or taken off the site. */
+  isWorkshopReminderCurrent?(reminder: {
+    workshopId: string;
+    sessionId: string;
+    startsAt: string;
+  }): Promise<boolean>;
+  /** The queued event being handled, as this worker claimed it. */
+  claim?: { eventId: string; lockedUntil: Date };
+  /**
+   * Lets a reminder that was not sent be queued again for the same start.
+   * False when it was not this worker's to drop, or is true again.
+   */
+  forgetWorkshopReminder?(claim: {
+    eventId: string;
+    lockedUntil: Date;
+  }): Promise<boolean>;
+  /** True once a meeting was called off: nobody is invited to it any more. */
+  isCancelledMeeting?(workshopId: string): Promise<boolean>;
   /** Every learner on the platform, for a workshop announced to everyone. */
   listAllLearnerUserIds?(): Promise<string[]>;
   /** Team members whose roles grant this permission across the platform. */
   listPermissionHolderUserIds?(permissionKey: string): Promise<string[]>;
+  /** False once the team has read a WhatsApp chat: no notice is needed. */
+  isWhatsAppChatUnread?(chatId: string): Promise<boolean>;
 }
 
 /** A chat message to push, with who should get it (from the chat module). */
@@ -179,6 +203,25 @@ export interface ChatMessagePush {
  */
 export interface ChatPushSource {
   resolveMessagePush(payload: unknown): Promise<ChatMessagePush | null>;
+  /**
+   * Of one chat's pushes held through a person's quiet hours, the one still
+   * worth sending: the newest they have not read and may still see, or null.
+   */
+  pickHeldPush(input: {
+    userId: string;
+    roomId: string;
+    pushes: readonly {
+      deliveryId: string;
+      messageId: string;
+      senderId: string;
+    }[];
+  }): Promise<HeldChatPick | null>;
+}
+
+export interface HeldChatPick {
+  deliveryId: string;
+  /** The message as it is now, for this one person. */
+  message: ChatMessagePush;
 }
 
 export const CHAT_MESSAGE_SENT_EVENT = "chat.message_sent";

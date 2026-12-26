@@ -447,9 +447,13 @@ export function useShellEffects({
       setProfileMenuSurfaceMounted(true);
       return undefined;
     }
+    // Mounted only once its files are here: drawn without them, a release
+    // that took them reloaded the page.
     const mount = () => {
-      void loadProfileMenuModule();
-      setProfileMenuSurfaceMounted(true);
+      void loadProfileMenuModule().then(
+        () => setProfileMenuSurfaceMounted(true),
+        () => undefined,
+      );
     };
     return scheduleWarmUp(mount, 4000);
   }, [

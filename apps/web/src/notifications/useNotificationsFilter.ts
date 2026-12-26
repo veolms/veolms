@@ -18,6 +18,7 @@ import {
   type NotificationDateGroup,
   type NotificationItem,
 } from "./notificationsData";
+import { askFirst } from "../shell/askFirst";
 
 export interface UseNotificationsFilterReturn {
   groupedNotifications: Record<
@@ -117,16 +118,34 @@ export function useNotificationsFilter(
         onError: () =>
           setNotice?.("Couldn't mark this as read. Please try again."),
       }),
-    deleteNotification: (id) => archiveMutation.mutate(id),
+    deleteNotification: (id) =>
+      askFirst(
+        {
+          title: "Delete this notification?",
+          description: "It cannot be brought back.",
+          confirmLabel: "Delete",
+        },
+        () =>
+          archiveMutation.mutate(id, {
+            onError: () =>
+              setNotice?.(
+                "Couldn't delete this notification. Please try again.",
+              ),
+          }),
+      ),
     markAsUnread: (id) =>
       markUnreadMutation.mutate(id, {
         onError: () =>
           setNotice?.("Couldn't mark this as unread. Please try again."),
       }),
     resetFilters,
-    isLoading: feed.isPending,
+    // With no old list to keep, a new filter's first load is loading too:
+    // not "You're all caught up".
+    isLoading:
+      feed.isPending || (feed.isPlaceholderData && notifications.length === 0),
     isError: feed.isError,
-    hasNextPage: Boolean(feed.hasNextPage),
+    // The old list's next page is not the new filter's.
+    hasNextPage: Boolean(feed.hasNextPage) && !feed.isPlaceholderData,
     isFetchingNextPage: feed.isFetchingNextPage,
     loadMore: () => void feed.fetchNextPage(),
     refetch: () => void feed.refetch(),

@@ -13,7 +13,6 @@ import type { ReactNode } from "react";
 import { Outlet, useLocation } from "react-router";
 import type { GuestHomePageResponse, CourseSummary } from "@veolms/contracts";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
-import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import type { ToastMessage } from "../../ToastNotification";
 import type { LearningCourse } from "../../StudentPages";
 import type { CourseQuickFilterCounts } from "../../courses/catalogue";
@@ -31,7 +30,7 @@ import { CreatorDashboardSkeleton } from "../../home/creator/CreatorDashboardSke
 import { LearnerHomeContent } from "../LearnerHomeContent";
 import { COURSE_OVERVIEW_CHUNK_URL_PLACEHOLDER } from "../../routing/routeChunkPreloads";
 import { ChunkStylesheets } from "../../routing/ChunkStylesheets";
-import { isStaffRole, getWorkspaceRoleStorageKey } from "../workspaceRole";
+import { isStaffRole } from "../workspaceRole";
 import { useAcademyRouteGuardState } from "../../routing/RouteGuards";
 import { NAVIGATION_PERMISSIONS } from "../navigationPermissions";
 import { SIDEBAR_DEFAULT_WIDTH } from "../sidebarPreferences";
@@ -64,15 +63,12 @@ import {
   QuizBuilderPage,
   QuizDirectAttemptPage,
   StudentsPage,
-  StudentDetailsPage,
   ProgressPage,
   PublicProfilePageRoute,
   PlatformPage,
   TeamPage,
   InvitePage,
-  CouponBuilderPage,
-  CouponsAccessDenied,
-  WorkshopBuilderPage,
+  MarketingPage,
   WorkshopsAccessDenied,
   WorkshopsHome,
   WorkshopDetailPage,
@@ -122,7 +118,6 @@ export interface UseAcademyPageContentArgs {
   username: string | undefined;
   prepareCourseEditorEdit: (course: Course) => void;
   role: CourseRole;
-  setRole: Dispatch<SetStateAction<CourseRole>>;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode>>;
   sidebarWidth: number;
   setTheme: Dispatch<SetStateAction<ThemePreference>>;
@@ -255,7 +250,6 @@ export function useAcademyPageContent({
   username,
   prepareCourseEditorEdit,
   role,
-  setRole,
   setSidebarMode,
   sidebarWidth,
   setTheme,
@@ -564,12 +558,6 @@ export function useAcademyPageContent({
             sessionPending={discussionsWhileSessionPending}
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
-            onSignOut={() => {
-              localStorage.removeItem(
-                getWorkspaceRoleStorageKey(activeUser?.id),
-              );
-              setRole("student");
-            }}
           />
         </Suspense>
       );
@@ -625,37 +613,6 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "coupon-builder") {
-      if (!isAuthReady) {
-        return (
-          <main
-            data-coupon-surface=""
-            className="mx-auto w-full max-w-[1320px]"
-          >
-            <CenteredLoadingSpinner
-              label="Loading coupon builder"
-              className="min-h-52 py-24"
-            />
-          </main>
-        );
-      }
-      if (!activeUser || !isStaffRole(userRoles)) {
-        return (
-          <Suspense fallback={<AcademyPageFallback />}>
-            <CouponsAccessDenied onNavigatePage={onNavigatePage} />
-          </Suspense>
-        );
-      }
-      return (
-        <Suspense fallback={<AcademyPageFallback />}>
-          <CouponBuilderPage
-            couponId={couponId}
-            onNavigatePage={onNavigatePage}
-            setNotice={setNotice}
-          />
-        </Suspense>
-      );
-    }
     if (surfacePage === "home-page-settings") {
       // The Home Page screen moved into the Platform page. Only the route
       // itself leads on: a lesson opened from the old address shows no
@@ -707,15 +664,6 @@ export function useAcademyPageContent({
           </Suspense>
         );
       }
-      return (
-        <Suspense fallback={<AcademyPageFallback />}>
-          <WorkshopBuilderPage
-            workshopId={workshopId}
-            onNavigatePage={onNavigatePage}
-            setNotice={setNotice}
-          />
-        </Suspense>
-      );
     }
     if (surfacePage === "workshop-detail") {
       return (
@@ -728,20 +676,52 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "workshops-browse" || isSectionPage("Live")) {
+    if (
+      surfacePage === "workshops-browse" ||
+      // One workshop, or a new one: the same page with its panel open.
+      surfacePage === "workshop-builder" ||
+      isSectionPage("Live")
+    ) {
       return (
         <Suspense fallback={<AcademyPageFallback />}>
           <WorkshopsHome
+            openWorkshop={
+              surfacePage === "workshop-builder"
+                ? (workshopId ?? "create")
+                : null
+            }
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
           />
         </Suspense>
       );
     }
-    if (surfacePage === "coupons" || isSectionPage("Coupons")) {
+    if (surfacePage === "marketing" || isSectionPage("Marketing")) {
+      if (!isAuthReady) return <AcademyRouteSkeleton page="marketing" />;
+      return (
+        <Suspense fallback={<AcademyRouteSkeleton page="marketing" />}>
+          <MarketingPage
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
+        </Suspense>
+      );
+    }
+    if (
+      surfacePage === "coupons" ||
+      // One coupon, or a new one: the same page with its panel open.
+      surfacePage === "coupon-builder" ||
+      isSectionPage("Coupons")
+    ) {
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="coupons" />}>
-          <CouponsPage onNavigatePage={onNavigatePage} setNotice={setNotice} />
+          <CouponsPage
+            openCoupon={
+              surfacePage === "coupon-builder" ? (couponId ?? "create") : null
+            }
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
         </Suspense>
       );
     }
@@ -753,7 +733,10 @@ export function useAcademyPageContent({
               className="grid min-h-52 place-items-center"
               aria-label="Loading orders"
             >
-              <CircleNotch size={26} className="animate-spin text-(--accent)" />
+              <CircleNotch
+                size={26}
+                className="animate-spin text-(--accent-ink,var(--accent))"
+              />
             </div>
           }
         >
@@ -775,7 +758,10 @@ export function useAcademyPageContent({
               className="grid min-h-52 place-items-center"
               aria-label="Loading order history"
             >
-              <CircleNotch size={26} className="animate-spin text-(--accent)" />
+              <CircleNotch
+                size={26}
+                className="animate-spin text-(--accent-ink,var(--accent))"
+              />
             </div>
           }
         >
@@ -802,17 +788,13 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "quiz-builder") {
+    if (surfacePage === "quiz-builder" && !quizId) {
       if (effectiveRole !== "creator") {
         return null;
       }
       return (
-        <Suspense
-          fallback={
-            <AcademyRouteSkeleton page="quiz-builder" quizId={quizId} />
-          }
-        >
-          <QuizBuilderPage quizId={quizId} onNavigatePage={onNavigatePage} />
+        <Suspense fallback={<AcademyRouteSkeleton page="quiz-builder" />}>
+          <QuizBuilderPage onNavigatePage={onNavigatePage} />
         </Suspense>
       );
     }
@@ -826,34 +808,41 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "quizzes") {
+    if (
+      surfacePage === "quizzes" ||
+      // One quiz: the same page with its panel open.
+      (surfacePage === "quiz-builder" && effectiveRole === "creator")
+    ) {
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="quizzes" />}>
-          <QuizAnalyticsPage role={role} onNavigatePage={onNavigatePage} />
-        </Suspense>
-      );
-    }
-    if (surfacePage === "student-details") {
-      if (effectiveRole !== "creator") {
-        return null;
-      }
-      return (
-        <Suspense fallback={<AcademyRouteSkeleton page="student-details" />}>
-          <StudentDetailsPage
-            username={surfaceUsername}
+          <QuizAnalyticsPage
+            role={role}
+            openQuiz={surfacePage === "quiz-builder" ? (quizId ?? null) : null}
             onNavigatePage={onNavigatePage}
-            setNotice={setNotice}
           />
         </Suspense>
       );
     }
-    if (surfacePage === "students" || isSectionPage("Students")) {
+    if (
+      surfacePage === "students" ||
+      // One student: the same page with its panel open.
+      surfacePage === "student-details" ||
+      isSectionPage("Students")
+    ) {
       if (effectiveRole !== "creator") {
         return null;
       }
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="students" />}>
-          <StudentsPage onNavigatePage={onNavigatePage} setNotice={setNotice} />
+          <StudentsPage
+            openUsername={
+              surfacePage === "student-details"
+                ? (surfaceUsername ?? null)
+                : null
+            }
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
         </Suspense>
       );
     }
