@@ -570,7 +570,8 @@ export function RoomInfoPanel({
                   {a.kind === "image" ? (
                     <ChatImage
                       src={chatService.fileUrl(a)}
-                      alt={a.name}
+                      // The button already says "Photo <name>".
+                      alt=""
                       loading="lazy"
                       className="size-full object-cover"
                     />

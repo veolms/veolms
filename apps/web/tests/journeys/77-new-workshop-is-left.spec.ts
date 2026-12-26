@@ -78,10 +78,10 @@ test("a second workshop with the same title is saved too, at its own address", a
   for (let n = 0; n < 2; n++) {
     await page.goto("/workshops/new");
     await page.getByLabel(/^Title/u).fill(title);
-    await expect(page).toHaveURL(/\/workshops\/[^/]+\/edit$/u, {
+    await expect(page).toHaveURL(/\/workshops\/[^/]+\/edit(\?|$)/u, {
       timeout: 30_000,
     });
-    const [, id] = /\/workshops\/([^/]+)\/edit$/u.exec(page.url())!;
+    const [, id] = /\/workshops\/([^/]+)\/edit/u.exec(page.url())!;
     const saved = await page.request.get(`${API}/workshops/admin/${id}`);
     expect(saved.ok(), await saved.text()).toBe(true);
     slugs.push((await saved.json()).data.slug);
