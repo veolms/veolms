@@ -6,6 +6,7 @@ import {
   chatCacheGetPrefixed,
   chatCacheSetMany,
 } from "../lib/chatCacheDb";
+import { holdPageReload } from "../lib/chunk-reload";
 import type { OutgoingFile } from "../services/chat";
 import { authStore } from "./auth.store";
 import { chatMediaEdits, type MediaEditState } from "./chatMediaEdits.store";
@@ -32,6 +33,9 @@ const EDITS_WRITE_DELAY_MS = 500;
 let drafts = new Map<string, OutgoingFile[]>();
 /** The files (by id) each chat has in the browser copy. */
 let onDevice = new Map<string, Set<string>>();
+/** The files (by id) read back from the browser copy: a reload keeps them. */
+let safe = new Set<string>();
+let releaseReload: (() => void) | undefined;
 /** The account whose files these are. */
 let loadedFor: string | null = null;
 /** The reading of the browser copy, then one write after another. */
@@ -46,7 +50,24 @@ const chatKey = (account: string, roomId: string) =>
 const fileKey = (account: string, localId: string) =>
   `${account}:draft-file:${localId}`;
 
+/**
+ * While a picked file is in this tab only (still being written, or no space
+ * for it), the app does not reload itself.
+ */
+function holdWhileUnsafe() {
+  const unsafe = [...drafts.values()].some((files) =>
+    files.some((file) => !safe.has(file.localId)),
+  );
+  if (unsafe) {
+    releaseReload ??= holdPageReload();
+  } else {
+    releaseReload?.();
+    releaseReload = undefined;
+  }
+}
+
 function changed() {
+  holdWhileUnsafe();
   for (const listener of listeners) listener();
 }
 
@@ -60,6 +81,7 @@ function reset() {
   editTimers.clear();
   drafts = new Map();
   onDevice = new Map();
+  safe = new Set();
 }
 
 function load() {
@@ -91,6 +113,7 @@ async function read(account: string, current: () => boolean) {
       const blob = bytes.get(file.localId);
       // Its bytes never reached the device (no space): nothing to send.
       if (!blob) continue;
+      safe.add(file.localId);
       const shown = file.kind === "image" || file.kind === "video";
       back.push({
         ...file,
@@ -139,6 +162,17 @@ function keep(roomId: string) {
       }
       onDevice.set(roomId, has);
       await chatCacheSetMany(entries, gone);
+      // A write that finds no space says nothing: read back to know.
+      const mine = safe;
+      const unproven = [...has].filter((localId) => !mine.has(localId));
+      if (unproven.length === 0) return;
+      const kept = await chatCacheGetMany<Blob>(
+        unproven.map((localId) => fileKey(account, localId)),
+      );
+      unproven.forEach((localId, at) => {
+        if (kept[at]) mine.add(localId);
+      });
+      holdWhileUnsafe();
     })
     .catch(() => {});
 }
