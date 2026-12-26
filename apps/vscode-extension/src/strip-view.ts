@@ -696,8 +696,8 @@ export function createStripView(deps: StripDeps) {
           who: chosen.who,
           attemptId: chosen.attemptId,
         });
-      await toCode(current.labKey, lab);
-    } else if (m.type === "back") await toCode(current.labKey, lab);
+      await toCode(lab.labKey, lab);
+    } else if (m.type === "back") await toCode(lab.labKey, lab);
   }
 
   /** Opens a file of the lab; one that is gone is said on the panel until it opens again. */
