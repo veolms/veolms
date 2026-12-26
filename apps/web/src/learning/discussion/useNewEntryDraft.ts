@@ -50,9 +50,11 @@ export function useNewEntryDraft(
   );
 
   const isBusyRef = useRef(isBusy);
+  const openKeyRef = useRef(key);
   useEffect(() => {
     isBusyRef.current = isBusy;
-  }, [isBusy]);
+    openKeyRef.current = key;
+  }, [isBusy, key]);
   useEffect(
     () =>
       subscribeKept(() => {
@@ -77,15 +79,22 @@ export function useNewEntryDraft(
     if (!accountId) return;
     const left = readKept(name, isValid);
     if (!left) return;
-    if (hasDiscussionDraftContent(left) && !readKept(key, isValid))
-      writeKept(key, left);
+    // Away first: a full storage has no room for both.
     writeKept(name, null);
+    if (
+      hasDiscussionDraftContent(left) &&
+      !readKept(key, isValid) &&
+      !writeKept(key, left)
+    )
+      writeKept(name, left);
   }, [accountId, isValid, key, name]);
 
   /** Puts a refused entry back for its writer, unless newer words are there. */
   const putBack = (refused: DiscussionDraft) => {
     const newer = readKept(key, isValid);
-    if (!isBusy?.() && !(newer && hasDiscussionDraftContent(newer)))
+    // Another account's editor being busy is no reason to drop these words.
+    const busy = openKeyRef.current === key && isBusy?.();
+    if (!busy && !(newer && hasDiscussionDraftContent(newer)))
       writeKept(key, refused);
   };
 

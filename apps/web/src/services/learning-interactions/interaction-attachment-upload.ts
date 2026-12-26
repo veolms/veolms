@@ -1,4 +1,5 @@
 import type { UploadedAttachment } from "@veolms/contracts";
+import { authStore } from "../../store/auth.store";
 import {
   type InteractionAttachmentPatch,
   type LocalComposerAttachment,
@@ -20,7 +21,8 @@ export async function uploadInteractionAttachments(
     throw new Error("Course and lesson context are required for attachments.");
   }
 
-  return Promise.all(
+  const sender = authStore.getState().user?.id;
+  const uploads = await Promise.all(
     attachments.map(async (attachment) => {
       onAttachmentChange(attachment.id, {
         uploadState: "uploading",
@@ -54,6 +56,10 @@ export async function uploadInteractionAttachments(
       return uploaded;
     }),
   );
+  // The post goes out next, as whoever is signed in by now.
+  if (authStore.getState().user?.id !== sender)
+    throw new Error("Another account signed in during the upload.");
+  return uploads;
 }
 
 // TODO(backend): uploads are intentionally deferred until Post, but an upload

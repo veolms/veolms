@@ -45,15 +45,19 @@ export function readKept<T>(
   return kept.get(key) as T | null;
 }
 
-export function writeKept(key: string, value: unknown) {
+/** Returns whether it will survive a reload. */
+export function writeKept(key: string, value: unknown): boolean {
   kept.set(key, value);
+  let stored = true;
   try {
     if (value === null) window.sessionStorage.removeItem(key);
     else window.sessionStorage.setItem(key, JSON.stringify(value));
   } catch {
     // The words stay in memory when browser storage is unavailable.
+    stored = false;
   }
   listeners.forEach((listener) => listener());
+  return stored;
 }
 
 /** The signed-in account's own key for `key`. */

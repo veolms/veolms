@@ -751,6 +751,124 @@ test("a comment refused after another learner signed in goes back to its writer 
   await expect(newComment(page)).toContainText("Refused much later");
 });
 
+test("a comment whose file is still on its way is not posted as the learner who signed in meanwhile", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const second = await academy.createLearner("later_poster");
+  await academy.giveCourse(second, course);
+  const first = await academy.signedInLearner("file_sender");
+  await academy.giveCourse(first, course);
+  await postComment(page, course, "Already posted");
+
+  // The tests have no file store: the upload is answered here, once the
+  // second learner is in.
+  const id = crypto.randomUUID();
+  let arrive!: () => void;
+  const arrived = new Promise<void>((resolve) => (arrive = resolve));
+  let uploading = false;
+  const answer = (path: RegExp, data: () => object) =>
+    page.route(path, async (route) => {
+      const { origin = "*" } = route.request().headers();
+      const headers = {
+        "access-control-allow-origin": origin,
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "content-type, x-csrf-token",
+      };
+      if (route.request().method() === "OPTIONS")
+        return route.fulfill({ status: 204, headers });
+      return route.fulfill({ headers, json: { success: true, data: data() } });
+    });
+  await answer(/\/attachments\/initiate$/u, () => ({
+    attachmentId: id,
+    uploadUrl: new URL("/pretend-file-store", page.url()).href,
+  }));
+  await page.route(/\/pretend-file-store$/u, async (route) => {
+    uploading = true;
+    await arrived;
+    await route.fulfill({ status: 200 });
+  });
+  await answer(/\/attachments\/complete$/u, () => ({
+    id,
+    kind: "document",
+    fileName: "plan.txt",
+    fileUrl: "/pretend-file-store",
+    mimeType: "text/plain",
+    fileSize: 8,
+  }));
+  let posted = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      /\/lessons\/[^/]+\/threads$/u.test(request.url())
+    )
+      posted += 1;
+  });
+
+  await openLesson(page, course, 1);
+  await openNewComment(page);
+  await newComment(page).click();
+  await page.keyboard.type("Mine, with a file");
+  await page
+    .getByLabel("Choose image, video, document, or code file")
+    .setInputFiles({
+      name: "plan.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("My plan."),
+    });
+  await expect(
+    page.getByRole("button", { name: "Remove plan.txt" }),
+  ).toBeVisible();
+  await newComment(page).click();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => uploading).toBe(true);
+  await endSession(page, context);
+  await signInOverLesson(page, academy, second);
+  arrive();
+  await expect(
+    page.getByText("Couldn't post your comment. Please try again."),
+  ).toBeVisible();
+  expect(posted).toBe(0);
+
+  await context.clearCookies();
+  await academy.signInAs(first);
+  await openLesson(page, course, 1);
+  await openNewComment(page);
+  await expect(newComment(page)).toContainText("Mine, with a file");
+});
+
+test("a comment from before the update survives a full browser storage", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("full_storage");
+  await academy.giveCourse(learner, course);
+  await page.addInitScript(() => {
+    const store = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("veolms-account-v1:") && key.includes("draft"))
+        throw new DOMException("Full", "QuotaExceededError");
+      store.call(this, key, value);
+    };
+  });
+  await openLesson(page, course, 1);
+  await page.evaluate((slug) => {
+    const text = "Written before the update";
+    sessionStorage.setItem(
+      `veolms-learning-${slug}-lesson-1-discussion-markdown-draft-v1`,
+      JSON.stringify({ format: "markdown", markdown: text, plainText: text }),
+    );
+  }, course.slug);
+  for (const _time of ["first", "second"]) {
+    await page.reload();
+    await openNewComment(page);
+    await expect(newComment(page)).toContainText("Written before the update");
+  }
+});
+
 test("a comment left half-written in a tab before drafts were kept per account is still there, once", async ({
   page,
   context,
