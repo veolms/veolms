@@ -165,12 +165,14 @@ test("a replacement for a processing video remains attached after reopening", as
   );
   await page.getByRole("button", { name: "Upload video", exact: true }).click();
   await attachment;
-  const editor = page.waitForResponse(
+  // Listen only once the new page has taken over: the old page reads the
+  // editor again after saving, and the reload throws that answer away.
+  await page.reload({ waitUntil: "commit" });
+  const editor = await page.waitForResponse(
     (response) =>
       response.url().includes(`/courses/${course.id}/editor`) && response.ok(),
   );
-  await page.reload();
-  expect(JSON.stringify(await (await editor).json())).toContain(newId);
+  expect(JSON.stringify(await editor.json())).toContain(newId);
   const reopenSection = page.getByRole("button", { name: "Expand section" });
   if (await reopenSection.count()) await reopenSection.first().click();
   const collapsed = page.getByRole("button", {
