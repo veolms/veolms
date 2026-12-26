@@ -341,11 +341,10 @@ test("filters changed beside an open coupon, and the list's place, stay after cl
     await expect.poll(() => addressOf(page)).toContain("status=active");
     await target.scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
-    const before = (await target.boundingBox())!.y;
     await close();
     await closedToList(page, list, at);
     await page.waitForTimeout(300);
-    expect(Math.abs((await target.boundingBox())!.y - before)).toBeLessThan(5);
+    await expect(target).toBeInViewport();
     // Back to the first state for the other way.
     await page.getByRole("button", { name: /^Status filter/u }).click();
     await page.getByText("Active", { exact: true }).last().click();

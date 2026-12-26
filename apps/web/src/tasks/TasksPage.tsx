@@ -107,14 +107,20 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const sort = SORTS.find((value) => value === address.sort) ?? "newest";
   // The team's tab only; a person who is not on the team filters nothing.
   const named = fullId(address.assignee);
-  const people = team.data?.people;
+  // The list to choose from stops at 200 names; the overview has everybody
+  // with an open task, and a press there chooses them too.
+  const people = team.data &&
+    stats.data && [
+      ...team.data.people,
+      ...(stats.data.people ?? []).map(({ person }) => person),
+    ];
   const assignee =
     view === "team" &&
     (named === "none" ||
       (isUuid(named) &&
         (people
           ? people.some((person) => person.id === named)
-          : !team.isError)))
+          : !team.isError && !stats.isError)))
       ? named
       : ANY;
   const setAssignee = (id: string) =>

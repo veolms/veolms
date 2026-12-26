@@ -319,3 +319,34 @@ test("the next account in the tab does not get the last one's students search", 
     "Filter by status: All Statuses",
   );
 });
+
+test("Add student closes by the menu, and does not come back after a student opened over it", async ({
+  page,
+  academy,
+}) => {
+  const learner = await academy.createLearner(`over${Date.now().toString(36)}`);
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const left = `/students?q=${learner.username}`;
+  await page.goto(left);
+  const add = () =>
+    page.getByRole("button", { name: "Add student" }).first().click();
+  const email = page.getByRole("textbox", { name: "Email" });
+  await expect(search(page)).toBeVisible({ timeout: 60_000 });
+
+  await add();
+  await expect(email).toBeVisible();
+  await menu(page, "Students").click();
+  await expect(email).toHaveCount(0);
+  await expect.poll(() => addressOf(page)).toBe(left);
+
+  await add();
+  await expect(email).toBeVisible();
+  await list(page).getByText(learner.username).first().click();
+  await expect(page).toHaveURL(
+    new RegExp(`/students/${learner.username}`, "u"),
+  );
+  await panel(page).click();
+  await expect.poll(() => addressOf(page)).toBe(left);
+  await expect(email).toHaveCount(0);
+});
