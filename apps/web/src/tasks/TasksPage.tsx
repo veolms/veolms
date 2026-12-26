@@ -156,6 +156,7 @@ function Tasks({
         <Button
           motion="static"
           elevation="flat"
+          className="rounded-xl! text-sm! font-semibold!"
           onClick={() => select(NEW_TASK)}
         >
           <Plus size={16} weight="bold" aria-hidden="true" />
@@ -301,7 +302,7 @@ function Tasks({
             <button
               type="button"
               onClick={changes.notice.undo}
-              className="min-h-8 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-sm font-bold text-(--canvas) underline"
+              className="min-h-8 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-sm! font-bold! text-(--canvas) underline"
             >
               Undo
             </button>
