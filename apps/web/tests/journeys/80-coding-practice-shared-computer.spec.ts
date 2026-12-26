@@ -329,3 +329,61 @@ test("code typed just before leaving is kept when the server cannot be reached",
   await openQuestion(page, path);
   await expect(editor(page)).toContainText("return n * 2; // last");
 });
+
+test("a late answer to an earlier save never puts older code over newer code", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("lateanswer");
+  await academy.giveCourse(learner, course);
+  // The first save reaches the server, its answer waits; later ones fail.
+  await page.addInitScript(() => {
+    const send = window.fetch;
+    window.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      if (request.method !== "PUT" || !request.url.endsWith("/draft"))
+        return send(input, init);
+      if (sessionStorage.getItem("first-save-sent"))
+        throw new TypeError("Failed to fetch");
+      sessionStorage.setItem("first-save-sent", "yes");
+      const reply = await send(input, init);
+      await new Promise((go) => window.addEventListener("late-answer", go));
+      return reply;
+    };
+  });
+
+  await openQuestion(page, path);
+  const reached = draftSaved(page);
+  await writeCode(page, "function double(n) {\n  return n; // older\n}");
+  expect((await reached).ok()).toBe(true);
+  // Left and opened again without a reload, so the first answer still counts.
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await page.getByRole("link", { name: /Double it/u }).click();
+  await expect(editor(page)).toContainText("// older");
+  await writeCode(page, "function double(n) {\n  return n * 2; // newer\n}");
+  // Longer than the wait before code is kept on this device.
+  await page.waitForTimeout(1_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("late-answer")));
+  await page.waitForTimeout(1_000);
+
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// newer");
+});
+
+test("the editor stays closed while it is not known who is signed in", async ({
+  page,
+  academy,
+}) => {
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("unknownaccount");
+  await academy.giveCourse(learner, course);
+  await page.route("**/auth/me", (route) => route.abort());
+  await page.goto(path);
+  await expect(
+    page.getByRole("button", { name: "Back", exact: true }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(editor(page)).toHaveCount(0);
+});

@@ -105,15 +105,19 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   /** The server's copy as this device last had it (server clock). */
   const serverAt = useRef(initial.serverAt);
 
+  /** When this editor last kept its code on the device. */
+  const keptAt = useRef(0);
   const keepOnDevice = useCallback(
-    (current: CodingFile[]) =>
-      preview ||
+    (current: CodingFile[]) => {
+      if (preview) return;
+      keptAt.current = Date.now();
       writeDeviceDraft(key, {
         versionId,
         files: editableOnly(current),
-        savedAt: Date.now(),
+        savedAt: keptAt.current,
         serverAt: serverAt.current || undefined,
-      }),
+      });
+    },
     [key, versionId, preview],
   );
 
@@ -153,7 +157,10 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
         .then(({ savedAt }) => {
           serverSnapshot.current = text;
           serverAt.current = Date.parse(savedAt) || serverAt.current;
-          keepOnDevice(filesRef.current);
+          // Not over newer code: the question may have been left and opened
+          // again before this answer came.
+          if (readDeviceDraft(key)?.savedAt === keptAt.current)
+            keepOnDevice(filesRef.current);
           setSaveStatus(
             JSON.stringify(editableOnly(filesRef.current)) === text
               ? "saved"
@@ -171,7 +178,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
         });
     }, SERVER_SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [assignmentId, versionId, files, keepOnDevice, preview, isMine]);
+  }, [assignmentId, versionId, files, key, keepOnDevice, preview, isMine]);
 
   const flushToServer = useCallback(() => {
     if (preview || !isMine()) return;
