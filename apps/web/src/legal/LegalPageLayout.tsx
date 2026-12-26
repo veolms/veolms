@@ -192,26 +192,30 @@ function PageChips({ currentPath }: { currentPath: string }) {
   return (
     <nav
       aria-label="Legal pages"
-      className="flex gap-2 overflow-x-auto border-b border-(--border) py-3.5 pr-[calc(1.25rem+var(--app-inset-right))] pl-[calc(1.25rem+var(--app-inset-left))] [scrollbar-width:none] lg:hidden [&::-webkit-scrollbar]:hidden"
+      // The insets sit outside the row that scrolls, so no chip passes
+      // beside the camera on its way.
+      className="border-b border-(--border) pr-(--app-inset-right) pl-(--app-inset-left) lg:hidden"
     >
-      {LEGAL_PAGES.map((page) => {
-        const current = page.path === currentPath;
-        return (
-          <Link
-            key={page.path}
-            replace
-            to={page.path}
-            aria-current={current ? "page" : undefined}
-            className={`inline-flex h-10 shrink-0 items-center rounded-full border px-4 text-[13px] whitespace-nowrap no-underline ${FOCUS_RING} ${
-              current
-                ? "border-(--accent-border) bg-(--selected) font-semibold text-(--text)"
-                : "border-(--border) bg-(--surface) font-medium text-(--text-secondary)"
-            }`}
-          >
-            {page.label}
-          </Link>
-        );
-      })}
+      <div className="flex gap-2 overflow-x-auto px-5 py-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {LEGAL_PAGES.map((page) => {
+          const current = page.path === currentPath;
+          return (
+            <Link
+              key={page.path}
+              replace
+              to={page.path}
+              aria-current={current ? "page" : undefined}
+              className={`inline-flex h-10 shrink-0 items-center rounded-full border px-4 text-[13px] whitespace-nowrap no-underline ${FOCUS_RING} ${
+                current
+                  ? "border-(--accent-border) bg-(--selected) font-semibold text-(--text)"
+                  : "border-(--border) bg-(--surface) font-medium text-(--text-secondary)"
+              }`}
+            >
+              {page.label}
+            </Link>
+          );
+        })}
+      </div>
     </nav>
   );
 }
