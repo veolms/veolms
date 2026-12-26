@@ -31,7 +31,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import {
   DropdownMenu,
@@ -562,8 +562,16 @@ export const Composer = forwardRef<
   useEffect(
     () =>
       drafts.onArrival(room.id, (joined) => {
-        if (editing) draftBeforeEditRef.current = joined;
-        else setText(joined);
+        if (editing) {
+          draftBeforeEditRef.current = joined;
+          return;
+        }
+        // The caret stays in the words being typed, not after the moved ones.
+        const area = textareaRef.current;
+        const start = area?.selectionStart ?? 0;
+        const end = area?.selectionEnd ?? 0;
+        flushSync(() => setText(joined));
+        area?.setSelectionRange(start, end);
       }),
     [room.id, editing],
   );
