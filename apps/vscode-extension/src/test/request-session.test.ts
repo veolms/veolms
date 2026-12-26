@@ -121,11 +121,6 @@ describe("request session: what was typed", () => {
     assert.equal(t.s.view("A", false).open, true);
     assert.equal(t.s.view("B", false).open, false);
   });
-  it("start passes the lab to the runner", () => {
-    const t = setup();
-    t.s.start({ labKey: "A", folder: "/f", entry: "s.js" });
-    assert.deepEqual(t.calls, ["start A"]);
-  });
 });
 
 describe("request session: Send starts the server by itself", () => {
@@ -157,13 +152,23 @@ describe("request session: Send starts the server by itself", () => {
       },
       changed: () => {},
     });
+    let code = "v1";
     const lab = {
       folder: "/f",
       entry: "s.js",
       save: async () => void calls.push("save"),
+      code: async () => code,
     };
     const tick = () => new Promise((r) => setImmediate(r));
-    return { s, calls, sent, lab, tick, up: (e: MyServerState) => up(e) };
+    return {
+      s,
+      calls,
+      sent,
+      lab,
+      tick,
+      up: (e: MyServerState) => up(e),
+      edit: (next: string) => (code = next),
+    };
   }
 
   it("saves, starts, waits until it listens, then sends", async () => {
@@ -180,15 +185,36 @@ describe("request session: Send starts the server by itself", () => {
     assert.equal(t.s.view("A", true).busy, false);
   });
 
-  it("a server that is up is not started again", async () => {
+  it("a server that is up is not started again while the code is unchanged", async () => {
     const t = waiting();
     const p = t.s.send("A", get, t.lab);
     await t.tick();
     t.up(running);
     await p;
     await t.s.send("A", get, t.lab);
-    assert.deepEqual(t.calls, ["save", "start A"]);
+    // The files are saved first, so an unsaved edit counts as a change.
+    assert.deepEqual(t.calls, ["save", "start A", "save"]);
     assert.equal(t.sent.length, 2);
+  });
+
+  it("a server that is up is started again first when the code changed", async () => {
+    const t = waiting();
+    const p = t.s.send("A", get, t.lab);
+    await t.tick();
+    t.up(running);
+    await p;
+    t.edit("v2");
+    const again = t.s.send("A", get, t.lab);
+    await t.tick();
+    assert.deepEqual(t.calls, ["save", "start A", "save", "start A"]);
+    // Nothing goes to the old code.
+    assert.equal(t.sent.length, 1);
+    t.up(running);
+    await again;
+    assert.equal(t.sent.length, 2);
+    // The new start is what the next send is compared with.
+    await t.s.send("A", get, t.lab);
+    assert.equal(t.calls.filter((c) => c === "start A").length, 2);
   });
 
   it("a server that never listens gives today's note and no request", async () => {

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
+
+import { id } from "../flavour.ts";
 
 import type { StripDeps } from "../strip-view.ts";
 
@@ -12,11 +16,22 @@ const file = resolve("lab", "index.js");
 let gone = true;
 let quizProvider: typeof provider;
 let resized: string[] = [];
+let ran: unknown[][] = [];
 (globalThis as { fakeVscode?: unknown }).fakeVscode = {
-  commands: { executeCommand: async (c: string) => void resized.push(c) },
+  commands: {
+    executeCommand: async (c: string, ...args: unknown[]) => {
+      resized.push(c);
+      ran.push([c, ...args]);
+    },
+  },
   Disposable: { from: () => ({ dispose() {} }) },
   Range: class {},
-  Uri: { file: (fsPath: string) => ({ scheme: "file", fsPath }) },
+  Uri: {
+    file: (fsPath: string) => ({ scheme: "file", fsPath }),
+    joinPath: (base: { fsPath: string }, name: string) => ({
+      fsPath: `${base.fsPath}/${name}`,
+    }),
+  },
   workspace: { registerTextDocumentContentProvider: () => ({}) },
   window: {
     activeTextEditor: { document: { uri: { scheme: "file", fsPath: file } } },
@@ -49,7 +64,46 @@ registerHooks({
       : next(url, context),
 });
 
-/** The Lab panel on screen for one lab. */
+const SITE = "https://a.example.com";
+/** A lab as a course outline has it. */
+const outlineLab = (assignmentId: string, done = false) => ({
+  assignmentId,
+  title: `Lab ${assignmentId}`,
+  kind: "node",
+  done,
+});
+/** A course outline with one lesson. */
+const outlineOf = (labs: object[], locked = false) => ({
+  course: { id: "c", title: "C", slug: "c" },
+  sections: [
+    {
+      id: "s",
+      title: "S",
+      lessons: [{ id: "l", title: "L", slug: "l", locked, labs }],
+    },
+  ],
+});
+const two = outlineOf([outlineLab("a"), outlineLab("b")]);
+/** A lab as the left bar has it. */
+const barLab = (assignmentId: string, over: object = {}) => ({
+  lessonId: "l",
+  assignmentId,
+  title: `Lab ${assignmentId}`,
+  done: false,
+  here: false,
+  online: false,
+  ...over,
+});
+const course = (courseId: string, labs: ReturnType<typeof barLab>[]) => ({
+  id: courseId,
+  title: courseId,
+  open: true,
+  done: 0,
+  total: labs.length,
+  lectures: [{ title: "L", labs }],
+});
+
+/** The lab view on screen for one lab. */
 async function panel(
   attempts: object[] = [],
   kind = "function",
@@ -57,20 +111,38 @@ async function panel(
 ) {
   const { createStripView } = await import("../strip-view.ts");
   const logged: string[] = [];
+  const posted: { type: string; lab: string; html: string }[] = [];
+  const pages: string[] = [];
   let state: (e: unknown) => void = () => {};
   let press: (m: unknown) => void = () => {};
+  let visibility: () => void = () => {};
+  const on = { who: "asha", bar: true };
   const webview = {
-    html: "",
+    set html(page: string) {
+      pages.push(page);
+    },
     cspSource: "x:",
-    options: {},
+    options: {} as { localResourceRoots?: { fsPath: string }[] },
+    asWebviewUri: (u: { fsPath: string }) => `x:${u.fsPath}`,
+    postMessage: async (m: (typeof posted)[number]) => void posted.push(m),
     onDidReceiveMessage: (f: typeof press) => (press = f),
   };
   const strip = createStripView({
     nonce: () => "n",
+    media: { fsPath: "media" },
+    site: () => SITE,
+    bar: async () => [course("c", [barLab("a"), barLab("b")])],
+    cachedOutline: async () => two,
+    outline: async () => two,
+    barShown: () => on.bar,
+    onVisibility: (f: () => void) => {
+      visibility = f;
+      return { dispose() {} };
+    },
     labForFile: async () => ({
       folder: resolve("lab"),
       state: {
-        site: "https://a.example.com",
+        site: SITE,
         courseId: "c",
         lessonId: "l",
         assignmentId: "a",
@@ -82,23 +154,28 @@ async function panel(
     suites: {
       read: async () => ({
         title: "Sum",
-        statement: "Add them.",
+        statement: "Add them.\n\n- one\n- **two**",
         tests: { format: "cases", cases: [] },
         settings: { showHiddenInputs: false },
         hints: [],
       }),
       readState: async () => undefined,
     },
-    attempts: { who: async () => "asha", list: async () => attempts },
-    docs: { scheme: "attempt", text: () => "" },
+    attempts: { who: async () => on.who, list: async () => attempts },
+    docs: { scheme: "attempt", text: () => "", compare: async () => {} },
     answerDocs: { scheme: "answer", text: () => "", mark: () => 0 },
     onCheckState: (l: typeof state) => {
       state = l;
       return { dispose() {} };
     },
     online: () => true,
-    api: { account: async () => "asha" },
-    server: { onChange: () => () => {}, stopOn: () => {} },
+    api: { account: async () => on.who },
+    server: {
+      onChange: () => () => {},
+      stopOn: () => {},
+      stop: () => {},
+      state: () => ({ running: false }),
+    },
     tips: {
       for: () => undefined,
       done: async () => {},
@@ -108,16 +185,58 @@ async function panel(
     ...over,
   } as unknown as StripDeps);
   strip.register();
+  ran = [];
   await provider.resolveWebviewView({ webview, onDidDispose() {} });
+  const finish = (s: object) => state({ labKey: `${SITE}|a`, state: s });
   return {
     strip,
     webview,
     logged,
+    posted,
+    pages,
+    on,
     press: (m: unknown) => press(m),
-    finish: (s: object) =>
-      state({ labKey: "https://a.example.com|a", state: s }),
+    visibility: () => visibility(),
+    finish,
+    /** What is inside the page now. */
+    drawn: () => posted.at(-1)?.html ?? "",
+    /** A run by who is signed in now, every check of which passed. */
+    async pass() {
+      finish({ phase: "running", done: 0, total: 1 });
+      await settle();
+      finish(run(true));
+      await settle();
+    },
+    opened: () =>
+      ran.filter(([c]) => c === id("openLab")).map(([, args]) => args),
   };
 }
+
+/** A finished run of one check. */
+const run = (passed: boolean) => ({
+  phase: "finished",
+  attempt: { n: 1, passed: Number(passed), total: 1, status: "local" },
+  report: {
+    durationMs: 1,
+    results: [
+      {
+        id: "t",
+        name: "adds",
+        hidden: false,
+        passed,
+        ms: 1,
+        expected: "5",
+        actual: passed ? "5" : "0",
+      },
+    ],
+  },
+  status: "waiting",
+  folder: resolve("lab"),
+  entry: "index.js",
+  files: ["index.js"],
+  entryLine: 2,
+  showHiddenInputs: false,
+});
 
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
@@ -143,59 +262,16 @@ describe("the attempts button", () => {
   });
 });
 
-describe("Start my server", () => {
-  it("saves the lab's files first, so the newest code runs", async () => {
-    const order: string[] = [];
-    const t = await panel([], "node", {
-      saveFiles: async (folder: string) => {
-        await new Promise((r) => setTimeout(r, 5));
-        order.push(`saved ${folder}`);
-      },
-      server: {
-        onChange: () => () => {},
-        stopOn: () => {},
-        state: () => ({ phase: "off" }),
-        start: (a: { entry: string }) => void order.push(`started ${a.entry}`),
-      },
-    });
-    t.press({ type: "serverStart" });
-    await settle();
-    assert.deepEqual(order, [`saved ${resolve("lab")}`, "started index.js"]);
-  });
-});
-
 describe("a jump to a line in a file that is gone", () => {
   it("says so in the panel and logs why", async () => {
+    gone = true;
     const t = await panel();
-    t.finish({
-      phase: "finished",
-      attempt: { n: 1, passed: 0, total: 1, status: "local" },
-      report: {
-        durationMs: 1,
-        results: [
-          {
-            id: "t",
-            name: "adds",
-            hidden: false,
-            passed: false,
-            ms: 1,
-            expected: "5",
-            actual: "0",
-          },
-        ],
-      },
-      status: "local",
-      folder: resolve("lab"),
-      entry: "index.js",
-      files: ["index.js"],
-      entryLine: 2,
-      showHiddenInputs: false,
-    });
+    t.finish(run(false));
     await settle();
-    assert.match(t.webview.html, /data-type="jump" data-n="0"/);
+    assert.match(t.drawn(), /data-type="jump" data-n="0"/);
     t.press({ type: "jump", n: 0 });
     await settle();
-    assert.match(t.webview.html, /That file is not there any more\./);
+    assert.match(t.drawn(), /That file is not there any more\./);
     assert.ok(
       t.logged.some((l) => l.includes(join("lab", "index.js"))),
       t.logged.join(),
@@ -204,7 +280,7 @@ describe("a jump to a line in a file that is gone", () => {
     gone = false;
     t.press({ type: "jump", n: 0 });
     await settle();
-    assert.doesNotMatch(t.webview.html, /That file is not there any more\./);
+    assert.doesNotMatch(t.drawn(), /That file is not there any more\./);
   });
 });
 
@@ -222,11 +298,388 @@ describe("the Lab panel on the right", () => {
 
   it("is still drawn while a quiz is open: it has its own place", async () => {
     const t = await panel();
-    t.webview.html = "";
+    t.posted.length = 0;
     t.strip.showQuiz({ kind: "message", text: "Opening" } as never, () => {});
     t.strip.redraw();
     await settle();
-    assert.match(t.webview.html, /Sum/);
+    assert.match(t.drawn(), /Sum/);
+  });
+});
+
+describe("the page of the lab view", () => {
+  it("is set once, and every change is posted into it", async () => {
+    const t = await panel();
+    t.finish({ phase: "running", done: 0, total: 1 });
+    t.finish(run(false));
+    await settle();
+    assert.equal(t.pages.length, 1);
+    assert.match(t.pages[0]!, /<div id="app"><\/div>/);
+    assert.match(t.pages[0]!, /url\("x:media\/manrope-core\.woff2"\)/);
+    assert.ok(t.posted.every((m) => m.type === "draw"));
+    assert.match(t.drawn(), /0 of 1 check passed/);
+    assert.deepEqual(
+      t.webview.options.localResourceRoots?.map((u) => u.fsPath),
+      ["media"],
+    );
+  });
+
+  it('draws again when the page says "ready": VS Code made it anew', async () => {
+    const t = await panel();
+    t.posted.length = 0;
+    t.press({ type: "ready" });
+    await settle();
+    assert.match(t.drawn(), /Sum/);
+  });
+
+  it("another lab, or another account, is another page to it", async () => {
+    const t = await panel();
+    const first = t.posted.at(-1)!.lab;
+    t.on.who = "bela";
+    t.strip.redraw();
+    await settle();
+    assert.notEqual(t.posted.at(-1)!.lab, first);
+  });
+
+  it("draws the task as it is written", async () => {
+    const t = await panel();
+    assert.match(t.drawn(), /<li>one<\/li><li><strong>two<\/strong><\/li>/);
+  });
+
+  it("the labs button hides the list when it is shown and shows it when not", async () => {
+    const t = await panel();
+    t.press({ type: "labs" });
+    await settle();
+    assert.match(t.drawn(), /aria-label="Hide my labs"/);
+    t.on.bar = false;
+    t.visibility();
+    await settle();
+    assert.match(t.drawn(), /aria-label="Show my labs"/);
+    t.press({ type: "labs" });
+    await settle();
+    assert.deepEqual(
+      ran.map(([c]) => c),
+      ["workbench.action.closeSidebar", id("showView")],
+    );
+  });
+});
+
+describe("Previous and Next in the header", () => {
+  it("say the lab's place from the outline already known", async () => {
+    let reads = 0;
+    const t = await panel([], "node", {
+      outline: async () => (reads++, two),
+    });
+    assert.match(t.drawn(), /Lab 1 of 2/);
+    assert.equal(reads, 0);
+  });
+
+  it("with no outline known yet, draw without it, read it, then draw again", async () => {
+    let known: object | undefined;
+    let reads = 0;
+    const t = await panel([], "node", {
+      cachedOutline: async () => known,
+      outline: async () => (reads++, (known = two)),
+    });
+    await settle();
+    const places = t.posted.map((m) => /Lab \d of \d/.exec(m.html)?.[0]);
+    assert.equal(places[0], undefined);
+    assert.equal(places.at(-1), "Lab 1 of 2");
+    assert.equal(reads, 1);
+  });
+
+  it("an outline that cannot be read is not asked for again and again", async () => {
+    let reads = 0;
+    const t = await panel([], "node", {
+      cachedOutline: async () => undefined,
+      outline: async () => {
+        reads++;
+        throw new Error("offline");
+      },
+    });
+    t.strip.redraw();
+    await settle();
+    assert.equal(reads, 1);
+  });
+
+  const at = { site: SITE, courseId: "c", lessonId: "l", assignmentId: "b" };
+
+  it("open the neighbour through the same command as a click in the list, from a fresh outline", async () => {
+    const fresh: unknown[] = [];
+    const t = await panel([], "node", {
+      outline: async (...x: unknown[]) => (fresh.push(x.at(2)), two),
+    });
+    t.press({ type: "next" });
+    await settle();
+    assert.deepEqual(t.opened(), [at]);
+    assert.deepEqual(fresh, [true]);
+    // There is nothing before the first lab.
+    t.press({ type: "prev" });
+    await settle();
+    assert.equal(t.opened().length, 1);
+  });
+
+  it("never carry a learner to a lab that was locked since", async () => {
+    let known = two;
+    const t = await panel([], "node", {
+      cachedOutline: async () => known,
+      outline: async () =>
+        (known = {
+          ...two,
+          sections: [
+            ...outlineOf([outlineLab("a")]).sections,
+            ...outlineOf([outlineLab("b")], true).sections,
+          ],
+        }),
+    });
+    t.press({ type: "next" });
+    await settle();
+    assert.deepEqual(t.opened(), []);
+    // And the header says so now.
+    assert.match(t.drawn(), /Lab 1 of 1/);
+    assert.match(t.drawn(), /data-type="next" disabled/);
+  });
+
+  it("open nothing when another account signed in while it looked", async () => {
+    let change = () => {};
+    const t = await panel([], "node", {
+      outline: async () => (change(), two),
+    });
+    change = () => (t.on.who = "bela");
+    t.press({ type: "next" });
+    await settle();
+    assert.deepEqual(t.opened(), []);
+  });
+});
+
+describe("Next after a pass", () => {
+  const done = { done: true };
+  const bar = async () => [
+    course("c", [barLab("z", done), barLab("a")]),
+    course("d", [barLab("w", { online: true }), barLab("x")]),
+  ];
+  const second = outlineOf([outlineLab("w"), outlineLab("x")]);
+  const outline = async (_site: string, courseId: string) =>
+    courseId === "d" ? second : two;
+  const offered = {
+    site: SITE,
+    courseId: "d",
+    lessonId: "l",
+    assignmentId: "x",
+  };
+
+  it("after the last lab of a course offers the next course's first lab that runs here", async () => {
+    const t = await panel([], "function", { bar, outline });
+    await t.pass();
+    assert.match(t.drawn(), /Next: Lab x/);
+    t.press({ type: "continue" });
+    await settle();
+    assert.deepEqual(t.opened(), [offered]);
+  });
+
+  it("a signed-out pass is offered the next lab too", async () => {
+    const t = await panel([], "function", {
+      bar,
+      outline,
+      api: { account: async () => undefined },
+      attempts: { who: async () => undefined, list: async () => [] },
+    });
+    t.finish({ phase: "running", done: 0, total: 1 });
+    t.finish({ ...run(true), status: "not-checked" });
+    await settle();
+    assert.match(t.drawn(), /Next: Lab x/);
+  });
+
+  it("another account's pass offers nothing", async () => {
+    const t = await panel([], "function", { bar, outline });
+    await t.pass();
+    t.on.who = "bela";
+    t.strip.redraw();
+    await settle();
+    assert.doesNotMatch(t.drawn(), /data-type="continue"/);
+    t.press({ type: "continue" });
+    await settle();
+    assert.deepEqual(t.opened(), []);
+  });
+
+  it("opens nothing when another account signed in while it looked", async () => {
+    let change = () => {};
+    const t = await panel([], "function", {
+      bar,
+      outline: async () => (change(), second),
+    });
+    await t.pass();
+    change = () => (t.on.who = "bela");
+    t.press({ type: "continue" });
+    await settle();
+    assert.deepEqual(t.opened(), []);
+  });
+
+  it("opens nothing when the lab was locked since", async () => {
+    const t = await panel([], "function", {
+      bar,
+      outline: async () => outlineOf([outlineLab("x")], true),
+    });
+    await t.pass();
+    t.press({ type: "continue" });
+    await settle();
+    assert.deepEqual(t.opened(), []);
+  });
+
+  it("says when nothing is left, for every lab or for those that run here", async () => {
+    for (const [last, words] of [
+      [barLab("x", done), /You passed every lab<\/p>/],
+      [barLab("x", { online: true }), /every lab you can do in VS Code<\/p>/],
+    ] as const) {
+      const t = await panel([], "function", {
+        // The bar may not know yet that the lab on screen is passed.
+        bar: async () => [course("c", [barLab("a"), last])],
+      });
+      await t.pass();
+      assert.match(t.drawn(), words);
+    }
+  });
+
+  it("says nothing of the kind when no course could be read", async () => {
+    const t = await panel([], "function", { bar: async () => [] });
+    await t.pass();
+    assert.doesNotMatch(t.drawn(), /every lab|data-type="continue"/);
+    assert.match(t.drawn(), /Lab passed/);
+  });
+});
+
+describe("with no lab open", () => {
+  const none = { labForFile: async () => undefined };
+
+  it("Continue offers the lab the learner was on, and opens it", async () => {
+    const t = await panel([], "function", {
+      ...none,
+      bar: async () => [
+        course("c", [barLab("a"), barLab("b", { here: true })]),
+      ],
+    });
+    assert.match(t.drawn(), /Ready for a lab\?/);
+    assert.match(t.drawn(), /Continue: Lab b/);
+    t.press({ type: "continue" });
+    await settle();
+    assert.deepEqual(t.opened(), [
+      { site: SITE, courseId: "c", lessonId: "l", assignmentId: "b" },
+    ]);
+  });
+
+  it("once that lab is passed, offers the next one", async () => {
+    const t = await panel([], "function", {
+      ...none,
+      bar: async () => [
+        course("c", [barLab("a", { here: true, done: true }), barLab("b")]),
+      ],
+    });
+    assert.match(t.drawn(), /Continue: Lab b/);
+  });
+
+  it("opens nothing for another account than the one it was offered to", async () => {
+    const t = await panel([], "function", none);
+    assert.match(t.drawn(), /Continue: Lab a/);
+    t.on.who = "bela";
+    t.press({ type: "continue" });
+    await settle();
+    assert.deepEqual(t.opened(), []);
+  });
+});
+
+describe("My tries", () => {
+  const attempt = {
+    n: 3,
+    at: "2026-01-01T00:00:00Z",
+    passed: 0,
+    total: 1,
+    status: "waiting",
+    results: run(false).report.results,
+  };
+
+  it("compares the try that was pressed, and the results' lines still jump", async () => {
+    gone = true;
+    const compared: number[] = [];
+    const t = await panel([attempt], "function", {
+      docs: {
+        scheme: "attempt",
+        text: () => "",
+        compare: async (_lab: unknown, n: number) => void compared.push(n),
+      },
+    });
+    t.finish(run(false));
+    await settle();
+    t.press({ type: "compare", n: 3 });
+    await settle();
+    assert.deepEqual(compared, [3]);
+    assert.match(t.drawn(), /data-type="restore" data-n="3"/);
+    t.press({ type: "jump", n: 0 });
+    await settle();
+    assert.match(t.drawn(), /That file is not there any more\./);
+  });
+});
+
+describe("Send", () => {
+  /** A Node lab in a real folder, and a server that is down. */
+  async function sender(entry = "index.js") {
+    const folder = await mkdtemp(join(tmpdir(), "send-"));
+    await writeFile(join(folder, "index.js"), "", "utf8");
+    const order: string[] = [];
+    const t = await panel([], "node", {
+      labForFile: async () => ({
+        folder,
+        state: {
+          site: SITE,
+          courseId: "c",
+          lessonId: "l",
+          assignmentId: "a",
+          kind: "node",
+          entry,
+          files: {},
+        },
+      }),
+      saveFiles: async (saved: string) => {
+        await new Promise((r) => setTimeout(r, 5));
+        order.push(`saved ${saved}`);
+      },
+      server: {
+        onChange: () => () => {},
+        stopOn: () => {},
+        stop: () => void order.push("stopped"),
+        state: () => ({ running: false }),
+        start: async (a: { entry: string }) =>
+          void order.push(`started ${a.entry}`),
+      },
+    });
+    const send = async () => {
+      t.press({ type: "send", input: { method: "GET", path: "/", body: "" } });
+      await settle();
+      await rm(folder, { recursive: true, force: true });
+    };
+    return { t, order, folder, send };
+  }
+
+  it("saves the lab's files first, so the newest code runs", async () => {
+    const s = await sender();
+    await s.send();
+    assert.deepEqual(s.order, [`saved ${s.folder}`, "started index.js"]);
+  });
+
+  it("an entry file outside the lab's folder is refused with a note", async () => {
+    const s = await sender("../outside.js");
+    await s.send();
+    assert.deepEqual(s.order, []);
+    assert.match(
+      s.t.drawn(),
+      /This lab&#39;s entry file is outside its folder\./,
+    );
+  });
+
+  it('"Stop server" stops it', async () => {
+    const s = await sender();
+    s.t.press({ type: "serverStop" });
+    await settle();
+    assert.deepEqual(s.order, ["stopped"]);
+    await rm(s.folder, { recursive: true, force: true });
   });
 });
 

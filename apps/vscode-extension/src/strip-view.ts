@@ -18,13 +18,28 @@ import { growSteps, isReading, STEP } from "./quiz-fit.ts";
 import type { Size } from "./lab-width.ts";
 import { createHelp, createNote, type fetchAnswer } from "./lab-answer.ts";
 import { labPassed } from "./lab-help.ts";
-import { META_DIR } from "./lab-layout.ts";
+import {
+  attemptItem,
+  emptyHtml,
+  labHtml,
+  passedHere,
+  type LabModel,
+} from "./lab-html.ts";
+import { labLocations, META_DIR } from "./lab-layout.ts";
+import { labShell, parseLabMessage } from "./lab-page.ts";
 import { LabFilesError } from "./lab-read.ts";
-import { folderOf } from "./lab-run.ts";
+import { codeStamp, folderOf } from "./lab-run.ts";
 import type { LabState } from "./lab-state.ts";
 import type { LabSuite, SuiteStore } from "./lab-suite.ts";
 import { placeFile, sha256 } from "./local-fs.ts";
-import { logoSvg } from "./logo.ts";
+import {
+  allPassed,
+  continueInBar,
+  labPlace,
+  nextInBar,
+  type BarCourse,
+  type BarLab,
+} from "./labs-list.ts";
 import {
   parseQuizStripMessage,
   quizStripHtml,
@@ -32,20 +47,27 @@ import {
   type QuizStripModel,
 } from "./quiz-strip-html.ts";
 import type { MyServer } from "./my-server.ts";
-import { isWin, nextAtClick, winModel, type At } from "./next-item.ts";
+import { openAtClick, type At } from "./next-item.ts";
 import { replyLines, sendRequest } from "./request-box.ts";
 import { createRequestSession } from "./request-session.ts";
 import type { RunState, StateEvent } from "./run-check.ts";
-import {
-  attemptItem,
-  parseStripMessage,
-  plainTask,
-  SIZE_SCRIPT,
-  stripHtml,
-} from "./strip-html.ts";
 import type { TipId, Tips } from "./tips.ts";
 
 export interface StripDeps {
+  /** The extension's media folder: the page's font, and all it may load. */
+  media: vscode.Uri;
+  /** The site the labs list shows. */
+  site(): string | undefined;
+  /** The courses of the labs list on the left, with their labs. */
+  bar(): Promise<BarCourse[]>;
+  /** The labs list is on screen. */
+  barShown(): boolean;
+  onVisibility(listener: () => void): vscode.Disposable;
+  /** The course outline if already known; never asks the server. */
+  cachedOutline(
+    site: string,
+    courseId: string,
+  ): Promise<EditorOutline | undefined>;
   /** Saves the lab folder's unsaved files, as Run & check does first. */
   saveFiles(folder: string): Promise<void>;
   nonce(): string;
@@ -64,8 +86,12 @@ export interface StripDeps {
     site: string,
     assignmentId: string,
   ): ReturnType<typeof fetchAnswer>;
-  /** The course outline (the saved copy offline), for "Next lab". */
-  outline(site: string, courseId: string): Promise<EditorOutline | undefined>;
+  /** The course outline (the saved copy offline); `fresh` sees a lock that came since. */
+  outline(
+    site: string,
+    courseId: string,
+    fresh?: boolean,
+  ): Promise<EditorOutline | undefined>;
   /** The paths of the lab's own files, saved copy allowed offline. */
   labFiles(lab: DocsLab): Promise<string[]>;
   /** For "Ask about this check": the account and the question post. */
@@ -80,6 +106,17 @@ export interface StripDeps {
 }
 
 export const TASK_SCHEME = `${FLAVOUR.name}-task`;
+
+/** What the drawn page's Next or Continue offered. */
+type Offer = {
+  site: string;
+  courseId: string;
+  lab: BarLab;
+  /** The lab whose pass offered it; with no lab open, undefined. */
+  labKey?: string;
+  /** Who it was offered to, with no lab open. */
+  who?: string;
+};
 
 /** The Lab view on the right: task, Run & check, score, attempts. A quiz has its own view in the panel area. */
 export function createStripView(deps: StripDeps) {
@@ -106,6 +143,9 @@ export function createStripView(deps: StripDeps) {
   // Who was signed in when each lab last reported: a win is never shown to another account.
   const ranUnder = new Map<string, Account>();
   const tasks = new Map<string, string>(); // hash -> statement
+  let offered: Offer | undefined;
+  /** The lab whose outline was asked for because none was known: asked once. */
+  let askedFor: string | undefined;
   /** The tip on the lab page as last drawn: what its × closes. */
   let tipShown: TipId | undefined;
   /** The tips about a failure that were shown: the next run is the end of them. */
@@ -187,8 +227,62 @@ export function createStripView(deps: StripDeps) {
     lessonId: cur.state.lessonId ?? "",
     assignmentId: cur.state.assignmentId,
   });
-  const outlineOf = (at: At) =>
-    deps.outline(at.site, at.courseId).catch(() => undefined);
+  const outlineOf = (at: { site: string; courseId: string }, fresh?: boolean) =>
+    deps.outline(at.site, at.courseId, fresh).catch(() => undefined);
+  const labArgs = (
+    site: string,
+    courseId: string,
+    lab: { lessonId: string; assignmentId: string },
+  ) => ({
+    site,
+    courseId,
+    lessonId: lab.lessonId,
+    assignmentId: lab.assignmentId,
+  });
+  const run = (command: string, args: unknown) =>
+    vscode.commands.executeCommand(command, args);
+
+  /** Previous or Next in the header, as the course stands at the click. */
+  function openNeighbour(
+    cur: { state: LabState; labKey: string },
+    side: "prev" | "next",
+  ): Promise<boolean> {
+    const at = placeOf(cur);
+    return openAtClick({
+      account: () => deps.attempts.who(cur.labKey),
+      target: async () => {
+        const outline = await outlineOf(at, true);
+        const place = outline && labPlace(outline, cur.state.assignmentId);
+        const lab = place?.[side];
+        return lab && labArgs(at.site, at.courseId, lab);
+      },
+      still: () => current?.labKey === cur.labKey,
+      executeCommand: run,
+    });
+  }
+
+  /** The lab offered after a pass, or with no lab open. */
+  function openOffered(offer: Offer): Promise<boolean> {
+    const { site, courseId, lab, labKey } = offer;
+    return openAtClick({
+      account: () =>
+        labKey ? deps.attempts.who(labKey) : deps.api.account(site),
+      target: async () => {
+        const outline = await outlineOf({ site, courseId }, true);
+        return outline && labLocations(outline).has(lab.assignmentId)
+          ? labArgs(site, courseId, lab)
+          : undefined;
+      },
+      // A win is never another account's.
+      still: (who) =>
+        current?.labKey === labKey &&
+        (labKey
+          ? ranUnder.get(labKey) === who &&
+            passedHere(runStates.get(labKey) ?? idle, who === undefined)
+          : who === offer.who),
+      executeCommand: run,
+    });
+  }
 
   /** The quiz page: only the quiz's own events draw it, so a lab-side change never wipes an unsent answer. */
   function renderQuiz(): void {
@@ -203,16 +297,26 @@ export function createStripView(deps: StripDeps) {
   // Each lab render takes a number: one that finds a newer render started (or another lab on screen) when its waits end draws nothing.
   let renderGen = 0;
 
-  /** The lab page. */
+  /** Draws into the lab view's page. */
   async function render(): Promise<void> {
     if (!view) return;
     const webview = view.webview;
     const cur = current;
     const mine = ++renderGen;
+    // `lab` tells the page whose place to keep: another lab, or account, starts it anew.
+    const draw = (lab: string, html: string) =>
+      void webview.postMessage({ type: "draw", lab, html });
     if (!cur) {
       tipShown = undefined;
-      const nonce = deps.nonce();
-      webview.html = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'"><style nonce="${nonce}">body{font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-descriptionForeground);padding:16px}</style></head><body>Open a lab file to see its task.<script nonce="${nonce}">const vs=acquireVsCodeApi();${SIZE_SCRIPT}</script></body></html>`;
+      const site = deps.site();
+      const who = site ? await deps.api.account(site) : undefined;
+      const next = continueInBar(await deps.bar());
+      if (mine !== renderGen) return;
+      offered = site && next ? { site, who, ...next } : undefined;
+      draw(
+        "",
+        emptyHtml(offered && { title: offered.lab.title }, deps.barShown()),
+      );
       return;
     }
     const suite: LabSuite | undefined = await deps.suites.read(cur.labKey);
@@ -222,23 +326,24 @@ export function createStripView(deps: StripDeps) {
       ? await deps.suites.readState(who, cur.labKey)
       : undefined;
     const at = placeOf(cur);
-    // The outline is only needed (and only waited for) for a win.
-    const outline =
-      cur.state.lessonId && isWin(runStates.get(cur.labKey) ?? idle)
-        ? await outlineOf(at)
-        : undefined;
+    const outline = await deps
+      .cachedOutline(at.site, at.courseId)
+      .catch(() => undefined);
     const me = await deps.api.account(cur.state.site);
+    // The list of courses is only needed (and only waited for) after a pass.
+    const courses = passedHere(runStates.get(cur.labKey) ?? idle, !me)
+      ? await deps.bar()
+      : [];
     const labsOpened = await deps.tips.labOpened(cur.labKey);
     // The last wait is over: everything below reads the newest state and draws, or is dropped for a newer render.
     if (mine !== renderGen || current !== cur) return;
     // Another account is signed in now: the selection (and its Restore) is not theirs.
     if (viewing && viewing.who !== who) viewing = undefined;
     const runState: RunState = runStates.get(cur.labKey) ?? idle;
-    // No win without a lesson (Next needs one), another account, or a verdict that is not a win.
-    const { win, next } =
-      cur.state.lessonId && ranUnder.get(cur.labKey) === who && isWin(runState)
-        ? winModel(runState, outline, at)
-        : { win: false, next: undefined };
+    // Another account's pass offers nothing.
+    const win = ranUnder.get(cur.labKey) === who && passedHere(runState, !me);
+    const next = win ? nextInBar(courses, at) : undefined;
+    offered = next && { site: at.site, labKey: cur.labKey, ...next };
     const help = suite
       ? {
           ...helpFor(cur, who).model({
@@ -269,44 +374,48 @@ export function createStripView(deps: StripDeps) {
     });
     tipShown = tip?.id;
     if (tip?.id === "wrong" || tip?.id === "hint") leaveOnRun.add(tip.id);
-    webview.html = stripHtml(
-      {
-        help,
-        tip,
-        ask: {
-          canAsk: !!failing && !!cur.state.lessonId,
-          open: !!entry,
-          text: entry?.text ?? "",
-          busy: entry?.busy,
-          error: entry?.error,
-          posted: entry?.posted,
-        },
-        request:
-          cur.state.kind === "node"
-            ? requests.view(cur.labKey, true)
-            : undefined,
-        title: suite?.title ?? "",
-        task: plainTask(suite?.statement ?? ""),
-        win,
-        next: next && { title: next.title },
-        state: runState,
-        checks: !suite
-          ? []
-          : (suite.tests.format === "cases"
-              ? suite.tests.cases
-              : suite.tests.tests
-            ).map((t) => t.name),
-        attempts,
-        viewing: viewing?.n,
-        showHiddenInputs: suite?.settings.showHiddenInputs,
-        displayName: FLAVOUR.displayName,
-        logo: logoSvg(FLAVOUR.name),
-        mac: process.platform === "darwin",
-        signedOut: !me,
+    const model: LabModel = {
+      help,
+      tip,
+      ask: {
+        canAsk: !!failing && !!cur.state.lessonId,
+        open: !!entry,
+        text: entry?.text ?? "",
+        busy: entry?.busy,
+        error: entry?.error,
+        posted: entry?.posted,
       },
-      deps.nonce(),
-      webview.cspSource,
-    );
+      request:
+        cur.state.kind === "node" ? requests.view(cur.labKey, true) : undefined,
+      kind: cur.state.kind,
+      title: suite?.title ?? "",
+      task: suite?.statement ?? "",
+      place: outline && labPlace(outline, cur.state.assignmentId),
+      barShown: deps.barShown(),
+      next,
+      allDone:
+        win && !next ? allPassed(courses, cur.state.assignmentId) : undefined,
+      state: runState,
+      checks: !suite
+        ? []
+        : (suite.tests.format === "cases"
+            ? suite.tests.cases
+            : suite.tests.tests
+          ).map((t) => t.name),
+      attempts,
+      viewing: viewing?.n,
+      showHiddenInputs: suite?.settings.showHiddenInputs,
+      displayName: FLAVOUR.displayName,
+      mac: process.platform === "darwin",
+      signedOut: !me,
+    };
+    draw(JSON.stringify([who, cur.labKey]), labHtml(model));
+    if (!outline && askedFor !== cur.labKey) {
+      askedFor = cur.labKey;
+      void outlineOf(at).then((read) => {
+        if (read && current?.labKey === cur.labKey) return render();
+      });
+    }
   }
 
   function handleQuiz(raw: unknown): void {
@@ -363,20 +472,32 @@ export function createStripView(deps: StripDeps) {
 
   async function handle(raw: unknown): Promise<void> {
     // Sent by every page, also one with no lab on it.
-    const sent = parseStripMessage(raw, [], 0);
+    const sent = parseLabMessage(raw, [], 0);
     if (sent?.type === "size") {
       pageSize = { width: sent.width, windowWidth: sent.windowWidth };
       for (const tell of sizeWaiting) tell(pageSize);
       sizeWaiting.clear();
       return;
     }
+    // The page is new: VS Code makes it again after it was hidden.
+    if (sent?.type === "ready") return render();
+    if (sent?.type === "labs") {
+      void deps.tips.done("lessons").then(() => render());
+      await vscode.commands.executeCommand(
+        deps.barShown() ? "workbench.action.closeSidebar" : id("showView"),
+      );
+      return;
+    }
+    if (sent?.type === "continue") {
+      if (offered && !(await openOffered(offered))) await render();
+      return;
+    }
     if (!current) return;
     const known = (await deps.attempts.list(current.labKey)).map((a) => a.n);
     const run = runStates.get(current.labKey);
-    // The rows a press can name: those of the run on screen (an old attempt's rows are not pressed).
-    const rows =
-      run?.phase === "finished" && !viewing ? checkRows(run) : undefined;
-    const m = parseStripMessage(raw, known, rows?.length ?? 0);
+    // The rows a press can name: the results box always shows the newest run, also beside an old try.
+    const rows = run?.phase === "finished" ? checkRows(run) : undefined;
+    const m = parseLabMessage(raw, known, rows?.length ?? 0);
     if (!m) return;
     const lab = await labFor();
     if (!lab) return;
@@ -446,54 +567,35 @@ export function createStripView(deps: StripDeps) {
             thread,
           ),
         );
-    } else if (m.type === "serverStart") {
-      if (current.state.kind === "node") {
-        // The entry comes from the server: it must lie inside the lab folder, as for Run & check.
-        if (
-          folderOf(join(current.folder, current.state.entry), [current.folder])
-        ) {
-          const { labKey, folder, state } = current;
-          await deps.saveFiles(folder);
-          requests.start({ labKey, folder, entry: state.entry });
-        } else {
-          note.set(
-            current.labKey,
-            await deps.attempts.who(current.labKey),
-            "This lab's entry file is outside its folder.",
-          );
-          await render();
-        }
-      }
     } else if (m.type === "serverStop") {
       requests.stop();
-    } else if (m.type === "send" || m.type === "refused") {
-      await requests.send(
-        current.labKey,
-        m.type === "send" ? m.input : undefined,
-      );
+    } else if (m.type === "refused") {
+      await requests.send(current.labKey, undefined);
+    } else if (m.type === "send") {
+      const { labKey, folder, state } = current;
+      if (state.kind !== "node") return;
+      // The entry comes from the server: it must lie inside the lab folder, as for Run & check.
+      if (!folderOf(join(folder, state.entry), [folder])) {
+        note.set(
+          labKey,
+          await deps.attempts.who(labKey),
+          "This lab's entry file is outside its folder.",
+        );
+        return render();
+      }
+      await requests.send(labKey, m.input, {
+        folder,
+        entry: state.entry,
+        save: () => deps.saveFiles(folder),
+        code: () => codeStamp(folder),
+      });
     } else if (m.type === "answer") {
       const cur = current;
       note.clear();
       await helpFor(cur, await deps.attempts.who(cur.labKey)).click();
       await render();
-    } else if (m.type === "next") {
-      const cur = current;
-      const at = placeOf(cur);
-      viewing = undefined;
-      await nextAtClick(
-        {
-          // Only while the lab on screen is still the one that was clicked.
-          state: () =>
-            current?.labKey === cur.labKey
-              ? runStates.get(cur.labKey)
-              : undefined,
-          outline: () => outlineOf(at),
-          account: () => deps.attempts.who(cur.labKey),
-          ranUnder: () => ranUnder.get(cur.labKey),
-          executeCommand: (c, a) => vscode.commands.executeCommand(c, a),
-        },
-        at,
-      );
+    } else if (m.type === "prev" || m.type === "next") {
+      if (!(await openNeighbour(current, m.type))) await render();
     } else if (m.type === "run") {
       viewing = undefined;
       note.clear();
@@ -536,15 +638,14 @@ export function createStripView(deps: StripDeps) {
         await render();
         return;
       }
-      // Only when those words are up: a redraw puts the panel back at its top.
+      // Only when those words are up.
       const who = await deps.attempts.who(current.labKey);
       if (note.get(current.labKey, who) === goneWords) {
         note.clear();
         await render();
       }
-    } else if (m.type === "lessons") {
-      void deps.tips.done("lessons").then(() => render());
-      await vscode.commands.executeCommand(id("showView"));
+    } else if (m.type === "compare") {
+      await lookAt(lab, m.n);
     } else if (m.type === "output") {
       await vscode.commands.executeCommand(id("showOutput"));
     } else if (m.type === "link") {
@@ -584,9 +685,20 @@ export function createStripView(deps: StripDeps) {
 
   async function resolve(v: vscode.WebviewView): Promise<void> {
     view = v;
-    v.webview.options = { enableScripts: true, localResourceRoots: [] };
+    v.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [deps.media],
+    };
     v.webview.onDidReceiveMessage((m: unknown) => void handle(m));
     v.onDidDispose(() => (view = undefined));
+    // Set once: from here on what is inside is drawn into it.
+    v.webview.html = labShell({
+      nonce: deps.nonce(),
+      csp: v.webview.cspSource,
+      font: v.webview
+        .asWebviewUri(vscode.Uri.joinPath(deps.media, "manrope-core.woff2"))
+        .toString(),
+    });
     const file = vscode.window.activeTextEditor?.document.uri;
     if (file?.scheme === "file") await retarget(file.fsPath);
     await render();
@@ -654,6 +766,8 @@ export function createStripView(deps: StripDeps) {
       requests.accountChanged();
       note.clear();
       ranUnder.clear();
+      offered = undefined;
+      askedFor = undefined;
       void render();
     },
     /** The quiz page, until `endQuiz`; `send` gets what the learner pressed. */
@@ -706,6 +820,7 @@ export function createStripView(deps: StripDeps) {
       });
       return vscode.Disposable.from(
         changed,
+        deps.onVisibility(() => void render()),
         { dispose: deps.server.onChange(() => void render()) },
         vscode.window.registerWebviewViewProvider(id("strip"), {
           resolveWebviewView: (v) => resolve(v),

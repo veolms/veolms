@@ -1,0 +1,985 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { runInNewContext } from "node:vm";
+
+import type { CheckReport } from "@veolms/code-checker";
+
+import type { Attempt } from "../attempts.ts";
+import { emptyHtml, labHtml, type LabModel } from "../lab-html.ts";
+import { labShell, parseLabMessage } from "../lab-page.ts";
+
+/* ---------- a page: only what the script uses, over the real markup ---------- */
+
+type Handler = (e: Record<string, unknown>) => void;
+const VOID = new Set(["input", "br", "hr", "img", "meta"]);
+const unescape = (s: string) =>
+  s.replace(
+    /&(amp|lt|gt|quot|#39);/g,
+    (_, e) =>
+      ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" })[e as "amp"],
+  );
+
+class Doc {
+  body: El = new El(this, "body");
+  activeElement: El = this.body;
+  focused = true;
+  listeners: Record<string, Handler[]> = {};
+  hasFocus = () => this.focused;
+  addEventListener(name: string, fn: Handler) {
+    (this.listeners[name] ??= []).push(fn);
+  }
+  getElementById = (id: string) => this.body.querySelector(`#${id}`);
+  fire(name: string, e: Record<string, unknown>) {
+    for (const l of this.listeners[name] ?? []) l(e);
+  }
+}
+
+class El {
+  children: El[] = [];
+  parentElement: El | null = null;
+  attrs = new Map<string, string>();
+  style: Record<string, unknown> = {};
+  text = "";
+  value = "";
+  scrollTop = 0;
+  height = 0;
+  selectionStart = 0;
+  selectionEnd = 0;
+  scrolledIntoView = 0;
+  doc: Doc;
+  tag: string;
+  constructor(doc: Doc, tag: string) {
+    this.doc = doc;
+    this.tag = tag;
+  }
+
+  get id() {
+    return this.attrs.get("id") ?? "";
+  }
+  get className() {
+    return this.attrs.get("class") ?? "";
+  }
+  get dataset() {
+    return Object.fromEntries(
+      [...this.attrs]
+        .filter(([k]) => k.startsWith("data-"))
+        .map(([k, v]) => [k.slice(5), v]),
+    ) as Record<string, string>;
+  }
+  get hidden() {
+    return this.attrs.has("hidden");
+  }
+  set hidden(on: boolean) {
+    if (on) this.attrs.set("hidden", "");
+    else this.attrs.delete("hidden");
+  }
+  get disabled() {
+    return this.attrs.has("disabled");
+  }
+  get readOnly() {
+    return this.attrs.has("readonly");
+  }
+  get textContent(): string {
+    return this.text + this.children.map((c) => c.textContent).join("");
+  }
+  set textContent(t: string) {
+    this.text = t;
+    this.children = [];
+  }
+  set innerHTML(html: string) {
+    for (let a: El | null = this.doc.activeElement; a; a = a.parentElement)
+      if (a.parentElement === this) this.doc.activeElement = this.doc.body;
+    this.children = [];
+    parse(this, html);
+  }
+  get nextElementSibling(): El | null {
+    const all = this.parentElement!.children;
+    return all[all.indexOf(this) + 1] ?? null;
+  }
+  getAttribute = (name: string) => this.attrs.get(name) ?? null;
+  hasAttribute = (name: string) => this.attrs.has(name);
+  setAttribute = (name: string, v: string) => void this.attrs.set(name, v);
+  matches(selector: string): boolean {
+    const parts = selector.match(
+      /\[[\w-]+(?:="[^"]*")?\]|#[\w-]+|\.[\w-]+|^[a-z]+/g,
+    )!;
+    return parts.every((p) => {
+      if (p[0] === "#") return this.id === p.slice(1);
+      if (p[0] === ".") return this.className.split(" ").includes(p.slice(1));
+      if (p[0] !== "[") return this.tag === p;
+      const [, name, value] = /\[([\w-]+)(?:="([^"]*)")?\]/.exec(p)!;
+      return value === undefined
+        ? this.attrs.has(name!)
+        : this.attrs.get(name!) === value;
+    });
+  }
+  closest(selector: string): El | null {
+    if (this.matches(selector)) return this;
+    return this.parentElement?.closest(selector) ?? null;
+  }
+  querySelectorAll(selector: string): El[] {
+    return this.children.flatMap((c) => [
+      ...(c.matches(selector) ? [c] : []),
+      ...c.querySelectorAll(selector),
+    ]);
+  }
+  querySelector = (selector: string) =>
+    this.querySelectorAll(selector)[0] ?? null;
+  focus() {
+    if (this.disabled || this.closest("[hidden]")) return;
+    this.doc.activeElement = this;
+    this.doc.fire("focusin", { target: this });
+  }
+  setSelectionRange(s: number, e: number) {
+    this.selectionStart = s;
+    this.selectionEnd = e;
+  }
+  scrollIntoView() {
+    this.scrolledIntoView++;
+  }
+  getBoundingClientRect() {
+    return { height: this.height };
+  }
+  setPointerCapture() {}
+}
+
+function parse(root: El, html: string) {
+  let at = root;
+  for (const [, close, tag, attrs, self, text] of html.matchAll(
+    /<(\/?)([a-zA-Z][\w-]*)((?:\s+[\w:-]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g,
+  )) {
+    // Text is kept on its parent, so sibling walks see elements only.
+    if (text !== undefined) at.text += unescape(text);
+    else if (close) at = at.parentElement!;
+    else {
+      const el = new El(root.doc, tag!);
+      el.parentElement = at;
+      at.children.push(el);
+      for (const [, name, v] of attrs!.matchAll(/([\w:-]+)(?:="([^"]*)")?/g))
+        el.attrs.set(name!, unescape(v ?? ""));
+      if (!self && !VOID.has(tag!)) at = el;
+    }
+  }
+  for (const el of root.querySelectorAll("input"))
+    el.value = el.getAttribute("value") ?? "";
+  for (const el of root.querySelectorAll("textarea")) el.value = el.textContent;
+  for (const el of root.querySelectorAll("select")) {
+    const options = el.querySelectorAll("option");
+    el.value = (
+      options.find((o) => o.hasAttribute("selected")) ?? options[0]!
+    ).getAttribute("value")!;
+  }
+}
+
+const shell = labShell({
+  nonce: "N0NCE",
+  csp: "vscode-resource:",
+  font: "vscode-resource:/media/manrope-core.woff2",
+});
+
+/** Loads the shell and runs its script; `state` is what VS Code kept from the page before. */
+function page(state?: Record<string, unknown>) {
+  const doc = new Doc();
+  parse(doc.body, /<body>([\s\S]*?)<script/.exec(shell)![1]!);
+  const posted: { type: string }[] = [];
+  let kept = state;
+  const windowListeners: Record<string, Handler> = {};
+  runInNewContext(
+    /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(shell)![1]!,
+    {
+      document: doc,
+      window: {
+        innerWidth: 290,
+        outerWidth: 1452,
+        addEventListener: (name: string, fn: Handler) =>
+          (windowListeners[name] = fn),
+      },
+      acquireVsCodeApi: () => ({
+        postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))),
+        getState: () => kept,
+        setState: (s: Record<string, unknown>) =>
+          (kept = JSON.parse(JSON.stringify(s))),
+      }),
+    },
+  );
+  const $ = (selector: string) => doc.body.querySelector(selector)!;
+  const click = (selector: string | El) => {
+    const el = typeof selector === "string" ? $(selector) : selector;
+    // A pressed button takes the keyboard, as in the editor's page.
+    el.focus();
+    doc.fire("click", { target: el });
+  };
+  return {
+    doc,
+    $,
+    all: (selector: string) => doc.body.querySelectorAll(selector),
+    click,
+    draw: (model: Partial<LabModel> = {}, lab = "A") =>
+      windowListeners.message!({
+        data: { type: "draw", lab, html: labHtml(base(model)) },
+      }),
+    drawHtml: (html: string, lab: string) =>
+      windowListeners.message!({ data: { type: "draw", lab, html } }),
+    key(target: El | null, init: Record<string, unknown>) {
+      const stopped: string[] = [];
+      doc.fire("keydown", {
+        target: target ?? doc.body,
+        preventDefault: () => stopped.push("preventDefault"),
+        stopPropagation: () => stopped.push("stopPropagation"),
+        ...init,
+      });
+      return stopped;
+    },
+    /** The learner types: the box's value changes and the page hears it. */
+    type(selector: string, value: string, caret = value.length) {
+      const el = $(selector);
+      el.focus();
+      el.value = value;
+      el.setSelectionRange(caret, caret);
+      doc.fire("input", { target: el });
+    },
+    scroll(selector: string, top: number) {
+      const el = $(selector);
+      el.scrollTop = top;
+      doc.fire("scroll", { target: el });
+    },
+    said: () => $("#say").textContent,
+    /** What the learner's presses sent: the two messages of loading are left out. */
+    posted: () =>
+      posted.filter((m) => m.type !== "size" && m.type !== "ready") as object[],
+    loaded: () => posted,
+    resize: () => windowListeners.resize!({}),
+    state: () => kept!,
+  };
+}
+
+/* ---------- what is drawn ---------- */
+
+const results = (passed: number, total: number) =>
+  Array.from({ length: total }, (_, i) => ({
+    id: `t${i}`,
+    name: `Check ${i + 1}`,
+    hidden: false,
+    passed: i < passed,
+    ms: 1,
+    expected: `${i + 1}`,
+    actual: i < passed ? `${i + 1}` : "0",
+  }));
+const report = (passed: number, total = 5): CheckReport => ({
+  durationMs: 1,
+  results: results(passed, total),
+});
+const finished = (
+  n: number,
+  passed = 2,
+  status = "waiting",
+): LabModel["state"] =>
+  ({
+    phase: "finished",
+    attempt: { n } as Attempt,
+    report: report(passed),
+    status,
+    ...(status === "confirmed" && {
+      server: {
+        passed,
+        total: 5,
+        nodeVersion: null,
+        results: results(passed, 5),
+      },
+    }),
+    folder: "/lab",
+    entry: "index.js",
+    files: ["index.js"],
+    entryLine: 8,
+    showHiddenInputs: false,
+  }) as LabModel["state"];
+const running = { phase: "running", done: 0, total: 5 } as const;
+const request = {
+  running: true,
+  listening: true,
+  port: 4000,
+  method: "GET" as const,
+  path: "/",
+  body: "",
+};
+const asking = { canAsk: true, open: true, text: "My post" };
+const tries: LabModel["attempts"] = [
+  {
+    n: 1,
+    at: "2026-01-01T00:00:00Z",
+    passed: 2,
+    total: 5,
+    status: "waiting",
+    results: results(2, 5),
+  },
+];
+function base(over: Partial<LabModel> = {}): LabModel {
+  return {
+    title: "Add",
+    task: "Return the sum.",
+    kind: "node",
+    state: { phase: "idle" },
+    checks: ["One", "Two"],
+    attempts: tries,
+    mac: false,
+    barShown: true,
+    help: { hints: [{ n: 1, body: "Use +." }] },
+    request,
+    ...over,
+  };
+}
+
+const tab = (p: ReturnType<typeof page>) =>
+  p.all("[data-tab]").find((b) => b.getAttribute("aria-pressed") === "true")!
+    .dataset.tab;
+const shown = (p: ReturnType<typeof page>) =>
+  p
+    .all("[data-pane]")
+    .filter((e) => !e.hidden)
+    .map((e) => e.dataset.pane);
+
+/* ---------- the shell ---------- */
+
+describe("lab page: the shell", () => {
+  it("allows nothing but its own nonce'd style and script and the editor's font", () => {
+    assert.match(shell, /default-src 'none'; font-src vscode-resource:;/);
+    assert.equal(shell.match(/<script/g)?.length, 1);
+    assert.equal(shell.match(/<style/g)?.length, 1);
+    assert.match(shell, /<style nonce="N0NCE">/);
+    assert.match(
+      shell,
+      /url\("vscode-resource:\/media\/manrope-core\.woff2"\)/,
+    );
+    assert.doesNotMatch(shell, /https?:\/\/|style="|uppercase/);
+    assert.match(shell, /@media\(max-width:/);
+  });
+
+  it("the line for screen readers is outside what a draw replaces", () => {
+    assert.match(
+      shell,
+      /<div id="app"><\/div><p id="say" class="sr" aria-live="polite"><\/p>/,
+    );
+  });
+
+  it("says once how wide the panel and the window are, then that it is ready", () => {
+    assert.deepEqual(page().loaded(), [
+      { type: "size", width: 290, windowWidth: 1452 },
+      { type: "ready" },
+    ]);
+  });
+});
+
+describe("lab page: its size", () => {
+  it("is said again when it changes: the first reading can be of a panel half laid out", () => {
+    const p = page();
+    p.resize();
+    assert.equal(p.loaded().filter((m) => m.type === "size").length, 2);
+  });
+});
+
+/* ---------- a draw keeps the learner's place ---------- */
+
+describe("lab page: a draw keeps what the learner had", () => {
+  it("the tab, the open rows, the scroll and the focused button", () => {
+    const p = page();
+    p.draw({ state: finished(1) });
+    p.click('[data-open="3"]');
+    p.click('[data-tab="tries"]');
+    p.click('[data-open="try-1"]');
+    p.scroll('[data-pane="tries"]', 70);
+    p.scroll('[data-pane="results"]', 40);
+    p.click('[data-type="compare"]');
+    p.draw({ state: finished(1) });
+    assert.equal(tab(p), "tries");
+    assert.deepEqual(shown(p), ["tries", "results"]);
+    for (const open of ["3", "try-1"]) {
+      const row = p.$(`[data-open="${open}"]`);
+      assert.equal(row.getAttribute("aria-expanded"), "true");
+      assert.equal(row.nextElementSibling!.hidden, false);
+    }
+    assert.equal(p.$('[data-open="4"]').nextElementSibling!.hidden, true);
+    assert.equal(p.$('[data-pane="tries"]').scrollTop, 70);
+    assert.equal(p.$('[data-pane="results"]').scrollTop, 40);
+    assert.equal(p.doc.activeElement, p.$('[data-type="compare"]'));
+  });
+
+  it("a row the learner closed stays closed", () => {
+    const p = page();
+    p.draw({ state: finished(1) });
+    p.click('[data-open="3"]');
+    p.click('[data-open="3"]');
+    p.draw({ state: finished(1) });
+    assert.equal(p.$('[data-open="3"]').getAttribute("aria-expanded"), "false");
+  });
+
+  it("a row drawn open (the try being compared) stays open", () => {
+    const p = page();
+    p.draw({ viewing: 1 });
+    p.click('[data-tab="tries"]');
+    p.click('[data-open="try-1"]');
+    p.draw({ viewing: 1 });
+    assert.equal(
+      p.$('[data-open="try-1"]').getAttribute("aria-expanded"),
+      "true",
+    );
+  });
+
+  it("the text and the caret in the post box, the address and what to send", () => {
+    for (const [selector, model] of [
+      ["#askText", { ask: asking }],
+      ["#path", {}],
+      ["#body", { request: { ...request, method: "POST" as const } }],
+    ] as const) {
+      const p = page();
+      p.draw(model);
+      p.click(`[data-tab="${selector === "#askText" ? "help" : "server"}"]`);
+      p.type(selector, "half typed", 4);
+      // A result arrives, drawn from what the extension had a moment ago.
+      p.draw({ ...model, state: finished(1, 2, "checking") });
+      const box = p.$(selector);
+      // The box being typed in is not taken away for it.
+      assert.notEqual(tab(p), "task", selector);
+      assert.equal(box.value, "half typed", selector);
+      assert.equal(box.selectionStart, 4, selector);
+      assert.equal(p.doc.activeElement, box, selector);
+    }
+  });
+
+  it("takes nothing while the keyboard is in the editor", () => {
+    const p = page();
+    p.draw();
+    p.click('[data-tab="help"]');
+    p.doc.focused = false;
+    p.draw();
+    assert.equal(p.doc.activeElement, p.doc.body);
+  });
+
+  it("another lab starts on Task, with rows closed, at the top, keeping only the divider", () => {
+    const p = page();
+    p.draw({ state: finished(1) });
+    p.click('[data-open="3"]');
+    p.scroll('[data-pane="results"]', 40);
+    p.$("#top").height = p.$("#low").height = 300;
+    p.key(p.$("[data-sash]"), { key: "ArrowDown" });
+    p.click('[data-tab="server"]');
+    p.type("#path", "/mine");
+    const share = p.state().share;
+    assert.equal(share, 0.54);
+    p.draw({ state: finished(1) }, "B");
+    assert.equal(tab(p), "task");
+    assert.equal(p.$('[data-open="3"]').getAttribute("aria-expanded"), "false");
+    assert.equal(p.$('[data-pane="results"]').scrollTop, 0);
+    assert.equal(p.$("#path").value, "/");
+    assert.equal(p.doc.activeElement, p.doc.body);
+    assert.equal(p.state().share, share);
+  });
+
+  it("a tab this lab does not have falls back to Task", () => {
+    const p = page();
+    p.draw();
+    p.click('[data-tab="server"]');
+    p.draw({ kind: "function", request: undefined });
+    assert.equal(tab(p), "task");
+    assert.deepEqual(shown(p), ["task", "results"]);
+  });
+
+  it("a page VS Code made again keeps the tab, rows and scroll, and takes no keyboard", () => {
+    const first = page();
+    first.draw({ state: finished(1) });
+    first.click('[data-open="3"]');
+    first.click('[data-tab="help"]');
+    first.scroll('[data-pane="help"]', 25);
+    const again = page(first.state());
+    again.draw({ state: finished(1) });
+    assert.equal(tab(again), "help");
+    assert.equal(again.$('[data-pane="help"]').scrollTop, 25);
+    assert.equal(
+      again.$('[data-open="3"]').getAttribute("aria-expanded"),
+      "true",
+    );
+    assert.equal(again.doc.activeElement, again.doc.body);
+    assert.equal(again.said(), "");
+  });
+
+  it("when the focused button is gone the keyboard goes to Run", () => {
+    const p = page();
+    p.draw({ tip: { id: "run", text: "Press Run." } });
+    p.click('[data-type="tipClose"]');
+    p.draw();
+    assert.equal(p.doc.activeElement, p.$("#run"));
+  });
+
+  it("Run has the keyboard again once the check is over", () => {
+    const p = page();
+    p.draw();
+    p.click("#run");
+    p.draw({ state: running });
+    assert.equal(p.doc.activeElement, p.doc.body);
+    p.draw({ state: finished(2) });
+    assert.equal(p.doc.activeElement, p.$("#run"));
+  });
+
+  it("the post box takes the keyboard when it opens, not on a draw after the learner left it", () => {
+    const p = page();
+    p.draw({ ask: { canAsk: true, open: false, text: "" } });
+    p.click('[data-tab="help"]');
+    p.click('[data-type="ask"]');
+    p.draw({ ask: asking });
+    assert.equal(p.doc.activeElement, p.$("#askText"));
+    p.click('[data-tab="help"]');
+    p.draw({ ask: asking });
+    assert.notEqual(p.doc.activeElement, p.$("#askText"));
+  });
+});
+
+/* ---------- presses ---------- */
+
+describe("lab page: presses", () => {
+  it("a button with a name is posted, with its number; a disabled one is not", () => {
+    const p = page();
+    p.draw({ state: finished(1), viewing: 1 });
+    p.click('[data-type="jump"]');
+    p.click('[data-type="restore"]');
+    p.click('[data-type="back"]');
+    p.click('[data-type="prev"]');
+    assert.deepEqual(p.posted(), [
+      { type: "jump", n: 2 },
+      { type: "restore", n: 1 },
+      { type: "back" },
+    ]);
+  });
+
+  it("Send posts what is in the boxes; while one is on its way it posts nothing", () => {
+    const p = page();
+    p.draw();
+    p.click("#send");
+    p.draw({ request: { ...request, busy: true } });
+    p.click("#send");
+    p.key(p.$("#path"), { key: "Enter" });
+    assert.deepEqual(p.posted(), [
+      { type: "send", input: { method: "GET", path: "/", body: "" } },
+    ]);
+  });
+
+  it("changing the method shows or hides what to send, and is kept", () => {
+    const p = page();
+    p.draw();
+    const label = () => p.$("#body").parentElement!;
+    assert.equal(label().hidden, true);
+    p.type("#method", "POST");
+    assert.equal(label().hidden, false);
+    p.type("#method", "GET");
+    assert.equal(label().hidden, true);
+    assert.deepEqual(p.posted()[0], {
+      type: "draft",
+      input: { method: "POST", path: "/", body: "" },
+    });
+  });
+
+  it("what is typed is posted as it is typed", () => {
+    const p = page();
+    p.draw({ ask: asking });
+    p.type("#path", "/users");
+    p.type("#askText", "Why?");
+    assert.deepEqual(p.posted(), [
+      { type: "draft", input: { method: "GET", path: "/users", body: "" } },
+      { type: "askText", text: "Why?" },
+    ]);
+  });
+
+  it("a reply that just arrived is brought into view, once", () => {
+    const p = page();
+    p.draw();
+    p.click('[data-tab="server"]');
+    const reply = { request: { ...request, reply: ["200 OK · 1 ms", "hi"] } };
+    p.draw(reply);
+    assert.equal(p.$("#reply").scrolledIntoView, 1);
+    p.draw(reply);
+    assert.equal(p.$("#reply").scrolledIntoView, 0);
+  });
+
+  it("a tab press shows its pane and sends nothing", () => {
+    const p = page();
+    p.draw();
+    p.click('[data-tab="help"]');
+    assert.equal(tab(p), "help");
+    assert.deepEqual(shown(p), ["help", "results"]);
+    assert.deepEqual(p.posted(), []);
+  });
+
+  it("both hint buttons open Help at its top", () => {
+    // The one beside Run, and the one on the failed check.
+    for (const which of [-2, -1]) {
+      const p = page();
+      p.draw({ state: finished(1) });
+      p.click('[data-tab="help"][aria-pressed]');
+      p.scroll('[data-pane="help"]', 90);
+      p.click('[data-tab="task"]');
+      const hint = p.all('[data-tab="help"]').at(which)!;
+      assert.match(hint.textContent, /hint/i);
+      p.click(hint);
+      assert.equal(tab(p), "help");
+      assert.equal(p.$('[data-pane="help"]').scrollTop, 0);
+    }
+  });
+
+  it("Run, or a new result, shows the Task tab with the results at their top", () => {
+    const p = page();
+    p.draw({ state: finished(1) });
+    p.click('[data-tab="help"][aria-pressed]');
+    p.scroll('[data-pane="results"]', 60);
+    p.click("#run");
+    assert.equal(tab(p), "task");
+    assert.equal(p.$('[data-pane="results"]').scrollTop, 0);
+    assert.deepEqual(p.posted(), [{ type: "run" }]);
+    // Run from the editor: only the draws say so.
+    for (const state of [
+      running,
+      finished(2),
+      { phase: "stopped", message: "No." } as const,
+    ]) {
+      p.click('[data-tab="help"][aria-pressed]');
+      p.scroll('[data-pane="results"]', 60);
+      p.draw({ state });
+      assert.equal(tab(p), "task", state.phase);
+      assert.equal(p.$('[data-pane="results"]').scrollTop, 0, state.phase);
+    }
+  });
+
+  it("the server's answer to a run on screen changes no tab", () => {
+    const p = page();
+    p.draw({ state: finished(1, 5, "checking") });
+    p.click('[data-tab="help"][aria-pressed]');
+    p.draw({ state: finished(1, 5, "confirmed") });
+    assert.equal(tab(p), "help");
+  });
+
+  it("a new result closes the rows of the old one, not the tries", () => {
+    const p = page();
+    p.draw({ state: finished(1) });
+    p.click('[data-open="3"]');
+    p.click('[data-tab="tries"]');
+    p.click('[data-open="try-1"]');
+    p.draw({ state: finished(2) });
+    assert.equal(p.$('[data-open="3"]').getAttribute("aria-expanded"), "false");
+    assert.equal(
+      p.$('[data-open="try-1"]').getAttribute("aria-expanded"),
+      "true",
+    );
+  });
+
+  it("with no lab open, Continue is posted and Ctrl+Enter is left alone", () => {
+    const p = page();
+    p.drawHtml(emptyHtml({ title: "Sum" }, false), "");
+    p.click('[data-type="continue"]');
+    p.click('[data-type="labs"]');
+    assert.deepEqual(p.key(null, { key: "Enter", ctrlKey: true }), []);
+    assert.deepEqual(p.posted(), [{ type: "continue" }, { type: "labs" }]);
+  });
+});
+
+/* ---------- keys ---------- */
+
+describe("lab page: Ctrl+Enter", () => {
+  for (const [name, init] of [
+    ["Ctrl+Enter", { ctrlKey: true }],
+    ["Cmd+Enter", { metaKey: true }],
+  ] as const)
+    it(`${name} runs the check from anywhere in the page, and does not reach VS Code`, () => {
+      const p = page();
+      p.draw();
+      const stopped = p.key(null, { key: "Enter", ...init });
+      assert.deepEqual(p.posted(), [{ type: "run" }]);
+      assert.deepEqual(stopped, ["preventDefault", "stopPropagation"]);
+    });
+
+  it("plain Enter presses the button under the keyboard, as usual", () => {
+    const p = page();
+    p.draw();
+    assert.deepEqual(p.key(null, { key: "Enter" }), []);
+    assert.deepEqual(p.posted(), []);
+  });
+
+  it("while a check runs the key is left alone", () => {
+    const p = page();
+    p.draw({ state: running });
+    assert.deepEqual(p.key(null, { key: "Enter", ctrlKey: true }), []);
+    assert.deepEqual(p.posted(), []);
+  });
+
+  it("in the post box it posts, and never runs the check", () => {
+    for (const init of [{ ctrlKey: true }, { metaKey: true }]) {
+      const p = page();
+      p.draw({ ask: asking });
+      const stopped = p.key(p.$("#askText"), { key: "Enter", ...init });
+      assert.deepEqual(p.posted(), [{ type: "askSend" }]);
+      assert.deepEqual(stopped, ["preventDefault", "stopPropagation"]);
+    }
+  });
+
+  it("while a post is going out it sends nothing, still stopped", () => {
+    const p = page();
+    p.draw({ ask: { ...asking, busy: true } });
+    const stopped = p.key(p.$("#askText"), { key: "Enter", ctrlKey: true });
+    assert.deepEqual(p.posted(), []);
+    assert.deepEqual(stopped, ["preventDefault", "stopPropagation"]);
+  });
+
+  it("plain Enter in the post box is a new line", () => {
+    const p = page();
+    p.draw({ ask: asking });
+    assert.deepEqual(p.key(p.$("#askText"), { key: "Enter" }), []);
+    assert.deepEqual(p.posted(), []);
+  });
+
+  it("in the request boxes it sends, and does not reach VS Code", () => {
+    for (const selector of ["#method", "#path", "#body"]) {
+      const p = page();
+      p.draw();
+      const stopped = p.key(p.$(selector), { key: "Enter", ctrlKey: true });
+      assert.deepEqual(
+        p.posted().map((m) => (m as { type: string }).type),
+        ["send"],
+        selector,
+      );
+      assert.deepEqual(stopped, ["preventDefault", "stopPropagation"]);
+    }
+  });
+
+  it("plain Enter sends from the address only", () => {
+    const p = page();
+    p.draw();
+    assert.deepEqual(p.key(p.$("#body"), { key: "Enter" }), []);
+    assert.deepEqual(p.key(p.$("#method"), { key: "Enter" }), []);
+    assert.deepEqual(p.posted(), []);
+    p.key(p.$("#path"), { key: "Enter" });
+    assert.equal(p.posted().length, 1);
+  });
+});
+
+/* ---------- the divider ---------- */
+
+describe("lab page: the divider", () => {
+  const sizes = (p: ReturnType<typeof page>) =>
+    [p.$("#top").style.flexGrow, p.$("#low").style.flexGrow].map((v) =>
+      v === undefined ? undefined : Math.round(Number(v) * 100) / 100,
+    );
+  const now = (p: ReturnType<typeof page>) =>
+    p.$("[data-sash]").getAttribute("aria-valuenow");
+  const laidOut = (p: ReturnType<typeof page>) => {
+    p.$("#top").height = 300;
+    p.$("#low").height = 300;
+  };
+
+  it("until it is moved the stylesheet sizes the boxes: 0.64 before a run or off the Task tab, else 0.36", () => {
+    assert.match(shell, /#top\{flex:\.64 1 0\}/);
+    assert.match(shell, /#low\{flex:\.36 1 0\}/);
+    assert.match(
+      shell,
+      /\.ran:has\(\[data-tab=task\]\[aria-pressed=true\]\) #top\{flex-grow:\.36\}/,
+    );
+    const p = page();
+    p.draw();
+    assert.deepEqual(sizes(p), [undefined, undefined]);
+    assert.equal(p.$("#stack").className, "");
+    assert.equal(now(p), "64");
+    p.draw({ state: finished(1) });
+    assert.equal(p.$("#stack").className, "ran");
+    assert.equal(now(p), "36");
+    p.click('[data-tab="help"][aria-pressed]');
+    assert.equal(now(p), "64");
+    assert.deepEqual(sizes(p), [undefined, undefined]);
+  });
+
+  it("dragging sets the share, always between 0.2 and 0.8, and it stays", () => {
+    const p = page();
+    p.draw();
+    laidOut(p);
+    const sash = p.$("[data-sash]");
+    const move = (name: string, clientY: number, buttons = 1) =>
+      p.doc.fire(name, {
+        target: sash,
+        clientY,
+        buttons,
+        pointerId: 1,
+        preventDefault() {},
+      });
+    move("pointerdown", 100);
+    move("pointermove", 160);
+    assert.deepEqual(sizes(p), [0.6, 0.4]);
+    move("pointermove", 900);
+    assert.deepEqual(sizes(p), [0.8, 0.2]);
+    move("pointermove", -900);
+    assert.deepEqual(sizes(p), [0.2, 0.8]);
+    move("pointerup", -900, 0);
+    move("pointermove", 100, 0);
+    assert.deepEqual(sizes(p), [0.2, 0.8]);
+    p.draw({ state: finished(1) });
+    assert.deepEqual(sizes(p), [0.2, 0.8]);
+    assert.equal(now(p), "20");
+    const again = page(p.state());
+    again.draw({}, "B");
+    assert.deepEqual(sizes(again), [0.2, 0.8]);
+  });
+
+  it("the arrow keys move it 24px, within the same ends", () => {
+    const p = page();
+    p.draw();
+    laidOut(p);
+    assert.deepEqual(p.key(p.$("[data-sash]"), { key: "ArrowDown" }), [
+      "preventDefault",
+    ]);
+    assert.deepEqual(sizes(p), [0.54, 0.46]);
+    p.$("#top").height = 324;
+    p.$("#low").height = 276;
+    p.key(p.$("[data-sash]"), { key: "ArrowUp" });
+    assert.deepEqual(sizes(p), [0.5, 0.5]);
+    p.$("#top").height = 130;
+    p.$("#low").height = 470;
+    p.key(p.$("[data-sash]"), { key: "ArrowUp" });
+    assert.deepEqual(sizes(p), [0.2, 0.8]);
+  });
+});
+
+/* ---------- what is read out ---------- */
+
+describe("lab page: read out to screen readers", () => {
+  it("the check, its result, a pass and a stopped run, each once", () => {
+    const p = page();
+    p.draw();
+    assert.equal(p.said(), "");
+    p.draw({ state: running });
+    assert.equal(p.said(), "Checking your code");
+    p.draw({ state: finished(1) });
+    assert.equal(p.said(), "2 of 5 checks passed. Fix this one: Check 3");
+    p.$("#say").textContent = "-";
+    p.draw({ state: finished(1) });
+    p.draw({ state: finished(1), barShown: false });
+    assert.equal(p.said(), "-");
+    p.draw({ state: finished(2, 5, "confirmed") });
+    assert.equal(p.said(), "Lab passed");
+    p.draw({ state: { phase: "stopped", message: "Node.js is missing." } });
+    assert.equal(p.said(), "Node.js is missing.");
+  });
+
+  it('a reply is "Reply, status 200", again after the next Send', () => {
+    const p = page();
+    p.draw();
+    const reply = { request: { ...request, reply: ["200 OK · 1 ms", "hi"] } };
+    p.draw(reply);
+    assert.equal(p.said(), "Reply, status 200");
+    p.$("#say").textContent = "-";
+    p.draw(reply);
+    assert.equal(p.said(), "-");
+    p.draw({ request: { ...request, busy: true, reply: [] } });
+    p.draw(reply);
+    assert.equal(p.said(), "Reply, status 200");
+  });
+
+  it("opening a lab that already has a result says nothing", () => {
+    const p = page();
+    p.draw();
+    p.draw({ state: finished(1) }, "B");
+    assert.equal(p.said(), "");
+  });
+});
+
+/* ---------- messages the extension accepts ---------- */
+
+describe("lab page: messages from the page", () => {
+  const parsed = (m: unknown, known: number[] = [], rows = 0) =>
+    parseLabMessage(m, known, rows);
+
+  it("accepts each plain press", () => {
+    for (const type of [
+      "ready",
+      "labs",
+      "prev",
+      "next",
+      "continue",
+      "run",
+      "task",
+      "back",
+      "answer",
+      "output",
+      "link",
+      "tipClose",
+      "serverStop",
+      "ask",
+      "askSend",
+      "askDiscard",
+      "askOpen",
+    ])
+      assert.deepEqual(parsed({ type }), { type });
+  });
+
+  it("ignores an unknown or malformed one", () => {
+    const known = [1, 2];
+    for (const type of ["restore", "compare"])
+      assert.deepEqual(parsed({ type, n: 2 }, known), { type, n: 2 });
+    for (const n of [0, 1])
+      assert.deepEqual(parsed({ type: "jump", n }, known, 2), {
+        type: "jump",
+        n,
+      });
+    for (const bad of [
+      null,
+      "x",
+      5,
+      {},
+      { type: "boom" },
+      { type: "draw" },
+      { type: "serverStart" },
+      { type: "lessons" },
+      { type: "view", n: 2 },
+      { type: "restore" },
+      { type: "restore", n: 9 },
+      { type: "compare", n: 9 },
+      { type: "restore", n: 1.5 },
+      { type: "compare", n: "1" },
+      { type: "restore", n: NaN },
+      { type: "jump" },
+      { type: "jump", n: -1 },
+      { type: "jump", n: 2 },
+      { type: "jump", n: 0.5 },
+      { type: "jump", n: "0" },
+      { type: "askText", text: 5 },
+      { type: "askText", text: "x".repeat(30_001) },
+      { type: "draft", input: 1 },
+      { type: "size", width: "wide", windowWidth: 1 },
+      { type: "size", width: 1 },
+    ])
+      assert.equal(parsed(bad, known, 2), undefined, JSON.stringify(bad));
+  });
+
+  it("accepts a size, the post being typed, and what is in the request boxes", () => {
+    assert.deepEqual(parsed({ type: "size", width: 290, windowWidth: 1452 }), {
+      type: "size",
+      width: 290,
+      windowWidth: 1452,
+    });
+    assert.deepEqual(parsed({ type: "askText", text: "hi" }), {
+      type: "askText",
+      text: "hi",
+    });
+    const input = { method: "POST", path: "/a", body: "b" };
+    assert.deepEqual(parsed({ type: "send", input }), { type: "send", input });
+    assert.deepEqual(parsed({ type: "draft", input, open: true }), {
+      type: "draft",
+      input,
+      open: true,
+    });
+  });
+
+  it("an unsendable request becomes a refused message, not nothing", () => {
+    for (const input of [
+      { method: "PUT", path: "/", body: "" },
+      { method: "GET", path: "http://evil.example/", body: "" },
+      { method: "GET", path: "evil", body: "" },
+      null,
+      "x",
+      undefined,
+    ])
+      assert.deepEqual(parsed({ type: "send", input }), { type: "refused" });
+  });
+});

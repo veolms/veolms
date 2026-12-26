@@ -1,0 +1,243 @@
+/**
+ * The lab view's page: a shell that is set once, the script that puts each
+ * drawing from lab-html.ts into it without losing the learner's place, and the
+ * check of what that script sends back.
+ */
+
+import { LAB_CSS } from "./lab-css.ts";
+import { ASK_LIMIT } from "./lab-html.ts";
+import { parseRequestInput, type RequestInput } from "./request-box.ts";
+
+/**
+ * What VS Code keeps for the page (`now`) is where the learner is on one lab;
+ * only the divider's place goes on to the next.
+ */
+const SCRIPT = `const vs=acquireVsCodeApi();
+const app=document.getElementById("app");
+const said=document.getElementById("say");
+const now=Object.assign({lab:"",tab:"task",open:[],scroll:{},run:"",say:"",reply:""},vs.getState()||{});
+const save=o=>vs.setState(Object.assign(now,o));
+const post=m=>vs.postMessage(m);
+const q=i=>document.getElementById(i);
+const one=s=>app.querySelector(s);
+const all=s=>[...app.querySelectorAll(s)];
+const BOXES=["askText","path","body"];
+// The button that is to have the keyboard back once it can be pressed again.
+let waiting=null,drag=null;
+const keep=()=>all("[data-pane]").forEach(p=>{if(!p.hidden)now.scroll[p.dataset.pane]=p.scrollTop});
+function split(){
+const sash=one("[data-sash]");if(!sash)return;
+let share=now.share;
+if(share){q("top").style.flexGrow=share;q("low").style.flexGrow=1-share}
+else share=q("stack").className==="ran"&&now.tab==="task"?.36:.64;
+sash.setAttribute("aria-valuenow",String(Math.round(share*100)));
+}
+function show(){
+const tab=one('[data-pane="'+now.tab+'"]')?now.tab:"task";
+now.tab=tab;
+all("[data-tab]").forEach(b=>{if(b.hasAttribute("aria-pressed"))b.setAttribute("aria-pressed",String(b.dataset.tab===tab))});
+all("[data-pane]").forEach(p=>{const name=p.dataset.pane;if(name!=="results")p.hidden=name!==tab;if(!p.hidden)p.scrollTop=now.scroll[name]||0});
+split();
+}
+function open(b,on){
+b.setAttribute("aria-expanded",String(on));
+b.nextElementSibling.hidden=!on;
+save({open:now.open.filter(k=>k!==b.dataset.open).concat(on?[b.dataset.open]:[])});
+}
+function keyOf(el){
+if(el.id)return "#"+el.id;
+const d=el.dataset;
+if(d.type)return '[data-type="'+d.type+'"]'+(d.n?'[data-n="'+d.n+'"]':"");
+if(d.open)return '[data-open="'+d.open+'"]';
+if(d.tab)return '[data-tab="'+d.tab+'"]'+(el.hasAttribute("aria-pressed")?"[aria-pressed]":"."+el.className.split(" ").join("."));
+return d.sash?"[data-sash]":null;
+}
+// Gone (or on a tab now hidden), Run takes its place.
+function focus(want){
+let el=one(want);
+if(!el||el.closest("[hidden]"))el=q("run");
+if(!el)return;
+if(el.disabled)waiting=keyOf(el);else el.focus({preventScroll:true});
+}
+function draw(lab,html){
+const same=lab===now.lab;
+// Only a page that has the keyboard gives it to anything: never taken from the editor.
+const has=same&&document.hasFocus();
+const at=has&&document.activeElement!==document.body?document.activeElement:null;
+// What is being typed is newer than what the extension drew from.
+const typed=at&&BOXES.includes(at.id)?{id:at.id,value:at.value,from:at.selectionStart,to:at.selectionEnd}:null;
+const want=at?keyOf(at):has?waiting:null;
+const drawn=same&&!!one("#stack"),asking=!!q("askText");
+if(same)keep();else save({lab,tab:"task",open:[],scroll:{},run:"",say:"",reply:""});
+app.innerHTML=html;
+const low=one("[data-run]"),server=one("[data-reply]");
+const run=low?low.dataset.run:"",say=low?low.dataset.say:"",reply=server?server.dataset.reply:"";
+if(same&&run&&run!==now.run){
+// A new run or result. A box being typed in is not taken away for it.
+if(!typed)now.tab="task";
+now.scroll.results=0;
+now.open=now.open.filter(k=>k.startsWith("try-"));
+}
+all("[data-open]").forEach(b=>{if(now.open.includes(b.dataset.open))open(b,true)});
+show();
+if(typed){const box=q(typed.id);if(box){box.value=typed.value;box.setSelectionRange(typed.from,typed.to)}}
+waiting=null;
+if(want)focus(want);
+if(drawn&&!asking&&q("askText")&&document.hasFocus())q("askText").focus();
+if(same){
+if(say!==now.say)said.textContent=say;
+if(reply!==now.reply){said.textContent=reply;const r=q("reply");if(reply&&r)r.scrollIntoView({block:"nearest"})}
+}
+save({run,say,reply});
+}
+const toTask=()=>{keep();now.tab="task";now.scroll.results=0;show();save({})};
+const input=()=>({method:q("method").value,path:q("path").value,body:q("body").value});
+const send=()=>{const b=q("send");if(b&&!b.disabled)post({type:"send",input:input()})};
+const heights=()=>[q("top").getBoundingClientRect().height,q("low").getBoundingClientRect().height];
+function resize(by,from){
+const sum=from[0]+from[1];if(!sum)return;
+save({share:Math.min(.8,Math.max(.2,(from[0]+by)/sum))});split();
+}
+document.addEventListener("click",e=>{
+const b=e.target.closest("button");if(!b||b.disabled)return;
+const d=b.dataset;
+if(b.id==="send")send();
+else if(d.tab){
+keep();now.tab=d.tab;
+// A hint button (not a tab) opens Help at its top.
+if(!b.hasAttribute("aria-pressed"))now.scroll[d.tab]=0;
+show();save({});
+}else if(d.open)open(b,b.getAttribute("aria-expanded")!=="true");
+else if(d.type){
+if(d.type==="run")toTask();
+const m={type:d.type};if(d.n)m.n=Number(d.n);post(m);
+}
+});
+document.addEventListener("input",e=>{
+const id=e.target.id;
+if(id==="askText")post({type:"askText",text:e.target.value});
+else if(id==="method"||id==="path"||id==="body"){
+if(id==="method")q("body").parentElement.hidden=e.target.value!=="POST";
+post({type:"draft",input:input()});
+}
+});
+document.addEventListener("keydown",e=>{
+const t=e.target,mod=e.ctrlKey||e.metaKey;
+if(t.dataset.sash&&(e.key==="ArrowUp"||e.key==="ArrowDown")){e.preventDefault();resize(e.key==="ArrowDown"?24:-24,heights());return}
+if(e.key!=="Enter")return;
+// Ctrl+Enter in a box must not reach VS Code, where it would run the check.
+const stop=()=>{e.preventDefault();e.stopPropagation()};
+if(t.id==="askText"){if(mod){stop();if(!t.readOnly)post({type:"askSend"})}return}
+if(t.id==="path"||(mod&&(t.id==="body"||t.id==="method"))){stop();send();return}
+const r=q("run");
+if(!mod||!r||r.disabled)return;
+stop();toTask();post({type:"run"});
+});
+document.addEventListener("scroll",e=>{const d=e.target.dataset;if(d&&d.pane){now.scroll[d.pane]=e.target.scrollTop;save({})}},true);
+document.addEventListener("pointerdown",e=>{const s=e.target.closest("[data-sash]");if(!s)return;e.preventDefault();s.setPointerCapture(e.pointerId);drag={y:e.clientY,from:heights()}});
+document.addEventListener("pointermove",e=>{if(!drag)return;if(!e.buttons){drag=null;return}resize(e.clientY-drag.y,drag.from)});
+document.addEventListener("pointerup",()=>{drag=null});
+document.addEventListener("focusin",()=>{waiting=null});
+window.addEventListener("blur",()=>{waiting=null});
+window.addEventListener("message",e=>{const m=e.data;if(m&&m.type==="draw")draw(m.lab,m.html)});
+const size=()=>post({type:"size",width:window.innerWidth,windowWidth:window.outerWidth});
+window.addEventListener("resize",size);
+size();
+post({type:"ready"});`;
+
+export function labShell(page: {
+  nonce: string;
+  csp: string;
+  font: string;
+}): string {
+  const policy = `default-src 'none'; font-src ${page.csp}; style-src 'nonce-${page.nonce}'; script-src 'nonce-${page.nonce}'`;
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
+<style nonce="${page.nonce}">@font-face{font-family:Manrope;src:url("${page.font}") format("woff2");font-weight:200 800;font-display:swap}${LAB_CSS}</style></head>
+<body><div id="app"></div><p id="say" class="sr" aria-live="polite"></p>
+<script nonce="${page.nonce}">${SCRIPT}</script>
+</body></html>`;
+}
+
+const PLAIN = [
+  "ready",
+  "labs",
+  "prev",
+  "next",
+  "continue",
+  "run",
+  "task",
+  "back",
+  "answer",
+  "output",
+  "link",
+  "tipClose",
+  "serverStop",
+  "ask",
+  "askSend",
+  "askDiscard",
+  "askOpen",
+] as const;
+
+export type LabMessage =
+  | { type: (typeof PLAIN)[number] }
+  /** The post as typed, kept so a redraw does not lose it. */
+  | { type: "askText"; text: string }
+  /** "jump" names a row by its place in the list, the others a try by its number. */
+  | { type: "jump" | "restore" | "compare"; n: number }
+  /** "draft" is what is typed in the request boxes, kept so a redraw does not lose it. */
+  | { type: "send"; input: RequestInput }
+  | { type: "draft"; input: RequestInput; open?: boolean }
+  /** A send that cannot be made (bad path, too much text): the panel says why. */
+  | { type: "refused" }
+  | { type: "size"; width: number; windowWidth: number };
+
+/** A message from the page, or undefined when it is not one we sent (or names a try or a row that does not exist). */
+export function parseLabMessage(
+  m: unknown,
+  knownAttempts: number[],
+  rows: number,
+): LabMessage | undefined {
+  if (typeof m !== "object" || m === null) return undefined;
+  const { type, n, input, open, text, width, windowWidth } = m as {
+    type?: unknown;
+    width?: unknown;
+    windowWidth?: unknown;
+    text?: unknown;
+    n?: unknown;
+    input?: unknown;
+    open?: unknown;
+  };
+  if (type === "send" || type === "draft") {
+    const parsed = parseRequestInput(input);
+    if (type === "send")
+      return parsed ? { type, input: parsed } : { type: "refused" };
+    return (
+      parsed && {
+        type,
+        input: parsed,
+        ...(typeof open === "boolean" ? { open } : {}),
+      }
+    );
+  }
+  const plain = PLAIN.find((p) => p === type);
+  if (plain) return { type: plain };
+  if (type === "size")
+    return Number.isFinite(width) && Number.isFinite(windowWidth)
+      ? { type, width: width as number, windowWidth: windowWidth as number }
+      : undefined;
+  if (type === "askText")
+    return typeof text === "string" && text.length <= ASK_LIMIT
+      ? { type, text }
+      : undefined;
+  if (!Number.isInteger(n)) return undefined;
+  if (type === "jump" && (n as number) >= 0 && (n as number) < rows)
+    return { type, n: n as number };
+  if (
+    (type === "restore" || type === "compare") &&
+    knownAttempts.includes(n as number)
+  )
+    return { type, n: n as number };
+  return undefined;
+}

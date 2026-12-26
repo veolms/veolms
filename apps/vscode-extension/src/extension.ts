@@ -791,12 +791,13 @@ async function start(
   for (const site of sites.list()) void accountWatch.changed(site);
   /** What an account change clears, whichever window it happened in. */
   const accountChanged = (site: string) => {
-    dropAnswers();
     // The last account's numbers and labs are never shown beside the next one's name; another site's change leaves them.
+    // Before the lab view is drawn again: it offers a lab from this list.
     if (site === sites.active()) {
       today.clear();
       bar.clear();
     }
+    dropAnswers();
     void labs.accountChanged(site).catch(() => {});
     void quiz.accountChanged(site);
     model.refresh();
@@ -839,6 +840,12 @@ async function start(
       }),
   });
   const strip = createStripView({
+    media: vscode.Uri.joinPath(context.extensionUri, "media"),
+    site: () => sites.active(),
+    bar: bar.courses,
+    barShown: bar.visible,
+    onVisibility: bar.onVisibility,
+    cachedOutline: model.cachedOutline,
     saveFiles: (folder) => labs.saveDirty(folder),
     nonce: () => randomBytes(16).toString("hex"),
     labForFile: labs.labForFile,
@@ -856,7 +863,7 @@ async function start(
     openExternal: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
     server,
     tips,
-    outline: (site, courseId) => model.outline(site, courseId),
+    outline: (site, courseId, fresh) => model.outline(site, courseId, fresh),
     log: (line) => output.appendLine(line),
   });
   stripRef.refresh = strip.refresh;
@@ -1130,6 +1137,8 @@ async function start(
     vscode.commands.registerCommand(id("showView"), bar.show),
     // Every refresh (sign in or out, site switch, new progress) can change the list and who is shown.
     { dispose: model.onDidChange(bar.redraw) },
+    // The lab view's Next, place and Continue come from the same courses.
+    { dispose: model.onDidChange(strip.redraw) },
     { dispose: model.onDidChange(describe) },
     // Handed over last: a press in the list runs a command registered above.
     bar.use({

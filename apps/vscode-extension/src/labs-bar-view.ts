@@ -29,6 +29,8 @@ export function createLabsBar(page: {
   // The model on screen, as text.
   let drawn = "";
   let reads = 0;
+  // The newest read, while it may still be on its way.
+  let pending: Promise<unknown> | undefined;
   const listeners = new Set<() => void>();
   const visibilityChanged = () => {
     for (const listener of listeners) listener();
@@ -51,7 +53,13 @@ export function createLabsBar(page: {
     });
   }
 
-  async function read(): Promise<BarModel | undefined> {
+  function read(): Promise<BarModel | undefined> {
+    const next = readNow();
+    pending = next;
+    return next;
+  }
+
+  async function readNow(): Promise<BarModel | undefined> {
     const mine = ++reads;
     if (!source) return undefined;
     let next: BarModel | undefined;
@@ -115,6 +123,7 @@ export function createLabsBar(page: {
     },
     /** The courses on the list; reads them when the list was never shown or has changed since. */
     async courses(): Promise<BarCourse[]> {
+      await pending;
       const now = model?.kind === "courses" ? model : await read();
       return now?.kind === "courses" ? now.courses : [];
     },

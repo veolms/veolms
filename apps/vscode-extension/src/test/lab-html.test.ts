@@ -4,7 +4,13 @@ import { describe, it } from "node:test";
 import type { CheckReport, CheckResult } from "@veolms/code-checker";
 
 import type { Attempt, AttemptStatus } from "../attempts.ts";
-import { emptyHtml, labHtml, type LabModel } from "../lab-html.ts";
+import {
+  attemptItem,
+  emptyHtml,
+  labHtml,
+  plainTask,
+  type LabModel,
+} from "../lab-html.ts";
 
 const ago = (minutes: number) =>
   new Date(Date.now() - minutes * 60_000).toISOString();
@@ -80,7 +86,6 @@ const model = (over: Partial<LabModel> = {}): LabModel => ({
   checks: ["One", "Two", "Three", "Four", "Five"],
   attempts: [],
   mac: false,
-  logo: "",
   barShown: true,
   place: { n: 3, total: 6, prev: lab("a2"), next: lab("a4") },
   ...over,
@@ -832,5 +837,121 @@ describe("lab html: Try it", () => {
     assert.match(out, /<p class="note">No reply within 5 seconds\.<\/p>/);
     assert.match(out, /Your server must listen on process\.env\.PORT/);
     assert.doesNotMatch(out, /Reply, status/);
+  });
+});
+
+describe("lab html: odd text stays text", () => {
+  it("a long or odd check message is escaped and cut", () => {
+    const r = report(0, 1);
+    delete r.results[0]!.expected;
+    r.results[0]!.message = `<script>alert(1)</script>\n${"y".repeat(4000)}`;
+    const out = html({ state: run(r) });
+    assert.doesNotMatch(out, /<script>alert/);
+    assert.match(out, /&lt;script&gt;alert\(1\)/);
+    assert.ok(!out.includes("y".repeat(2000)));
+  });
+
+  it("check names, the title and the answer's reason", () => {
+    const out = html({
+      title: 'Say "hi" <now>',
+      checks: ["<b>Adds 10</b>"],
+      help: {
+        hints: [],
+        answer: { state: "locked", reason: "<script>x</script>" },
+      },
+    });
+    assert.match(out, /<h1 title="Say &quot;hi&quot; &lt;now&gt;">/);
+    assert.match(out, /&lt;b&gt;Adds 10&lt;\/b&gt;/);
+    assert.match(out, /&lt;script&gt;x/);
+    assert.doesNotMatch(out, /<b>Adds|<script>x/);
+  });
+
+  it("after a reload every unfinished status is said, signed out too", () => {
+    for (const [status, words] of [
+      ["waiting", /It is sent to .+ when you are back online\./],
+      ["checking", /is checking/],
+      ["not-checked", /could not check this attempt/],
+      ["different", /got a different result/],
+    ] as const)
+      assert.match(low(html({ attempts: [attempt(status, 2, 2)] })), words);
+    assert.match(
+      low(
+        html({
+          attempts: [attempt("not-checked", 2, 2)],
+          signedOut: true,
+          displayName: "VeoLMS",
+        }),
+      ),
+      /Sign in to VeoLMS to have this checked there\./,
+    );
+  });
+});
+
+describe("lab html: a try in the list", () => {
+  const row = (status: AttemptStatus) => ({
+    ...attempt(status, 5, 8),
+    n: 3,
+    at: "2026-12-17T10:00:00.000Z",
+  });
+  const now = Date.parse("2026-12-17T10:04:00.000Z");
+
+  it("says how far its check got", () => {
+    const word = (a: Parameters<typeof attemptItem>[0]) =>
+      attemptItem(a, now).description;
+    for (const [status, said] of [
+      ["waiting", "4 min ago, waiting"],
+      ["checking", "4 min ago, checking"],
+      ["different", "4 min ago, different"],
+      ["not-checked", "4 min ago, not checked"],
+      // A result the server took on trust without running it is "saved", not "confirmed".
+      ["confirmed", "4 min ago, saved"],
+      // A restored copy says nothing about a check.
+      ["local", "4 min ago"],
+    ] as const)
+      assert.equal(word(row(status)), said);
+    assert.equal(
+      word({
+        ...row("confirmed"),
+        server: { ...server(2, 2)!, rerun: true },
+      }),
+      "4 min ago, confirmed",
+    );
+  });
+
+  it("counts what the server counted once it has answered", () => {
+    assert.equal(
+      attemptItem(row("waiting"), now).label,
+      "Attempt 3: 5 of 8 passed",
+    );
+    assert.equal(
+      attemptItem({ ...row("confirmed"), server: server(2, 2) }, now).label,
+      "Attempt 3: 2 of 2 passed",
+    );
+  });
+});
+
+describe("lab html: a hint's plain text", () => {
+  it("loses the markdown symbols and keeps two lines", () => {
+    assert.equal(
+      plainTask("# Health\n\nReply to **GET** `/health`.\n- one\n- two"),
+      "Health\nReply to GET /health.",
+    );
+  });
+
+  it("a fence opened and closed on one line is code, not the start of a block", () => {
+    assert.equal(
+      plainTask("```npm install```\nThen **restart** it."),
+      "npm install\nThen restart it.",
+    );
+  });
+
+  it("code keeps every character", () => {
+    assert.equal(
+      plainTask(
+        "Return `a * b` with **`sum_all(arr[0])`**, not MAX_SIZE or __dirname.\n```js\nif (a * b) {\n  _x(`hi`);\n}\n```\nSee [the _docs_](https://x.dev).",
+        Infinity,
+      ),
+      "Return a * b with sum_all(arr[0]), not MAX_SIZE or __dirname.\nif (a * b) {\n  _x(`hi`);\n}\nSee the docs.",
+    );
   });
 });

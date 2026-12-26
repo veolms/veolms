@@ -194,3 +194,33 @@ export function nextInBar(
   }
   return undefined;
 }
+
+const allLabs = (courses: BarCourse[]) =>
+  courses.flatMap((course) =>
+    labsIn(course.lectures).map((lab) => ({ courseId: course.id, lab })),
+  );
+
+/** With no lab open: the one the learner was on while it is unfinished, else the next one. */
+export function continueInBar(
+  courses: BarCourse[],
+): { courseId: string; lab: BarLab } | undefined {
+  const on = allLabs(courses).find((entry) => entry.lab.here);
+  if (on && !on.lab.done && !on.lab.online) return on;
+  return nextInBar(
+    courses,
+    on && { courseId: on.courseId, assignmentId: on.lab.assignmentId },
+  );
+}
+
+/** What a pass with no next lab says: all passed, or only those that run here. `passed` is the lab just done, which the list may not know yet. */
+export function allPassed(
+  courses: BarCourse[],
+  passed: string,
+): "all" | "here" | undefined {
+  const labs = allLabs(courses);
+  // No list, no claim.
+  if (!labs.length) return undefined;
+  return labs.every(({ lab }) => lab.done || lab.assignmentId === passed)
+    ? "all"
+    : "here";
+}

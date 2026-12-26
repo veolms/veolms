@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { describe, it } from "node:test";
 
 import {
   checkNode,
+  codeStamp,
   folderOf,
   isRunnable,
   nodeSupportsTs,
@@ -30,6 +33,37 @@ describe("isRunnable", () => {
     it(`${f} runs`, () => assert.equal(isRunnable(f), true));
   for (const f of ["a.json", "a.sh", "a.txt", "a.md"])
     it(`${f} does not`, () => assert.equal(isRunnable(f), false));
+});
+
+describe("codeStamp", () => {
+  it("changes with the lab's code, not with what its program writes or installs", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "stamp-"));
+    const write = (name: string, text: string) =>
+      writeFile(join(folder, name), text, "utf8");
+    try {
+      await write("server.js", "1");
+      const first = await codeStamp(folder);
+      // Saved again with the same text.
+      await write("server.js", "1");
+      await write("data.json", "[]");
+      for (const dir of ["node_modules", ".procodrr"]) {
+        await mkdir(join(folder, dir));
+        await writeFile(join(folder, dir, "x.js"), "x", "utf8");
+      }
+      assert.equal(await codeStamp(folder), first);
+      await write("server.js", "2");
+      const second = await codeStamp(folder);
+      assert.notEqual(second, first);
+      await mkdir(join(folder, "routes"));
+      await writeFile(join(folder, "routes", "users.js"), "1", "utf8");
+      const third = await codeStamp(folder);
+      assert.notEqual(third, second);
+      await write("package.json", '{"type":"module"}');
+      assert.notEqual(await codeStamp(folder), third);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("runCommand", () => {

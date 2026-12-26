@@ -1,5 +1,7 @@
-import { extname, isAbsolute, relative, sep } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { extname, isAbsolute, join, relative, sep } from "node:path";
 
+import { sha256 } from "./local-fs.ts";
 import { NODE_LINK } from "./node-ready.ts";
 
 const RUNNABLE = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
@@ -17,6 +19,24 @@ export function nodeSupportsTs(version: string): boolean {
 
 export const isRunnable = (file: string): boolean =>
   RUNNABLE.has(extname(file).toLowerCase());
+
+/** The lab's program as it is on disk, as one hash: its code files and package.json, not what it writes or installs. */
+export async function codeStamp(folder: string): Promise<string> {
+  const parts: string[] = [];
+  const walk = async (dir: string) => {
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name !== "node_modules" && !e.name.startsWith("."))
+          await walk(path);
+      } else if (isRunnable(e.name) || e.name === "package.json")
+        parts.push(path, await readFile(path, "utf8"));
+    }
+  };
+  await walk(folder);
+  return sha256(parts.join("\0"));
+}
 
 // Letters, marks (Devanagari vowel signs), numbers, space, dot, dash, underscore, slash:
 // nothing a shell treats as syntax. Only a path that passes is sent to the terminal.

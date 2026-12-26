@@ -1,9 +1,17 @@
 import type { MyServer } from "./my-server.ts";
 import { sendFor, type RequestInput } from "./request-box.ts";
-import type { StripModel } from "./strip-html.ts";
+import type { LabModel } from "./lab-html.ts";
 
 export const REFUSED =
   "Only a path on your own server can be sent, like /users, with a body under 20,000 characters.";
+
+/** The lab to start the server from; `code` is a stamp of its files as they are on disk. */
+type ServerLab = {
+  folder: string;
+  entry: string;
+  save(): Promise<void>;
+  code(): Promise<string>;
+};
 
 type Entry = RequestInput & {
   open?: boolean;
@@ -32,27 +40,29 @@ export function createRequestSession(deps: {
   // Bumped by everything that stops the server: a send still waiting for it gives up.
   let stops = 0;
   const stopped = () => void stops++;
+  // The code the running server was started with: after an edit it is started again.
+  let startedFrom: string | undefined;
 
-  /** Starts the lab's server unless it listens already; false when there is nothing to send to. */
-  async function up(
-    labKey: string,
-    lab: { folder: string; entry: string; save(): Promise<void> },
-  ): Promise<boolean> {
+  /** Starts the lab's server unless it listens already, with the code as it is now; false when there is nothing to send to. */
+  async function up(labKey: string, lab: ServerLab): Promise<boolean> {
     const listening = () => {
       const st = deps.server.state();
       return st.running && st.labKey === labKey && !!st.listening;
     };
-    if (listening()) return true;
     const since = stops;
+    // Saved before the look: an unsaved edit is a change too.
     await lab.save();
+    const code = await lab.code();
     if (since !== stops) return false;
+    if (listening() && code === startedFrom) return true;
+    startedFrom = code;
     await deps.server.start({ labKey, folder: lab.folder, entry: lab.entry });
     return since === stops && listening();
   }
 
   return {
     /** What the strip draws for this lab (the server fields only when it is this lab's). */
-    view(labKey: string, node: boolean): NonNullable<StripModel["request"]> {
+    view(labKey: string, node: boolean): NonNullable<LabModel["request"]> {
       stale = false;
       const e = entry(labKey);
       const st = deps.server.state();
@@ -72,17 +82,15 @@ export function createRequestSession(deps: {
         open: open ?? entry(labKey).open,
       });
     },
-    start: (lab: { labKey: string; folder: string; entry: string }) =>
-      void deps.server.start(lab),
     stop: () => {
       stopped();
       deps.server.stop();
     },
-    /** With `lab`, a server that is down is started first; without it (the old page), the learner starts it. */
+    /** With `lab`, a server that is down or runs older code is started first; without it, only a running one is sent to. */
     async send(
       labKey: string,
       input: RequestInput | undefined,
-      lab?: { folder: string; entry: string; save(): Promise<void> },
+      lab?: ServerLab,
     ) {
       const e = entry(labKey);
       if (e.busy) return;

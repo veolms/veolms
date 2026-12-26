@@ -399,6 +399,24 @@ describe("the labs list on screen", () => {
     assert.deepEqual(ran.at(-1), ["workbench.view.extension.veolms"]);
   });
 
+  it("asked right after a change, waits for the new list instead of giving the old one", async () => {
+    const made = await bar();
+    const v = fakeView();
+    provider.resolveWebviewView(v.view);
+    let title = "Echo server";
+    made.use({
+      read: async () => {
+        await settle();
+        return courses(title);
+      },
+      message: () => {},
+    });
+    await made.courses();
+    title = "Sum";
+    made.redraw();
+    assert.match(JSON.stringify(await made.courses()), /"Sum"/);
+  });
+
   it("gives its courses even when it was never shown, and reads again after a change", async () => {
     const made = await bar();
     let reads = 0;

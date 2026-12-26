@@ -6,35 +6,77 @@
  * open the neighbours.
  */
 
-import type { Attempt } from "./attempts.ts";
+import type { Attempt, AttemptStatus } from "./attempts.ts";
 import {
   checkRow,
   checkRows,
   resultsShown,
   type CheckRow,
 } from "./check-rows.ts";
-import { versionLine } from "./checklist.ts";
+import { verdictLines, versionLine } from "./checklist.ts";
 import { FLAVOUR } from "./flavour.ts";
+import type { AnswerState, HintRow } from "./lab-help.ts";
 import type { BarLab, labPlace } from "./labs-list.ts";
 import { isWin } from "./next-item.ts";
 import { escapeHtml as esc, svg } from "./panel-chrome.ts";
 import type { RunState } from "./run-check.ts";
-import {
-  ASK_LIMIT,
-  attemptItem,
-  lockedHint,
-  plainTask,
-  serverSays,
-  type StripModel,
-} from "./strip-html.ts";
 import { taskHtml } from "./task-html.ts";
 
-export type LabModel = Omit<StripModel, "task" | "next" | "attempts"> & {
-  /** Newest first. */
-  attempts: (StripModel["attempts"][number] & Pick<Attempt, "at">)[];
+export type LabModel = {
+  title: string;
   /** The statement as written (see taskHtml). */
   task: string;
   kind: "function" | "node";
+  state: RunState;
+  /** The suite's check names, listed while the lab has not been run. */
+  checks: string[];
+  /** Newest first. */
+  attempts: Pick<
+    Attempt,
+    "n" | "at" | "passed" | "total" | "status" | "server" | "results"
+  >[];
+  /** The attempt shown beside the code, if any. */
+  viewing?: number;
+  /** The suite's setting, for the rows of an old attempt. */
+  showHiddenInputs?: boolean;
+  /** What the server's verdict is called: the flavour's display name. */
+  displayName?: string;
+  /** Says Cmd instead of Ctrl. */
+  mac: boolean;
+  /** At most one tip, above the task. */
+  tip?: { id: string; text: string };
+  /** Nobody is signed in to the lab's site. */
+  signedOut?: boolean;
+  /** Hints and the answer button. Left out, the lab's checks are not read yet. */
+  help?: {
+    hints: HintRow[];
+    answer?: AnswerState;
+    /** Why a click did nothing, e.g. "The answer opens when you pass." */
+    note?: string;
+  };
+  /** "Ask the class about this": the button, and the post the learner edits once opened. */
+  ask?: {
+    canAsk: boolean;
+    open: boolean;
+    text: string;
+    busy?: boolean;
+    error?: string;
+    posted?: { threadId: string };
+  };
+  /** "Try it", only for a Node lab: the learner's own server and what they typed. */
+  request?: {
+    running: boolean;
+    listening?: boolean;
+    port?: number;
+    note?: string;
+    method: "GET" | "POST";
+    path: string;
+    body: string;
+    open?: boolean;
+    /** Plain lines of the server's reply: shown escaped and cut. */
+    reply?: string[];
+    busy?: boolean;
+  };
   place?: ReturnType<typeof labPlace>;
   /** The left bar is on screen. */
   barShown: boolean;
@@ -45,6 +87,100 @@ export type LabModel = Omit<StripModel, "task" | "next" | "attempts"> & {
 };
 
 type Finished = Extract<RunState, { phase: "finished" }>;
+
+/** Markdown's inline marks removed. What is inside `code` stays as it is: a learner may copy it. */
+const plainInline = (text: string): string =>
+  text.replace(
+    /(`+)(.+?)\1|!?\[([^\]]*)\]\([^)]*\)|(\*{1,3})(?=\S)(.+?)(?<=\S)\4|(?<!\w)(_{1,3})(?=\S)(.+?)(?<=\S)\6(?!\w)/g,
+    (_all, _tick, code, link, _star, strong, _line, em) =>
+      code ?? plainInline(link ?? strong ?? em ?? ""),
+  );
+
+/** The task's first two lines (or a whole hint) as plain text: markdown symbols removed, code untouched. */
+export function plainTask(statement: string, lines = 2): string {
+  let fenced = false;
+  return statement
+    .split(/\r?\n/)
+    .map((l) => {
+      if (/^\s*(```[^`]*$|~~~)/.test(l)) {
+        fenced = !fenced;
+        return "";
+      }
+      return fenced
+        ? l.trimEnd()
+        : plainInline(l.replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/, "")).trim();
+    })
+    .filter(Boolean)
+    .slice(0, lines)
+    .join("\n");
+}
+
+function ago(iso: string, now: number): string {
+  const min = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (!(min >= 1)) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.floor(hours / 24);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+/** How far the server's check of an attempt got; a restored copy says nothing. */
+const STATUS_WORD: Record<AttemptStatus, string> = {
+  waiting: "waiting",
+  checking: "checking",
+  confirmed: "confirmed",
+  different: "different",
+  "not-checked": "not checked",
+  local: "",
+};
+
+/** A past attempt as the history list shows it: an unconfirmed pass never reads as a pass. */
+export function attemptItem(
+  a: Pick<Attempt, "n" | "at" | "passed" | "total" | "status" | "server">,
+  now = Date.now(),
+): { label: string; description: string } {
+  const { passed, total } = a.server ?? a;
+  // A pass the server only took on trust is "saved", as on the attempt page.
+  const word =
+    a.status === "confirmed" && !a.server?.rerun
+      ? "saved"
+      : STATUS_WORD[a.status];
+  return {
+    label: `Attempt ${a.n}: ${passed} of ${total} passed`,
+    description: [ago(a.at, now), word].filter(Boolean).join(", "),
+  };
+}
+
+const lockedHint = ({ n, left = 0, counted }: HintRow) => {
+  const tries = left === 1 ? "try" : "tries";
+  return n === 1
+    ? `A hint opens after ${left} ${counted ? "more " : ""}wrong ${tries}`
+    : `Hint ${n} opens after ${left} more ${tries}`;
+};
+
+/** The server's words for how far its check got; "" when there is nothing to say. */
+function serverSays(
+  status: AttemptStatus,
+  localPassed: boolean,
+  name: string,
+  server?: Attempt["server"],
+): string {
+  const [said = ""] = verdictLines({
+    status,
+    name,
+    localPassed,
+    // The first line, the only one used, has no attempt number or files in it.
+    attempt: 0,
+    files: [],
+    showHiddenInputs: false,
+    server,
+  });
+  return said;
+}
+
+/** The most the post box takes: a little over what a question can hold. */
+export const ASK_LIMIT = 30_000;
 
 const press = (attrs: string, cls: string, inner: string) =>
   `<button type="button" class="${cls}" ${attrs}>${inner}</button>`;
@@ -215,7 +351,10 @@ function serverPane(r: LabModel["request"]): string {
   if (!r) return "";
   const option = (method: string) =>
     `<option value="${method}"${r.method === method ? " selected" : ""}>${method}</option>`;
-  return `<div class="col">${title("Try your server")}<p class="sec">Send it a request and see the reply. Your server starts by itself.</p><div class="address"><select class="i" id="method" aria-label="Method">${option("GET")}${option("POST")}</select><input class="i" id="path" aria-label="Address" value="${esc(r.path)}"></div><label class="f"${r.method === "POST" ? "" : " hidden"}>What to send<textarea class="i" id="body" rows="3">${esc(r.body)}</textarea></label>${acts(
+  const [first = ""] = r.reply ?? [];
+  const status = /^(\d{3}) /.exec(first)?.[1];
+  const said = status ? `Reply, status ${status}` : first;
+  return `<div class="col" data-reply="${esc(said)}">${title("Try your server")}<p class="sec">Send it a request and see the reply. Your server starts by itself.</p><div class="address"><select class="i" id="method" aria-label="Method">${option("GET")}${option("POST")}</select><input class="i" id="path" aria-label="Address" value="${esc(r.path)}"></div><label class="f"${r.method === "POST" ? "" : " hidden"}>What to send<textarea class="i" id="body" rows="3">${esc(r.body)}</textarea></label>${acts(
     press(
       `id="send"${r.busy ? " disabled" : ""}`,
       "btn white",
@@ -320,10 +459,12 @@ const localPass = (s: Finished) =>
   s.report.results.length > 0 && s.report.results.every((r) => r.passed);
 
 /** Passed here, and nothing says otherwise. Signed out, nothing ever will. */
-const passed = (m: LabModel): boolean =>
-  m.state.phase === "finished" &&
-  (isWin(m.state) ||
-    (!!m.signedOut && m.state.status === "not-checked" && localPass(m.state)));
+export const passedHere = (state: RunState, signedOut?: boolean): boolean =>
+  state.phase === "finished" &&
+  (isWin(state) ||
+    (!!signedOut && state.status === "not-checked" && localPass(state)));
+
+const passed = (m: LabModel): boolean => passedHere(m.state, m.signedOut);
 
 /** Where the pass is now: "saved" only once the server has confirmed it. */
 function savedLine(m: LabModel, s: Finished, total: number): string {
@@ -343,26 +484,29 @@ function savedLine(m: LabModel, s: Finished, total: number): string {
   return "Passed on your computer. Sign in to save it.";
 }
 
-function finished(m: LabModel, s: Finished): string {
-  const rows = checkRows(s);
-  // Old server results keep their count but not their rows.
-  const counted = rows.length
+/** Old server results keep their count but not their rows. */
+const counted = (s: Finished, rows: CheckRow[]) =>
+  rows.length
     ? { passed: rows.filter((r) => r.passed).length, total: rows.length }
     : (s.server ?? {
         passed: s.report.results.filter((r) => r.passed).length,
         total: s.report.results.length,
       });
+
+function finished(m: LabModel, s: Finished): string {
+  const rows = checkRows(s);
+  const count = counted(s, rows);
   const list = (skip?: number) =>
     rows.length
       ? `<div class="checks">${rows.map((r, i) => (i === skip ? "" : checkLine(r, i, m, s))).join("")}</div>`
       : "";
   if (passed(m))
-    return `<div class="col"><div class="won">${svg("pass", 46, "pass")}<div>${title("Lab passed")}<p class="sec">${esc(savedLine(m, s, counted.total))}</p></div></div>${bits(counted.total, counted.total)}${list()}${output}</div>`;
+    return `<div class="col"><div class="won">${svg("pass", 46, "pass")}<div>${title("Lab passed")}<p class="sec">${esc(savedLine(m, s, count.total))}</p></div></div>${bits(count.total, count.total)}${list()}${output}</div>`;
   const first = rows.findIndex((r) => !r.passed);
   const version =
     s.status === "different" &&
     versionLine(nameOf(m), s.localNode, s.server?.nodeVersion);
-  return `<div class="col">${score(counted.passed, counted.total)}${said(m, s.status, localPass(s))}${version ? `<p class="note">${esc(version)}</p>` : ""}${first < 0 ? "" : card(rows[first]!, first, m, s)}${list(first)}${output}</div>`;
+  return `<div class="col">${score(count.passed, count.total)}${said(m, s.status, localPass(s))}${version ? `<p class="note">${esc(version)}</p>` : ""}${first < 0 ? "" : card(rows[first]!, first, m, s)}${list(first)}${output}</div>`;
 }
 
 function results(m: LabModel): string {
@@ -383,6 +527,25 @@ function results(m: LabModel): string {
   return n
     ? `<div class="col">${title(`${n} ${checksWord(n)} to pass`)}${waiting(m.checks)}</div>`
     : "";
+}
+
+/** What a new run or result is told apart by, and what is read out for it. */
+function news(m: LabModel): { run: string; say: string } {
+  const { state } = m;
+  if (state.phase === "running")
+    return { run: "running", say: "Checking your code" };
+  if (state.phase === "stopped")
+    return { run: `stopped ${state.message}`, say: state.message };
+  if (state.phase !== "finished") return { run: "", say: "" };
+  const run = `run ${state.attempt.n}`;
+  if (passed(m)) return { run, say: "Lab passed" };
+  const rows = checkRows(state);
+  const { passed: ok, total } = counted(state, rows);
+  const first = rows.find((r) => !r.passed);
+  return {
+    run,
+    say: `${ok} of ${total} ${checksWord(total)} passed${first ? `. Fix this one: ${first.name}` : ""}`,
+  };
 }
 
 /** The row between the two boxes. Run has the id the page sends the keyboard to. */
@@ -421,7 +584,8 @@ function runRow(m: LabModel): string {
 
 export function labHtml(m: LabModel): string {
   // `ran` gives the results the bigger box.
-  return `${head(m)}${tip(m)}<div id="stack"${m.state.phase === "idle" ? "" : ' class="ran"'}><section class="box" id="top">${tabs(m)}</section><div class="sash" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the task and the results" data-sash="split"></div><div class="run">${runRow(m)}</div>${m.help?.note ? `<p class="note why">${esc(m.help.note)}</p>` : ""}<section class="box" id="low" aria-label="Results"><div class="scroll" data-pane="results">${results(m)}</div></section></div>`;
+  const { run, say } = news(m);
+  return `${head(m)}${tip(m)}<div id="stack"${m.state.phase === "idle" ? "" : ' class="ran"'}><section class="box" id="top">${tabs(m)}</section><div class="sash" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the task and the results" aria-valuemin="20" aria-valuemax="80" data-sash="split"></div><div class="run">${runRow(m)}</div>${m.help?.note ? `<p class="note why">${esc(m.help.note)}</p>` : ""}<section class="box" id="low" aria-label="Results"><div class="scroll" data-pane="results" data-run="${esc(run)}" data-say="${esc(say)}">${results(m)}</div></section></div>`;
 }
 
 export function emptyHtml(

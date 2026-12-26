@@ -8,9 +8,8 @@ import {
   addNext,
   isWin,
   labAfterQuiz,
-  nextAtClick,
   nextLab,
-  winModel,
+  openAtClick,
 } from "../next-item.ts";
 import type { RunState } from "../run-check.ts";
 
@@ -120,7 +119,7 @@ describe("nextLab", () => {
   });
 });
 
-describe("isWin and winModel", () => {
+describe("isWin", () => {
   it("is a win on a local pass while waiting or checking, not once different", () => {
     assert.equal(isWin(finished("waiting", allPass)), true);
     assert.equal(isWin(finished("checking", allPass)), true);
@@ -145,150 +144,58 @@ describe("isWin and winModel", () => {
     assert.equal(isWin(finished("waiting", [])), false);
     assert.equal(isWin({ phase: "idle" }), false);
   });
-  it("offers next, and marks nothing done; drops it when the server disagrees", () => {
-    const a = lab("A");
-    const b = lab("B");
-    const l1 = lesson("1", [a, b]);
-    const o = outlineOf(l1);
-    const snapshot = JSON.stringify(o);
-    const at = {
-      site: "s",
-      courseId: o.course.id,
-      lessonId: l1.id,
-      assignmentId: a.assignmentId,
-    };
-    const w = winModel(finished("waiting", allPass), o, at);
-    assert.equal(w.win, true);
-    assert.equal(w.next?.title, "B");
-    assert.equal(w.next?.args.assignmentId, b.assignmentId);
-    assert.equal(JSON.stringify(o), snapshot);
-    assert.equal(
-      nextLab(o, { lessonId: l1.id, assignmentId: b.assignmentId })
-        ?.assignmentId,
-      a.assignmentId,
-    );
-    assert.deepEqual(winModel(finished("different", allPass), o, at), {
-      win: false,
-    });
-    assert.deepEqual(
-      winModel(finished("waiting", [{ passed: false }]), o, at),
-      {
-        win: false,
-      },
-    );
-    assert.equal(
-      winModel(finished("waiting", allPass), undefined, at).next,
-      undefined,
-    );
-  });
 });
 
-describe("nextAtClick", () => {
-  const setup = () => {
-    const a = lab("A");
-    const b = lab("B");
-    const l1 = lesson("1", [a, b]);
-    const o = outlineOf(l1);
-    const at = {
-      site: "s",
-      courseId: o.course.id,
-      lessonId: l1.id,
-      assignmentId: a.assignmentId,
-    };
-    return { o, at, b, l1 };
-  };
-  it("only opens the lab", async () => {
-    const { o, at, b } = setup();
+describe("openAtClick", () => {
+  const args = { site: "s", courseId: "c", lessonId: "l", assignmentId: "a" };
+  function setup(over: Partial<Parameters<typeof openAtClick>[0]> = {}) {
     const calls: unknown[][] = [];
-    const spy = (...x: unknown[]) => void calls.push(x);
-    const deps = {
-      state: () => finished("waiting", allPass),
-      outline: async () => o,
+    const deps: Parameters<typeof openAtClick>[0] = {
       account: async () => "a",
-      ranUnder: () => "a",
-      executeCommand: async (...x: unknown[]) => void spy("exec", ...x),
-      api: { post: spy, put: spy },
-      reportResult: spy,
-      writeOutline: spy,
+      target: async () => args,
+      still: () => true,
+      executeCommand: async (...x: unknown[]) => void calls.push(x),
+      ...over,
     };
-    assert.equal(await nextAtClick(deps as never, at), true);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0]![0], "exec");
-    assert.equal(calls[0]![1], id("openLab"));
-    assert.equal(
-      (calls[0]![2] as { assignmentId: string }).assignmentId,
-      b.assignmentId,
-    );
+    return { calls, open: () => openAtClick(deps) };
+  }
+
+  it("only opens the lab, the same way a click in the list does", async () => {
+    const t = setup();
+    assert.equal(await t.open(), true);
+    assert.deepEqual(t.calls, [[id("openLab"), args]]);
   });
-  it("opens nothing when the next lab's lesson locked, or the server disagreed", async () => {
-    const { at, o } = setup();
-    let opened = 0;
-    const lockedOutline = outlineOf(
-      {
-        ...o.sections[0]!.lessons[0]!,
-        id: at.lessonId,
-        labs: [o.sections[0]!.lessons[0]!.labs![0]!],
-      } as never,
-      lesson("2", [lab("Q")], true),
-    );
-    const exec = async () => void opened++;
-    assert.equal(
-      await nextAtClick(
-        {
-          state: () => finished("waiting", allPass),
-          outline: async () => lockedOutline,
-          account: async () => "a",
-          ranUnder: () => "a",
-          executeCommand: exec,
-        },
-        at,
-      ),
-      false,
-    );
-    assert.equal(
-      await nextAtClick(
-        {
-          state: () => finished("different", allPass),
-          outline: async () => o,
-          account: async () => "a",
-          ranUnder: () => "a",
-          executeCommand: exec,
-        },
-        at,
-      ),
-      false,
-    );
-    assert.equal(opened, 0);
+
+  it("opens nothing when the lab may not be opened any more", async () => {
+    const t = setup({ target: async () => undefined });
+    assert.equal(await t.open(), false);
+    assert.deepEqual(t.calls, []);
   });
+
   it("opens nothing when another account signed in while it looked", async () => {
-    const { o, at } = setup();
     let who = "a";
-    let opened = 0;
-    const deps = {
-      state: () => finished("waiting", allPass),
-      outline: async () => {
-        who = "b";
-        return o;
-      },
+    const t = setup({
       account: async () => who,
-      ranUnder: () => "a",
-      executeCommand: async () => void opened++,
-    };
-    assert.equal(await nextAtClick(deps, at), false);
-    assert.equal(opened, 0);
+      target: async () => {
+        who = "b";
+        return args;
+      },
+    });
+    assert.equal(await t.open(), false);
+    assert.deepEqual(t.calls, []);
   });
-  it("opens nothing when the run was made under another account than the click", async () => {
-    const { o, at } = setup();
-    let opened = 0;
-    const deps = {
-      state: () => finished("waiting", allPass),
-      outline: async () => o,
-      account: async () => "b",
-      ranUnder: () => "a",
-      executeCommand: async () => void opened++,
-    };
-    assert.equal(await nextAtClick(deps, at), false);
-    assert.equal(opened, 0);
+
+  it("opens nothing when the page that was clicked is not this account's or not on screen", async () => {
+    const seen: unknown[] = [];
+    const t = setup({
+      still: (who) => {
+        seen.push(who);
+        return false;
+      },
+    });
+    assert.equal(await t.open(), false);
+    assert.deepEqual(seen, ["a"]);
+    assert.deepEqual(t.calls, []);
   });
 });
 
