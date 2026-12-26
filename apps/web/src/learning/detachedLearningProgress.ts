@@ -1,5 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { getDeviceTimeZone } from "../lib/device-time-zone";
+import { learningGoalKeys } from "../services/learning-goals";
 import { learningProgressService } from "../services/learning-progress";
 import {
   getLearningProgressMap,
@@ -130,6 +131,10 @@ export async function syncDetachedLearningProgress(
           pendingItems,
         ),
       );
+      // Today's goal ring and streak are built from this progress.
+      void queryClient.invalidateQueries({
+        queryKey: learningGoalKeys.summary(),
+      });
       if (items.some((item) => item.positionSeconds !== undefined)) {
         markCourseResumeStale(queryClient, courseKey);
       }
@@ -180,9 +185,14 @@ function syncDetachedLearningProgressSoon(
   target: DetachedProgressTarget,
   force: boolean,
 ): void {
+  // Progress counts as waiting too: a lesson finished while another send
+  // was on its way is still here, with nothing else to carry it.
   if (
     peekWatchedSeconds(target.courseKey) < 1 &&
-    !hasLessonPositions(target.courseKey)
+    !hasLessonPositions(target.courseKey) &&
+    getPendingLearningProgress(
+      readLearningProgress(target.userId, target.courseKey),
+    ).length === 0
   ) {
     return;
   }
