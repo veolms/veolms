@@ -552,6 +552,12 @@ export const routeDescriptors = {
     title: "Certificates",
     description: "The certificates you have earned.",
   },
+  "short-link": {
+    kind: "shell",
+    page: "extension",
+    title: "Short link",
+    description: "Opens the page a short link was made for.",
+  },
   "certificate-lookup": {
     kind: "shell",
     page: "extension",
