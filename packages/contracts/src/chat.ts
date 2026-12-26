@@ -75,6 +75,16 @@ const sinceSchema = z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const isoDate = z.string();
 
 export const chatRoomParamsSchema = z.strictObject({ roomId: z.uuid() });
+/**
+ * What "typing" is saying. None: typing. "recording": a voice message is
+ * being recorded. "stopped": that recording ended. It travels in the query,
+ * so an API that does not know it still takes the call and says "typing".
+ * Any other word counts as none, so a later one is not refused here.
+ */
+export const chatTypingQuerySchema = z.object({
+  activity: z.string().max(20).optional(),
+});
+export type ChatTypingActivity = "recording" | "stopped";
 export const chatMessageParamsSchema = z.strictObject({
   roomId: z.uuid(),
   seq: seqSchema,
@@ -1078,6 +1088,7 @@ export const chatStreamEventNames = [
   "chat.message_updated",
   "chat.read",
   "chat.typing",
+  "chat.typing_stopped",
   "chat.group_read",
   "chat.presence",
   "chat.room_updated",
@@ -1123,6 +1134,14 @@ export interface ChatStreamTypingEvent {
   roomId: string;
   userId: string;
   name: string;
+  /** A website that does not know it shows typing. */
+  activity?: "recording";
+}
+/** A recording was cancelled, sent or left: take its sign away at once. Its
+ * own event, so a website that does not know it never shows typing for it. */
+export interface ChatStreamTypingStoppedEvent {
+  roomId: string;
+  userId: string;
 }
 
 export type ChatChangesResponse = z.infer<typeof chatChangesResponseSchema>;

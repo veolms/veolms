@@ -9,6 +9,7 @@ import {
   type ChatForwardRequest,
   type ChatMessage,
   type ChatSendMessageRequest,
+  type ChatTypingActivity,
 } from "@veolms/contracts";
 import { cacheTags, createCache } from "@veolms/api-core";
 
@@ -1126,8 +1127,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       return { ok: true as const };
     },
 
-    /** "typing…": private chats and team groups only; nothing is stored. */
-    async typing(userId: string, roomId: string) {
+    /** "typing…" and "recording audio…": private chats and team groups
+     * only; nothing is stored. */
+    async typing(
+      userId: string,
+      roomId: string,
+      activity?: ChatTypingActivity,
+    ) {
       const ctx = await views.assertCanRead(database, userId, roomId);
       if (ctx.room.kind === "course") throw ChatErrors.wrongRoomKind();
       const [person] = await repository.getPeople(database, [userId]);
@@ -1138,6 +1144,7 @@ export function createMessagesService(runtime: ChatRuntime) {
           roomId,
           userId,
           name: person?.display_name ?? "",
+          activity,
         }),
       );
       return { ok: true as const };

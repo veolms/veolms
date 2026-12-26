@@ -204,3 +204,37 @@
     animation: none;
   }
 }
+
+/* The same bubble while a voice message is recorded: a microphone that
+   swells and settles, the height of a line of the dots' bubble. */
+.chat-recording-mic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 29px;
+  height: 10px;
+  color: var(--accent-ink);
+  animation: chat-recording 1.2s ease-in-out infinite;
+}
+
+.chat-recording-mic svg {
+  flex-shrink: 0;
+}
+
+@keyframes chat-recording {
+  0%,
+  100% {
+    transform: scale(0.85);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-recording-mic {
+    animation: none;
+  }
+}

@@ -122,6 +122,9 @@ export function MessageAttachments({
                   }
                   attachment={attachment}
                   more={index === 3 && media.length > 4 ? media.length - 4 : 0}
+                  // Three: the last has the second row to itself, as in
+                  // WhatsApp, not one box of two with nothing beside it.
+                  wide={media.length === 3 && index === 2}
                   onOpen={() => onOpenMedia(viewable, index)}
                 />
               ))}
@@ -155,11 +158,14 @@ function MediaTile({
   attachment,
   single = false,
   more = 0,
+  wide = false,
   onOpen,
 }: {
   attachment: ChatAttachment;
   single?: boolean;
   more?: number;
+  /** Across both columns of the grid, as high as the tiles above it. */
+  wide?: boolean;
   onOpen: () => void;
 }) {
   const ratio =
@@ -177,7 +183,11 @@ function MediaTile({
     <div
       className={cn(
         "relative",
-        single ? "w-72 max-w-full" : "aspect-square w-full",
+        single
+          ? "w-72 max-w-full"
+          : wide
+            ? "col-span-2 aspect-[2/1] w-full"
+            : "aspect-square w-full",
       )}
       style={single ? { aspectRatio: `1 / ${ratio}` } : undefined}
     >

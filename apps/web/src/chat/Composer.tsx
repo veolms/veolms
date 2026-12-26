@@ -266,6 +266,22 @@ export const Composer = forwardRef<
   const lastTypingRef = useRef(0);
   const recorder = useVoiceRecorder();
   const isGroup = room.kind !== "direct";
+  // The other side sees "recording audio…" while this runs, through the
+  // same call as "typing…". It ends when the recording is sent, cancelled,
+  // stopped at the length limit, or the chat is left.
+  const tellsRecording =
+    recorder.state === "recording" && room.kind !== "course" && !onSendFirst;
+  useEffect(() => {
+    if (!tellsRecording) return;
+    const say = (activity: "recording" | "stopped") =>
+      void chatService.typing(room.id, activity).catch(() => {});
+    say("recording");
+    const timer = window.setInterval(() => say("recording"), TYPING_EVERY_MS);
+    return () => {
+      window.clearInterval(timer);
+      say("stopped");
+    };
+  }, [tellsRecording, room.id]);
   /**
    * Files are picked: the box is the send screen's caption. Not in
    * Claude's chat: there they wait in the box, as in the Claude app.

@@ -20,6 +20,8 @@
  *   u|<roomId>|<seq>|<eventSeq>|<message json>     message changed
  *   q|<roomId>|<seq>|<eventSeq>                    message changed, too big
  *   t|<roomId>|<userId>|<name>                     typing (private/team chats)
+ *   v|<roomId>|<userId>|<name>                     recording a voice message
+ *   x|<roomId>|<userId>|                           that recording ended
  *   g|<roomId>|<eventSeq>                          chat settings changed
  *   a|<roomId>|<userId>,<userId>,…                 users gained this chat
  *   r|<roomId>|<userId>,<userId>,…                 users lost this chat
@@ -36,6 +38,8 @@
  *                                                  receipts off, private chat)
  */
 
+import type { ChatTypingActivity } from "@veolms/contracts";
+
 export const CHAT_CHANNEL = "veolms_chat";
 
 /** NOTIFY payloads are limited to 8000 bytes. */
@@ -50,7 +54,13 @@ export type ChatBusEvent =
       /** The client JSON, already serialised; null when it was too big. */
       json: string | null;
     }
-  | { type: "typing"; roomId: string; userId: string; name: string }
+  | {
+      type: "typing";
+      roomId: string;
+      userId: string;
+      name: string;
+      activity?: ChatTypingActivity;
+    }
   | { type: "room"; roomId: string; eventSeq: number }
   | { type: "added" | "removed"; roomId: string; userIds: string[] }
   | { type: "opened"; roomId: string }
@@ -106,10 +116,19 @@ export function encodeChatEvent(event: ChatBusEvent): string[] {
         `${event.type === "message" ? "p" : "q"}|${event.roomId}|${event.seq}|${event.eventSeq}`,
       ];
     }
-    case "typing":
+    case "typing": {
+      // Its own letter for each: a process still on the old code drops the
+      // two it does not know, and never reads one as part of a name.
+      const kind =
+        event.activity === "recording"
+          ? "v"
+          : event.activity === "stopped"
+            ? "x"
+            : "t";
       return [
-        `t|${event.roomId}|${event.userId}|${event.name.replaceAll("|", " ").slice(0, 80)}`,
+        `${kind}|${event.roomId}|${event.userId}|${event.name.replaceAll("|", " ").slice(0, 80)}`,
       ];
+    }
     case "room":
       return [`g|${event.roomId}|${event.eventSeq}`];
     case "opened":
@@ -219,10 +238,19 @@ export function decodeChatEvent(payload: string): ChatBusEvent | null {
           json: json === "" ? null : json,
         };
       }
-      case "t": {
+      case "t":
+      case "v":
+      case "x": {
         const [, , userId, ...rest] = payload.split("|");
         if (!UUID.test(roomId) || !userId || !UUID.test(userId)) return null;
-        return { type: "typing", roomId, userId, name: rest.join("|") };
+        return {
+          type: "typing",
+          roomId,
+          userId,
+          name: rest.join("|"),
+          ...(kind === "v" ? { activity: "recording" as const } : {}),
+          ...(kind === "x" ? { activity: "stopped" as const } : {}),
+        };
       }
       case "g": {
         const [, , eventSeq] = parts(3);

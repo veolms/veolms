@@ -20,6 +20,7 @@ import {
   chatSendMessageRequestSchema,
   chatSendMessageResponseSchema,
   chatStarListResponseSchema,
+  chatTypingQuerySchema,
 } from "@veolms/contracts";
 
 import { errorResponse } from "../../../lib/errors.ts";
@@ -403,8 +404,9 @@ const messagesRoutes: RoutePlugin = async (app, options) => {
         operationId: "sendChatTyping",
         tags,
         summary:
-          '"typing…" in a private chat or team group (send at most every 3 s)',
+          '"typing…" or "recording audio…" in a private chat or team group (send at most every 3 s)',
         params: chatRoomParamsSchema,
+        querystring: chatTypingQuerySchema,
         response: {
           200: jsonResponse("Sent", chatOkResponseSchema),
           400: errorResponse("Not in course groups"),
