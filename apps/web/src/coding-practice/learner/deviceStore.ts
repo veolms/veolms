@@ -86,8 +86,8 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
   const mine: IndexEntry[] = [{ id: key, size: text.length }];
   const ownerless: IndexEntry[] = [];
   const others: IndexEntry[] = [];
-  for (const entry of readIndex()) {
-    if (entry.id === key) continue;
+  const earlier = readIndex().filter((entry) => entry.id !== key);
+  for (const entry of earlier) {
     if (!entry.id.includes(":")) ownerless.push(entry);
     else (entry.id.startsWith(account) ? mine : others).push(entry);
   }
@@ -113,7 +113,9 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
   for (;;) {
     try {
       store.setItem(DRAFT_PREFIX + key, text);
-      writeIndex([...mine, ...others]);
+      // Newest first across accounts: that order says who gives room next.
+      const kept = new Set([...mine, ...others]);
+      writeIndex([mine[0]!, ...earlier.filter((entry) => kept.has(entry))]);
       return;
     } catch {
       // The browser has no room left: drop the oldest other draft and try
