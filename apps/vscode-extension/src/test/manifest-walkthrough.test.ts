@@ -64,7 +64,10 @@ describe("the Get started page", () => {
   });
 
   it("sets every context a step waits for", () => {
-    const code = readFileSync(file("src/extension.ts"), "utf8");
+    // signedIn is set where the labs list is told who is signed in.
+    const code = ["src/extension.ts", "src/labs-bar-view.ts"]
+      .map((path) => readFileSync(file(path), "utf8"))
+      .join("");
     for (const step of stepsOf(veo)) {
       const key = step.completionEvents[0].replace("onContext:veolms.", "");
       assert.match(

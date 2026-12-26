@@ -38,11 +38,9 @@ import { isFolder, makePracticeFolder } from "./practice-folder.ts";
 import { refreshServerHistory } from "./server-history.ts";
 import {
   hasLabs,
-  labArgsOf,
   type LabArgs,
   type OpenArgs,
   type TreeModel,
-  type TreeNode,
 } from "./tree-model.ts";
 
 export interface LabsDeps {
@@ -86,23 +84,11 @@ export interface LabsDeps {
     courseId: string;
     lessonId: string;
   }): Promise<boolean>;
-  /** A section's download ended: its row shows the result. */
-  downloaded?(
-    site: string,
-    account: string,
-    sectionId: string,
-    result: PackResult,
-  ): void;
 }
 
 /** Where Compare shows the online text. */
 const ONLINE_SCHEME = `${FLAVOUR.name}-online`;
 const NO_LAB = "This lab is no longer in the course.";
-
-/** A menu button hands over the tree row; a click hands over the arguments. */
-type LabRow = Extract<TreeNode, { kind: "lab" }>;
-const toLabArgs = (arg: LabArgs | LabRow): LabArgs =>
-  "lab" in arg ? labArgsOf(arg) : arg;
 
 /** The editor's side of local labs: where they go, and the commands that make them. */
 export function createLabs(deps: LabsDeps) {
@@ -306,7 +292,7 @@ export function createLabs(deps: LabsDeps) {
       updateRunnable();
       if (stopped)
         return showInfo(
-          "Setup stopped. Press Set up course locally again to finish.",
+          "Setup stopped. Press Set up a course again to finish.",
         );
       showInfo(
         `Set up ${labs} ${labs === 1 ? "lab" : "labs"}` +
@@ -331,7 +317,7 @@ export function createLabs(deps: LabsDeps) {
       // The account is captured now, kept through a reload, and asked again before each item.
       const account = await deps.who?.(site);
       if (!account) return showInfo("Sign in to download for offline.");
-      // Read again: a lesson locked since the row was drawn is never downloaded.
+      // Read again: a lesson locked since the list was drawn is never downloaded.
       // Only from the site: a saved copy would make the result below a guess.
       let outline;
       try {
@@ -395,7 +381,6 @@ export function createLabs(deps: LabsDeps) {
       // Another account is signed in now: this result is not theirs to see.
       if ((await deps.who?.(site)) !== account)
         return showInfo("You switched accounts. The download was stopped.");
-      deps.downloaded?.(site, account, sectionId, result);
       showInfo(downloadLine(result));
     } catch (error) {
       showError(`The section could not be downloaded. ${reason(error)}`);
@@ -432,12 +417,11 @@ export function createLabs(deps: LabsDeps) {
   }
 
   async function openLab(
-    arg: LabArgs | LabRow,
+    args: LabArgs,
     /** The account that asked, when the request outlived a window reload. */
     asked?: string,
   ): Promise<void> {
     try {
-      const args = toLabArgs(arg);
       const account = asked ?? (await deps.who?.(args.site));
       const lab = await prepareLab(args, account);
       if (!lab) return;
@@ -620,9 +604,9 @@ export function createLabs(deps: LabsDeps) {
     await runIn(folder, file);
   }
 
-  /** A tree row or its arguments; from the editor's title button (a file address or nothing), the active file's lab. */
-  async function labArgsFor(arg?: LabArgs | LabRow | vscode.Uri) {
-    if (arg && ("lab" in arg || "assignmentId" in arg)) return toLabArgs(arg);
+  /** The arguments given; from the editor's title button (a file address or nothing), the active file's lab. */
+  async function labArgsFor(arg?: LabArgs | vscode.Uri) {
+    if (arg && "assignmentId" in arg) return arg;
     const file = (arg ?? vscode.window.activeTextEditor?.document.uri)?.fsPath;
     const state = file ? await labOfFile(file) : undefined;
     if (!state || state.lessonId === null)
@@ -657,8 +641,8 @@ export function createLabs(deps: LabsDeps) {
   });
   let currentEntry = "";
 
-  /** Run & check: a tree row, its arguments, or the active lab file. */
-  async function runCheck(arg?: LabArgs | LabRow | vscode.Uri): Promise<void> {
+  /** Run & check: a lab's arguments, or the active lab file. */
+  async function runCheck(arg?: LabArgs | vscode.Uri): Promise<void> {
     try {
       const args = await labArgsFor(arg);
       if (!args) return;
@@ -798,16 +782,10 @@ export function createLabs(deps: LabsDeps) {
   );
 
   return {
-    setupCourse: (node: TreeNode) =>
-      node.kind === "course"
-        ? setupCourseOf(node.site, node.course.id)
-        : Promise.resolve(),
-    downloadSection: (node: TreeNode) =>
-      node.kind === "section"
-        ? downloadSectionOf(node.site, node.courseId, node.section.id)
-        : Promise.resolve(),
-    // One argument only: a list row's menu hands a command more than that.
-    openLab: (arg: LabArgs | LabRow) => openLab(arg),
+    setupCourse: setupCourseOf,
+    downloadSection: downloadSectionOf,
+    // One argument only: the account a resumed request was for is never a command's to pass.
+    openLab: (args: LabArgs) => openLab(args),
     makeFolder,
     runFile,
     runCheck,

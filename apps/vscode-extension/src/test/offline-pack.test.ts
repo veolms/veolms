@@ -10,7 +10,6 @@ import { WrongAccountError } from "../api.ts";
 import { labLocations } from "../lab-layout.ts";
 import { createLabSetup } from "../lab-setup.ts";
 import {
-  createDownloadNotes,
   downloadLine,
   downloadSection,
   resumeSection,
@@ -229,14 +228,14 @@ describe("downloadLine", () => {
       "Saved for offline · 1 lab, 1 note",
     );
   });
-  it("counts what could not be downloaded", () => {
+  it("names what could not be downloaded", () => {
     assert.equal(
       downloadLine({ ...r, failed: ["Sum"] }),
-      "Could not download 1 item",
+      "Could not download: Sum.",
     );
     assert.equal(
       downloadLine({ ...r, failed: ["Sum", "Pipe"] }),
-      "Could not download 2 items",
+      "Could not download: Sum, Pipe.",
     );
   });
   it("says how to finish a stopped download", () => {
@@ -244,24 +243,6 @@ describe("downloadLine", () => {
       downloadLine({ ...r, stopped: true }),
       "Download stopped. Press Download for offline again to finish.",
     );
-  });
-});
-
-describe("download results are per account", () => {
-  const r = { labs: 1, notes: 1, failed: ["Sum"], stopped: false };
-  it("shows A's result to A only: B signing in clears it", () => {
-    const notes = createDownloadNotes();
-    notes.set("https://s.test", "alice", "sec", r);
-    assert.equal(notes.get("https://s.test", "sec"), r);
-    notes.accountChanged("https://s.test");
-    assert.equal(notes.get("https://s.test", "sec"), undefined);
-  });
-  it("a result of B replaces A's even when no change was announced", () => {
-    const notes = createDownloadNotes();
-    notes.set("https://s.test", "alice", "sec", r);
-    notes.set("https://s.test", "bob", "other", r);
-    assert.equal(notes.get("https://s.test", "sec"), undefined);
-    assert.equal(notes.get("https://s.test", "other"), r);
   });
 });
 

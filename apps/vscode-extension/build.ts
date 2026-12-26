@@ -93,9 +93,16 @@ Promise.all([
             .join("") +
           // Shapes copied into the source, which the bundle's file list does not know of.
           `\n==== Phosphor Icons ====\n\n${readFileSync("../web/node_modules/@phosphor-icons/react/LICENSE", "utf8").trim()}\n` +
+          // The font the panels' words are set in, copied from the website below.
+          `\n==== Manrope ====\n\n${readFileSync("media/manrope-licence.txt", "utf8").trim()}\n` +
           "\n==== Visual Studio Code Codicons ====\n\nCopyright (c) Microsoft Corporation. Some icon shapes are used under the Creative Commons Attribution 4.0 International licence: https://creativecommons.org/licenses/by/4.0/\nSource: https://github.com/microsoft/vscode-codicons\n",
       );
     }
+    // The labs list's font, the website's own.
+    cpSync(
+      "../web/src/assets/fonts/manrope-core.woff2",
+      `${out}/media/manrope-core.woff2`,
+    );
     // The panel tab's part tiles.
     cpSync("media/tiles", `${out}/media/tiles`, { recursive: true });
     // Get started's pictures, with this build's logo.

@@ -35,7 +35,7 @@ export type BarModel =
     };
 
 /** The course's labs by lesson, in outline order. A locked lesson shows none. */
-const lecturesOf = (
+export const lecturesOf = (
   outline: EditorOutline,
   here?: string,
 ): BarCourse["lectures"] =>

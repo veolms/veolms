@@ -13,7 +13,7 @@ const pro = makeManifest(base, procodrr) as any;
 const veo = makeManifest(base, veolms) as any;
 
 describe("quiz in the manifest", () => {
-  it("declares openQuiz and quizPick and keeps both out of the Command Palette", () => {
+  it("declares quizPick and keeps it out of the Command Palette", () => {
     for (const [m, own] of [
       [pro, "procodrr"],
       [veo, "veolms"],
@@ -22,7 +22,7 @@ describe("quiz in the manifest", () => {
       const hidden = m.contributes.menus.commandPalette
         .filter((e: any) => e.when === "false")
         .map((e: any) => e.command);
-      for (const name of ["openQuiz", "quizPick"]) {
+      for (const name of ["quizPick"]) {
         assert.ok(declared.includes(`${own}.${name}`), name);
         assert.ok(hidden.includes(`${own}.${name}`), name);
       }

@@ -28,22 +28,38 @@ describe("lab commands in the manifest", () => {
   it("points every menu entry at a declared command", () => {
     for (const m of [pro, veo]) {
       const declared = m.contributes.commands.map((c: any) => c.command);
-      for (const menu of [
-        "view/item/context",
-        "editor/title",
-        "commandPalette",
-      ])
+      for (const menu of ["view/title", "editor/title", "commandPalette"])
         for (const e of m.contributes.menus[menu])
           assert.ok(declared.includes(e.command), `${menu}: ${e.command}`);
     }
   });
 
-  it("puts the buttons on the rows they belong to", () => {
-    const [setup] = inMenu(pro, "view/item/context", "procodrr.setupCourse");
-    assert.ok(setup.when.endsWith("viewItem == course-labs"));
-    const [entry] = inMenu(pro, "view/item/context", "procodrr.runCheck");
-    assert.ok(entry.when.includes("viewItem == lab"));
-    assert.ok(entry.group.startsWith("inline"));
+  it("keeps what asks which course in the labs list's More menu", () => {
+    for (const [m, prefix] of [
+      [pro, "procodrr"],
+      [veo, "veolms"],
+    ] as const) {
+      assert.equal(m.contributes.menus["view/item/context"], undefined);
+      for (const [name, title] of [
+        ["setupCourse", "Set up a course"],
+        ["downloadSection", "Download for offline"],
+        ["openNotes", "Read lesson notes"],
+      ]) {
+        const command = `${prefix}.${name}`;
+        const [entry] = inMenu(m, "view/title", command);
+        assert.equal(
+          entry.when,
+          `view == ${prefix}.courses && !${prefix}.paused`,
+        );
+        // Outside "navigation", VS Code puts it under the title's "…".
+        assert.ok(!entry.group.startsWith("navigation"), name);
+        assert.equal(
+          m.contributes.commands.find((c: any) => c.command === command).title,
+          title,
+        );
+        assert.equal(inMenu(m, "commandPalette", command)[0].when, "false");
+      }
+    }
   });
 
   it("shows Run with Node for a runnable file, but never inside a lab", () => {
@@ -109,26 +125,5 @@ describe("lab commands in the manifest", () => {
       .map((e: any) => e.command);
     for (const name of ["setupCourse", "openLab", "continue"])
       assert.ok(hidden.includes(`procodrr.${name}`), name);
-  });
-});
-
-describe("Download for offline in the manifest", () => {
-  it("is on section rows only (hover icon and right-click menu), and hidden from the palette", () => {
-    for (const [m, prefix] of [
-      [pro, "procodrr"],
-      [veo, "veolms"],
-    ] as const) {
-      const name = `${prefix}.downloadSection`;
-      const rows = inMenu(m, "view/item/context", name);
-      assert.deepEqual(rows.map((r: any) => r.group).sort(), [
-        "inline",
-        "offline@1",
-      ]);
-      for (const row of rows)
-        assert.ok(row.when.endsWith("viewItem == section"));
-      assert.equal(inMenu(m, "commandPalette", name)[0].when, "false");
-      const cmd = m.contributes.commands.find((c: any) => c.command === name);
-      assert.equal(cmd.title, "Download for offline");
-    }
   });
 });

@@ -81,22 +81,11 @@
       "veolms": [
         {
           "id": "veolms.courses",
-          "name": "Courses"
+          "name": "Courses",
+          "type": "webview"
         }
       ]
     },
-    "viewsWelcome": [
-      {
-        "view": "veolms.courses",
-        "when": "veolms.signedOut",
-        "contents": "Open your VeoLMS labs, notes and quizzes here. Your code is checked right in VS Code.\n[Sign in to VeoLMS](command:veolms.signIn)\nNew here? [Get started](command:veolms.getStarted)"
-      },
-      {
-        "view": "veolms.courses",
-        "when": "veolms.paused",
-        "contents": "VeoLMS is paused because this folder is not trusted yet.\n[Trust this folder](command:workbench.trust.manage)\nTrust it if you made it, or know who did."
-      }
-    ],
     "walkthroughs": [
       {
         "id": "veolms.start",
@@ -209,11 +198,6 @@
         "category": "VeoLMS"
       },
       {
-        "command": "veolms.lockedInfo",
-        "title": "Show why a lesson is locked",
-        "category": "VeoLMS"
-      },
-      {
         "command": "veolms.reload",
         "title": "Reload page",
         "category": "VeoLMS",
@@ -226,7 +210,7 @@
       },
       {
         "command": "veolms.setupCourse",
-        "title": "Set up course locally",
+        "title": "Set up a course",
         "category": "VeoLMS",
         "icon": "$(cloud-download)"
       },
@@ -262,11 +246,6 @@
         "title": "Your attempts",
         "category": "VeoLMS",
         "icon": "$(history)"
-      },
-      {
-        "command": "veolms.openQuiz",
-        "title": "Take lesson quiz",
-        "category": "VeoLMS"
       },
       {
         "command": "veolms.quizPick",
@@ -363,10 +342,6 @@
           "when": "false"
         },
         {
-          "command": "veolms.lockedInfo",
-          "when": "false"
-        },
-        {
           "command": "veolms.quizRun",
           "when": "false"
         },
@@ -384,10 +359,6 @@
         },
         {
           "command": "veolms.continue",
-          "when": "false"
-        },
-        {
-          "command": "veolms.openQuiz",
           "when": "false"
         },
         {
@@ -432,6 +403,21 @@
           "group": "navigation@3"
         },
         {
+          "command": "veolms.setupCourse",
+          "when": "view == veolms.courses && !veolms.paused",
+          "group": "1_labs@1"
+        },
+        {
+          "command": "veolms.downloadSection",
+          "when": "view == veolms.courses && !veolms.paused",
+          "group": "1_labs@2"
+        },
+        {
+          "command": "veolms.openNotes",
+          "when": "view == veolms.courses && !veolms.paused",
+          "group": "1_labs@3"
+        },
+        {
           "command": "veolms.attempts",
           "when": "view == veolms.strip && !veolms.paused",
           "group": "navigation"
@@ -452,28 +438,6 @@
           "command": "veolms.runCheck",
           "when": "veolms.inLab",
           "group": "navigation"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "veolms.setupCourse",
-          "when": "view == veolms.courses && viewItem == course-labs",
-          "group": "inline"
-        },
-        {
-          "command": "veolms.downloadSection",
-          "when": "view == veolms.courses && viewItem == section",
-          "group": "inline"
-        },
-        {
-          "command": "veolms.downloadSection",
-          "when": "view == veolms.courses && viewItem == section",
-          "group": "offline@1"
-        },
-        {
-          "command": "veolms.runCheck",
-          "when": "view == veolms.courses && viewItem == lab",
-          "group": "inline@1"
         }
       ]
     }
