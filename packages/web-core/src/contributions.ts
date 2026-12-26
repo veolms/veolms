@@ -173,6 +173,16 @@ export interface OfflineLibraryPagesProps {
   children?: ReactNode;
 }
 
+/** Core's pages of the kept lessons, as a plugin's route draws them. */
+export type OfflineLibraryPagesComponent =
+  ComponentType<OfflineLibraryPagesProps> & {
+    /**
+     * Fetches the pages' code ahead of time, so they can be drawn later
+     * without the internet.
+     */
+    preload?(): Promise<unknown>;
+  };
+
 /** The filter the analytics page passes to every tab. */
 export interface AnalyticsTabFilters {
   /** ISO instants; the range the page shows. */
@@ -584,7 +594,7 @@ interface ContributionStore {
   listeners: Set<Listener>;
   shellPages?: Map<string, ShellPageContribution>;
   offlineData?: OfflineDataProvider | null;
-  offlineLibraryPages?: ComponentType<OfflineLibraryPagesProps> | null;
+  offlineLibraryPages?: OfflineLibraryPagesComponent | null;
   analyticsSink?: AnalyticsSink | null;
   /** Unset until the session is known; `null` is a guest. */
   analyticsVisitor?: AnalyticsVisitor | null;
@@ -800,13 +810,13 @@ export function getOfflineDataProvider(): OfflineDataProvider | null {
  * loads its code when first drawn.
  */
 export function provideOfflineLibraryPages(
-  pages: ComponentType<OfflineLibraryPagesProps>,
+  pages: OfflineLibraryPagesComponent,
 ): void {
   getStore().offlineLibraryPages = pages;
 }
 
 /** For a plugin's route: `null` with a core that has no such pages. */
-export function getOfflineLibraryPages(): ComponentType<OfflineLibraryPagesProps> | null {
+export function getOfflineLibraryPages(): OfflineLibraryPagesComponent | null {
   return getStore().offlineLibraryPages ?? null;
 }
 
