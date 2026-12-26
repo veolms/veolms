@@ -20,7 +20,7 @@
 
 export const LESSON_PLAYERS = "[data-learning-persistent-player]";
 
-function lessonVideoPlaying(): boolean {
+export function lessonVideoPlaying(): boolean {
   for (const video of document.querySelectorAll<HTMLVideoElement>(
     `${LESSON_PLAYERS} video`,
   )) {
