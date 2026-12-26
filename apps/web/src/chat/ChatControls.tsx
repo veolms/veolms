@@ -134,11 +134,11 @@ export function ChatHeader({
     >
       <button
         type="button"
-        className={cn(chatIconButton, "@[720px]/chat:hidden")}
+        className={cn(chatIconButton, "text-(--text) @[720px]/chat:hidden")}
         onClick={onBack}
         aria-label="Back to chats"
       >
-        <ArrowLeft size={24} />
+        <ArrowLeft size={24} weight="bold" />
       </button>
       <button
         type="button"

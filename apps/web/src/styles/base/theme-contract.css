@@ -58,12 +58,13 @@
   --button-helper: var(--selected);
   --button-helper-hover: color-mix(in srgb, var(--selected) 82%, var(--accent));
   --button-helper-icon: color-mix(in srgb, var(--accent) 60%, var(--text));
-  --reaction-like: var(--accent);
-  --reaction-celebrate: var(--success);
-  --reaction-support: color-mix(in srgb, var(--accent) 70%, #a855f7);
-  --reaction-love: var(--danger);
-  --reaction-insightful: #f59e0b;
-  --reaction-funny: #06b6d4;
+  /* Each reaction keeps its colour in every theme: they are told apart by it. */
+  --reaction-like: #2f86eb;
+  --reaction-celebrate: #4fa34d;
+  --reaction-support: #a78bd6;
+  --reaction-love: #e2584d;
+  --reaction-insightful: #eda52f;
+  --reaction-funny: #2bb3c6;
 }
 
 @supports (color: oklab(from white l a b)) {

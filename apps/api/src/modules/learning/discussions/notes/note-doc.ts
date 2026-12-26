@@ -2,6 +2,7 @@ import {
   LEARNING_NOTE_CONTENT_MAX_LENGTH,
   LEARNING_NOTE_DOC_MAX_BYTES,
   type LessonNoteDoc,
+  VISIBLE_CHARACTER,
 } from "@veolms/contracts";
 import {
   checkNoteDoc,
@@ -88,7 +89,7 @@ export function noteDocColumns(doc: LessonNoteDoc): {
   pictureIds: string[];
 } {
   const content = noteMarkdownDigest(doc, LEARNING_NOTE_CONTENT_MAX_LENGTH);
-  if (content === "") throw noteEmptyError();
+  if (!VISIBLE_CHARACTER.test(content)) throw noteEmptyError();
   return {
     content,
     plainText: cutText(notePlainText(doc), LEARNING_NOTE_CONTENT_MAX_LENGTH),

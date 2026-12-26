@@ -604,6 +604,8 @@ export const MessageBubble = memo(function MessageBubble({
             onStatus={(status) => onAction(`task-${status}`, message)}
             onOpen={() => onAction("task-open", message)}
             onForward={() => onAction("task-forward", message)}
+            onEdit={() => onAction("task-edit", message)}
+            onUnassign={() => onAction("task-unassign", message)}
           />
         ) : null}
 

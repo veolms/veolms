@@ -53,8 +53,9 @@ import {
 import { getApiError } from "../lib/api-error";
 import {
   chatDraftFiles,
-  chatDrafts as drafts,
-} from "../store/chatDrafts.store";
+  useChatDraftFiles,
+} from "../store/chatDraftFiles.store";
+import { chatDrafts as drafts } from "../store/chatDrafts.store";
 import {
   chatDraftVoices,
   useChatDraftVoice,
@@ -105,6 +106,7 @@ import {
   useVoiceRecorder,
   type VoiceRecording,
 } from "./useVoiceRecorder";
+import { WaitingFiles } from "./WaitingFiles";
 import { WaitingVoice } from "./WaitingVoice";
 import { useAssistantName } from "../services/assistant";
 import {
@@ -175,6 +177,13 @@ const CANNOT_POST_TEXT: Record<string, string> = {
     "Your instructor messages you first. Until then, ask in your course group.",
 };
 
+/**
+ * The chats whose send screen is open, for this visit: it is still open when
+ * another chat was looked at meanwhile. Closed with Back, or after a reload,
+ * the files wait over the message box instead.
+ */
+const openSendScreens = new Set<string>();
+
 /** A picked file is left out: what was kept for it goes. */
 function letGo(file: OutgoingFile) {
   if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
@@ -228,9 +237,23 @@ export const Composer = forwardRef<
       ? { roomId: replyTo.roomId, roomName: replyGroupName }
       : null;
   const [text, setText] = useState(() => drafts.get(room.id) ?? "");
-  const [files, setFiles] = useState<OutgoingFile[]>(() =>
-    chatDraftFiles.get<OutgoingFile>(room.id),
+  // Kept with the chat's draft, on this device, until sent.
+  const files = useChatDraftFiles(room.id);
+  const setFiles = (next: (files: OutgoingFile[]) => OutgoingFile[]) =>
+    chatDraftFiles.update(room.id, next);
+  const [sendScreenOpen, setSendScreenOpen] = useState(() =>
+    openSendScreens.has(room.id),
   );
+  function showSendScreen(open: boolean) {
+    if (open) openSendScreens.add(room.id);
+    else openSendScreens.delete(room.id);
+    setSendScreenOpen(open);
+  }
+  function discardFiles() {
+    for (const file of files) letGo(file);
+    setFiles(() => []);
+    showSendScreen(false);
+  }
   // Standard (smaller) or HD for photos, videos and audio; this device
   // remembers the last choice, as WhatsApp does.
   const [quality, setQuality] = useState<SendQuality>(savedSendQuality);
@@ -240,8 +263,6 @@ export const Composer = forwardRef<
   }
   /** The draft that was in the box before Edit, put back afterwards. */
   const draftBeforeEditRef = useRef("");
-  /** The chat the files on screen belong to (kept as its draft). */
-  const filesRoomRef = useRef(room.id);
   const prefs = useChatPrefs();
   /** Text selected in the box: the formatting bar shows. */
   const [hasSelection, setHasSelection] = useState(false);
@@ -308,7 +329,8 @@ export const Composer = forwardRef<
    * Files are picked: the box is the send screen's caption. Not in
    * Claude's chat: there they wait in the box, as in the Claude app.
    */
-  const staged = files.length > 0 && mediaSlot !== null && !assistant;
+  const staged =
+    sendScreenOpen && files.length > 0 && mediaSlot !== null && !assistant;
 
   /** A picked @name, kept with the chat's draft so it still notifies. */
   function addMention(person: { id: string; name: string }) {
@@ -507,18 +529,11 @@ export const Composer = forwardRef<
     memberSearch,
   );
 
-  // Picked files stay with their chat's draft (declared before the switch
-  // below, so a chat's files are never saved under the next chat).
-  useEffect(() => {
-    if (filesRoomRef.current === room.id) chatDraftFiles.set(room.id, files);
-  }, [files, room.id]);
-
   // Each chat keeps its own draft; on desktop the box is ready to type in.
   useEffect(() => {
-    filesRoomRef.current = room.id;
     speechLeftoverRef.current = "";
     setText(drafts.get(room.id) ?? "");
-    setFiles(chatDraftFiles.get<OutgoingFile>(room.id));
+    setSendScreenOpen(openSendScreens.has(room.id));
     setMentions(new Map(drafts.mentions(room.id)));
     mentionStartRef.current = null;
     setMentionQuery(null);
@@ -686,6 +701,7 @@ export const Composer = forwardRef<
           room.me.uploadMaxBytes,
         );
         setFiles((current) => [...current, prepared]);
+        showSendScreen(true);
       } catch (error) {
         onError(
           error instanceof ChatFileError
@@ -865,6 +881,31 @@ export const Composer = forwardRef<
     // their text stays readable.
     const editor = files.length > 0 && !assistant ? loadedMediaScreen() : null;
     const sendQuality: SendQuality = assistant ? "hd" : quality;
+    // Edited before a reload: the editor puts the edits on, so it is fetched
+    // first. Never sent without them (something may be covered or cut away).
+    const edited = files.some((file) => {
+      const { image, video } = chatMediaEdits.get(file.localId);
+      return image !== null || video !== null;
+    });
+    if (edited && !editor) {
+      if (finishingRef.current) return;
+      finishingRef.current = true;
+      void preloadMediaScreen()
+        .then(
+          () => true,
+          () => {
+            onError(
+              "The photo editor couldn’t be opened. Check your connection.",
+            );
+            return false;
+          },
+        )
+        .then((ready) => {
+          finishingRef.current = false;
+          if (ready) sendRef.current();
+        });
+      return;
+    }
     if (editor && !finished && !editor.previewsReady(files)) {
       if (finishingRef.current) return;
       finishingRef.current = true;
@@ -878,32 +919,40 @@ export const Composer = forwardRef<
     const mentioned = [...mentions]
       .filter(([id, name]) => id !== "everyone" && body.includes(`@${name}`))
       .map(([id, name]) => ({ id, name }));
-    void enqueueMessage(client, viewerId, {
-      roomId: room.id,
-      body,
-      replyTo: replyTo
-        ? {
-            seq: replyTo.seq,
-            senderName: replyTo.sender?.name ?? null,
-            preview: plainPreview(replyTo.body).slice(0, 120),
-            media: quoteMediaOf(replyTo.attachments),
-            ...(replyTo.seq === 0 ? { clientId: replyTo.id } : {}),
-            ...privateQuote,
-          }
-        : null,
-      mentions: mentioned.map((person) => person.id),
-      mentioned,
-      mentionAll: room.me.canModerate && /(^|\s)@everyone\b/.test(body),
-      files: outgoing,
-      quality: sendQuality,
-    });
+    // Off the screen now; their copy on this device goes once the message
+    // has its own.
+    const filesSafe = files.length > 0 ? chatDraftFiles.take(room.id) : null;
+    void enqueueMessage(
+      client,
+      viewerId,
+      {
+        roomId: room.id,
+        body,
+        replyTo: replyTo
+          ? {
+              seq: replyTo.seq,
+              senderName: replyTo.sender?.name ?? null,
+              preview: plainPreview(replyTo.body).slice(0, 120),
+              media: quoteMediaOf(replyTo.attachments),
+              ...(replyTo.seq === 0 ? { clientId: replyTo.id } : {}),
+              ...privateQuote,
+            }
+          : null,
+        mentions: mentioned.map((person) => person.id),
+        mentioned,
+        mentionAll: room.me.canModerate && /(^|\s)@everyone\b/.test(body),
+        files: outgoing,
+        quality: sendQuality,
+      },
+      filesSafe ?? undefined,
+    );
     // The rest of a long Speak to text, ready for the next message.
     const leftover = speechLeftoverRef.current;
     speechLeftoverRef.current = "";
     setText(leftover);
     if (leftover) drafts.set(room.id, leftover);
     else drafts.delete(room.id);
-    setFiles([]);
+    showSendScreen(false);
     setMentions(new Map());
     clearMentionQuery();
     onCancelReply();
@@ -1465,11 +1514,22 @@ export const Composer = forwardRef<
       ) : null}
     </label>
   );
+  // Speak to text takes the message box's place, wherever that box is: under
+  // the send screen nobody could see it, or finish it.
+  const speaking = speech.phase !== "idle";
+  const speechBar = speaking ? (
+    <SpeakToTextBar
+      speech={speech}
+      iconButton={iconButton}
+      sendsAtOnce={assistant && !editing}
+    />
+  ) : null;
   const sendButton = (
     <button
       type="button"
       onClick={() => send()}
-      disabled={editing ? !text.trim() : !canSend}
+      // Files never go without the caption being spoken for them.
+      disabled={speaking || (editing ? !text.trim() : !canSend)}
       aria-label={
         editing
           ? "Save"
@@ -1537,6 +1597,15 @@ export const Composer = forwardRef<
         />
       ) : null}
 
+      {files.length > 0 && !staged && !assistant && !editing ? (
+        <WaitingFiles
+          files={files}
+          iconButton={iconButton}
+          onOpen={() => showSendScreen(true)}
+          onDiscard={discardFiles}
+        />
+      ) : null}
+
       {staged
         ? createPortal(
             <MediaSendLoader
@@ -1552,10 +1621,12 @@ export const Composer = forwardRef<
                 <div className="relative">
                   {replyBar}
                   {pickers}
-                  <div className="flex items-end gap-1">
-                    {emojiButton}
-                    {messageBox}
-                  </div>
+                  {speechBar ?? (
+                    <div className="flex items-end gap-1">
+                      {emojiButton}
+                      {messageBox}
+                    </div>
+                  )}
                   {lengthNote}
                   {slowNote}
                 </div>
@@ -1564,10 +1635,8 @@ export const Composer = forwardRef<
               onNotice={onError}
               onQualityChange={changeQuality}
               onAddMore={() => mediaInputRef.current?.click()}
-              onClear={() => {
-                for (const file of files) letGo(file);
-                setFiles([]);
-              }}
+              onClear={discardFiles}
+              onLeave={() => showSendScreen(false)}
               onReorder={(from, to) =>
                 setFiles((current) => {
                   const next = [...current];
@@ -1588,12 +1657,8 @@ export const Composer = forwardRef<
           )
         : pickers}
 
-      {speech.phase !== "idle" ? (
-        <SpeakToTextBar
-          speech={speech}
-          iconButton={iconButton}
-          sendsAtOnce={assistant && !editing}
-        />
+      {speechBar && !staged ? (
+        speechBar
       ) : recorder.state === "recording" ? (
         <div className="flex items-center gap-3 py-1">
           <button

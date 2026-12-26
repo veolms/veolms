@@ -33,8 +33,12 @@ const SEGMENT_GAP_PX = 3;
 // The hovered chapter grows by being made taller rather than scaled: a
 // scaled track stretches its rounded ends into flat ovals, a taller one
 // keeps them fully round.
+// Keyboard focus is read from the slider, never as "has a focused element
+// inside": with one such rule in the app's stylesheet, Chrome restyles the
+// whole page for every element added or removed anywhere on it (30 ms in a
+// chat of 400 messages, 50 to 70 ms on a lesson page).
 const TRACK_CLASS =
-  "absolute top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-white/30 transition-[height,scale] duration-150 [@media(hover:hover)]:group-hover/timeline:h-1.5 group-has-[:focus-visible]/timeline:h-1.5 group-data-[scrubbing=true]/timeline:h-1.5";
+  "absolute top-1/2 h-1 -translate-y-1/2 overflow-hidden rounded-full bg-white/30 transition-[height,scale] duration-150 [@media(hover:hover)]:group-hover/timeline:h-1.5 group-focus-visible/slider:h-1.5 group-data-[scrubbing=true]/timeline:h-1.5";
 
 /**
  * Dragged back to where it started, the thumb offers to cancel the drag
@@ -332,7 +336,7 @@ export function Timeline({
         data-player-control=""
         data-video-player-timeline=""
         data-scrubbing={scrubbing ? "true" : "false"}
-        className="relative flex h-5 cursor-pointer items-center focus-visible:outline-none focus-visible:after:absolute focus-visible:after:inset-x-0 focus-visible:after:top-1/2 focus-visible:after:h-2.5 focus-visible:after:-translate-y-1/2 focus-visible:after:rounded-full focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--video-player-accent,#ff7a1a)] aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
+        className="group/slider relative flex h-5 cursor-pointer items-center focus-visible:outline-none focus-visible:after:absolute focus-visible:after:inset-x-0 focus-visible:after:top-1/2 focus-visible:after:h-2.5 focus-visible:after:-translate-y-1/2 focus-visible:after:rounded-full focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-[var(--video-player-accent,#ff7a1a)] aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
         onKeyDown={handleKeyDown}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -419,7 +423,7 @@ export function Timeline({
           <span
             aria-hidden="true"
             data-timeline-thumb=""
-            className="absolute top-1/2 z-80 size-3 scale-100 rounded-full bg-[var(--video-player-accent,#ff7a1a)] opacity-0 shadow-[0_2px_6px_rgb(0_0_0_/_0.4)] transition-[scale,opacity] duration-200 ease-out group-data-[controls-visible=true]/timeline:opacity-100 [@media(hover:hover)]:group-hover/timeline:scale-[1.5] group-hover/timeline:opacity-100 group-has-[:focus-visible]/timeline:scale-[1.5] group-focus-within/timeline:opacity-100 group-data-[scrubbing=true]/timeline:scale-[1.5] max-sm:group-data-[scrubbing=true]/timeline:scale-[1.25] group-data-[scrubbing=true]/timeline:opacity-100"
+            className="absolute top-1/2 z-80 size-3 scale-100 rounded-full bg-[var(--video-player-accent,#ff7a1a)] opacity-0 shadow-[0_2px_6px_rgb(0_0_0_/_0.4)] transition-[scale,opacity] duration-200 ease-out group-data-[controls-visible=true]/timeline:opacity-100 [@media(hover:hover)]:group-hover/timeline:scale-[1.5] group-hover/timeline:opacity-100 group-focus-visible/slider:scale-[1.5] group-focus-within/timeline:opacity-100 group-data-[scrubbing=true]/timeline:scale-[1.5] max-sm:group-data-[scrubbing=true]/timeline:scale-[1.25] group-data-[scrubbing=true]/timeline:opacity-100"
             style={{
               left: `${progress}%`,
               transformOrigin: `${progress}% 50%`,
