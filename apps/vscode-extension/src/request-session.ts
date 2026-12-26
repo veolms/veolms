@@ -29,6 +29,26 @@ export function createRequestSession(deps: {
   const entry = (k: string): Entry =>
     entries.get(k) ?? { method: "GET", path: "/", body: "" };
   const put = (k: string, e: Entry) => void entries.set(k, e);
+  // Bumped by everything that stops the server: a send still waiting for it gives up.
+  let stops = 0;
+  const stopped = () => void stops++;
+
+  /** Starts the lab's server unless it listens already; false when there is nothing to send to. */
+  async function up(
+    labKey: string,
+    lab: { folder: string; entry: string; save(): Promise<void> },
+  ): Promise<boolean> {
+    const listening = () => {
+      const st = deps.server.state();
+      return st.running && st.labKey === labKey && !!st.listening;
+    };
+    if (listening()) return true;
+    const since = stops;
+    await lab.save();
+    if (since !== stops) return false;
+    await deps.server.start({ labKey, folder: lab.folder, entry: lab.entry });
+    return since === stops && listening();
+  }
 
   return {
     /** What the strip draws for this lab (the server fields only when it is this lab's). */
@@ -54,33 +74,75 @@ export function createRequestSession(deps: {
     },
     start: (lab: { labKey: string; folder: string; entry: string }) =>
       void deps.server.start(lab),
-    stop: () => deps.server.stop(),
-    async send(labKey: string, input: RequestInput | undefined) {
+    stop: () => {
+      stopped();
+      deps.server.stop();
+    },
+    /** With `lab`, a server that is down is started first; without it (the old page), the learner starts it. */
+    async send(
+      labKey: string,
+      input: RequestInput | undefined,
+      lab?: { folder: string; entry: string; save(): Promise<void> },
+    ) {
       const e = entry(labKey);
       if (e.busy) return;
       if (!input) {
         put(labKey, { ...e, reply: [REFUSED] });
         return deps.changed();
       }
-      const st = deps.server.state();
-      const port = st.labKey === labKey ? sendFor(st, input) : undefined;
-      if (port === undefined) {
+      const ready = () => {
+        const st = deps.server.state();
+        return st.labKey === labKey ? sendFor(st, input) : undefined;
+      };
+      if (!lab && ready() === undefined) {
         put(labKey, { ...e, ...input, reply: ["Start your server first."] });
         return deps.changed();
       }
       const mine = generation;
+      // What was typed while we waited is kept; another account's box is not brought back.
+      const done = (reply: string[]) => {
+        if (mine !== generation) return;
+        put(labKey, { ...entry(labKey), reply, busy: false });
+        deps.changed();
+      };
       put(labKey, { ...e, ...input, reply: [], busy: true });
       deps.changed();
-      const reply = await deps.send(port, input);
-      if (mine !== generation) return;
-      put(labKey, { ...entry(labKey), reply, busy: false });
-      deps.changed();
+      if (lab) {
+        const since = stops;
+        try {
+          if (!(await up(labKey, lab))) {
+            const st = deps.server.state();
+            // Stopped by us, or with a note that says why: nothing to add.
+            return done(
+              since !== stops || st.note
+                ? []
+                : [
+                    "Your server stopped before it could answer. Look at the terminal for why.",
+                  ],
+            );
+          }
+        } catch {
+          return done(["Your server could not be started."]);
+        }
+      }
+      const port = ready();
+      done(port === undefined ? [] : await deps.send(port, input));
     },
-    check: () => deps.server.stopOn("check"),
-    retarget: () => deps.server.stopOn("retarget"),
-    terminalClosed: () => deps.server.stopOn("terminalClosed"),
+    check: () => {
+      stopped();
+      deps.server.stopOn("check");
+    },
+    retarget: () => {
+      stopped();
+      deps.server.stopOn("retarget");
+    },
+    terminalClosed: () => {
+      stopped();
+      deps.server.stopOn("terminalClosed");
+    },
     accountChanged() {
       generation++;
+      stopped();
       stale = true;
       entries.clear();
       deps.server.stop();

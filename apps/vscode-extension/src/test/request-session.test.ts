@@ -127,3 +127,143 @@ describe("request session: what was typed", () => {
     assert.deepEqual(t.calls, ["start A"]);
   });
 });
+
+describe("request session: Send starts the server by itself", () => {
+  /** A server that starts when asked, and listens (or not) once `up` is called. */
+  function waiting() {
+    const calls: string[] = [];
+    const sent: unknown[] = [];
+    let st: MyServerState = { running: false };
+    let up: (end: MyServerState) => void = () => {};
+    const s = createRequestSession({
+      server: {
+        state: () => st,
+        start: (lab: { labKey: string }) => {
+          calls.push(`start ${lab.labKey}`);
+          st = { running: true, labKey: lab.labKey, port: 4000 };
+          return new Promise<void>((done) => {
+            up = (end) => {
+              st = end;
+              done();
+            };
+          });
+        },
+        stop: () => void (st = { running: false }),
+        stopOn: () => void (st = { running: false }),
+      },
+      send: async (port, input) => {
+        sent.push([port, input]);
+        return ["200 OK · 1 ms", "hi"];
+      },
+      changed: () => {},
+    });
+    const lab = {
+      folder: "/f",
+      entry: "s.js",
+      save: async () => void calls.push("save"),
+    };
+    const tick = () => new Promise((r) => setImmediate(r));
+    return { s, calls, sent, lab, tick, up: (e: MyServerState) => up(e) };
+  }
+
+  it("saves, starts, waits until it listens, then sends", async () => {
+    const t = waiting();
+    const p = t.s.send("A", get, t.lab);
+    await t.tick();
+    assert.deepEqual(t.calls, ["save", "start A"]);
+    assert.equal(t.sent.length, 0);
+    assert.equal(t.s.view("A", true).busy, true);
+    t.up(running);
+    await p;
+    assert.deepEqual(t.sent, [[4000, get]]);
+    assert.deepEqual(t.s.view("A", true).reply, ["200 OK · 1 ms", "hi"]);
+    assert.equal(t.s.view("A", true).busy, false);
+  });
+
+  it("a server that is up is not started again", async () => {
+    const t = waiting();
+    const p = t.s.send("A", get, t.lab);
+    await t.tick();
+    t.up(running);
+    await p;
+    await t.s.send("A", get, t.lab);
+    assert.deepEqual(t.calls, ["save", "start A"]);
+    assert.equal(t.sent.length, 2);
+  });
+
+  it("a server that never listens gives today's note and no request", async () => {
+    const t = waiting();
+    const p = t.s.send("A", get, t.lab);
+    await t.tick();
+    t.up({
+      ...running,
+      listening: false,
+      note: "Your server must listen on process.env.PORT",
+    });
+    await p;
+    assert.equal(t.sent.length, 0);
+    const view = t.s.view("A", true);
+    assert.equal(view.note, "Your server must listen on process.env.PORT");
+    assert.deepEqual(view.reply, []);
+    assert.equal(view.busy, false);
+  });
+
+  it("a server that stops at once says where to look", async () => {
+    const t = waiting();
+    const p = t.s.send("A", get, t.lab);
+    await t.tick();
+    t.up({ running: false });
+    await p;
+    assert.equal(t.sent.length, 0);
+    assert.match(t.s.view("A", true).reply?.[0] ?? "", /Look at the terminal/);
+  });
+
+  it("a second press while waiting does nothing", async () => {
+    const t = waiting();
+    const p = t.s.send("A", get, t.lab);
+    await t.tick();
+    await t.s.send("A", get, t.lab);
+    t.up(running);
+    await p;
+    assert.deepEqual(t.calls, ["save", "start A"]);
+    assert.equal(t.sent.length, 1);
+  });
+
+  for (const [what, during] of [
+    ["moving to another lab", "retarget"],
+    ["a check", "check"],
+    ["an account change", "accountChanged"],
+  ] as const) {
+    it(`${what} while waiting sends nothing`, async () => {
+      const t = waiting();
+      const p = t.s.send("A", get, t.lab);
+      await t.tick();
+      t.s[during]();
+      t.up(running);
+      await p;
+      assert.equal(t.sent.length, 0);
+      assert.ok(!t.s.view("A", true).busy);
+    });
+
+    it(`${what} while the files are saved starts nothing`, async () => {
+      const t = waiting();
+      const p = t.s.send("A", get, t.lab);
+      t.s[during]();
+      await p;
+      assert.deepEqual(t.calls, ["save"]);
+      assert.equal(t.sent.length, 0);
+    });
+  }
+
+  it("a start that fails says so and can be tried again", async () => {
+    const t = waiting();
+    await t.s.send("A", get, {
+      ...t.lab,
+      save: async () => {
+        throw new Error("disk");
+      },
+    });
+    assert.match(t.s.view("A", true).reply?.[0] ?? "", /could not be started/);
+    assert.equal(t.s.view("A", true).busy, false);
+  });
+});

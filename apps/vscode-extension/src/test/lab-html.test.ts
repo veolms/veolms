@@ -6,6 +6,8 @@ import type { CheckReport, CheckResult } from "@veolms/code-checker";
 import type { Attempt, AttemptStatus } from "../attempts.ts";
 import { emptyHtml, labHtml, type LabModel } from "../lab-html.ts";
 
+const ago = (minutes: number) =>
+  new Date(Date.now() - minutes * 60_000).toISOString();
 const results = (passed: number, total: number): CheckResult[] =>
   Array.from({ length: total }, (_, i) => ({
     id: `t${i}`,
@@ -27,6 +29,7 @@ const attempt = (
   total = 5,
 ): LabModel["attempts"][number] => ({
   n: 1,
+  at: ago(5),
   passed,
   total,
   status,
@@ -452,7 +455,7 @@ describe("lab html: passed", () => {
     );
     assert.equal(
       /<p class="sec">([^<]*)<\/p>/.exec(
-        html({ state: passedRun("confirmed", 1) }),
+        low(html({ state: passedRun("confirmed", 1) })),
       )?.[1],
       "The check passed. It is saved to your course.",
     );
@@ -519,5 +522,314 @@ describe("lab html: no lab open", () => {
     const out = emptyHtml(undefined, true);
     assert.match(out, /<p>Pick a lab on the left\.<\/p>/);
     assert.doesNotMatch(out, /<button/);
+  });
+});
+
+/** One pane of the task box. */
+const pane = (out: string, name: string) => {
+  const from = out.indexOf(`data-pane="${name}"`);
+  const next = out.indexOf("data-pane=", from + 10);
+  return out.slice(from, next < 0 ? out.indexOf('class="sash"') : next);
+};
+
+describe("lab html: Help", () => {
+  const help = (
+    over: Partial<NonNullable<LabModel["help"]>> = {},
+    more: Partial<LabModel> = {},
+  ) => pane(html({ help: { hints: [], ...over }, ...more }), "help");
+
+  it("open hints are cards, locked ones say what opens them", () => {
+    const out = help({
+      hints: [
+        { n: 1, body: "Use **<b>** and `a + b`." },
+        { n: 2, left: 1, counted: true },
+        { n: 3, left: 3, counted: true },
+      ],
+    });
+    assert.match(out, /<h2 class="t">Stuck\? Start with a hint<\/h2>/);
+    assert.equal(out.match(/class="card hint-card"/g)?.length, 1);
+    assert.match(
+      out,
+      /<b>Hint 1<\/b><p class="sec pre">Use &lt;b&gt; and a \+ b\.<\/p>/,
+    );
+    assert.match(out, /Hint 2 opens after 1 more try</);
+    assert.match(out, /Hint 3 opens after 3 more tries</);
+    assert.match(
+      help({ hints: [{ n: 1, left: 1 }] }),
+      /A hint opens after 1 wrong try</,
+    );
+  });
+
+  it("a lab without hints says so", () => {
+    assert.match(help(), /This lab has no hints\./);
+    assert.match(pane(html(), "help"), /This lab has no hints\./);
+  });
+
+  it("the answer button follows its state, word for word", () => {
+    const ready = button(
+      help({ answer: { state: "ready" } }),
+      'data-type="answer"',
+    );
+    assert.equal(textOf(ready), "See the answer beside your code");
+    assert.equal(
+      textOf(
+        button(
+          help({ answer: { state: "ready" } }, { state: passedRun() }),
+          'data-type="answer"',
+        ),
+      ),
+      "Compare with the answer",
+    );
+    const offline = help({ answer: { state: "offline" } });
+    assert.match(offline, /See the answer \(needs the internet\)/);
+    assert.doesNotMatch(offline, /data-type="answer"/);
+    const locked = help({
+      answer: { state: "locked", reason: "The answer opens when you pass." },
+    });
+    assert.match(locked, /<span>The answer opens when you pass<\/span>/);
+    assert.doesNotMatch(locked, /data-type="answer"/);
+    assert.doesNotMatch(help({ answer: { state: "none" } }), /answer/i);
+  });
+
+  it("says why a click did nothing, beside Run where every tab shows it", () => {
+    const out = html({ help: { hints: [], note: "That <file> is gone." } });
+    assert.match(out, /<p class="note why">That &lt;file&gt; is gone\.<\/p>/);
+    assert.ok(out.indexOf("note why") > out.indexOf('class="sash"'));
+    assert.ok(out.indexOf("note why") < out.indexOf('id="low"'));
+  });
+
+  const asking = (over: Partial<NonNullable<LabModel["ask"]>>) =>
+    help({}, { ask: { canAsk: true, open: false, text: "", ...over } });
+
+  it('offers "Ask the class" only after a failing check', () => {
+    assert.match(
+      button(asking({}), 'data-type="ask"'),
+      /<span>Ask the class about this<\/span>/,
+    );
+    assert.doesNotMatch(asking({ canAsk: false }), /Ask the class|askText/);
+  });
+
+  it("an open post keeps the draft, who sees it, Post and Cancel", () => {
+    const out = asking({ open: true, canAsk: false, text: "Why <this>?\nx" });
+    assert.match(
+      out,
+      /<textarea[^>]*id="askText" maxlength="30000">Why &lt;this&gt;\?\nx<\/textarea>/,
+    );
+    assert.match(out, /Your post \(you can edit it\)/);
+    assert.match(
+      out,
+      /Everyone in this course who opens the lesson&#39;s discussion\.|Everyone in this course who opens the lesson's discussion\./,
+    );
+    assert.equal(
+      textOf(button(out, 'data-type="askSend"')),
+      "Post to the discussion",
+    );
+    assert.equal(textOf(button(out, 'data-type="askDiscard"')), "Cancel");
+    assert.doesNotMatch(out, /readonly|role="alert"|data-type="ask"/);
+  });
+
+  it("while posting it waits; an error, such as another account, is told", () => {
+    const busy = asking({ open: true, busy: true, text: "q" });
+    assert.match(busy, /<textarea[^>]* readonly>q</);
+    assert.match(button(busy, 'data-type="askSend"'), /disabled[^]*Posting…/);
+    const failed = asking({
+      open: true,
+      text: "q",
+      error: "You are signed in <as another>.",
+    });
+    assert.match(
+      failed,
+      /role="alert">You are signed in &lt;as another&gt;\.</,
+    );
+    assert.match(failed, />q<\/textarea>/);
+  });
+
+  it("once posted it offers to open it", () => {
+    const out = asking({
+      open: true,
+      text: "q",
+      posted: { threadId: "t" } as never,
+    });
+    assert.match(out, /Posted on the lesson/);
+    assert.equal(textOf(button(out, 'data-type="askOpen"')), "Open it");
+    assert.equal(textOf(button(out, 'data-type="askDiscard"')), "Done");
+    assert.doesNotMatch(out, /<textarea/);
+  });
+});
+
+describe("lab html: My tries", () => {
+  const tries = (over: Partial<LabModel> = {}) =>
+    pane(
+      html({
+        attempts: [
+          { ...attempt("waiting", 5, 5), n: 3, at: ago(2) },
+          { ...attempt("confirmed", 2, 5), n: 2, at: ago(90) },
+          { ...attempt("local", 2, 5), n: 1, at: ago(180) },
+        ],
+        ...over,
+      }),
+      "tries",
+    );
+  /** One try: its row and what it opens to. */
+  const one = (out: string, n: number) => {
+    const from = out.indexOf(`data-open="try-${n}"`);
+    const next = out.indexOf('data-open="try-', from + 10);
+    return out.slice(from, next < 0 ? undefined : next);
+  };
+
+  it("lists them newest first, with time, count and how far the check got", () => {
+    const out = tries();
+    assert.deepEqual(
+      [...out.matchAll(/<b>Try (\d)<\/b><small>([^<]*)<\/small>/g)].map(
+        (m) => `${m[1]}: ${m[2]}`,
+      ),
+      [
+        "3: 2 min ago, waiting",
+        "2: 1 h ago, saved",
+        "1: 3 h ago, copy of your code",
+      ],
+    );
+    assert.match(one(out, 3), /5 of 5 passed/);
+    assert.match(one(out, 2), /2 of 5 passed/);
+    // A pass the server has not confirmed does not look like a pass.
+    const row = (o: string, n: number) => one(o, n).split("</button>")[0]!;
+    assert.doesNotMatch(row(out, 3), /class="pass"/);
+    assert.match(row(out, 2), /class="fail"/);
+    assert.match(
+      row(tries({ attempts: [attempt("confirmed", 5, 5)] }), 1),
+      /class="pass"/,
+    );
+  });
+
+  it("a kept copy of the code is not a run: no score and no checks", () => {
+    const out = one(tries(), 1);
+    assert.match(out, /copy of your code/);
+    assert.doesNotMatch(out, /passed|Check 1/);
+    assert.match(out, /data-type="compare" data-n="1"/);
+  });
+
+  it("an open row lists its checks and compares with the code now", () => {
+    const out = one(tries(), 2);
+    assert.match(out, /^data-open="try-2" aria-expanded="false">/);
+    assert.match(out, /<div class="more" hidden>/);
+    assert.equal(out.match(/class="chk"/g)?.length, 5);
+    assert.match(out, /<span class="sr">Failed: <\/span>Check 4/);
+    assert.equal(
+      textOf(button(out, 'data-type="compare" data-n="2"')),
+      "Compare with my code",
+    );
+    assert.doesNotMatch(out, /restore|data-type="back"/);
+  });
+
+  it("while comparing, that row is open with the two ways on", () => {
+    const out = tries({ viewing: 2 });
+    const looked = one(out, 2);
+    assert.match(looked, /^data-open="try-2" aria-expanded="true">/);
+    assert.equal(
+      textOf(button(looked, 'data-type="restore" data-n="2"')),
+      "Use this code again",
+    );
+    assert.equal(textOf(button(looked, 'data-type="back"')), "Back to my code");
+    assert.doesNotMatch(looked, /data-type="compare"/);
+    assert.doesNotMatch(one(out, 3), /data-type="restore"/);
+  });
+
+  it("hidden checks of an old try show no values", () => {
+    const hidden = {
+      ...attempt("confirmed", 0, 1),
+      results: results(0, 1).map((r) => ({ ...r, hidden: true })),
+    };
+    assert.doesNotMatch(tries({ attempts: [hidden] }), /add\(/);
+  });
+
+  it("with none says so", () => {
+    assert.match(
+      tries({ attempts: [] }),
+      /No tries yet\. Press Run, and each try is kept here\./,
+    );
+  });
+});
+
+describe("lab html: Try it", () => {
+  const server = (
+    over: Partial<NonNullable<LabModel["request"]>> = {},
+  ): string =>
+    pane(
+      html({
+        kind: "node",
+        request: {
+          running: false,
+          method: "GET",
+          path: "/",
+          body: "",
+          ...over,
+        },
+      }),
+      "server",
+    );
+
+  it("is for Node labs only", () => {
+    const request = {
+      running: false,
+      method: "GET" as const,
+      path: "/",
+      body: "",
+    };
+    assert.doesNotMatch(html({ request }), /data-pane="server"|id="path"/);
+  });
+
+  it("has method, address, what to send, and Send that needs no running server", () => {
+    const out = server({ method: "POST", path: '/a"b', body: "<x>" });
+    assert.match(out, /<select[^>]*id="method" aria-label="Method">/);
+    assert.match(out, /<option value="POST" selected>/);
+    assert.match(out, /id="path" aria-label="Address" value="\/a&quot;b"/);
+    assert.match(
+      out,
+      /<label class="f">What to send<textarea[^>]*id="body"[^>]*>&lt;x&gt;<\/textarea>/,
+    );
+    const send = button(out, 'id="send"');
+    assert.equal(textOf(send), "Send");
+    assert.doesNotMatch(send, /disabled|data-type/);
+    assert.match(server(), /<label class="f" hidden>What to send/);
+    assert.doesNotMatch(out, /Stop server|Start/);
+  });
+
+  it('while it runs offers "Stop server"; while it waits Send does nothing', () => {
+    assert.equal(
+      textOf(button(server({ running: true }), 'data-type="serverStop"')),
+      "Stop server",
+    );
+    assert.match(
+      button(server({ busy: true }), 'id="send"'),
+      /disabled[^]*Sending…/,
+    );
+  });
+
+  it("shows the reply under its status, as text, cut", () => {
+    const out = server({ reply: ["200 OK · 3 ms", "<h1>hi</h1>"] });
+    assert.match(out, /<h3>Reply, status 200<\/h3>/);
+    assert.match(
+      out,
+      /<div class="out" id="reply">&lt;h1&gt;hi&lt;\/h1&gt;<\/div>/,
+    );
+    assert.doesNotMatch(out, /·/);
+    assert.match(
+      server({ reply: ["204 No Content · 1 ms", ""] }),
+      />\(nothing\)</,
+    );
+    assert.match(
+      server({ reply: ["200 OK · 1 ms", "y".repeat(5000)] }),
+      /Showing the first 2000 characters\./,
+    );
+  });
+
+  it("shows today's notes and refusals", () => {
+    const out = server({
+      reply: ["No reply within 5 seconds."],
+      note: "Your server must listen on process.env.PORT",
+    });
+    assert.match(out, /<p class="note">No reply within 5 seconds\.<\/p>/);
+    assert.match(out, /Your server must listen on process\.env\.PORT/);
+    assert.doesNotMatch(out, /Reply, status/);
   });
 });

@@ -358,7 +358,7 @@ function checkLine(r: CheckRow, i: number, entry?: string): string {
   );
 }
 
-const lockedHint = ({ n, left = 0, counted }: HintRow) => {
+export const lockedHint = ({ n, left = 0, counted }: HintRow) => {
   const tries = left === 1 ? "try" : "tries";
   return n === 1
     ? `A hint opens after ${left} ${counted ? "more " : ""}wrong ${tries}`

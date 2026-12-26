@@ -96,8 +96,32 @@ button.chk:hover{background:var(--card);color:#fff}
 .empty{flex:1;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:18px;padding:24px;text-align:center}
 .empty p{color:var(--sec)}
 .empty .big{flex:none;max-width:100%}
+.why{flex:none;margin:-4px 0 12px;overflow-wrap:anywhere}
+.err{color:#ff8a8d;overflow-wrap:anywhere}
+.pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.hint-card{flex-direction:row}
+.hint-card>div{min-width:0}
+.locked{min-height:46px;display:flex;align-items:center;gap:14px;color:var(--muted)}
+.locked svg{color:#8a8a91}
+.chk.try{min-height:60px}
+.try b{display:block;color:var(--text)}
+.try small{display:block;font-size:15px;color:var(--muted)}
+.try em{font-style:normal;white-space:nowrap}
+.btn.white{background:#f4f4f5;color:#171719}
+.btn.white:hover:not(:disabled){background:#fff}
+.f{font-weight:700;display:flex;flex-direction:column;gap:8px}
+.i{border:1px solid #6b6b73;border-radius:10px;background:#0d0d0f;color:var(--text);font:500 15px/1.5 var(--mono);padding:10px 14px;min-height:46px;min-width:0}
+textarea.i{resize:vertical}
+.i.words{font:500 16px/1.5 Manrope,"Segoe UI",sans-serif;min-height:120px;flex:none}
+.address{display:flex;gap:10px}
+.address select{width:104px}
+.address input{flex:1}
+#top h3{font-size:16px;margin-bottom:8px}
+#reply{max-height:14em;overflow:auto}
+.lab-tone{color:var(--lab)}
+.talk{color:#f08bb4}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-body.vscode-high-contrast :is(button,.box,.card,.out,.tip){border:1px solid #fff}
+body.vscode-high-contrast :is(button,.box,.card,.out,.tip,.i){border:1px solid #fff}
 body.vscode-high-contrast .tabs [aria-pressed=true]{border-bottom:3px solid #fff}
 
 /* Short windows: less air around things, so the task and the results both stay readable. */

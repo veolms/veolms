@@ -6,17 +6,32 @@
  * open the neighbours.
  */
 
-import { checkRows, type CheckRow } from "./check-rows.ts";
+import type { Attempt } from "./attempts.ts";
+import {
+  checkRow,
+  checkRows,
+  resultsShown,
+  type CheckRow,
+} from "./check-rows.ts";
 import { versionLine } from "./checklist.ts";
 import { FLAVOUR } from "./flavour.ts";
 import type { BarLab, labPlace } from "./labs-list.ts";
 import { isWin } from "./next-item.ts";
 import { escapeHtml as esc, svg } from "./panel-chrome.ts";
 import type { RunState } from "./run-check.ts";
-import { serverSays, type StripModel } from "./strip-html.ts";
+import {
+  ASK_LIMIT,
+  attemptItem,
+  lockedHint,
+  plainTask,
+  serverSays,
+  type StripModel,
+} from "./strip-html.ts";
 import { taskHtml } from "./task-html.ts";
 
-export type LabModel = Omit<StripModel, "task" | "next"> & {
+export type LabModel = Omit<StripModel, "task" | "next" | "attempts"> & {
+  /** Newest first. */
+  attempts: (StripModel["attempts"][number] & Pick<Attempt, "at">)[];
   /** The statement as written (see taskHtml). */
   task: string;
   kind: "function" | "node";
@@ -73,14 +88,155 @@ const tip = (m: LabModel) =>
     ? `<div class="tip">${svg("bulb", 22, "now")}<p>${esc(m.tip.text)}</p>${iconButton('data-type="tipClose"', "Close this tip", svg("close", 18))}</div>`
     : "";
 
+const lockedRow = (words: string) =>
+  `<div class="locked">${svg("lock", 24)}<span>${esc(words)}</span></div>`;
+
+const acts = (buttons: string) => `<div class="acts">${buttons}</div>`;
+
+/** The answer, as its state has it today. After a pass only what can be pressed is shown. */
+function answerRow(m: LabModel): string {
+  const a = m.help?.answer;
+  const won = passed(m);
+  if (a?.state === "ready")
+    return acts(
+      press(
+        'data-type="answer"',
+        "btn",
+        `${svg("eye", 22, "lab-tone")}<span>${won ? "Compare with the answer" : "See the answer beside your code"}</span>`,
+      ),
+    );
+  if (won) return "";
+  if (a?.state === "offline")
+    return lockedRow("See the answer (needs the internet)");
+  return a?.state === "locked" ? lockedRow(a.reason.replace(/\.$/, "")) : "";
+}
+
+/** "Ask the class": the button, the post being written, or the post once sent. */
+function askPart(a: LabModel["ask"]): string {
+  if (!a?.open)
+    return a?.canAsk
+      ? acts(
+          press(
+            'data-type="ask"',
+            "btn",
+            `${svg("chat", 22, "talk")}<span>Ask the class about this</span>`,
+          ),
+        )
+      : "";
+  if (a.posted)
+    return `<p>Posted on the lesson's discussion.</p>${acts(press('data-type="askOpen"', "btn", "Open it") + press('data-type="askDiscard"', "btn", "Done"))}`;
+  return `<label class="f" for="askText">Your post (you can edit it)</label><textarea class="i words" id="askText" maxlength="${ASK_LIMIT}"${a.busy ? " readonly" : ""}>${esc(a.text)}</textarea><p class="sec">Who sees it: Everyone in this course who opens the lesson's discussion.</p>${a.error ? `<p class="err" role="alert">${esc(a.error)}</p>` : ""}${acts(
+    press(
+      `data-type="askSend"${a.busy ? " disabled" : ""}`,
+      "btn white",
+      a.busy ? "Posting…" : "Post to the discussion",
+    ) + press('data-type="askDiscard"', "btn", "Cancel"),
+  )}`;
+}
+
+function helpPane(m: LabModel): string {
+  const hints = m.help?.hints ?? [];
+  const list = hints
+    .map((h) =>
+      h.body === undefined
+        ? lockedRow(lockedHint(h))
+        : `<div class="card hint-card">${svg("signpost", 26, "hint")}<div><b>Hint ${h.n}</b><p class="sec pre">${esc(plainTask(h.body, Infinity))}</p></div></div>`,
+    )
+    .join("");
+  return `<div class="col">${hints.length ? title("Stuck? Start with a hint") + list : "<p>This lab has no hints.</p>"}${answerRow(m)}${askPart(m.ask)}</div>`;
+}
+
+/** One try: a press opens its checks and the way to see its code. */
+function tryRow(m: LabModel, a: LabModel["attempts"][number]): string {
+  // A restored ("local") attempt is a copy of the code, never a run: no score, no checks.
+  const copy = a.status === "local";
+  const { passed, total } = a.server ?? a;
+  // Only a pass the server has confirmed looks like one.
+  const mark =
+    !copy && passed < total
+      ? "fail"
+      : a.status === "confirmed" && total > 0
+        ? "pass"
+        : "dot";
+  const words = [attemptItem(a).description, copy && "copy of your code"]
+    .filter(Boolean)
+    .join(", ");
+  const checks = copy
+    ? ""
+    : resultsShown(a.status, a.results, a.server)
+        .map((r) => {
+          const row = checkRow(r, m.showHiddenInputs ?? false);
+          const as = row.passed ? "pass" : "fail";
+          return `<div class="chk">${svg(as, 24, as)}<span><span class="sr">${row.passed ? "Passed" : "Failed"}: </span>${esc(row.name)}</span></div>`;
+        })
+        .join("");
+  const open = m.viewing === a.n;
+  const ways = open
+    ? press(
+        `data-type="restore" data-n="${a.n}"`,
+        "btn white",
+        "Use this code again",
+      ) + press('data-type="back"', "btn", "Back to my code")
+    : press(
+        `data-type="compare" data-n="${a.n}"`,
+        "btn",
+        "Compare with my code",
+      );
+  return `<div><button type="button" class="chk try" data-open="try-${a.n}" aria-expanded="${open}">${svg(mark, 24, mark)}<span><b>Try ${a.n}</b><small>${esc(words)}</small></span>${copy ? "" : `<em>${passed} of ${total} passed</em>`}${svg("right", 14, "caret")}</button><div class="more"${open ? "" : " hidden"}>${checks}${acts(ways)}</div></div>`;
+}
+
+const triesPane = (m: LabModel) =>
+  `<div class="col">${title("My tries")}${
+    m.attempts.length
+      ? `<div class="checks">${m.attempts.map((a) => tryRow(m, a)).join("")}</div>`
+      : '<p class="sec">No tries yet. Press Run, and each try is kept here.</p>'
+  }</div>`;
+
+/** The reply box shows at most this many characters of what the learner's server said. */
+const REPLY_SHOWN = 2000;
+
+/** A reply under its status; a refusal or a failure is one plain line. */
+function replyPart(lines: string[]): string {
+  const [first = "", ...rest] = lines;
+  const status = /^(\d{3}) /.exec(first)?.[1];
+  if (!status) return first ? `<p class="note">${esc(first)}</p>` : "";
+  const text = rest.join("\n");
+  const shown =
+    text.length > REPLY_SHOWN
+      ? `${text.slice(0, REPLY_SHOWN)}\n(Showing the first ${REPLY_SHOWN} characters.)`
+      : text;
+  return `<div><h3>Reply, status ${status}</h3><div class="out" id="reply">${esc(shown || "(nothing)")}</div></div>`;
+}
+
+/** "Try it": Send starts the server by itself, so there is no Start button. */
+function serverPane(r: LabModel["request"]): string {
+  if (!r) return "";
+  const option = (method: string) =>
+    `<option value="${method}"${r.method === method ? " selected" : ""}>${method}</option>`;
+  return `<div class="col">${title("Try your server")}<p class="sec">Send it a request and see the reply. Your server starts by itself.</p><div class="address"><select class="i" id="method" aria-label="Method">${option("GET")}${option("POST")}</select><input class="i" id="path" aria-label="Address" value="${esc(r.path)}"></div><label class="f"${r.method === "POST" ? "" : " hidden"}>What to send<textarea class="i" id="body" rows="3">${esc(r.body)}</textarea></label>${acts(
+    press(
+      `id="send"${r.busy ? " disabled" : ""}`,
+      "btn white",
+      `${svg("send", 20)}<span>${r.busy ? "Sending…" : "Send"}</span>`,
+    ) +
+      (r.running ? press('data-type="serverStop"', "btn", "Stop server") : ""),
+  )}${r.note ? `<p class="note">${esc(r.note)}</p>` : ""}${replyPart(r.reply ?? [])}</div>`;
+}
+
 /** The task box: a tab for each pane, and the panes. */
 function tabs(m: LabModel): string {
   const list: [string, string, string][] = [
     ["task", "Task", taskHtml(m.task)],
-    ["help", "Help", ""],
-    ["tries", "My tries", ""],
+    ["help", "Help", helpPane(m)],
+    ["tries", "My tries", triesPane(m)],
     ...(m.kind === "node"
-      ? [["server", "Try it", ""] as [string, string, string]]
+      ? [
+          ["server", "Try it", serverPane(m.request)] as [
+            string,
+            string,
+            string,
+          ],
+        ]
       : []),
   ];
   return `<div class="tabs">${list.map(([tab, words]) => `<button type="button" data-tab="${tab}" aria-pressed="${tab === "task"}">${words}</button>`).join("")}</div>${list.map(([tab, , pane]) => `<div class="scroll" data-pane="${tab}"${tab === "task" ? "" : " hidden"}>${pane}</div>`).join("")}`;
@@ -263,7 +419,7 @@ function runRow(m: LabModel): string {
 
 export function labHtml(m: LabModel): string {
   // `ran` gives the results the bigger box.
-  return `${head(m)}${tip(m)}<div id="stack"${m.state.phase === "idle" ? "" : ' class="ran"'}><section class="box" id="top">${tabs(m)}</section><div class="sash" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the task and the results" data-sash="split"></div><div class="run">${runRow(m)}</div><section class="box" id="low" aria-label="Results"><div class="scroll" data-pane="results">${results(m)}</div></section></div>`;
+  return `${head(m)}${tip(m)}<div id="stack"${m.state.phase === "idle" ? "" : ' class="ran"'}><section class="box" id="top">${tabs(m)}</section><div class="sash" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the task and the results" data-sash="split"></div><div class="run">${runRow(m)}</div>${m.help?.note ? `<p class="note why">${esc(m.help.note)}</p>` : ""}<section class="box" id="low" aria-label="Results"><div class="scroll" data-pane="results">${results(m)}</div></section></div>`;
 }
 
 export function emptyHtml(
