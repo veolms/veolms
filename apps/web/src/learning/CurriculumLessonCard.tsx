@@ -161,6 +161,13 @@ const FOOT_UNDER_QUICK_ACTIONS_NARROW_CLASS =
 
 // The meta line's right end is under the card's buttons: room for each.
 const CLEAR_OF_BUTTONS = ["", "mr-9", "mr-19", "mr-28"];
+// With "Open in VS Code" drawn beside the notes and quiz, one more each.
+const CLEAR_OF_BUTTONS_AND_EDITOR = [
+  "",
+  "group-has-[[data-open-in-editor]]/lesson:mr-19",
+  "group-has-[[data-open-in-editor]]/lesson:mr-28",
+  "group-has-[[data-open-in-editor]]/lesson:mr-38",
+];
 
 /**
  * One lesson in the course content list. Watch progress is the percentage
@@ -289,12 +296,11 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
     hasQuizAction ||
     hasPracticeAction ||
     showMenu;
-  const buttonsBesideFacts = Math.min(
-    3,
-    (showLock ? 1 : 0) +
-      (hasQuickActions ? (notes ? 1 : 0) + (quiz ? 1 : 0) : 0) +
-      (showMenu ? 1 : 0),
-  );
+  // A locked card shows its lock alone.
+  const buttonsBesideFacts = showLock
+    ? 1
+    : (hasQuickActions ? (notes ? 1 : 0) + (quiz ? 1 : 0) : 0) +
+      (showMenu ? 1 : 0);
   const lengthLabel =
     (contentType && NON_VIDEO_LESSON_LABELS[contentType]) || duration;
 
@@ -401,8 +407,12 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
               <LessonDeviceMark
                 label={device.label}
                 className={`${CLEAR_OF_BUTTONS[buttonsBesideFacts]} ${
+                  hasQuickActions && !showLock
+                    ? CLEAR_OF_BUTTONS_AND_EDITOR[buttonsBesideFacts]
+                    : ""
+                } ${
                   // There the open lesson's buttons have a row of their own.
-                  hasQuickActions ? "@max-[330px]/lessons:mr-0" : ""
+                  hasQuickActions ? "@max-[330px]/lessons:mr-0!" : ""
                 }`}
               />
             ) : null}
