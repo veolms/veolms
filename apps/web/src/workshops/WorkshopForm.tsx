@@ -162,21 +162,8 @@ function EditorTabs({
   );
 }
 
-function slugFromTitle(title: string): string {
-  return title
-    .toLowerCase()
-    .trim()
-    .replace(/[^\w\s-]/g, "")
-    .replace(/[\s_-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 70)
-    .replace(/-+$/g, "");
-}
-
 interface FormState extends WaitingParts {
   title: string;
-  slug: string;
-  slugTouched: boolean;
   summary: string;
   description: string;
   cover: CoverValue;
@@ -189,8 +176,6 @@ interface FormState extends WaitingParts {
 function emptyForm(timeZone: string): FormState {
   return {
     title: "",
-    slug: "",
-    slugTouched: false,
     summary: "",
     description: "",
     cover: { coverMediaId: null, coverUrl: null },
@@ -210,8 +195,6 @@ function emptyForm(timeZone: string): FormState {
 function formFromWorkshop(workshop: WorkshopAdmin): FormState {
   return {
     title: workshop.title,
-    slug: workshop.slug,
-    slugTouched: true,
     summary: workshop.summary ?? "",
     description: workshop.description ?? "",
     cover: { coverMediaId: workshop.coverMediaId, coverUrl: workshop.coverUrl },
@@ -289,10 +272,6 @@ function buildPayload(form: FormState): CreateWorkshopRequest | string {
   const title = form.title.trim();
   if (title.length < 3)
     return "Give the workshop a title of at least 3 characters.";
-  const slug = form.slug.trim();
-  if (slug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
-    return "The address may only use lowercase letters, numbers and hyphens.";
-  }
   const sessions = sessionsPayload(form.sessions);
   if (typeof sessions === "string") return sessions;
   if (form.access === "course" && !form.courseId) {
@@ -328,7 +307,6 @@ function buildPayload(form: FormState): CreateWorkshopRequest | string {
   }
   return {
     title,
-    ...(slug ? { slug } : {}),
     summary: form.summary.trim() || null,
     description: form.description.trim() || null,
     coverMediaId: form.cover.coverMediaId,
@@ -458,7 +436,6 @@ export function WorkshopForm({
     [],
   );
   const [showMore, setShowMore] = useState<boolean | null>(null);
-  const slugLocked = Boolean(workshop && workshop.status !== "draft");
   const isPublished = workshop?.status === "published";
   // Learners see a published workshop: its times and price wait for Save.
   const [waitingParts, setWaitingParts] = useState<Partial<WaitingParts>>({});
@@ -509,7 +486,6 @@ export function WorkshopForm({
           draft.capacity !== previousValue.capacity;
         const update: UpdateWorkshopRequest = {
           ...payload,
-          ...(slugLocked ? { slug: undefined } : {}),
           // Learners hear of moved sessions: only Save sends those.
           ...(isPublished ? { sessions: undefined } : {}),
           ...(priceGoes ? {} : { priceMinor: undefined, currency: undefined }),
@@ -771,13 +747,6 @@ export function WorkshopForm({
     cancelMutation.isPending ||
     deleteMutation.isPending;
 
-  const handleTitleChange = (title: string) => {
-    patch({
-      title,
-      ...(form.slugTouched || slugLocked ? {} : { slug: slugFromTitle(title) }),
-    });
-  };
-
   const run = async (action: () => Promise<unknown>, notice: string) => {
     setErrorMessage(null);
     try {
@@ -969,7 +938,7 @@ export function WorkshopForm({
                   id="workshop-title"
                   type="text"
                   value={form.title}
-                  onChange={(event) => handleTitleChange(event.target.value)}
+                  onChange={(event) => patch({ title: event.target.value })}
                   placeholder="React performance day"
                   maxLength={160}
                   required
