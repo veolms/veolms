@@ -7,6 +7,11 @@ import type {
   TransitionEvent as ReactTransitionEvent,
 } from "react";
 import { claimPointerGesture } from "../gestures/pointerGestureOwnership";
+import {
+  applyFullscreenLessonsDrag,
+  endFullscreenLessonsDrag,
+  FULLSCREEN_LESSONS_PANEL_TRANSFORM,
+} from "./fullscreenLessonsDrag";
 import { useLessonListTheme } from "./player/useLearningPlayerTheme";
 
 export const FULLSCREEN_VIDEO_WIDTH_MIN_PERCENT = 50;
@@ -66,18 +71,6 @@ const clampVideoWidthPercent = (percent: number) =>
     FULLSCREEN_VIDEO_WIDTH_MAX_PERCENT,
     Math.max(FULLSCREEN_VIDEO_WIDTH_MIN_PERCENT, percent),
   );
-
-/* The video's pane width, written straight onto the player while a resize is
-   dragged: going through state re-rendered the whole lesson workspace on every
-   pointer move, which made the drag stutter. Same string as the player's own
-   style (LessonVideoPlayer.tsx), so the committed render agrees with it. */
-const VIDEO_PANE_WIDTH_VAR = "--learning-fullscreen-video-pane-width";
-const writeVideoPaneWidth = (shell: HTMLElement, percent: number) => {
-  shell.style.setProperty(
-    VIDEO_PANE_WIDTH_VAR,
-    `calc(var(--player-screen-width, 100dvw) * ${percent} / 100)`,
-  );
-};
 
 const getEventTime = (event: { timeStamp: number }) =>
   event.timeStamp > 0 ? event.timeStamp : performance.now();
@@ -170,6 +163,20 @@ export function FullscreenLandscapeCurriculumPanel({
     [clearMotionTimer, onVideoWidthPreviewChange],
   );
 
+  // Full screen can end (Escape, a turned phone) with the divider held.
+  useEffect(
+    () => () => {
+      if (resizeFrameRef.current !== null) {
+        window.cancelAnimationFrame(resizeFrameRef.current);
+      }
+      const held = resizeSessionRef.current ?? panelDragSessionRef.current;
+      if (held?.shell) {
+        endFullscreenLessonsDrag(held.shell, held.initialVideoWidthPercent);
+      }
+    },
+    [],
+  );
+
   const scheduleClickRelease = () => {
     if (!suppressClickRef.current) return;
     if (suppressClickTimerRef.current !== null) {
@@ -246,7 +253,8 @@ export function FullscreenLandscapeCurriculumPanel({
       100,
       Math.max(0, (deltaX / session.panelWidth) * 100),
     );
-    // Straight onto the player, a frame at a time (see writeVideoPaneWidth).
+    // Straight onto the player, a frame at a time: through state, every move
+    // of the pointer re-rendered the whole lesson workspace.
     pendingResizePercentRef.current =
       session.initialVideoWidthPercent +
       (100 - session.initialVideoWidthPercent) * (dismissPercent / 100);
@@ -256,7 +264,7 @@ export function FullscreenLandscapeCurriculumPanel({
       resizeFrameRef.current = null;
       const percent = pendingResizePercentRef.current;
       if (percent !== null && panelDragSessionRef.current) {
-        writeVideoPaneWidth(shell, percent);
+        applyFullscreenLessonsDrag(shell, percent);
       }
     });
   };
@@ -287,11 +295,19 @@ export function FullscreenLandscapeCurriculumPanel({
     event.stopPropagation();
     scheduleClickRelease();
     if (!cancelled && hasDismissIntent(dismissPercent, deltaX, velocityX)) {
+      // It slides on from where the finger left it.
+      if (session.shell) {
+        endFullscreenLessonsDrag(
+          session.shell,
+          session.initialVideoWidthPercent +
+            (100 - session.initialVideoWidthPercent) * (dismissPercent / 100),
+        );
+      }
       dismissPanel();
       return;
     }
     if (session.shell) {
-      writeVideoPaneWidth(session.shell, session.initialVideoWidthPercent);
+      endFullscreenLessonsDrag(session.shell, session.initialVideoWidthPercent);
     }
     settlePanel();
   };
@@ -352,7 +368,7 @@ export function FullscreenLandscapeCurriculumPanel({
       const percent = pendingResizePercentRef.current;
       const live = resizeSessionRef.current;
       if (percent === null || !live) return;
-      writeVideoPaneWidth(live.shell, percent);
+      applyFullscreenLessonsDrag(live.shell, percent);
     });
   };
 
@@ -389,18 +405,22 @@ export function FullscreenLandscapeCurriculumPanel({
       // Pointer capture may already be released after a browser gesture cancel.
     }
     if (cancelled) {
-      writeVideoPaneWidth(session.shell, session.initialVideoWidthPercent);
+      endFullscreenLessonsDrag(session.shell, session.initialVideoWidthPercent);
       onVideoWidthPercentChange(session.initialVideoWidthPercent);
       settlePanel();
       return;
     }
     const settledPercent = clampVideoWidthPercent(requestedVideoWidthPercent);
     if (hasDismissIntent(dismissPercent, dismissDistance, velocityX)) {
+      endFullscreenLessonsDrag(
+        session.shell,
+        Math.min(100, Math.max(settledPercent, requestedVideoWidthPercent)),
+      );
       onVideoWidthPercentChange(settledPercent);
       dismissPanel();
       return;
     }
-    writeVideoPaneWidth(session.shell, settledPercent);
+    endFullscreenLessonsDrag(session.shell, settledPercent);
     onVideoWidthPercentChange(settledPercent);
     settlePanel();
   };
@@ -436,8 +456,7 @@ export function FullscreenLandscapeCurriculumPanel({
       data-lesson-theme={lessonTheme}
       className={`relative z-20 h-full min-w-0 flex-1 touch-pan-y overflow-hidden rounded-(--control-radius-learning-panel,8px) bg-[color-mix(in_srgb,var(--surface)_91%,var(--canvas))] text-(--text) shadow-[-18px_0_40px_rgba(0,0,0,0.2)] will-change-transform [&_.learning-curriculum]:h-full [&_.learning-curriculum]:rounded-none [&_.learning-curriculum]:bg-[color-mix(in_srgb,var(--surface)_91%,var(--canvas))] [&_.learning-curriculum]:shadow-none ${motionMode === "settling" || motionMode === "dismissing" ? "transition-transform duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none" : "transition-none"}`}
       style={{
-        transform:
-          "translate3d(var(--learning-fullscreen-panel-offset-x, 0px), 0, 0)",
+        transform: FULLSCREEN_LESSONS_PANEL_TRANSFORM,
       }}
       data-learning-fullscreen-course-panel=""
       data-learning-swipe-ignore=""
