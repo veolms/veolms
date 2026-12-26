@@ -57,12 +57,51 @@
 		file_server
 	}
 
-	# Pages: the prerendered file when there is one, otherwise the app shell
-	# (the same rule as the hosted site's Worker).
+	# Pages: the prerendered file when there is one, otherwise a short link
+	# (docs/short-links.md), otherwise the app shell (the same rule as the
+	# hosted site's Worker).
 	handle {
 		root * /srv/web
 		header Cache-Control "no-cache"
-		try_files {path} {path}.html {path}/index.html /__spa-fallback.html
-		file_server
+		@page file {path} {path}.html {path}/index.html
+		handle @page {
+			rewrite * {file_match.relative}
+			file_server
+		}
+		@visit method GET HEAD
+		handle @visit {
+			reverse_proxy api:4000 {
+				rewrite /v1/links/open{uri}
+				header_up X-Forwarded-For {client_ip}
+				@link status 301 302
+				handle_response @link {
+					header Cache-Control "no-store"
+					redir {rp.header.Location} {rp.status_code}
+				}
+				handle_response {
+					rewrite * /__spa-fallback.html
+					file_server
+				}
+			}
+		}
+		handle {
+			rewrite * /__spa-fallback.html
+			file_server
+		}
+	}
+
+	# The API is down or restarting: pages still open.
+	handle_errors {
+		@page_without_api {
+			expression {err.status_code} in [502, 503, 504]
+			not path /v1/*
+		}
+		handle @page_without_api {
+			root * /srv/web
+			rewrite * /__spa-fallback.html
+			file_server {
+				status 200
+			}
+		}
 	}
 }

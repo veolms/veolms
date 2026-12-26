@@ -7,6 +7,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { httpError } from "../../lib/errors.ts";
 import type { LinksService } from "./links.service.ts";
+import { isPreviewAgent, visitLocation } from "./links.rules.ts";
 import { isVisitReportTrusted, VISIT_KEY_HEADER } from "./links.visit-key.ts";
 
 export function createLinksController({
@@ -68,6 +69,35 @@ export function createLinksController({
         `public, max-age=0, s-maxage=${edgeSeconds}`,
       );
       return { link };
+    },
+
+    /**
+     * Opens a link for a site with no Worker (Docker: deploy/Caddyfile).
+     * 404 lets the web server show the app instead.
+     */
+    async open(
+      request: FastifyRequest<{ Params: { "*": string } }>,
+      reply: FastifyReply,
+    ) {
+      // With a key only the Worker counts visits, and it opens links itself.
+      const link = visitKey
+        ? null
+        : await service.resolve(`/${request.params["*"]}`);
+      if (!link) throw httpError(404, "LINK_NOT_FOUND", "No link here.");
+      if (
+        request.method === "GET" &&
+        !isPreviewAgent(request.headers["user-agent"])
+      ) {
+        await service.recordVisit(link.id);
+      }
+      const queryAt = request.url.indexOf("?");
+      // shortcut: a rewrite link redirects, until something here proxies pages.
+      return reply
+        .header("Cache-Control", "no-store")
+        .redirect(
+          visitLocation(link, queryAt < 0 ? "" : request.url.slice(queryAt)),
+          link.redirectStatus,
+        );
     },
 
     /**
