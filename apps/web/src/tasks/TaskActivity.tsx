@@ -245,14 +245,14 @@ function CommentBox({ taskId }: { taskId: string }) {
     draft.hasText && !draft.uploading && !draft.failed && !add.isPending;
   const send = () => {
     if (!canSend) return;
-    add.mutate(
-      {
+    // A promise: `onSuccess` is not called once the panel moved on.
+    draft.clearOnceSent(
+      add.mutateAsync({
         content: draft.draft.markdown,
         ...(draft.attachmentIds.length
           ? { attachmentIds: draft.attachmentIds }
           : {}),
-      },
-      { onSuccess: () => draft.reset() },
+      }),
     );
   };
   return (

@@ -196,14 +196,14 @@ export function SupportReplyBox({
 
   const send = (close = false) => {
     if (!canSend) return;
-    post.mutate(
-      {
+    // A promise, not `onSuccess`: that is not called once the panel moved on.
+    draft.clearOnceSent(
+      post.mutateAsync({
         content: draft.draft.markdown,
         attachmentIds: draft.attachmentIds,
         internal: note,
         ...(close && closingStatus ? { status: closingStatus } : {}),
-      },
-      { onSuccess: () => draft.reset() },
+      }),
     );
   };
 

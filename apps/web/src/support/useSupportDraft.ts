@@ -55,6 +55,9 @@ export function useSupportDraft(
     createDiscussionDraft(initialMarkdown),
   );
   const [resetToken, setResetToken] = useState(0);
+  // The editor reads its text only when it mounts: what stays after a send
+  // is shown by giving it a new identity.
+  const [restoreToken, setRestoreToken] = useState(0);
   const [attachments, setAttachments] = useState<SupportDraftAttachment[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const uploads = useRef(new Map<string, AbortController>());
@@ -102,6 +105,8 @@ export function useSupportDraft(
   // state update (React runs those later, and twice in development).
   const latest = useRef(attachments);
   latest.current = attachments;
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
 
   const addAttachment = useCallback(
     (local: LocalComposerAttachment) => {
@@ -166,6 +171,48 @@ export function useSupportDraft(
     setNotice(null);
   }, []);
 
+  /**
+   * Takes what was sent out of the box once it is sent. Words and files added
+   * while it was on its way stay. A refused message stays as it is.
+   */
+  const clearOnceSent = useCallback(
+    (request: Promise<unknown>) => {
+      const sent = {
+        markdown: latestDraft.current.markdown,
+        files: latest.current,
+      };
+      request.then(
+        () => {
+          const now = latestDraft.current.markdown;
+          // Added to the end of what was sent: only the addition is left.
+          // Changed in any other way, the words stay as they stand.
+          const markdown =
+            now === sent.markdown
+              ? ""
+              : now.startsWith(sent.markdown)
+                ? now.slice(sent.markdown.length).trimStart()
+                : now;
+          const rest = latest.current.filter(
+            (item) => !sent.files.some((file) => file.id === item.id),
+          );
+          if (!markdown.trim() && rest.length === 0) {
+            reset();
+            return;
+          }
+          sent.files.forEach(revokeLocalAttachmentPreview);
+          latest.current = rest;
+          setAttachments(rest);
+          setDraft(createDiscussionDraft(markdown));
+          setRestoreToken((token) => token + 1);
+          setNotice(null);
+        },
+        // Why it was refused is said by whoever sent it.
+        () => {},
+      );
+    },
+    [reset],
+  );
+
   // Leaving the page stops what is still uploading and frees the previews.
   useEffect(
     () => () => {
@@ -181,6 +228,7 @@ export function useSupportDraft(
     draft,
     setDraft,
     resetToken,
+    restoreToken,
     attachments,
     notice,
     setNotice,
@@ -188,6 +236,7 @@ export function useSupportDraft(
     retryAttachment,
     removeAttachment,
     reset,
+    clearOnceSent,
     uploading,
     failed,
     hasText: hasDiscussionDraftContent(draft),
