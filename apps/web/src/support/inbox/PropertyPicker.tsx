@@ -241,7 +241,7 @@ export function PropertyPicker<Value extends string>({
                       ) : null}
                     </span>
                     {option.description ? (
-                      <span className="block truncate text-xs text-(--muted) in-data-active:text-(--text-secondary)">
+                      <span className="block text-xs wrap-break-word text-(--muted) in-data-active:text-(--text-secondary)">
                         {option.description}
                       </span>
                     ) : null}
