@@ -131,6 +131,14 @@ export interface OfflineDataProvider {
   ): Promise<{ blob: Blob; fileName: string } | null>;
 }
 
+/** One answer core's pages drew from, as kept on the device. */
+export interface OfflinePageAnswer {
+  key: string;
+  value: unknown;
+  /** When the server gave it, epoch milliseconds. */
+  savedAt: number;
+}
+
 /** Where the copy of a lesson kept on this device stands. */
 export type OfflineLessonState =
   "waiting" | "downloading" | "paused" | "failed" | "ready" | "expired";
