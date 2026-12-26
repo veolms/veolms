@@ -1573,6 +1573,7 @@ export function CoursesPage({
           >
             <DrawerContent
               keepMounted={keepMobileSheetBuilt}
+              glide
               ref={mobileSheetSizeRef}
               id="mobile-navigation-sheet"
               aria-labelledby="mobile-navigation-title"
