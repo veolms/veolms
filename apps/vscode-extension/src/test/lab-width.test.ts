@@ -74,6 +74,15 @@ describe("widening the lab panel", () => {
     assert.equal(t.state.kept.size, 0);
   });
 
+  it("a window too small to widen in does not count as done", async () => {
+    const t = setup();
+    await t.width.widen({ width: 290, windowWidth: 683 });
+    assert.deepEqual(t.ran, []);
+    assert.equal(t.state.kept.size, 0);
+    await t.width.widen(small);
+    assert.equal(t.ran.filter((c) => c === SIZE).length, 6);
+  });
+
   it("when a command fails, hides the small view, throws nothing and never tries again", async () => {
     const t = setup(memento(), SIZE);
     await t.width.widen(small);

@@ -518,7 +518,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
         // No editor changed, so the panel is told which lab it is for: it says why a run stopped.
         await strip.retarget(entryFile);
       }
-      // Set now, not when the editor's own look-up lands: the Lab view is hidden without it.
+      // Set now, not when the editor's own look-up lands: the lab's buttons and keys depend on it.
       await vscode.commands.executeCommand("setContext", id("inLab"), true);
     }
     await showStrip();
@@ -545,7 +545,7 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     // A lab on screen ends a quiz: the strip is the lab's again.
     labShown: async () => {
       quiz.end();
-      // Set now, not when the editor's own look-up lands: the Lab view is hidden without it.
+      // Set now, not when the editor's own look-up lands: the lab's buttons and keys depend on it.
       await vscode.commands.executeCommand("setContext", id("inLab"), true);
       await showStrip();
     },

@@ -39,10 +39,11 @@ export function createLabWidth(deps: {
     async widen(size: Size | undefined): Promise<void> {
       if (deps.state.get(done) || !size || !real(size)) return;
       const steps = widenSteps(size.width, size.windowWidth);
+      // A small window needs no press: a later, bigger one still may.
+      if (!steps) return;
       try {
         // Before the first press, so a failure is never tried again.
         await deps.state.update(done, true);
-        if (!steps) return;
         try {
           await making(true);
           await deps.run(`${id("room")}.focus`);
