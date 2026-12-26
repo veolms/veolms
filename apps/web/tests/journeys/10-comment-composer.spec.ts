@@ -862,11 +862,20 @@ test("a comment from before the update survives a full browser storage", async (
       JSON.stringify({ format: "markdown", markdown: text, plainText: text }),
     );
   }, course.slug);
-  for (const _time of ["first", "second"]) {
-    await page.reload();
+  const isThere = async () => {
     await openNewComment(page);
     await expect(newComment(page)).toContainText("Written before the update");
-  }
+  };
+  await page.reload();
+  await isThere();
+  // Another lesson and back, in the same page.
+  await lessonInList(page, 2).click();
+  await expect(page).toHaveURL(/lecture-2/u);
+  await lessonInList(page, 1).click();
+  await expect(page).toHaveURL(/lecture-1/u);
+  await isThere();
+  await page.reload();
+  await isThere();
 });
 
 test("a comment left half-written in a tab before drafts were kept per account is still there, once", async ({
