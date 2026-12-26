@@ -8,7 +8,7 @@ import {
 } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { ToastNotification } from "../ToastNotification";
+import { ToastNotification, type ToastMessage } from "../ToastNotification";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
@@ -99,7 +99,7 @@ export function ChatPage() {
   const myState = useUpdateMyChatState();
   const [panel, setPanel] = useState<ListPanel>("chats");
   const [drawer, setDrawer] = useState<Drawer | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
   // A file, photo or video saved from a chat: the browser often shows
   // nothing for a moment (a phone none at all), so say it has started.
   // Every download in chat is a link (bubbles, file cards, the viewer, which
