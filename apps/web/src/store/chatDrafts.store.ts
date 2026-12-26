@@ -12,10 +12,13 @@ const STORAGE_KEY = "veolms.chat.drafts";
 /** Who was picked with "@" in a draft: chat id -> [person id, name]. */
 const MENTIONS_KEY = "veolms.chat.draftMentions";
 const MAX_DRAFTS = 50;
-/** WhatsApp's message length: far past what can be sent, so a long text
-    being shortened is never cut by saving it. */
-export const CHAT_DRAFT_MAX_LENGTH = 65_536;
-const MAX_LENGTH = CHAT_DRAFT_MAX_LENGTH;
+/** WhatsApp's message length: a draft up to this is always stored whole. */
+const ALWAYS_STORED = 65_536;
+/**
+ * Longer drafts are stored whole while all drafts together stay under this.
+ * The browser gives the whole site about five million characters.
+ */
+const STORED_ROOM = 1_000_000;
 const WRITE_DELAY_MS = 400;
 
 let drafts: Map<string, string> | null = null;
@@ -58,14 +61,62 @@ function loadMentions(): Map<string, [string, string][]> {
   return mentioned;
 }
 
+/** Drafts stored shortened at the last save (whole only for this visit). */
+let shortened = new Set<string>();
+/** Said to the open message box; with none open, to the next one. */
+let shortenedUntold = false;
+let tellShortened: (() => void) | undefined;
+
+const shorten = (text: string) => text.slice(0, ALWAYS_STORED);
+
+/** Writes the drafts, and says when one did not fit whole. */
+function writeDrafts() {
+  const all = [...load()];
+  let room = all.reduce(
+    (left, [, text]) => left - Math.min(text.length, ALWAYS_STORED),
+    STORED_ROOM,
+  );
+  const cut = new Set<string>();
+  // Newest first: what is being typed is the last to be shortened.
+  const stored = all
+    .reverse()
+    .map(([roomId, text]): [string, string] => {
+      const extra = text.length - ALWAYS_STORED;
+      if (extra <= 0) return [roomId, text];
+      if (extra <= room) {
+        room -= extra;
+        return [roomId, text];
+      }
+      cut.add(roomId);
+      return [roomId, shorten(text)];
+    })
+    .reverse();
+  const write = (entries: [string, string][]) =>
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(entries)),
+    );
+  try {
+    write(stored);
+  } catch {
+    // The rest of the site has filled the storage: the long ones give way.
+    for (const [roomId, text] of stored) {
+      if (text.length > ALWAYS_STORED) cut.add(roomId);
+    }
+    write(stored.map(([roomId, text]) => [roomId, shorten(text)]));
+  }
+  const news = [...cut].some((roomId) => !shortened.has(roomId));
+  shortened = cut;
+  if (!news) return;
+  if (tellShortened) tellShortened();
+  else shortenedUntold = true;
+}
+
 function save() {
   clearTimeout(timer);
   timer = setTimeout(() => {
     try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(Object.fromEntries(load())),
-      );
+      writeDrafts();
       window.localStorage.setItem(
         MENTIONS_KEY,
         JSON.stringify(Object.fromEntries(loadMentions())),
@@ -93,7 +144,7 @@ export const chatDrafts = {
     } else {
       // Newest last; the oldest drafts go first past the limit.
       all.delete(roomId);
-      all.set(roomId, text.slice(0, MAX_LENGTH));
+      all.set(roomId, text);
       while (all.size > MAX_DRAFTS) {
         const oldest = all.keys().next().value;
         if (oldest === undefined) break;
@@ -125,6 +176,15 @@ export const chatDrafts = {
     arrivals.set(roomId, listener);
     return () => {
       if (arrivals.get(roomId) === listener) arrivals.delete(roomId);
+    };
+  },
+  /** Told when a draft was too long to be stored whole on this device. */
+  onShortened(listener: () => void) {
+    tellShortened = listener;
+    if (shortenedUntold) listener();
+    shortenedUntold = false;
+    return () => {
+      if (tellShortened === listener) tellShortened = undefined;
     };
   },
   mentions(roomId: string): [string, string][] {
@@ -174,6 +234,8 @@ export function forgetChatDrafts() {
   holdWhileUnsent();
   drafts = new Map();
   mentioned = new Map();
+  shortened = new Set();
+  shortenedUntold = false;
   try {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(MENTIONS_KEY);

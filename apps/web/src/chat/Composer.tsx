@@ -540,6 +540,16 @@ export const Composer = forwardRef<
     }
   }, [room.id, clearEmojiQuery]);
 
+  useEffect(
+    () =>
+      drafts.onShortened(() =>
+        onError(
+          "An unsent message is too long to keep on this device. Send or copy it before you close the app.",
+        ),
+      ),
+    [onError],
+  );
+
   // Text moved into this chat's draft while its box is open joins what is in
   // the box. During an edit it waits with the draft the edit put aside.
   useEffect(
