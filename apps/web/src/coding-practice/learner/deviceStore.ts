@@ -84,12 +84,22 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
   const text = JSON.stringify(draft);
   const account = key.slice(0, key.indexOf(":") + 1);
   const mine: IndexEntry[] = [{ id: key, size: text.length }];
+  const ownerless: IndexEntry[] = [];
   const others: IndexEntry[] = [];
-  for (const entry of readIndex()) {
-    if (entry.id === key) continue;
-    const theirs = entry.id.includes(":") && !entry.id.startsWith(account);
-    (theirs ? others : mine).push(entry);
+  const earlier = readIndex().filter((entry) => entry.id !== key);
+  for (const entry of earlier) {
+    if (!entry.id.includes(":")) ownerless.push(entry);
+    else (entry.id.startsWith(account) ? mine : others).push(entry);
   }
+  // Shown to nobody, so first out.
+  mine.push(...ownerless);
+  const removed: [string, string][] = [];
+  const drop = (entry: IndexEntry) => {
+    const name = DRAFT_PREFIX + entry.id;
+    const value = store.getItem(name);
+    if (value !== null) removed.push([name, value]);
+    store.removeItem(name);
+  };
   // Oldest out first, by count and by size.
   let total = mine.reduce((sum, entry) => sum + entry.size, 0);
   while (
@@ -98,19 +108,29 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
   ) {
     const dropped = mine.pop()!;
     total -= dropped.size;
-    store.removeItem(DRAFT_PREFIX + dropped.id);
+    drop(dropped);
   }
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (;;) {
     try {
       store.setItem(DRAFT_PREFIX + key, text);
-      writeIndex([...mine, ...others]);
+      // Newest first across accounts: that order says who gives room next.
+      const kept = new Set([...mine, ...others]);
+      writeIndex([mine[0]!, ...earlier.filter((entry) => kept.has(entry))]);
       return;
     } catch {
       // The browser has no room left: drop the oldest other draft and try
       // again, another account's only when this one has no more to give.
       const dropped = mine.length > 1 ? mine.pop() : others.pop();
-      if (!dropped) return;
-      store.removeItem(DRAFT_PREFIX + dropped.id);
+      if (!dropped) break;
+      drop(dropped);
+    }
+  }
+  // It fits nowhere (a huge paste): nobody's work is dropped for nothing.
+  for (const [name, value] of removed) {
+    try {
+      if (store.getItem(name) === null) store.setItem(name, value);
+    } catch {
+      /* another tab took the room; a smaller one may still fit */
     }
   }
 }

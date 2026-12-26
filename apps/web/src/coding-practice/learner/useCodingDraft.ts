@@ -105,28 +105,40 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   /** The server's copy as this device last had it (server clock). */
   const serverAt = useRef(initial.serverAt);
 
+  /**
+   * When this editor last gave its code to the device, taken or not: a full
+   * browser refuses it and keeps an older copy.
+   */
+  const keptAt = useRef(0);
   const keepOnDevice = useCallback(
-    (current: CodingFile[]) =>
-      preview ||
+    (current: CodingFile[]) => {
+      if (preview) return;
+      // An earlier editor's save may have been answered since this one opened.
+      const seen = readDeviceDraft(key)?.serverAt ?? 0;
+      serverAt.current = Math.max(serverAt.current, seen);
+      keptAt.current = Date.now();
       writeDeviceDraft(key, {
         versionId,
         files: editableOnly(current),
-        savedAt: Date.now(),
+        savedAt: keptAt.current,
         serverAt: serverAt.current || undefined,
-      }),
+      });
+    },
     [key, versionId, preview],
   );
 
-  // Kept on the device a moment after every change.
+  // Kept on the device a moment after every change. Only opening a question
+  // keeps nothing: that could put this copy over newer code of another tab.
   const deviceSaveWaits = useRef(false);
   useEffect(() => {
+    if (files === initial.files) return undefined;
     deviceSaveWaits.current = true;
     const timer = window.setTimeout(() => {
       deviceSaveWaits.current = false;
       keepOnDevice(files);
     }, DEVICE_SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [keepOnDevice, files]);
+  }, [keepOnDevice, files, initial]);
 
   // And on the server a few seconds after typing stops, so another device,
   // or this one after its storage was cleared, finds it too.
@@ -152,8 +164,20 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
         })
         .then(({ savedAt }) => {
           serverSnapshot.current = text;
-          serverAt.current = Date.parse(savedAt) || serverAt.current;
-          keepOnDevice(filesRef.current);
+          // Answers can come out of order: never back to an older one.
+          serverAt.current = Math.max(
+            serverAt.current,
+            Date.parse(savedAt) || 0,
+          );
+          // The question may have been left and opened again before this
+          // answer came: that newer code stays, as newer than the server's.
+          const kept = readDeviceDraft(key);
+          if (kept && kept.savedAt > keptAt.current)
+            writeDeviceDraft(key, {
+              ...kept,
+              serverAt: Math.max(kept.serverAt ?? 0, serverAt.current),
+            });
+          else keepOnDevice(filesRef.current);
           setSaveStatus(
             JSON.stringify(editableOnly(filesRef.current)) === text
               ? "saved"
@@ -171,7 +195,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
         });
     }, SERVER_SAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [assignmentId, versionId, files, keepOnDevice, preview, isMine]);
+  }, [assignmentId, versionId, files, key, keepOnDevice, preview, isMine]);
 
   const flushToServer = useCallback(() => {
     if (preview || !isMine()) return;
@@ -259,6 +283,10 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
     markSaved,
     saveStatus,
     fromOlderVersion,
-    dismissOlderVersion: () => setFromOlderVersion(false),
+    /** Kept as code for this version, so the notice does not come back. */
+    dismissOlderVersion: () => {
+      setFromOlderVersion(false);
+      keepOnDevice(filesRef.current);
+    },
   };
 }

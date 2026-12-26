@@ -329,3 +329,127 @@ test("code typed just before leaving is kept when the server cannot be reached",
   await openQuestion(page, path);
   await expect(editor(page)).toContainText("return n * 2; // last");
 });
+
+test("code kept through an update of the question is not asked about again", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("keepsmycode");
+  await academy.giveCourse(learner, course);
+  await refuseDrafts(page);
+  const updated = page.getByText("This exercise was updated.");
+
+  await openQuestion(page, path);
+  await writeCode(page, "function double(n) {\n  return n; // mine\n}");
+  // Longer than the wait before code is kept on this device.
+  await page.waitForTimeout(1_000);
+  await page.goto("/");
+  // As if it was written before the teacher changed the question.
+  await page.evaluate(() => {
+    for (const name of Object.keys(localStorage)) {
+      const kept = localStorage.getItem(name)!;
+      if (kept.includes("// mine"))
+        localStorage.setItem(
+          name,
+          JSON.stringify({ ...JSON.parse(kept), versionId: "an-older-one" }),
+        );
+    }
+  });
+
+  await openQuestion(page, path);
+  await expect(updated).toBeVisible();
+  await page.getByRole("button", { name: "Keep my code" }).click();
+  await expect(updated).toHaveCount(0);
+
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// mine");
+  await expect(updated).toHaveCount(0);
+});
+
+test("a late answer to an earlier save never puts older code over newer code", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("lateanswer");
+  await academy.giveCourse(learner, course);
+  // The first save works. The second reaches the server and its answer waits;
+  // later ones fail.
+  await page.addInitScript(() => {
+    const send = window.fetch;
+    window.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      if (request.method !== "PUT" || !request.url.endsWith("/draft"))
+        return send(input, init);
+      const saves = Number(sessionStorage.getItem("saves") ?? 0) + 1;
+      sessionStorage.setItem("saves", String(saves));
+      if (saves > 2) throw new TypeError("Failed to fetch");
+      const reply = await send(input, init);
+      if (saves === 2)
+        await new Promise((go) => window.addEventListener("late-answer", go));
+      return reply;
+    };
+  });
+
+  await openQuestion(page, path);
+  const saved = draftSaved(page);
+  await writeCode(page, "function double(n) {\n  return 0; // first\n}");
+  expect((await saved).ok()).toBe(true);
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// first");
+  const reached = draftSaved(page);
+  await writeCode(page, "function double(n) {\n  return n; // older\n}");
+  expect((await reached).ok()).toBe(true);
+  // Left and opened again without a reload, so the first answer still counts.
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await page.getByRole("link", { name: /: Double it$/u }).click();
+  await expect(editor(page)).toContainText("// older");
+  await writeCode(page, "function double(n) {\n  return n * 2; // newer\n}");
+  // Longer than the wait before code is kept on this device.
+  await page.waitForTimeout(1_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("late-answer")));
+  await page.waitForTimeout(1_000);
+
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// newer");
+});
+
+test("the newest code comes back from the server when this browser is full", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("fullbrowser");
+  await academy.giveCourse(learner, course);
+
+  await openQuestion(page, path);
+  const older = draftSaved(page);
+  await writeCode(page, "function double(n) {\n  return n; // older\n}");
+  expect((await older).ok()).toBe(true);
+  // Longer than the wait before code is kept on this device.
+  await page.waitForTimeout(1_000);
+  await page.evaluate(() => {
+    for (let size = 1_000_000, n = 0; size >= 1; n += 1) {
+      try {
+        localStorage.setItem(`filler-${n}`, "x".repeat(size));
+      } catch {
+        size = Math.floor(size / 2);
+      }
+    }
+  });
+  const newer = draftSaved(page);
+  await writeCode(
+    page,
+    `function double(n) {\n  return n * 2; // newer\n}\n// ${"long ".repeat(400)}`,
+  );
+  expect((await newer).ok()).toBe(true);
+  await page.waitForTimeout(1_000);
+
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// newer");
+});
