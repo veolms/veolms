@@ -6,6 +6,10 @@
      phone in dark mode (24 Nov 2026). Without this the base `:root` rule
      left light palettes at `color-scheme: dark`. */
   color-scheme: only light;
+  /* Dark enough to read on white. The base `:root` values are the dark ones,
+     and only graphite's file, loaded for some sessions, replaced them. */
+  --success: #16803b;
+  --danger: #c0263e;
   /* Some palettes only customize their core light surfaces. Keep those
      palettes from inheriting the card materials declared by their dark
      counterpart while allowing explicit light card tokens to win. */

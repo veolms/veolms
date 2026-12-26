@@ -1,5 +1,6 @@
 import {
   canKeepChatMedia,
+  chatMediaGeneration,
   chatMediaKey,
   dropChatMedia,
   holdChatMedia,
@@ -31,12 +32,25 @@ const UPLOAD_ID =
   /\/chat\/uploads\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?=[/?#]|$)/i;
 
 /** The upload a chat file's address points at, or null (a local copy). */
-export function chatUploadIdOf(src: string): string | null {
+export function chatFileIdIn(src: string): string | null {
   if (!src || src.startsWith("blob:") || src.startsWith("data:")) return null;
-  if (!canKeepChatMedia()) return null;
   // A CDN link (`?t=`) stands for the API path it came with.
   const path = chatService.apiPathOf(src) ?? src;
   return UPLOAD_ID.exec(path)?.[1] ?? null;
+}
+
+/** The same, on a device that can keep files; null on one that cannot. */
+export function chatUploadIdOf(src: string): string | null {
+  return canKeepChatMedia() ? chatFileIdIn(src) : null;
+}
+
+/**
+ * The upload whose photo this page can show from its own copy: kept on the
+ * device, or (a device that cannot keep files) just sent from here.
+ */
+export function chatPhotoIdOf(src: string): string | null {
+  const id = chatFileIdIn(src);
+  return id && (canKeepChatMedia() || peekShown("image", id)) ? id : null;
 }
 
 const uploadRef = (uploadId: string) => ({
@@ -127,6 +141,27 @@ function adopt(key: string, blob: Blob): MediaHandle {
   return retain(entry);
 }
 
+/**
+ * A photo just uploaded from here is that upload's photo from now on: it is
+ * shown from these bytes, nothing is downloaded. In memory only; see
+ * `sentPhotoKeeper`.
+ */
+export function adoptSentPhoto(uploadId: string, blob: Blob): void {
+  adopt(chatMediaKey("image", uploadId), blob).release();
+}
+
+/**
+ * Asked as a send starts; called once the server has the message, to keep a
+ * photo on this device unless it was cleared of chat media meanwhile.
+ */
+export function sentPhotoKeeper(): (uploadId: string, blob: Blob) => void {
+  const since = chatMediaGeneration();
+  return (uploadId, blob) => {
+    const type = blob.type || "image/*";
+    void keepChatMedia("image", uploadId, blob, type, since);
+  };
+}
+
 /** A file that could not be shown: forgotten here and on the device. */
 export function discardShown(kind: ChatMediaKind, uploadId: string): void {
   const key = chatMediaKey(kind, uploadId);
@@ -171,13 +206,15 @@ export async function openKept(
 }
 
 async function downloadPhoto(uploadId: string): Promise<Blob | null> {
+  const since = chatMediaGeneration();
   try {
     const response = await chatService.openFile(uploadRef(uploadId));
     const blob = await response.blob();
     if (blob.size === 0 || (blob.type && !blob.type.startsWith("image/"))) {
       return null;
     }
-    void keepChatMedia("image", uploadId, blob, blob.type || "image/*");
+    const type = blob.type || "image/*";
+    void keepChatMedia("image", uploadId, blob, type, since);
     return blob;
   } catch {
     return null;

@@ -268,6 +268,7 @@ export function SupportReplyBox({
         }
         minHeightClassName="min-h-24"
         className={note ? "ring-amber-400/40" : ""}
+        onSend={() => send(false)}
         actions={
           <>
             {staff && !note && closingStatus ? (

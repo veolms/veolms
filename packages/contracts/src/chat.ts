@@ -673,11 +673,22 @@ export const chatReactionRequestSchema = z.strictObject({
 /** WhatsApp's limits: up to 5 chats at once; we take 10 messages at a time. */
 export const CHAT_FORWARD_MAX_CHATS = 5;
 export const CHAT_FORWARD_MAX_MESSAGES = 10;
-export const chatForwardRequestSchema = z.strictObject({
-  fromRoomId: z.uuid(),
-  seqs: z.array(seqSchema).min(1).max(CHAT_FORWARD_MAX_MESSAGES),
-  toRoomIds: z.array(z.uuid()).min(1).max(CHAT_FORWARD_MAX_CHATS),
-});
+export const chatForwardRequestSchema = z
+  .strictObject({
+    fromRoomId: z.uuid(),
+    seqs: z.array(seqSchema).min(1).max(CHAT_FORWARD_MAX_MESSAGES),
+    toRoomIds: z.array(z.uuid()).min(1).max(CHAT_FORWARD_MAX_CHATS),
+    /** Only these files of the one message, as picked in the media viewer. */
+    attachmentIds: z
+      .array(z.uuid())
+      .min(1)
+      .max(CHAT_MAX_ATTACHMENTS_PER_MESSAGE)
+      .optional(),
+  })
+  .refine((input) => !input.attachmentIds || input.seqs.length === 1, {
+    path: ["attachmentIds"],
+    message: "Files are picked from one message at a time.",
+  });
 export type ChatForwardRequest = z.infer<typeof chatForwardRequestSchema>;
 export const chatForwardResponseSchema = z.object({
   /** Per chat: how many were sent, and why it stopped if it did. */

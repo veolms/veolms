@@ -564,6 +564,8 @@ export function createMessagesService(runtime: ChatRuntime) {
      */
     async forward(userId: string, input: ChatForwardRequest) {
       await views.assertCanRead(database, userId, input.fromRoomId);
+      // The files picked in the media viewer; without them, all go.
+      const only = input.attachmentIds && new Set(input.attachmentIds);
       const rows = [];
       for (const seq of [...new Set(input.seqs)].sort((a, b) => a - b)) {
         const row = await repository.findMessage(
@@ -572,12 +574,14 @@ export function createMessagesService(runtime: ChatRuntime) {
           seq,
         );
         // Files the sender deleted to free space do not go along.
-        const files = (row?.attachments ?? []).filter((a) => !a.removed);
+        const files = (row?.attachments ?? []).filter(
+          (a) => !a.removed && (!only || only.has(a.id)),
+        );
         if (
           row &&
           row.kind === "text" &&
           !row.deleted_at &&
-          (row.body || files.length > 0)
+          (only ? files.length > 0 : row.body || files.length > 0)
         ) {
           rows.push({ ...row, attachments: files });
         }
