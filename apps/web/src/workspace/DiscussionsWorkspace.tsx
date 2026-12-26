@@ -3351,11 +3351,19 @@ export function DiscussionsWorkspace({
 
                 if (!isActivePanel) {
                   return isAdjacentPanel ? (
-                    <DiscussionWorkspaceSkeletonList
-                      mode="preview"
-                      variant={panelTab}
-                      previewCount={cards.length}
-                    />
+                    // In the same boxes as the list it stands for.
+                    <div className="discussion-hub__layout">
+                      <div className="discussion-hub__feed">
+                        <div className="discussion-hub__thread-list">
+                          <DiscussionWorkspaceSkeletonList
+                            mode="preview"
+                            variant={panelTab}
+                            previewCount={cards.length}
+                            withinFeed
+                          />
+                        </div>
+                      </div>
+                    </div>
                   ) : (
                     <div
                       className="discussion-hub__layout"
