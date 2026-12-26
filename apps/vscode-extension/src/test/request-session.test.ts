@@ -42,16 +42,15 @@ describe("request session: the learner's server is stopped when", () => {
     t.s.check();
     assert.deepEqual(t.calls, ["stopOn check"]);
   });
-  it("the lab on screen changes, focus ends or the terminal closes", () => {
+  it("moving to another lab still stops the server", () => {
     const t = setup();
     t.s.retarget();
-    t.s.leaveFocus();
+    assert.deepEqual(t.calls, ["stopOn retarget"]);
+  });
+  it("the terminal closes", () => {
+    const t = setup();
     t.s.terminalClosed();
-    assert.deepEqual(t.calls, [
-      "stopOn retarget",
-      "stopOn leaveFocus",
-      "stopOn terminalClosed",
-    ]);
+    assert.deepEqual(t.calls, ["stopOn terminalClosed"]);
   });
   it("the account changes: server stopped, typed text and reply gone", async () => {
     const t = setup(running);

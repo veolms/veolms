@@ -50,7 +50,6 @@ it("a notes tab brought back after a restart reads the same notes again", async 
         },
         tryIt: async () => undefined,
       },
-      focus: { leave: async () => {} },
       endQuiz: () => false,
       registerExamples: () => {},
       showInfo: () => {},

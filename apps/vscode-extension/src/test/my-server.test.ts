@@ -86,12 +86,7 @@ describe("my server", () => {
       await cleanup();
     }
   });
-  for (const ev of [
-    "check",
-    "retarget",
-    "leaveFocus",
-    "terminalClosed",
-  ] as const)
+  for (const ev of ["check", "retarget", "terminalClosed"] as const)
     it(`stopOn(${ev}) frees the port`, async () => {
       const { ms, lab, cleanup } = await setup();
       try {

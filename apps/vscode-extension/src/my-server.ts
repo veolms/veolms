@@ -96,7 +96,7 @@ export function createMyServer(deps: Deps) {
       });
     },
     stop: () => stop(),
-    stopOn(event: "check" | "retarget" | "leaveFocus" | "terminalClosed") {
+    stopOn(event: "check" | "retarget" | "terminalClosed") {
       stop(
         event === "check" && st.running
           ? "Your server was stopped for the check."

@@ -60,7 +60,7 @@
           "id": "veolms.strip",
           "name": "Lab",
           "type": "webview",
-          "when": "(veolms.focus || veolms.inLab) && !veolms.inQuiz"
+          "when": "veolms.inLab && !veolms.inQuiz"
         }
       ],
       "veolms-quiz": [
@@ -281,17 +281,6 @@
         "title": "Run with Node",
         "category": "VeoLMS",
         "icon": "$(play)"
-      },
-      {
-        "command": "veolms.enterFocus",
-        "title": "Focus on this lab",
-        "category": "VeoLMS"
-      },
-      {
-        "command": "veolms.leaveFocus",
-        "title": "Leave focus",
-        "category": "VeoLMS",
-        "icon": "$(screen-normal)"
       }
     ],
     "keybindings": [
@@ -330,11 +319,6 @@
         "key": "4",
         "args": 3,
         "when": "veolms.inQuiz && resourceScheme == veolms-quiz && editorTextFocus"
-      },
-      {
-        "command": "veolms.leaveFocus",
-        "key": "escape escape",
-        "when": "veolms.focus && editorTextFocus && !findWidgetVisible && !suggestWidgetVisible && !parameterHintsVisible && !renameInputVisible && !inSnippetMode && !editorHasMultipleSelections && !editorHasSelection && !inlineSuggestionVisible && !referenceSearchVisible && !testing.isPeekVisible && !editorHoverVisible && !notificationToastsVisible && !markersNavigationVisible && !breakpointWidgetVisible && !exceptionWidgetVisible && !linkedEditingInputVisible && !terminalFocus && !inQuickOpen"
       }
     ],
     "menus": {
@@ -422,14 +406,6 @@
         {
           "command": "veolms.runFile",
           "when": "veolms.runnable && !veolms.inLab && !veolms.paused"
-        },
-        {
-          "command": "veolms.enterFocus",
-          "when": "veolms.inLab && !veolms.focus && !veolms.paused"
-        },
-        {
-          "command": "veolms.leaveFocus",
-          "when": "veolms.focus && !veolms.paused"
         }
       ],
       "view/title": [
@@ -468,11 +444,6 @@
         {
           "command": "veolms.runCheck",
           "when": "veolms.inLab",
-          "group": "navigation"
-        },
-        {
-          "command": "veolms.leaveFocus",
-          "when": "veolms.focus",
           "group": "navigation"
         }
       ],

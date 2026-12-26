@@ -532,7 +532,7 @@ export function createStripView(deps: StripDeps) {
         await render();
       }
     } else if (m.type === "lessons") {
-      await vscode.commands.executeCommand(id("leaveFocus"));
+      void deps.tips.done("lessons").then(() => render());
       await vscode.commands.executeCommand(id("showView"));
     } else if (m.type === "output") {
       await vscode.commands.executeCommand(id("showOutput"));
@@ -653,8 +653,6 @@ export function createStripView(deps: StripDeps) {
     },
     /** Run & check starts the lab's program: the learner's own server must be down. */
     beforeProgram: () => requests.check(),
-    /** Focus mode ended. */
-    leaveFocus: () => requests.leaveFocus(),
     /** Our terminal was closed. */
     terminalClosed: () => requests.terminalClosed(),
     /** The lab's checks arrived: show them if that lab is the one on screen. */

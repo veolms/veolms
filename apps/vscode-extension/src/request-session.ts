@@ -78,7 +78,6 @@ export function createRequestSession(deps: {
     },
     check: () => deps.server.stopOn("check"),
     retarget: () => deps.server.stopOn("retarget"),
-    leaveFocus: () => deps.server.stopOn("leaveFocus"),
     terminalClosed: () => deps.server.stopOn("terminalClosed"),
     accountChanged() {
       generation++;

@@ -70,8 +70,8 @@ export interface LabsDeps {
   fileTerminal: Pick<CheckTerminal, "show" | "clear" | "runProgram">;
   /** What Run & check needs from outside; the lab's own files come from here. */
   check: Omit<RunCheckDeps, "saveFiles" | "readFiles">;
-  /** Focus mode: hide the clutter once the lab's file is open. */
-  enterFocus(lab: { folder: string; files: string[] }): Promise<void>;
+  /** The lab's file is open: the Lab view comes up for it. */
+  labShown(): Promise<void>;
   /** A lab's checks were downloaded on open: the strip can show its task now. */
   suiteReady?(labKey: string): void;
   /** A lab was opened: remembered so Continue can offer it. */
@@ -493,10 +493,7 @@ export function createLabs(deps: LabsDeps) {
               );
           },
         });
-        await deps.enterFocus({
-          folder: lab.folder,
-          files: Object.keys(state.files).map((f) => join(lab.folder, f)),
-        });
+        await deps.labShown();
         // Remembering is quiet: the lab is open already, so a failure here is not the learner's problem.
         try {
           const title = labLocations(

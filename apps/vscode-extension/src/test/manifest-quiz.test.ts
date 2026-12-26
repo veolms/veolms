@@ -104,10 +104,7 @@ describe("quiz in the manifest", () => {
       assert.equal(quiz.name, "Quiz");
       assert.equal(quiz.when, `${own}.inQuiz`);
       assert.equal(lab.id, `${own}.strip`);
-      assert.equal(
-        lab.when,
-        `(${own}.focus || ${own}.inLab) && !${own}.inQuiz`,
-      );
+      assert.equal(lab.when, `${own}.inLab && !${own}.inQuiz`);
     }
   });
 });

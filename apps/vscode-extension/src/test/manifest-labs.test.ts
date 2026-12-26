@@ -96,45 +96,11 @@ describe("lab commands in the manifest", () => {
     assert.equal(cmd.icon, "$(play)");
   });
 
-  it("Esc Esc leaves focus only when Esc has no other job", () => {
-    const [key] = pro.contributes.keybindings.filter(
-      (k: any) => k.command === "procodrr.leaveFocus",
+  it("has no focus mode: no command, no Esc Esc, nothing on a title bar", () => {
+    assert.doesNotMatch(
+      JSON.stringify(pro.contributes),
+      /enterFocus|leaveFocus|escape escape|procodrr\.focus\b/,
     );
-    assert.equal(key.key, "escape escape");
-    for (const part of [
-      "procodrr.focus",
-      "!findWidgetVisible",
-      "!suggestWidgetVisible",
-      "!parameterHintsVisible",
-      "!renameInputVisible",
-      "!inSnippetMode",
-      "!editorHasMultipleSelections",
-      "!terminalFocus",
-      "!inQuickOpen",
-    ])
-      assert.ok(key.when.split(" && ").includes(part), part);
-  });
-
-  it("Esc Esc gives way to every Esc job of VS Code's own", () => {
-    // An extension chord takes the first Esc whenever its when holds (keybindingResolver.resolve),
-    // so each of these keys must switch the chord off.
-    const [key] = pro.contributes.keybindings.filter(
-      (k: any) => k.command === "procodrr.leaveFocus",
-    );
-    for (const part of [
-      "editorTextFocus",
-      "!editorHasSelection",
-      "!inlineSuggestionVisible",
-      "!referenceSearchVisible",
-      "!testing.isPeekVisible",
-      "!editorHoverVisible",
-      "!notificationToastsVisible",
-      "!markersNavigationVisible",
-      "!breakpointWidgetVisible",
-      "!exceptionWidgetVisible",
-      "!linkedEditingInputVisible",
-    ])
-      assert.ok(key.when.split(" && ").includes(part), part);
   });
 
   it("keeps the commands that need arguments out of the Command Palette", () => {

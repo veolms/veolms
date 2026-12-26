@@ -15,12 +15,7 @@ import { after, beforeEach, describe, it } from "node:test";
 import { ApiError, WrongAccountError } from "../api.ts";
 import { sha256 } from "../local-fs.ts";
 import { collectCodeBlocks } from "../quiz-examples.ts";
-import {
-  createNotes,
-  noteFileName,
-  SAVED_COPY_LINE,
-  startReading,
-} from "../notes.ts";
+import { createNotes, noteFileName, SAVED_COPY_LINE } from "../notes.ts";
 import { parseTryLink } from "../try-link.ts";
 import { lessonNoteDocSchema } from "@veolms/contracts";
 import { noteToMarkdown } from "@veolms/lesson-notes";
@@ -513,48 +508,6 @@ describe("a note's file name", () => {
     assert.equal(noteFileName(""), "Notes");
     assert.equal(noteFileName(' /\\:*?"<>| '), "Notes");
     assert.equal(noteFileName("x".repeat(200)).length, 60);
-  });
-});
-
-describe("opening the reading view", () => {
-  const fake = (quiz: boolean, leave?: () => Promise<void>) => {
-    const calls: string[] = [];
-    return {
-      calls,
-      deps: {
-        endQuiz: () => {
-          calls.push("endQuiz");
-          return quiz;
-        },
-        focus: {
-          leave:
-            leave ??
-            (async () => {
-              calls.push("leave");
-            }),
-        },
-        log: (line: string) => calls.push(`log ${line}`),
-      },
-    };
-  };
-
-  it("ends a quiz on screen together with the focus mode that quiz set up", async () => {
-    const t = fake(true);
-    await startReading(t.deps);
-    assert.deepEqual(t.calls, ["endQuiz", "leave"]);
-  });
-
-  it("leaves the focus mode of a lab alone", async () => {
-    const t = fake(false);
-    await startReading(t.deps);
-    assert.deepEqual(t.calls, ["endQuiz"]);
-  });
-
-  it("still lets the notes open when focus mode could not be left", async () => {
-    const t = fake(true, () => Promise.reject(new Error("no")));
-    await startReading(t.deps);
-    assert.equal(t.calls[0], "endQuiz");
-    assert.match(t.calls[1]!, /^log .*no/);
   });
 });
 

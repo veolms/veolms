@@ -14,7 +14,7 @@ import { createAttempts } from "./attempts.ts";
 import { createCheckMarks } from "./check-marks.ts";
 import { createMarksPort } from "./check-marks-port.ts";
 import { createCheckTerminal, type TerminalLab } from "./check-terminal.ts";
-import { columnOf, createFocusMode, normPath } from "./focus-mode.ts";
+import { columnOf, restoreFocusLeftOver } from "./focus-mode.ts";
 import { createLazyTerminal } from "./lazy-terminal.ts";
 import { createMyServer, type MyServer } from "./my-server.ts";
 import { freePort } from "./run-check.ts";
@@ -530,9 +530,11 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     fileTerminal,
     openRunTests: (args) => panel.open(args),
     // A lab on screen ends a quiz: the strip is the lab's again.
-    enterFocus: (lab) => {
+    labShown: async () => {
       quiz.end();
-      return focus.enter(lab);
+      // Set now, not when the editor's own look-up lands: the Lab view is hidden without it.
+      await vscode.commands.executeCommand("setContext", id("inLab"), true);
+      await showStrip();
     },
     suiteReady: (labKey) => stripRef.refresh?.(labKey),
     opened: (site, account, item) => void remember(site, account, item),
@@ -883,102 +885,6 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
         labs.showStatusFor(`${found.state.site}|${found.state.assignmentId}`);
     }),
   );
-  const focusItem = vscode.window.createStatusBarItem(
-    vscode.StatusBarAlignment.Left,
-    -2,
-  );
-  focusItem.text = "$(screen-normal) Leave focus";
-  focusItem.tooltip = "Leave focus (Esc twice)";
-  focusItem.command = id("leaveFocus");
-  const focus = createFocusMode({
-    commands: vscode.commands,
-    state: context.globalState,
-    tabs: {
-      open: () =>
-        vscode.window.tabGroups.all.flatMap((g) =>
-          g.tabs.flatMap((t) =>
-            // Only real files: untitled, git: and settings tabs are neither saved nor closed.
-            t.input instanceof vscode.TabInputText &&
-            t.input.uri.scheme === "file"
-              ? [
-                  {
-                    path: t.input.uri.fsPath,
-                    dirty: t.isDirty,
-                    active: g.isActive && t.isActive,
-                  },
-                ]
-              : [],
-          ),
-        ),
-      close: async (paths) => {
-        const wanted = new Set(paths.map((p) => normPath(p)));
-        const tabs = vscode.window.tabGroups.all
-          .flatMap((g) => g.tabs)
-          .filter(
-            (t) =>
-              t.input instanceof vscode.TabInputText &&
-              t.input.uri.scheme === "file" &&
-              !t.isDirty &&
-              wanted.has(normPath(t.input.uri.fsPath)),
-          );
-        await vscode.window.tabGroups.close(tabs);
-      },
-      closeCompares: async (paths) => {
-        const wanted = new Set(paths.map((p) => normPath(p)));
-        const schemes = [answerDocs.scheme, `${FLAVOUR.name}-attempt`];
-        await vscode.window.tabGroups.close(
-          vscode.window.tabGroups.all
-            .flatMap((g) => g.tabs)
-            .filter(
-              (t) =>
-                t.input instanceof vscode.TabInputTextDiff &&
-                !t.isDirty &&
-                schemes.includes(t.input.original.scheme) &&
-                wanted.has(normPath(t.input.modified.fsPath)),
-            ),
-        );
-      },
-      show: async (paths, active) => {
-        for (const p of paths)
-          if (p !== active)
-            await vscode.window.showTextDocument(vscode.Uri.file(p), {
-              preview: false,
-              preserveFocus: true,
-            });
-        if (active)
-          await vscode.window.showTextDocument(vscode.Uri.file(active), {
-            preview: false,
-          });
-      },
-    },
-    activityBar: {
-      saved: () =>
-        vscode.workspace
-          .getConfiguration("workbench")
-          .inspect("activityBar.location")?.globalValue,
-      // Global, never Workspace: that would write .vscode/settings.json into the lab folder.
-      set: async (value) => {
-        await vscode.workspace
-          .getConfiguration("workbench")
-          .update(
-            "activityBar.location",
-            value,
-            vscode.ConfigurationTarget.Global,
-          );
-      },
-    },
-    folders: () =>
-      (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
-    status: {
-      show: () => focusItem.show(),
-      hide: () => {
-        focusItem.hide();
-        // Focus ended (any way out): the learner's server goes with it.
-        strip.leaveFocus();
-      },
-    },
-    reveal: showStrip,
-  });
   // A quiz's run output sits beside the question, so the Quiz tab with the choices stays up.
   // Kept with the folder: another window must not use it up.
   const windowState = vscode.workspace.workspaceFolders
@@ -1010,7 +916,6 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     who: (site) => tokens.account(site),
     model,
     strip,
-    focus,
     tips,
     terminal: {
       ...quizTerminal,
@@ -1038,7 +943,6 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   });
   const notesView = createNotesView({
     notes,
-    focus,
     opened: (site, account, item) => void remember(site, account, item),
     who: (site) => tokens.account(site),
     endQuiz: () => quiz.end(),
@@ -1047,10 +951,41 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     showError,
     log: (line) => output.appendLine(line),
   });
-  context.subscriptions.push(focusItem, quiz.register(), notesView.register());
+  context.subscriptions.push(quiz.register(), notesView.register());
   try {
     // Before labs.resume(), so a resumed openLab cannot race the restore.
-    await focus.restoreIfLeftOpen();
+    await restoreFocusLeftOver({
+      commands: vscode.commands,
+      state: context.globalState,
+      tabs: {
+        show: async (paths, active) => {
+          for (const p of paths)
+            if (p !== active)
+              await vscode.window.showTextDocument(vscode.Uri.file(p), {
+                preview: false,
+                preserveFocus: true,
+              });
+          if (active)
+            await vscode.window.showTextDocument(vscode.Uri.file(active), {
+              preview: false,
+            });
+        },
+      },
+      activityBar: {
+        // Global, never Workspace: that would write .vscode/settings.json into the lab folder.
+        set: async (value) => {
+          await vscode.workspace
+            .getConfiguration("workbench")
+            .update(
+              "activityBar.location",
+              value,
+              vscode.ConfigurationTarget.Global,
+            );
+        },
+      },
+      folders: () =>
+        (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+    });
   } catch (error) {
     output.appendLine(
       `Could not restore the layout after focus mode: ${String(error)}`,
@@ -1203,32 +1138,10 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     vscode.commands.registerCommand(id("runCheck"), labs.runCheck),
     vscode.commands.registerCommand(id("showOutput"), () => terminal.show()),
     vscode.commands.registerCommand(id("attempts"), () => strip.pickAttempt()),
-    vscode.commands.registerCommand(id("enterFocus"), async () => {
-      const file = vscode.window.activeTextEditor?.document.uri;
-      const found =
-        file?.scheme === "file"
-          ? await labs.labForFile(file.fsPath)
-          : undefined;
-      if (found) {
-        quiz.end();
-        await focus.enter({
-          folder: found.folder,
-          files: Object.keys(found.state.files).map((f) =>
-            join(found.folder, f),
-          ),
-        });
-      }
-    }),
     vscode.commands.registerCommand(id("showTips"), async () => {
       await tips.again();
       strip.redraw();
       quiz.redraw();
-    }),
-    vscode.commands.registerCommand(id("leaveFocus"), async () => {
-      // Here, not where focus ends: restoring the layout after a reload is not the learner leaving.
-      void tips.done("lessons").then(strip.redraw);
-      quiz.end();
-      await focus.leave();
     }),
     { dispose: () => terminal.dispose() },
     { dispose: () => quizTerminal.dispose() },
