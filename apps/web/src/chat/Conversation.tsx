@@ -23,6 +23,7 @@ import type {
   ChatAttachment,
   ChatMessage,
   ChatRoomDetail,
+  TaskUpdateRequest,
 } from "@veolms/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -106,6 +107,8 @@ import { VoiceMiniBar } from "./VoiceMiniBar";
 import { clearActiveVoice } from "./voicePlayback";
 import { ForwardDialog as ForwardTaskDialog } from "../tasks/ForwardDialog";
 import { MessageTaskDialog } from "../tasks/MessageTaskDialog";
+import { TaskEditDialog } from "../tasks/TaskEditDialog";
+import type { ToastMessage } from "../ToastNotification";
 import { useUpdateAnyTask } from "../services/tasks";
 import { MessageMenu, type MessageAction } from "./MessageMenu";
 import type { DraftChatPerson } from "./useStartDirectChat";
@@ -164,6 +167,7 @@ type DialogState =
   | { kind: "react"; message: ChatMessage }
   | { kind: "task"; message: ChatMessage }
   | { kind: "task-forward"; message: ChatMessage }
+  | { kind: "task-edit"; taskId: string }
   | { kind: "clear-chat"; mode: "clear" | "delete" }
   | { kind: "mute" }
   | null;
@@ -198,7 +202,7 @@ export function Conversation({
   onOpenChat: (roomId: string) => void;
   /** Message: your chat with them, or a draft chat, at once. */
   onMessagePerson: (person: DraftChatPerson) => void;
-  onToast: (message: string) => void;
+  onToast: (message: ToastMessage) => void;
   focusComposerToken: number;
   pendingDropFiles?: { files: File[]; token: number } | null;
   onConsumePendingDropFiles?: () => void;
@@ -576,6 +580,32 @@ export function Conversation({
   };
 
   const fail = (error: unknown) => onToast(getApiError(error).message);
+  /** Changes a message's task; with `offer`, says so with an Undo. */
+  const changeTask = (
+    taskId: string,
+    body: TaskUpdateRequest,
+    offer?: { message: string; undo: TaskUpdateRequest },
+  ) =>
+    updateTask.mutate(
+      { taskId, body },
+      {
+        onError: fail,
+        onSuccess: () => {
+          if (!offer) return;
+          onToast({
+            message: offer.message,
+            action: {
+              label: "Undo",
+              // A promise, so a failure is told even after leaving the chat.
+              onClick: () =>
+                void updateTask
+                  .mutateAsync({ taskId, body: offer.undo })
+                  .catch(fail),
+            },
+          });
+        },
+      },
+    );
 
   async function jumpTo(seq: number, from?: number) {
     const present = thread.data?.messages.some((m) => m.seq === seq);
@@ -771,18 +801,39 @@ export function Conversation({
       case "task-forward":
         setDialog({ kind: "task-forward", message });
         return;
-      case "task-todo":
-      case "task-doing":
-      case "task-done":
-        if (!message.task?.id) return;
-        updateTask.mutate(
+      case "task-edit":
+        if (message.task?.id)
+          setDialog({ kind: "task-edit", taskId: message.task.id });
+        return;
+      case "task-unassign": {
+        const assignee = message.task?.assignee;
+        if (!message.task?.id || !assignee) return;
+        changeTask(
+          message.task.id,
+          { assigneeId: null },
           {
-            taskId: message.task.id,
-            body: { status: action.slice(5) as "todo" | "doing" | "done" },
+            message: `${assignee.name} no longer has this task`,
+            undo: { assigneeId: assignee.id },
           },
-          { onError: fail },
         );
         return;
+      }
+      case "task-todo":
+      case "task-doing":
+      case "task-done": {
+        if (!message.task?.id) return;
+        const status = action.slice(5) as "todo" | "doing" | "done";
+        const was = message.task.status;
+        changeTask(
+          message.task.id,
+          { status },
+          // Done takes it off the list of open tasks: a slip can be undone.
+          status === "done" && was !== "done"
+            ? { message: "Task marked as done", undo: { status: was } }
+            : undefined,
+        );
+        return;
+      }
       case "restore":
         restoreMessage.mutate(base, { onError: fail });
         return;
@@ -1444,6 +1495,14 @@ export function Conversation({
             assignee: dialog.message.task.assignee,
           }}
           onClose={() => setDialog(null)}
+        />
+      ) : null}
+
+      {dialog?.kind === "task-edit" ? (
+        <TaskEditDialog
+          taskId={dialog.taskId}
+          onClose={() => setDialog(null)}
+          onSaved={() => onToast("Task updated")}
         />
       ) : null}
 
