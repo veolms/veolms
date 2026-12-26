@@ -251,6 +251,7 @@ export function CouponsPage({
               couponId={openCoupon}
               setNotice={setNotice}
               openingRef={openingRef}
+              listSearch={searchQuery}
             />
           ) : null}
         </SidePanel>

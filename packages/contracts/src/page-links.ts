@@ -5,7 +5,11 @@ import { z } from "zod";
  * `/s/<code>` leads to an address of this site, with its search and filters,
  * for whoever is signed in and may open that page. Not the marketing Links.
  */
-export const PAGE_LINK_PATH_MAX_LENGTH = 1000;
+/**
+ * Room for 200 typed characters of any script (up to nine each once encoded)
+ * and every filter. The unique index on the path holds about 2700 bytes.
+ */
+export const PAGE_LINK_PATH_MAX_LENGTH = 2500;
 
 export const createPageLinkRequestSchema = z.object({
   path: z

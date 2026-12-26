@@ -19,6 +19,8 @@ export function PageLinkPage({ code }: { code: string }) {
   const link = useQuery({
     queryKey: ["page-link", code],
     queryFn: () => pageLinksService.open(code),
+    // Each opening asks again: the permission may be gone since the last one.
+    gcTime: 0,
   });
   const path = link.data?.path;
   useEffect(() => {

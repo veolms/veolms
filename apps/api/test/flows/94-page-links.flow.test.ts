@@ -55,11 +55,18 @@ test("only pages of the list can be linked to", async () => {
     "/Coupons",
     "/coupons/../settings",
     "/.//evil.example",
-    `/coupons?q=${"a".repeat(1000)}`,
+    `/coupons?q=${"a".repeat(2500)}`,
+    // Short enough as sent, too long once encoded.
+    `/coupons?q=${"क".repeat(400)}`,
   ]) {
     const made = await make(path);
     assert.equal(made.status, 400, `${path} answered ${made.status}`);
   }
+});
+
+test("a long search in any script fits", async () => {
+  const path = `/coupons?q=${encodeURIComponent("क".repeat(200))}&status=active`;
+  assert.deepEqual((await open(await codeFor(path))).body.data, { path });
 });
 
 test("a visitor who is not signed in can neither make nor open one", async () => {

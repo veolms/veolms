@@ -1,4 +1,4 @@
-import type { Permission } from "@veolms/contracts";
+import { PAGE_LINK_PATH_MAX_LENGTH, type Permission } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
@@ -19,8 +19,6 @@ const LINKABLE_PAGES: ReadonlyMap<string, Permission> = new Map([
   ["coupons", "coupon.read"],
 ]);
 const LINKABLE_SEGMENTS: ReadonlySet<string> = new Set(LINKABLE_PAGES.keys());
-/** A path's unique index holds about 2700 bytes; a cleaned path is ASCII. */
-const STORED_PATH_MAX_LENGTH = 2000;
 const CODE_LENGTH = 5;
 
 const permissionFor = (path: string) =>
@@ -49,9 +47,10 @@ export function createPageLinksService({
     async create(userId: string, rawPath: string): Promise<{ code: string }> {
       const page = checkPageDestination(rawPath, LINKABLE_SEGMENTS);
       // The address itself stays out of the answer: it can hold a search.
+      // Measured again: cleaning can encode, and so lengthen, it.
       const path = "path" in page ? page.path.split("#", 1)[0]! : "";
       const permission = permissionFor(path);
-      if (!permission || path.length > STORED_PATH_MAX_LENGTH) {
+      if (!permission || path.length > PAGE_LINK_PATH_MAX_LENGTH) {
         throw httpError(
           400,
           "PAGE_LINK_PATH_INVALID",

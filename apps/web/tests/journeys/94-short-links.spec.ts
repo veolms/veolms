@@ -1,7 +1,7 @@
 /**
  * "Copy short link" on Coupons: the link opens the same search, filters and
  * open coupon for another admin, after signing in for someone signed out, and
- * not at all for someone without the permission.
+ * not at all for someone without the permission or who lost it.
  */
 import type { Page } from "@playwright/test";
 
@@ -89,6 +89,18 @@ test("a short link opens the same coupons list and coupon for another admin, and
   const couponLink = await copyFrom(page, "Coupon details");
   // Beside an open coupon the list's button still links the list.
   expect(await copyFrom(page, "page heading")).toBe(listLink);
+  await test.step("words typed just before the press are in the coupon's link", async () => {
+    const asked = page.waitForRequest(
+      (request) =>
+        request.method() === "POST" && request.url().endsWith("/short-links"),
+    );
+    // No wait between the two: the address has only the earlier word yet.
+    await search(page).fill(`${word}B`);
+    await copyFrom(page, "Coupon details");
+    expect((await asked).postDataJSON()).toEqual({
+      path: open.replace(`q=${word}&`, `q=${word}B&`),
+    });
+  });
 
   const other = await openSecondBrowser(browser, await academy.adminSession());
   await test.step("the list, and one Back goes where they were", async () => {
@@ -113,6 +125,13 @@ test("a short link opens the same coupons list and coupon for another admin, and
   const learner = await academy.createLearner("shortlink");
   const theirs = await browser.newContext({ baseURL: WEB_URL });
   const visitor = await theirs.newPage();
+  const giveRoles = async (roleIds: string[]) => {
+    const given = await page.request.put(
+      `${API}/team/members/${learner.userId}/roles`,
+      { data: { roleIds } },
+    );
+    expect(given.ok(), await given.text()).toBe(true);
+  };
   await test.step("signed out: sign in, then the page", async () => {
     const role = await page.request.post(`${API}/team/roles`, {
       data: {
@@ -121,11 +140,7 @@ test("a short link opens the same coupons list and coupon for another admin, and
       },
     });
     expect(role.ok(), await role.text()).toBe(true);
-    const given = await page.request.put(
-      `${API}/team/members/${learner.userId}/roles`,
-      { data: { roleIds: [(await role.json()).data.id] } },
-    );
-    expect(given.ok(), await given.text()).toBe(true);
+    await giveRoles([(await role.json()).data.id]);
 
     await visitor.goto(listLink);
     const signIn = visitor.getByRole("dialog");
@@ -141,6 +156,19 @@ test("a short link opens the same coupons list and coupon for another admin, and
       .fill(await academy.emailedCode(learner.email));
     await expect(search(visitor)).toHaveValue(word, { timeout: 60_000 });
     expect(addressOf(visitor)).toBe(list);
+  });
+  await test.step("the permission gone, the link in the same tab asks again", async () => {
+    await giveRoles([]);
+    const { pathname } = new URL(listLink);
+    // Within the open app, as a press on a link does: no page load.
+    await visitor.evaluate((path) => {
+      window.history.pushState(null, "", path);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }, pathname);
+    await expect(
+      visitor.getByRole("heading", { name: "Access denied" }),
+    ).toBeVisible({ timeout: 60_000 });
+    expect(addressOf(visitor)).toBe(pathname);
   });
   await theirs.close();
 
