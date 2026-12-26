@@ -17,6 +17,9 @@ import {
   type SettingsDocument,
   type SettingsRecord,
   type SettingsResponse,
+  type SettingsRevisionDetailResponse,
+  type SettingsRevisionListResponse,
+  type SettingsRevisionSummary,
   type ThemeDocument,
   type ThemeTokenSet,
   type ThemeTokens,
@@ -429,6 +432,141 @@ await test("settings routes need a session, but the schema endpoints do not", as
     }),
     401,
     "UNAUTHORIZED",
+  );
+});
+
+await test("applying a palette already in history updates settings without duplicating the revision", async () => {
+  const learner = await signedUpLearner(flow, "themesf");
+  const warm = {
+    light: palette("#123456"),
+    dark: palette("#123456"),
+  };
+  const cool = {
+    light: palette("#654321"),
+    dark: palette("#654321"),
+  };
+  const created = ok<SettingsRecord>(
+    await learner.client.post("/v1/settings", {
+      settings: settingsDocument("Warm", warm),
+    }),
+    201,
+  );
+  const coolApplied = ok<SettingsRecord>(
+    await learner.client.post("/v1/settings/apply", {
+      revision: created.revision,
+      settings: settingsDocument("Cool", cool),
+    }),
+  );
+  assert.equal(coolApplied.revision, 2);
+
+  const before = ok<SettingsRevisionListResponse>(
+    await learner.client.get("/v1/settings/revisions"),
+  );
+  assert.deepEqual(
+    before.revisions.map((revision) => revision.sequence),
+    [2, 1],
+  );
+
+  // Reverting to Warm restores its palette and advances the file revision, but
+  // the Warm snapshot is already in history so no third entry is added.
+  const reverted = ok<SettingsRecord>(
+    await learner.client.post("/v1/settings/apply", {
+      revision: coolApplied.revision,
+      settings: settingsDocument("Warm Again", warm),
+    }),
+  );
+  assert.equal(reverted.revision, 3);
+  assert.deepEqual(reverted.settings.methods.theme.tokens, warm);
+  const afterRevert = ok<SettingsRevisionListResponse>(
+    await learner.client.get("/v1/settings/revisions"),
+  );
+  assert.deepEqual(
+    afterRevert.revisions.map((revision) => revision.sequence),
+    [2, 1],
+  );
+  assert.equal(afterRevert.revisions[0]!.themeName, "Cool");
+  assert.equal(afterRevert.revisions[1]!.themeName, "Warm");
+
+  // Returning to Cool is deduplicated the same way.
+  const coolAgain = ok<SettingsRecord>(
+    await learner.client.post("/v1/settings/apply", {
+      revision: reverted.revision,
+      settings: settingsDocument("Cool Again", cool),
+    }),
+  );
+  assert.equal(coolAgain.revision, 4);
+  const afterSecondReturn = ok<SettingsRevisionListResponse>(
+    await learner.client.get("/v1/settings/revisions"),
+  );
+  assert.deepEqual(
+    afterSecondReturn.revisions.map((revision) => revision.sequence),
+    [2, 1],
+  );
+});
+
+await test("spaces and capitals in a colour do not make a new revision", async () => {
+  const learner = await signedUpLearner(flow, "themesg");
+  const created = ok<SettingsRecord>(
+    await learner.client.post("/v1/settings", {
+      settings: settingsDocument("Mine", { dark: palette("rgb(1,2,3)") }),
+    }),
+    201,
+  );
+  const spaced = ok<SettingsRecord>(
+    await learner.client.post("/v1/settings/apply", {
+      revision: created.revision,
+      settings: settingsDocument("Mine", { dark: palette("RGB(1, 2, 3)") }),
+    }),
+  );
+  const sequences = async () =>
+    ok<SettingsRevisionListResponse>(
+      await learner.client.get("/v1/settings/revisions"),
+    ).revisions.map((revision) => revision.sequence);
+  assert.deepEqual(await sequences(), [1]);
+
+  // A real change of one channel is a new one.
+  ok<SettingsRecord>(
+    await learner.client.post("/v1/settings/apply", {
+      revision: spaced.revision,
+      settings: settingsDocument("Mine", { dark: palette("rgb(1, 2, 30)") }),
+    }),
+  );
+  assert.deepEqual(await sequences(), [2, 1]);
+});
+
+await test("a revision is renamed and read by its owner only, and a broken name is refused", async () => {
+  const owner = await signedUpLearner(flow, "themesh");
+  const other = await signedUpLearner(flow, "themesi");
+  await createSettings(owner.client, "Mine");
+  const list = async () =>
+    ok<SettingsRevisionListResponse>(
+      await owner.client.get("/v1/settings/revisions"),
+    ).revisions;
+  const [first] = await list();
+  assert.equal(first!.displayName, null);
+  const path = `/v1/settings/revisions/${first!.id}`;
+
+  const renamed = ok<SettingsRevisionSummary>(
+    await owner.client.patch(path, { name: "  Evening  " }),
+  );
+  assert.equal(renamed.displayName, "Evening");
+  refused(
+    await owner.client.patch(path, { name: "A\u0000B" }),
+    400,
+    "INVALID_CHARACTERS",
+  );
+  assert.equal((await list())[0]!.displayName, "Evening");
+
+  const detail = ok<SettingsRevisionDetailResponse>(
+    await owner.client.get(path),
+  );
+  assert.equal(detail.revision.settings.methods.theme.name, "Mine");
+
+  refused(await other.client.get(path), 404, "SETTINGS_REVISION_NOT_FOUND");
+  refused(
+    await other.client.patch(path, { name: "Theirs" }),
+    404,
+    "SETTINGS_REVISION_NOT_FOUND",
   );
 });
 
