@@ -488,9 +488,11 @@ export function LiveClassPage() {
   // entry; then a dialog; and with nothing open it asks before leaving.
   useBackDismiss({
     open: phase === "call",
-    keepOnBack: true,
-    onDismiss: () =>
-      setDialog((current) => (current ? null : { kind: "leave" })),
+    // `false`: Back never closes the call itself.
+    onDismiss: () => {
+      setDialog((current) => (current ? null : { kind: "leave" }));
+      return false;
+    },
   });
 
   if (!sessionId || !workshopSlug) return null;
