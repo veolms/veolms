@@ -478,4 +478,19 @@ test("moving through a written smiley with the arrow keys never holds the caret"
   await box.press("ArrowDown");
   await box.press("ArrowRight");
   await expect.poll(caret).toBe("Hi :)".length);
+
+  // Just typed, a smiley leaves both keys to the caret too.
+  await box.fill("");
+  await box.pressSequentially("Hi :)");
+  await expect(emojiOptions(page).first()).toBeVisible();
+  await box.press("ArrowLeft");
+  await expect.poll(caret).toBe("Hi :".length);
+
+  // So does a shortcode once the caret was put somewhere else in it.
+  await box.fill("");
+  await box.pressSequentially(":smile");
+  await expect(emojiOptions(page).first()).toBeVisible();
+  await setCaret(box, 3);
+  await box.press("ArrowRight");
+  await expect.poll(caret).toBe(4);
 });

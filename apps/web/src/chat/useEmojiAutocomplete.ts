@@ -66,7 +66,8 @@ export function useEmojiAutocomplete({
   const dismissed = useRef<string | null>(null);
   const lastCaret = useRef<number | null>(null);
   const composing = useRef(false);
-  // Opened by moving the caret, not by typing: Left and Right keep moving it.
+  // A shortcode is being typed: Left and Right choose from the list. For a
+  // smiley, or after the caret was moved, they keep moving the caret.
   const typed = useRef(false);
 
   const clear = useCallback(() => {
@@ -89,12 +90,12 @@ export function useEmojiAutocomplete({
     }
     if (dismissed.current === next.key) return;
     dismissed.current = null;
-    if (fromTyping) typed.current = true;
-    else if (trigger?.key !== next.key) typed.current = false;
-    if (
-      trigger?.key !== next.key ||
-      lastCaret.current !== area.selectionStart
-    ) {
+    const moved =
+      trigger?.key !== next.key || lastCaret.current !== area.selectionStart;
+    // A selection event right after typing reports the same place: still typing.
+    if (fromTyping || moved)
+      typed.current = fromTyping && next.query !== undefined;
+    if (moved) {
       setActiveIndex(0);
       setKeyboardSelected(false);
     }
