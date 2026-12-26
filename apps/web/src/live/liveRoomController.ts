@@ -432,8 +432,9 @@ export class LiveRoomController {
     this.leaveReason = null;
     this.connection = "connecting";
     this.bump();
-    // A call is never cut off by the page reloading itself for a new build.
-    this.releaseReload ??= holdPageReload();
+    // A call is never cut off by the page reloading itself for a new build;
+    // a viewer whose stream player is gone has nothing to be cut off from.
+    this.releaseReload ??= holdPageReload(() => this.seat === "viewer");
     // The first WebRTC handshake starts while the token request settles.
     this.room.prepareConnection(url, token);
     await this.room.connect(url, token, { autoSubscribe: true });
