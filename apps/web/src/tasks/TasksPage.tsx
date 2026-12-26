@@ -25,6 +25,7 @@ import {
 } from "../shell/applicationScroll";
 import { useExtensionPageSidebarPreferences } from "../shell/extensionPageOutlet";
 import { getNavigationIconColor } from "../shell/navigation";
+import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { useAuthStore } from "../store/auth.store";
 import { NEW_TASK, TaskPanel } from "./TaskPanel";
 import { taskColumns, taskOpenColumns, TaskRow } from "./TaskRow";
@@ -130,6 +131,27 @@ function Tasks({
     ["Overdue", stats.data?.overdue, Clock, "#fb7185", "fill"],
     ["Stuck", stats.data?.stuck, PauseCircle, "#fb923c", "fill"],
   ] as const;
+
+  // A sheet or slide-over shuts the page off, to a screen reader too: the
+  // message, and its Undo, then go inside it.
+  const covered = useSidePanelVariant() !== "desktop" && Boolean(taskId);
+  const notice = changes.notice ? (
+    <div
+      role="status"
+      className="fixed bottom-[calc(1.5rem+var(--app-inset-bottom,0px))] left-1/2 z-1500 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl bg-(--text) px-4 py-2.5 text-sm font-semibold text-(--canvas) shadow-lg max-[780px]:bottom-[calc(5rem+var(--app-inset-bottom,0px)+var(--side-panel-below-edge,0px))]"
+    >
+      {changes.notice.text}
+      {changes.notice.undo ? (
+        <button
+          type="button"
+          onClick={changes.notice.undo}
+          className="min-h-8 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-sm! font-bold! text-(--canvas) underline"
+        >
+          Undo
+        </button>
+      ) : null}
+    </div>
+  ) : null;
 
   return (
     <main
@@ -292,27 +314,12 @@ function Tasks({
         </div>
       )}
 
-      {changes.notice ? (
-        <div
-          role="status"
-          className="fixed bottom-[calc(1.5rem+var(--app-inset-bottom,0px))] left-1/2 z-1500 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl bg-(--text) px-4 py-2.5 text-sm font-semibold text-(--canvas) shadow-lg max-[780px]:bottom-[calc(5rem+var(--app-inset-bottom,0px))]"
-        >
-          {changes.notice.text}
-          {changes.notice.undo ? (
-            <button
-              type="button"
-              onClick={changes.notice.undo}
-              className="min-h-8 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-sm! font-bold! text-(--canvas) underline"
-            >
-              Undo
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {covered ? null : notice}
 
       <TaskPanel
         taskId={taskId ?? null}
         changes={changes}
+        notice={covered ? notice : null}
         onClose={() => select(null)}
         onCreated={select}
         onReopen={select}

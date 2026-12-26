@@ -312,6 +312,21 @@ test.describe("on a phone", () => {
     await expect(search(page)).toHaveValue(label);
     await expect.poll(() => addressOf(page)).toBe(left);
   });
+
+  test("Undo is reached with the open task's sheet up", async ({
+    page,
+    academy,
+  }) => {
+    await academy.signInAsAdmin();
+    const title = `Undo from the sheet ${Date.now().toString(36)}`;
+    await createTask(page, { title });
+    await page.goto("/tasks");
+    await page.getByRole("button", { name: title }).click();
+    await page.getByRole("button", { name: "Mark done" }).click();
+    // By role: what a screen reader is shut out of is not found.
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByRole("button", { name: "Mark done" })).toBeVisible();
+  });
 });
 
 test("the next account in the tab does not get the last one's task filters", async ({

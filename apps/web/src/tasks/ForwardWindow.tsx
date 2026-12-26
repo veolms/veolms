@@ -1,8 +1,7 @@
 import { ShareFatIcon as ShareFat } from "@phosphor-icons/react/ShareFat";
 import type { TaskSummary } from "@veolms/contracts";
-import { useState, type ReactElement } from "react";
+import { useState, type ReactElement, type RefObject } from "react";
 
-import { CheckboxIndicator } from "../components/Checkbox";
 import { LoadError } from "../components/LoadError";
 import { useTaskTeam } from "../services/tasks";
 import { useAuthStore } from "../store/auth.store";
@@ -27,8 +26,10 @@ export function ForwardWindow({
   open,
   onOpenChange,
   onForward,
+  anchor,
 }: {
   task: ForwardTask;
+  anchor?: RefObject<HTMLElement | null>;
   trigger: ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -39,6 +40,7 @@ export function ForwardWindow({
       trigger={trigger}
       open={open}
       onOpenChange={onOpenChange}
+      anchor={anchor}
       icon={ShareFat}
       title="Forward this task"
       line="You can still follow it."
@@ -131,7 +133,10 @@ function ForwardFields({
                 onChange={() => setPersonId(person.id)}
                 className="sr-only"
               />
-              <CheckboxIndicator checked={person.id === personId} />
+              <span
+                aria-hidden="true"
+                className={`size-4.5 shrink-0 rounded-full border-solid ${person.id === personId ? "border-[5px] border-(--accent)" : "border border-[color-mix(in_srgb,var(--text)_35%,transparent)]"}`}
+              />
               <PersonFace person={person} size={24} />
               <span className="truncate">
                 {person.name}

@@ -1,3 +1,4 @@
+import { PauseCircleIcon as PauseCircle } from "@phosphor-icons/react/PauseCircle";
 import type { TaskListItem, TaskPerson } from "@veolms/contracts";
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 
@@ -108,23 +109,40 @@ export function TaskRow({
       <span className={`${plainClasses} ${size} ${className}`}>{content}</span>
     );
 
+  const status = TASK_STATUSES[task.status].label;
+  const stuck = task.stuck ? stuckFor(task.statusChangedAt) : null;
+  // A narrow row has one line for it: being stuck takes the status's place.
+  const short = compact && stuck;
   const statusField = field(
-    `Status: ${TASK_STATUSES[task.status].label}`,
-    <>
-      <TaskStatusIcon status={task.status} size={17} />
-      <span className="min-w-0">
-        <span className="block truncate">
-          {TASK_STATUSES[task.status].label}
+    `Status: ${status}${stuck ? `, ${stuck.toLowerCase()}` : ""}`,
+    short ? (
+      <>
+        <PauseCircle
+          size={17}
+          weight="fill"
+          aria-hidden="true"
+          className={`shrink-0 ${TASK_STUCK_TONE}`}
+        />
+        <span className={`truncate ${TASK_STUCK_TONE}`}>
+          <span className="sr-only">{status}, </span>
+          {stuck.replace("for ", "")}
         </span>
-        {task.stuck && !compact ? (
-          <span
-            className={`block text-xs whitespace-nowrap ${TASK_STUCK_TONE}`}
-          >
-            {stuckFor(task.statusChangedAt)}
-          </span>
-        ) : null}
-      </span>
-    </>,
+      </>
+    ) : (
+      <>
+        <TaskStatusIcon status={task.status} size={17} />
+        <span className="min-w-0">
+          <span className="block truncate">{status}</span>
+          {stuck ? (
+            <span
+              className={`block text-xs whitespace-nowrap ${TASK_STUCK_TONE}`}
+            >
+              {stuck}
+            </span>
+          ) : null}
+        </span>
+      </>
+    ),
     editable
       ? (trigger) => (
           <TaskMenu
@@ -310,8 +328,12 @@ export function TaskRow({
               </span>
             </div>
             <div className="flex min-w-0 items-center gap-2">
-              <span className="w-26 min-w-0">{statusField}</span>
-              <span className="w-26 min-w-0">{priorityField}</span>
+              <span className="w-29 min-w-0 max-[350px]:w-26">
+                {statusField}
+              </span>
+              <span className="w-26 min-w-0 max-[350px]:w-20">
+                {priorityField}
+              </span>
               <span className="ml-auto shrink-0">{assigneeField}</span>
             </div>
           </div>

@@ -89,6 +89,8 @@ export interface TaskPanelProps {
   onReopen: (taskId: string) => void;
   step: SidePanelStep;
   changes: TaskChanges;
+  /** The page's message, while the panel covers the page. */
+  notice: ReactNode;
 }
 
 /** In place of a task's number, in the address too. */
@@ -102,6 +104,7 @@ export function TaskPanel({
   onReopen,
   step,
   changes,
+  notice,
 }: TaskPanelProps) {
   return (
     <SidePanel
@@ -120,6 +123,7 @@ export function TaskPanel({
       ) : (
         taskId && <PanelContent taskId={taskId} changes={changes} />
       )}
+      {notice}
     </SidePanel>
   );
 }
@@ -214,13 +218,13 @@ const bigButtonClasses =
 const quietBigClasses = `${bigButtonClasses} bg-(--surface-strong) text-(--text) hover:bg-[color-mix(in_srgb,var(--text)_12%,var(--surface-strong))]`;
 
 const lineClasses =
-  "flex min-h-11 w-full min-w-0 items-center gap-3 border-0 border-t border-solid border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent px-3.5 text-left text-sm! text-(--text) first:border-t-0";
+  "flex min-h-11 w-full min-w-0 items-center gap-3 rounded-none! border-0 border-t border-solid border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent px-3.5 text-left text-sm! text-(--text) first:border-t-0";
 
 /** One of the task's four lines: its name, what it is, and a menu if allowed. */
 const lineContent = (label: string, value: ReactNode, opens: boolean) => (
   <>
     <span className="w-24 shrink-0 text-[0.8rem] text-(--muted)">{label}</span>
-    <span className="flex min-w-0 flex-1 items-center gap-2 font-semibold">
+    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 font-semibold">
       {value}
     </span>
     {opens ? (
@@ -296,6 +300,9 @@ function TaskView({
 
   const from = task.forwardedBy ?? task.createdBy;
   const day = task.dueOn ? dueLabel(task.dueOn) : "No due day";
+  // The small windows stand inside the task: under its buttons, or over its top.
+  const topRef = useRef<HTMLDivElement>(null);
+  const buttonsRef = useRef<HTMLDivElement>(null);
   const forward = (assigneeId: string, note: string) =>
     changes.forward(task, assigneeId, note);
 
@@ -304,7 +311,9 @@ function TaskView({
       <TaskStatusIcon status={task.status} size={17} />
       {TASK_STATUSES[task.status].label}
       {task.stuck ? (
-        <span className={`truncate text-xs font-normal ${TASK_STUCK_TONE}`}>
+        <span
+          className={`text-xs font-normal whitespace-nowrap ${TASK_STUCK_TONE}`}
+        >
           {stuckFor(task.statusChangedAt)}
         </span>
       ) : null}
@@ -312,7 +321,10 @@ function TaskView({
   );
   const assigneeValue = (
     <>
-      <PersonFace person={task.assignee} size={20} />
+      {/* A step off the line's own colour, or the face has no circle. */}
+      <span className="flex *:bg-[color-mix(in_srgb,var(--text)_14%,var(--surface-strong))]!">
+        <PersonFace person={task.assignee} size={20} />
+      </span>
       <span className="truncate">{called(task.assignee, viewerId)}</span>
     </>
   );
@@ -344,6 +356,7 @@ function TaskView({
   return (
     <div className="flex flex-col gap-4">
       <UnsavedPanelGuard unsaved={!unchanged} allows={allows} />
+      <div ref={topRef} aria-hidden="true" className="-mb-4" />
       <header className="flex flex-col gap-2">
         <div className="flex items-start gap-2">
           <h2 className="m-0 min-w-0 flex-1 text-xl leading-snug font-bold tracking-[-0.02em] text-(--text) [overflow-wrap:anywhere]">
@@ -351,6 +364,7 @@ function TaskView({
           </h2>
           {canChange ? (
             <SmallWindow
+              anchor={topRef}
               open={open === "edit"}
               onOpenChange={(next) => (next ? startEdit() : setOpen(null))}
               icon={PencilSimple}
@@ -449,7 +463,7 @@ function TaskView({
       </header>
 
       {canChange || canForward || canDelete ? (
-        <div className="flex gap-2">
+        <div ref={buttonsRef} className="flex gap-2">
           {canChange ? (
             <button
               type="button"
@@ -467,6 +481,7 @@ function TaskView({
           ) : null}
           {canForward ? (
             <ForwardWindow
+              anchor={buttonsRef}
               task={task}
               onForward={forward}
               open={open === "forward"}
@@ -523,6 +538,7 @@ function TaskView({
           ) : null}
           {canDelete ? (
             <SmallWindow
+              anchor={buttonsRef}
               danger
               open={open === "delete"}
               onOpenChange={(next) => setOpen(next ? "delete" : null)}
@@ -606,6 +622,7 @@ function TaskView({
           />
         ) : canForward ? (
           <ForwardWindow
+            anchor={buttonsRef}
             task={task}
             onForward={forward}
             trigger={lineButton(

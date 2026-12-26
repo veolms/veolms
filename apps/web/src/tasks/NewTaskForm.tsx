@@ -262,8 +262,8 @@ export function NewTaskForm({
             </p>
           ) : null}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-(--border) p-4">
-          <label className="mr-auto flex min-h-10 cursor-pointer items-center gap-2 text-sm text-(--text-secondary)">
+        <div className="flex shrink-0 items-center gap-2 border-t border-(--border) p-4 max-[350px]:gap-1 max-[350px]:px-3">
+          <label className="mr-auto flex min-h-10 min-w-0 cursor-pointer items-center gap-2 text-[0.8125rem] leading-4 text-(--text-secondary)">
             <input
               type="checkbox"
               role="switch"
@@ -275,7 +275,7 @@ export function NewTaskForm({
           </label>
           <button
             type="button"
-            className={`${taskQuietClasses} bg-transparent! ring-0!`}
+            className={`${taskQuietClasses} bg-transparent! px-2.5! ring-0!`}
             onClick={() => {
               kept.delete(viewerId);
               draft.reset();
@@ -286,7 +286,7 @@ export function NewTaskForm({
           </button>
           <button
             type="submit"
-            className={`${taskSendClasses} w-36 justify-center`}
+            className={`${taskSendClasses} w-34 justify-center px-2! max-[350px]:w-30`}
             disabled={draft.uploading || draft.failed || create.isPending}
           >
             <span className="truncate">

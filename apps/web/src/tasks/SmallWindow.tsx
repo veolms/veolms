@@ -1,5 +1,10 @@
 import type { Icon } from "@phosphor-icons/react";
-import { useState, type ReactElement, type ReactNode } from "react";
+import {
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { Drawer, DrawerContent, DrawerTitle } from "../components/ui/drawer";
 import {
@@ -10,8 +15,10 @@ import {
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 
 /**
- * A small window at its own button (Forward, Delete): a round icon, a title
- * and one line, then the rest. A sheet from the bottom on a phone.
+ * A small window (Forward, Edit, Delete): a round icon, a title and one line,
+ * then the rest. With an `anchor` it stands under that, as wide, inside the
+ * open task on every screen; without, it sits at its button, and on a phone is
+ * a sheet from the bottom.
  */
 export function SmallWindow({
   trigger,
@@ -21,6 +28,7 @@ export function SmallWindow({
   title,
   line,
   danger = false,
+  anchor,
   children,
 }: {
   trigger: ReactElement;
@@ -31,6 +39,7 @@ export function SmallWindow({
   title: string;
   line: string;
   danger?: boolean;
+  anchor?: RefObject<HTMLElement | null>;
   children: (close: () => void) => ReactNode;
 }) {
   const phone = useSidePanelVariant() === "phone";
@@ -62,7 +71,7 @@ export function SmallWindow({
     </div>
   );
 
-  if (phone)
+  if (phone && !anchor)
     return (
       <>
         <span
@@ -95,9 +104,11 @@ export function SmallWindow({
         onClick={(event) => event.stopPropagation()}
       />
       <PopoverContent
-        align="end"
+        anchor={anchor}
+        align={anchor ? "start" : "end"}
+        collisionAvoidance={anchor ? { side: "none" } : undefined}
         aria-label={title}
-        className="flex w-88 max-w-[calc(100vw-1.5rem)]! flex-col overflow-hidden p-0"
+        className={`flex flex-col overflow-hidden p-0 ${anchor ? "w-(--anchor-width) max-w-none!" : "w-88 max-w-[calc(100vw-1.5rem)]!"}`}
       >
         {body}
       </PopoverContent>
