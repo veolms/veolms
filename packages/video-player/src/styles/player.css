@@ -315,13 +315,15 @@
 
 /* YouTube caption window background (wraps the cue lines container).
    Constrain line length so longer sentences wrap into shorter, balanced
-   2-line cues like YouTube (Task #95 + Dec 21 4:18 PM). */
+   2-line cues like YouTube (Task #95 + Dec 21 4:18 PM). 44ch does that on
+   a wide player; a phone takes the whole width inside the side margins, as
+   an 82% cap made a 70 letter caption three lines. */
 [data-video-player-subtitles] > .shaka-text-container > div {
   pointer-events: none;
   background-color: var(--video-player-caption-window-bg, transparent) !important;
   padding: 0.22em 0.45em;
   border-radius: 0.25em;
-  max-width: min(82%, 44ch);
+  max-width: min(100%, 44ch);
   margin-inline: auto;
   text-wrap: balance;
 }
