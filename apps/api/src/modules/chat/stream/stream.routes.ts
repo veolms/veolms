@@ -27,7 +27,7 @@ const streamRoutes: RoutePlugin = async (app, options) => {
           "Server-Sent Events: live chat (and notification badge) updates",
         description:
           "One per tab. Events: `ready` (your chats' newest numbers), `chat.message`, " +
-          "`chat.message_updated`, `chat.read`, `chat.typing`, `chat.room_updated`, " +
+          "`chat.message_updated`, `chat.read`, `chat.typing`, `chat.typing_stopped`, `chat.room_updated`, " +
           "`chat.room_added` (load this chat), `chat.removed`, `resync` (catch up every open chat) " +
           "and `notifications.changed`, with a `ping` event every 25 s. Stays open while the tab is " +
           "visible; ends after about 6 hours or when the session ends.",
