@@ -80,12 +80,20 @@ function PopoverContent({
   portalContainer,
   side = "bottom",
   sideOffset = 8,
+  anchor,
+  collisionAvoidance,
   children,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "collisionPadding" | "side" | "sideOffset"
+    | "align"
+    | "alignOffset"
+    | "anchor"
+    | "collisionAvoidance"
+    | "collisionPadding"
+    | "side"
+    | "sideOffset"
   > & {
     /** Points a small arrow at the trigger. */
     arrow?: boolean;
@@ -102,6 +110,8 @@ function PopoverContent({
     >
       <PopoverPrimitive.Positioner
         className="isolate z-1600 outline-none"
+        anchor={anchor}
+        collisionAvoidance={collisionAvoidance}
         align={align}
         alignOffset={alignOffset}
         collisionPadding={

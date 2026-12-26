@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactElement } from "react";
+import { useContext, useState, type ReactElement, type ReactNode } from "react";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 
@@ -37,11 +37,14 @@ export function StudentProfilePopup({
   student,
   trigger,
   onMessage,
+  note,
 }: {
   student: ProfilePerson;
   /** The button that opens it: the row's picture and name. */
   trigger: ReactElement;
   onMessage: (studentId: string) => void;
+  /** A line under the username: what this list knows about the person. */
+  note?: ReactNode;
 }) {
   const phone = useSidePanelVariant() === "phone";
   const navigateTo = useContext(ProfileNavigationContext);
@@ -69,6 +72,9 @@ export function StudentProfilePopup({
         <span className="max-w-full truncate text-sm text-(--muted)">
           @{student.username}
         </span>
+        {note ? (
+          <span className="mt-1.5 text-sm text-(--text)">{note}</span>
+        ) : null}
         <div className="mt-2 grid w-full grid-cols-1 justify-items-center">
           {contacts.map(([name, value]) =>
             value ? (
