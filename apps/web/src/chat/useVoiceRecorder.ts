@@ -6,7 +6,7 @@ import { CHAT_VOICE_MAX_SECONDS } from "@veolms/contracts";
  * Records a voice message with MediaRecorder (Opus in WebM where the
  * browser can, MP4/AAC on Safari) and samples the level for a waveform of
  * up to 64 bars, as WhatsApp draws it. Recording stops by itself at the
- * length limit.
+ * length limit, and is held until it is sent or thrown away.
  *
  * One recording at a time. A second tap on the microphone while the first
  * was still asking for it used to start a second recorder: both wrote into
@@ -99,7 +99,7 @@ export function useVoiceRecorder({
   maxSeconds = CHAT_VOICE_MAX_SECONDS,
   onLimit,
 }: {
-  /** Longest recording; at it the recording stops (or onLimit is called). */
+  /** Longest recording; at it the recording stops and is held (or onLimit is called). */
   maxSeconds?: number;
   /** Called once at the limit instead of stopping, so the caller can stop() and keep it. */
   onLimit?: () => void;
@@ -110,6 +110,9 @@ export function useVoiceRecorder({
   const [elapsedMs, setElapsedMs] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [limitReached, setLimitReached] = useState(false);
+  /** Stopped at the limit: waiting for stop() (send) or cancel(). */
+  const heldRef = useRef<VoiceRecording | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   /** A recording is starting (asking for the microphone) or running. */
@@ -119,6 +122,7 @@ export function useVoiceRecorder({
   const samplesRef = useRef<number[]>([]);
   const startedAtRef = useRef(0);
   const frameRef = useRef<number | null>(null);
+  const limitTimerRef = useRef<number | undefined>(undefined);
   const contextRef = useRef<AudioContext | null>(null);
   const resolveRef = useRef<
     ((recording: VoiceRecording | null) => void) | null
@@ -128,6 +132,7 @@ export function useVoiceRecorder({
   const cleanup = useCallback(() => {
     if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
+    window.clearTimeout(limitTimerRef.current);
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     void contextRef.current?.close().catch(() => {});
@@ -187,6 +192,7 @@ export function useVoiceRecorder({
       recorderRef.current = recorder;
       // This recorder's own pieces: nothing else ever writes into them.
       const chunks: Blob[] = [];
+      let atLimit = false;
       samplesRef.current = [];
       cancelledRef.current = false;
       recorder.ondataavailable = (event) => {
@@ -195,7 +201,12 @@ export function useVoiceRecorder({
       recorder.onstop = () => {
         // Its own microphone, whatever the refs hold by now.
         stream.getTracks().forEach((track) => track.stop());
-        const durationMs = Date.now() - startedAtRef.current;
+        // A phone that slept through the limit wakes long after it: the
+        // clock went on, the recording did not.
+        const durationMs = Math.min(
+          Date.now() - startedAtRef.current,
+          maxSeconds * 1000,
+        );
         const type = (recorder.mimeType || mimeType || "audio/webm").split(
           ";",
         )[0]!;
@@ -211,6 +222,12 @@ export function useVoiceRecorder({
               };
         if (recorderRef.current === recorder || recorderRef.current === null) {
           cleanup();
+        }
+        // Nobody asked for it yet: kept, never dropped.
+        if (atLimit && result && !resolveRef.current) {
+          heldRef.current = result;
+          setLimitReached(true);
+          return;
         }
         busyRef.current = false;
         if (!unmountedRef.current) {
@@ -239,6 +256,16 @@ export function useVoiceRecorder({
       }
       const data = new Uint8Array(analyser?.fftSize ?? 512).fill(128);
       let lastSample = 0;
+      let limitMet = false;
+      const meetLimit = () => {
+        if (limitMet || recorder.state === "inactive") return;
+        limitMet = true;
+        if (onLimitRef.current) onLimitRef.current();
+        else {
+          atLimit = true;
+          recorder.stop();
+        }
+      };
       const tick = () => {
         analyser?.getByteTimeDomainData(data);
         let peak = 0;
@@ -254,14 +281,15 @@ export function useVoiceRecorder({
           setLevels((current) => [...current.slice(-47), level]);
         }
         if (now - startedAtRef.current >= maxSeconds * 1000) {
-          if (onLimitRef.current) onLimitRef.current();
-          else recorder.stop();
+          meetLimit();
           return;
         }
         frameRef.current = requestAnimationFrame(tick);
       };
       startedAtRef.current = Date.now();
       recorder.start(250);
+      // A tab in the background draws no frames: the limit has its own timer.
+      limitTimerRef.current = window.setTimeout(meetLimit, maxSeconds * 1000);
       setState("recording");
       frameRef.current = requestAnimationFrame(tick);
       return null;
@@ -275,10 +303,28 @@ export function useVoiceRecorder({
     }
   }, [cleanup, maxSeconds]);
 
+  /** Lets go of a recording held at the limit and returns it. */
+  const release = useCallback(() => {
+    const held = heldRef.current;
+    if (!held) return null;
+    heldRef.current = null;
+    busyRef.current = false;
+    setLimitReached(false);
+    setState("idle");
+    setElapsedMs(0);
+    setLevels([]);
+    return held;
+  }, []);
+
   /** Stops and returns the recording (null if cancelled or too short). */
   const stop = useCallback(
     () =>
       new Promise<VoiceRecording | null>((resolve) => {
+        const held = release();
+        if (held) {
+          resolve(held);
+          return;
+        }
         const recorder = recorderRef.current;
         if (!recorder || recorder.state === "inactive") {
           resolve(null);
@@ -287,10 +333,11 @@ export function useVoiceRecorder({
         resolveRef.current = resolve;
         recorder.stop();
       }),
-    [],
+    [release],
   );
 
   const cancel = useCallback(() => {
+    if (release()) return;
     cancelledRef.current = true;
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== "inactive") recorder.stop();
@@ -298,7 +345,16 @@ export function useVoiceRecorder({
       cleanup();
       busyRef.current = false;
     }
-  }, [cleanup]);
+  }, [cleanup, release]);
 
-  return { state, elapsedMs, levels, error, start, stop, cancel };
+  return {
+    state,
+    elapsedMs,
+    levels,
+    error,
+    limitReached,
+    start,
+    stop,
+    cancel,
+  };
 }

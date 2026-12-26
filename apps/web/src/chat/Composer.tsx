@@ -16,6 +16,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   CHAT_BODY_MAX_CHARS,
   CHAT_MAX_ATTACHMENTS_PER_MESSAGE,
+  CHAT_VOICE_MAX_SECONDS,
   CHAT_UPLOAD_MIME_TYPES,
   type ChatMessage,
   type ChatRoomDetail,
@@ -1543,7 +1544,10 @@ export const Composer = forwardRef<
             <Trash size={22} />
           </button>
           <span
-            className="size-2.5 animate-pulse rounded-full bg-red-500"
+            className={cn(
+              "size-2.5 rounded-full bg-red-500",
+              !recorder.limitReached && "animate-pulse",
+            )}
             aria-hidden="true"
           />
           <span
@@ -1552,18 +1556,28 @@ export const Composer = forwardRef<
           >
             {formatDuration(recorder.elapsedMs)}
           </span>
-          <div
-            className="flex h-8 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden"
-            aria-hidden="true"
-          >
-            {recorder.levels.map((level, index) => (
-              <span
-                key={index}
-                className="w-[3px] shrink-0 rounded-full bg-(--accent)"
-                style={{ height: `${Math.max(10, level)}%` }}
-              />
-            ))}
-          </div>
+          {recorder.limitReached ? (
+            <p
+              role="status"
+              className="m-0 min-w-0 flex-1 text-[0.8rem] text-(--muted)"
+            >
+              Recording stopped at the {CHAT_VOICE_MAX_SECONDS / 60} minute
+              limit.
+            </p>
+          ) : (
+            <div
+              className="flex h-8 min-w-0 flex-1 items-center justify-end gap-[2px] overflow-hidden"
+              aria-hidden="true"
+            >
+              {recorder.levels.map((level, index) => (
+                <span
+                  key={index}
+                  className="w-[3px] shrink-0 rounded-full bg-(--accent)"
+                  style={{ height: `${Math.max(10, level)}%` }}
+                />
+              ))}
+            </div>
+          )}
           <button
             type="button"
             onClick={() => void sendVoice()}
