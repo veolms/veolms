@@ -190,7 +190,7 @@ describe("reading a lab's local files", () => {
         (e) =>
           e instanceof LabFilesError &&
           e.message ===
-            "The site would not check your code. Open this lab from the course list again.",
+            "The site would not check your code. Open this lab from My labs again.",
       );
       assert.ok(!calls.includes("flush"));
     }
@@ -273,7 +273,7 @@ describe("reading a lab's local files", () => {
       reader.read(LAB),
       (e) =>
         e instanceof LabFilesError &&
-        e.message === "Open this lab from the course list first.",
+        e.message === "Open this lab from My labs first.",
     );
   });
 

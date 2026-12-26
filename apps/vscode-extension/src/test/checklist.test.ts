@@ -124,7 +124,7 @@ describe("verdictLines", () => {
       ["Confirmed by ProCodrr"],
     );
     assert.deepEqual(verdictLines({ ...base, status: "not-checked" }), [
-      "ProCodrr could not check this attempt. Run & check again.",
+      "ProCodrr could not check this attempt. Press Run again.",
     ]);
     assert.deepEqual(verdictLines({ ...base, status: "local" }), []);
   });

@@ -229,8 +229,16 @@ describe("the side panel before the courses", () => {
     // The words are on the page itself (labs-bar-html.test.ts).
     assert.equal(pro.contributes.viewsWelcome, undefined);
     assert.deepEqual(pro.contributes.views.procodrr, [
-      { id: "procodrr.courses", name: "Courses", type: "webview" },
+      { id: "procodrr.courses", name: "My labs", type: "webview" },
     ]);
+  });
+
+  it("calls the list My labs, also in the command that shows it", () => {
+    const show = pro.contributes.commands.find(
+      (c: any) => c.command === "procodrr.showView",
+    );
+    assert.equal(show.title, "Show my labs");
+    assert.equal(pro.version, "0.2.0");
   });
 
   it("takes the title buttons away while paused", () => {

@@ -404,7 +404,7 @@ async function start(
       terminal.linkProvider(() => inTerminal),
     ),
   );
-  // One check item beside it: Run & check's words win over the lab page's.
+  // One check item beside it: Run's words win over the lab page's.
   const checkItem = vscode.window.createStatusBarItem(
     vscode.StatusBarAlignment.Left,
     -1,

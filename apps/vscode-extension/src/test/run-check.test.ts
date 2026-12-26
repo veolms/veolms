@@ -1006,7 +1006,7 @@ describe("the server's verdict", () => {
     await rc.answer(keyOf(ID), id, answerOf(id, { status: "error" }));
     assert.ok(
       t.written.includes(
-        "ProCodrr could not check this attempt. Run & check again.",
+        "ProCodrr could not check this attempt. Press Run again.",
       ),
     );
   });

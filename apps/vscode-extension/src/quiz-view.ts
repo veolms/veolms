@@ -165,7 +165,6 @@ export function createQuizView(deps: QuizViewDeps) {
   }
 
   async function allLessons(): Promise<void> {
-    void deps.tips.done("lessons");
     end();
     await vscode.commands.executeCommand(id("showView"));
   }

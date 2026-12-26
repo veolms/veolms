@@ -1,5 +1,12 @@
 # What is new
 
+## 0.2.0
+
+- A new screen for labs. The task, the checks, your hints and your past tries are all on the right, with a big Run button.
+- The list on the left is now **My labs**: your labs by course and lecture, with the ones you have done marked.
+- The extension no longer closes your side bars. You open and close them yourself.
+- Quizzes and notes are no longer in the list on the left. Open them from the website, and find your saved notes in the list's **…** menu.
+
 ## 0.1.1
 
 - The course you are in is on top, opened at your lesson, with "You are here" next to it. Your other courses are folded below.

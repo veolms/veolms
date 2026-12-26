@@ -66,7 +66,7 @@ export interface LabsDeps {
   nodeFor(file: string): Promise<NodeCheck>;
   /** Where Run with Node goes when that is VS Code's copy: not the checks' terminal, so neither gets in the other's way. */
   fileTerminal: Pick<CheckTerminal, "show" | "clear" | "runProgram">;
-  /** What Run & check needs from outside; the lab's own files come from here. */
+  /** What Run needs from outside; the lab's own files come from here. */
   check: Omit<RunCheckDeps, "saveFiles" | "readFiles">;
   /** The lab's file is open: the Lab view comes up for it. */
   labShown(): Promise<void>;
@@ -641,7 +641,7 @@ export function createLabs(deps: LabsDeps) {
   });
   let currentEntry = "";
 
-  /** Run & check: a lab's arguments, or the active lab file. */
+  /** Run: a lab's arguments, or the active lab file. */
   async function runCheck(arg?: LabArgs | vscode.Uri): Promise<void> {
     try {
       const args = await labArgsFor(arg);

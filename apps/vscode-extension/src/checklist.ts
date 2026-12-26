@@ -122,7 +122,7 @@ export function verdictLines(input: {
       return lines;
     }
     case "not-checked":
-      return [`${name} could not check this attempt. Run & check again.`];
+      return [`${name} could not check this attempt. Press Run again.`];
     case "local":
       return [];
   }

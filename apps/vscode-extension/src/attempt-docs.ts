@@ -129,7 +129,7 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
       if (state && !isFor(state, who ?? undefined)) {
         deps.terminal.show();
         deps.terminal.write([
-          "This folder holds the work of another account, so nothing was restored. Open the lab from the course list to get your own.",
+          "This folder holds the work of another account, so nothing was restored. Open the lab from My labs to get your own.",
         ]);
         return false;
       }

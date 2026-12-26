@@ -244,6 +244,6 @@ export async function prefetchSuite(
     await loadSuite(deps, site, assignmentId);
     return true;
   } catch {
-    return false; // the strip stays as it is; Run & check says why
+    return false; // the strip stays as it is; Run says why
   }
 }

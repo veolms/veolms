@@ -102,7 +102,7 @@ async function hasStrayFile(
 /**
  * Reads a lab's local files for the Run tests page. The page's bridge call
  * gives up after 10 s, so nothing here waits for a question to be answered.
- * `allowOffline` (Run & check): an unreachable site does not stop the read, the
+ * `allowOffline` (Run): an unreachable site does not stop the read, the
  * files on disk are what runs. The page keeps the stop: it submits online itself.
  */
 export function createLabReader(deps: LabReaderDeps) {
@@ -112,8 +112,7 @@ export function createLabReader(deps: LabReaderDeps) {
       opts: { allowOffline?: boolean } = {},
     ): Promise<EditorReadLabFilesResult> {
       const folder = await deps.folderOf(assignmentId);
-      if (!folder)
-        throw new LabFilesError("Open this lab from the course list first.");
+      if (!folder) throw new LabFilesError("Open this lab from My labs first.");
       // Unsaved edits are saved first, so the check sees them and never pulls over them.
       await deps.saveDirty(folder);
       const differ = () =>
@@ -128,7 +127,7 @@ export function createLabReader(deps: LabReaderDeps) {
       // Only a site that gave no answer may be run past (offline, or signed out): one that answered and refused is not.
       if (checked === "failed")
         throw new LabFilesError(
-          "The site would not check your code. Open this lab from the course list again.",
+          "The site would not check your code. Open this lab from My labs again.",
         );
       const offline = checked === "offline" || checked === "signed-out";
       if (offline && !opts.allowOffline)

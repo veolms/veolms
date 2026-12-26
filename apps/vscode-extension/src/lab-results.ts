@@ -82,7 +82,7 @@ export function createPageSide(
   };
 }
 
-/** The one check item has two writers: Run & check and the lab page. While the run has words, they win. */
+/** The one check item has two writers: Run and the lab page. While the run has words, they win. */
 export function createCheckLine(draw: (text: string | undefined) => void) {
   let ofRun: string | undefined;
   let ofPage: string | undefined;
@@ -100,7 +100,7 @@ export function createCheckLine(draw: (text: string | undefined) => void) {
   };
 }
 
-/** Run & check's side of the check item, as the bar it writes to. Hidden, its words are only kept. */
+/** Run's side of the check item, as the bar it writes to. Hidden, its words are only kept. */
 export function runStatusBar(
   run: (text?: string) => void,
   page: (text?: string) => void,

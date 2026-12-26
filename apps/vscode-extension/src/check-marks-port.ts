@@ -12,7 +12,7 @@ export function createMarksPort(runCheck: () => void): MarksPort & {
     `${FLAVOUR.displayName} checks`,
   );
   controller.createRunProfile(
-    "Run & check",
+    "Run",
     vscode.TestRunProfileKind.Run,
     runCheck,
     true,

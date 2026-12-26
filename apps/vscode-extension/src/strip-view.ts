@@ -70,7 +70,7 @@ export interface StripDeps {
     site: string,
     courseId: string,
   ): Promise<EditorOutline | undefined>;
-  /** Saves the lab folder's unsaved files, as Run & check does first. */
+  /** Saves the lab folder's unsaved files, as Run does first. */
   saveFiles(folder: string): Promise<void>;
   nonce(): string;
   /** The lab a file belongs to, if any. */
@@ -120,7 +120,7 @@ type Offer = {
   who?: string;
 };
 
-/** The Lab view on the right: task, Run & check, score, attempts. A quiz has its own view in the panel area. */
+/** The Lab view on the right: task, Run, score, attempts. A quiz has its own view in the panel area. */
 export function createStripView(deps: StripDeps) {
   let view: vscode.WebviewView | undefined;
   // A quiz has a panel tab of its own: VS Code titles a tab by its container, so the Lab tab cannot say Quiz.
@@ -340,7 +340,6 @@ export function createStripView(deps: StripDeps) {
       .cachedOutline(at.site, at.courseId)
       .catch(() => undefined);
     const me = await deps.api.account(cur.state.site);
-    const labsOpened = await deps.tips.labOpened(cur.labKey);
     // The last wait is over: everything below reads the newest state and draws, or is dropped for a newer render.
     if (mine !== renderGen || current !== cur) return;
     // Another account is signed in now: the selection (and its Restore) is not theirs.
@@ -374,7 +373,6 @@ export function createStripView(deps: StripDeps) {
       // A lab passed earlier has no tips either.
       win: win || labPassed(attempts, known),
       hintOpen: !!help?.hints.some((h) => h.body !== undefined),
-      labsOpened,
     });
     tipShown = tip?.id;
     if (tip?.id === "wrong" || tip?.id === "hint") leaveOnRun.add(tip.id);
@@ -506,7 +504,6 @@ export function createStripView(deps: StripDeps) {
     // The page is new: VS Code makes it again after it was hidden.
     if (sent?.type === "ready") return render();
     if (sent?.type === "labs") {
-      void deps.tips.done("lessons").then(() => render());
       await vscode.commands.executeCommand(
         deps.barShown() ? "workbench.action.closeSidebar" : id("showView"),
       );
@@ -598,7 +595,7 @@ export function createStripView(deps: StripDeps) {
     } else if (m.type === "send") {
       const { labKey, folder, state } = current;
       if (state.kind !== "node") return;
-      // The entry comes from the server: it must lie inside the lab folder, as for Run & check.
+      // The entry comes from the server: it must lie inside the lab folder, as for Run.
       if (!folderOf(join(folder, state.entry), [folder])) {
         note.set(
           labKey,
@@ -751,7 +748,7 @@ export function createStripView(deps: StripDeps) {
     const picked = await vscode.window.showQuickPick(items, {
       title: "Your attempts",
       ...(!items.length && {
-        placeHolder: "No attempts yet. Press Run & check.",
+        placeHolder: "No attempts yet. Press Run.",
       }),
     });
     const lab = await labFor(cur);
@@ -818,7 +815,7 @@ export function createStripView(deps: StripDeps) {
       shrinkQuizPanel();
       void render();
     },
-    /** Run & check starts the lab's program: the learner's own server must be down. */
+    /** Run starts the lab's program: the learner's own server must be down. */
     beforeProgram: () => requests.check(),
     /** Our terminal was closed. */
     terminalClosed: () => requests.terminalClosed(),

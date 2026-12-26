@@ -66,7 +66,7 @@ const suite: LabSuite = {
   settings: { showHiddenInputs: false } as never,
 };
 
-/** Everything of Run & check as extension.ts and labs-commands.ts wire it, with the site unreachable. */
+/** Everything of Run as extension.ts and labs-commands.ts wire it, with the site unreachable. */
 async function wire(down: ApiError, as: string | null = "u1") {
   const signedInAs = as ?? undefined; // null: nobody signed in
   const state = lab();
@@ -140,7 +140,7 @@ async function wire(down: ApiError, as: string | null = "u1") {
   return { state, runCheckNow, attempts, written, reader };
 }
 
-describe("Run & check with the site unreachable", () => {
+describe("Run with the site unreachable", () => {
   for (const [name, down] of [
     ["no network", new ApiError(0, "Could not reach the site.")],
     [

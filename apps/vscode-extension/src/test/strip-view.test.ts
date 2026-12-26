@@ -188,7 +188,6 @@ async function panel(
     tips: {
       for: () => undefined,
       done: async () => {},
-      labOpened: async () => 1,
     },
     log: (line: string) => void logged.push(line),
     ...over,
@@ -253,7 +252,7 @@ describe("the attempts button", () => {
   it("with no attempts, says how to make one", async () => {
     const t = await panel();
     await t.strip.pickAttempt();
-    assert.equal(picking?.placeHolder, "No attempts yet. Press Run & check.");
+    assert.equal(picking?.placeHolder, "No attempts yet. Press Run.");
   });
 
   it("with attempts, has no such words", async () => {

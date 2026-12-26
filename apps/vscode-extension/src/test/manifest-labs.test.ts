@@ -74,7 +74,7 @@ describe("lab commands in the manifest", () => {
     }
   });
 
-  it("shows Run & check in the editor title only inside a lab", () => {
+  it("shows Run in the editor title only inside a lab", () => {
     const [entry] = inMenu(pro, "editor/title", "procodrr.runCheck");
     assert.equal(entry.when, "procodrr.inLab");
     assert.equal(entry.group, "navigation");
@@ -108,7 +108,7 @@ describe("lab commands in the manifest", () => {
     const cmd = pro.contributes.commands.find(
       (c: any) => c.command === "procodrr.runCheck",
     );
-    assert.equal(cmd.title, "Run & check");
+    assert.equal(cmd.title, "Run");
     assert.equal(cmd.icon, "$(play)");
   });
 

@@ -1,28 +1,35 @@
 # ProCodrr for VS Code
 
-Do your ProCodrr labs, quizzes and notes in the editor you already code in. Press one button and your code is checked. A wrong answer shows up beside the line, with what was expected and what you got.
+Do your ProCodrr labs, quizzes and notes in the editor you already code in. Your labs are on the left, the lab you are doing is on the right, and your code is in the middle. Press **Run** and your code is checked. A check that fails shows what was expected and what your code gave.
 
-![A lab in VS Code. One check fails, and the reason is shown beside the line of code.](https://raw.githubusercontent.com/veolms/veolms/main/apps/vscode-extension/store/lab.png)
+![A lab in VS Code, with the code in the middle and the task and checks on the right.](https://raw.githubusercontent.com/veolms/veolms/main/apps/vscode-extension/store/lab.png)
 
 ## Your first lab
 
 1. Open ProCodrr from the bar on the left and press **Sign in to ProCodrr**. Use the same account as on [procodrr.com](https://procodrr.com).
-2. Press **Start**. If you have more than one course, open a course and pick a lab. The extension makes a folder for your labs.
-3. Write your code and press **Run & check**, or **Ctrl+Enter** (**Cmd+Enter** on a Mac).
+2. Pick a lab under **My labs**. They are listed by course and lecture. The first time, the extension makes a folder for your labs.
+3. The task opens on the right. Write your code and press **Run**, or **Ctrl+Enter** (**Cmd+Enter** on a Mac).
 
 You can start without [Node.js](https://nodejs.org): your code then runs with the copy inside VS Code. Install it when you want to use the `node` and `npm` commands yourself. **Get started** shows you where to get it.
 
 ## What you can do
 
-**Labs.** The task sits under your code. More hints open as you try, and in many labs the answer opens after a few tries or once you pass. Every try is kept, so you can go back to older code. When you pass, ProCodrr runs your code once more and confirms it.
+**Labs.** Everything for one lab is on the right:
 
-**Quizzes.** Answer with the mouse or the number keys. If a question has JavaScript code in it, you can run that code first.
+- **Task** says what to write.
+- **Help** has the hints. More open as you try, and in many labs the answer opens after a few tries or once you pass. You can also ask the class from here.
+- **My tries** keeps every try, so you can go back to older code.
+- **Try it**, in Node.js server labs, sends a request to your own server and shows the reply.
+
+When you pass, ProCodrr runs your code once more and confirms it, and **Next** takes you to your next lab. Both side bars stay until you close them. A lab that runs only on the website says so in the list, and a click opens it there.
+
+**Quizzes.** Open a lesson's quiz on the website and press the VS Code button beside it. Answer with the mouse or the number keys. If a question has JavaScript code in it, you can run that code first.
 
 ![A quiz question under the editor](https://raw.githubusercontent.com/veolms/veolms/main/apps/vscode-extension/store/quiz.png)
 
-**Notes.** Read a lesson's notes beside your code, and open any example as a file you can change. JavaScript and TypeScript ones run with one press.
+**Notes.** Open a lesson's notes on the website and press the VS Code button beside them, or choose **Read lesson notes** in the **…** menu of **My labs**. Read them beside your code, and open any example as a file you can change. JavaScript and TypeScript ones run with one press.
 
-**Without the internet.** Download a section's labs and notes, then keep working. Your code and results go up when you are back online.
+**Without the internet.** Choose **Download for offline** in the **…** menu of **My labs** to save a section's labs and notes, then keep working. Your saved notes open from the same menu. Your code and results go up when you are back online.
 
 **Your daily goal.** The time you spend coding in labs counts toward it, the same as on the website.
 
