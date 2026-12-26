@@ -281,6 +281,17 @@ export function useLessonStagePlan({
   const cannotStream = Boolean(
     playbackBootstrap && cannotStreamLesson(playbackBootstrap.manifestUrl),
   );
+  // A video refused for want of a network is asked for again as soon as
+  // there is one. A lesson that is playing has no failure, and is left alone.
+  const failedOffline =
+    playbackBootstrapError?.code === "OFFLINE_LESSON_UNAVAILABLE" ||
+    playbackBootstrapError?.code === "NETWORK_UNAVAILABLE";
+  useEffect(() => {
+    if (!failedOffline) return;
+    window.addEventListener("online", retryPlaybackBootstrap);
+    return () => window.removeEventListener("online", retryPlaybackBootstrap);
+  }, [failedOffline, retryPlaybackBootstrap]);
+
   const playbackAccessError = useMemo<
     LessonVideoPlayerProps["playbackAccessError"]
   >(() => {
