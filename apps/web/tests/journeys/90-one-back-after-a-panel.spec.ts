@@ -274,7 +274,8 @@ for (const [device, viewport] of [
         () => page.keyboard.press("Escape"),
         () => page.goBack(),
       ]) {
-        await student.click();
+        // The middle of the row is the email, which copies.
+        await student.click({ position: { x: 8, y: 8 } });
         await expect(page).toHaveURL(
           new RegExp(`/students/${learner.username}\\?`, "u"),
         );

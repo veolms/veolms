@@ -9,6 +9,7 @@ import {
   type ChatStreamReadEvent,
   type ChatStreamReadyEvent,
   type ChatStreamTypingEvent,
+  type ChatStreamTypingStoppedEvent,
   type NotificationQuietHoursState,
 } from "@veolms/contracts";
 
@@ -143,18 +144,28 @@ export function subscribeChatStreamLive(listener: () => void) {
 }
 
 // ------------------------------------------------------------------ typing
-const typing = new Map<string, Map<string, { name: string; until: number }>>();
+const typing = new Map<
+  string,
+  Map<string, { name: string; until: number; recording: boolean }>
+>();
 const typingListeners = new Set<() => void>();
 let typingSnapshot = new Map<string, string[]>();
+/** Chats where the names above are recording a voice message. */
+let recordingRooms = new Set<string>();
 
 function publishTyping() {
   const now = Date.now();
   const next = new Map<string, string[]>();
+  const nextRecording = new Set<string>();
   for (const [roomId, people] of typing) {
-    const names = [...people.values()]
-      .filter((p) => p.until > now)
-      .map((p) => p.name);
-    if (names.length === 0) continue;
+    const active = [...people.values()].filter((p) => p.until > now);
+    if (active.length === 0) continue;
+    // One sign per chat: a recording is said before typing.
+    const recorders = active.filter((p) => p.recording);
+    if (recorders.length > 0) nextRecording.add(roomId);
+    const names = (recorders.length > 0 ? recorders : active).map(
+      (p) => p.name,
+    );
     const before = typingSnapshot.get(roomId);
     next.set(
       roomId,
@@ -165,6 +176,7 @@ function publishTyping() {
     );
   }
   typingSnapshot = next;
+  recordingRooms = nextRecording;
   for (const listener of typingListeners) listener();
 }
 
@@ -177,6 +189,10 @@ export function getTypingSnapshot() {
   return typingSnapshot;
 }
 
+export function isRecordingIn(roomId: string) {
+  return recordingRooms.has(roomId);
+}
+
 function onTyping(event: ChatStreamTypingEvent) {
   if (event.userId === viewer) return;
   let people = typing.get(event.roomId);
@@ -187,6 +203,7 @@ function onTyping(event: ChatStreamTypingEvent) {
   people.set(event.userId, {
     name: event.name,
     until: Date.now() + TYPING_SHOW_MS,
+    recording: event.activity === "recording",
   });
   publishTyping();
   setTimeout(publishTyping, TYPING_SHOW_MS + 50);
@@ -594,6 +611,12 @@ function attach(next: EventSource) {
   next.addEventListener("chat.typing", (event) => {
     const data = parse<ChatStreamTypingEvent>(event as MessageEvent<string>);
     if (data) onTyping(data);
+  });
+  next.addEventListener("chat.typing_stopped", (event) => {
+    const data = parse<ChatStreamTypingStoppedEvent>(
+      event as MessageEvent<string>,
+    );
+    if (data) stopTyping(data.roomId, data.userId);
   });
   next.addEventListener("chat.room_updated", (event) => {
     const data = parse<{ roomId: string }>(event as MessageEvent<string>);
