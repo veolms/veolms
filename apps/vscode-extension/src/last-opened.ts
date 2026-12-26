@@ -27,6 +27,8 @@ export function createLastOpened(
     get: (site: string, account: string) =>
       memento.get<LastOpened>(key(site, account)),
     async set(site: string, account: string, item: Omit<LastOpened, "at">) {
+      // Only a lab: notes or a quiz must not take Continue and "You're here" off it.
+      if (item.kind !== "lab") return;
       await memento.update(key(site, account), { ...item, at: now() });
     },
   };

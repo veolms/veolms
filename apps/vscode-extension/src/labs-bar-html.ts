@@ -153,7 +153,8 @@ const key=b=>b.dataset.type+" "+(b.dataset.id||"");
 list.scrollTop=kept.top||0;
 // Another lab than on the page before: its row comes into view, once.
 const here=document.querySelector("[aria-current]");
-if(here&&here.dataset.id!==kept.here){here.scrollIntoView({block:"nearest"});save({here:here.dataset.id,top:list.scrollTop})}
+if(!here)save({here:null});
+else if(here.dataset.id!==kept.here){here.scrollIntoView({block:"nearest"});save({here:here.dataset.id,top:list.scrollTop})}
 list.addEventListener("scroll",()=>save({top:list.scrollTop}));
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-type]");if(!b)return;const m={type:b.dataset.type};if(b.dataset.id)m.id=b.dataset.id;vs.postMessage(m)});
 document.addEventListener("focusin",e=>{const b=e.target.closest("button[data-type]");save({focus:b?key(b):null})});

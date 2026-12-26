@@ -55,7 +55,7 @@ describe("createLastOpened", () => {
     };
     const l = createLastOpened(memento, () => 7);
     await l.set("s", "A", {
-      kind: "notes",
+      kind: "lab",
       courseId: "c",
       lessonId: "x",
       title: "N",
@@ -203,6 +203,27 @@ describe("createContinue", () => {
     assert.equal(
       await titleOf(build(o, opened("c1", one.id, lab("Quiz"), "quiz"))),
       a.assignmentId,
+    );
+  });
+
+  it("keeps a lab that is not first as the target after notes and a quiz are opened", async () => {
+    const a = lab("A");
+    const b = lab("B");
+    const one = lesson("1", [a, b]);
+    const store = new Map<string, unknown>();
+    const last = createLastOpened(
+      {
+        get: <T>(k: string) => store.get(k) as T | undefined,
+        update: async (k: string, v: unknown) => void store.set(k, v),
+      },
+      () => 1,
+    );
+    await last.set(SITE, "A", opened("c1", one.id, b));
+    await last.set(SITE, "A", opened("c1", one.id, a, "notes"));
+    await last.set(SITE, "A", opened("c1", one.id, lab("Quiz"), "quiz"));
+    assert.equal(
+      await titleOf(build([outline("c1", one)], last.get(SITE, "A"))),
+      b.assignmentId,
     );
   });
 

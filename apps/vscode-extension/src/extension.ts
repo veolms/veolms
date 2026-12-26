@@ -153,6 +153,8 @@ async function start(
     devSite: process.env.VEOLMS_DEV_SITE,
   });
   const sites = new SiteList(context.globalState, fixedSite);
+  // The list on screen is one site's: it goes before a press or Continue can pair it with another's.
+  sites.onSwitch = bar.clear;
   const tokens = createTokenStore(context.secrets);
   const discovery = createDiscovery({
     fetch: (url, init) => fetch(url, init),

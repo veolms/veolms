@@ -463,6 +463,11 @@ describe("opening a lab, as the list shows it", () => {
     made.redraw();
     await settle();
     assert.match(v.view.webview.html, /aria-expanded="false"/);
+    // Folded, its row is gone: the same lab opened again comes into view again.
+    const folded = page(v.view.webview.html, second.kept());
+    await labOpened("node", opened, made.redraw);
+    await settle();
+    assert.equal(page(v.view.webview.html, folded.kept()).of("a2").scrolled, 1);
   });
 
   it("a redraw keeps the scroll place and the keyboard, and forgets a keyboard that left", async () => {
