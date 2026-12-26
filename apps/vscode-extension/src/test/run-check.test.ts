@@ -507,7 +507,7 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     assert.equal(seen.at(-1)![1], "finished");
   });
 
-  it("a run replaced while Node is being found leaves no terminal text and no state", async () => {
+  it("a run replaced while Node is being found leaves no terminal text and ends idle", async () => {
     const releases: Array<() => void> = [];
     const t = setup({
       nodePath: () =>
@@ -524,8 +524,8 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     releases.forEach((r) => r());
     await Promise.all([first, second]);
     assert.deepEqual(
-      seen.filter(([k]) => k === keyOf(ID)),
-      [],
+      seen.filter(([k]) => k === keyOf(ID)).map(([, phase]) => phase),
+      ["running", "idle"],
     );
     assert.equal(t.calls.filter((c) => c === "clear").length, 1);
   });
@@ -548,11 +548,14 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     const rc = createRunCheck(t.deps);
     const seen = phases(rc);
     await rc.run(lab("function"), "/f");
-    assert.deepEqual(seen, [[keyOf(ID), "stopped"]]);
+    assert.deepEqual(seen, [
+      [keyOf(ID), "running"],
+      [keyOf(ID), "stopped"],
+    ]);
     assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
   });
 
-  it("no Node: the status bar is hidden and no run is shown", async () => {
+  it("no Node: the status bar is hidden and the run is stopped", async () => {
     const t = setup({
       nodePath: async () => {
         throw new Error("Node.js is missing.");
@@ -561,7 +564,10 @@ describe("every way a run ends leaves the strip and status bar usable", () => {
     const rc = createRunCheck(t.deps);
     const seen = phases(rc);
     await rc.run(lab("function"), "/f");
-    assert.deepEqual(seen, [[keyOf(ID), "stopped"]]);
+    assert.deepEqual(seen, [
+      [keyOf(ID), "running"],
+      [keyOf(ID), "stopped"],
+    ]);
     assert.ok(t.written.includes("Node.js is missing."));
     assert.deepEqual(t.calls.slice(-2), ["hide", "dropPage"]);
   });
@@ -647,7 +653,10 @@ describe("a run stays in the Lab tab", () => {
     const rc = createRunCheck(t.deps);
     const seen = states(rc);
     await rc.run(lab("function"), "/f");
-    assert.deepEqual(seen, [{ phase: "stopped", message: NOT_DOWNLOADED }]);
+    assert.deepEqual(seen, [
+      { phase: "running", done: 0, total: 0 },
+      { phase: "stopped", message: NOT_DOWNLOADED },
+    ]);
   });
 
   it("the program does not start: stopped with the checker's error", async () => {
@@ -1541,6 +1550,26 @@ describe("one account at a time", () => {
     );
   });
 
+  it("says Checking before the checks are fetched, and a failed fetch leaves its reason", async () => {
+    const t = setup({ suite: false }); // the checks were never downloaded
+    const read = (t.deps as any).suites.read;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    (t.deps as any).suites.read = async (...a: unknown[]) => {
+      await gate;
+      return read(...a);
+    };
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    const running = rc.run(lab("function"), "/f");
+    await settle();
+    assert.equal(seen.at(-1)!.phase, "running");
+    assert.equal(t.bar.text, "Checking…");
+    release();
+    await running;
+    assert.equal(seen.at(-1)!.phase, "stopped");
+  });
+
   it("a run whose account changed while its checks were loading never starts its display", async () => {
     const t = setup({ author: "acct-A" });
     const who = { current: "acct-A" };
@@ -1556,13 +1585,17 @@ describe("one account at a time", () => {
     const seen = states(rc);
     const running = rc.run(lab("function"), "/f");
     await settle();
+    // A saw "Checking" at once; B must not.
+    seen.length = 0;
+    t.calls.length = 0;
     who.current = "acct-B"; // B signs in while the lab's checks are loading
     await rc.accountChanged(SITE);
     release();
     await running;
     assert.ok(!seen.some((s) => s.phase === "running"));
     assert.equal(seen.at(-1)!.phase, "idle"); // nothing leaves the strip disabled
-    assert.notEqual(t.bar.text, "Checking…");
+    assert.ok(t.calls.includes("hide"));
+    assert.ok(!t.calls.includes("show"));
     assert.deepEqual(t.addedFor, ["acct-A"]); // the attempt is still its author's
     assert.ok(!t.written.some((l) => l.includes("Attempt 1")));
   });

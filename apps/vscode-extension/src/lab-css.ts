@@ -12,6 +12,7 @@ body{display:flex;flex-direction:column;overflow:hidden;background:#0b0b0d;color
 #app{flex:1;min-height:0;display:flex;flex-direction:column}
 button{font:inherit;color:inherit;border:0;cursor:pointer}
 button:disabled{cursor:default;opacity:.45}
+[aria-busy]{cursor:progress;opacity:.6}
 :focus-visible{outline:2px solid #f4f4f5;outline-offset:2px}
 h1,h2,h3,p,ul,ol,dl,dd{margin:0;padding:0}
 svg{flex:none;display:block}

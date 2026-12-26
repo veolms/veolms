@@ -508,6 +508,15 @@ export function createRunCheck(deps: RunCheckDeps) {
       await deps.reveal(join(folder, lab.entry)).catch(() => {});
       await deps.saveFiles(folder);
       if (signal.aborted) return;
+      // Said before the checks are fetched, so the press shows at once.
+      await display(() => {
+        deps.statusBar.text = "Checking…";
+        deps.statusBar.show();
+        barLab = labKey;
+        started = true;
+        emit(labKey, { phase: "running", done: 0, total: 0 });
+      });
+      if (signal.aborted) return;
       let suite;
       try {
         suite = await loadSuite(
@@ -519,6 +528,7 @@ export function createRunCheck(deps: RunCheckDeps) {
         if (signal.aborted) return;
         const { message } = error as Error;
         await display(() => {
+          started = false; // the reason stays: it is not replaced by "idle"
           deps.terminal.clear();
           say(message);
           stop(labKey, message);
@@ -534,6 +544,7 @@ export function createRunCheck(deps: RunCheckDeps) {
         if (signal.aborted) return;
         const { message, link } = error as RunStopped;
         await display(() => {
+          started = false; // the reason stays: it is not replaced by "idle"
           deps.terminal.clear();
           say(message);
           stop(labKey, message, link);
@@ -549,11 +560,6 @@ export function createRunCheck(deps: RunCheckDeps) {
       await display(() => {
         deps.terminal.begin?.(folder);
         deps.terminal.clear();
-        deps.statusBar.text = "Checking…";
-        deps.statusBar.show();
-        barLab = labKey;
-        started = true;
-        emit(labKey, { phase: "running", done: 0, total });
       });
       if (signal.aborted) return;
       if (suite.kind === "node") {

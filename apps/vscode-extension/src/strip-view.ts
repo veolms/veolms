@@ -535,7 +535,7 @@ export function createStripView(deps: StripDeps) {
       return;
     }
     if (sent?.type === "continue") {
-      if (offered && !(await openOffered(offered))) await render();
+      if (!offered || !(await openOffered(offered))) await render();
       return;
     }
     if (!current) return;
@@ -546,7 +546,7 @@ export function createStripView(deps: StripDeps) {
     const m = parseLabMessage(raw, known, rows?.length ?? 0);
     if (!m) return;
     const lab = await labFor();
-    if (!lab) return;
+    if (!lab) return render(); // a press that waits is freed by a draw
     if (m.type === "tipClose") {
       if (tipShown) await deps.tips.done(tipShown);
       await render();

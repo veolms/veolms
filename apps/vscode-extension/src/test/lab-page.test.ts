@@ -610,6 +610,23 @@ describe("lab page: a draw keeps what the learner had", () => {
 /* ---------- presses ---------- */
 
 describe("lab page: presses", () => {
+  it("Next says Opening at once, is sent once, and is free again after a draw", () => {
+    const p = page();
+    const win = {
+      state: finished(1, 5, "confirmed"),
+      next: { lab: { title: "Echo" } } as LabModel["next"],
+    };
+    p.draw(win);
+    p.click('[data-type="continue"]');
+    p.click('[data-type="continue"]');
+    assert.deepEqual(p.posted(), [{ type: "continue" }]);
+    assert.match(p.$('[data-type="continue"]').textContent, /Opening/);
+    p.draw(win);
+    assert.match(p.$('[data-type="continue"]').textContent, /Next: Echo/);
+    p.click('[data-type="continue"]');
+    assert.equal(p.posted().length, 2);
+  });
+
   it("a button with a name is posted, with its number; a disabled one is not", () => {
     const p = page();
     p.draw({ state: finished(1), viewing: 1 });

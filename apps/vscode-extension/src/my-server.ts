@@ -69,7 +69,6 @@ export function createMyServer(deps: Deps) {
       ]);
       if (ac !== mine) return; // stopped or restarted while we waited
       set({ running: true, labKey: lab.labKey, port });
-      deps.terminal.show();
       deps.terminal.begin?.(lab.folder);
       void deps.terminal
         .runProgram({
@@ -83,10 +82,12 @@ export function createMyServer(deps: Deps) {
         .then(() => {
           if (ac !== mine) return;
           ac = undefined;
+          deps.terminal.show(); // it ended by itself: the reason is in there
           set({ ...st, running: false });
         });
       const listening = await waitListening(probe, port, () => ac === mine);
       if (ac !== mine) return;
+      if (!listening) deps.terminal.show();
       set({
         ...st,
         listening,

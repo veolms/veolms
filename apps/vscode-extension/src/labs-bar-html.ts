@@ -112,6 +112,7 @@ html,body{height:100%;margin:0;padding:0}
 body{display:flex;flex-direction:column;overflow:hidden;background:var(--panel);color:var(--text);font:400 16px/1.55 Manrope,"Segoe UI",system-ui,sans-serif}
 button{font:inherit;color:inherit;border:0;cursor:pointer}
 :focus-visible{outline:2px solid #f4f4f5;outline-offset:2px}
+.mouse :focus-visible{outline:0}
 h2,h3,p{margin:0;padding:0}
 svg{flex:none}
 header{flex:none;padding:14px 12px 6px 22px}
@@ -157,6 +158,11 @@ if(!here)save({here:null});
 else if(here.dataset.id!==kept.here){here.scrollIntoView({block:"nearest"});save({here:here.dataset.id,top:list.scrollTop})}
 list.addEventListener("scroll",()=>save({top:list.scrollTop}));
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-type]");if(!b)return;const m={type:b.dataset.type};if(b.dataset.id)m.id=b.dataset.id;vs.postMessage(m)});
+// A new page would draw the keyboard's frame on a row that was only clicked.
+const mouse=on=>{document.body.classList.toggle("mouse",on);save({mouse:on})};
+if(kept.mouse)mouse(true);
+document.addEventListener("pointerdown",()=>mouse(true));
+document.addEventListener("keydown",()=>mouse(false));
 document.addEventListener("focusin",e=>{const b=e.target.closest("button[data-type]");save({focus:b?key(b):null})});
 addEventListener("blur",()=>save({focus:null}));
 // The button that had the keyboard gets it back, once this page has the keyboard: never taken from the editor.

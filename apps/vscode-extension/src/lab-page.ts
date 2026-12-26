@@ -131,6 +131,12 @@ show();save({});
 if(hint)one('[data-tab="'+d.tab+'"][aria-pressed]').focus({preventScroll:true});
 }else if(d.open)open(b,b.getAttribute("aria-expanded")!=="true");
 else if(d.type){
+// Opening takes a moment: the press shows at once, until the next draw, which always comes.
+if(["continue","prev","next"].includes(d.type)){
+if(one("[aria-busy]"))return;
+b.setAttribute("aria-busy","true");
+if(d.type==="continue")(b.querySelector("span")||b).textContent="Opening…";
+}
 if(d.type==="run")toTask();
 const m={type:d.type};if(d.n)m.n=Number(d.n);post(m);
 }
