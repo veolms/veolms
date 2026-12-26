@@ -2954,7 +2954,15 @@ function DiscussionInner({
               }
             }}
             onSubmit={submitEntry}
-            onCancelEdit={() => setEditingEntry(null)}
+            onCancelEdit={() => {
+              if (!editingEntry) return;
+              // Runs a moment after "Discard": only the edit it was asked
+              // about goes, not one opened since.
+              setEditingEntry((current) =>
+                current?.id === editingEntry.id ? null : current,
+              );
+              writeKept(asideKey(editingEntry), null);
+            }}
             onEntryFilterChange={chooseEntryFilter}
             onFeedViewChange={chooseFeedView}
             onLike={onLike}
