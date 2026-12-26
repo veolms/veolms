@@ -19,7 +19,7 @@ import {
   type TaskTeamResponse,
   type TaskUpdateRequest,
 } from "@veolms/contracts";
-import type { Database, DatabaseExecutor } from "@veolms/database";
+import type { Database, DatabaseExecutor, TaskGiving } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { config } from "../../config.ts";
@@ -467,6 +467,45 @@ export function createTasksService({
     }
   }
 
+  /** As it stands now, for the event of the change about to be made. */
+  function givingOf(task: {
+    assignee_id: string | null;
+    assigned_by: string | null;
+    forwarded_by: string | null;
+    forwarded_at: Date | null;
+  }): TaskGiving {
+    return {
+      assigneeId: task.assignee_id,
+      assignedBy: task.assigned_by,
+      forwardedBy: task.forwarded_by,
+      forwardedAt: task.forwarded_at?.toISOString() ?? null,
+    };
+  }
+
+  /**
+   * An Undo that gives the task back puts its giver and forwarder back too,
+   * from the event it takes back, never from the browser. Nothing is put back
+   * for an older event, and somebody who has left the team stays out.
+   */
+  async function givingToRestore(
+    database: DatabaseExecutor,
+    taskId: string,
+    undoes: string | undefined,
+    assigneeId: string | null,
+  ) {
+    if (!undoes) return undefined;
+    const was = await repository.findGivingBefore(database, taskId, undoes);
+    if (!was || was.assigneeId !== assigneeId) return undefined;
+    const still = async (id: string | null) =>
+      id && (await access.isTeamMember(id)) ? id : null;
+    const forwardedBy = await still(was.forwardedBy);
+    return {
+      assignedBy: await still(was.assignedBy),
+      forwardedBy,
+      forwardedAt: forwardedBy ? was.forwardedAt : null,
+    };
+  }
+
   /** Change a task by its number; giving it to someone else is a forward. */
   async function update(
     userId: string,
@@ -549,6 +588,12 @@ export function createTasksService({
       ) {
         before.assigneeId = task.assignee_id;
         patch.assignee = { id: body.assigneeId, by: userId };
+        patch.restore = await givingToRestore(
+          trx,
+          taskId,
+          body.undoes,
+          body.assigneeId,
+        );
         const people = await peopleFor(trx, [
           task.assignee_id,
           body.assigneeId,
@@ -565,7 +610,10 @@ export function createTasksService({
       await repository.updateTask(trx, taskId, patch);
       let eventId = "";
       for (const event of events) {
-        eventId = await repository.addEvent(trx, event);
+        eventId = await repository.addEvent(trx, {
+          ...event,
+          ...(event.kind === "assigned" ? { was: givingOf(task) } : {}),
+        });
       }
       if (Object.keys(before).length) change = { id: eventId, before };
       const actorName =
@@ -628,11 +676,18 @@ export function createTasksService({
       const people = await peopleFor(trx, [task.assignee_id, body.assigneeId]);
       await repository.updateTask(trx, taskId, {
         forward: { to: body.assigneeId, by: userId },
+        restore: await givingToRestore(
+          trx,
+          taskId,
+          body.undoes,
+          body.assigneeId,
+        ),
       });
       const eventId = await repository.addEvent(trx, {
         taskId,
         actorId: userId,
         kind: "forwarded",
+        was: givingOf(task),
         from: task.assignee_id
           ? (people.get(task.assignee_id)?.name ?? null)
           : null,
