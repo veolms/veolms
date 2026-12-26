@@ -269,10 +269,13 @@ export function createSettingsService({ database }: SettingsServiceOptions) {
 
   /** The theme's modes and colours, whatever spaces or capitals they have. */
   function effectiveThemeConfig(settings: SettingsDocument): string {
-    return canonicalJson(settings.methods.theme.tokens)
-      .toLowerCase()
-      .replace(/\s+/gu, " ")
-      .replace(/ ?([(),/]) ?/gu, "$1");
+    return (
+      canonicalJson(settings.methods.theme.tokens)
+        .toLowerCase()
+        // JSON writes a tab or a new line inside a colour as an escape.
+        .replace(/(?:\\[tnrf]|\s)+/gu, " ")
+        .replace(/ ?([(),/]) ?/gu, "$1")
+    );
   }
 
   async function create(
@@ -339,10 +342,21 @@ export function createSettingsService({ database }: SettingsServiceOptions) {
             settings.methods.theme.tokens,
           ))
         ) {
-          const sequence = await repository.findNextSettingsRevisionSequence(
+          let sequence = await repository.findNextSettingsRevisionSequence(
             trx,
             ownerId,
           );
+          // Settings first saved by an older API while this version went live
+          // have no history yet: keep the theme they started with.
+          if (sequence === 1) {
+            await repository.insertSettingsRevision(trx, {
+              ownerId,
+              sequence,
+              settings: locked.settings,
+              settingsVersion: locked.settings_version,
+            });
+            sequence += 1;
+          }
           await repository.insertSettingsRevision(trx, {
             ownerId,
             sequence,

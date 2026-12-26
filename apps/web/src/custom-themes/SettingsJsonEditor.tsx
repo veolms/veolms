@@ -1024,9 +1024,10 @@ export default function SettingsJsonEditor({
     renameSettingsRevision.mutate(
       { accountId: requestAccount, revisionId, name: submittedName },
       {
-        onSuccess: () => {
+        onSuccess: (saved) => {
           if (renameEditRef.current?.id !== edit.id) return;
           if (!isCurrentAccount(edit.accountId, edit.accountGeneration)) return;
+          edit.startedAs = saved.displayName ?? `Revision ${saved.sequence}`;
           // Keep the field open when the learner changed the name again while
           // this save was in flight; their newest text is what they mean to save.
           if (editingNameRef.current !== submittedName) return;

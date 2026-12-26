@@ -42,6 +42,16 @@ export function publishSettingsRecord(
   return true;
 }
 
+/** Drops a history answer still on its way: it predates the change just saved. */
+async function refreshRevisions(
+  queryClient: ReturnType<typeof useQueryClient>,
+  accountId: string | null,
+): Promise<void> {
+  const queryKey = settingsKeys.revisions(accountId);
+  await queryClient.cancelQueries({ queryKey, exact: true });
+  await queryClient.invalidateQueries({ queryKey });
+}
+
 interface CreateSettingsVariables {
   accountId: string | null;
   settings: CreateSettingsRequest["settings"];
@@ -71,9 +81,7 @@ export function useCreateSettings() {
     onSuccess: (record, variables) => {
       if (activeAccountId() !== variables.accountId) return;
       publishSettingsRecord(queryClient, variables.accountId, record);
-      queryClient.invalidateQueries({
-        queryKey: settingsKeys.revisions(variables.accountId),
-      });
+      void refreshRevisions(queryClient, variables.accountId);
     },
   });
 }
@@ -93,9 +101,7 @@ export function useApplySettings() {
     onSuccess: (record, variables) => {
       if (activeAccountId() !== variables.accountId) return;
       publishSettingsRecord(queryClient, variables.accountId, record);
-      queryClient.invalidateQueries({
-        queryKey: settingsKeys.revisions(variables.accountId),
-      });
+      void refreshRevisions(queryClient, variables.accountId);
     },
   });
 }
@@ -123,9 +129,7 @@ export function useRenameSettingsRevision() {
     },
     onSuccess: (_result, variables) => {
       if (activeAccountId() !== variables.accountId) return;
-      queryClient.invalidateQueries({
-        queryKey: settingsKeys.revisions(variables.accountId),
-      });
+      void refreshRevisions(queryClient, variables.accountId);
     },
   });
 }

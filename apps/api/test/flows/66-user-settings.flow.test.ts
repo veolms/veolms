@@ -532,6 +532,41 @@ await test("spaces and capitals in a colour do not make a new revision", async (
     }),
   );
   assert.deepEqual(await sequences(), [2, 1]);
+
+  // Back to the first one, written with a tab: still not listed twice.
+  ok<SettingsRecord>(
+    await learner.client.post("/v1/settings/apply", {
+      revision: spaced.revision + 1,
+      settings: settingsDocument("Mine", { dark: palette("Rgb(1,\t2, 3)") }),
+    }),
+  );
+  assert.deepEqual(await sequences(), [2, 1]);
+});
+
+await test("settings saved without a history keep the theme they started with", async () => {
+  const learner = await signedUpLearner(flow, "themesk");
+  const created = await createSettings(learner.client, "Mine");
+  // What an older API leaves behind while this version goes live.
+  await flow.database
+    .deleteFrom("user_settings_revisions")
+    .where("owner_id", "=", learner.userId)
+    .execute();
+  ok<SettingsRecord>(
+    await learner.client.post("/v1/settings/apply", {
+      revision: created.revision,
+      settings: settingsDocument("Next", { dark: palette("#0a0b0c") }),
+    }),
+  );
+  const { revisions } = ok<SettingsRevisionListResponse>(
+    await learner.client.get("/v1/settings/revisions"),
+  );
+  assert.deepEqual(
+    revisions.map((revision) => [revision.sequence, revision.themeName]),
+    [
+      [2, "Next"],
+      [1, "Mine"],
+    ],
+  );
 });
 
 await test("a revision is renamed and read by its owner only, and a broken name is refused", async () => {
