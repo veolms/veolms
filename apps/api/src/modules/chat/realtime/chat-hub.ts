@@ -215,14 +215,23 @@ export function createChatHub({
         broadcastRoom(
           event.roomId,
           Buffer.from(
-            sse(
-              "chat.typing",
-              JSON.stringify({
-                roomId: event.roomId,
-                userId: event.userId,
-                name: event.name,
-              }),
-            ),
+            event.activity === "stopped"
+              ? sse(
+                  "chat.typing_stopped",
+                  JSON.stringify({
+                    roomId: event.roomId,
+                    userId: event.userId,
+                  }),
+                )
+              : sse(
+                  "chat.typing",
+                  JSON.stringify({
+                    roomId: event.roomId,
+                    userId: event.userId,
+                    name: event.name,
+                    activity: event.activity,
+                  }),
+                ),
           ),
           event.userId,
         );
