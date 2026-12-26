@@ -37,7 +37,7 @@ export function useOfflineLibrarySnapshot(library: OfflineLibrary) {
   );
 }
 
-function readLastLesson(courseSlug: string): number | null {
+export function readLastLesson(courseSlug: string): number | null {
   try {
     return resolveLessonIdentifier(
       window.localStorage.getItem(

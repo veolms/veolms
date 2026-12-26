@@ -45,6 +45,7 @@ import type {
 import type { LessonPlayerMinimizeGestureState } from "../learning/player/useLessonPlayerMinimizeGesture";
 import { resetLessonPlayerHeight } from "../learning/player/LessonPlayerHeightHandle";
 import { getCoursePlayerPath } from "../learning/coursePlayerNavigation";
+import { isOfflineNow } from "../lib/reachability";
 import { requestLessonAutoplay } from "../learning/lessonAutoplayRequest";
 import {
   easeLearningPlayerMotionProgress,
@@ -1209,6 +1210,16 @@ export default function AcademyLayout() {
       }
       if (activePlayer?.courseRouteKey === courseRouteKey) {
         navigateTo(activePlayer.lessonPath, { exact: true });
+        return;
+      }
+      // Without the internet only a lesson kept here can open.
+      if (isOfflineNow()) {
+        void import("../downloads/offlineCoursePath")
+          .then((module) =>
+            module.offlineCoursePath(courseRouteKey, options?.lessonNumber),
+          )
+          .catch(() => playerPath)
+          .then((path) => navigateTo(path));
         return;
       }
       if (options?.autoplay) requestLessonAutoplay(courseRouteKey);
