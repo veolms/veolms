@@ -31,6 +31,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 
 import { clearAllCaches } from "@veolms/api-core";
 import type {
+  CodingHint,
   CreateQuizQuestionRequest,
   Quiz,
   QuizAssignment,
@@ -585,16 +586,25 @@ export function startControlServer(
     // A published function lab on a lesson: the starter code fails its
     // tests and the given answer passes them, as a lab is published.
     "POST /note-labs": async (_url, request) => {
-      const { courseId, lessonId, title, statement, starter, answer, entry } =
-        (await readJson(request)) as {
-          courseId: string;
-          lessonId: string;
-          title: string;
-          statement: string;
-          starter: string;
-          answer: string;
-          entry: { file: string; name: string };
-        };
+      const {
+        courseId,
+        lessonId,
+        title,
+        statement,
+        starter,
+        answer,
+        entry,
+        hints,
+      } = (await readJson(request)) as {
+        courseId: string;
+        lessonId: string;
+        title: string;
+        statement: string;
+        starter: string;
+        answer: string;
+        entry: { file: string; name: string };
+        hints?: (Pick<CodingHint, "id" | "body"> & Partial<CodingHint>)[];
+      };
       const author = await staff();
       const created = await author.post<{ id: string }>(
         `/v1/courses/${courseId}/coding-exercises`,
@@ -611,6 +621,7 @@ export function startControlServer(
           starterFiles: [{ path: entry.file, content: starter }],
           solutionFiles: [{ path: entry.file, content: answer }],
           entry,
+          hints,
           tests: {
             format: "cases",
             cases: [
