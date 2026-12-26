@@ -130,6 +130,10 @@ export function createWatchTimeTracker(
         playing = false;
         last = null;
         return;
+      // A timeline dragged while the video waits for data reports its new
+      // position before it says it is seeking. Without this, the whole wait
+      // would allow for that jump and it would be counted as watched.
+      case "bufferingchange":
       case "seeking":
       case "seeked":
       case "loaded":
