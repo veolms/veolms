@@ -1,5 +1,5 @@
 /* signal palette - dark mode. */
-:root:not([data-theme="light"])[data-palette="signal"] {
+:root:where(:not([data-theme="light"]))[data-palette="signal"] {
   --canvas: #190c10;
   --header: #1d0c10;
   --surface: #2d161c;
@@ -30,6 +30,7 @@
   --on-button-primary: #ffffff;
 }
 
+/* Ties would lose to the shared high-contrast rule, which arrives later. */
 :root:not(
     [data-theme="light"]
   )[data-high-contrast="true"][data-palette="signal"] {

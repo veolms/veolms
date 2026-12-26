@@ -1,5 +1,5 @@
 /* live palette - dark mode: near-black neutrals and a vivid red. */
-:root:not([data-theme="light"])[data-palette="live"] {
+:root:where(:not([data-theme="light"]))[data-palette="live"] {
   --canvas: #0f0f0f;
   --header: #121212;
   --surface: #1f1f1f;
@@ -31,6 +31,7 @@
   --on-button-primary: #ffffff;
 }
 
+/* Ties would lose to the shared high-contrast rule, which arrives later. */
 :root:not(
     [data-theme="light"]
   )[data-high-contrast="true"][data-palette="live"] {

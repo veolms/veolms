@@ -148,6 +148,7 @@ function forgetInMemory() {
   kept.clear();
   safeListeners.clear();
   sentSeqs.clear();
+  sentFiles.clear();
   if (wakeTimer) clearTimeout(wakeTimer);
   wakeTimer = null;
   publish();
@@ -401,6 +402,7 @@ async function uploadFile(
       file.progress = fraction;
       update(roomId, message.clientId, { files: [...message.files] });
     });
+    uploadedHere.add(file.file);
   } catch (error) {
     // Known not to have arrived: a retry here starts a new upload. Only
     // an upload a closed tab left behind (outcome unknown) is offered to
@@ -447,6 +449,54 @@ function markRequestPending(
     me: { ...room.me, canPost: false, cannotPostReason: "request_pending" },
   });
   void client.invalidateQueries({ queryKey: key });
+}
+
+/**
+ * Files that went up from this tab: exactly the bytes the server holds (a
+ * message brought back after a closed tab has only the untouched original).
+ */
+const uploadedHere = new WeakSet<Blob>();
+/** A photo's id while it was on its way → its upload's, which it has now. */
+const sentFiles = new Map<string, string>();
+
+/** The id a photo goes by now (the viewer follows it from sending to sent). */
+export const sentFileId = (id: string) => sentFiles.get(id) ?? id;
+/** The id it had on its way: the same before and after it is sent. */
+export function queuedFileId(id: string): string {
+  for (const [queued, sent] of sentFiles) if (sent === id) return queued;
+  return id;
+}
+
+/**
+ * As a send starts, for a message with photos: where they are handed over,
+ * and what keeps them once sent. Never fails the send.
+ */
+async function photoHandover(message: OutgoingMessage) {
+  if (!message.files.some((file) => file.kind === "image")) return null;
+  const source = await import("../../chat/chatMediaSource").catch(() => null);
+  return source && { source, keep: source.sentPhotoKeeper() };
+}
+
+/**
+ * Before the message is sent (the live stream may bring it before the send
+ * answers): the photos' own bytes become this page's copies of the uploads,
+ * so the sender never downloads them again. Returns what to keep once sent.
+ */
+function handOverPhotos(
+  message: OutgoingMessage,
+  handover: Awaited<ReturnType<typeof photoHandover>>,
+) {
+  const photos = message.files.flatMap((file) => {
+    if (file.kind !== "image" || !file.attachment) return [];
+    sentFiles.set(file.localId, file.attachment.id);
+    return uploadedHere.has(file.file)
+      ? [[file.attachment.id, file.file] as const]
+      : [];
+  });
+  for (const [id, blob] of photos) handover?.source.adoptSentPhoto(id, blob);
+  return () => {
+    for (const [id, blob] of photos) handover?.keep(id, blob);
+  };
 }
 
 /** Numbers of messages this tab sent, by their client id (replies to them). */
@@ -546,11 +596,13 @@ async function sendOne(
     remove(roomId, next.clientId);
     return;
   }
+  const handover = await photoHandover(next);
   for (let attempt = 1; ; attempt += 1) {
     const attachments: ChatAttachment[] = [];
     for (const file of next.files) {
       attachments.push(await uploadFile(roomId, next, file));
     }
+    const keepPhotos = handOverPhotos(next, handover);
     // Deleted (discarded) while its files went up: not sent after all.
     if (!outbox.get(roomId)?.some((m) => m.clientId === next.clientId)) {
       return;
@@ -570,6 +622,10 @@ async function sendOne(
           : {}),
       });
       sentSeqs.set(next.clientId, message.seq);
+      // Not after a sign-out meanwhile (this tab's queue was emptied).
+      if (outbox.get(roomId)?.some((m) => m.clientId === next.clientId)) {
+        keepPhotos();
+      }
       markRequestPending(client, roomId, viewerId);
       applyMessages(client, roomId, [message]);
       applyToRoomList(client, message, { viewerId, isNew: true, open: true });

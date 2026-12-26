@@ -6,7 +6,9 @@ export * from "./chat.mutations";
 export {
   discardMessage,
   enqueueMessage,
+  queuedFileId,
   retryMessage,
+  sentFileId,
   type OutgoingFile,
   type OutgoingMessage,
 } from "./chat.outbox";
