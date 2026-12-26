@@ -79,7 +79,7 @@ function ForwardFields({
 
   return (
     <form
-      className="flex flex-col gap-3"
+      className="flex min-h-0 flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         if (!personId || sending) return;
@@ -105,7 +105,7 @@ function ForwardFields({
       <div
         role="radiogroup"
         aria-label="Team"
-        className="flex h-52 flex-col overflow-y-auto overscroll-contain"
+        className="flex h-52 min-h-11 flex-col overflow-y-auto overscroll-contain"
       >
         {team.isPending ? (
           <p className="m-0 px-2 py-3 text-sm text-(--muted)">Loading…</p>

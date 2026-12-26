@@ -55,7 +55,7 @@ export function SmallWindow({
       className="flex min-h-0 flex-col gap-3.5 overflow-y-auto overscroll-contain p-4"
       onClick={(event) => event.stopPropagation()}
     >
-      <div className="flex items-start gap-3">
+      <div className="flex shrink-0 items-start gap-3">
         <span
           aria-hidden="true"
           className={`grid size-10 shrink-0 place-items-center rounded-full bg-(--surface-strong) ${danger ? "text-rose-500" : "text-(--muted)"}`}
@@ -108,7 +108,7 @@ export function SmallWindow({
         align={anchor ? "start" : "end"}
         collisionAvoidance={anchor ? { side: "none" } : undefined}
         aria-label={title}
-        className={`flex flex-col overflow-hidden p-0 ${anchor ? "w-(--anchor-width) max-w-none!" : "w-88 max-w-[calc(100vw-1.5rem)]!"}`}
+        className={`flex flex-col overflow-hidden border border-solid border-[color-mix(in_srgb,var(--text)_16%,transparent)]! bg-[color-mix(in_srgb,var(--text)_5%,var(--surface))]! p-0 ${anchor ? "w-(--anchor-width) max-w-none!" : "w-88 max-w-[calc(100vw-1.5rem)]!"}`}
       >
         {body}
       </PopoverContent>
