@@ -28,6 +28,7 @@ export function mergeReports(
     errors: [...checked.errors, ...own.errors],
     durationMs: checked.durationMs + own.durationMs,
     finished: checked.finished && own.finished,
+    cancelled: checked.cancelled || own.cancelled,
   };
 }
 
@@ -90,6 +91,8 @@ export async function runLab(
       },
       own.length ? undefined : setReport,
     );
+    // Stopped (the learner left): the second half is not started.
+    if (checkedReport.cancelled) return checkedReport;
     const ownReport = own.length
       ? await runner.run({
           ...base,

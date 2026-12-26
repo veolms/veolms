@@ -22,7 +22,7 @@ import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { ThemedSelect } from "../ThemedSelect";
 import { QuizRichTextField } from "../quizzes/QuizRichTextField";
-import { getApiError } from "../lib/api-error";
+import { getApiError, type ApiError } from "../lib/api-error";
 import {
   autosyncManager,
   readAutosyncDraftSync,
@@ -66,6 +66,7 @@ import { WorkshopWaitingFoot } from "./WorkshopWaitingFoot";
 import {
   describeWaitingChange,
   learnersStillSee,
+  rebaseSessions,
   sameSessions,
   type WaitingParts,
 } from "./workshopWaitingChange";
@@ -590,28 +591,88 @@ export function WorkshopForm({
     );
   }, [workshopId]);
 
+  // Someone else changed the sessions while some wait here: only the changes
+  // made here go on waiting.
+  const seenSessions = useRef(saved.sessions);
+  useEffect(() => {
+    const before = seenSessions.current;
+    seenSessions.current = saved.sessions;
+    if (sameSessions(before, saved.sessions)) return;
+    setWaitingParts((current) =>
+      current.sessions
+        ? {
+            ...current,
+            sessions: rebaseSessions(before, current.sessions, saved.sessions),
+          }
+        : current,
+    );
+  }, [saved.sessions]);
+
   /** Its sessions and price wait for Save where learners would see them. */
-  const saveMyCopy = () => {
-    autosync.saveHeldCopy();
-    if (!isPublished) return;
-    const { sessions, isPaid, priceRupees, hasCapacity, capacity } = saved;
-    const priced = !samePrice(saved, initialForm);
+  const letItWait = (sessions: SessionDraft[], priced: boolean) => {
+    const { isPaid, priceRupees, hasCapacity, capacity } = saved;
+    seenSessions.current = initialForm.sessions;
     setWaitingParts({
       sessions,
       ...(priced ? { isPaid, priceRupees, hasCapacity, capacity } : {}),
     });
     autosync.mergeFromServer({
       sessions: initialForm.sessions,
+      isPaid: initialForm.isPaid,
+      priceRupees: initialForm.priceRupees,
       ...(priced
         ? {
-            isPaid: initialForm.isPaid,
-            priceRupees: initialForm.priceRupees,
             hasCapacity: initialForm.hasCapacity,
             capacity: initialForm.capacity,
           }
         : {}),
     });
   };
+  const saveMyCopy = () => {
+    autosync.saveHeldCopy();
+    if (isPublished) letItWait(saved.sessions, !samePrice(saved, initialForm));
+  };
+  // Published by someone else while a price or time typed here had not been
+  // saved: it waits like any other from now on. Kept is what the server had
+  // before it was typed, not what someone else saved after that.
+  const draftRef = useRef<{ id: string; form: FormState } | null>(null);
+  useEffect(() => {
+    const draft = draftRef.current;
+    if (workshop && !isPublished) {
+      const before = draft?.id === workshop.id ? draft.form : initialForm;
+      const { sessions } = sameSessions(saved.sessions, initialForm.sessions)
+        ? initialForm
+        : before;
+      const { isPaid, priceRupees } = samePrice(saved, initialForm)
+        ? initialForm
+        : before;
+      draftRef.current = {
+        id: workshop.id,
+        form: { ...initialForm, sessions, isPaid, priceRupees },
+      };
+      return;
+    }
+    draftRef.current = null;
+    if (!isPublished || draft?.id !== workshop?.id || autosync.isCopyHeld)
+      return;
+    const before = draft!.form;
+    const priceTyped =
+      !samePrice(saved, before) && !samePrice(saved, initialForm);
+    const sessionsTyped =
+      !sameSessions(saved.sessions, before.sessions) &&
+      !sameSessions(saved.sessions, initialForm.sessions);
+    if (priceTyped || sessionsTyped)
+      letItWait(
+        sessionsTyped
+          ? rebaseSessions(
+              before.sessions,
+              saved.sessions,
+              initialForm.sessions,
+            )
+          : initialForm.sessions,
+        priceTyped,
+      );
+  });
 
   const payload = buildPayload(form);
   /** What is missing before it can be saved. */
@@ -746,6 +807,23 @@ export function WorkshopForm({
       async () => {
         // What saves by itself first: a save on its way holds the old times.
         await autosync.flush();
+        // The whole list of sessions goes out, so it must hold what someone
+        // else added meanwhile.
+        if (sessionsWait) {
+          const { data: latest } = await refetchWorkshop({
+            throwOnError: true,
+          });
+          if (
+            latest &&
+            !sameSessions(formFromWorkshop(latest).sessions, saved.sessions)
+          )
+            throw {
+              status: 409,
+              code: "WORKSHOP_SESSIONS_CHANGED",
+              message:
+                "Someone else changed the sessions meanwhile. Check them, then save again.",
+            } satisfies ApiError;
+        }
         const updated = formFromWorkshop(
           await updateMutation.mutateAsync({
             workshopId: workshop.id,
