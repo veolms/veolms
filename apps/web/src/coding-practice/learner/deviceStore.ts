@@ -100,6 +100,7 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
     total -= dropped.size;
     store.removeItem(DRAFT_PREFIX + dropped.id);
   }
+  const removed: [string, string][] = [];
   for (;;) {
     try {
       store.setItem(DRAFT_PREFIX + key, text);
@@ -109,9 +110,17 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
       // The browser has no room left: drop the oldest other draft and try
       // again, another account's only when this one has no more to give.
       const dropped = mine.length > 1 ? mine.pop() : others.pop();
-      if (!dropped) return;
-      store.removeItem(DRAFT_PREFIX + dropped.id);
+      if (!dropped) break;
+      const name = DRAFT_PREFIX + dropped.id;
+      removed.push([name, store.getItem(name) ?? ""]);
+      store.removeItem(name);
     }
+  }
+  // It fits nowhere (a huge paste): nobody's work is dropped for nothing.
+  try {
+    for (const [name, value] of removed) store.setItem(name, value);
+  } catch {
+    /* another tab took the room */
   }
 }
 

@@ -110,6 +110,9 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   const keepOnDevice = useCallback(
     (current: CodingFile[]) => {
       if (preview) return;
+      // An earlier editor's save may have been answered since this one opened.
+      const seen = readDeviceDraft(key)?.serverAt ?? 0;
+      serverAt.current = Math.max(serverAt.current, seen);
       keptAt.current = Date.now();
       writeDeviceDraft(key, {
         versionId,
@@ -157,10 +160,12 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
         .then(({ savedAt }) => {
           serverSnapshot.current = text;
           serverAt.current = Date.parse(savedAt) || serverAt.current;
-          // Not over newer code: the question may have been left and opened
-          // again before this answer came.
-          if (readDeviceDraft(key)?.savedAt === keptAt.current)
-            keepOnDevice(filesRef.current);
+          // The question may have been left and opened again before this
+          // answer came: that newer code stays, as newer than the server's.
+          const kept = readDeviceDraft(key);
+          if (kept && kept.savedAt !== keptAt.current)
+            writeDeviceDraft(key, { ...kept, serverAt: serverAt.current });
+          else keepOnDevice(filesRef.current);
           setSaveStatus(
             JSON.stringify(editableOnly(filesRef.current)) === text
               ? "saved"
