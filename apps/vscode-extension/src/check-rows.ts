@@ -10,10 +10,17 @@ export interface CheckRow {
   passed: boolean;
   reason?: string;
   at?: { file: string; line: number };
+  /** What the check called or sent, what it wanted and what it got. */
+  sent?: string;
+  want?: string;
+  got?: string;
 }
 
 const HIDDEN = "This check is hidden, so its details are not shown.";
 const REASON_MAX = 200;
+const VALUE_MAX = 2000;
+const cut = (text: string) =>
+  text.length > VALUE_MAX ? `${text.slice(0, VALUE_MAX)} (cut)` : text;
 
 /**
  * "Expected 5, got 0." says it all: the error's own name in front only scares a beginner.
@@ -56,7 +63,15 @@ function reason(r: CheckResult, showHiddenInputs: boolean): string | undefined {
 /** The row of one result, without a place to jump to. */
 export function checkRow(r: CheckResult, showHiddenInputs: boolean): CheckRow {
   const why = r.passed ? undefined : reason(r, showHiddenInputs);
-  return { name: r.name, passed: r.passed, ...(why && { reason: why }) };
+  const show = !r.hidden || showHiddenInputs;
+  return {
+    name: r.name,
+    passed: r.passed,
+    ...(why && { reason: why }),
+    ...(show && r.call !== undefined && { sent: cut(r.call) }),
+    ...(show && r.expected !== undefined && { want: cut(r.expected) }),
+    ...(show && r.actual !== undefined && { got: cut(r.actual) }),
+  };
 }
 
 /** The results a run or an attempt shows: the learner's own, except where the server disagreed. */

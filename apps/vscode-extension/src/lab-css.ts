@@ -1,0 +1,106 @@
+/**
+ * The lab screen's stylesheet (see lab-html.ts). Sizes and colours are those of
+ * the approved drawing, in every VS Code theme. The page that uses it loads
+ * Manrope and holds `<div id="app">`.
+ */
+export const LAB_CSS = `
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#4a4a50 transparent}
+[hidden]{display:none!important}
+:root{--text:#f4f4f5;--sec:#d8d8dc;--muted:#a4a4aa;--panel:#111113;--card:#1d1d20;--quiet:#29292d;--sel:#303034;--line:#2a2a2e;--pass:#34c38f;--fail:#ff5a5f;--now:#f1be4b;--hint:#2cc4c9;--lab:#5bb4f0;--mono:"Cascadia Code",Consolas,Menlo,"DejaVu Sans Mono",monospace;color-scheme:dark}
+html,body{height:100%;margin:0;padding:0}
+body{display:flex;flex-direction:column;overflow:hidden;background:#0b0b0d;color:var(--text);font:400 16px/1.55 Manrope,"Segoe UI",system-ui,sans-serif}
+#app{flex:1;min-height:0;display:flex;flex-direction:column}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+button:disabled{cursor:default;opacity:.45}
+:focus-visible{outline:2px solid #f4f4f5;outline-offset:2px}
+h1,h2,h3,p,ul,ol,dl,dd{margin:0;padding:0}
+svg{flex:none;display:block}
+code{font:500 14px var(--mono);color:var(--text);background:var(--quiet);border-radius:5px;padding:2px 6px;overflow-wrap:anywhere}
+
+.btn{min-height:46px;padding:0 18px;border-radius:10px;background:var(--quiet);color:var(--text);font-weight:700;display:flex;align-items:center;justify-content:center;gap:10px;white-space:nowrap}
+.btn:hover:not(:disabled){background:#3a3a40}
+.btn.icon{min-width:44px;min-height:44px;padding:0 13px}
+.btn.tall{min-height:62px;border-radius:12px;font-size:17px}
+.big{flex:1;min-width:0;min-height:62px;padding:8px 14px;border-radius:12px;background:#f4f4f5;color:#171719;font-weight:800;font-size:20px;line-height:1.2;display:flex;align-items:center;justify-content:center;gap:12px;overflow-wrap:anywhere}
+.big:hover:not(:disabled){background:#fff}
+.big small{font-size:14px;font-weight:600;color:#55555c;white-space:nowrap}
+.big.next{font-size:18px}
+.link{min-height:44px;padding:0;background:none;color:var(--lab);font-weight:700;align-self:flex-start;text-align:left}
+.link:hover{text-decoration:underline}
+
+.head{flex:none;display:flex;align-items:center;gap:14px;padding:12px 16px}
+.head>div{flex:1;min-width:0}
+.head h1{font-size:21px;line-height:1.2;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head p{font-size:15px;font-weight:600;color:var(--muted)}
+.head nav{display:flex;gap:6px}
+.tip{flex:none;display:flex;align-items:center;gap:12px;margin:0 12px 10px;padding:6px 6px 6px 14px;border-radius:14px;background:var(--card);color:var(--sec)}
+.tip p{flex:1;min-width:0}
+.tip .btn{background:none}
+
+#stack{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 12px 12px}
+.box{min-height:110px;background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
+#top{flex:.64 1 0}
+#low{flex:.36 1 0}
+.ran:has([data-tab=task][aria-pressed=true]) #top{flex-grow:.36}
+.ran:has([data-tab=task][aria-pressed=true]) #low{flex-grow:.64}
+.sash{flex:none;height:12px;cursor:row-resize;touch-action:none}
+.sash:hover,.sash:focus-visible{background:#6b6b73;outline:0}
+.run{flex:none;display:flex;gap:10px;margin-bottom:12px}
+.alldone{flex:1;min-width:0;min-height:62px;display:flex;align-items:center;justify-content:center;gap:12px;font-size:18px;font-weight:700}
+.tabs{flex:none;display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--line);overflow:auto hidden;scrollbar-width:none}
+.tabs button{min-height:48px;padding:3px 12px 0;background:none;border-bottom:3px solid transparent;color:var(--muted);font-weight:700;white-space:nowrap}
+.tabs button:hover{color:#fff}
+.tabs [aria-pressed=true]{color:#fff;border-bottom-color:#f4f4f5}
+.tabs button:focus-visible{outline-offset:-3px}
+.scroll{flex:1;min-height:0;overflow:auto;padding:20px}
+
+.col{display:flex;flex-direction:column;gap:14px}
+.sec,.note{color:var(--sec)}
+h2.t{font-size:25px;line-height:1.25;letter-spacing:-.02em}
+.task p{font-size:17px;color:var(--sec);overflow-wrap:anywhere}
+.task ul,.task ol{padding-left:22px;display:flex;flex-direction:column;gap:10px;color:var(--sec);overflow-wrap:anywhere}
+.task h3{font-size:17px}
+.out{font:500 14px/1.6 var(--mono);background:var(--card);border-radius:9px;padding:10px 14px;overflow-wrap:anywhere;white-space:pre-wrap}
+
+.card{background:var(--card);border-radius:14px;padding:16px 18px 18px;display:flex;flex-direction:column;gap:14px;flex:none}
+.card .out,.more .out{background:#0d0d0f}
+.name{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:700;line-height:1.35}
+.name span,.card p,.more p{min-width:0;overflow-wrap:anywhere}
+.diff{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;align-items:center}
+.diff dt{font-size:15px;color:var(--muted)}
+.diff .out{padding:8px 14px;max-height:9em;overflow:auto}
+.want{color:#5fe0b0}
+.got{color:#ff8a8d}
+.acts{display:flex;gap:10px;flex-wrap:wrap}
+.bits{display:flex;gap:5px}
+.bits i{flex:1;height:7px;border-radius:4px;background:#3a3a3f}
+.bits .y{background:var(--pass)}
+.checks{display:flex;flex-direction:column;gap:2px}
+.checks.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px}
+.chk{width:calc(100% + 16px);min-height:46px;margin:0 -8px;padding:6px 8px;border-radius:10px;background:none;text-align:left;display:flex;align-items:center;gap:12px;color:var(--sec);font-weight:500;line-height:1.35}
+.checks.two .chk{width:100%;margin:0;padding:6px 0}
+.chk>span{flex:1;min-width:0;overflow-wrap:anywhere}
+button.chk:hover{background:var(--card);color:#fff}
+.chk.wait{color:var(--muted)}
+.more{padding:2px 0 14px 36px;display:flex;flex-direction:column;gap:8px;color:var(--sec)}
+.more .btn{align-self:flex-start}
+.caret{color:#85858c}
+[aria-expanded=true] .caret{transform:rotate(90deg)}
+.won{display:flex;align-items:center;gap:14px}
+.pass{color:var(--pass)}
+.fail{color:var(--fail)}
+.dot{color:#4a4a50}
+.now{color:var(--now)}
+.hint{color:var(--hint)}
+
+.empty{flex:1;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:18px;padding:24px;text-align:center}
+.empty p{color:var(--sec)}
+.empty .big{flex:none;max-width:100%}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+body.vscode-high-contrast :is(button,.box,.card,.out,.tip){border:1px solid #fff}
+
+/* Short windows: less air around things, so the task and the results both stay readable. */
+@media(max-height:760px){.head{padding:7px 14px}.head h1{font-size:19px}.tabs button{min-height:44px}.big,.btn.tall,.alldone{min-height:50px}.box{min-height:92px}.scroll{padding:12px 16px}h2.t{font-size:21px}.sash{height:8px}.card{padding:10px 14px 12px;gap:8px}.diff{gap:5px 12px}.diff .out{padding:4px 12px}.btn{min-height:44px}}
+/* A narrow panel: one column. */
+@media(max-width:419px){.head{gap:8px;padding:10px 8px}.head h1{font-size:17px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}.tabs{padding:0 4px}#stack{padding:0 6px 6px}.tip{margin:0 6px 8px}.scroll{padding:12px}.checks.two{grid-template-columns:minmax(0,1fr)}.diff{grid-template-columns:minmax(0,1fr);gap:4px}.run{flex-wrap:wrap}.run>.big,.run>.alldone{flex-basis:100%}.run>.btn{flex:1}}
+`;

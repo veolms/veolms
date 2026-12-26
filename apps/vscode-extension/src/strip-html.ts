@@ -434,7 +434,7 @@ ${left}
 type Finished = Extract<RunState, { phase: "finished" }>;
 
 /** The server's words for how far its check got; "" when there is nothing to say. */
-function serverSays(
+export function serverSays(
   status: AttemptStatus,
   localPassed: boolean,
   name: string,
