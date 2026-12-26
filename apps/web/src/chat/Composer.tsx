@@ -540,6 +540,17 @@ export const Composer = forwardRef<
     }
   }, [room.id, clearEmojiQuery]);
 
+  // Text moved into this chat's draft while its box is open joins what is in
+  // the box. During an edit it waits with the draft the edit put aside.
+  useEffect(
+    () =>
+      drafts.onArrival(room.id, (joined) => {
+        if (editing) draftBeforeEditRef.current = joined;
+        else setText(joined);
+      }),
+    [room.id, editing],
+  );
+
   useEffect(() => {
     if (!emojiQuery || emojiOpen || mentionQuery !== null) return;
     const request = ++emojiRequestRef.current;

@@ -3,10 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getApiError } from "../lib/api-error";
-import {
-  CHAT_DRAFT_MAX_LENGTH,
-  chatDrafts as drafts,
-} from "../store/chatDrafts.store";
+import { chatDrafts as drafts } from "../store/chatDrafts.store";
 import {
   loadChat,
   useChatPersonCard,
@@ -139,21 +136,10 @@ export function DraftConversation({
   // The real chat opens: what is typed in the box goes with it.
   const open = useCallback(
     (roomId: string) => {
-      const draftId = `draft-${userId}`;
-      const typed = drafts.get(draftId);
-      if (typed) {
-        const there = drafts.get(roomId);
-        const joined = there ? `${there}\n${typed}` : typed;
-        // A draft holds a limited length: say so rather than cut silently.
-        if (joined.length > CHAT_DRAFT_MAX_LENGTH) {
-          onToast("Some of your unsent text was too long to keep.");
-        }
-        drafts.set(roomId, joined);
-        drafts.delete(draftId);
-      }
+      drafts.move(`draft-${userId}`, roomId);
       onOpened(roomId, userId);
     },
-    [userId, onOpened, onToast],
+    [userId, onOpened],
   );
 
   // Veo's chat is made by the server, with its welcome in it: the pane is
