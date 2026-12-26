@@ -1,15 +1,15 @@
 import { z } from "zod";
 import { discussionReactionTypeSchema } from "./engagements.ts";
 
+/** One character a reader sees: not a space, nor an invisible one. */
+export const VISIBLE_CHARACTER = /[^\s\p{Cf}]/u;
+
 /**
  * What someone writes in a comment, reply or note: at least one visible
  * character. For requests only: blank ones saved before still have to load.
  */
 export const writtenContentSchema = (maxLength: number) =>
-  z
-    .string()
-    .max(maxLength)
-    .regex(/[^\s\p{Cf}]/u, "Write something first.");
+  z.string().max(maxLength).regex(VISIBLE_CHARACTER, "Write something first.");
 
 export const discussionEntryKindSchema = z.enum([
   "comment",

@@ -3521,9 +3521,9 @@ export function createMediaService({
     }
 
     const video = body.data?.video;
-    const status =
+    const applied =
       video && (await applyVeoMediaEvent(body.type, video, logger));
-    if (!status) {
+    if (!applied) {
       logger?.info(
         { type: body.type, veoMediaVideoId: video?.id },
         "[veo-media-webhook] Ignoring an event for no video of ours",
@@ -3540,18 +3540,19 @@ export function createMediaService({
           .digest("hex"),
       };
     }
-    return { success: true, status };
+    return { success: true, status: applied.status };
   }
 
   /**
    * Moves a lesson video's job and asset along for a Veo Media event, and
-   * returns the job's status; null for a video that is not ours.
+   * returns the job's status and whether this changed it; null for a video
+   * that is not ours.
    */
   async function applyVeoMediaEvent(
     type: string,
     video: VeoMediaEventVideo,
     logger?: FastifyBaseLogger,
-  ): Promise<string | null> {
+  ): Promise<{ status: string; moved: boolean } | null> {
     const media = await mediaRepo.findMediaAssetByVeoMediaVideoId(
       database,
       video.id,
@@ -3580,7 +3581,11 @@ export function createMediaService({
       }
       const next = locked && veoMediaJobStatus(locked.status, type);
       if (!locked || !next) {
-        return { status: locked?.status ?? job.status, firstReady: false };
+        return {
+          status: locked?.status ?? job.status,
+          moved: false,
+          firstReady: false,
+        };
       }
       await mediaRepo.updateVideoJobStatus(trx, locked.id, {
         status: next,
@@ -3609,6 +3614,7 @@ export function createMediaService({
       }
       return {
         status: next,
+        moved: true,
         firstReady:
           (next === "ready" || next === "completed") &&
           locked.status !== "ready",
@@ -3661,7 +3667,7 @@ export function createMediaService({
         );
       });
     }
-    return result.status;
+    return { status: result.status, moved: result.moved };
   }
 
   /**
@@ -3688,12 +3694,13 @@ export function createMediaService({
     for (const { videoId, jobStatus } of waiting) {
       if (signal?.aborted) break;
       try {
-        const { video } = await veoMedia.getVideo(videoId);
+        const { video } = await veoMedia.getVideo(videoId, signal);
         const type = `video.${video.status}`;
         if (!veoMediaJobStatus(jobStatus, type)) continue;
-        await applyVeoMediaEvent(type, video, logger);
-        moved += 1;
+        const applied = await applyVeoMediaEvent(type, video, logger);
+        if (applied?.moved) moved += 1;
       } catch (error) {
+        if (signal?.aborted) break;
         logger?.warn(
           { err: error, veoMediaVideoId: videoId },
           "Could not check a video at Veo Media",

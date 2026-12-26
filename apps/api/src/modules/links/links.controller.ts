@@ -88,7 +88,10 @@ export function createLinksController({
         request.method === "GET" &&
         !isPreviewAgent(request.headers["user-agent"])
       ) {
-        await service.recordVisit(link.id);
+        // A visit that cannot be counted must still reach its page.
+        await service.recordVisit(link.id).catch((err: unknown) => {
+          request.log.warn({ err, linkId: link.id }, "Visit not counted");
+        });
       }
       const queryAt = request.url.indexOf("?");
       // shortcut: a rewrite link redirects, until something here proxies pages.

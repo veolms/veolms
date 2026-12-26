@@ -51,6 +51,8 @@ async function fakeVeoMedia() {
     created: 0,
     /** Runs before upload-complete is answered (an event sent at once). */
     onComplete: null as ((videoId: string) => Promise<unknown>) | null,
+    /** Runs before GET /videos/:id is answered. */
+    onGet: null as ((videoId: string) => Promise<unknown>) | null,
   };
   const server = http.createServer(async (request, response) => {
     const chunks: Buffer[] = [];
@@ -108,6 +110,7 @@ async function fakeVeoMedia() {
       return send(200, { percent: progress.get(id!) ?? 0 });
     }
     if (method === "GET" && !action) {
+      await state.onGet?.(id!);
       return send(200, {
         video: videos.get(id!) ?? { id, status: "processing" },
       });
@@ -598,6 +601,32 @@ await test("a video whose events never arrived is asked about, and becomes ready
   const asked = callsTo(done.videoId, "GET").length;
   assert.equal(await service.checkWaitingVeoMediaVideos({ now: later }), 0);
   assert.equal(callsTo(done.videoId, "GET").length, asked);
+
+  // Its event arrives while it is asked about: not counted as moved here.
+  veoMedia.videos.set(encoding.videoId, readyVideo(encoding.videoId));
+  veoMedia.state.onGet = async (id) => {
+    if (id === encoding.videoId) await deliver("video.ready", readyVideo(id));
+  };
+  try {
+    assert.equal(await service.checkWaitingVeoMediaVideos({ now: later }), 0);
+    assert.equal((await jobOf(encoding.mediaId)).job, "completed");
+
+    // Stopping the API does not wait for an answer.
+    await uploadLessonVideo(course.id);
+    const stopping = new AbortController();
+    veoMedia.state.onGet = async () => {
+      stopping.abort();
+      await sleep(3_000);
+    };
+    const started = Date.now();
+    await service.checkWaitingVeoMediaVideos({
+      now: later,
+      signal: stopping.signal,
+    });
+    assert.ok(Date.now() - started < 2_000, "stopped at once");
+  } finally {
+    veoMedia.state.onGet = null;
+  }
 });
 
 await test("an older or first-sizes event arriving after ready does not take the video back", async () => {
