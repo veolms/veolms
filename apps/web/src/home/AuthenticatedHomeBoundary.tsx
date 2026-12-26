@@ -1,3 +1,5 @@
+import { NeedsInternet } from "../components/NeedsInternet";
+import { useIsOffline } from "../lib/reachability";
 import type { LearningCourse } from "../StudentPages";
 import type { CourseOpenOptions } from "../courses/catalogue";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
@@ -107,6 +109,7 @@ export function AuthenticatedHomeBoundary({
   // this tab kept for the account (see services/accountSessionCopies.ts)
   // are shown meanwhile: a reload draws the home as it was.
   const enrollmentData = enrollmentQuery.data;
+  const offline = useIsOffline();
   // Which home this learner had last time, read once: it only stands in
   // until their courses answer, and must not change under the page.
   const [wasNotEnrolled] = useState(() => readHomeHint() === "new-learner");
@@ -118,6 +121,12 @@ export function AuthenticatedHomeBoundary({
       rememberHomeHint(isNotEnrolled ? "new-learner" : null);
     }
   }, [isNotEnrolled]);
+
+  // Without the internet and with no courses kept: neither the guest home,
+  // which sells courses, nor placeholders that would never fill.
+  if (offline && !sessionPending && !enrollmentData?.courses.length) {
+    return <NeedsInternet />;
+  }
 
   if (!sessionPending) {
     if (

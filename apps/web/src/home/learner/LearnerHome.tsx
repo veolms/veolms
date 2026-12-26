@@ -7,6 +7,7 @@ import { requestLessonAutoplay } from "../../learning/lessonAutoplayRequest";
 import { beginLessonOpening } from "../../learning/lessonOpeningState";
 import { PrefetchRoute } from "../../routing/PrefetchRoute";
 import { primeRouteStylesheets } from "../../routing/routeStylesheetPrimer";
+import { useIsOffline } from "../../lib/reachability";
 import { useCurrentUser } from "../../services/auth";
 import { useCourses } from "../../services/courses";
 import { hasAdminRole } from "../../shell/workspaceRole";
@@ -166,7 +167,10 @@ export function LearnerHome({
       : null;
   useHeroLessonWarmUp(warmLesson);
 
+  // Courses to buy are not offered from a copy: their prices may be old.
+  const offline = useIsOffline();
   const showExplore =
+    !offline &&
     Boolean(knownCourses) &&
     enrolledCourses.length < EXPLORE_BELOW_ENROLLED_COUNT;
   const publishedQuery = useCourses({ enabled: showExplore, keptInTab: true });

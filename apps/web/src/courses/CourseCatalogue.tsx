@@ -84,6 +84,8 @@ function useCourseCatalogueBreakpoint(query: string) {
 export interface CourseCatalogueProps {
   activeSection: string;
   role: CourseRole;
+  /** Only the learner's own courses, kept here: no filters, nothing to buy. */
+  ownOnly?: boolean;
   wishlisted: ReadonlySet<string>;
   quickFilterCounts: CourseQuickFilterCounts;
   enrollmentFilter: CourseEnrollmentFilter;
@@ -125,7 +127,9 @@ export interface CourseCatalogueProps {
 export function CourseCatalogue(props: CourseCatalogueProps) {
   return (
     <>
-      <OfferBanner managing={props.role !== "student"} />
+      {props.ownOnly ? null : (
+        <OfferBanner managing={props.role !== "student"} />
+      )}
       <CourseList {...props} />
     </>
   );
@@ -134,6 +138,7 @@ export function CourseCatalogue(props: CourseCatalogueProps) {
 function CourseList({
   activeSection,
   role,
+  ownOnly = false,
   isAdmin = false,
   signedOut = false,
   isLoading = false,
@@ -448,6 +453,7 @@ function CourseList({
       <div
         className={`mt-2 flex flex-col gap-3 ${mediumLayout ? "mt-5 flex-row items-center justify-between" : ""} max-[640px]:px-(--application-page-inline-gutter) min-[640px]:mt-5 min-[640px]:flex-row min-[640px]:items-center min-[640px]:justify-between`}
         data-courses-toolbar
+        hidden={ownOnly}
         style={
           mediumLayout
             ? {
