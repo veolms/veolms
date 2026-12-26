@@ -211,4 +211,4 @@ export function stuckFor(statusChangedAt: string): string {
 }
 
 export const TASK_STUCK_TONE =
-  "text-orange-600 [:root[data-theme=dark]_&]:text-orange-300";
+  "text-orange-700 [:root[data-theme=dark]_&]:text-orange-300";
