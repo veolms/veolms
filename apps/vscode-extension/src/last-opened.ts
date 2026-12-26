@@ -36,6 +36,9 @@ export function createLastOpened(
 
 export type ContinueAction = { command: "openLab"; args: LabArgs };
 
+export const UNREAD_COURSE =
+  "Could not load the course you were on. Try again.";
+
 /** Stores the item only if the account that opened it is still the one signed in. */
 export function createRemember(deps: {
   who(site: string): Promise<string | undefined>;
@@ -59,6 +62,8 @@ export interface ContinueDeps {
   last(site: string, account: string): LastOpened | undefined;
   /** The courses of the labs list on the left, with their labs. */
   bar(): Promise<BarCourse[]>;
+  /** No course is missing from `bar()`. */
+  complete(): boolean;
   /** `fresh` skips the remembered copy: the click must see a lock that came after the list was drawn. */
   outline(
     site: string,
@@ -69,7 +74,33 @@ export interface ContinueDeps {
 
 /** Continue offers labs that run in VS Code. A click drops its answer if the signed-in account changed while reading. */
 export function createContinue(deps: ContinueDeps) {
+  /** The list with the last lab's course in it: one the list could not load is read here. Undefined: it cannot be, so nothing is picked past it. */
+  async function withOwn(
+    site: string,
+    courses: BarCourse[],
+  ): Promise<BarCourse[] | undefined> {
+    const account = await deps.who(site);
+    const last = account === undefined ? undefined : deps.last(site, account);
+    if (!last || deps.complete() || courses.some((c) => c.id === last.courseId))
+      return courses;
+    const outline = await deps
+      .outline(site, last.courseId)
+      .catch(() => undefined);
+    if (!outline) return undefined;
+    // Only the id and the labs are read when picking one.
+    const own: BarCourse = {
+      id: last.courseId,
+      title: outline.course.title,
+      open: false,
+      done: 0,
+      total: 0,
+      lectures: lecturesOf(outline, last.assignmentId),
+    };
+    return [own, ...courses];
+  }
+
   return {
+    withOwn,
     /** The last opened lab while it is unfinished, else the next one in the labs list. */
     async click(site: string): Promise<ContinueAction | undefined> {
       const account = await deps.who(site);
@@ -77,7 +108,8 @@ export function createContinue(deps: ContinueDeps) {
       const last = deps.last(site, account);
       const lastLab = last?.kind === "lab" ? last.assignmentId : undefined;
       try {
-        const courses = await deps.bar();
+        const courses = await withOwn(site, await deps.bar());
+        if (!courses) return undefined;
         const open = (course: BarCourse | undefined, assignmentId?: string) =>
           course?.lectures
             .flatMap((l) => l.labs)
@@ -120,11 +152,12 @@ export function createContinue(deps: ContinueDeps) {
       const account = site && (await deps.who(site));
       if (!site || account === undefined) return "Sign in first.";
       const choose = "Choose a lab in the list on the left.";
-      const courses = await deps.bar().catch(() => []);
+      const courses = await withOwn(site, await deps.bar().catch(() => []));
+      if (!courses) return UNREAD_COURSE;
       const labs = courses
         .flatMap((c) => c.lectures.flatMap((l) => l.labs))
         .filter((l) => !l.online);
-      return labs.length > 0 && labs.every((l) => l.done)
+      return deps.complete() && labs.length > 0 && labs.every((l) => l.done)
         ? "There is nothing left to continue."
         : choose;
     },

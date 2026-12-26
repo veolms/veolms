@@ -31,6 +31,7 @@ import { LabFilesError } from "./lab-read.ts";
 import { codeStamp, folderOf } from "./lab-run.ts";
 import type { LabState } from "./lab-state.ts";
 import type { LabSuite, SuiteStore } from "./lab-suite.ts";
+import { UNREAD_COURSE } from "./last-opened.ts";
 import { placeFile, sha256 } from "./local-fs.ts";
 import {
   allPassed,
@@ -62,6 +63,8 @@ export interface StripDeps {
   bar(): Promise<BarCourse[]>;
   /** No course is missing from `bar()`. */
   barComplete(): boolean;
+  /** `bar()` with the last lab's course in it; undefined when that one cannot be read. */
+  withOwn(site: string, courses: BarCourse[]): Promise<BarCourse[] | undefined>;
   /** The labs list is on screen. */
   barShown(): boolean;
   onVisibility(listener: () => void): vscode.Disposable;
@@ -313,20 +316,34 @@ export function createStripView(deps: StripDeps) {
     // `lab` tells the page whose place to keep: another lab, or account, starts it anew.
     const draw = (lab: string, html: string) => {
       const tab = toTries ? "tries" : undefined;
-      toTries = false;
+      // What is posted to a hidden view is lost: its next page asks again.
+      if (view?.visible) toTries = false;
       void webview.postMessage({ type: "draw", lab, html, tab });
     };
     if (!cur) {
       tipShown = undefined;
       const site = deps.site();
+      const empty = (offer: Offer | undefined, words?: string) =>
+        draw(
+          "",
+          emptyHtml(
+            offer && { title: offer.lab.title },
+            deps.barShown(),
+            words,
+          ),
+        );
+      // Up at once: the list may be long in coming.
+      empty(
+        offered && !offered.labKey && offered.site === site
+          ? offered
+          : undefined,
+      );
       const who = site ? await deps.api.account(site) : undefined;
-      const next = continueInBar(await deps.bar());
+      const courses = site ? await deps.withOwn(site, await deps.bar()) : [];
+      const next = courses && continueInBar(courses);
       if (mine !== renderGen) return;
       offered = site && next ? { site, who, ...next } : undefined;
-      draw(
-        "",
-        emptyHtml(offered && { title: offered.lab.title }, deps.barShown()),
-      );
+      empty(offered, courses ? undefined : UNREAD_COURSE);
       return;
     }
     const suite: LabSuite | undefined = await deps.suites.read(cur.labKey);
@@ -408,7 +425,15 @@ export function createStripView(deps: StripDeps) {
       mac: process.platform === "darwin",
       signedOut: !me,
     };
-    const show = (list: typeof listed) => {
+    // The list is one site's: another's is neither shown for this lab nor kept.
+    const ours = () => deps.site() === at.site;
+    const show = (read: typeof listed) => {
+      // Nor is a course that could not be loaded jumped past.
+      const list =
+        ours() &&
+        (read?.complete || read?.courses.some((c) => c.id === at.courseId))
+          ? read
+          : undefined;
       const next = list && nextInBar(list.courses, at);
       offered = next && { site: at.site, labKey: cur.labKey, ...next };
       const allDone =
@@ -428,9 +453,9 @@ export function createStripView(deps: StripDeps) {
       });
     }
     // The list is only needed after a pass, and may be a while coming: the result is already up.
-    if (!win) return;
+    if (!win || !ours()) return;
     const courses = await deps.bar();
-    if (mine !== renderGen || current !== cur) return;
+    if (mine !== renderGen || current !== cur || !ours()) return;
     listed = { labKey: cur.labKey, courses, complete: deps.barComplete() };
     show(listed);
   }
@@ -739,7 +764,10 @@ export function createStripView(deps: StripDeps) {
   /** The history button: a past attempt, picked from a list, newest first. */
   async function pickAttempt(): Promise<void> {
     const cur = current;
-    if (!cur) return;
+    if (!cur) {
+      await vscode.window.showInformationMessage("Open a lab first.");
+      return;
+    }
     const who = await deps.attempts.who(cur.labKey);
     const items = (await deps.attempts.list(cur.labKey, who)).map((a) => ({
       ...attemptItem(a),
@@ -755,7 +783,10 @@ export function createStripView(deps: StripDeps) {
     if (!picked || !lab) return;
     // The list was for the lab and the account on screen then.
     if ((await deps.attempts.who(cur.labKey)) !== who) return;
-    if (current?.labKey === cur.labKey) await lookAt(lab, picked.n, true);
+    if (current?.labKey !== cur.labKey) return;
+    // Up first: the panel may be closed.
+    await vscode.commands.executeCommand(`${id("strip")}.focus`);
+    await lookAt(lab, picked.n, true);
   }
 
   return {

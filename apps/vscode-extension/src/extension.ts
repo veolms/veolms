@@ -329,6 +329,7 @@ async function start(
     who: (site) => tokens.account(site),
     last: lastOpened.get,
     bar: bar.courses,
+    complete: bar.complete,
     outline: (site, courseId, fresh) => model.outline(site, courseId, fresh),
   });
   const describe = () =>
@@ -463,6 +464,8 @@ async function start(
   const labWidth = createLabWidth({
     state: context.globalState,
     run,
+    zoom: () =>
+      vscode.workspace.getConfiguration("window").get<number>("zoomLevel", 0),
     log: (line) => output.appendLine(line),
   });
   const showStrip = createShowStrip({
@@ -844,6 +847,7 @@ async function start(
     site: () => sites.active(),
     bar: bar.courses,
     barComplete: bar.complete,
+    withOwn: continuing.withOwn,
     barShown: bar.visible,
     onVisibility: bar.onVisibility,
     cachedOutline: model.cachedOutline,

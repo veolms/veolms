@@ -18,6 +18,7 @@ let gone = true;
 let quizProvider: typeof provider;
 let resized: string[] = [];
 let ran: unknown[][] = [];
+let told: string[] = [];
 (globalThis as { fakeVscode?: unknown }).fakeVscode = {
   commands: {
     executeCommand: async (c: string, ...args: unknown[]) => {
@@ -37,6 +38,7 @@ let ran: unknown[][] = [];
   window: {
     activeTextEditor: { document: { uri: { scheme: "file", fsPath: file } } },
     tabGroups: { all: [] },
+    showInformationMessage: async (words: string) => void told.push(words),
     onDidChangeActiveTextEditor: () => ({}),
     registerWebviewViewProvider: (name: string, p: typeof provider) => {
       if (name.endsWith("quizStrip")) quizProvider = p;
@@ -141,6 +143,7 @@ async function panel(
     site: () => SITE,
     bar: async () => [course("c", [barLab("a"), barLab("b")])],
     barComplete: () => true,
+    withOwn: async (_site: string, courses: unknown) => courses,
     cachedOutline: async () => two,
     outline: async () => two,
     barShown: () => on.bar,
@@ -194,11 +197,13 @@ async function panel(
   } as unknown as StripDeps);
   strip.register();
   ran = [];
-  await provider.resolveWebviewView({ webview, onDidDispose() {} });
+  const view = { webview, visible: true, onDidDispose() {} };
+  await provider.resolveWebviewView(view);
   const finish = (s: object) => state({ labKey: `${SITE}|a`, state: s });
   return {
     strip,
     webview,
+    view,
     logged,
     posted,
     pages,
@@ -289,6 +294,39 @@ describe("the attempts button", () => {
       t.posted.map((m) => m.tab),
       ["tries", undefined],
     );
+  });
+
+  it("from a closed panel, brings it up and still lands on My tries", async () => {
+    const t = await panel([
+      {
+        n: 1,
+        at: "2026-01-01T00:00:00Z",
+        passed: 0,
+        total: 1,
+        status: "local",
+      },
+    ]);
+    t.view.visible = false;
+    pick = (items) => items[0];
+    ran = [];
+    await t.strip.pickAttempt();
+    pick = () => undefined;
+    assert.equal(ran[0]?.[0], `${id("strip")}.focus`);
+    // What was drawn for a hidden view was lost: the new page asks again.
+    t.view.visible = true;
+    t.posted.length = 0;
+    t.press({ type: "ready" });
+    await settle();
+    assert.equal(t.posted.at(-1)?.tab, "tries");
+  });
+
+  it("with no lab open, says to open one", async () => {
+    const t = await panel([], "function", {
+      labForFile: async () => undefined,
+    });
+    told = [];
+    await t.strip.pickAttempt();
+    assert.deepEqual(told, ["Open a lab first."]);
   });
 });
 
@@ -609,6 +647,39 @@ describe("Next after a pass", () => {
     }
   });
 
+  it("takes nothing from another site's list", async () => {
+    const t = await panel([], "function", {
+      site: () => "https://b.example.com",
+      bar: async () => [course("d", [barLab("x")])],
+    });
+    await t.pass();
+    assert.match(t.drawn(), /Lab passed/);
+    assert.doesNotMatch(t.drawn(), /every lab|data-type="continue"/);
+  });
+
+  it("nor when the site changed while the list was read", async () => {
+    let site = SITE;
+    const t = await panel([], "function", {
+      site: () => site,
+      bar: async () => (
+        (site = "https://b.example.com"),
+        [course("d", [barLab("x")])]
+      ),
+    });
+    await t.pass();
+    assert.doesNotMatch(t.drawn(), /every lab|data-type="continue"/);
+  });
+
+  it("never jumps to another course because this one could not be loaded", async () => {
+    const t = await panel([], "function", {
+      bar: async () => [course("d", [barLab("x")])],
+      barComplete: () => false,
+    });
+    await t.pass();
+    assert.match(t.drawn(), /Lab passed/);
+    assert.doesNotMatch(t.drawn(), /data-type="continue"/);
+  });
+
   it("says nothing of the kind when no course could be read", async () => {
     const t = await panel([], "function", { bar: async () => [] });
     await t.pass();
@@ -644,6 +715,30 @@ describe("with no lab open", () => {
       ],
     });
     assert.match(t.drawn(), /Continue: Lab b/);
+  });
+
+  it("is drawn at once, and Continue comes when the list has been read", async () => {
+    const t = await panel([], "function", {
+      ...none,
+      bar: async () => (await settle(), [course("c", [barLab("a")])]),
+    });
+    assert.match(t.posted[0]!.html, /Ready for a lab\?/);
+    assert.doesNotMatch(t.posted[0]!.html, /data-type="continue"/);
+    assert.match(t.drawn(), /Continue: Lab a/);
+    // A later redraw keeps the button while the list is read again.
+    t.posted.length = 0;
+    t.strip.redraw();
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(t.posted.every((m) => /Continue: Lab a/.test(m.html)));
+  });
+
+  it("offers nothing past a course that cannot be loaded, and says so", async () => {
+    const t = await panel([], "function", {
+      ...none,
+      withOwn: async () => undefined,
+    });
+    assert.match(t.drawn(), /Could not load the course you were on\./);
+    assert.doesNotMatch(t.drawn(), /data-type="continue"/);
   });
 
   it("opens nothing for another account than the one it was offered to", async () => {

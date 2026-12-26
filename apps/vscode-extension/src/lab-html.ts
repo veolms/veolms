@@ -591,6 +591,7 @@ export function labHtml(m: LabModel): string {
 export function emptyHtml(
   next: { title: string } | undefined,
   barShown: boolean,
+  words = "Pick a lab on the left.",
 ): string {
   return `<div class="empty">${title("Ready for a lab?")}${
     next
@@ -599,6 +600,6 @@ export function emptyHtml(
           "big next",
           `${svg("play", 22)}<span>Continue: ${esc(next.title)}</span>`,
         )
-      : "<p>Pick a lab on the left.</p>"
+      : `<p>${esc(words)}</p>`
   }${barShown ? "" : press('data-type="labs"', "btn", `${svg("sidebar", 20)}<span>Show my labs</span>`)}</div>`;
 }

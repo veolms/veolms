@@ -107,6 +107,7 @@ describe("createContinue", () => {
     drawn: EditorOutline[],
     last?: LastOpened,
     now: EditorOutline[] = drawn,
+    complete = true,
   ) {
     let account: string | undefined = "A";
     let switchTo: string | undefined;
@@ -115,10 +116,13 @@ describe("createContinue", () => {
       who: async () => account,
       last: (_s, acc) => (acc === "A" ? last : undefined),
       bar: async () => barOf(drawn),
+      complete: () => complete,
       outline: async (_s, courseId, fresh) => {
         asked.push(`${fresh ? "fresh" : "read"} ${courseId}`);
         if (switchTo) account = switchTo;
-        return now.find((o) => o.course.id === courseId)!;
+        const found = now.find((o) => o.course.id === courseId);
+        if (!found) throw new Error("could not load");
+        return found;
       },
     });
     return {
@@ -259,12 +263,46 @@ describe("createContinue", () => {
           if (failing === "bar") throw new Error("offline");
           return barOf([outline("c1", lesson("1", [a]))]);
         },
+        complete: () => true,
         outline: async () => {
           throw new Error("offline");
         },
       });
       assert.equal(await c.click(SITE), undefined);
     }
+  });
+
+  it("reads the last course itself when the list could not load it", async () => {
+    const a = lab("A");
+    const b = lab("B");
+    const one = lesson("1", [a, b]);
+    const other = outline("c2", lesson("2", [lab("Z")]));
+    const own = outline("c1", one);
+    const t = build([other], opened("c1", one.id, b), [own, other], false);
+    assert.equal(await titleOf(t), b.assignmentId);
+  });
+
+  it("goes nowhere else when that course cannot be read, and says so", async () => {
+    const a = lab("A");
+    const one = lesson("1", [a]);
+    for (const other of [lab("Z"), lab("Z", true)]) {
+      const drawn = [outline("c2", lesson("2", [other]))];
+      const t = build(drawn, opened("c1", one.id, a), drawn, false);
+      assert.equal(await t.c.click(SITE), undefined);
+      assert.equal(
+        await t.c.nothingWords(SITE),
+        "Could not load the course you were on. Try again.",
+      );
+    }
+  });
+
+  it("never says nothing is left while a course is missing", async () => {
+    const drawn = [outline("c1", lesson("1", [lab("A", true)]))];
+    const t = build(drawn, undefined, drawn, false);
+    assert.equal(
+      await t.c.nothingWords(SITE),
+      "Choose a lab in the list on the left.",
+    );
   });
 
   it("says what is left when a click found nothing", async () => {
