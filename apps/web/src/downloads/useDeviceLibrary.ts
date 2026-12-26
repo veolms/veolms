@@ -13,13 +13,16 @@ import {
 } from "react";
 import { resolveLessonIdentifier } from "../learning/courseContent";
 import { readLearningProgress } from "../learning/learningProgressStorage";
-import { authStore } from "../store/auth.store";
+import { useAuthIdentityHint, useAuthStore } from "../store/auth.store";
 import {
   asCourseOverview,
   buildDeviceCourse,
   type DeviceCourse,
   type SavedCourse,
 } from "./deviceCourse";
+
+/** What is slow to read, and the same whoever is signed in. */
+type KeptCourse = Pick<SavedCourse, "overview" | "picture">;
 
 const UNREAD: OfflineLibrarySnapshot = { loaded: false, lessons: [] };
 
@@ -49,7 +52,7 @@ function readLastLesson(courseSlug: string): number | null {
 async function readSavedCourse(
   library: OfflineLibrary,
   courseSlug: string,
-): Promise<SavedCourse> {
+): Promise<KeptCourse> {
   // Each read may fail on its own; the course still lists without it.
   const [overview, picture] = await Promise.all([
     Promise.resolve()
@@ -59,20 +62,13 @@ async function readSavedCourse(
       .then(() => library.coursePicture(courseSlug))
       .catch(() => null),
   ]);
-  const userId = authStore.getLastSignedInUserId() ?? undefined;
-  return {
-    overview: asCourseOverview(overview),
-    picture,
-    progress: readLearningProgress(userId, courseSlug).items,
-    lastLesson: readLastLesson(courseSlug),
-    signedIn: Boolean(userId),
-  };
+  return { overview: asCourseOverview(overview), picture };
 }
 
 /**
  * The courses with something on this device, in the library's order. Each is
  * read once, and again when its set of lessons changes, not as a download
- * moves along.
+ * moves along. Its progress is the signed-in account's, and follows it.
  */
 export function useDeviceCourses(library: OfflineLibrary) {
   const { loaded, lessons } = useOfflineLibrarySnapshot(library);
@@ -101,9 +97,9 @@ export function useDeviceCourses(library: OfflineLibrary) {
     }),
   );
   const cache = useRef(
-    new Map<string, { key: string; states: string; saved: SavedCourse }>(),
+    new Map<string, { key: string; states: string; saved: KeptCourse }>(),
   );
-  const [read, setRead] = useState<ReadonlyMap<string, SavedCourse>>(
+  const [read, setRead] = useState<ReadonlyMap<string, KeptCourse>>(
     () => new Map(),
   );
 
@@ -130,13 +126,34 @@ export function useDeviceCourses(library: OfflineLibrary) {
     };
   }, [library, wantedKey]);
 
+  // The session's answer, or until it comes the account this tab remembers.
+  // Neither is known to the server's render, so hydration agrees with it.
+  const signedInId = useAuthStore((state) => state.user?.id);
+  const rememberedId = useAuthIdentityHint()?.userId;
+  const userId = signedInId ?? rememberedId;
+  const saved = useMemo(
+    () =>
+      new Map(
+        [...read].map(([slug, kept]): [string, SavedCourse] => [
+          slug,
+          {
+            ...kept,
+            progress: readLearningProgress(userId, slug).items,
+            lastLesson: readLastLesson(slug),
+            signedIn: Boolean(userId),
+          },
+        ]),
+      ),
+    [read, userId],
+  );
+
   const courses = useMemo(
     () =>
       [...groups].flatMap(([slug, copies]): DeviceCourse[] => {
-        const saved = read.get(slug);
-        return saved ? [buildDeviceCourse(slug, copies, saved)] : [];
+        const course = saved.get(slug);
+        return course ? [buildDeviceCourse(slug, copies, course)] : [];
       }),
-    [groups, read],
+    [groups, saved],
   );
 
   return {

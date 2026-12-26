@@ -54,6 +54,7 @@ import {
   parseVeoMediaPlayback,
   signVeoMediaPlaybackToken,
   type VeoMediaPlayback,
+  type VeoMediaVideo,
   veoMediaPlaybackOf,
   VeoMediaError,
   verifyVeoMediaWebhook,
@@ -481,6 +482,19 @@ const VEO_MEDIA_ENCODING = new Set([
   "ready",
 ]);
 const VEO_MEDIA_PROGRESS_EVERY_MS = 3_000;
+
+/** A video is asked about once no event came for this long, … */
+const VEO_MEDIA_CHECK_AFTER_MS = 2 * 60_000;
+/** … for this long after its upload, … */
+const VEO_MEDIA_CHECK_FOR_MS = 7 * 24 * 60 * 60_000;
+/** … and at most this many in one pass. */
+const VEO_MEDIA_CHECK_BATCH = 50;
+
+/** The parts of a video, from an event or GET /videos/:id, that are applied. */
+type VeoMediaEventVideo = Pick<
+  VeoMediaVideo,
+  "id" | "duration" | "revision" | "folder" | "outputs"
+> & { error?: { code: string; message?: string | null } | null };
 
 /**
  * The job status a Veo Media event moves a job in `current` to; null for no
@@ -3507,12 +3521,9 @@ export function createMediaService({
     }
 
     const video = body.data?.video;
-    const media = video
-      ? await mediaRepo.findMediaAssetByVeoMediaVideoId(database, video.id)
-      : undefined;
-    const job =
-      media && (await mediaRepo.findVideoJobStateByVideoId(database, media.id));
-    if (!video || !media || !job) {
+    const applied =
+      video && (await applyVeoMediaEvent(body.type, video, logger));
+    if (!applied) {
       logger?.info(
         { type: body.type, veoMediaVideoId: video?.id },
         "[veo-media-webhook] Ignoring an event for no video of ours",
@@ -3529,6 +3540,26 @@ export function createMediaService({
           .digest("hex"),
       };
     }
+    return { success: true, status: applied.status };
+  }
+
+  /**
+   * Moves a lesson video's job and asset along for a Veo Media event, and
+   * returns the job's status and whether this changed it; null for a video
+   * that is not ours.
+   */
+  async function applyVeoMediaEvent(
+    type: string,
+    video: VeoMediaEventVideo,
+    logger?: FastifyBaseLogger,
+  ): Promise<{ status: string; moved: boolean } | null> {
+    const media = await mediaRepo.findMediaAssetByVeoMediaVideoId(
+      database,
+      video.id,
+    );
+    const job =
+      media && (await mediaRepo.findVideoJobStateByVideoId(database, media.id));
+    if (!media || !job) return null;
 
     const result = await database.transaction().execute(async (trx) => {
       const locked = await mediaRepo.lockVideoJobStateById(trx, job.id);
@@ -3537,20 +3568,24 @@ export function createMediaService({
       if (
         locked &&
         typeof video.revision === "number" &&
-        (body.type === "video.partially_ready" || body.type === "video.ready")
+        (type === "video.partially_ready" || type === "video.ready")
       ) {
         await saveVeoMediaPlayback(
           trx,
           media.id,
           veoMediaPlaybackOf({ ...video, revision: video.revision }) ?? {
             revision: video.revision,
-            final: body.type === "video.ready",
+            final: type === "video.ready",
           },
         );
       }
-      const next = locked && veoMediaJobStatus(locked.status, body.type);
+      const next = locked && veoMediaJobStatus(locked.status, type);
       if (!locked || !next) {
-        return { status: locked?.status ?? job.status, firstReady: false };
+        return {
+          status: locked?.status ?? job.status,
+          moved: false,
+          firstReady: false,
+        };
       }
       await mediaRepo.updateVideoJobStatus(trx, locked.id, {
         status: next,
@@ -3579,6 +3614,7 @@ export function createMediaService({
       }
       return {
         status: next,
+        moved: true,
         firstReady:
           (next === "ready" || next === "completed") &&
           locked.status !== "ready",
@@ -3613,7 +3649,7 @@ export function createMediaService({
     }
     if (
       veoMedia &&
-      (body.type === "video.partially_ready" || body.type === "video.ready") &&
+      (type === "video.partially_ready" || type === "video.ready") &&
       (result.status === "ready" || result.status === "completed")
     ) {
       // Not waited for: Veo Media counts an answer later than 10 s as failed.
@@ -3631,7 +3667,49 @@ export function createMediaService({
         );
       });
     }
-    return { success: true, status: result.status };
+    return { status: result.status, moved: result.moved };
+  }
+
+  /**
+   * Asks Veo Media about videos still waiting for an event, and applies what
+   * it says: an event is lost for good when this API stays unreachable for a
+   * day or its address changes. Returns how many videos moved on.
+   */
+  async function checkWaitingVeoMediaVideos({
+    logger,
+    signal,
+    now = new Date(),
+  }: {
+    logger?: FastifyBaseLogger;
+    signal?: AbortSignal;
+    now?: Date;
+  } = {}): Promise<number> {
+    if (!veoMedia) return 0;
+    const waiting = await mediaRepo.listWaitingVeoMediaVideos(database, {
+      quietSince: new Date(now.getTime() - VEO_MEDIA_CHECK_AFTER_MS),
+      createdAfter: new Date(now.getTime() - VEO_MEDIA_CHECK_FOR_MS),
+      limit: VEO_MEDIA_CHECK_BATCH,
+    });
+    let moved = 0;
+    for (const { videoId, jobStatus } of waiting) {
+      if (signal?.aborted) break;
+      try {
+        const { video } = await veoMedia.getVideo(videoId, signal);
+        const type = `video.${video.status}`;
+        if (!veoMediaJobStatus(jobStatus, type)) continue;
+        const applied = await applyVeoMediaEvent(type, video, logger);
+        if (applied?.moved) moved += 1;
+      } catch (error) {
+        if (signal?.aborted) break;
+        logger?.warn(
+          { err: error, veoMediaVideoId: videoId },
+          "Could not check a video at Veo Media",
+        );
+        // Not an answer about this video: Veo Media is down, so are the rest.
+        if (!(error instanceof VeoMediaError)) break;
+      }
+    }
+    return moved;
   }
 
   /**
@@ -3738,6 +3816,7 @@ export function createMediaService({
     getImageVariantStream,
     handleMediaConvertWebhook,
     handleVeoMediaWebhook,
+    checkWaitingVeoMediaVideos,
   };
 }
 

@@ -68,6 +68,9 @@ await test("only the website Worker's report raises a link's visit count", async
     );
   const id = found.body.data?.link.id;
   assert.ok(id);
+  // Nor by the address a site without a Worker opens links at.
+  const opened = await flow.visitor().get(`/v1/links/open${path}`);
+  assert.equal(opened.status, 404);
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const fake = await report(id);
     assert.equal(fake.status, 403);

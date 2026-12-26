@@ -50,19 +50,70 @@
 		respond 404
 	}
 
-	# Other files (favicon, manifest, images): served as they are.
-	@file path_regexp \.[A-Za-z0-9]{1,8}$
+	# Other files (favicon, manifest, images): served as they are. A dotted
+	# address that is no file goes on: it can be a short link or a username.
+	@file {
+		path_regexp \.[A-Za-z0-9]{1,8}$
+		file {
+			root /srv/web
+			try_files {path}
+		}
+	}
 	handle @file {
 		root * /srv/web
 		file_server
 	}
 
-	# Pages: the prerendered file when there is one, otherwise the app shell
-	# (the same rule as the hosted site's Worker).
+	# Pages: the prerendered file when there is one, otherwise a short link
+	# (docs/short-links.md), otherwise the app shell (the same rule as the
+	# hosted site's Worker).
 	handle {
 		root * /srv/web
 		header Cache-Control "no-cache"
-		try_files {path} {path}.html {path}/index.html /__spa-fallback.html
-		file_server
+		@page file {path} {path}.html {path}/index.html
+		handle @page {
+			rewrite * {file_match.relative}
+			file_server
+		}
+		@visit method GET HEAD
+		handle @visit {
+			reverse_proxy api:4000 {
+				rewrite /v1/links/open{uri}
+				header_up X-Forwarded-For {client_ip}
+				# Pages do not wait for a slow API (see handle_errors).
+				transport http {
+					dial_timeout 2s
+					response_header_timeout 3s
+				}
+				@link status 301 302
+				handle_response @link {
+					header Cache-Control "no-store"
+					redir {rp.header.Location} {rp.status_code}
+				}
+				handle_response {
+					rewrite * /__spa-fallback.html
+					file_server
+				}
+			}
+		}
+		handle {
+			rewrite * /__spa-fallback.html
+			file_server
+		}
+	}
+
+	# The API is down or restarting: pages still open.
+	handle_errors {
+		@page_without_api {
+			expression {err.status_code} in [502, 503, 504]
+			not path /v1/*
+		}
+		handle @page_without_api {
+			root * /srv/web
+			rewrite * /__spa-fallback.html
+			file_server {
+				status 200
+			}
+		}
 	}
 }
