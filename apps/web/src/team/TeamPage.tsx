@@ -2,8 +2,8 @@ import { PaperPlaneTiltIcon as PaperPlaneTilt } from "@phosphor-icons/react/Pape
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
@@ -14,10 +14,10 @@ import { SettingsTabBar } from "../settings/SettingsTabBar";
 import { AcademyPageFallback } from "../shell/academyPageFallbacks";
 import type { ToastMessage } from "../ToastNotification";
 import { InvitationsTab } from "./invitations/InvitationsTab";
-import { InvitePanel } from "./invitations/InvitePanel";
-import { AddMemberPanel } from "./members/AddMemberPanel";
+import { PanelSlotContext } from "../components/PanelSlot";
+import { withKeepScroll } from "../shell/applicationScroll";
+import { NEW_ITEM } from "./useNewItem";
 import { MembersTab } from "./members/MembersTab";
-import { RoleEditorPanel } from "./roles/RoleEditorPanel";
 import { RolesTab } from "./roles/RolesTab";
 import {
   TEAM_TAB_DEFINITIONS,
@@ -37,8 +37,6 @@ export interface TeamPageProps {
   setNotice?: (message: ToastMessage) => void;
 }
 
-type Panel = "add-member" | "invite" | "new-role" | null;
-
 function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
   return (
     <div className="settings-page">
@@ -46,7 +44,7 @@ function AccessDenied({ onNavigatePage }: { onNavigatePage?: NavigateTo }) {
         as="div"
         className="mx-auto mt-6 grid max-w-xl place-items-center p-10 text-center"
       >
-        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <ShieldWarning size={24} weight="bold" />
         </span>
         <h1 className="mt-3 text-lg font-semibold">Access denied</h1>
@@ -95,10 +93,25 @@ const TAB_PERMISSION: Record<TeamTab, "team.read" | "role.read"> = {
 };
 
 function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
+  const navigate = useNavigate();
   const { can } = useTeamAccess();
-  const [panel, setPanel] = useState<Panel>(null);
   const tabListRef = useRef<HTMLElement>(null);
+  const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
+  // Whom "View member" on an invitation asked to see. It travels with that
+  // move, so a move the person cancels asks for nobody.
+  const [viewEmail, setViewEmail] = useState<string | null>(null);
+  const arrivedFor = (location.state as { viewEmail?: string } | null)
+    ?.viewEmail;
+  useEffect(() => {
+    if (!arrivedFor) return;
+    setViewEmail(arrivedFor);
+    void navigate(location, {
+      replace: true,
+      state: withKeepScroll({ ...location.state, viewEmail: undefined }),
+    });
+  }, [arrivedFor, location, navigate]);
 
   const visibleTabs = useMemo(
     () => TEAM_TABS.filter((id) => can(TAB_PERMISSION[id])),
@@ -117,16 +130,24 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
     [onNavigatePage],
   );
 
+  // The open tab's own panel shows it (`NEW_ITEM`).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const openNew = (param: string) =>
+    setSearchParams(
+      { [param]: NEW_ITEM },
+      { replace: searchParams.has(param), state: withKeepScroll(null) },
+    );
+
   const action =
     activeTab === "members" && can("role.assign")
-      ? { label: "Add member", icon: UserPlus, panel: "add-member" as const }
+      ? { label: "Add member", icon: UserPlus, param: "person" }
       : activeTab === "roles" && customRolesEnabled && can("role.create")
-        ? { label: "New role", icon: Plus, panel: "new-role" as const }
+        ? { label: "New role", icon: Plus, param: "role" }
         : activeTab === "invitations" && can("team.invite")
           ? {
               label: "Invite people",
               icon: PaperPlaneTilt,
-              panel: "invite" as const,
+              param: "invitation",
             }
           : null;
 
@@ -147,7 +168,7 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
               elevation="flat"
               motion="static"
               className="shrink-0"
-              onClick={() => setPanel(action.panel)}
+              onClick={() => openNew(action.param)}
             >
               <action.icon size={17} weight="bold" />
               {action.label}
@@ -169,53 +190,46 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
         />
       </header>
 
-      <SwipeableTabPanel
-        tabs={visibleTabs}
-        activeTab={activeTab}
-        onTabChange={navigateTab}
-        tabListRef={tabListRef}
-        id="team-tab-panel"
-        className="settings-tab-content pt-2 pb-10"
-        stateAttribute="data-team-tab"
-        labelledBy={`team-tab-${activeTab}`}
-        nativeOnFinePointer
-        focusable={false}
-      >
-        {(panelTab) =>
-          panelTab !== activeTab ? null : panelTab === "members" ? (
-            <MembersTab
-              setNotice={setNotice}
-              onAddMember={() => setPanel("add-member")}
-            />
-          ) : panelTab === "ta-accounts" ? (
-            <TaAccountsTab setNotice={setNotice} />
-          ) : panelTab === "roles" ? (
-            <RolesTab setNotice={setNotice} />
-          ) : (
-            <InvitationsTab
-              setNotice={setNotice}
-              onInvite={() => setPanel("invite")}
-              onViewMember={() => navigateTab("members")}
-            />
-          )
-        }
-      </SwipeableTabPanel>
-
-      {panel === "add-member" ? (
-        <AddMemberPanel onClose={() => setPanel(null)} setNotice={setNotice} />
-      ) : null}
-      {panel === "invite" ? (
-        <InvitePanel onClose={() => setPanel(null)} />
-      ) : null}
-      {panel === "new-role" ? (
-        <RoleEditorPanel
-          target={{ mode: "create" }}
-          customRolesEnabled={customRolesEnabled}
-          onClose={() => setPanel(null)}
-          onDuplicate={() => undefined}
-          setNotice={setNotice}
-        />
-      ) : null}
+      <PanelSlotContext value={panelSlot}>
+        <SwipeableTabPanel
+          tabs={visibleTabs}
+          activeTab={activeTab}
+          onTabChange={navigateTab}
+          tabListRef={tabListRef}
+          id="team-tab-panel"
+          className="settings-tab-content pt-2 pb-10"
+          stateAttribute="data-team-tab"
+          labelledBy={`team-tab-${activeTab}`}
+          nativeOnFinePointer
+          focusable={false}
+        >
+          {(panelTab) =>
+            panelTab !== activeTab ? null : panelTab === "members" ? (
+              <MembersTab
+                setNotice={setNotice}
+                onAddMember={() => openNew("person")}
+                viewEmail={viewEmail}
+                onViewed={() => setViewEmail(null)}
+              />
+            ) : panelTab === "ta-accounts" ? (
+              <TaAccountsTab setNotice={setNotice} />
+            ) : panelTab === "roles" ? (
+              <RolesTab setNotice={setNotice} />
+            ) : (
+              <InvitationsTab
+                setNotice={setNotice}
+                onInvite={() => openNew("invitation")}
+                onViewMember={(email) =>
+                  void navigate("/team/members", {
+                    state: { viewEmail: email },
+                  })
+                }
+              />
+            )
+          }
+        </SwipeableTabPanel>
+      </PanelSlotContext>
+      <div ref={setPanelSlot} className="contents" />
     </div>
   );
 }

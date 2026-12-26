@@ -1,5 +1,6 @@
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useEffect, useRef, type ReactNode } from "react";
+import { useLockPageScroll } from "../components/layers/pageScrollLock";
 import "./auth.css";
 import { canOpenAsPopover, openWithoutBlocking } from "./authCardDialogOpening";
 import {
@@ -38,6 +39,8 @@ export function AuthCardDialog({
   const onOpenedRef = useRef(onOpened);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // Inert is not still: a finger on the backdrop scrolled the page behind.
+  useLockPageScroll();
 
   useEffect(() => {
     const dialog = dialogRef.current;

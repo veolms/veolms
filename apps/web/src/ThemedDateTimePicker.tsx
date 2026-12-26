@@ -100,7 +100,7 @@ export const pickerContentClassName = joinClasses(
 
 /** A month arrow in the calendar header. */
 export const pickerNavButtonClassName =
-  "flex size-7 items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--text)_10%,transparent)] text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent) active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-40";
+  "flex size-7 items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--text)_10%,transparent)] text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent)) active:scale-95 transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-40";
 
 export interface CalendarCell {
   day: number;
@@ -343,10 +343,21 @@ export function ThemedDateTimePicker({
       closePicker();
     };
 
+    // Escape closes the calendar only, wherever the focus is: it stays on
+    // the field as the calendar opens.
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePicker(true);
+    };
+
+    document.addEventListener("keydown", handleEscape, true);
     document.addEventListener("pointerdown", closeFromOutside, true);
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", handleScroll, true);
     return () => {
+      document.removeEventListener("keydown", handleEscape, true);
       document.removeEventListener("pointerdown", closeFromOutside, true);
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", handleScroll, true);
@@ -426,14 +437,6 @@ export function ThemedDateTimePicker({
     }
   };
 
-  const handleContentKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      closePicker(true);
-    }
-  };
-
   const isSelectedDate = (day: number, monthOffset: number) => {
     if (!parsed) return false;
     const cellDate = new Date(viewYear, viewMonth + monthOffset, day);
@@ -506,7 +509,7 @@ export function ThemedDateTimePicker({
                   onChange("");
                 }
               }}
-              className="p-1 rounded-md hover:text-(--text) hover:bg-white/10 transition-colors cursor-pointer"
+              className="p-1 rounded-md hover:text-(--text) hover:bg-(--hover) transition-colors cursor-pointer"
             >
               <X size={13} weight="bold" />
             </span>
@@ -515,7 +518,7 @@ export function ThemedDateTimePicker({
             size={16}
             weight="duotone"
             aria-hidden="true"
-            className="text-(--accent) shrink-0"
+            className="text-(--accent-ink,var(--accent)) shrink-0"
           />
           <span
             aria-hidden="true"
@@ -536,7 +539,6 @@ export function ThemedDateTimePicker({
               ariaLabel ?? (dateOnly ? "Date picker" : "Date and time picker")
             }
             aria-modal="true"
-            onKeyDown={handleContentKeyDown}
             style={
               {
                 position: "fixed",
@@ -545,7 +547,8 @@ export function ThemedDateTimePicker({
                 bottom: position.bottom,
                 width: position.width,
                 boxSizing: "border-box",
-                zIndex: 700,
+                // The menus' layer: above every pop-up.
+                zIndex: 1600,
               } as CSSProperties
             }
             className={joinClasses(pickerContentClassName, contentClassName)}
@@ -618,9 +621,9 @@ export function ThemedDateTimePicker({
                             selected
                               ? "bg-(--accent) text-(--on-accent-glyph,#000) font-bold shadow-xs scale-105 z-1"
                               : isToday
-                                ? "border border-(--accent)/70 text-(--accent) font-semibold"
+                                ? "border border-(--accent)/70 text-(--accent-ink,var(--accent)) font-semibold"
                                 : cell.isCurrentMonth
-                                  ? "font-medium text-(--text) hover:bg-(--accent)/15 hover:text-(--accent)"
+                                  ? "font-medium text-(--text) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent))"
                                   : "text-(--muted)/35 hover:text-(--muted)",
                           )}
                         >
@@ -641,7 +644,7 @@ export function ThemedDateTimePicker({
                       <div className="flex items-center justify-center gap-1 text-[11px] font-bold text-(--text-secondary) mb-1.5">
                         <Clock
                           size={12}
-                          className="text-(--accent)"
+                          className="text-(--accent-ink,var(--accent))"
                           weight="bold"
                         />
                         <span>Time</span>
@@ -669,7 +672,7 @@ export function ThemedDateTimePicker({
                                   "flex h-7 w-full items-center justify-center rounded-md text-xs font-semibold transition-all shrink-0 cursor-pointer",
                                   isHourSelected
                                     ? "bg-(--accent) text-(--on-accent-glyph,#000) font-bold shadow-xs"
-                                    : "text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent)",
+                                    : "text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent))",
                                 )}
                               >
                                 {String(h).padStart(2, "0")}
@@ -699,7 +702,7 @@ export function ThemedDateTimePicker({
                                   "flex h-7 w-full items-center justify-center rounded-md text-xs font-semibold transition-all shrink-0 cursor-pointer",
                                   isMinuteSelected
                                     ? "bg-(--accent) text-(--on-accent-glyph,#000) font-bold shadow-xs"
-                                    : "text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent)",
+                                    : "text-(--text-secondary) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent))",
                                 )}
                               >
                                 {String(m).padStart(2, "0")}
@@ -729,7 +732,7 @@ export function ThemedDateTimePicker({
                   <button
                     type="button"
                     onClick={handleSetNow}
-                    className="text-xs font-semibold text-(--accent) hover:underline px-1.5 py-1 transition-all cursor-pointer"
+                    className="text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline px-1.5 py-1 transition-all cursor-pointer"
                   >
                     {dateOnly ? "Today" : "Now"}
                   </button>

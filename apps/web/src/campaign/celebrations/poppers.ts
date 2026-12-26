@@ -4,7 +4,8 @@ import type { Box, Scene, SceneSetup } from "./stage";
 
 /*
  * A burst from behind the card and a spray from each side: a fast start that
- * the air soon stops, then a slow tumbling float down.
+ * the air soon stops, then a slow tumbling float down. Under a bar only the
+ * sprays play, from the left and right of the courses, clear of the sidebar.
  */
 
 const DURATION = 3;
@@ -98,9 +99,12 @@ export function createPoppers({
   palette,
   share,
   phone,
+  fromSides,
 }: SceneSetup): Scene {
   const count = Math.round((phone ? 120 : 240) * share);
   const paths = shapePaths();
+  // Well inside the page, or they seem to come out of the sidebar.
+  const inset = phone ? 18 : 44;
   const centreX = card.x + card.width / 2;
   const centreY = card.y + card.height / 2;
   const pieces: Piece[] = [];
@@ -112,7 +116,7 @@ export function createPoppers({
     const inLayer = Math.round(count * depth.share);
     for (let n = 0; n < inLayer; n += 1, index += 1) {
       const tone: Tone = palette.all[index % palette.all.length]!;
-      const fromCard = index % 4 !== 3;
+      const fromCard = !fromSides && index % 4 !== 3;
       // Streamers only where they are large enough to read as one.
       let curl = false;
       if (layer > 0) {
@@ -141,6 +145,15 @@ export function createPoppers({
           toY = spread(burst, 0.732051) * height * 0.5;
         }
         burst += 1;
+      } else if (fromSides) {
+        const side = spray % 2 === 0 ? 1 : -1;
+        const inward = 0.04 + spread(spray >> 1, 0.618034) * 0.5;
+        x = side === 1 ? inset : width - inset;
+        y = height * between(0.56, 0.62);
+        toX = side === 1 ? inward * width : width - inward * width;
+        toX = Math.min(Math.max(toX, inset), width - inset);
+        toY = height * (0.1 + spread(spray >> 1, 0.754878) * 0.48);
+        spray += 1;
       } else {
         const side = spray % 2 === 0 ? 1 : -1;
         const inward = 0.03 + spread(spray >> 1, 0.618034) * 0.55;
@@ -200,6 +213,9 @@ export function createPoppers({
         const floating = clamp01((age - 0.3) / 0.6);
         const wave = age * piece.swayRate + piece.flip;
         piece.x += (piece.vx + Math.sin(wave) * piece.sway * floating) * step;
+        if (fromSides) {
+          piece.x = Math.min(Math.max(piece.x, inset), width - inset);
+        }
         piece.y += piece.vy * step;
         piece.angle += piece.spin * step;
         const turn = Math.cos(piece.flip + age * piece.flipSpeed);
@@ -212,7 +228,9 @@ export function createPoppers({
         const squash = piece.curl
           ? 1
           : Math.sign(turn || 1) * Math.max(Math.abs(turn), 0.3);
-        const size = piece.scale * ratio;
+        // From nothing at the sides, where no edge hides the start.
+        const size =
+          piece.scale * ratio * (fromSides ? clamp01(age / 0.12) : 1);
         const cos = Math.cos(piece.angle) * size;
         const sin = Math.sin(piece.angle) * size;
         context.setTransform(

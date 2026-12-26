@@ -38,11 +38,23 @@ export function createCampaignTrackingController(
     return { offer };
   }
 
+  async function getLinkOffer(
+    request: FastifyRequest<{ Params: { linkId: string } }>,
+    reply: FastifyReply,
+  ) {
+    reply.header("Cache-Control", "private, no-store");
+    const offer = await service.currentOffer(
+      request.params.linkId,
+      request.user?.id ?? null,
+    );
+    return { offer };
+  }
+
   async function claimVisits(request: FastifyRequest) {
     const visitorId = readVisitorId(request);
     if (visitorId) await service.claimVisits(visitorId, request.user!.id);
     return { ok: true as const };
   }
 
-  return { recordVisit, claimVisits };
+  return { recordVisit, getLinkOffer, claimVisits };
 }

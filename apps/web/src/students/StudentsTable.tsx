@@ -22,6 +22,7 @@ import { useStartDirectChat } from "../chat/useStartDirectChat";
 import type { NavigateTo } from "../routing/navigation";
 import { getApplicationScrollElement } from "../shell/applicationScroll";
 import { ElevatedCard } from "../components/ElevatedCard";
+import { InfiniteListEnd } from "../components/InfiniteListEnd";
 
 const STUDENT_ROW_ESTIMATE = 78;
 const STUDENT_ROW_OVERSCAN = 8;
@@ -37,11 +38,16 @@ const joinedDateFormatter = new Intl.DateTimeFormat(undefined, {
 
 export interface StudentsTableProps {
   students: readonly StudentListItem[];
+  /** The one open in the side panel. */
+  openUsername?: string | null;
+  onOpenStudent: (username: string) => void;
   totalCount?: number;
   isLoading: boolean;
   isTransitioning?: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  /** The last page asked for did not load. */
+  isFetchNextPageError: boolean;
   fetchNextPage: () => Promise<unknown>;
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
@@ -172,7 +178,7 @@ const StudentAvatar = memo(function StudentAvatar({
 
   return (
     <div
-      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-(--border) text-xs font-bold text-(--accent) shadow-xs"
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-(--border) text-xs font-bold text-(--accent-ink,var(--accent)) shadow-xs"
       style={{
         background: "color-mix(in srgb, var(--accent) 15%, var(--surface))",
       }}
@@ -189,6 +195,8 @@ interface StudentVirtualRowProps {
   measureElement: (element: Element | null) => void;
   transform: string;
   onCopyEmail: (email: string, event: MouseEvent<HTMLElement>) => void;
+  /** Open in the side panel. */
+  open: boolean;
   onNavigateStudent: (username: string) => void;
   onMessageStudent: (studentId: string, event: MouseEvent<HTMLElement>) => void;
   messagingStudentId: string | null;
@@ -200,6 +208,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
   measureElement,
   transform,
   onCopyEmail,
+  open,
   onNavigateStudent,
   onMessageStudent,
   messagingStudentId,
@@ -209,6 +218,8 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
   const isMessaging = messagingStudentId === student.id;
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // The row's own buttons keep their keys.
+    if (event.target !== event.currentTarget) return;
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
       onNavigateStudent(student.username);
@@ -219,12 +230,13 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
     <div
       ref={measureElement}
       data-index={dataIndex}
+      data-open={open ? "" : undefined}
       role="row"
       tabIndex={0}
       aria-label={`View profile of ${student.displayName}`}
       onClick={() => onNavigateStudent(student.username)}
       onKeyDown={handleKeyDown}
-      className={`group absolute inset-x-0 top-0 w-auto flex cursor-pointer flex-col gap-3 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 transition-colors hover:bg-(--hover) focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) ${studentListGridColumns} @3xl/students:grid @3xl/students:min-w-[880px] @3xl/students:items-center @3xl/students:gap-0 @3xl/students:p-0`}
+      className={`group absolute inset-x-0 top-0 w-auto flex cursor-pointer flex-col gap-3 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 item-look focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) ${studentListGridColumns} @3xl/students:grid @3xl/students:min-w-[880px] @3xl/students:items-center @3xl/students:gap-0 @3xl/students:p-0`}
       style={{ transform }}
     >
       <div
@@ -234,7 +246,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
         <div className="flex items-center gap-3">
           <StudentAvatar student={student} />
           <div className="min-w-0">
-            <span className="block truncate text-sm font-bold leading-snug text-(--text) transition-colors group-hover:text-(--accent)">
+            <span className="block truncate text-sm font-bold leading-snug text-(--text) transition-colors group-hover:text-(--accent-ink,var(--accent))">
               {student.displayName}
             </span>
             <span className="mt-0.5 block truncate font-mono text-xs leading-tight text-(--muted)">
@@ -253,11 +265,11 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
             type="button"
             onClick={(event) => onCopyEmail(student.email!, event)}
             title="Click to copy email"
-            className="group/email inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 text-xs text-(--text-secondary) transition-all hover:border-(--border) hover:bg-(--surface-strong) hover:text-(--accent)"
+            className="group/email inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 text-xs text-(--text-secondary) transition-all hover:border-(--border) hover:bg-(--surface-strong) hover:text-(--accent-ink,var(--accent))"
           >
             <EnvelopeSimple
               size={14}
-              className="shrink-0 text-(--muted) transition-colors group-hover/email:text-(--accent)"
+              className="shrink-0 text-(--muted) transition-colors group-hover/email:text-(--accent-ink,var(--accent))"
             />
             <span className="truncate font-mono text-[12px]">
               {student.email}
@@ -287,7 +299,10 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
         </span>
         <div className="inline-flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-lg border border-(--border) bg-(--card-surface) px-2.5 py-1 text-xs font-semibold text-(--text)">
-            <BookOpen size={13} className="shrink-0 text-(--accent)" />
+            <BookOpen
+              size={13}
+              className="shrink-0 text-(--accent-ink,var(--accent))"
+            />
             <span>
               {student.enrolledCoursesCount}{" "}
               {student.enrolledCoursesCount === 1 ? "course" : "courses"}
@@ -362,7 +377,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
           disabled={isMessaging}
           aria-label={`Message ${student.displayName}`}
           title="Direct message"
-          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent) active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+          className="relative tap-area inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent-ink,var(--accent)) active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isMessaging ? (
             <CircleNotch size={15} className="animate-spin" />
@@ -378,7 +393,7 @@ const StudentVirtualRow = memo(function StudentVirtualRow({
           }}
           aria-label={`View profile of ${student.displayName}`}
           title="View student profile"
-          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent) active:scale-95"
+          className="relative tap-area inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-xl border border-(--border) bg-(--card-surface) text-(--muted) shadow-xs transition-all hover:border-(--accent) hover:bg-(--surface-strong) hover:text-(--accent-ink,var(--accent)) active:scale-95"
         >
           <ArrowSquareOut size={16} weight="bold" />
         </button>
@@ -422,11 +437,13 @@ interface VirtualizedStudentSurfaceProps {
   isTransitioning: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  isFetchNextPageError: boolean;
   fetchNextPage: () => Promise<unknown>;
   virtualizer: StudentVirtualizer;
   scrollMargin: number;
   feedRef: RefObject<HTMLDivElement | null>;
   onCopyEmail: (email: string, event: MouseEvent<HTMLElement>) => void;
+  openUsername: string | null;
   onNavigateStudent: (username: string) => void;
   onMessageStudent: (studentId: string, event: MouseEvent<HTMLElement>) => void;
   messagingStudentId: string | null;
@@ -439,11 +456,13 @@ function VirtualizedStudentSurface({
   isTransitioning,
   hasNextPage,
   isFetchingNextPage,
+  isFetchNextPageError,
   fetchNextPage,
   virtualizer,
   scrollMargin,
   feedRef,
   onCopyEmail,
+  openUsername,
   onNavigateStudent,
   onMessageStudent,
   messagingStudentId,
@@ -456,6 +475,7 @@ function VirtualizedStudentSurface({
       isTransitioning ||
       !hasNextPage ||
       isFetchingNextPage ||
+      isFetchNextPageError ||
       lastVirtualIndex < students.length - STUDENT_LOAD_AHEAD
     )
       return;
@@ -465,6 +485,7 @@ function VirtualizedStudentSurface({
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     isTransitioning,
     lastVirtualIndex,
     students.length,
@@ -490,6 +511,7 @@ function VirtualizedStudentSurface({
             measureElement={virtualizer.measureElement}
             transform={`translateY(${virtualItem.start - scrollMargin}px)`}
             onCopyEmail={onCopyEmail}
+            open={student.username === openUsername}
             onNavigateStudent={onNavigateStudent}
             onMessageStudent={onMessageStudent}
             messagingStudentId={messagingStudentId}
@@ -560,11 +582,14 @@ function ScrollportVirtualizedStudentList(props: VirtualizedStudentListProps) {
 
 export function StudentsTable({
   students,
+  openUsername = null,
+  onOpenStudent,
   totalCount,
   isLoading,
   isTransitioning = false,
   hasNextPage,
   isFetchingNextPage,
+  isFetchNextPageError,
   fetchNextPage,
   onNavigatePage,
   setNotice,
@@ -586,13 +611,6 @@ export function StudentsTable({
     [setNotice],
   );
 
-  const handleNavigateStudent = useCallback(
-    (username: string) => {
-      onNavigatePage?.(`/students/${encodeURIComponent(username)}`);
-    },
-    [onNavigatePage],
-  );
-
   const handleMessageStudent = useCallback(
     (studentId: string, event: MouseEvent<HTMLElement>) => {
       event.stopPropagation();
@@ -608,9 +626,11 @@ export function StudentsTable({
     isTransitioning,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     fetchNextPage,
     onCopyEmail: handleCopyEmail,
-    onNavigateStudent: handleNavigateStudent,
+    onNavigateStudent: onOpenStudent,
+    openUsername,
     onMessageStudent: handleMessageStudent,
     messagingStudentId: directChat.pendingKey,
   };
@@ -661,15 +681,16 @@ export function StudentsTable({
         </div>
       </ElevatedCard>
 
-      {isFetchingNextPage && (
-        <div
-          role="status"
-          aria-label="Loading more students"
-          className="flex items-center justify-center py-6"
-        >
-          <CircleNotch size={18} className="animate-spin text-(--accent)" />
-        </div>
-      )}
+      {/* The rows ask for the next page themselves, well before the end. */}
+      {isFetchingNextPage || isFetchNextPageError ? (
+        <InfiniteListEnd
+          hasNextPage={hasNextPage}
+          isFetchingNextPage={isFetchingNextPage}
+          isFetchNextPageError={isFetchNextPageError}
+          fetchNextPage={fetchNextPage}
+          label="students"
+        />
+      ) : null}
     </div>
   );
 }

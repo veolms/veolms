@@ -53,7 +53,7 @@ export const StudentAvatar = memo(function StudentAvatar({
 
   return (
     <div
-      className={`${sizeClasses} flex shrink-0 items-center justify-center rounded-full font-bold text-(--accent) border border-(--border) shadow-xs ${className}`}
+      className={`${sizeClasses} flex shrink-0 items-center justify-center rounded-full font-bold text-(--accent-ink,var(--accent)) border border-(--border) shadow-xs ${className}`}
       style={{
         background: "color-mix(in srgb, var(--accent) 15%, var(--surface))",
       }}

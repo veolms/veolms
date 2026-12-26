@@ -17,7 +17,7 @@ import {
   parseLessonPdfReading,
 } from "../lessonWithoutVideo";
 import { LessonPdfReading } from "./LessonPdfReading";
-import { LessonMediaStage } from "./LessonMediaStage";
+import { LessonMediaStage, type RefusedPrompts } from "./LessonMediaStage";
 
 /**
  * What the player's shell wears while it holds a reading, in place of the
@@ -61,8 +61,11 @@ export function LessonReadingStage({
   picture = false,
   lessonTitle,
   courseTitle,
+  refusedPrompts,
 }: {
   article: string;
+  /** For a picture the viewer is refused; see `LessonMediaStage`. */
+  refusedPrompts?: RefusedPrompts;
   /** The mini player's still of it: an audio file does not play there. */
   picture?: boolean;
   /** Named on an audio lesson's stage and the device's media controls. */
@@ -170,6 +173,7 @@ export function LessonReadingStage({
           lessonTitle={lessonTitle}
           courseTitle={courseTitle}
           picture={picture}
+          refusedPrompts={refusedPrompts}
         />
         {minimizeControl ? (
           <div

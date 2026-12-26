@@ -312,6 +312,36 @@ export async function failStrandedReservations(
  * case the refund had been made. With the payment's gateway id, so the
  * reconciliation worker can ask the gateway whether any refund exists.
  */
+/**
+ * What has been refunded of each of these orders, by order id; an order with
+ * no refund is left out. Refunds of an extra payment are not counted (see
+ * sumOtherCountedRefunds).
+ */
+export async function sumProcessedRefundsByOrderIds(
+  database: Executor,
+  orderIds: readonly string[],
+): Promise<Map<string, number>> {
+  if (orderIds.length === 0) return new Map();
+  const rows = await database
+    .selectFrom("refunds as r")
+    .select(["r.order_id", sql<number>`sum(r.amount)::bigint`.as("amount")])
+    .where("r.order_id", "in", orderIds)
+    .where("r.status", "=", "processed")
+    .where(({ not, exists, selectFrom }) =>
+      not(
+        exists(
+          selectFrom("payments as p")
+            .select("p.id")
+            .whereRef("p.id", "=", "r.payment_id")
+            .where("p.error_code", "=", SURPLUS_CAPTURE_ERROR_CODE),
+        ),
+      ),
+    )
+    .groupBy("r.order_id")
+    .execute();
+  return new Map(rows.map((row) => [row.order_id, Number(row.amount)]));
+}
+
 /** Of these orders, the ones with a refund still waiting (`pending`). */
 export async function listOrderIdsWithPendingRefund(
   database: Executor,

@@ -252,3 +252,29 @@ test("the menu opened on a message while it is being sent stays open once it is 
     page.getByRole("button", { name: "Cancel reply" }),
   ).toBeVisible();
 });
+
+test.describe("on a phone", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("a message still uploading can be discarded", async ({
+    page,
+    context,
+    academy,
+  }) => {
+    const store = await keepChatFiles(context);
+    const { roomId } = await openGroupChat(page, academy);
+    store.holdUploads = true;
+    await startRecording(page);
+    await page.getByRole("button", { name: "Send voice message" }).tap();
+    const log = page.getByRole("log", { name: "Messages" });
+    await expect(log.getByRole("img", { name: "Sending" })).toBeVisible();
+    await log.getByRole("button", { name: "Message options" }).tap();
+    await page.getByRole("menuitem", { name: "Delete" }).tap();
+    await expect(log.getByRole("img", { name: "Sending" })).toHaveCount(0);
+    expect(await serverVoiceMessages(page, roomId)).toEqual([]);
+  });
+});

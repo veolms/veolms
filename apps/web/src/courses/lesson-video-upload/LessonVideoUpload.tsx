@@ -208,7 +208,6 @@ export const LessonVideoUpload = forwardRef<
   const kept = useKeptUpload(keeperKey);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const previousActiveElementRef = useRef<HTMLElement | null>(null);
   const mountedRef = useRef(true);
   const uploadedThisSessionRef = useRef(false);
   const committedMediaIdRef = useRef<string | null>(null);
@@ -785,9 +784,6 @@ export const LessonVideoUpload = forwardRef<
   useEffect(() => {
     if (!isOpen || typeof document === "undefined") return undefined;
 
-    previousActiveElementRef.current = document.activeElement as HTMLElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     document.body.classList.add("modal-open");
     document.body.setAttribute("data-modal-open", "true");
 
@@ -797,10 +793,8 @@ export const LessonVideoUpload = forwardRef<
 
     return () => {
       window.clearTimeout(focusTimer);
-      document.body.style.overflow = previousOverflow;
       document.body.classList.remove("modal-open");
       document.body.removeAttribute("data-modal-open");
-      previousActiveElementRef.current?.focus();
     };
   }, [isOpen]);
 
@@ -1660,7 +1654,7 @@ export const LessonVideoUpload = forwardRef<
                 <>
                   <CircleNotch
                     size={14}
-                    className="animate-spin text-(--accent)"
+                    className="animate-spin text-(--accent-ink,var(--accent))"
                   />
                   {kept.note ??
                     (kept.status === "confirming"
@@ -1695,7 +1689,7 @@ export const LessonVideoUpload = forwardRef<
                 {phase === "transcoding" && (
                   <CircleNotch
                     size={14}
-                    className="animate-spin text-(--accent)"
+                    className="animate-spin text-(--accent-ink,var(--accent))"
                   />
                 )}
                 {phase === "ready" && (
@@ -1795,11 +1789,12 @@ export const LessonVideoUpload = forwardRef<
               aria-busy={isBusy(phase)}
               data-modal-open="true"
               data-lesson-video-modal=""
+              onClose={closeModal}
             >
               <div className={MODAL_FRAME_CLASS}>
                 <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-6 sm:pb-3">
                   <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-                    <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-[10px] border-none bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_22%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_10%,var(--canvas))_100%)] text-(--accent) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_12%,transparent))]">
+                    <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-[10px] border-none bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_22%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_10%,var(--canvas))_100%)] text-(--accent-ink,var(--accent)) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_12%,transparent))]">
                       <PlayCircle size={19} weight="fill" />
                     </div>
                     <div className="min-w-0">
@@ -2078,7 +2073,7 @@ function SelectVideoStage({
               }
             }}
           >
-            <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_20%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_8%,var(--canvas))_100%)] text-(--accent) shadow-[var(--card-compact-shadow,0_3px_8px_color-mix(in_srgb,var(--text)_12%,transparent))] sm:h-16 sm:w-16">
+            <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_20%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_8%,var(--canvas))_100%)] text-(--accent-ink,var(--accent)) shadow-[var(--card-compact-shadow,0_3px_8px_color-mix(in_srgb,var(--text)_12%,transparent))] sm:h-16 sm:w-16">
               <CloudArrowUp size={34} weight="duotone" />
             </div>
             <p className="m-0 mt-3 text-[calc(0.88rem*var(--le-scale,1))] font-semibold text-(--text) sm:mt-4 sm:text-[calc(0.92rem*var(--le-scale,1))]">
@@ -2088,7 +2083,7 @@ function SelectVideoStage({
             </p>
             <p className="m-0 mt-1 text-[calc(0.72rem*var(--le-scale,1))] font-medium text-(--muted) sm:text-[calc(0.74rem*var(--le-scale,1))]">
               <span>or </span>
-              <span className="text-(--accent) underline-offset-4 hover:underline">
+              <span className="text-(--accent-ink,var(--accent)) underline-offset-4 hover:underline">
                 click to browse
               </span>
             </p>
@@ -2277,7 +2272,7 @@ function TranscodingProgressStage({
         <button
           type="button"
           onClick={onReplaceFromYoutube}
-          className="cursor-pointer border-none bg-transparent px-1 text-[calc(0.74rem*var(--le-scale,1))] font-semibold text-(--accent) underline-offset-4 hover:underline"
+          className="cursor-pointer border-none bg-transparent px-1 text-[calc(0.74rem*var(--le-scale,1))] font-semibold text-(--accent-ink,var(--accent)) underline-offset-4 hover:underline"
         >
           Import a replacement from YouTube
         </button>
@@ -2360,7 +2355,7 @@ function VideoFileSummary({
       ? "bg-emerald-500/15 text-emerald-400 font-semibold shadow-[inset_0_1px_0_color-mix(in_srgb,white_12%,transparent),0_1px_3px_rgba(0,0,0,0.15)]"
       : badge === "Failed"
         ? "bg-red-500/15 text-red-400 font-semibold shadow-[inset_0_1px_0_color-mix(in_srgb,white_12%,transparent),0_1px_3px_rgba(0,0,0,0.15)]"
-        : "bg-(--accent-soft,rgba(113,72,255,0.16)) text-(--accent) font-semibold shadow-[inset_0_1px_0_color-mix(in_srgb,white_12%,transparent),0_1px_3px_rgba(0,0,0,0.15)]";
+        : "bg-(--accent-soft,rgba(113,72,255,0.16)) text-(--accent-ink,var(--accent)) font-semibold shadow-[inset_0_1px_0_color-mix(in_srgb,white_12%,transparent),0_1px_3px_rgba(0,0,0,0.15)]";
 
   return (
     <div
@@ -2470,7 +2465,7 @@ function VideoThumbnail({ file }: { file: File | null }) {
 
   if (!previewUrl) {
     return (
-      <div className="flex h-11 w-18 sm:h-12 sm:w-20 shrink-0 items-center justify-center rounded-[9px] border-none bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_18%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_8%,var(--canvas))_100%)] text-(--accent) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_10%,transparent))]">
+      <div className="flex h-11 w-18 sm:h-12 sm:w-20 shrink-0 items-center justify-center rounded-[9px] border-none bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_18%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_8%,var(--canvas))_100%)] text-(--accent-ink,var(--accent)) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_10%,transparent))]">
         <FileVideo size={21} weight="duotone" />
       </div>
     );

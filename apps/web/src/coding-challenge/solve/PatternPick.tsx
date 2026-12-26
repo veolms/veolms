@@ -10,7 +10,7 @@ import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { useSessionStorageState } from "../../learning/useSessionStorageState";
 import { clearSessionCache } from "../../lib/session-cache";
 import { cn } from "../../lib/utils";
-import { useDeviceAccount } from "../../coding-practice/learner/useDeviceKey";
+import { useCurrentUser } from "../../services/auth";
 import {
   getChallengeError,
   useLockPatternPick,
@@ -54,7 +54,7 @@ export function PatternPick({
   onOpen: () => void;
 }) {
   // Kept for the tab, per account: Back or a reload keeps the typed words.
-  const userId = useDeviceAccount();
+  const userId = useCurrentUser().data?.id;
   const draftKey = `veolms:pattern-pick:${userId}:${assignmentId}`;
   const [{ choice, reason }, setDraft] = useSessionStorageState(
     draftKey,

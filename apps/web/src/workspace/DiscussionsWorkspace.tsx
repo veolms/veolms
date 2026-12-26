@@ -81,7 +81,6 @@ import {
   Drawer,
   DrawerContent,
   DrawerDescription,
-  DrawerOverlay,
   DrawerTitle,
 } from "../components/ui/drawer";
 import {
@@ -92,6 +91,7 @@ import {
   adaptDiscussionWorkspaceItem,
   type DiscussionWorkspaceCard,
 } from "./discussions-workspace.adapter";
+import { onDiscussionPostDeleted } from "./discussionHiddenPosts";
 import {
   MultiSelectFilter,
   type MultiSelectGroup,
@@ -2018,11 +2018,6 @@ export function DiscussionsWorkspace({
     element: HTMLElement;
     top: number;
   } | null>(null);
-  const mobileFiltersBodyLockRef = useRef<{
-    position: string;
-    top: string;
-    width: string;
-  } | null>(null);
 
   useEffect(() => {
     setMobileActionTarget(null);
@@ -2502,17 +2497,6 @@ export function DiscussionsWorkspace({
     if (!mobileFiltersScrollPositionRef.current) {
       captureMobileFiltersScrollPosition();
     }
-    const saved = mobileFiltersScrollPositionRef.current;
-    if (saved && !mobileFiltersBodyLockRef.current) {
-      mobileFiltersBodyLockRef.current = {
-        position: document.body.style.position,
-        top: document.body.style.top,
-        width: document.body.style.width,
-      };
-      document.body.style.position = "fixed";
-      document.body.style.top = `-${saved.top}px`;
-      document.body.style.width = "100%";
-    }
     setMobileFiltersOpen(true);
   };
 
@@ -2520,13 +2504,6 @@ export function DiscussionsWorkspace({
     const saved = mobileFiltersScrollPositionRef.current;
     if (!saved) return;
     const restore = () => {
-      const bodyLock = mobileFiltersBodyLockRef.current;
-      if (bodyLock) {
-        document.body.style.position = bodyLock.position;
-        document.body.style.top = bodyLock.top;
-        document.body.style.width = bodyLock.width;
-        mobileFiltersBodyLockRef.current = null;
-      }
       saved.element.scrollTop = saved.top;
       if (saved.element === document.scrollingElement) {
         window.scrollTo({ top: saved.top, left: 0, behavior: "auto" });
@@ -2698,6 +2675,14 @@ export function DiscussionsWorkspace({
     setOpenPanelCard(null);
     setIsEditingPanelCard(false);
   }, [setIsEditingPanelCard, setOpenPanelCard]);
+  // A deleted post leaves the panel too, whichever menu deleted it.
+  useEffect(
+    () =>
+      onDiscussionPostDeleted((id) => {
+        if (openPanelCard?.id === id) closePanel();
+      }),
+    [closePanel, openPanelCard],
+  );
   // Another tab is another list. The open discussion stays open: once the
   // new list is in, it stays selected if the list has it too (a Q&A opened
   // from All, then the Q&A tab), and otherwise the list's first item opens.
@@ -3252,7 +3237,6 @@ export function DiscussionsWorkspace({
           </div>
 
           <Drawer
-            modal={false}
             open={mobileFiltersOpen}
             onOpenChange={handleMobileFiltersOpenChange}
             onOpenChangeComplete={(open) => {
@@ -3260,7 +3244,6 @@ export function DiscussionsWorkspace({
             }}
             showSwipeHandle
           >
-            <DrawerOverlay onClick={closeMobileFilters} />
             <DrawerContent
               id="discussion-filters-sheet"
               finalFocus={false}
@@ -3589,8 +3572,8 @@ export function DiscussionsWorkspace({
             step={
               openPanelIndex >= 0
                 ? {
-                    index: openPanelIndex,
-                    count: cards.length,
+                    hasPrev: openPanelIndex > 0,
+                    hasNext: openPanelIndex < cards.length - 1,
                     onPrev: () => stepPanel(-1),
                     onNext: () => stepPanel(1),
                   }

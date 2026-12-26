@@ -211,3 +211,83 @@ test("a note's lab deleted in Practice is no longer counted in the Notes header"
   await expect(notesHeader.getByText("1 idea", { exact: true })).toBeVisible();
   await expect(notesHeader.getByText(/\d+ labs?$/)).toHaveCount(0);
 });
+
+test("a question added, taken back with Undo and put back with Redo is counted right in the quiz list", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const course = await academy.createCourse();
+  const title = `Counted ${course.id.slice(0, 8)}`;
+  await academy.createQuiz(course, 1, {
+    title,
+    questions: [
+      {
+        questionType: "single_choice",
+        prompt: "What answers a request?",
+        points: 1,
+        options: [
+          { text: "A server", isCorrect: true },
+          { text: "A browser", isCorrect: false },
+        ],
+      },
+    ],
+  });
+  await academy.signInAsAdmin();
+  await page.goto(lessonAddress(course, "quiz"));
+  const questions = partHeader(page, "Quiz");
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  const answered = (method: string) =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === method &&
+        /\/v1\/quizzes\/[^/]+\/questions(\/|$)/u.test(response.url()),
+      { timeout: 60_000 },
+    );
+  // Leaving can ask about the new question's boxes, which are not the point.
+  const leaving = page.getByRole("dialog", { name: "Leave without saving?" });
+  await page.addLocatorHandler(leaving, () =>
+    leaving.getByRole("button", { name: /^Leave/u }).click(),
+  );
+  // Without a reload, which would read the list again anyway. The editor
+  // covers the sidebar: its keys lead out to the next page.
+  const inTheList = async (words: string) => {
+    await page.getByRole("button", { name: "Edit lesson title" }).focus();
+    await page.keyboard.press("Control+ArrowDown");
+    await page.getByRole("link", { name: "Quizzes", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Quiz library", exact: true })
+      .click();
+    await expect(
+      page.locator("p", { hasText: title }).locator("xpath=.."),
+    ).toContainText(words);
+  };
+
+  await expect(questions).toBeVisible({ timeout: 90_000 });
+  const added = answered("POST");
+  await page
+    .getByRole("button", { name: "Single choice", exact: true })
+    .click({ timeout: 90_000 });
+  await added;
+  // A step on the new question's own boxes can stand before the adding.
+  await expect(async () => {
+    if ((await undo.getAttribute("title")) !== "Undo: Add question")
+      await undo.click({ timeout: 2_000 });
+    await expect(undo).toHaveAttribute("title", "Undo: Add question", {
+      timeout: 2_000,
+    });
+  }).toPass({ timeout: 30_000 });
+  const taken = answered("DELETE");
+  await undo.click();
+  await taken;
+  await inTheList("1 question ·");
+  await page.goBack();
+  await page.goBack();
+
+  const back = answered("POST");
+  await redo.click();
+  await back;
+  await inTheList("2 questions ·");
+});

@@ -1,1 +1,6 @@
-export { useClaimVisits, useRecordVisit } from "./use-visits";
+export {
+  useClaimVisits,
+  useCurrentLinkOffer,
+  useKnowLinkOffer,
+  useRecordVisit,
+} from "./use-visits";

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useMemo } from "react";
 import type { NeedsRefundEntry } from "@veolms/contracts";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
+import { LoadError } from "../components/LoadError";
 import type { CourseRole } from "../courses/catalogue";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import type { NavigateTo } from "../routing/navigation";
@@ -71,6 +72,7 @@ export function OrdersPage({
   // that was already paid, a course paid for twice). Usually there are
   // none, and then nothing is shown for them.
   const needsRefund = useOrdersNeedingRefund({ enabled: isStaff });
+  const needsRefundFailed = needsRefund.isError && !needsRefund.data;
   const needsRefundEntries =
     needsRefund.data?.entries ?? NO_NEEDS_REFUND_ENTRIES;
 
@@ -106,7 +108,7 @@ export function OrdersPage({
       >
         <CircleNotch
           size={32}
-          className="animate-spin text-(--accent)"
+          className="animate-spin text-(--accent-ink,var(--accent))"
           aria-hidden="true"
         />
       </main>
@@ -122,7 +124,10 @@ export function OrdersPage({
             className="grid min-h-52 place-items-center"
             aria-label="Loading order history"
           >
-            <CircleNotch size={26} className="animate-spin text-(--accent)" />
+            <CircleNotch
+              size={26}
+              className="animate-spin text-(--accent-ink,var(--accent))"
+            />
           </div>
         }
       >
@@ -162,6 +167,17 @@ export function OrdersPage({
           onCustomRange={filters.setCustomRange}
         />
       </header>
+
+      {/* A list that failed to load would look like "nothing to refund". */}
+      {needsRefundFailed && (
+        <LoadError
+          compact
+          subject="the orders to refund"
+          error={needsRefund.error}
+          onRetry={() => void needsRefund.refetch()}
+          retrying={needsRefund.isFetching}
+        />
+      )}
 
       {/* Payments that need a manual refund. Renders nothing when there are
           none, which is the usual case. */}
@@ -236,10 +252,12 @@ export function OrdersPage({
         }
         onClose={closeOrder}
         onReopen={selectOrder}
-        hasPrev={filters.hasPrevOrder}
-        hasNext={filters.hasNextOrder}
-        onPrev={filters.selectPrevOrder}
-        onNext={filters.selectNextOrder}
+        step={{
+          hasPrev: filters.hasPrevOrder,
+          hasNext: filters.hasNextOrder,
+          onPrev: filters.selectPrevOrder,
+          onNext: filters.selectNextOrder,
+        }}
         onRequestRefund={filters.setRefundTargetOrder}
         onNavigatePage={onNavigatePage}
         setNotice={setNotice}

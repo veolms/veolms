@@ -26,6 +26,7 @@ import type {
 } from "@veolms/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { LoadError } from "../components/LoadError";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -114,6 +115,8 @@ import {
   takePendingPrivateReply,
 } from "./privateReply";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
+import { askFirst } from "../shell/askFirst";
+import { blockQuestion, leaveGroupQuestion } from "./chatQuestions";
 import { popLikeIcon, type TapPoint } from "../learning/useCommentTapGestures";
 
 /** Your own reactions, remembered for this tab (the server keeps counts). */
@@ -1183,15 +1186,14 @@ export function Conversation({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-red-500"
-                  onClick={() =>
-                    block.mutate(
-                      {
-                        userId: room.peer!.id,
-                        blocked: room.me.cannotPostReason !== "blocked",
-                      },
-                      { onError: fail },
-                    )
-                  }
+                  onClick={() => {
+                    const userId = room.peer!.id;
+                    const set = (blocked: boolean) =>
+                      block.mutate({ userId, blocked }, { onError: fail });
+                    if (room.me.cannotPostReason === "blocked") set(false);
+                    else
+                      askFirst(blockQuestion(room.peer!.name), () => set(true));
+                  }}
                 >
                   <Prohibit size={18} aria-hidden="true" />{" "}
                   {room.me.cannotPostReason === "blocked" ? "Unblock" : "Block"}{" "}
@@ -1205,7 +1207,12 @@ export function Conversation({
                 <DropdownMenuItem
                   className="text-red-500"
                   onClick={() =>
-                    leave.mutate(room.id, { onSuccess: onBack, onError: fail })
+                    askFirst(leaveGroupQuestion(room.title), () =>
+                      leave.mutate(room.id, {
+                        onSuccess: onBack,
+                        onError: fail,
+                      }),
+                    )
                   }
                 >
                   <SignOut size={18} aria-hidden="true" /> Exit group
@@ -1336,8 +1343,13 @@ export function Conversation({
             typing={typing}
           />
         ) : thread.isError ? (
-          <div className="relative flex flex-1 items-center justify-center p-6 text-center text-(--muted)">
-            {getApiError(thread.error).message}
+          <div className="relative flex flex-1">
+            <LoadError
+              subject="this chat"
+              message="Your messages are safe. Check your connection and try again."
+              error={thread.error}
+              onRetry={() => void thread.refetch()}
+            />
           </div>
         ) : (
           <ChatThreadSkeleton />
@@ -1352,13 +1364,16 @@ export function Conversation({
           <div className="flex flex-wrap justify-center gap-2.5">
             <button
               type="button"
-              onClick={() =>
-                room.peer &&
-                block.mutate(
-                  { userId: room.peer.id, blocked: true },
-                  { onSuccess: onBack, onError: fail },
-                )
-              }
+              onClick={() => {
+                const peer = room.peer;
+                if (!peer) return;
+                askFirst(blockQuestion(peer.name), () =>
+                  block.mutate(
+                    { userId: peer.id, blocked: true },
+                    { onSuccess: onBack, onError: fail },
+                  ),
+                );
+              }}
               className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-solid border-red-500/50 bg-transparent px-5 font-semibold text-red-500 hover:bg-(--chat-hover)"
             >
               <Prohibit size={18} /> Block
@@ -1552,23 +1567,16 @@ export function Conversation({
           role="dialog"
           aria-modal="true"
           aria-label="React"
-          className="z-250 bg-black/40"
-          onClick={() => setDialog(null)}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.stopPropagation();
-            setDialog(null);
-          }}
+          className="bg-black/40"
+          onClose={() => setDialog(null)}
         >
-          <div onClick={(event) => event.stopPropagation()}>
-            <EmojiPanel
-              className="w-[min(22rem,90vw)]"
-              onPick={(emoji) => {
-                onAction(`react:${emoji}`, dialog.message);
-                setDialog(null);
-              }}
-            />
-          </div>
+          <EmojiPanel
+            className="w-[min(22rem,90vw)]"
+            onPick={(emoji) => {
+              onAction(`react:${emoji}`, dialog.message);
+              setDialog(null);
+            }}
+          />
         </ModalOverlay>
       ) : null}
       {forwarding ? (

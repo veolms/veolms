@@ -58,14 +58,17 @@ export function CourseCategoriesModal({
     <ModalOverlay
       tone="editor"
       className="le-scale-text"
-      onClick={handleCloseAddCategoryModal}
+      onClose={
+        createCategoryMutation.isPending || deleteCategoryMutation.isPending
+          ? undefined
+          : handleCloseAddCategoryModal
+      }
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-category-modal-title"
     >
       <div
-        className="relative w-full max-w-[460px] rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)]"
-        onClick={(e) => e.stopPropagation()}
+        className="relative max-h-full w-full max-w-[460px] overflow-y-auto overscroll-contain rounded-[16px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) p-6 shadow-[0_20px_48px_rgba(0,0,0,0.45)] [animation:deleteModalPopIn_0.22s_cubic-bezier(0.16,1,0.3,1)]"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 mb-4">
@@ -101,7 +104,7 @@ export function CourseCategoriesModal({
               className="text-(--text-secondary) text-[calc(0.82rem*var(--le-scale,1))] font-semibold"
             >
               Add New Category{" "}
-              <span className="text-[#ff5252] ml-0.5">*</span>
+              <span className="text-(--danger) ml-0.5">*</span>
             </label>
             <div className="flex gap-2">
               <input
@@ -148,7 +151,7 @@ export function CourseCategoriesModal({
               </button>
             </div>
             {addCategoryError && (
-              <p className="m-0 text-[calc(0.78rem*var(--le-scale,1))] text-[#ff5252] font-medium">
+              <p className="m-0 text-[calc(0.78rem*var(--le-scale,1))] text-(--danger) font-medium">
                 {addCategoryError}
               </p>
             )}
@@ -183,7 +186,7 @@ export function CourseCategoriesModal({
                   <div className="flex items-center gap-2 min-w-0">
                     <Tag
                       size={15}
-                      className="text-(--accent) shrink-0"
+                      className="text-(--accent-ink,var(--accent)) shrink-0"
                       weight="duotone"
                     />
                     <span className="text-(--text) text-[calc(0.86rem*var(--le-scale,1))] font-medium truncate">

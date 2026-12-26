@@ -50,7 +50,7 @@ import { unregisterThisPushDevice } from "../notifications";
 import { loadWebPush, readSavedWebPush } from "../webPush";
 import { authKeys } from "./auth.keys";
 import {
-  forgetOtherAccount,
+  forgetPreviousAccount,
   updatePublicProfileCacheFromUser,
 } from "./auth.queries";
 import { authService, type TotpSetupResponse } from "./auth.service";
@@ -105,13 +105,8 @@ function persistAuthenticatedSession(
   // account boundary so a prior account's fallback sessions cannot be
   // associated with the newly authenticated account.
   clearCoursePlayerSessions();
-  // A different account than the one last signed in on this page — after
-  // a sign-out, or after its session simply expired.
-  forgetOtherAccount(
-    queryClient,
-    authStore.getLastSignedInUserId(),
-    data.user.id,
-  );
+  // After a sign-out, or after the last account's session simply expired.
+  forgetPreviousAccount(queryClient, data.user.id);
   signedOutHere = false;
   notePendingMfaLogin(data.mfaRequired);
   authStore.setUser(data.user);

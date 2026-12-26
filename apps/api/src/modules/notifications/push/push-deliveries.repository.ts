@@ -83,6 +83,9 @@ export async function claimPushDeliveries(
       : holdScheduleUserIds.length > 0
         ? sql<boolean>`h.user_id = any(${holdScheduleUserIds}::uuid[])`
         : sql<boolean>`false`;
+  // A row saved with the database's now() has microseconds and `now` whole
+  // milliseconds: due means saved before the next millisecond.
+  const dueBefore = new Date(input.now.getTime() + 1);
   return await database.transaction().execute(async (transaction) => {
     const rows = await transaction
       .selectFrom("push_deliveries")
@@ -134,7 +137,7 @@ export async function claimPushDeliveries(
         eb.or([
           eb.and([
             eb("status", "=", "pending"),
-            eb("next_attempt_at", "<=", input.now),
+            eb("next_attempt_at", "<", dueBefore),
           ]),
           eb.and([
             eb("status", "=", "processing"),

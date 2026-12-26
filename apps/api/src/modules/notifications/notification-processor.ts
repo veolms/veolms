@@ -262,6 +262,7 @@ export function createNotificationProcessor({
           event.payload,
           {
             ...handlers,
+            claim: { eventId: event.id, lockedUntil: leaseUntil },
             courseWideEmail: config.NOTIFICATION_COURSE_WIDE_EMAIL,
             courseWidePush: config.NOTIFICATION_COURSE_WIDE_PUSH,
           },

@@ -56,27 +56,20 @@ function PracticePicker({
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
   const done = items.filter((item) => item.status === "done").length;
   return createPortal(
     <ModalOverlay
       bottomBelow="sm"
       flushBelow="sm"
       className={`z-[1200] bg-black/50 ${CODE_TONES}`}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+      onClose={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`Practice for ${title}`}
-        className="grid max-h-[85dvh] w-full max-w-lg max-sm:pr-(--app-inset-right) max-sm:pb-(--app-inset-bottom) max-sm:pl-(--app-inset-left) grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-t-2xl bg-(--surface) text-(--text) shadow-2xl sm:rounded-2xl"
+        className="grid max-h-[min(85dvh,100%)] w-full max-w-lg max-sm:pr-(--app-inset-right) max-sm:pb-(--app-inset-bottom) max-sm:pl-(--app-inset-left) grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-t-2xl bg-(--surface) text-(--text) shadow-2xl sm:rounded-2xl"
       >
         <div className="flex items-center gap-3 px-4 pt-4 pb-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">

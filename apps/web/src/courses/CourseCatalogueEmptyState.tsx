@@ -88,7 +88,7 @@ export function CourseCatalogueEmptyState({
         // The sign-in arrow's duotone fill is a box behind the arrow that
         // reads as a stray square; it is drawn as an outline only.
         weight={Icon === SignIn ? "regular" : "duotone"}
-        className="text-(--accent)"
+        className="text-(--accent-ink,var(--accent))"
         aria-hidden
       />
       <h2 className="mt-3 text-base font-semibold text-(--text)">

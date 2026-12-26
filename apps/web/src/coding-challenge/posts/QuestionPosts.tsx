@@ -6,7 +6,7 @@ import {
   LoadingSpinnerIcon,
 } from "../../components/LoadingSpinner";
 import { CodingQuestionContext } from "../../learning/discussion-editor/codingQuestionContext";
-import { DiscussionLoadError } from "../../learning/DiscussionLoadError";
+import { LoadError } from "../../components/LoadError";
 import { useCurrentUser } from "../../services/auth";
 import { useQuestionThreads } from "../../services/coding-challenge";
 import {
@@ -163,7 +163,7 @@ function Posts({
           )}
         </>
       ) : list.isError ? (
-        <DiscussionLoadError
+        <LoadError
           subject="the discussion"
           testId="question-posts-error"
           onRetry={() => void list.refetch()}

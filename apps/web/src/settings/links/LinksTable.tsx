@@ -1,4 +1,3 @@
-import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 import type { ShortLink } from "@veolms/contracts";
@@ -14,9 +13,9 @@ import { linkAddress, linkIconButtonClass, opensOwnPage } from "./linkStyles";
 // table stacks into cards when the panel is narrow). Sales is a column only
 // for those who may see it.
 const columnsWithSales =
-  "@3xl/links:grid-cols-[minmax(190px,2fr)_minmax(110px,0.9fr)_minmax(90px,0.8fr)_repeat(3,minmax(68px,0.5fr))_minmax(90px,0.7fr)_40px]";
+  "@3xl/links:grid-cols-[minmax(190px,2fr)_minmax(110px,0.9fr)_minmax(90px,0.8fr)_repeat(3,minmax(68px,0.5fr))_minmax(90px,0.7fr)]";
 const columnsWithoutSales =
-  "@3xl/links:grid-cols-[minmax(190px,2fr)_minmax(110px,0.9fr)_minmax(90px,0.8fr)_repeat(3,minmax(68px,0.5fr))_40px]";
+  "@3xl/links:grid-cols-[minmax(190px,2fr)_minmax(110px,0.9fr)_minmax(90px,0.8fr)_repeat(3,minmax(68px,0.5fr))]";
 
 const cell = "min-w-0 @3xl/links:px-3 @3xl/links:py-3.5";
 /** A column of its own on wide screens; a phone's row leaves it out. */
@@ -45,6 +44,7 @@ function LinkRow({
   link,
   columns,
   showSales,
+  isOpen,
   copied,
   onCopy,
   onOpen,
@@ -52,6 +52,7 @@ function LinkRow({
   link: ShortLink;
   columns: string;
   showSales: boolean;
+  isOpen: boolean;
   copied: boolean;
   onCopy: () => void;
   onOpen: () => void;
@@ -71,10 +72,11 @@ function LinkRow({
     <div
       role="row"
       tabIndex={0}
+      data-open={isOpen ? "" : undefined}
       aria-label={`Open details of ${link.name ?? link.path}`}
       onClick={onOpen}
       onKeyDown={open}
-      className={`group flex cursor-pointer flex-col gap-1.5 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 transition-colors last:border-b-0 hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) @3xl/links:grid @3xl/links:items-center @3xl/links:gap-0 @3xl/links:p-0 ${columns}`}
+      className={`item-look flex cursor-pointer flex-col gap-1.5 border-b border-[color-mix(in_srgb,var(--text)_6%,transparent)] p-4 last:border-b-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) @3xl/links:grid @3xl/links:items-center @3xl/links:gap-0 @3xl/links:p-0 ${columns}`}
     >
       <div role="cell" className={`${cell} @3xl/links:pl-5`}>
         {link.name && (
@@ -84,7 +86,7 @@ function LinkRow({
         )}
         <span className="flex min-w-0 items-center gap-1">
           <span
-            className={`min-w-0 truncate font-mono text-xs font-bold transition-colors group-hover:text-(--accent) ${
+            className={`min-w-0 truncate font-mono text-xs font-bold ${
               link.isActive ? "text-(--text-secondary)" : "text-(--muted)"
             }`}
           >
@@ -142,14 +144,8 @@ function LinkRow({
             : formatCurrency(results.amount, results.currency)}
         </div>
       )}
-      <div role="cell" className={`${cell} text-xs text-(--muted)`}>
-        <span className="@3xl/links:hidden">{resultsLine(link)}</span>
-        <CaretRight
-          size={16}
-          weight="bold"
-          aria-hidden
-          className="hidden @3xl/links:block"
-        />
+      <div role="cell" className="text-xs text-(--muted) @3xl/links:hidden">
+        {resultsLine(link)}
       </div>
     </div>
   );
@@ -162,9 +158,11 @@ function LinkRow({
  */
 export function LinksTable({
   links,
+  openId,
   onOpen,
 }: {
   links: readonly ShortLink[];
+  openId: string | null;
   onOpen: (link: ShortLink) => void;
 }) {
   const { copied, copy } = useCopiedText();
@@ -199,9 +197,6 @@ export function LinksTable({
                 {heading}
               </div>
             ))}
-            <div role="columnheader" className="py-3.5">
-              <span className="sr-only">Open</span>
-            </div>
           </div>
           {links.map((link) => (
             <LinkRow
@@ -209,6 +204,7 @@ export function LinksTable({
               link={link}
               columns={columns}
               showSales={showSales}
+              isOpen={link.id === openId}
               copied={copied === link.id}
               onCopy={() => void copy(link.id, linkAddress(link))}
               onOpen={() => onOpen(link)}

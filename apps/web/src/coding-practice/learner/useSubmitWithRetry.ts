@@ -23,7 +23,6 @@ import {
   sameSubmit,
   writePendingSubmit,
 } from "./deviceStore";
-import { useDeviceAccount } from "./useDeviceKey";
 import {
   COULD_NOT_CHECK_TEXT,
   failedBigTests,
@@ -70,11 +69,9 @@ export function useSubmitWithRetry(
   const { serverCases, versionId } = lesson.exercise;
   const mutation = useSubmitCoding(lesson);
   // The saved submit belongs to the account that made it.
-  const userId = useDeviceAccount();
-  // Null while the session is over: kept answers wait for the next sign-in.
-  const signedInId = useCurrentUser().data?.id;
-  const userRef = useRef(signedInId);
-  userRef.current = signedInId;
+  const userId = useCurrentUser().data?.id;
+  const userRef = useRef(userId);
+  userRef.current = userId;
   const refreshAfterCheck = useRefreshAfterCodingCheck(lesson);
   const [outcome, setOutcome] = useState<SubmitOutcome | null>(null);
   // The submit whose server check is still running.
@@ -307,9 +304,9 @@ export function useSubmitWithRetry(
   // A submit this account left on the device by an earlier visit goes out now.
   // Only once the account is known, so it is never sent as someone else's.
   useEffect(() => {
-    if (!signedInId) return;
+    if (!userId) return;
     dropUnownedPendingSubmit(assignmentId);
-    const pending = readPendingSubmit(signedInId, assignmentId);
+    const pending = readPendingSubmit(userId, assignmentId);
     // Also when the question has changed since: the server may have counted it.
     if (pending) {
       // Its run is fixed now, so a back-online resend while it is still out keeps it.
@@ -317,9 +314,9 @@ export function useSubmitWithRetry(
       waitingRun.current = restored;
       send(pending, restored);
     }
-    // Once per opened exercise and sign-in.
+    // Once per opened exercise and account.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assignmentId, signedInId]);
+  }, [assignmentId, userId]);
   // This screen sends its own; `KeptSubmits` sends the rest from any page.
   useEffect(() => {
     openSubmitScreens.add(assignmentId);

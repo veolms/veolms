@@ -10,6 +10,7 @@ import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
 import { Button } from "../components/Button";
+import { PanelSlotContext } from "../components/PanelSlot";
 import { PageHeading } from "../components/PageHeading";
 import { PageTabs } from "../components/PageTabs";
 import { getApiError } from "../lib/api-error";
@@ -242,6 +243,7 @@ export function MarketingPage({
     enabled: Boolean(user),
   });
   const view = marketingViewOf(pathname);
+  const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
 
   if ((!storeUser && !isFetched) || (user && capabilitiesLoading)) {
     return <MarketingPageSkeleton />;
@@ -368,9 +370,11 @@ export function MarketingPage({
         />
       </header>
       {view.kind === "links" ? (
-        <Suspense fallback={<RowsSkeleton label="Loading links" />}>
-          <LinksManager isAuthenticated />
-        </Suspense>
+        <PanelSlotContext value={panelSlot}>
+          <Suspense fallback={<RowsSkeleton label="Loading links" />}>
+            <LinksManager isAuthenticated />
+          </Suspense>
+        </PanelSlotContext>
       ) : view.kind === "leads" || whatsApp?.kind === "leads" ? (
         <MarketingLeads
           key={channel}
@@ -386,6 +390,7 @@ export function MarketingPage({
       ) : (
         <MarketingEmailCampaigns {...screen} />
       )}
+      <div ref={setPanelSlot} className="contents" />
     </main>
   );
 }

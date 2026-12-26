@@ -23,18 +23,20 @@ import { sendPendingSignInFailures } from "./sign-in-failures";
 import { resetRegisteredInteractionState } from "../learning-interactions/interaction-reset-registry";
 
 /**
- * What was cached for the previous account (enrolments, orders, code) must
- * not be shown to another one while it is still considered fresh.
+ * A different account than the one last signed in on this page. Whatever was
+ * cached for the previous account (enrolments, orders, the code of a coding
+ * question) must not be shown to this one while it is still considered fresh.
  */
-export function forgetOtherAccount(
+export function forgetPreviousAccount(
   queryClient: QueryClient,
-  previousUserId: string | null,
   userId: string,
+  previousUserId = authStore.getLastSignedInUserId(),
 ) {
-  if (!previousUserId || previousUserId === userId) return;
-  queryClient.removeQueries({
-    predicate: (query) => query.queryKey[0] !== authKeys.all[0],
-  });
+  if (previousUserId && previousUserId !== userId) {
+    queryClient.removeQueries({
+      predicate: (query) => query.queryKey[0] !== authKeys.all[0],
+    });
+  }
 }
 
 export function currentUserQueryOptions(queryClient: QueryClient) {
@@ -75,7 +77,7 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
         authStore.setUser(profile, { refresh: true });
         // Another account signed in from another tab. After `setUser`: a page
         // this takes down must not save its work as the new account's.
-        forgetOtherAccount(queryClient, previousUserId, profile.id);
+        forgetPreviousAccount(queryClient, profile.id, previousUserId);
       } else {
         authStore.clearAuth();
         queryClient.removeQueries({ queryKey: authKeys.avatars() });

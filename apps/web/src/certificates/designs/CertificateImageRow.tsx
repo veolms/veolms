@@ -16,6 +16,7 @@ import {
   useRemoveCertificateImage,
   useUploadCertificateImage,
 } from "../../services/certificates";
+import { askFirst } from "../../shell/askFirst";
 
 const IMAGE_TYPES = ["image/png", "image/jpeg"];
 
@@ -26,16 +27,16 @@ const COPY: Record<
   signature: {
     title: "Signature",
     hint: "Printed above the signature line. The built-in design is navy, so use white ink on a transparent PNG.",
-    none: "Anurag Singh's signature (built in)",
+    none: "Built-in signature",
     saved: "The signature is saved. New certificates print it.",
-    removed: "Certificates print Anurag Singh's signature again.",
+    removed: "Certificates print the built-in signature again.",
   },
   badge: {
     title: "Badge",
     hint: "The seal on the right of the built-in design. A transparent PNG looks best.",
-    none: "The ProCodrr badge (built in)",
+    none: "Built-in badge",
     saved: "The badge is saved. New certificates print it.",
-    removed: "Certificates print the ProCodrr badge again.",
+    removed: "Certificates print the built-in badge again.",
   },
   background: {
     title: "Background",
@@ -214,9 +215,18 @@ export function CertificateImageRow({
               disabled={remove.isPending || upload.isPending}
               aria-label={`Remove the uploaded ${rules.label}`}
               onClick={() =>
-                remove.mutate(undefined, {
-                  onSuccess: () => setNotice?.(copy.removed),
-                })
+                askFirst(
+                  {
+                    title: `Remove the ${rules.label}?`,
+                    description:
+                      "New certificates will no longer use it. To get it back you have to upload it again.",
+                    confirmLabel: "Remove",
+                  },
+                  () =>
+                    remove.mutate(undefined, {
+                      onSuccess: () => setNotice?.(copy.removed),
+                    }),
+                )
               }
             >
               <Trash size={15} aria-hidden="true" />

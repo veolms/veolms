@@ -158,6 +158,21 @@ function PopoverPreview({
     };
   }, [anchor]);
 
+  // The keyboard goes into the pop-up once it is placed (it cannot while
+  // hidden), and back to the name it came from when it closes.
+  const placed = Boolean(position);
+  useEffect(() => {
+    const popup = popupRef.current;
+    if (!placed || !popup) return undefined;
+    popup.focus({ preventScroll: true });
+    return () => {
+      const active = document.activeElement;
+      // Gone from the page, the focus it held falls to the body.
+      if (active === document.body || popup.contains(active))
+        anchor?.focus({ preventScroll: true });
+    };
+  }, [placed, anchor]);
+
   const leave = (then: () => void) => {
     closeProfilePreview();
     then();
@@ -169,13 +184,14 @@ function PopoverPreview({
       ref={popupRef}
       role="dialog"
       aria-label="Profile"
+      tabIndex={-1}
       style={
         position
           ? { left: position.left, top: position.top }
           : { left: 0, top: 0, visibility: "hidden" }
       }
       // The pop-up is the rounded box; the profile card fills it.
-      className={`fixed z-1000 w-[28rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--canvas) shadow-2xl`}
+      className={`fixed z-1000 w-[28rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--canvas) shadow-2xl outline-none`}
     >
       <ProfilePreviewBody
         username={username}
@@ -422,7 +438,7 @@ function ProfilePreviewCard({
               <a
                 href={path}
                 onClick={onOpenPage}
-                className="relative flex min-h-12 flex-1 items-center justify-center gap-2 text-sm font-semibold text-(--accent) no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
+                className="relative flex min-h-12 flex-1 items-center justify-center gap-2 text-sm font-semibold text-(--accent-ink,var(--accent)) no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)"
               >
                 View profile
                 <ArrowRight size={16} weight="bold" aria-hidden="true" />

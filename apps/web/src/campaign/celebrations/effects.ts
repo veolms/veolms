@@ -23,6 +23,7 @@ export function runEffect(
   effect: Effect,
   origin: HTMLElement | null,
   onDone: () => void,
+  from: "card" | "sides" = "card",
 ): (() => void) | undefined {
   const stage = createStage(origin);
   if (!stage) return undefined;
@@ -34,10 +35,11 @@ export function runEffect(
     palette: readPalette(),
     share: isWeakDevice() ? 0.5 : 1,
     phone: stage.width < 640,
+    fromSides: from === "sides",
   });
   // The card gives a small pop with its sparkles.
   const pop =
-    effect === "sparkles"
+    effect === "sparkles" && from === "card"
       ? origin?.animate(
           { transform: ["scale(0.92)", "scale(1.03)", "scale(1)"] },
           { duration: 420, easing: "ease-out" },

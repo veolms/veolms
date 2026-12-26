@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { LinkOffer } from "@veolms/contracts";
 
 /**
@@ -21,6 +21,11 @@ export interface KeptLinkOffer {
 const listeners = new Set<() => void>();
 // The coupon the open course page has applied, so the card can say so.
 let appliedCode: string | null = null;
+// Who shows a working offer on the open course list: the list itself, above
+// its courses, or the floating card (staff managing them). Null: not known yet.
+let listDisplay: "list" | "card" | null = null;
+// Kept here for this page load when the browser refuses to store it.
+let unstoredOffer: KeptLinkOffer | null = null;
 let cachedRaw: string | null = null;
 let cachedOffer: KeptLinkOffer | null = null;
 
@@ -37,8 +42,12 @@ function subscribe(listener: () => void) {
   };
 }
 
+const inTime = (offer: KeptLinkOffer | null) =>
+  offer && offer.until > Date.now() ? offer : null;
+
 /** The same object for the same stored text, as React's store hook needs. */
 function read(): KeptLinkOffer | null {
+  if (unstoredOffer) return inTime(unstoredOffer);
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw !== cachedRaw) {
@@ -55,7 +64,7 @@ function read(): KeptLinkOffer | null {
           ? (stored as KeptLinkOffer)
           : null;
     }
-    return cachedOffer && cachedOffer.until > Date.now() ? cachedOffer : null;
+    return inTime(cachedOffer);
   } catch {
     return null;
   }
@@ -64,6 +73,7 @@ function read(): KeptLinkOffer | null {
 /** With a `code`, only when that is the one kept. */
 export function forgetLinkOffer(code?: string): void {
   if (code && read()?.code !== code) return;
+  unstoredOffer = null;
   try {
     window.localStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -78,22 +88,63 @@ export function keepLinkOffer({ linkId, coupon }: LinkOffer): void {
     if (read()?.linkId === linkId) forgetLinkOffer();
     return;
   }
-  const kept: KeptLinkOffer = {
+  store({
     linkId,
     code: coupon.code,
     courseIds: coupon.courseIds,
     until: Math.min(Date.now() + MAX_AGE_MS, Date.parse(coupon.expiresAt)),
-  };
+  });
+}
+
+function store(kept: KeptLinkOffer): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(kept));
+    unstoredOffer = null;
   } catch {
-    // Without storage the card still names the code.
+    unstoredOffer = kept;
   }
   emit();
 }
 
+/**
+ * Follows a change staff made to the link or its coupon since, so a course
+ * page applies the coupon whose prices the list shows. It is not kept any
+ * longer than before.
+ */
+export function followLinkOffer({ linkId, coupon }: LinkOffer): void {
+  const kept = read();
+  if (kept?.linkId !== linkId || coupon?.state !== "active") return;
+  const next: KeptLinkOffer = {
+    linkId,
+    code: coupon.code,
+    courseIds: coupon.courseIds,
+    until: Math.min(kept.until, Date.parse(coupon.expiresAt)),
+  };
+  if (JSON.stringify(next) !== JSON.stringify(kept)) store(next);
+}
+
 export function useKeptLinkOffer(): KeptLinkOffer | null {
-  return useSyncExternalStore(subscribe, read, () => null);
+  const kept = useSyncExternalStore(subscribe, read, () => null);
+  // An open page lets go of it the moment it is over.
+  useEffect(() => {
+    if (!kept) return undefined;
+    const timer = setTimeout(emit, kept.until - Date.now() + 50);
+    return () => clearTimeout(timer);
+  }, [kept]);
+  return kept;
+}
+
+export function setListOfferDisplay(display: "list" | "card" | null): void {
+  listDisplay = display;
+  emit();
+}
+
+export function useListOfferDisplay(): "list" | "card" | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => listDisplay,
+    () => null,
+  );
 }
 
 export function setAppliedLinkCode(code: string | null): void {

@@ -28,7 +28,7 @@ import {
   type InteractionCapabilities,
 } from "../discussionFeed";
 import { DiscussionEmptyState } from "../DiscussionEmptyState";
-import { DiscussionLoadError } from "../DiscussionLoadError";
+import { LoadError } from "../../components/LoadError";
 import { LessonDescription } from "../LessonDescription";
 import type {
   DiscussionDraft,
@@ -60,6 +60,7 @@ import type {
   LessonContentAccessState,
   LessonParticipationState,
 } from "./discussionTypes";
+import { askFirst } from "../../shell/askFirst";
 import { usePhoneDiscussionScrollMemory } from "./phoneScroll";
 
 interface ThreadSurfaceProps {
@@ -74,6 +75,10 @@ interface ThreadSurfaceProps {
   entryKind: DiscussionEntryKind;
   visibility: DiscussionVisibility;
   editingEntryId: string | number | null;
+  /** Goes up each time Edit is pressed, to open the editor again. */
+  editOpenRequest?: number;
+  /** The open edit differs from the saved text. */
+  editUnsaved?: boolean;
   notice: string;
   entryFilter: DiscussionEntryFilter;
   /**
@@ -294,6 +299,8 @@ export function ThreadSurface({
   entryKind,
   visibility,
   editingEntryId,
+  editOpenRequest = 0,
+  editUnsaved = false,
   notice,
   entryFilter,
   selectedEntryFilter = entryFilter,
@@ -498,10 +505,30 @@ export function ThreadSurface({
     );
   }, []);
 
+  // The edit's close button and Escape: unsaved words are asked about first.
   const closeComposer = useCallback(() => {
-    setComposerMode("collapsed");
-    if (editingEntryId !== null) onCancelEdit();
-  }, [editingEntryId, onCancelEdit]);
+    const close = () => {
+      setComposerMode("collapsed");
+      if (editingEntryId !== null) onCancelEdit();
+    };
+    if (editingEntryId === null || !editUnsaved) return close();
+    askFirst(
+      {
+        title: "Discard your unsaved changes?",
+        description: "They can't be brought back.",
+        confirmLabel: "Discard",
+      },
+      close,
+    );
+  }, [editUnsaved, editingEntryId, onCancelEdit]);
+
+  // A press or swipe elsewhere only puts the composer away while an edit has
+  // unsaved words. A press in the question above is not elsewhere.
+  const dismissComposer = useCallback(() => {
+    if (document.querySelector('[aria-labelledby="ask-first-title"]')) return;
+    if (editUnsaved) setComposerMode("collapsed");
+    else closeComposer();
+  }, [closeComposer, editUnsaved]);
 
   const openMobileComposer = useCallback(() => {
     const geometry = getMobileComposerViewportGeometry();
@@ -545,7 +572,7 @@ export function ThreadSurface({
       });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [editingEntryId, isPhone, openMobileComposer]);
+  }, [editingEntryId, editOpenRequest, isPhone, openMobileComposer]);
 
   useEffect(() => {
     if (!isPhone || composerMode !== "mobile") {
@@ -609,13 +636,13 @@ export function ThreadSurface({
         return;
       }
       if (document.querySelector('[role="listbox"]')) return;
-      closeComposer();
+      dismissComposer();
     };
 
     document.addEventListener("pointerdown", closeOnOutsidePointer, true);
     return () =>
       document.removeEventListener("pointerdown", closeOnOutsidePointer, true);
-  }, [closeComposer, composerMode]);
+  }, [composerMode, dismissComposer]);
 
   const newEntryDocumentId =
     draftRestoreToken === 0
@@ -1111,9 +1138,9 @@ export function ThreadSurface({
   ) : isAllInitialLoading ? (
     discussionLoadingWithLinkedEntry
   ) : // A failed list keeps its message while it is asked for again (see
-  // `DiscussionLoadError`), so it is checked before the loading state.
+  // `LoadError`), so it is checked before the loading state.
   entryFilter === "note" && isNotesError && entries.length === 0 ? (
-    <DiscussionLoadError
+    <LoadError
       subject="your notes"
       testId="learning-notes-error"
       onRetry={onRetryNotes}
@@ -1122,7 +1149,7 @@ export function ThreadSurface({
   ) : entryFilter === "note" && isNotesLoading && entries.length === 0 ? (
     discussionLoadingContent
   ) : entryFilter !== "note" && isThreadsError && entries.length === 0 ? (
-    <DiscussionLoadError
+    <LoadError
       subject="the discussion"
       testId="learning-threads-error"
       onRetry={onRetryThreads}
@@ -1416,7 +1443,7 @@ export function ThreadSurface({
           open={composerMode === "mobile"}
           onOpenChange={(open) => {
             if (open) openMobileComposer();
-            else closeComposer();
+            else dismissComposer();
           }}
           modal={false}
           snapPoints={mobileComposerSnapPoints}

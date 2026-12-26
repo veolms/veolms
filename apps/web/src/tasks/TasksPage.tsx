@@ -25,9 +25,8 @@ import {
 import { QUEUE_PRIORITIES } from "../support/inbox/supportQueueCatalog";
 import { SupportSelect } from "../support/SupportSelect";
 import { SearchField } from "../team/TeamBits";
-import { NewTaskDialog } from "./NewTaskDialog";
 import { TaskCard } from "./TaskCard";
-import { TaskPanel } from "./TaskPanel";
+import { NEW_TASK, TaskPanel } from "./TaskPanel";
 import { tasksPageClasses } from "./taskLayout";
 import { TeamOverview } from "./TeamOverview";
 
@@ -80,7 +79,6 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
   const [assignee, setAssignee] = useState<string>(ANY);
   const [priority, setPriority] = useState<string>(ANY);
   const [sort, setSort] = useState<TaskFilters["sort"]>("newest");
-  const [creating, setCreating] = useState(false);
   // Filters belong to one view.
   useEffect(() => {
     setChip("open");
@@ -164,7 +162,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
           <Button
             motion="static"
             elevation="flat"
-            onClick={() => setCreating(true)}
+            onClick={() => select(NEW_TASK)}
           >
             <Plus size={16} weight="bold" aria-hidden="true" />
             New task
@@ -181,7 +179,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
           </span>
           <Link
             to={view === "mine" ? "/tasks" : `/tasks?view=${view}`}
-            className="font-semibold text-(--accent) hover:underline"
+            className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
           >
             Show all tasks
           </Link>
@@ -214,6 +212,8 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
       <FilterChips
         ariaLabel="Filter by status"
         items={chips}
+        // Room for the count on a chip's corner, which the row would cut off.
+        className="-mx-3 -my-3 px-3 py-3"
         value={chip}
         onChange={setChip}
       />
@@ -278,13 +278,13 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
       <div>
         {list.isPending ? (
           <ListSkeleton />
-        ) : list.error ? (
+        ) : list.error && !list.data ? (
           <ElevatedCard padded className="text-sm text-(--muted)">
             {list.error.message}{" "}
             <button
               type="button"
               onClick={() => void list.refetch()}
-              className="font-semibold text-(--accent) hover:underline"
+              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Try again
             </button>
@@ -297,7 +297,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
             <Tray
               size={36}
               weight="duotone"
-              className="text-(--accent)"
+              className="text-(--accent-ink,var(--accent))"
               aria-hidden="true"
             />
             <p className="m-0 font-semibold text-(--text)">No tasks here</p>
@@ -328,6 +328,7 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
               hasNextPage={Boolean(list.hasNextPage)}
               isFetchingNextPage={list.isFetchingNextPage}
               fetchNextPage={() => list.fetchNextPage()}
+              isFetchNextPageError={list.isFetchNextPageError}
               label="tasks"
             />
           </div>
@@ -337,46 +338,38 @@ function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
       <TaskPanel
         taskId={taskId ?? null}
         onClose={() => select(null)}
+        onCreated={select}
         onReopen={select}
-        hasPrev={selectedIndex > 0}
-        hasNext={
-          selectedIndex >= 0 &&
-          (selectedIndex < tasks.length - 1 || Boolean(list.hasNextPage))
-        }
-        onPrev={() => {
-          if (prevId) select(prevId);
-        }}
-        onNext={() => {
-          if (nextId) {
-            select(nextId);
-            return;
-          }
-          // The last one loaded: bring the next page and open its first.
-          if (!list.hasNextPage || list.isFetchingNextPage) return;
-          const requestedView = { taskId, filters };
-          void list.fetchNextPage().then((result) => {
-            // Another one opened, or the filters changed, while it loaded.
-            const current = latestView.current;
-            if (
-              current.taskId !== requestedView.taskId ||
-              current.filters !== requestedView.filters
-            )
+        step={{
+          hasPrev: selectedIndex > 0,
+          hasNext:
+            selectedIndex >= 0 &&
+            (selectedIndex < tasks.length - 1 || Boolean(list.hasNextPage)),
+          onPrev: () => {
+            if (prevId) select(prevId);
+          },
+          onNext: () => {
+            if (nextId) {
+              select(nextId);
               return;
-            const first = result.data?.pages.at(-1)?.items[0];
-            if (first) select(first.id);
-          });
+            }
+            // The last one loaded: bring the next page and open its first.
+            if (!list.hasNextPage || list.isFetchingNextPage) return;
+            const requestedView = { taskId, filters };
+            void list.fetchNextPage().then((result) => {
+              // Another one opened, or the filters changed, while it loaded.
+              const current = latestView.current;
+              if (
+                current.taskId !== requestedView.taskId ||
+                current.filters !== requestedView.filters
+              )
+                return;
+              const first = result.data?.pages.at(-1)?.items[0];
+              if (first) select(first.id);
+            });
+          },
         }}
       />
-
-      {creating ? (
-        <NewTaskDialog
-          onClose={() => setCreating(false)}
-          onCreated={(createdId) => {
-            setCreating(false);
-            select(createdId);
-          }}
-        />
-      ) : null}
     </main>
   );
 }
@@ -455,7 +448,7 @@ export function TasksAccessDenied() {
         as="div"
         className="mx-auto mt-6 grid max-w-xl place-items-center p-10 text-center"
       >
-        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <ShieldWarning size={24} weight="bold" />
         </span>
         <h1 className="mt-3 text-lg font-semibold">Access denied</h1>

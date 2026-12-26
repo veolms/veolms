@@ -13,10 +13,44 @@ export interface StartApiServerOptions {
   name?: string;
 }
 
-/** Longest a shutdown waits for requests in progress to be answered. */
-const DRAIN_TIMEOUT_MS = 5000;
+/**
+ * How long a shutdown leaves event streams open. They never end by
+ * themselves, and their clients connect again, to another process.
+ */
+const EVENT_STREAM_DRAIN_MS = 5000;
+/**
+ * Longest a shutdown waits for the other requests in progress to be answered.
+ * 9 s, because SHUTDOWN_TIMEOUT_MS ends the process at 10 s: the last second
+ * is for the onClose hooks, which write out buffered work, and the database
+ * close.
+ */
+const DRAIN_TIMEOUT_MS = 9000;
+/**
+ * Shortest that wait lasts: a connection handed to this process just before
+ * the shutdown may not have sent its request yet, and exiting at once loses
+ * it.
+ */
+const MIN_DRAIN_MS = 250;
 /** Longest a whole shutdown may take before the process is ended anyway. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+
+/**
+ * Whether the response is being sent as an event stream. Headers passed
+ * straight to writeHead(), as the API's streams do, are not returned by
+ * getHeader(), so the sent header block is read too (morgan and on-headers
+ * rely on it). A response with neither counts as an ordinary request.
+ */
+function isEventStream(response: ServerResponse): boolean {
+  const type = response.getHeader("content-type");
+  if (type !== undefined) {
+    return String(type).toLowerCase().startsWith("text/event-stream");
+  }
+  const { _header: head } = response as ServerResponse & { _header?: unknown };
+  return (
+    typeof head === "string" &&
+    /^content-type:[ \t]*text\/event-stream/im.test(head)
+  );
+}
 
 /**
  * Listens, and owns the process's life from then on: the shutdown on
@@ -28,7 +62,7 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
  * Built for zero-downtime reloads under pm2 cluster mode (see
  * ecosystem.config.cjs): after listen it sends "ready", which pm2 waits for
  * before it stops the old process; on shutdown it lets the requests in
- * progress finish before closing.
+ * progress finish before closing (see drainRequests for the limits).
  */
 export async function startApiServer({
   app,
@@ -51,10 +85,12 @@ export async function startApiServer({
 
   /**
    * Stops taking connections and waits until every request in progress has
-   * its answer. `app.close()` alone is not enough: http.Server#close also
-   * closes the connections it counts as idle, and a request whose handler
-   * is still running counts as idle. Measured during pm2 reloads, those
-   * requests were cut off (ECONNRESET at the client).
+   * its answer. Event streams are cut after EVENT_STREAM_DRAIN_MS, and
+   * whatever is still open after DRAIN_TIMEOUT_MS.
+   * `app.close()` alone is not enough: http.Server#close also closes the
+   * connections it counts as idle, and a request whose handler is still
+   * running counts as idle. Measured during pm2 reloads, those requests were
+   * cut off (ECONNRESET at the client).
    */
   async function drainRequests(): Promise<void> {
     draining = true;
@@ -66,15 +102,33 @@ export async function startApiServer({
       // to the other processes) while the open ones are left alone.
       net.Server.prototype.close.call(app.server);
     }
-    const deadline = Date.now() + DRAIN_TIMEOUT_MS;
-    while (openResponses.size > 0 && Date.now() < deadline) {
+    const start = Date.now();
+    const atLeast = start + MIN_DRAIN_MS;
+    const cutStreamsAt = start + EVENT_STREAM_DRAIN_MS;
+    const deadline = start + DRAIN_TIMEOUT_MS;
+    while (
+      Date.now() < atLeast ||
+      (openResponses.size > 0 && Date.now() < deadline)
+    ) {
+      if (Date.now() >= cutStreamsAt) {
+        // On every turn: a connection kept alive may open another stream.
+        for (const response of openResponses) {
+          if (isEventStream(response)) response.destroy();
+        }
+      }
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
     if (openResponses.size > 0) {
       app.log.warn(
         { open: openResponses.size },
-        "Shutting down with requests still open (long-lived streams).",
+        "Shutting down with requests still open.",
       );
+      // http.Server#close, inside app.close(), waits for every connection,
+      // and some requests never end by themselves: cut them off, or the
+      // onClose hooks (which write out buffered work) and the database close
+      // are never reached. Only here: otherwise this would also cut a
+      // connection whose request has not arrived yet.
+      app.server.closeAllConnections();
     }
   }
 

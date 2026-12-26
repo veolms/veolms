@@ -136,7 +136,7 @@ function getResourceIconMeta(
     return { Icon: FileCode, colorClass: "text-cyan-400" };
   }
 
-  return { Icon: FileText, colorClass: "text-(--accent)" };
+  return { Icon: FileText, colorClass: "text-(--accent-ink,var(--accent))" };
 }
 
 function getFileExtension(name?: string): string {

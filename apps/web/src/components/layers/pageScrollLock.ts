@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 // Pop-ups open at once, and the page's own values from before the first one.
 let locks = 0;
 let before = { overflow: "", overscrollBehavior: "" };
@@ -25,4 +27,9 @@ export function lockPageScroll(): () => void {
     root.overflow = before.overflow;
     root.overscrollBehavior = before.overscrollBehavior;
   };
+}
+
+/** `lockPageScroll` while `active`: for a layer that is not a modal overlay. */
+export function useLockPageScroll(active = true) {
+  useEffect(() => (active ? lockPageScroll() : undefined), [active]);
 }

@@ -281,9 +281,12 @@ export function useShellSession({
   // lets them register.
   // A signed-out visitor follows the same rule, on the public list.
   const onLivePage = studentView && page === "workshops-browse";
+  // Held for the first answer only. A failed list is pending again each time
+  // it is asked for, and the page asks when it opens: holding it back then
+  // closed and opened it without end.
   const liveListPending = isAuthenticated
-    ? learnerLive.isPending
-    : !isAuthReady || guestLive.isPending;
+    ? learnerLive.isPending && learnerLive.errorUpdateCount === 0
+    : !isAuthReady || (guestLive.isPending && guestLive.errorUpdateCount === 0);
   // Only once the list has answered: a failed load leaves the page as it was.
   const liveListAnswered = isAuthenticated
     ? learnerLive.isSuccess

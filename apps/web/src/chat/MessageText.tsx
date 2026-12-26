@@ -86,6 +86,15 @@ function mentionAt(
   return null;
 }
 
+/** The start of a long message; a code block it cuts through is closed again. */
+export function closeCutCode(cut: string, whole: string): string {
+  const inCode = [...whole.matchAll(FENCE)].some(
+    ({ 0: block, index }) =>
+      index + 3 <= cut.length && index + block.length > cut.length,
+  );
+  return inCode ? `${cut}\n\`\`\`` : cut;
+}
+
 export function MessageText({
   text,
   mentions,

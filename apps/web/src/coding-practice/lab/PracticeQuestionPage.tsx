@@ -21,6 +21,7 @@ import {
   challengePickRequiredDetailsSchema,
   type ChallengePickRequiredDetails,
 } from "@veolms/contracts";
+import { LoadError } from "../../components/LoadError";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import {
@@ -39,7 +40,6 @@ import {
 } from "../../coding-challenge/shared/challenge";
 import type { SolveQuestion } from "../../coding-challenge/solve/useSolve";
 import { useCurrentUser } from "../../services/auth";
-import { useDeviceAccount } from "../learner/useDeviceKey";
 import {
   useCodingPractice,
   useCoursePractice,
@@ -47,6 +47,7 @@ import {
 import { canStepBack, practicePath, returnPathOf } from "./practicePaths";
 import { QuestionDrawer } from "./QuestionDrawer";
 import { FullScreenLayer } from "../../components/layers/FullScreenLayer";
+import { useLockPageScroll } from "../../components/layers/pageScrollLock";
 
 // The editor and runner are the heavy part: their own chunk, fetched ahead
 // by the lecture and list pages while they are idle.
@@ -101,7 +102,12 @@ export function PracticeQuestionPage() {
   // ?preview=1: staff try the newest version (from the question editor).
   const [search] = useSearchParams();
   const preview = search.get("preview") === "1";
-  const practice = useCodingPractice(questionId, { preview });
+  // This device keeps the learner's code under their account, so nothing
+  // opens, and no code is asked for, before the account is known.
+  const account = useCurrentUser();
+  const practice = useCodingPractice(account.data ? questionId : null, {
+    preview,
+  });
   const around = useAssignmentChallenge(questionId, { enabled: !preview });
   const challenge = around.data?.challenge ?? null;
   // A question of the course before Day 1, opened from its challenge.
@@ -113,16 +119,13 @@ export function PracticeQuestionPage() {
       lesson.questions.some((one) => one.assignmentId === questionId),
     ),
   );
-  const account = useCurrentUser();
-  const accountId = useDeviceAccount();
-  const visit = `${accountId ?? ""}:${questionId}`;
+  const visit = `${account.data?.id ?? ""}:${questionId}`;
   // The screen that opened stays: an answer that comes later (the lookup
   // failed at first, and is asked again after a submit) must not take the
   // result, the console or a running check away with it.
   const opened = useRef<{ visit: string; slug: string | null } | null>(null);
   const settled = opened.current?.visit === visit ? opened.current : null;
   // Which screen it is waits for these, but no longer than one failed ask.
-  // And for the account: this device keeps the learner's code under it.
   const choosing =
     account.isPending ||
     (!preview &&
@@ -164,13 +167,9 @@ export function PracticeQuestionPage() {
   );
 
   // The page under the question must not scroll with it.
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
+  // Counted with the pop-ups over it: a lock on the body as well as theirs
+  // on the root broke sticky headers.
+  useLockPageScroll();
 
   // Back steps back only onto the page the question was opened from; a
   // shared link, a new tab or an older lecture link opens that page (or the
@@ -216,13 +215,12 @@ export function PracticeQuestionPage() {
         }
       : null;
 
-  if (!settled && !choosing && practice.data && accountId)
-    opened.current = { visit, slug };
+  if (!settled && !choosing && practice.data) opened.current = { visit, slug };
 
   let body;
   if (choosing || (thread && practice.isLoading))
     body = <Waiting label="Opening the question" />;
-  else if (thread && !(solving && practice.data))
+  else if (account.data && thread && !(solving && practice.data))
     // Only the calm screen shows posts beside the problem.
     body = (
       <Suspense fallback={<Waiting label="Opening the discussion" />}>
@@ -238,7 +236,7 @@ export function PracticeQuestionPage() {
         />
       </Suspense>
     );
-  else if (pick && solving)
+  else if (account.data && pick && solving)
     body = (
       <Suspense fallback={<Waiting label="Opening the question" />}>
         <PickScreen
@@ -260,9 +258,10 @@ export function PracticeQuestionPage() {
     );
   else if (practice.isLoading) body = <Waiting label="Opening the question" />;
   // A failed re-read keeps the question that is open.
-  // Nor does it open while nobody knows whose code to keep.
-  else if (!practice.data || !accountId) {
-    const error = getApiError(practice.error ?? account.error);
+  else if (!account.data || !practice.data) {
+    const failed = account.data ? practice : account;
+    const error = getApiError(failed.error);
+    const signedOut = account.data === null || error.status === 401;
     body =
       home && door ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-(--text)">
@@ -291,18 +290,23 @@ export function PracticeQuestionPage() {
         </div>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-          <p className="max-w-md text-sm text-(--text-secondary)">
-            {error.status === 401
-              ? "Sign in to practise."
-              : error.status === 404
-                ? "This question is not available any more."
-                : error.status === 403
-                  ? error.message
+          {signedOut || (error.status >= 400 && error.status < 500) ? (
+            <p className="max-w-md text-sm text-(--text-secondary)">
+              {signedOut
+                ? "Sign in to practise."
+                : error.status === 404
+                  ? "This question is not available any more."
                   : error.message}
-          </p>
-          {practice.data ? (
-            <Button onClick={() => void account.refetch()}>Try again</Button>
-          ) : null}
+            </p>
+          ) : (
+            <div>
+              <LoadError
+                subject="this question"
+                message="Your saved work is safe. Check your connection and try again."
+                onRetry={() => void failed.refetch()}
+              />
+            </div>
+          )}
           <Button variant="quiet" elevation="flat" onClick={close}>
             <ArrowLeft size={16} weight="bold" aria-hidden="true" />
             Back

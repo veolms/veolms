@@ -200,4 +200,160 @@ await test("a link's offer promises only an amount the course really gets", asyn
   assert.deepEqual(await offered("/courses"), [null, null]);
 });
 
+await test("a link to all courses has each course's price, as checkout charges it", async () => {
+  const node = await createCourse(flow, { price: 1_000 });
+  const react = await createCourse(flow, { price: 1_000 });
+  const other = await createCourse(flow, { price: 1_000 });
+  const cheap = await createCourse(flow, { price: 100 });
+  const free = await createCourse(flow, {});
+  const created = await newCoupon({
+    discountType: "fixed",
+    discountValue: 20,
+    minOrderAmount: 500,
+    discountRules: [
+      percentOff(node, 40),
+      {
+        targetType: "course",
+        targetId: react.id,
+        discountType: "fixed",
+        discountValue: 550,
+      },
+    ],
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const { code } = created.body.data!;
+
+  // The staff's list names the highest saving, not the ₹20 of the rest.
+  const listed = await admin.get<{
+    items: Array<{ code: string; upToPercent: number | null }>;
+  }>(`/v1/coupons?search=${code}`);
+  assert.equal(
+    listed.body.data!.items.find((item) => item.code === code)?.upToPercent,
+    55,
+  );
+
+  const link = await admin.post<{ id: string }>("/v1/links", {
+    path: `/rate-${process.pid}-${++couponCounter}`,
+    destination: "/courses",
+    couponCode: code,
+  });
+  const visitor = flow.visitor();
+  const visit = await visitor.post<{ offer: LinkOffer | null }>("/v1/visits", {
+    path: "/courses",
+    linkId: link.body.data!.id,
+  });
+  const { coupon } = visit.body.data!.offer!;
+  assert.equal(coupon!.upToPercent, 55);
+  const priceOf = (course: FlowCourse) =>
+    coupon!.coursePrices.find((price) => price.courseId === course.id)?.price;
+  assert.equal(priceOf(node), 600);
+  assert.equal(priceOf(react), 450);
+  assert.equal(priceOf(other), 980);
+  assert.equal(priceOf(cheap), undefined, "under the smallest order");
+  assert.equal(priceOf(free), undefined);
+  for (const course of [node, react, other]) {
+    const { client } = await signedUpLearner(flow);
+    assert.equal(await buy(client, [course], code), priceOf(course)! * 100);
+  }
+
+  // Asked again on a later page: the same, until the coupon is off.
+  const later = () =>
+    visitor.get<{ offer: LinkOffer | null }>(
+      `/v1/visits/offers/${link.body.data!.id}`,
+    );
+  assert.deepEqual((await later()).body.data!.offer!.coupon, coupon);
+  await admin.patch(`/v1/coupons/${created.body.data!.id}`, {
+    isActive: false,
+  });
+  assert.equal((await later()).body.data!.offer!.coupon!.state, "ended");
+});
+
+await test("the course list gets the highest rate over its courses, also after one course's own link", async () => {
+  const node = await createCourse(flow, { price: 1_000 });
+  const bundle = await admin.post<{ id: string }>("/v1/bundles", {
+    slug: `rates-${process.pid}-${++couponCounter}`,
+    title: "Rates bundle",
+    status: "published",
+    price: 1_000,
+    courseIds: [node.id],
+  });
+  assert.ok(bundle.status < 300, JSON.stringify(bundle.body));
+  const created = await newCoupon({
+    discountValue: 10,
+    discountRules: [
+      percentOff(node, 55),
+      {
+        targetType: "bundle",
+        targetId: bundle.body.data!.id,
+        discountType: "percentage",
+        discountValue: 90,
+      },
+    ],
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const { code } = created.body.data!;
+  const listed = await admin.get<{
+    items: Array<{ code: string; upToPercent: number | null }>;
+  }>(`/v1/coupons?search=${code}`);
+  assert.equal(
+    listed.body.data!.items.find((item) => item.code === code)?.upToPercent,
+    55,
+    "a bundle's rate is not a course's",
+  );
+
+  const { slug } = await flow.database
+    .selectFrom("courses")
+    .select("slug")
+    .where("id", "=", node.id)
+    .executeTakeFirstOrThrow();
+  const link = await admin.post<{ id: string }>("/v1/links", {
+    path: `/rate-${process.pid}-${++couponCounter}`,
+    destination: `/courses/${slug}/overview`,
+    couponCode: code,
+  });
+  const later = await flow
+    .visitor()
+    .get<{ offer: LinkOffer | null }>(
+      `/v1/visits/offers/${link.body.data!.id}`,
+    );
+  const { coupon } = later.body.data!.offer!;
+  assert.equal(coupon!.upToPercent, 55);
+  assert.equal(coupon!.discountValue, null);
+});
+
+await test("a coupon that saves something abroad only still names that price", async () => {
+  const course = await createCourse(flow, { price: 40 });
+  const saved = await admin.request("PUT", `/v1/courses/${course.id}/pricing`, {
+    price: 40,
+    salePrice: 40,
+    currency: "INR",
+    international: { currency: "USD", priceMinor: 1000, salePriceMinor: 1000 },
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  const created = await newCoupon({ discountValue: 1 });
+  const link = await admin.post<{ id: string }>("/v1/links", {
+    path: `/rate-${process.pid}-${++couponCounter}`,
+    destination: "/courses",
+    couponCode: created.body.data!.code,
+  });
+  const offer = await flow
+    .visitor()
+    .get<{ offer: LinkOffer | null }>(
+      `/v1/visits/offers/${link.body.data!.id}`,
+    );
+  assert.deepEqual(
+    offer.body.data!.offer!.coupon!.coursePrices.find(
+      (price) => price.courseId === course.id,
+    ),
+    {
+      courseId: course.id,
+      price: 40,
+      listedPrice: 40,
+      percentOff: 0,
+      internationalPriceMinor: 990,
+      internationalListedPriceMinor: 1000,
+    },
+  );
+});
+
 await flow.close();

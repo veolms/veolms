@@ -3,6 +3,7 @@ import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { isInTopModalLayer } from "../layers/useModalLayer";
 import { markDrawerOpen } from "./drawerPresence";
 import { speedUpSwipeClose } from "./drawerSwipeClose";
 
@@ -206,6 +207,17 @@ function Drawer({
     NonNullable<DrawerPrimitive.Root.Props["onOpenChange"]>
   >(
     (nextOpen, eventDetails) => {
+      // A pop-up or menu over the sheet has the focus: its Escape, not the sheet's.
+      const { target } = eventDetails.event;
+      if (
+        eventDetails.reason === "escape-key" &&
+        (isInTopModalLayer(target) ||
+          (target instanceof Element && target.closest("[role=menu]")))
+      ) {
+        eventDetails.cancel();
+        eventDetails.allowPropagation();
+        return;
+      }
       if (openProp === undefined) setUncontrolledOpen(nextOpen);
       const swipeClose = !nextOpen && eventDetails.reason === "swipe";
       if (swipeClose) speedUpSwipeClose(eventDetails.event);

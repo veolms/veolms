@@ -383,6 +383,10 @@ export async function listCoupons(
     "description",
     "discount_type",
     "discount_value",
+    "max_discount_amount",
+    "min_order_amount",
+    "restricted_course_ids",
+    "restricted_bundle_ids",
     "starts_at",
     "expires_at",
     "global_usage_limit",
@@ -525,6 +529,26 @@ export async function getCouponOverallSummary(
     totalRedemptions: Number(redemptions?.total_redemptions ?? 0),
     totalDiscountGiven: Number(redemptions?.total_discount_given ?? 0),
   };
+}
+
+/** The same for several coupons at once. */
+export async function listCouponRules(
+  database: Executor,
+  couponIds: readonly string[],
+) {
+  if (couponIds.length === 0) return [];
+  return await database
+    .selectFrom("coupon_discount_rules")
+    .select([
+      "coupon_id",
+      "target_type",
+      "target_id",
+      "discount_type",
+      "discount_value",
+      "max_discount_amount",
+    ])
+    .where("coupon_id", "in", [...couponIds])
+    .execute();
 }
 
 /** A coupon's own per-course and per-bundle discounts. */

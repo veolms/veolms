@@ -21,6 +21,7 @@ import {
   DIRECT_BLOCKED_REASON,
   type DraftChatPerson,
 } from "./useStartDirectChat";
+import { LoadError } from "../components/LoadError";
 
 const EMPTY_THREAD: ChatThread = {
   messages: [],
@@ -234,9 +235,15 @@ export function DraftConversation({
 
       <div className="relative flex min-h-0 flex-1 flex-col [background:var(--chat-wall,var(--chat-bg))]">
         <div className="chat-wallpaper" aria-hidden="true" />
-        {card.isError ? (
-          <div className="relative flex flex-1 items-center justify-center p-6 text-center text-(--muted)">
-            {getApiError(card.error).message}
+        {card.isError && !card.data ? (
+          <div className="relative flex flex-1 items-center justify-center">
+            <LoadError
+              compact
+              subject="this chat"
+              error={card.error}
+              retrying={card.isFetching}
+              onRetry={() => void card.refetch()}
+            />
           </div>
         ) : (
           <MessageList
@@ -263,7 +270,7 @@ export function DraftConversation({
         <div className="border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 py-4 text-center text-[0.88rem] text-(--muted)">
           {DIRECT_BLOCKED_REASON[blocked] || "You can't send messages here."}
         </div>
-      ) : card.isError ? null : (
+      ) : card.isError && !card.data ? null : (
         <Composer
           room={room}
           viewerId={viewerId}

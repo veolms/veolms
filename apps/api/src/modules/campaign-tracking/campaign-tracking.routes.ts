@@ -1,4 +1,5 @@
 import {
+  linkOfferParamsSchema,
   recordVisitRequestSchema,
   recordVisitResponseSchema,
 } from "@veolms/contracts";
@@ -60,6 +61,32 @@ const campaignTrackingRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.recordVisit,
+  );
+
+  app.get(
+    "/visits/offers/:linkId",
+    {
+      config: { rateLimit: perAddress(600, "1 minute") },
+      preHandler: [
+        middleware.authenticate,
+        middleware.requireMfaVerifiedIfAuthenticated,
+      ],
+      schema: {
+        operationId: "getLinkOffer",
+        tags: ["Campaign tracking"],
+        summary: "What a link opened before gives now",
+        params: linkOfferParamsSchema,
+        response: {
+          200: jsonResponse(
+            "The offer, or null when it gives nothing any more.",
+            recordVisitResponseSchema,
+          ),
+          403: errorResponse("MFA step-up required."),
+          429: errorResponse("Too many requests."),
+        },
+      },
+    },
+    controller.getLinkOffer,
   );
 
   app.post(

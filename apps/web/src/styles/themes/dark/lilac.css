@@ -30,7 +30,9 @@
   --on-button-primary: #ffffff;
 }
 
-:root:not([data-theme="light"])[data-high-contrast="true"][data-palette="lilac"] {
+:root:not(
+    [data-theme="light"]
+  )[data-high-contrast="true"][data-palette="lilac"] {
   --text: #fff8ff;
   --text-secondary: #eadbef;
   --muted: #bea9c5;

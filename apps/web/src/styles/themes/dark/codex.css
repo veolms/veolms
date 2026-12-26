@@ -29,7 +29,9 @@
   --card-surface-hover: #242427;
 }
 
-:root:not([data-theme="light"])[data-high-contrast="true"][data-palette="codex"] {
+:root:not(
+    [data-theme="light"]
+  )[data-high-contrast="true"][data-palette="codex"] {
   --text: #f4f4f5;
   --text-secondary: #d8d8dc;
   --muted: #a4a4aa;

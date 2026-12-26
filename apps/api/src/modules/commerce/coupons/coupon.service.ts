@@ -17,9 +17,17 @@ import {
   createAuthorizationService,
   hasAcademyPermission,
 } from "../../authorization/index.ts";
-import type { CourseService } from "../../courses/index.ts";
+import {
+  listPublishedCoursePrices,
+  type CourseService,
+} from "../../courses/index.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
 import * as couponRepo from "./coupon.repository.ts";
+import {
+  couponCoursePrices,
+  highestPercentOff,
+  ratesDiffer,
+} from "./course-savings.ts";
 
 /**
  * Discounts actually given are transacted money: redemption rows store the
@@ -310,6 +318,7 @@ export function createCouponService({
   function mapToCouponListItem(
     row: Awaited<ReturnType<typeof couponRepo.listCoupons>>[number],
     redemptionCount: number,
+    upToPercent: number | null,
   ): CouponListItem {
     return {
       id: row.id,
@@ -323,6 +332,7 @@ export function createCouponService({
       isActive: row.is_active,
       redemptionCount,
       createdAt: row.created_at,
+      upToPercent,
     };
   }
 
@@ -340,6 +350,32 @@ export function createCouponService({
         matchesFuzzyText(search, coupon.code, coupon.description),
       )
       .map((coupon) => coupon.id);
+  }
+
+  /** The highest saving of each coupon whose courses have different rates. */
+  async function highestSavings(
+    coupons: Awaited<ReturnType<typeof couponRepo.listCoupons>>,
+  ): Promise<Map<string, number | null>> {
+    const rules = await couponRepo.listCouponRules(
+      database,
+      coupons.map((coupon) => coupon.id),
+    );
+    const varied = coupons
+      .map((coupon) => ({
+        coupon,
+        own: rules.filter((rule) => rule.coupon_id === coupon.id),
+      }))
+      .filter(({ coupon, own }) => ratesDiffer(coupon, own));
+    if (varied.length === 0) return new Map();
+    const courses = await listPublishedCoursePrices(database);
+    return new Map(
+      // Courses only, as a link's offer says it: a bundle's rate is not what
+      // a visitor of the course list gets.
+      varied.map(({ coupon, own }) => [
+        coupon.id,
+        highestPercentOff(couponCoursePrices(coupon, own, courses)),
+      ]),
+    );
   }
 
   async function listCoupons(
@@ -391,16 +427,23 @@ export function createCouponService({
     const hasMore = rows.length > limit;
     const pageRows = hasMore ? rows.slice(0, limit) : rows;
 
-    const counts = await couponRepo.listCouponRedemptionCounts(
-      database,
-      pageRows.map((row) => row.id),
-    );
+    const [counts, savings] = await Promise.all([
+      couponRepo.listCouponRedemptionCounts(
+        database,
+        pageRows.map((row) => row.id),
+      ),
+      highestSavings(pageRows),
+    ]);
     const redemptionCountById = new Map(
       counts.map((row) => [row.coupon_id, Number(row.redemption_count ?? 0)]),
     );
 
     const items = pageRows.map((row) =>
-      mapToCouponListItem(row, redemptionCountById.get(row.id) ?? 0),
+      mapToCouponListItem(
+        row,
+        redemptionCountById.get(row.id) ?? 0,
+        savings.get(row.id) ?? null,
+      ),
     );
     const lastRow = pageRows.at(-1);
 

@@ -69,6 +69,7 @@ import {
   lessonReadingShellClasses,
 } from "./LessonReadingStage";
 import { parseLessonMediaReading } from "../lessonWithoutVideo";
+import type { RefusedPrompts } from "./LessonMediaStage";
 import {
   LessonReadingFullscreenControls,
   LessonReadingNavigationControls,
@@ -356,6 +357,7 @@ export interface LessonVideoPlayerProps {
     message: string;
     actionLabel: string;
     onAction?: () => void;
+    refusedPrompts?: RefusedPrompts;
     /** Shown as the heading in place of the one the kind would get. */
     title?: string;
     /** A way out to another page, shown under the action. */
@@ -2059,6 +2061,7 @@ export function LessonVideoPlayer({
             clearBottom
             lessonTitle={lessonTitle}
             courseTitle={courseTitle}
+            refusedPrompts={playbackAccessError?.refusedPrompts}
             controlsHidden={readingControlsHidden}
             onTap={toggleReadingControls}
           />

@@ -3,13 +3,22 @@ import type { OfferCelebration } from "@veolms/contracts";
 import { prefersReducedMotion } from "../../components/likeFeedback";
 
 /**
+ * Where the pieces come from: round the card, or for a bar across the page,
+ * from the left and right of what is below it.
+ */
+export type CelebrationFrom = "card" | "sides";
+
+/**
  * Plays a link's celebration and returns what stops it. The drawing code is
  * fetched only when something will move. It also stops by itself on a hidden
  * tab and on a press of a pay button.
  */
 export function playCelebration(
   effect: OfferCelebration,
-  { origin }: { origin?: HTMLElement | null } = {},
+  {
+    origin,
+    from = "card",
+  }: { origin?: HTMLElement | null; from?: CelebrationFrom } = {},
 ): () => void {
   if (
     effect === "none" ||
@@ -44,7 +53,7 @@ export function playCelebration(
   import("./effects")
     .then(({ runEffect }) => {
       if (stopped || window.location.pathname !== pathname) return stop();
-      stopEffect = runEffect(effect, origin ?? null, stop);
+      stopEffect = runEffect(effect, origin ?? null, stop, from);
     })
     .catch(stop);
 

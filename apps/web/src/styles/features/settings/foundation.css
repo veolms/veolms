@@ -51,7 +51,7 @@
   place-items: center;
   border: 1px solid color-mix(in srgb, var(--accent) 12%, transparent);
   border-radius: 14px;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: color-mix(in srgb, var(--accent) 17%, var(--surface-strong));
   box-shadow: 0 8px 20px
     color-mix(in srgb, var(--accent-shadow) 42%, transparent);
@@ -902,11 +902,7 @@
   border-radius: 999px;
   padding: 3px;
   cursor: pointer;
-  background: color-mix(
-    in srgb,
-    var(--text-secondary) 32%,
-    var(--surface-strong)
-  );
+  background: var(--switch-off-track);
   transition:
     background-color 150ms ease,
     box-shadow 150ms ease;
@@ -947,7 +943,7 @@
 }
 
 :root[data-theme="light"] .settings-toggle {
-  background: color-mix(in srgb, var(--text) 24%, var(--surface));
+  background: var(--switch-off-track);
 }
 
 :root[data-theme="light"] .settings-toggle.is-on {

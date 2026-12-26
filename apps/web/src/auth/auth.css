@@ -701,7 +701,7 @@
   padding: 0;
   border: 0;
   border-radius: 4px;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: transparent;
   font: inherit;
   font-size: 0.82rem;
@@ -815,7 +815,7 @@
   padding: 0;
   border: 0;
   border-radius: 4px;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: transparent;
   font: inherit;
   font-size: inherit;
@@ -848,7 +848,7 @@
   padding: 0;
   border: 0;
   border-radius: 4px;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: transparent;
   font: inherit;
   font-size: 0.78rem;
@@ -863,7 +863,7 @@
 }
 
 .auth-otp-form__resend-button:disabled {
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   cursor: default;
 }
 
@@ -918,7 +918,7 @@
   margin: 0;
   padding: 2px 7px;
   border-radius: 999px;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   font-size: 0.61rem;
   font-weight: 650;
@@ -939,7 +939,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
@@ -1015,7 +1015,7 @@
   padding: 0;
   border: 0;
   border-radius: 4px;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: transparent;
   font: inherit;
   font-size: 0.82rem;

@@ -2,6 +2,7 @@ import { forgetChatCache } from "../lib/chatCacheDb";
 import { forgetChatOutbox } from "../lib/chatOutboxDb";
 import { forgetChatMediaCache } from "../lib/chatMediaCacheForget";
 import { forgetChatDrafts } from "./chatDrafts.store";
+import { forgetChatDraftVoices } from "./chatDraftVoices.store";
 import { forgetChatMediaEdits } from "./chatMediaEdits.store";
 import { forgetSessionTabs } from "../routing/tabSessionState";
 
@@ -233,6 +234,7 @@ export function forgetAccountBrowserState(): void {
   forgetChatCache();
   forgetChatMediaCache();
   forgetChatDrafts();
+  forgetChatDraftVoices();
   forgetChatMediaEdits();
   // Messages kept on this device until sent (lib/chatOutboxDb.ts): like
   // the drafts, they go with the session.

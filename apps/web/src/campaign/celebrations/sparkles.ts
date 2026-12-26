@@ -68,15 +68,19 @@ export function createSparkles({
   ratio,
   palette,
   share,
+  fromSides,
 }: SceneSetup): Scene {
   const { accent, gold, pink, violet, aqua } = palette;
   const tones = [gold, accent, gold, pink, violet, gold, aqua, accent];
   const halos = tones.map((tone) => haloFor(tone.front));
   const star = starPath();
+  // Round a card; under a bar, only along its lower edge.
+  const lower = card.width / (2 * (card.width + card.height));
+  const around = (at: number) => (fromSides ? 0.5 + at * lower : at);
   const count = Math.round(22 * share);
   const stars: Spot[] = Array.from({ length: count }, (_, index) => ({
-    round: (index + between(0.1, 0.9)) / count,
-    out: between(5, 34),
+    round: around((index + between(0.1, 0.9)) / count),
+    out: between(5, fromSides ? 90 : 34),
     tone: tones[index % tones.length]!,
     halo: halos[index % tones.length]!,
     // A few large ones among many small.
@@ -87,8 +91,8 @@ export function createSparkles({
   const dust: Spot[] = Array.from(
     { length: Math.round(56 * share) },
     (_, index) => ({
-      round: Math.random(),
-      out: between(16, 62),
+      round: around(Math.random()),
+      out: between(16, fromSides ? 130 : 62),
       tone: tones[index % tones.length]!,
       halo: halos[index % tones.length]!,
       size: between(1.1, 2.6),

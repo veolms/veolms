@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { useModalLayer } from "../components/layers/useModalLayer";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { chatService } from "../services/chat";
 import { ChatVideoFrame } from "./ChatVideoFrame";
@@ -82,6 +83,8 @@ export function MediaViewer({
   // The viewer itself: its keys, and where its bar's menus open (above it).
   const rootRef = useRef<HTMLDivElement>(null);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  // Focus in, kept in, and back afterwards; Escape and Back are its own.
+  useModalLayer(rootRef);
   const setRootRef = useCallback((node: HTMLDivElement | null) => {
     rootRef.current = node;
     setRoot(node);
@@ -172,22 +175,6 @@ export function MediaViewer({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [index, items, onClose, onIndex]);
-
-  // Focus moves into the viewer (its keys, a screen reader's place), and
-  // back to what had it once the viewer closes, unless something else took
-  // it on the way out (the message box, after Reply).
-  useEffect(() => {
-    const before =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    rootRef.current?.focus({ preventScroll: true });
-    return () => {
-      const now = document.activeElement;
-      const lost = !now || now === document.body || !now.isConnected;
-      if (lost && before?.isConnected) before.focus({ preventScroll: true });
-    };
-  }, []);
 
   if (!item) return null;
   // Over the photo or page beside them (they come before it in the page):
@@ -543,7 +530,7 @@ function MediaStrip({
             className={cn(
               "relative size-14 shrink-0 cursor-pointer overflow-hidden rounded-md border-0 bg-white/10 p-0 transition-opacity sm:size-16",
               current
-                ? "opacity-100 outline-2 outline-offset-1 outline-(--accent) outline-solid"
+                ? "opacity-100 outline-2 outline-offset-1 outline-(--accent-on-dark) outline-solid"
                 : "opacity-60 hover:opacity-100",
             )}
           >

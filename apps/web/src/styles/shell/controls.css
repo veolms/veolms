@@ -140,7 +140,8 @@
 }
 
 .themed-select__content {
-  z-index: 700;
+  /* The menus' layer: above every pop-up. */
+  z-index: 1600;
   box-sizing: border-box;
   max-width: min(300px, calc(100vw - 24px));
   overflow: hidden;

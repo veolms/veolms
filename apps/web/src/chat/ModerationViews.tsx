@@ -2,6 +2,7 @@ import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
 import type { ChatReport, ChatRestriction } from "@veolms/contracts";
 
+import { LoadError } from "../components/LoadError";
 import { getApiError } from "../lib/api-error";
 import {
   useChatReports,
@@ -14,6 +15,7 @@ import {
 import { ChatAvatar } from "./ChatAvatar";
 import { REASONS } from "./ChatDialogs";
 import { listTime, messageTime } from "./chatFormat";
+import { askFirst } from "../shell/askFirst";
 
 const reasonLabel = (value: string) =>
   REASONS.find((r) => r.value === value)?.label ?? value;
@@ -59,15 +61,23 @@ export function ReportsView({
       );
     if (action === "dismiss") return done();
     if (action === "delete") {
-      remove.mutate(
-        { roomId, seq: report.seq, scope: "everyone" },
+      askFirst(
         {
-          onSuccess: () => {
-            done();
-            onToast("Message deleted for everyone.");
-          },
-          onError: fail,
+          title: "Delete this message for everyone?",
+          description: "It cannot be brought back.",
+          confirmLabel: "Delete",
         },
+        () =>
+          remove.mutate(
+            { roomId, seq: report.seq, scope: "everyone" },
+            {
+              onSuccess: () => {
+                done();
+                onToast("Message deleted for everyone.");
+              },
+              onError: fail,
+            },
+          ),
       );
       return;
     }
@@ -93,6 +103,15 @@ export function ReportsView({
   if (reports.isLoading) {
     return (
       <p className="m-0 px-6 py-6 text-[0.88rem] text-(--muted)">Loading…</p>
+    );
+  }
+  if (reports.isError && !reports.data) {
+    return (
+      <LoadError
+        subject="the reported messages"
+        error={reports.error}
+        onRetry={() => void reports.refetch()}
+      />
     );
   }
   if (list.length === 0) {
@@ -197,6 +216,15 @@ export function RestrictedView({
   if (restrictions.isLoading) {
     return (
       <p className="m-0 px-6 py-6 text-[0.88rem] text-(--muted)">Loading…</p>
+    );
+  }
+  if (restrictions.isError && !restrictions.data) {
+    return (
+      <LoadError
+        subject="who is muted or removed"
+        error={restrictions.error}
+        onRetry={() => void restrictions.refetch()}
+      />
     );
   }
   if (list.length === 0) {

@@ -736,6 +736,18 @@ export function createNotificationService({
       ),
     );
 
+    // A calendar entry someone already has is moved or removed with the
+    // workshop, whether or not they asked for every one.
+    const calendarWorkshopId = intents.find((intent) => intent.emailCalendar)
+      ?.emailCalendar?.workshopId;
+    const calendarInvited = calendarWorkshopId
+      ? await notificationRepository.listCalendarInvitedUserIds(
+          database,
+          calendarWorkshopId,
+          recipientIds,
+        )
+      : new Set<string>();
+
     for (let start = 0; start < intents.length; start += CHUNK_SIZE) {
       const chunk = intents.slice(start, start + CHUNK_SIZE);
       const chunkResult = await database
@@ -860,7 +872,8 @@ export function createNotificationService({
                   // the rest have the Add to calendar link.
                   ...(intent.emailCalendar &&
                   (intent.emailCalendar.always ||
-                    recipient.calendarInvites === true)
+                    recipient.calendarInvites === true ||
+                    calendarInvited.has(intent.recipientUserId))
                     ? {
                         calendar: {
                           kind: "workshop-invite",

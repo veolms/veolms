@@ -89,6 +89,20 @@ export function createCampaignTrackingService({
     };
   }
 
+  /**
+   * What a link opened before gives this person now, on the course list:
+   * over every course, also when the link itself opens a single one.
+   */
+  async function currentOffer(
+    linkId: string,
+    userId: string | null,
+  ): Promise<LinkOffer | null> {
+    const link = await repository.findActiveLink(database, linkId);
+    return link
+      ? await findOffer(database, { ...link, destination: "/courses" }, userId)
+      : null;
+  }
+
   async function recordVisit(
     visit: Visit,
     { userId, visitorId }: { userId: string | null; visitorId: string },
@@ -153,7 +167,7 @@ export function createCampaignTrackingService({
     );
   }
 
-  return { recordVisit, claimVisits };
+  return { recordVisit, currentOffer, claimVisits };
 }
 
 export type CampaignTrackingService = ReturnType<

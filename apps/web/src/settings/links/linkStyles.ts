@@ -4,9 +4,9 @@ import type { ShortLink } from "@veolms/contracts";
 export const linkInputClass =
   "h-10 w-full rounded-[10px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] px-3 text-sm text-(--text) outline-none transition-[border-color,box-shadow] placeholder:text-(--muted) focus:border-(--accent) focus:ring-2 focus:ring-(--accent)/20";
 
-/** Small square icon buttons in rows and the drawer. */
+/** Small square icon buttons in rows and the side panel. */
 export const linkIconButtonClass =
-  "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-default disabled:opacity-50";
+  "relative tap-area inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-default disabled:opacity-50";
 
 /** The site's own address, as links are shown and copied. */
 export function siteOrigin(): string {

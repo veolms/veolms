@@ -302,7 +302,7 @@ export function GuestHomeHero({
             ) : (
               <span
                 aria-hidden="true"
-                className="block h-[2.1em] w-[min(26rem,80vw)] animate-pulse rounded-xl bg-white/10"
+                className="block h-[2.1em] w-[min(26rem,80vw)] animate-pulse rounded-xl bg-[color-mix(in_srgb,var(--text)_10%,transparent)]"
               />
             )}
           </h1>

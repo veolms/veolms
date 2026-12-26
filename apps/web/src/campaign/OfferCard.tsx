@@ -5,34 +5,11 @@ import { X } from "@phosphor-icons/react/X";
 import type { LinkOffer } from "@veolms/contracts";
 
 import { AccentGlow } from "../components/AccentGlow";
-import { formatPriceWithCurrency } from "../courses/overview/coursePriceFormat";
-import { playCelebration } from "./celebrations";
+import { celebrateOnce } from "./celebrateOnce";
 import { useAppliedLinkCode } from "./linkOfferStore";
+import { offerSaving } from "./offerWords";
 
 const HIDE_AFTER_MS = 12_000;
-/** The links already celebrated in this browser, newest last. */
-const CELEBRATED_KEY = "veolms-link-celebrated-v1";
-const CELEBRATED_KEPT = 20;
-
-/** True the first time a link is asked about in this browser. */
-function takeFirstCelebration(linkId: string): boolean {
-  try {
-    const stored: unknown = JSON.parse(
-      window.localStorage.getItem(CELEBRATED_KEY) ?? "[]",
-    );
-    const seen = Array.isArray(stored) ? stored : [];
-    if (seen.includes(linkId)) return false;
-    window.localStorage.setItem(
-      CELEBRATED_KEY,
-      JSON.stringify([...seen, linkId].slice(-CELEBRATED_KEPT)),
-    );
-    return true;
-  } catch {
-    // Better once too few than on every page load.
-    return false;
-  }
-}
-
 const STATE_TITLES = {
   ended: "This offer has ended",
   used: "You've used this offer already",
@@ -55,14 +32,6 @@ export function OfferCardView({
   const { coupon } = offer;
   const closedState =
     coupon && coupon.state !== "active" ? coupon.state : undefined;
-  // Both are null when the coupon's saving differs from course to course.
-  const saving =
-    coupon &&
-    (coupon.discountType === null || coupon.discountValue === null
-      ? "Your coupon"
-      : coupon.discountType === "percentage"
-        ? `${coupon.discountValue}% off`
-        : `${formatPriceWithCurrency(coupon.discountValue)} off`);
 
   return (
     <div className="relative isolate w-full max-w-104 overflow-hidden rounded-2xl border border-[color-mix(in_srgb,var(--text)_14%,transparent)] p-4 text-(--text) shadow-(--card-floating-shadow)">
@@ -103,7 +72,7 @@ export function OfferCardView({
                 <>
                   <p className="mt-2 flex flex-wrap items-center gap-x-2">
                     <span className="text-2xl leading-tight font-extrabold tracking-tight text-(--accent)">
-                      {saving}
+                      {offerSaving(coupon)}
                     </span>
                     <span className="sr-only">{applied ? " is " : ", "}</span>
                     <span className="inline-flex items-center gap-1 text-sm font-semibold">
@@ -176,16 +145,7 @@ export function OfferCard({
       setFocused(false);
       return undefined;
     }
-    const works = !offer.coupon || offer.coupon.state === "active";
-    if (
-      !works ||
-      offer.celebration === "none" ||
-      document.visibilityState !== "visible" ||
-      !takeFirstCelebration(offer.linkId)
-    ) {
-      return undefined;
-    }
-    return playCelebration(offer.celebration, { origin: cardRef.current });
+    return celebrateOnce(offer, cardRef.current);
   }, [offer]);
 
   return (
