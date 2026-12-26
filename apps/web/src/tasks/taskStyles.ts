@@ -19,3 +19,10 @@ export const taskSendClasses =
 
 export const taskQuietClasses =
   "inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-(--surface) px-3.5 text-sm! font-semibold! text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] ring-inset transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-45";
+
+/**
+ * A control of a task that is being saved. It keeps its place and the focus,
+ * and dims only if the answer is slow.
+ */
+export const taskRestingClasses =
+  "aria-disabled:cursor-progress aria-disabled:opacity-55 aria-disabled:transition-opacity aria-disabled:delay-300";

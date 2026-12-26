@@ -46,7 +46,12 @@ export function SmallWindow({
   const phone = useSidePanelVariant() === "phone";
   const [own, setOwn] = useState(false);
   const open = openProp ?? own;
+  // A trigger marked `aria-disabled` rests: it does not open the window.
+  const resting = Boolean(
+    (trigger.props as { "aria-disabled"?: boolean })["aria-disabled"],
+  );
   const setOpen = (next: boolean) => {
+    if (next && resting) return;
     setOwn(next);
     onOpenChange?.(next);
   };

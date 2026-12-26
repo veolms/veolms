@@ -1,7 +1,7 @@
 /**
- * Changing tasks on a slow line: two quick changes are kept in the order they
- * were chosen, Undo goes back one of them, and a new task left before the
- * answer is made once.
+ * Changing tasks on a slow line: a task's controls rest until its change is
+ * saved, Undo then takes back that change, and a new task being sent is one
+ * resting form until it is made or refused.
  */
 import type { Page, Route } from "@playwright/test";
 
@@ -34,7 +34,7 @@ async function holdNext(page: Page, url: RegExp, method: string) {
   };
 }
 
-test("two quick changes are saved as chosen, and Undo goes back one", async ({
+test("a task rests while a change is saved, and Undo takes back the last one", async ({
   page,
   academy,
 }) => {
@@ -47,29 +47,33 @@ test("two quick changes are saved as chosen, and Undo goes back one", async ({
       .status as string;
 
   await page.goto(`/tasks?q=${encodeURIComponent(title)}`);
-  const status = page
-    .getByRole("listitem")
-    .filter({ hasText: title })
-    .getByRole("button", { name: /^Status: /u });
+  const line = page.getByRole("listitem").filter({ hasText: title });
+  const status = line.getByRole("button", { name: /^Status: /u });
+  const priority = line.getByRole("button", { name: /^Priority: /u });
+  const choose = async (name: string) => {
+    await status.click();
+    await page.getByRole("menuitem", { name }).click();
+  };
   const slow = await holdNext(page, /\/v1\/tasks\/\d+$/u, "PATCH");
-  let answered = 0;
-  page.on("response", (response) => {
-    if (response.request().method() === "PATCH") answered++;
-  });
   await status.click({ timeout: 60_000 });
   await page.getByRole("menuitem", { name: "Doing" }).click();
-  await status.click();
-  await page.getByRole("menuitem", { name: "Done" }).click();
-  slow.pass();
-  // Both answered, whatever order they were sent in.
-  await expect.poll(() => answered).toBe(2);
-  expect(await saved()).toBe("done");
 
+  await expect(status).toBeDisabled();
+  await expect(priority).toBeDisabled();
+  // Pressed all the same, nothing opens.
+  await status.click({ force: true });
+  await expect(page.getByRole("menuitem", { name: "Done" })).toHaveCount(0);
+
+  slow.pass();
+  await expect(status).toBeEnabled();
+  await expect(status).toHaveAccessibleName(/^Status: Doing/u);
+  await choose("Done");
+  await expect.poll(saved).toBe("done");
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(saved).toBe("doing");
 });
 
-test("a new task left before the answer is made once, and kept if refused", async ({
+test("a new task being sent is one resting form, until it is made or refused", async ({
   page,
   academy,
 }) => {
@@ -78,34 +82,44 @@ test("a new task left before the answer is made once, and kept if refused", asyn
   await page.goto("/tasks");
   const open = () => page.getByRole("button", { name: "New task" }).click();
   const field = page.getByRole("textbox", { name: "Title" });
+  const details = page.getByRole("textbox", { name: "Task details" });
+  const priority = page.getByRole("button", { name: /^Priority: /u }).last();
+  const create = page.getByRole("button", { name: "Create task" });
   const close = page.getByRole("button", { name: "Close panel" });
-  const send = async () => {
-    await page.getByRole("button", { name: "Create task" }).click();
+  const sendLeaveAndReturn = async () => {
+    await create.click();
     await close.click();
     await expect(field).toHaveCount(0);
+    await open();
+    await expect(field).toHaveValue(title);
+    await expect(field).not.toBeEditable();
+    await expect(create).toBeDisabled();
   };
 
-  await test.step("refused: the words wait for another try", async () => {
+  await test.step("refused: everything is back and can be changed", async () => {
     const slow = await holdNext(page, /\/v1\/tasks$/u, "POST");
     await open();
     await field.fill(title);
-    await send();
+    await details.fill("the details");
+    await priority.click();
+    await page.getByRole("menuitem", { name: "High" }).click();
+    await sendLeaveAndReturn();
     slow.refuse();
-    await expect(async () => {
-      await open();
-      await expect(field).toHaveValue(title, { timeout: 1000 });
-    }).toPass();
+    await expect(field).toBeEditable();
+    await expect(field).toHaveValue(title);
+    await expect(details).toContainText("the details");
+    await expect(priority).toHaveAccessibleName("Priority: High");
   });
 
-  await test.step("sent: the form is empty, also before the answer", async () => {
+  await test.step("made: the form is empty", async () => {
     const slow = await holdNext(page, /\/v1\/tasks$/u, "POST");
-    await send();
-    await open();
-    await expect(field).toHaveValue("");
+    await sendLeaveAndReturn();
     slow.pass();
+    await expect(field).toHaveValue("");
+    await expect(details).not.toContainText("the details");
+    await expect(field).toBeEditable();
     await expect(
       page.getByRole("button", { name: title, exact: true }),
     ).toHaveCount(1);
-    await expect(field).toHaveValue("");
   });
 });

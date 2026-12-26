@@ -139,8 +139,9 @@ function Tasks({
       {changes.notice.undo ? (
         <button
           type="button"
-          onClick={changes.notice.undo}
-          className="min-h-8 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-sm! font-bold! text-(--canvas) underline"
+          aria-disabled={changes.notice.saving || undefined}
+          onClick={changes.notice.saving ? undefined : changes.notice.undo}
+          className="aria-disabled:cursor-progress aria-disabled:opacity-55 min-h-8 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-sm! font-bold! text-(--canvas) underline"
         >
           Undo
         </button>

@@ -236,45 +236,51 @@ await test("the assignee forwards a task and keeps tracking it", async () => {
   assert.equal(toLearner.status, 400);
 });
 
-await test("an undo is refused once the same thing was changed again", async () => {
+await test("an undo takes back one exact change, and is refused once there is a newer one", async () => {
   const made = await makeTask(ann.client, {
     title: "undo me",
     assigneeId: bob.userId,
   });
   const url = `/v1/tasks/${made.task.id}`;
   const read = async () => ok<TaskDetailResponse>(await admin.get(url)).task;
-  ok(await bob.client.patch(url, { status: "doing" }));
-  ok(await admin.patch(url, { status: "done" }));
+  const change = async (client: typeof ann.client, body: object) =>
+    ok<TaskDetailResponse>(await client.patch(url, body)).change!;
 
+  // To do, Doing, Done, and Doing again: the first Doing is not the newest.
+  const first = await change(bob.client, { status: "doing" });
+  assert.deepEqual(first.before, { status: "todo" });
+  await change(admin, { status: "done" });
+  const again = await change(admin, { status: "doing" });
   const late = await bob.client.patch(url, {
-    status: "todo",
-    ifStill: { status: "doing" },
+    ...first.before,
+    undoes: first.id,
   });
   assert.equal(late.status, 409);
-  assert.equal((await read()).status, "done");
-  // Another field changed meanwhile does not stand in the way.
-  ok(await admin.patch(url, { priority: "urgent" }));
-  ok(
-    await bob.client.patch(url, {
-      status: "doing",
-      ifStill: { status: "done" },
-    }),
-  );
   assert.equal((await read()).status, "doing");
+  // Another field changed meanwhile does not stand in the way.
+  await change(admin, { priority: "urgent" });
+  await change(admin, { ...again.before, undoes: again.id });
+  assert.equal((await read()).status, "done");
 
-  // Undo of a forward, by a manager's change and by forwarding it back.
-  ok(await bob.client.post(`${url}/forward`, { assigneeId: eve.userId }));
-  ok(await admin.patch(url, { assigneeId: ann.userId }));
+  // The answer says who really had it, whatever the browser last saw.
+  await change(admin, { assigneeId: eve.userId });
+  const forwarded = ok<TaskDetailResponse>(
+    await admin.post(`${url}/forward`, { assigneeId: ann.userId }),
+  ).change!;
+  assert.deepEqual(forwarded.before, { assigneeId: eve.userId });
+  // Given on and back again: the same person, but no longer that hand over.
+  await change(admin, { assigneeId: bob.userId });
+  await change(admin, { assigneeId: ann.userId });
   const changed = await admin.patch(url, {
-    assigneeId: bob.userId,
-    ifStill: { assigneeId: eve.userId },
+    ...forwarded.before,
+    undoes: forwarded.id,
   });
   assert.equal(changed.status, 409);
-  const forwarded = await ann.client.post(`${url}/forward`, {
-    assigneeId: bob.userId,
-    ifStill: { assigneeId: eve.userId },
+  const back = await admin.post(`${url}/forward`, {
+    ...forwarded.before,
+    undoes: forwarded.id,
   });
-  assert.equal(forwarded.status, 409);
+  assert.equal(back.status, 409);
   assert.equal((await read()).assignee?.id, ann.userId);
 });
 

@@ -417,7 +417,7 @@ export async function addEvent(
     to?: string | null;
   },
 ) {
-  await database
+  const { id } = await database
     .insertInto("task_events")
     .values({
       task_id: event.taskId,
@@ -426,7 +426,27 @@ export async function addEvent(
       from_value: event.from ?? null,
       to_value: event.to ?? null,
     })
-    .execute();
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return String(id);
+}
+
+/** Whether the task has an event of one of these kinds after that one. */
+export async function hasEventAfter(
+  database: DatabaseExecutor,
+  taskId: string,
+  eventId: string,
+  kinds: TaskEventKind[],
+) {
+  const newer = await database
+    .selectFrom("task_events")
+    .select("id")
+    .where("task_id", "=", taskId)
+    .where("id", ">", eventId)
+    .where("kind", "in", kinds)
+    .limit(1)
+    .executeTakeFirst();
+  return Boolean(newer);
 }
 
 export async function listEvents(database: DatabaseExecutor, taskId: string) {

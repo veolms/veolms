@@ -71,6 +71,11 @@ function takeKept(
   return message;
 }
 
+/** The one put aside was sent after all, its box already gone. */
+export function dropKeptDraft(keepAs: string) {
+  takeKept(keepAs)?.attachments.forEach(revokeLocalAttachmentPreview);
+}
+
 /**
  * A message being written: its text and its files. Each file is uploaded
  * as soon as it is picked, so sending waits only for what is still going.

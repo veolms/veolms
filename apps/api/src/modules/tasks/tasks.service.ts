@@ -13,7 +13,8 @@ import {
   type TaskListResponse,
   type TaskPriority,
   type TaskStatsResponse,
-  type TaskStill,
+  type TaskSavedChange,
+  type TaskEventKind,
   type TaskStatus,
   type TaskTeamResponse,
   type TaskUpdateRequest,
@@ -444,30 +445,25 @@ export function createTasksService({
     };
   }
 
-  /** An Undo must not write over what was changed since; call under the lock. */
-  function assertStill(
-    task: {
-      status: string;
-      priority: string;
-      due_on: unknown;
-      assignee_id: string | null;
-    },
-    still: TaskStill | undefined,
+  /**
+   * An Undo must not write over a newer change of the same kind, also when
+   * the value is the same again. Call under the task's lock.
+   */
+  async function assertNothingNewer(
+    database: DatabaseExecutor,
+    taskId: string,
+    undoes: string | undefined,
+    kinds: TaskEventKind[],
   ) {
-    const now: TaskStill = {
-      status: task.status as TaskStatus,
-      priority: task.priority as TaskStill["priority"],
-      dueOn: task.due_on ? String(task.due_on).slice(0, 10) : null,
-      assigneeId: task.assignee_id,
-    };
-    for (const key of Object.keys(still ?? {}) as (keyof TaskStill)[]) {
-      if (still![key] !== now[key]) {
-        throw httpError(
-          409,
-          "TASK_CHANGED_SINCE",
-          "This task was changed again since, so it was not undone.",
-        );
-      }
+    if (
+      undoes &&
+      (await repository.hasEventAfter(database, taskId, undoes, kinds))
+    ) {
+      throw httpError(
+        409,
+        "TASK_CHANGED_SINCE",
+        "This task was changed again since, so it was not undone.",
+      );
     }
   }
 
@@ -479,12 +475,22 @@ export function createTasksService({
   ): Promise<TaskDetailResponse> {
     assertRealDay(body.dueOn);
     await assertAssignable(body.assigneeId);
+    let change: TaskSavedChange | undefined;
     await database.transaction().execute(async (trx) => {
       const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
       const can = await powers(userId, task);
       if (!can.canChange) throw forbidden();
       if (body.assigneeId !== undefined && !can.canManage) throw forbidden();
-      assertStill(task, body.ifStill);
+      await assertNothingNewer(trx, taskId, body.undoes, [
+        ...(body.status !== undefined ? ["status" as const] : []),
+        ...(body.priority !== undefined ? ["priority" as const] : []),
+        ...(body.dueOn !== undefined ? ["due" as const] : []),
+        ...(body.assigneeId !== undefined
+          ? ["assigned" as const, "forwarded" as const]
+          : []),
+      ]);
+      /** What this write goes over, for its Undo. */
+      const before: TaskSavedChange["before"] = {};
 
       const patch: repository.TaskPatch = {};
       const events: Parameters<typeof repository.addEvent>[1][] = [];
@@ -495,6 +501,7 @@ export function createTasksService({
       ) => events.push({ taskId, actorId: userId, kind, from, to });
 
       if (body.status !== undefined && body.status !== task.status) {
+        before.status = task.status as TaskStatus;
         patch.status = body.status;
         patch.statusChangedBy = userId;
         log(
@@ -518,6 +525,7 @@ export function createTasksService({
       if (body.dueOn !== undefined) {
         const was = task.due_on ? String(task.due_on).slice(0, 10) : null;
         if (body.dueOn !== was) {
+          before.dueOn = was;
           patch.dueOn = body.dueOn;
           log("due", was, body.dueOn);
         }
@@ -526,6 +534,8 @@ export function createTasksService({
         patch.category = body.category;
       }
       if (body.priority !== undefined && body.priority !== task.priority) {
+        before.priority =
+          task.priority as TaskSavedChange["before"]["priority"];
         patch.priority = body.priority;
         log(
           "priority",
@@ -537,6 +547,7 @@ export function createTasksService({
         body.assigneeId !== undefined &&
         body.assigneeId !== task.assignee_id
       ) {
+        before.assigneeId = task.assignee_id;
         patch.assignee = { id: body.assigneeId, by: userId };
         const people = await peopleFor(trx, [
           task.assignee_id,
@@ -552,7 +563,11 @@ export function createTasksService({
       }
       if (events.length === 0) return;
       await repository.updateTask(trx, taskId, patch);
-      for (const event of events) await repository.addEvent(trx, event);
+      let eventId = "";
+      for (const event of events) {
+        eventId = await repository.addEvent(trx, event);
+      }
+      if (Object.keys(before).length) change = { id: eventId, before };
       const actorName =
         (await peopleFor(trx, [userId])).get(userId)?.name ?? "";
       if (patch.status === "done") {
@@ -575,7 +590,12 @@ export function createTasksService({
         });
       }
     });
-    return await announce("updated", await detail(userId, taskId), userId);
+    const done = await announce(
+      "updated",
+      await detail(userId, taskId),
+      userId,
+    );
+    return { ...done, change };
   }
 
   /**
@@ -589,11 +609,15 @@ export function createTasksService({
     body: TaskForwardRequest,
   ): Promise<TaskDetailResponse> {
     await assertAssignable(body.assigneeId);
+    let change: TaskSavedChange | undefined;
     await database.transaction().execute(async (trx) => {
       const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
       const can = await powers(userId, task);
       if (!can.canForward) throw forbidden();
-      assertStill(task, body.ifStill);
+      await assertNothingNewer(trx, taskId, body.undoes, [
+        "assigned",
+        "forwarded",
+      ]);
       if (task.assignee_id === body.assigneeId) {
         throw httpError(
           400,
@@ -605,7 +629,7 @@ export function createTasksService({
       await repository.updateTask(trx, taskId, {
         forward: { to: body.assigneeId, by: userId },
       });
-      await repository.addEvent(trx, {
+      const eventId = await repository.addEvent(trx, {
         taskId,
         actorId: userId,
         kind: "forwarded",
@@ -614,6 +638,7 @@ export function createTasksService({
           : null,
         to: people.get(body.assigneeId)?.name ?? null,
       });
+      change = { id: eventId, before: { assigneeId: task.assignee_id } };
       await taskNotes.assigned(trx, {
         taskId,
         title: task.title,
@@ -632,9 +657,13 @@ export function createTasksService({
         });
       }
     });
-    return await announce("forwarded", await detail(userId, taskId), userId, {
-      assigneeId: body.assigneeId,
-    });
+    const done = await announce(
+      "forwarded",
+      await detail(userId, taskId),
+      userId,
+      { assigneeId: body.assigneeId },
+    );
+    return { ...done, change };
   }
 
   async function addComment(
