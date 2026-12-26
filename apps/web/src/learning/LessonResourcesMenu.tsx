@@ -59,11 +59,13 @@ export function ResourceRow({
         <span className="block truncate text-[0.72rem] text-(--muted)">
           {status === "failed"
             ? "Couldn't download. Try again."
-            : status === "signInRequired"
-              ? "Log in to download this resource."
-              : status === "accessRequired"
-                ? "Enroll in this course to download."
-                : item.meta}
+            : status === "needsInternet"
+              ? "Needs the internet."
+              : status === "signInRequired"
+                ? "Log in to download this resource."
+                : status === "accessRequired"
+                  ? "Enroll in this course to download."
+                  : item.meta}
         </span>
       </span>
       <ResourceDownloadGlyph status={status} />
@@ -106,7 +108,7 @@ function ResourceDownloadGlyph({
       />
     );
   }
-  if (status === "failed") {
+  if (status === "failed" || status === "needsInternet") {
     return (
       <WarningCircle
         size={17}
