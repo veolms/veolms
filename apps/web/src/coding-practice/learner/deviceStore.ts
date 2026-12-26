@@ -78,9 +78,13 @@ export function readDeviceDraft(key: string | null): DeviceDraft | null {
   return draft && Array.isArray(draft.files) ? draft : null;
 }
 
-export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
+/** Whether the draft is kept: a full browser keeps the earlier one. */
+export function writeDeviceDraft(
+  key: string | null,
+  draft: DeviceDraft,
+): boolean {
   const store = storage();
-  if (!store || !key) return;
+  if (!store || !key) return false;
   const text = JSON.stringify(draft);
   const account = key.slice(0, key.indexOf(":") + 1);
   const mine: IndexEntry[] = [{ id: key, size: text.length }];
@@ -111,7 +115,7 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
     try {
       store.setItem(DRAFT_PREFIX + key, text);
       writeIndex([...mine, ...others]);
-      return;
+      return true;
     } catch {
       // The browser has no room left: drop the oldest other draft and try
       // again, another account's only when this one has no more to give.
@@ -121,12 +125,14 @@ export function writeDeviceDraft(key: string | null, draft: DeviceDraft) {
     }
   }
   // It fits nowhere (a huge paste): nobody's work is dropped for nothing.
-  try {
-    for (const [name, value] of removed)
+  for (const [name, value] of removed) {
+    try {
       if (store.getItem(name) === null) store.setItem(name, value);
-  } catch {
-    /* another tab took the room */
+    } catch {
+      /* another tab took the room; a smaller one may still fit */
+    }
   }
+  return false;
 }
 
 /**

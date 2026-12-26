@@ -81,6 +81,7 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
         ? { versionId: server.versionId, files: server.files }
         : null;
     return {
+      keptAt: device?.savedAt ?? 0,
       serverAt: Math.max(serverAt, deviceWins ? (device.serverAt ?? 0) : 0),
       files: overlayFiles(starter, chosen?.files),
       fromOlderVersion: Boolean(chosen && chosen.versionId !== versionId),
@@ -105,21 +106,22 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   /** The server's copy as this device last had it (server clock). */
   const serverAt = useRef(initial.serverAt);
 
-  /** When this editor last kept its code on the device. */
-  const keptAt = useRef(0);
+  /** The device copy this editor knows; any other is another editor's. */
+  const keptAt = useRef(initial.keptAt);
   const keepOnDevice = useCallback(
     (current: CodingFile[]) => {
       if (preview) return;
       // An earlier editor's save may have been answered since this one opened.
       const seen = readDeviceDraft(key)?.serverAt ?? 0;
       serverAt.current = Math.max(serverAt.current, seen);
-      keptAt.current = Date.now();
-      writeDeviceDraft(key, {
+      const savedAt = Date.now();
+      const kept = writeDeviceDraft(key, {
         versionId,
         files: editableOnly(current),
-        savedAt: keptAt.current,
+        savedAt,
         serverAt: serverAt.current || undefined,
       });
+      if (kept) keptAt.current = savedAt;
     },
     [key, versionId, preview],
   );
