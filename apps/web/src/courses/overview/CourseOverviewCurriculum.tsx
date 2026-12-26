@@ -38,10 +38,6 @@ import {
   overviewCardClasses,
   overviewCardPaddingClasses,
 } from "./overviewStyles";
-import {
-  CurriculumLessonFrame,
-  type CurriculumExtras,
-} from "./curriculumExtras";
 
 /**
  * A long outline starts with its first sections only and a button for the
@@ -84,7 +80,6 @@ interface CurriculumSectionRowProps {
    * Undefined on any other page.
    */
   included?: boolean;
-  extras?: CurriculumExtras;
 }
 
 /**
@@ -114,7 +109,6 @@ function CurriculumSectionRow({
   isReadOnlyPreview = false,
   isPaidCourse = false,
   included,
-  extras,
 }: CurriculumSectionRowProps) {
   const curriculumIntent = useCurriculumIntent();
   const panelId = `cov-section-panel-${section.id}`;
@@ -130,12 +124,6 @@ function CurriculumSectionRow({
     (lesson) => lesson[3] === "done",
   ).length;
   const sectionDone = lessonCount > 0 && doneCount === lessonCount;
-  const sectionFact = extras?.sectionFact?.(section);
-  // The rows the list holds: a page may leave some lessons out of it.
-  const rowCount = extras?.lesson
-    ? section.lessons.filter(([number]) => !extras.lesson?.(number).hidden)
-        .length
-    : lessonCount;
   // The section opens at once, at its full height, and its lessons are
   // drawn straight after as lower-priority work: the click is answered in
   // the next frame however many sections open with it ("Expand all" opens
@@ -247,16 +235,6 @@ function CurriculumSectionRow({
                 </span>
               </>
             ) : null}
-            {sectionFact ? (
-              <>
-                <span aria-hidden="true" className="opacity-60">
-                  ·
-                </span>
-                <span className="font-medium text-(--accent-ink,var(--accent))">
-                  {sectionFact}
-                </span>
-              </>
-            ) : null}
           </span>
         </span>
 
@@ -293,7 +271,7 @@ function CurriculumSectionRow({
               // section shuts after they are gone, and while the browser
               // skips the list off screen (`contain-intrinsic-size` is the
               // height it assumes for a list it has not laid out).
-              style={{ "--lesson-rows": rowCount } as CSSProperties}
+              style={{ "--lesson-rows": lessonCount } as CSSProperties}
             >
               {section.lessons.length > 0 ? (
                 lessonsShown ? (
@@ -321,13 +299,7 @@ function CurriculumSectionRow({
                       // the title, before the lesson's length.
                       const TypeIcon = isDone ? CheckCircle : typeGlyph.Icon;
                       const typeLabel = typeGlyph.label;
-                      const extra = extras?.lesson?.(number);
-                      if (extra?.hidden) return null;
-                      const blocked = Boolean(
-                        extra?.unavailable || extra?.disabled,
-                      );
-                      const detailId = `cov-lesson-detail-${section.id}-${number}`;
-                      const lessonButton = (
+                      return (
                         // A lesson is a small card of its own, as on the
                         // learning page: its title (two lines at most),
                         // and under it what kind of lesson it is, how long
@@ -342,17 +314,12 @@ function CurriculumSectionRow({
                           type="button"
                           data-fixed-radius
                           className={`group/lesson flex w-full flex-col gap-2 rounded-xl border-0 bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3.5 py-3 text-left transition-colors duration-140 lg:min-h-12 lg:flex-row lg:items-center lg:gap-3 lg:bg-transparent lg:py-2 ${
-                            isReadOnlyPreview || blocked
+                            isReadOnlyPreview
                               ? "cursor-default"
                               : "cursor-pointer hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] lg:hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)] focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:outline-none focus-visible:ring-inset"
-                          }${extra?.unavailable ? " opacity-55" : ""}`}
+                          }`}
                           key={number}
-                          disabled={isReadOnlyPreview || blocked}
-                          aria-describedby={
-                            extra?.unavailable || extra?.detail
-                              ? detailId
-                              : undefined
-                          }
+                          disabled={isReadOnlyPreview}
                           // Only a video has anything to ready.
                           {...(isDoc || isQuiz || isAudio || isImage
                             ? undefined
@@ -438,17 +405,6 @@ function CurriculumSectionRow({
                           </span>
                         </button>
                       );
-                      return extra ? (
-                        <CurriculumLessonFrame
-                          key={number}
-                          extras={extra}
-                          detailId={detailId}
-                        >
-                          {lessonButton}
-                        </CurriculumLessonFrame>
-                      ) : (
-                        lessonButton
-                      );
                     },
                   )
                 ) : null
@@ -494,8 +450,6 @@ interface CourseOverviewCurriculumProps {
    * sections it opens. Each section is marked included or not.
    */
   includedSectionIds?: ReadonlySet<string>;
-  /** What a page adds to the outline; see `curriculumExtras`. */
-  extras?: CurriculumExtras;
 }
 
 export function CourseOverviewCurriculum({
@@ -513,7 +467,6 @@ export function CourseOverviewCurriculum({
   sectionsComplete = true,
   onRequestAllSections,
   includedSectionIds,
-  extras,
 }: CourseOverviewCurriculumProps) {
   const sectionCount = Math.max(courseSections.length, totalSections ?? 0);
   const curriculumIntent = useCurriculumIntent();
@@ -541,9 +494,8 @@ export function CourseOverviewCurriculum({
   // Whether the last change was to every section at once (see `animate`).
   const [changedTogether, setChangedTogether] = useState(false);
   const [showingAllSections, setShowingAllSections] = useState(false);
-  const cutsLongOutline =
-    !extras?.showAllSections && sectionCount > SECTIONS_SHOWN_IN_FULL;
-  const sectionsCut = !showingAllSections && cutsLongOutline;
+  const sectionsCut =
+    !showingAllSections && sectionCount > SECTIONS_SHOWN_IN_FULL;
   const shownSections = sectionsCut
     ? courseSections.slice(0, SECTIONS_SHOWN_FIRST)
     : courseSections;
@@ -625,8 +577,6 @@ export function CourseOverviewCurriculum({
         </div>
       </div>
 
-      {extras?.toolbar ? <div className="mt-4">{extras.toolbar}</div> : null}
-
       {courseSections.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed border-[color-mix(in_srgb,var(--text)_12%,transparent)] py-10 text-center text-[0.9rem] text-(--muted)">
           No sections added yet
@@ -638,35 +588,32 @@ export function CourseOverviewCurriculum({
           className="mt-6 flex flex-col gap-3 max-[640px]:-mx-[15px]"
           role="list"
         >
-          {shownSections.map((section, index) =>
-            extras?.sectionHidden?.(section) ? null : (
-              <CurriculumSectionRow
-                key={section.id}
-                section={section}
-                index={index}
-                isOpen={openSections.has(index)}
-                animate={!changedTogether}
-                onToggle={() => {
-                  setChangedTogether(false);
-                  onToggleSection(index);
-                }}
-                onSelectLesson={onSelectLesson}
-                lessonIntentFor={lessonIntentFor}
-                isReadOnlyPreview={isReadOnlyPreview}
-                isPaidCourse={isPaidCourse}
-                included={
-                  includedSectionIds && section.sectionId
-                    ? includedSectionIds.has(section.sectionId)
-                    : undefined
-                }
-                extras={extras}
-              />
-            ),
-          )}
+          {shownSections.map((section, index) => (
+            <CurriculumSectionRow
+              key={section.id}
+              section={section}
+              index={index}
+              isOpen={openSections.has(index)}
+              animate={!changedTogether}
+              onToggle={() => {
+                setChangedTogether(false);
+                onToggleSection(index);
+              }}
+              onSelectLesson={onSelectLesson}
+              lessonIntentFor={lessonIntentFor}
+              isReadOnlyPreview={isReadOnlyPreview}
+              isPaidCourse={isPaidCourse}
+              included={
+                includedSectionIds && section.sectionId
+                  ? includedSectionIds.has(section.sectionId)
+                  : undefined
+              }
+            />
+          ))}
         </div>
       )}
 
-      {cutsLongOutline ? (
+      {sectionCount > SECTIONS_SHOWN_IN_FULL ? (
         // The rest of the outline, in one press, and the way back to the
         // first few. The rest comes in under the sections already shown, so
         // nothing on screen moves. Hiding them again keeps this button where

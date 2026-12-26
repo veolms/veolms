@@ -189,8 +189,6 @@ export interface OfflineLibrary {
 /** What core's pages of the kept lessons are handed by a plugin's route. */
 export interface OfflineLibraryPagesProps {
   library: OfflineLibrary;
-  /** The open course; every kept course is listed without it. */
-  courseSlug?: string;
   /** The plugin's own part, drawn under the list of courses. */
   children?: ReactNode;
 }

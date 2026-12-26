@@ -11,7 +11,10 @@ import {
 import { lazy, Suspense } from "react";
 import { CourseCatalogueLoadingSkeleton } from "../courses/CourseCatalogueSkeleton";
 
-const load = () => import("./OfflineLibraryPages");
+const load = () =>
+  import("./DownloadsListPage").then((module) => ({
+    default: module.DownloadsListPage,
+  }));
 const Pages = lazy(load);
 
 /**
@@ -35,13 +38,7 @@ async function preload() {
 
 function DownloadsPages(props: OfflineLibraryPagesProps) {
   return (
-    <Suspense
-      fallback={
-        props.courseSlug ? null : (
-          <CourseCatalogueLoadingSkeleton role="student" />
-        )
-      }
-    >
+    <Suspense fallback={<CourseCatalogueLoadingSkeleton role="student" />}>
       <Pages {...props} />
     </Suspense>
   );
