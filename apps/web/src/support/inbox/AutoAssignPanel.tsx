@@ -53,7 +53,7 @@ export function AutoAssignPanel({ onClose }: { onClose: () => void }) {
         <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5 sm:p-6">
           <p className="m-0 text-sm text-(--muted)">
             New tickets go to the people you pick here. If you pick several,
-            they take turns.
+            they take turns. A category with nobody picked stays unassigned.
           </p>
           {failed ? (
             <p role="alert" className="m-0 text-sm text-rose-500">
@@ -129,7 +129,9 @@ function RouteRow({
       </span>
       <MultiSelectFilter
         name={info.label}
-        buttonLabel={loading ? "Loading…" : names.join(", ") || "Anyone free"}
+        buttonLabel={
+          loading ? "Loading…" : names.join(", ") || "Nobody (unassigned)"
+        }
         noun="people"
         groups={[
           {

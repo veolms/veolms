@@ -210,6 +210,11 @@ export const chatAttachmentSchema = z.object({
   height: z.number().int().nullable(),
   durationMs: z.number().int().nullable(),
   waveform: z.array(z.number().int()).nullable(),
+  /**
+   * The words of a voice message sent to the Veo Agent; null for any other
+   * file, and until they have been worked out.
+   */
+  transcript: z.string().nullable().optional(),
   /** Read with the session cookie (redirects to a signed URL). */
   url: z.string(),
   /**

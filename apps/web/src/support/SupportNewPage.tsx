@@ -454,6 +454,7 @@ export function SupportNewPage() {
             placeholder={placeholder}
             invalid={triedSubmit && missingText}
             minHeightClassName="min-h-40"
+            acceptAudio
             actions={
               <button
                 type="submit"

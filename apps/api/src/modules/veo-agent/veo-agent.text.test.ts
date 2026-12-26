@@ -40,6 +40,17 @@ void test("the command words and the name come off the title", () => {
   assert.ok(long.length <= 91 && long.endsWith("…"));
 });
 
+void test("a one-word opening is not the title when more follows", () => {
+  const titleOf = (text: string) => makeTitle(withoutCommand(text));
+  assert.equal(
+    titleOf("Hello, Veo. The video on lesson 5 keeps freezing."),
+    "The video on lesson 5 keeps freezing.",
+  );
+  assert.equal(titleOf("Help! The site is down."), "The site is down.");
+  assert.equal(titleOf("Hello Veo."), "Veo.");
+  assert.equal(titleOf("Login fails. It says error."), "Login fails.");
+});
+
 void test("only the command and a name leaves no title", () => {
   for (const text of [
     "create this task for bhupesh",
