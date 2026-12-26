@@ -91,6 +91,7 @@ import { tidyDictation, useDictation } from "./useDictation";
 import { SpeakToTextBar } from "./SpeakToTextBar";
 import { fitSpeech, useSpeakToText } from "./useSpeakToText";
 import { quoteMediaOf, quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
+import { sayRecording } from "./sayRecording";
 import {
   looksLikeAudioFile,
   useVoiceRecorder,
@@ -267,13 +268,12 @@ export const Composer = forwardRef<
     !onSendFirst;
   useEffect(() => {
     if (!tellsRecording) return;
-    const say = (activity: "recording" | "stopped") =>
-      void chatService.typing(room.id, activity).catch(() => {});
-    say("recording");
-    const timer = window.setInterval(() => say("recording"), TYPING_EVERY_MS);
+    const say = () => sayRecording(room.id, "recording");
+    say();
+    const timer = window.setInterval(say, TYPING_EVERY_MS);
     return () => {
       window.clearInterval(timer);
-      say("stopped");
+      sayRecording(room.id, "stopped");
     };
   }, [tellsRecording, room.id]);
   /**
