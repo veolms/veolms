@@ -147,13 +147,13 @@ export function PracticeQuestionPage() {
   // Asking again clears the error while it runs: the pick screen, and what
   // is typed on it, stay until the lab itself is here.
   const heldPick = useRef<{
-    id: string;
+    visit: string;
     details: ChallengePickRequiredDetails;
   } | null>(null);
-  if (pickDetails) heldPick.current = { id: questionId, details: pickDetails };
+  if (pickDetails) heldPick.current = { visit, details: pickDetails };
   else if (practice.data) heldPick.current = null;
   const pick =
-    heldPick.current?.id === questionId ? heldPick.current.details : null;
+    heldPick.current?.visit === visit ? heldPick.current.details : null;
   const homeSlug = challenge?.slug ?? door?.slug;
   const home = homeSlug ? challengePath(homeSlug) : null;
 
@@ -240,7 +240,7 @@ export function PracticeQuestionPage() {
     body = (
       <Suspense fallback={<Waiting label="Opening the question" />}>
         <PickScreen
-          key={questionId}
+          key={visit}
           question={solving}
           details={pick}
           opening={practice.isFetching}
