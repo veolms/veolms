@@ -514,6 +514,108 @@ export const myQuizAssignmentsResponseSchema = z.strictObject({
  * One assignment's outcomes. `students` lists those who attempted first, the
  * latest activity first, then those who have not attempted, by name.
  */
+/** Quizzes a page of the staff list brings. */
+export const STAFF_QUIZZES_PAGE_SIZE = 30;
+export const staffQuizSortSchema = z.enum(["recent", "pass", "tried", "name"]);
+
+const commaList = <Item extends z.ZodType<string, string>>(
+  item: Item,
+  max: number,
+) =>
+  z
+    .string()
+    .max(4000)
+    .transform((value) => value.split(",").filter(Boolean))
+    .pipe(z.array(item).min(1).max(max));
+
+/**
+ * The staff Quizzes list: search, filters and order run on the server, so
+ * they are true for the whole list and not only for the rows loaded.
+ */
+export const staffQuizListQuerySchema = z.strictObject({
+  /** Matched against the quiz, course and lesson titles. */
+  search: z.string().trim().max(200).optional(),
+  courseIds: commaList(uuid, 100).optional(),
+  /** Quizzes on any of the courses, or on none of them (exclude). */
+  courseMode: z.enum(["include", "exclude"]).optional(),
+  statuses: commaList(quizStatusSchema, 3).optional(),
+  statusMode: z.enum(["include", "exclude"]).optional(),
+  /**
+   * Newest, lowest pass rate (quizzes without results last), most taken or
+   * by title. "pass" needs the right to see results.
+   */
+  sort: staffQuizSortSchema.default("recent"),
+  offset: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(STAFF_QUIZZES_PAGE_SIZE),
+  /** Only this quiz, whatever the filters say: the one open in the panel. */
+  quizId: uuid.optional(),
+});
+
+/** Latest outcomes over the lessons whose results the caller may see. */
+export const staffQuizResultsSchema = z.strictObject({
+  attempted: z.number().int().nonnegative(),
+  passed: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  /** Over every graded attempt; null when there is none. */
+  averageScore: z.number().nonnegative().nullable(),
+});
+
+export const staffQuizRowSchema = z.strictObject({
+  ...quizSummarySchema.shape,
+  lessons: z.array(
+    z.strictObject({
+      assignmentId: uuid,
+      courseId: uuid,
+      lessonId: uuid,
+      lessonTitle: z.string(),
+      required: z.boolean(),
+      passPercentage: z.number().min(0).max(100),
+      maxAttempts: z.number().int().positive(),
+      timeLimitSeconds: z.number().int().positive().nullable(),
+    }),
+  ),
+  /** Null when the caller may not see this quiz's results. */
+  results: staffQuizResultsSchema.nullable(),
+});
+
+export const staffQuizListSchema = z.strictObject({
+  quizzes: z.array(staffQuizRowSchema),
+  /** How many match, loaded or not. */
+  total: z.number().int().nonnegative(),
+  /** The `offset` of the next page; null on the last. */
+  nextOffset: z.number().int().positive().nullable(),
+  /** Every course the caller's quizzes are on, with how many each has. */
+  courses: z.array(
+    z.strictObject({
+      id: uuid,
+      title: z.string(),
+      thumbnailUrl: z.string().nullable(),
+      quizzes: z.number().int().nonnegative(),
+    }),
+  ),
+  statusCounts: z.strictObject({
+    draft: z.number().int().nonnegative(),
+    published: z.number().int().nonnegative(),
+    archived: z.number().int().nonnegative(),
+  }),
+  /** False: no numbers about learners are in the answer at all. */
+  canSeeResults: z.boolean(),
+  /** The numbers on top. They follow the course filter and nothing else. */
+  summary: z.strictObject({
+    totalQuizzes: z.number().int().nonnegative(),
+    /** Learners of the chosen courses; null without a course filter. */
+    learners: z.number().int().nonnegative().nullable(),
+    /** The mean of the courses' averages; null when nothing is graded. */
+    averageScore: z.number().nonnegative().nullable(),
+    passRate: z.number().nonnegative().nullable(),
+  }),
+});
+
 export const quizAnalyticsSchema = z.strictObject({
   assignedStudents: z.number().int().nonnegative(),
   attempted: z.number().int().nonnegative(),
@@ -532,6 +634,7 @@ export const quizAnalyticsSchema = z.strictObject({
        * find a student by email.
        */
       studentEmail: z.string().nullable(),
+      avatarUrl: z.string().nullable(),
       attemptCount: z.number().int().nonnegative(),
       latestScore: z.number().nullable(),
       /**
@@ -664,6 +767,8 @@ export const studentQuizReportSchema = z.strictObject({
   quizzes: z.array(
     z.strictObject({
       assignmentId: uuid,
+      quizId: uuid,
+      courseId: uuid,
       quizTitle: z.string(),
       attempts: z.number().int().nonnegative(),
       bestScore: z.number().nullable(),
@@ -705,6 +810,10 @@ export type QuizResult = z.infer<typeof quizResultSchema>;
 export type QuizAssignment = z.infer<typeof quizAssignmentSchema>;
 export type MyQuizAssignment = z.infer<typeof myQuizAssignmentSchema>;
 export type QuizSummary = z.infer<typeof quizSummarySchema>;
+export type StaffQuizSort = z.infer<typeof staffQuizSortSchema>;
+export type StaffQuizListQuery = z.infer<typeof staffQuizListQuerySchema>;
+export type StaffQuizRow = z.infer<typeof staffQuizRowSchema>;
+export type StaffQuizList = z.infer<typeof staffQuizListSchema>;
 export type Quiz = z.infer<typeof quizSchema>;
 export type QuizSubmission = z.infer<typeof quizSubmissionSchema>;
 export type QuizSubmissionQuestion = z.infer<

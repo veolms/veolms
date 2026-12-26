@@ -8,6 +8,7 @@ import {
 import { AppError } from "../../../lib/errors.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import { presentQuizSubmission } from "./submission.presenter.ts";
+import { displayAvatarUrl } from "../../avatars/index.ts";
 
 type AnalyticsRow = Awaited<
   ReturnType<typeof repo.listAnalyticsAttempts>
@@ -196,8 +197,15 @@ export function createAnalyticsService(options: QuizServiceOptions) {
           )
       ).map((user) => [user.id, user]),
     );
+    const avatars = new Map(
+      (await options.authService.listUserCardsByIds(studentIds)).map((user) => [
+        user.id,
+        displayAvatarUrl(user.avatar_data_url),
+      ]),
+    );
     const students = report.students.map((student) => ({
       ...student,
+      avatarUrl: avatars.get(student.studentId) ?? null,
       studentName:
         people.get(student.studentId)?.display_name ?? student.studentId,
       studentEmail: people.get(student.studentId)?.email ?? null,
@@ -315,6 +323,8 @@ export function createAnalyticsService(options: QuizServiceOptions) {
             : "not_attempted";
       return {
         assignmentId: assignment.id,
+        quizId: assignment.quiz_id,
+        courseId: assignment.course_id,
         quizTitle: quizTitles.get(assignment.quiz_id) ?? "Quiz",
         attempts: records.length,
         bestScore: scores.length ? Math.max(...scores) : null,

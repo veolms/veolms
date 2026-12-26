@@ -1,7 +1,11 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import type { ApiError } from "../../lib/api-error";
 import { quizKeys } from "./quizzes.keys";
-import { quizzesService } from "./quizzes.service";
+import { quizzesService, type StaffQuizParams } from "./quizzes.service";
 export function useMyQuizzes(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: quizKeys.mine(),
@@ -164,5 +168,31 @@ export function useQuizPricingPreview(
     queryFn: () => quizzesService.getPricingPreview(courseId!, assignmentId!),
     enabled: Boolean(courseId && assignmentId) && (options?.enabled ?? true),
     staleTime: 15_000,
+  });
+}
+
+/** The staff Quizzes list, a page at a time. */
+export function useStaffQuizzes(filters: StaffQuizParams) {
+  return useInfiniteQuery({
+    queryKey: quizKeys.staff(filters),
+    queryFn: ({ pageParam }) =>
+      quizzesService.listStaff({ ...filters, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (page) => page.nextOffset ?? undefined,
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    // Quizzes are edited elsewhere: coming back reads them again.
+    refetchOnMount: "always",
+  });
+}
+
+/** One quiz of that list, whatever the filters show: the open one. */
+export function useStaffQuiz(quizId: string | null) {
+  return useQuery({
+    queryKey: quizKeys.staff({ quizId }),
+    queryFn: () => quizzesService.listStaff({ quizId: quizId! }),
+    enabled: Boolean(quizId),
+    // The open quiz is read again each time one is opened.
+    staleTime: 0,
   });
 }

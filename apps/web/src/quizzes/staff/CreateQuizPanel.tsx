@@ -1,0 +1,247 @@
+import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
+import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import { ListBulletsIcon as ListBullets } from "@phosphor-icons/react/ListBullets";
+import type { FormEvent, ReactNode } from "react";
+import { useState } from "react";
+
+import { SidePanelHeader, useSidePanel } from "../../components/SidePanel";
+import { useCourseEditor, useMyCourses } from "../../services/courses";
+import { useCourseQuizAssignments } from "../../services/quizzes";
+import { TaskMenu } from "../../tasks/TaskMenu";
+import {
+  taskFieldClasses,
+  taskLabelClasses,
+  taskQuietClasses,
+  taskSendClasses,
+} from "../../tasks/taskStyles";
+import { CourseCover } from "./quizLook";
+
+export interface NewQuizDraft {
+  courseId: string;
+  lessonId: string;
+  title: string;
+  /** The title was typed: choosing a lesson no longer replaces it. */
+  typed: boolean;
+}
+
+export const EMPTY_DRAFT: NewQuizDraft = {
+  courseId: "",
+  lessonId: "",
+  title: "",
+  typed: false,
+};
+
+type Missing = "course" | "lesson" | "title";
+
+/**
+ * Course, lesson and title. The quiz itself is made in the lesson's own
+ * editor, which this opens with the title filled in.
+ */
+export function CreateQuizPanel({
+  draft,
+  onDraft,
+  onCancel,
+  onCreate,
+}: {
+  draft: NewQuizDraft;
+  onDraft: (draft: NewQuizDraft) => void;
+  onCancel: () => void;
+  onCreate: (draft: NewQuizDraft) => void;
+}) {
+  const { close } = useSidePanel();
+  const courses = useMyCourses();
+  const editor = useCourseEditor(draft.courseId || null);
+  const assignments = useCourseQuizAssignments(draft.courseId || null);
+  const [missing, setMissing] = useState<Missing | null>(null);
+
+  const course = courses.data?.courses.find(
+    (item) => item.id === draft.courseId,
+  );
+  const loaded = Boolean(editor.data && assignments.data);
+  const taken = new Set(assignments.data?.map((item) => item.lessonId));
+  const free = loaded
+    ? editor
+        .data!.sections.flatMap((section) => section.lessons ?? [])
+        .filter((lesson) => !taken.has(lesson.id))
+    : [];
+  const lesson = free.find((item) => item.id === draft.lessonId);
+  const failed = Boolean(
+    draft.courseId && (editor.isError || assignments.isError),
+  );
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const gap: Missing | null = !course
+      ? "course"
+      : !lesson
+        ? "lesson"
+        : !draft.title.trim()
+          ? "title"
+          : null;
+    setMissing(gap);
+    if (!gap) onCreate({ ...draft, title: draft.title.trim() });
+  };
+
+  const field = (
+    name: Missing,
+    label: string,
+    error: string,
+    control: ReactNode,
+  ) => (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <label className={taskLabelClasses} htmlFor={`new-quiz-${name}`}>
+          {label}
+        </label>
+        <span role="alert" className="text-xs font-semibold text-rose-500">
+          {missing === name ? error : ""}
+        </span>
+      </div>
+      {control}
+    </div>
+  );
+  const picker = `${taskFieldClasses} flex cursor-pointer items-center gap-2.5 text-left disabled:cursor-not-allowed disabled:opacity-55`;
+
+  return (
+    <>
+      <SidePanelHeader
+        title={<b className="text-sm font-bold text-(--text)">Create quiz</b>}
+      />
+      <form
+        noValidate
+        autoComplete="off"
+        onSubmit={submit}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain px-4.5 py-4.5 max-[780px]:px-3.5">
+          {field(
+            "course",
+            "Course",
+            "Choose a course first",
+            <TaskMenu
+              heading="Course"
+              value={draft.courseId || null}
+              searchable={false}
+              options={(courses.data?.courses ?? []).map((item) => ({
+                value: item.id,
+                label: item.title,
+                icon: <CourseCover url={item.thumbnailUrl} className="w-11" />,
+              }))}
+              onPick={(courseId) => {
+                setMissing(null);
+                onDraft({
+                  ...draft,
+                  courseId,
+                  lessonId: "",
+                  title: draft.typed ? draft.title : "",
+                });
+              }}
+              trigger={
+                <button id="new-quiz-course" type="button" className={picker}>
+                  {course ? (
+                    <CourseCover url={course.thumbnailUrl} className="w-11" />
+                  ) : (
+                    <BookOpen size={17} aria-hidden="true" />
+                  )}
+                  <span
+                    className={`min-w-0 flex-1 truncate ${course ? "" : "text-(--muted)"}`}
+                  >
+                    {course?.title ?? "Choose a course"}
+                  </span>
+                  <CaretDown size={14} aria-hidden="true" />
+                </button>
+              }
+            />,
+          )}
+          {field(
+            "lesson",
+            "Lesson",
+            "Choose a lesson first",
+            <TaskMenu
+              heading="Lessons that have no quiz yet"
+              value={draft.lessonId || null}
+              options={free.map((item) => ({
+                value: item.id,
+                label: item.title,
+              }))}
+              onPick={(lessonId) => {
+                setMissing(null);
+                onDraft({
+                  ...draft,
+                  lessonId,
+                  title: draft.typed
+                    ? draft.title
+                    : (free.find((item) => item.id === lessonId)?.title ?? ""),
+                });
+              }}
+              trigger={
+                <button
+                  id="new-quiz-lesson"
+                  type="button"
+                  disabled={!loaded || free.length === 0}
+                  className={picker}
+                >
+                  <ListBullets size={17} aria-hidden="true" />
+                  <span
+                    className={`min-w-0 flex-1 truncate ${lesson ? "" : "text-(--muted)"}`}
+                  >
+                    {lesson?.title ??
+                      (!draft.courseId
+                        ? "Choose the course first"
+                        : failed
+                          ? "The lessons could not be loaded"
+                          : !loaded
+                            ? "Loading lessons…"
+                            : free.length === 0
+                              ? "Every lesson has a quiz"
+                              : "Choose a lesson")}
+                  </span>
+                  <CaretDown size={14} aria-hidden="true" />
+                </button>
+              }
+            />,
+          )}
+          {field(
+            "title",
+            "Title",
+            "Write a title first",
+            <input
+              id="new-quiz-title"
+              value={draft.title}
+              maxLength={255}
+              placeholder="What is it about?"
+              onChange={(event) => {
+                setMissing(null);
+                onDraft({
+                  ...draft,
+                  title: event.target.value,
+                  typed: Boolean(event.target.value.trim()),
+                });
+              }}
+              className={taskFieldClasses}
+            />,
+          )}
+          <p className="m-0 text-[0.8125rem]/5 text-(--muted)">
+            It starts as a draft. You add the questions next, and learners see
+            it when you publish it.
+          </p>
+        </div>
+        <div className="flex shrink-0 justify-end gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4.5 py-3">
+          <button
+            type="button"
+            onClick={() => {
+              onCancel();
+              close();
+            }}
+            className={taskQuietClasses}
+          >
+            Cancel
+          </button>
+          <button type="submit" className={taskSendClasses}>
+            Create quiz
+          </button>
+        </div>
+      </form>
+    </>
+  );
+}
