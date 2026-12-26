@@ -57,8 +57,12 @@ export function useWorkshopsAdminList(options: {
   });
 }
 
-export function useWorkshopAdmin(workshopId: string | null | undefined) {
+export function useWorkshopAdmin(
+  workshopId: string | null | undefined,
+  options?: { refetchOnMount?: "always" },
+) {
   return useQuery<WorkshopAdmin, ApiError>({
+    refetchOnMount: options?.refetchOnMount ?? true,
     queryKey: workshopKeys.adminDetail(workshopId ?? ""),
     queryFn: () => workshopsService.getAdmin(workshopId!),
     enabled: Boolean(workshopId),

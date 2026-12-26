@@ -39,7 +39,7 @@ import {
 } from "./MessageMenu";
 import { SelectionReactionBar } from "./SelectionReactionBar";
 import { LinkPreviewCard } from "./LinkPreviewCard";
-import { MessageText } from "./MessageText";
+import { MessageText, closeCutCode } from "./MessageText";
 import { TaskChip } from "./TaskChip";
 import { readTask } from "./chatTasks";
 import {
@@ -225,7 +225,10 @@ export const MessageBubble = memo(function MessageBubble({
   const collapsed =
     !expanded && message.body.length > LONG_MESSAGE_CHARS + FOLD_SLACK;
   const shownBody = collapsed
-    ? message.body.slice(0, LONG_MESSAGE_CHARS).replace(/\s+\S*$/, "")
+    ? closeCutCode(
+        message.body.slice(0, LONG_MESSAGE_CHARS).replace(/\s+\S*$/, ""),
+        message.body,
+      )
     : message.body;
   const bigEmoji = emojiOnlyCount(message.body);
   // An assistant's status card: drawn from the card's own data.
@@ -356,10 +359,13 @@ export const MessageBubble = memo(function MessageBubble({
       // Off-screen messages skip layout and paint (sizes are remembered),
       // so a chat with thousands of messages scrolls as lightly as a short one.
       // The row with the reaction bar paints outside itself (the bar
-      // floats over the message above), which `auto` would clip.
+      // floats over the message above), which `auto` would clip. It keeps
+      // the size rule: a row that loses it forgets its height, stood at 56px
+      // when unselected, and a tall last message threw the chat upwards.
+      "[contain-intrinsic-size:auto_56px]",
       showReactionBar
         ? "z-30 [content-visibility:visible]"
-        : "[contain-intrinsic-size:auto_56px] [content-visibility:auto]",
+        : "[content-visibility:auto]",
       // A long press selects the message (WhatsApp), not the phone's own
       // text selection and callout; Copy is in the selection bar.
       "[-webkit-touch-callout:none] [@media(hover:none)]:select-none",
@@ -523,15 +529,16 @@ export const MessageBubble = memo(function MessageBubble({
         className={cn(
           "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-2.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
           outgoing
-            ? "bg-(--chat-out) text-(--text)"
+            ? "bg-(--chat-out) text-(--text) [--accent-ink:var(--chat-out-link)] [--chat-mention:var(--chat-out-mention)] [--muted:var(--chat-out-muted)]"
             : "bg-(--chat-in) text-(--text)",
           // Leaf: soft corners all round but one, the same on every
           // message: tight at the top on the sender's side.
           outgoing ? "rounded-tr-[6px]" : "rounded-tl-[6px]",
           hasMedia && "p-1",
-          // A photo or video with a caption: the caption wraps at the
-          // photo's width instead of widening the bubble (WhatsApp).
-          hasMedia && !onlyMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
+          // A photo or video sets the bubble's width, as in WhatsApp: its
+          // caption wraps there, and a long quote or name over it is cut
+          // there instead of leaving an empty area beside the picture.
+          hasMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
           reactions.length > 0 && "pb-3.5",
           // Claude's reply: wide like the Claude app, but on the bubble's
           // own background so it never sits on the chat wallpaper.
@@ -817,6 +824,10 @@ export const MessageBubble = memo(function MessageBubble({
           <div
             className={cn(
               "absolute top-0 right-0 opacity-0 group-hover/message:opacity-100 focus-within:opacity-100",
+              // Touch: holding the message selects it; the unseen arrow
+              // must not take taps meant for what is under it. One still on
+              // its way can't be selected: this is how it is discarded.
+              message.seq > 0 && "[@media(hover:none)]:pointer-events-none",
               menuOpen && "opacity-100",
             )}
           >

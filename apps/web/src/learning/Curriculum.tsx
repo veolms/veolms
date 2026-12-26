@@ -44,7 +44,7 @@ import { useContinuousLessonNumbering } from "./useContinuousLessonNumbering";
 import { useLearningPreferenceValue } from "./useLearningPreferenceValue";
 import { useStuckSectionHeadings } from "./useStuckSectionHeadings";
 import { useCurriculumSectionScrollAnchor } from "./useCurriculumSectionScrollAnchor";
-import { useAuthStore, useRememberedAccount } from "../store/auth.store";
+import { useAuthIdentityHint, useAuthStore } from "../store/auth.store";
 import {
   formatCourseProgress,
   roundCourseProgress,
@@ -405,10 +405,13 @@ export const Curriculum = memo(function Curriculum({
   lessonNotes,
   editLessonOf,
 }: CurriculumProps) {
-  // Signed out, a lesson card has no More menu (same test as the lessons' lock).
+  // Signed out, a lesson card has no More menu. The page is built for nobody,
+  // so its markup has none either: the account this tab remembers counts only
+  // from after hydration (not `useRememberedAccount`), or the first render
+  // has a menu the document lacks and React draws the whole page again.
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const rememberedAccount = useRememberedAccount();
-  const viewerSignedIn = isAuthenticated || rememberedAccount !== null;
+  const identityHint = useAuthIdentityHint();
+  const viewerSignedIn = isAuthenticated || identityHint !== null;
   const sectionIds = sections.map(({ id }) => id);
   const isExpandedControlled = controlledExpandedSectionIds !== undefined;
   const [uncontrolledExpandedSectionIds, setUncontrolledExpandedSectionIds] =
@@ -1326,7 +1329,7 @@ export const Curriculum = memo(function Curriculum({
                           courseNavigationActionLabel ??
                           `View course overview for ${courseTitle}`
                         }
-                        title={courseNavigationActionLabel ?? "View course"}
+                        title={courseTitle}
                         onClick={() => onOpenCourseOverview?.()}
                       >
                         {courseTitle}

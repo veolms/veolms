@@ -6,9 +6,11 @@ import {
   type MarketingEmail,
 } from "@veolms/contracts";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
+import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
 import { Button } from "../components/Button";
+import { PanelSlotContext } from "../components/PanelSlot";
 import { PageHeading } from "../components/PageHeading";
 import { PageTabs } from "../components/PageTabs";
 import { getApiError } from "../lib/api-error";
@@ -28,6 +30,7 @@ import { MarketingEmailCampaigns } from "./MarketingEmailCampaigns";
 import { MarketingLeads } from "./MarketingLeads";
 import { MarketingSentEmail } from "./MarketingSentEmail";
 import {
+  MARKETING_LINKS_PATH,
   MARKETING_PATH,
   marketingViewOf,
   type MarketingChannel,
@@ -36,6 +39,7 @@ import {
   EditorSkeleton,
   ListSkeleton,
   MarketingPageSkeleton,
+  RowsSkeleton,
 } from "./MarketingSkeletons";
 import { dividerClass } from "./marketingUi";
 import { EmailTemplateEditor } from "./templates/EmailTemplateEditor";
@@ -62,9 +66,17 @@ const MarketingAnalytics = lazy(() =>
   })),
 );
 
-const CHANNEL_PATHS: Record<MarketingChannel, string> = {
+// The same manager as Settings > Links.
+const LinksManager = lazy(() =>
+  import("../settings/links/LinksManager").then((module) => ({
+    default: module.LinksManager,
+  })),
+);
+
+const TAB_PATHS: Record<MarketingChannel | "links", string> = {
   email: MARKETING_PATH,
   whatsapp: WHATSAPP_PATH,
+  links: MARKETING_LINKS_PATH,
 };
 
 export interface MarketingPageProps {
@@ -215,7 +227,7 @@ function newCampaignKey(search: string): string {
 }
 
 /**
- * Marketing, a tab per channel. Email: campaigns (`/marketing`), automations,
+ * Marketing, a tab per channel and one for links (`/marketing/links`). Email: campaigns (`/marketing`), automations,
  * templates and leads. WhatsApp (`/marketing/whatsapp`): campaigns, templates
  * and leads. One campaign, automation or template is a page of its own.
  */
@@ -231,6 +243,7 @@ export function MarketingPage({
     enabled: Boolean(user),
   });
   const view = marketingViewOf(pathname);
+  const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
 
   if ((!storeUser && !isFetched) || (user && capabilitiesLoading)) {
     return <MarketingPageSkeleton />;
@@ -322,6 +335,7 @@ export function MarketingPage({
     return whatsAppScreen;
   }
   const channel: MarketingChannel = whatsApp ? "whatsapp" : "email";
+  const tab = view.kind === "links" ? "links" : channel;
   const screen = { onNavigatePage, setNotice };
 
   return (
@@ -338,15 +352,30 @@ export function MarketingPage({
         <PageHeading id="marketing-page-title" title="Marketing" />
         <PageTabs
           label="Marketing"
-          value={channel}
+          value={tab}
           tabs={[
             { value: "email", label: "Email", Icon: EnvelopeSimple },
             { value: "whatsapp", label: "WhatsApp", Icon: WhatsappLogo },
+            ...(can("link.manage")
+              ? [
+                  {
+                    value: "links" as const,
+                    label: "Links",
+                    Icon: LinkSimple,
+                  },
+                ]
+              : []),
           ]}
-          onChange={(next) => onNavigatePage?.(CHANNEL_PATHS[next])}
+          onChange={(next) => onNavigatePage?.(TAB_PATHS[next])}
         />
       </header>
-      {view.kind === "leads" || whatsApp?.kind === "leads" ? (
+      {view.kind === "links" ? (
+        <PanelSlotContext value={panelSlot}>
+          <Suspense fallback={<RowsSkeleton label="Loading links" />}>
+            <LinksManager isAuthenticated />
+          </Suspense>
+        </PanelSlotContext>
+      ) : view.kind === "leads" || whatsApp?.kind === "leads" ? (
         <MarketingLeads
           key={channel}
           channel={channel}
@@ -361,6 +390,7 @@ export function MarketingPage({
       ) : (
         <MarketingEmailCampaigns {...screen} />
       )}
+      <div ref={setPanelSlot} className="contents" />
     </main>
   );
 }

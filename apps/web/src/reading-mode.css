@@ -418,11 +418,7 @@
     width: 42px;
     height: 24px;
     border-radius: 999px;
-    background: color-mix(
-      in srgb,
-      var(--text-secondary) 32%,
-      var(--surface-strong)
-    );
+    background: var(--switch-off-track);
     content: "";
   }
 

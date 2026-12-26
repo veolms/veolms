@@ -10,7 +10,13 @@ import {
 } from "react";
 import { useAuthStore } from "../../store/auth.store";
 import { listForPage, storageUnavailable } from "./draftDb";
-import { onWriteFailing, remove, stage } from "./draftWriter";
+import {
+  onWriteFailing,
+  remove,
+  stage,
+  takeLeft,
+  throwAway,
+} from "./draftWriter";
 import { decideRestore, newestPerPath } from "./restoreDecision";
 import {
   claimPage,
@@ -76,8 +82,11 @@ export interface EditorDraftsContextValue {
    * shows (notes, quizzes, labs).
    */
   elsewhere: readonly KeptRecord[];
-  /** Deletes kept records for good (Discard on a line of the notice). */
-  forget(records: readonly KeptRecord[]): void;
+  /**
+   * Deletes kept records for good; `thrownAway`: by the person's own choice
+   * (Discard on a line of the notice), not because they were saved already.
+   */
+  forget(records: readonly KeptRecord[], thrownAway?: boolean): void;
   /**
    * Re-addresses a record not yet put back to another path of the same page
    * (a question copied under a new id). It stays offered, and is put back
@@ -110,7 +119,8 @@ export interface EditorDraftsContextValue {
   keep(): void;
   discard(): void;
   useMine(): void;
-  keepTheirs(): void;
+  /** Deletes these clashing records: the ones the person was shown. */
+  keepTheirs(shown: readonly KeptRecord[]): void;
 }
 
 const EditorDraftsContext = createContext<EditorDraftsContextValue | null>(
@@ -218,6 +228,7 @@ export function EditorDraftsProvider({
     const claim = claims ? claimPage(pageName) : Promise.resolve(true);
     void (async () => {
       void holdTabLock();
+      await takeLeft();
       const read = () =>
         listForPage(userId, courseId, page === "lesson" ? lessonId : null);
       const [mine, first] = await Promise.all([claim, read()]);
@@ -398,7 +409,14 @@ export function EditorDraftsProvider({
       const taken: KeptRecord =
         outcome === "own" ? { ...record, base: stamp, trail: [] } : record;
       stage({ ...taken, key: own, tabId, updatedAt: Date.now() });
-      if (own !== record.key) remove(record.key, false);
+      if (own !== record.key) {
+        remove(record.key, false);
+        // A closed tab's copy may still hold it: Discard takes that too.
+        retained.current.set(slot, [
+          ...(retained.current.get(slot) ?? []),
+          record.key,
+        ]);
+      }
       bases.set(slot, taken.base);
       if (answerRef.current === "open") {
         changeRestored(new Set(restoredRef.current).add(slot));
@@ -427,10 +445,10 @@ export function EditorDraftsProvider({
       const owner = owners.current.get(slot);
       owner?.apply(owner.server());
     }
-    for (const record of pendingRef.current.values()) remove(record.key);
+    for (const record of pendingRef.current.values()) throwAway(record.key);
     // Others' different text kept next to what was offered goes too.
     for (const slot of [...restoredRef.current, ...pendingRef.current.keys()]) {
-      for (const key of retained.current.get(slot) ?? []) remove(key);
+      for (const key of retained.current.get(slot) ?? []) throwAway(key);
       retained.current.delete(slot);
     }
     for (const slot of restoredRef.current) {
@@ -457,8 +475,9 @@ export function EditorDraftsProvider({
   }, [bases]);
 
   const forget = useCallback(
-    (records: readonly KeptRecord[]) => {
-      for (const record of records) remove(record.key);
+    (records: readonly KeptRecord[], thrownAway = false) => {
+      for (const record of records)
+        (thrownAway ? throwAway : remove)(record.key);
       const gone = new Set(records.map((record) => record.key));
       setElsewhere((previous) =>
         previous.filter((record) => !gone.has(record.key)),
@@ -538,9 +557,12 @@ export function EditorDraftsProvider({
     [settleAnswer],
   );
 
-  const keepTheirs = useCallback(() => {
-    for (const record of clashesRef.current.values()) remove(record.key);
-    setClashes(new Map());
+  const keepTheirs = useCallback((shown: readonly KeptRecord[]) => {
+    for (const record of shown) throwAway(record.key);
+    setClashes(
+      (previous) =>
+        new Map([...previous].filter(([, record]) => !shown.includes(record))),
+    );
   }, []);
 
   const value = useMemo<EditorDraftsContextValue | null>(

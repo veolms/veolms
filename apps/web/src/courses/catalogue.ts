@@ -47,7 +47,12 @@ export interface CoursePricing {
    * has one; the page shows whichever the visitor's region calls for (see
    * `priceRegion.ts`).
    */
-  international?: Pick<CoursePricing, "price" | "originalPrice" | "discount">;
+  international?: Pick<
+    CoursePricing,
+    "price" | "originalPrice" | "discount" | "coupon"
+  >;
+  /** The coupon already taken off `price`, and how much it takes off. */
+  coupon?: { code: string; saving: string };
 }
 
 export interface Course {

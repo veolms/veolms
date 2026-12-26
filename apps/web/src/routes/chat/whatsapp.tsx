@@ -1,16 +1,17 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Navigate } from "react-router";
 
 import type { Route } from "./+types/whatsapp";
-import { ChatListSkeleton } from "../../chat/ChatSkeletons";
+import {
+  loadedWhatsAppChatPage,
+  loadWhatsAppChatPage,
+} from "../../chat/whatsapp/loadWhatsAppChatPage";
+import { WhatsAppChatLoading } from "../../chat/whatsapp/WhatsAppChatLoading";
 import { getRouteMeta } from "../../routing/routeDescriptors";
 import { useCapabilities } from "../../services/authorization";
 
 // Loaded only for someone allowed in: nobody else downloads it.
-const WhatsAppChatPage = lazy(async () => ({
-  default: (await import("../../chat/whatsapp/WhatsAppChatPage"))
-    .WhatsAppChatPage,
-}));
+const LazyWhatsAppChatPage = lazy(loadWhatsAppChatPage);
 
 export function meta({ location, matches, params }: Route.MetaArgs) {
   return Object.entries(
@@ -22,12 +23,16 @@ export function meta({ location, matches, params }: Route.MetaArgs) {
 
 export default function WhatsAppChatRoute() {
   const { can, isPending, isSuccess } = useCapabilities();
+  // Chosen once: the switch in Chats has usually fetched it already.
+  const [WhatsAppChatPage] = useState(
+    () => loadedWhatsAppChatPage() ?? LazyWhatsAppChatPage,
+  );
   if (isSuccess && !can("whatsapp.answer"))
     return <Navigate to="/chat" replace />;
   return isPending ? (
-    <ChatListSkeleton />
+    <WhatsAppChatLoading withSwitch={false} />
   ) : (
-    <Suspense fallback={<ChatListSkeleton />}>
+    <Suspense fallback={<WhatsAppChatLoading withSwitch />}>
       <WhatsAppChatPage />
     </Suspense>
   );

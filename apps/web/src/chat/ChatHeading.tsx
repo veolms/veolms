@@ -1,10 +1,12 @@
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
+import { useEffect } from "react";
 import { useNavigate } from "react-router";
 
 import { cn } from "../lib/utils";
 import { productName } from "../routing/routeDescriptors";
 import { useWhatsAppUnreadChats } from "../services/whatsapp-chats/whatsapp-chats.summary";
+import { loadWhatsAppChatPage } from "./whatsapp/loadWhatsAppChatPage";
 
 type Side = "chats" | "whatsapp";
 
@@ -54,6 +56,10 @@ function WhatsAppSwitch({ on }: { on: boolean }) {
   const unread = useWhatsAppUnreadChats(true);
   const waiting = on ? 0 : unread;
   const Current = on ? WhatsappLogo : ChatsCircle;
+  // Ready before it is pressed; a failure is tried again by the page itself.
+  useEffect(() => {
+    void loadWhatsAppChatPage().catch(() => undefined);
+  }, []);
   return (
     <button
       type="button"

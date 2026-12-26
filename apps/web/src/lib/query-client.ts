@@ -1,9 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 
-function isClientError(error: unknown): boolean {
-  const status = (error as { status?: unknown } | null)?.status;
-  return typeof status === "number" && status >= 400 && status < 500;
-}
+import { isClientError } from "./api-error";
 
 export const queryClient = new QueryClient({
   defaultOptions: {

@@ -44,7 +44,7 @@ export function TaskCard({
         type="button"
         aria-current={selected ? "true" : undefined}
         onClick={onSelect}
-        className="flex w-full flex-col gap-2 px-4 py-3.5 text-left ring-(--accent) transition-[background-color,box-shadow] ring-inset hover:bg-(--card-surface-hover) aria-[current=true]:ring-2"
+        className="flex w-full flex-col gap-2 px-4 py-3.5 text-left item-look"
       >
         <span className="flex w-full items-start gap-3">
           <span

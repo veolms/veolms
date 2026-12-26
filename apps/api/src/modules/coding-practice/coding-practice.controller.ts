@@ -1,3 +1,7 @@
+import {
+  submitCodingOlderResponseSchema,
+  type SubmitCodingRequest,
+} from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { CodingAnalyticsService } from "./analytics/analytics.service.ts";
 import type { CodingAuthoringService } from "./authoring/authoring.service.ts";
@@ -96,12 +100,18 @@ export function createCodingPracticeController({
         params<{ assignmentId: string }>(request).assignmentId,
         request.body as never,
       ),
-    submit: async (request: FastifyRequest) =>
-      learner.submit(
+    submit: async (request: FastifyRequest) => {
+      const body = request.body as SubmitCodingRequest;
+      const answer = await learner.submit(
         actor(request),
         params<{ assignmentId: string }>(request).assignmentId,
-        request.body as never,
-      ),
+        body,
+      );
+      // A page loaded before attempt ids: only the fields it can read.
+      return body.attemptId
+        ? answer
+        : submitCodingOlderResponseSchema.strip().parse(answer);
+    },
     sendAttempt: async (request: FastifyRequest) =>
       learner.sendAttempt(
         actor(request),

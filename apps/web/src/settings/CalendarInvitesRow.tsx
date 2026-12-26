@@ -13,13 +13,30 @@ export function CalendarInvitesRow() {
     <SettingRow
       icon={CalendarPlus}
       label="Add classes to my calendar"
-      note="Live classes and meetings arrive as calendar invites."
+      note={
+        consent.isError && !consent.data ? (
+          <>
+            Couldn&apos;t load this setting.{" "}
+            <button
+              type="button"
+              onClick={() => void consent.refetch()}
+              className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink) hover:underline"
+            >
+              Try again
+            </button>
+          </>
+        ) : save.isError ? (
+          "Couldn't save this. Try again."
+        ) : (
+          "Live classes and meetings arrive as calendar invites."
+        )
+      }
     >
       <SettingsToggle
         checked={consent.data?.autoAdd === true}
         onChange={(enabled) => save.mutate(enabled)}
         label="Add classes to my calendar"
-        disabled={consent.isPending || save.isPending}
+        disabled={!consent.data || save.isPending}
       />
     </SettingRow>
   );

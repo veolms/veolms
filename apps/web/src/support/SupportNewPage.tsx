@@ -11,6 +11,8 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { Checkbox } from "../components/Checkbox";
 import { ElevatedCard } from "../components/ElevatedCard";
+import { ToggleSwitch } from "../components/ToggleSwitch";
+import { addressWithoutSearchText } from "../lib/currentAddress";
 import { useCurrentUser } from "../services/auth";
 import { useEnrolledCourses } from "../services/enrollments";
 import { useCreateSupportTicket } from "../services/support";
@@ -38,9 +40,12 @@ function readOrigin(params: URLSearchParams) {
   const label = params.get("fromLabel")?.trim().slice(0, 200);
   // Opened from a course (its card's menu): the course goes with the report.
   const courseId = params.get("courseId");
+  // The way back keeps a list's search; the report does not say what it was.
+  const reported = addressWithoutSearchText(path).slice(0, 500);
   return {
-    path: path.slice(0, 500),
-    label: label || path,
+    path,
+    reported,
+    label: label || reported.slice(0, 200),
     courseId: courseId && UUID_PATTERN.test(courseId) ? courseId : null,
   };
 }
@@ -65,7 +70,11 @@ export function SupportNewPage() {
     kind === "problem" && params.get("category") === "post" && Boolean(origin);
   const [problemCategory, setProblemCategory] =
     useState<SupportTicketCategory | null>(() =>
-      reportingPost ? "post" : null,
+      reportingPost
+        ? "post"
+        : params.get("category") === "payment"
+          ? "payment"
+          : null,
     );
   const [feedbackCategory, setFeedbackCategory] =
     useState<SupportTicketCategory>("idea");
@@ -125,7 +134,7 @@ export function SupportNewPage() {
         category,
         rating: kind === "feedback" ? rating : null,
         content: draft.draft.markdown,
-        pagePath: origin && linkPage ? origin.path : null,
+        pagePath: origin && linkPage ? origin.reported : null,
         pageLabel: origin && linkPage ? origin.label : null,
         courseId:
           kind === "feedback" && category === "content"
@@ -333,7 +342,7 @@ export function SupportNewPage() {
                 aria-hidden="true"
                 className={
                   linkPage
-                    ? "shrink-0 text-(--accent)"
+                    ? "shrink-0 text-(--accent-ink,var(--accent))"
                     : "shrink-0 text-(--muted)"
                 }
               />
@@ -356,7 +365,7 @@ export function SupportNewPage() {
                   href={origin.path}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-9 shrink-0 content-center rounded-lg px-3 text-[0.8rem] font-semibold text-(--accent) hover:bg-(--hover)"
+                  className="h-9 shrink-0 content-center rounded-lg px-3 text-[0.8rem] font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
                 >
                   View
                 </a>
@@ -364,7 +373,7 @@ export function SupportNewPage() {
                 <button
                   type="button"
                   onClick={() => setLinkPage((value) => !value)}
-                  className="h-9 shrink-0 rounded-lg px-3 text-[0.8rem] font-semibold text-(--accent) hover:bg-(--hover)"
+                  className="h-9 shrink-0 rounded-lg px-3 text-[0.8rem] font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
                 >
                   {linkPage ? "Remove" : "Add back"}
                 </button>
@@ -387,13 +396,13 @@ export function SupportNewPage() {
                       type="button"
                       onClick={() => setShowTechnical((value) => !value)}
                       aria-expanded={showTechnical}
-                      className="font-semibold text-(--accent) hover:underline"
+                      className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
                     >
                       {showTechnical ? "Hide" : "See what's sent"}
                     </button>
                   </div>
                 </div>
-                <Switch
+                <ToggleSwitch
                   checked={includeTechnical}
                   onChange={setIncludeTechnical}
                   label="Include technical details"
@@ -406,7 +415,7 @@ export function SupportNewPage() {
                       ["Browser", technical.browser],
                       ["System", technical.os],
                       ["Screen", technical.screen],
-                      ["Page", origin?.path],
+                      ["Page", origin?.reported],
                       ["User agent", technical.userAgent],
                     ] as const
                   ).map(([term, value]) =>
@@ -502,7 +511,7 @@ export function SupportNewPage() {
                 <button
                   type="button"
                   onClick={() => switchKind("problem")}
-                  className="font-semibold text-(--accent) hover:underline"
+                  className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
                 >
                   Report a problem
                 </button>
@@ -557,31 +566,6 @@ function CategoryTile({
   );
 }
 
-function Switch({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className="relative h-6.5 w-11 shrink-0 rounded-full bg-[color-mix(in_srgb,var(--text)_22%,transparent)] transition-colors aria-checked:bg-(--accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-    >
-      <span
-        className={`absolute top-0.75 left-0.75 size-5 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-4.5" : ""}`}
-      />
-    </button>
-  );
-}
-
 function SentCard({
   kind,
   number,
@@ -602,7 +586,7 @@ function SentCard({
       className="flex flex-col items-center px-8 py-12 text-center motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95"
     >
       <span
-        className={`grid size-16 place-items-center rounded-full ${isProblem ? "bg-emerald-400/15 text-emerald-500" : "bg-(--accent)/15 text-(--accent)"}`}
+        className={`grid size-16 place-items-center rounded-full ${isProblem ? "bg-emerald-400/15 text-emerald-500" : "bg-(--accent)/15 text-(--accent-ink,var(--accent))"}`}
         aria-hidden="true"
       >
         {isProblem ? (

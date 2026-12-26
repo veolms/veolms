@@ -9,6 +9,7 @@ import type { CodingFile } from "@veolms/contracts";
 
 import { createAttemptDocs, type DocsLab } from "../attempt-docs.ts";
 import { createAttempts } from "../attempts.ts";
+import { writeLabState } from "../lab-state.ts";
 
 const report = (passed: number, total: number): CheckReport => ({
   durationMs: 1,
@@ -287,6 +288,39 @@ describe("attempt docs", () => {
     });
     await s.docs.compare(lab, 1);
     assert.ok(s.lines.some((l) => l.includes("Confirmed by ProCodrr")));
+  });
+
+  it("restore writes nothing into a folder that holds another account's work", async () => {
+    const folder = await mkdtemp(join(dir, "lab-"));
+    await writeLabState(folder, {
+      site: "site",
+      courseId: crypto.randomUUID(),
+      lessonId: null,
+      assignmentId: crypto.randomUUID(),
+      versionId: "v1",
+      kind: "node",
+      entry: "server.js",
+      syncedAt: null,
+      files: {},
+      readOnly: {},
+      account: "A",
+    });
+    let who = "B";
+    const s = setup([{ path: "server.js", content: "now" }], async () => who);
+    const add = () =>
+      s.attempts.add(
+        lab.labKey,
+        [{ path: "server.js", content: "old" }],
+        report(1, 1),
+        "v1",
+      );
+    await add();
+    assert.equal(await s.docs.restore({ ...lab, folder }, 1), false);
+    assert.deepEqual(s.written, []);
+    assert.ok(s.lines.some((l) => l.includes("another account")));
+    who = "A";
+    await add();
+    assert.equal(await s.docs.restore({ ...lab, folder }, 1), true);
   });
 
   it("a restored attempt is never sent", async () => {

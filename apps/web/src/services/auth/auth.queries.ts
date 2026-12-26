@@ -13,7 +13,10 @@ import type {
   UserAvatarListResponse,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
-import { withOfflineFallback } from "../../lib/offline-data";
+import {
+  OFFLINE_FALLBACK_META,
+  withOfflineFallback,
+} from "../../lib/offline-data";
 import { readSessionCache, writeSessionCache } from "../../lib/session-cache";
 import { authStore } from "../../store/auth.store";
 import { authKeys } from "./auth.keys";
@@ -21,6 +24,23 @@ import { authService } from "./auth.service";
 import { takeHeadStarted } from "./currentUserHeadStart";
 import { sendPendingSignInFailures } from "./sign-in-failures";
 import { resetRegisteredInteractionState } from "../learning-interactions/interaction-reset-registry";
+
+/**
+ * A different account than the one last signed in on this page. Whatever was
+ * cached for the previous account (enrolments, orders, the code of a coding
+ * question) must not be shown to this one while it is still considered fresh.
+ */
+export function forgetPreviousAccount(
+  queryClient: QueryClient,
+  userId: string,
+) {
+  const previousUserId = authStore.getLastSignedInUserId();
+  if (previousUserId && previousUserId !== userId) {
+    queryClient.removeQueries({
+      predicate: (query) => query.queryKey[0] !== authKeys.all[0],
+    });
+  }
+}
 
 export function currentUserQueryOptions(queryClient: QueryClient) {
   return {
@@ -51,6 +71,8 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
       }
 
       if (profile) {
+        // Someone else may have signed in from another tab.
+        forgetPreviousAccount(queryClient, profile.id);
         authStore.setUser(profile, { refresh: true });
       } else {
         authStore.clearAuth();
@@ -65,6 +87,7 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
     // Run once even when the browser reports no network, so the offline
     // fallback above can answer instead of the query waiting forever.
     networkMode: "offlineFirst" as const,
+    meta: OFFLINE_FALLBACK_META,
   };
 }
 

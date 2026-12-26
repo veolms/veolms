@@ -31,6 +31,18 @@ export async function findHomePageSettings(
   return row ? { settings: row.settings, updatedAt: row.updated_at } : null;
 }
 
+/**
+ * Held until the transaction ends, so writers of the one settings row take
+ * turns, also before the row exists.
+ */
+export async function lockHomePageSettings(
+  transaction: Kysely<Database>,
+): Promise<void> {
+  await sql`select pg_advisory_xact_lock(hashtext('veolms:home-page-settings'))`.execute(
+    transaction,
+  );
+}
+
 export async function saveHomePageSettings(
   database: Kysely<Database>,
   input: { settings: unknown; updatedBy: string | null },
@@ -47,7 +59,12 @@ export async function saveHomePageSettings(
       conflict.column("id").doUpdateSet({
         settings: sql`${settings}::jsonb`,
         updated_by: input.updatedBy,
-        updated_at: sql`current_timestamp`,
+        // The version a stale save is told by: read in whole milliseconds, so
+        // two saves within one still have to differ.
+        updated_at: sql`greatest(
+          current_timestamp,
+          home_page_settings.updated_at + interval '1 millisecond'
+        )`,
       }),
     )
     .returning(["settings", "updated_at"])

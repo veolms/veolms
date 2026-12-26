@@ -121,7 +121,7 @@ export function WorkshopCoverUpload({
           className="grid aspect-video w-full place-items-center rounded-xl border border-dashed border-[color-mix(in_srgb,var(--text)_18%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_60%,transparent)] text-center transition-colors hover:border-(--accent) hover:bg-(--accent)/5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
         >
           <span className="grid place-items-center gap-2 p-4">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+            <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
               {status === "uploading" ? (
                 <LoadingSpinnerIcon size={20} />
               ) : (

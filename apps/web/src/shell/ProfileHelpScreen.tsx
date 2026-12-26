@@ -41,13 +41,15 @@ const HELP_GROUPS: readonly (readonly HelpLink[])[] = [
       title: "Report a problem",
       href: "/support/new?type=problem",
       icon: Flag,
-      iconClassName: "text-[#f1be4b]",
+      iconClassName:
+        "text-[oklch(from_#f1be4b_clamp(var(--tone-min-l),l,var(--tone-max-l))_c_h)]",
     },
     {
       title: "Send feedback",
       href: "/support/new?type=feedback",
       icon: ChatCircleText,
-      iconClassName: "text-[#4ade80]",
+      iconClassName:
+        "text-[oklch(from_#4ade80_clamp(var(--tone-min-l),l,var(--tone-max-l))_c_h)]",
     },
   ],
   [
@@ -81,13 +83,15 @@ const HELP_GROUPS: readonly (readonly HelpLink[])[] = [
       title: "About ProCodrr",
       href: "/about",
       icon: Info,
-      iconClassName: "text-[#63c8d5]",
+      iconClassName:
+        "text-[oklch(from_#63c8d5_clamp(var(--tone-min-l),l,var(--tone-max-l))_c_h)]",
     },
     {
       title: "Contact us",
       href: "/contact",
       icon: EnvelopeSimple,
-      iconClassName: "text-[#5da9ff]",
+      iconClassName:
+        "text-[oklch(from_#5da9ff_clamp(var(--tone-min-l),l,var(--tone-max-l))_c_h)]",
     },
   ],
 ];

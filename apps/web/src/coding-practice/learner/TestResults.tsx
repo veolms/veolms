@@ -48,7 +48,7 @@ const STATUS_TEXT: Record<TestRow["status"], string> = {
   pending: "Not run yet",
 };
 
-/** "Line 4" that moves the editor to the line. */
+/** "Line 4" that moves the editor to the line; plain words without one. */
 export function LineLink({
   file,
   line,
@@ -59,10 +59,16 @@ export function LineLink({
   onGoToLine?: (file: string, line: number) => void;
 }) {
   if (!line || !file) return null;
+  if (!onGoToLine)
+    return (
+      <span className="text-xs font-semibold">
+        {file}, line {line}
+      </span>
+    );
   return (
     <button
       type="button"
-      onClick={() => onGoToLine?.(file, line)}
+      onClick={() => onGoToLine(file, line)}
       className={`cursor-pointer rounded text-xs! font-semibold! text-(--accent-ink,var(--accent)) underline underline-offset-2 ${FOCUS_RING}`}
     >
       {file}, line {line}

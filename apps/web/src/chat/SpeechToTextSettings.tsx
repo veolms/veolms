@@ -12,6 +12,7 @@ import {
   useUpdateChatPlatformSettings,
 } from "../services/chat";
 import { ChatSelect, ChatToggle, SettingsRow } from "./ChatControls";
+import { LoadError } from "../components/LoadError";
 
 const MINUTE_CHOICES = [15, 30, 60, 90, 120, 180, 240] as const;
 const KEYTERM_MAX_LENGTH = 60;
@@ -48,11 +49,14 @@ export function SpeechToTextSettings({
         onToast(getApiError(error).message || "Couldn’t save that."),
     });
 
-  if (settings.isError) {
+  if (settings.isError && !settings.data) {
     return (
-      <p role="alert" className="m-0 px-4 py-4 text-sm text-rose-500">
-        Couldn’t load Speak to text settings. Try again.
-      </p>
+      <LoadError
+        compact
+        subject="the Speak to text settings"
+        retrying={settings.isFetching}
+        onRetry={() => void settings.refetch()}
+      />
     );
   }
   const data = settings.data;

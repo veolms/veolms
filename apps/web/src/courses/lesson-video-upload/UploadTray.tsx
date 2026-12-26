@@ -85,7 +85,7 @@ function UploadRow({ upload }: { upload: KeptUpload }) {
         ) : (
           <CircleNotch
             size={14}
-            className="shrink-0 animate-spin text-(--accent)"
+            className="shrink-0 animate-spin text-(--accent-ink,var(--accent))"
           />
         )}
         <span className="min-w-0 break-words">{statusText(upload)}</span>
@@ -182,7 +182,7 @@ function UploadLeaveQuestion() {
         {uploading && notesUnsaved
           ? "A video is still uploading, and these notes have changes that are not saved. If you leave, the upload stops and the changes are lost."
           : uploading
-            ? "A video is still uploading. If you leave, it stops. Open the lesson again and choose the same file to carry on from where it stopped."
+            ? "A video is still uploading. If you leave, it stops. Open the lesson again and choose the same file to finish it."
             : LEAVE_UNSAVED_NOTES}
       </span>
       <span className="flex shrink-0 gap-2">
@@ -214,8 +214,8 @@ function UploadLeaveQuestion() {
  * Every video upload of this editor page, with its percent, any failure and
  * a Retry. It also guards the uploads: closing or reloading the tab, or
  * leaving the editor page by a link, asks first; leaving for good stops the
- * uploads that are still sending (their parts are kept, so choosing the
- * same file again carries on from there).
+ * uploads that are still sending (a large file's parts are kept, so choosing
+ * the same file again carries on from there).
  *
  * Put it in the page's bottom dock. The keeper itself lives outside the
  * page (store/lessonVideoUploadKeeper.ts): the tray only shows it.
@@ -260,7 +260,7 @@ export function UploadTray({
                   <button
                     type="button"
                     onClick={() => window.location.reload()}
-                    className="cursor-pointer border-none bg-transparent p-0 font-semibold text-(--accent) underline"
+                    className="cursor-pointer border-none bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) underline"
                   >
                     Reload now
                   </button>

@@ -7,10 +7,7 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 import Cropper, { type Area, type Point } from "react-easy-crop";
 import { Button } from "./Button";
 import type { PictureCropArea } from "../lib/crop-picture";
-
-// Dialogs open at once, and the page's own overflow from before the first one.
-let openDialogs = 0;
-let scrollBefore = "";
+import { useLockPageScroll } from "./layers/pageScrollLock";
 
 const DEFAULT_CROP: Point = { x: 0, y: 0 };
 const MIN_ZOOM = 1;
@@ -65,14 +62,9 @@ export function PictureAdjustDialog({
   useEffect(() => {
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) dialog.showModal();
-    // The page behind must not scroll while the dialog is open.
-    const root = document.documentElement;
-    if (openDialogs++ === 0) scrollBefore = root.style.overflow;
-    root.style.overflow = "hidden";
-    return () => {
-      if (--openDialogs === 0) root.style.overflow = scrollBefore;
-    };
   }, []);
+  // The page behind must not scroll while the dialog is open.
+  useLockPageScroll();
 
   // Also on a plain move (Reset at 100% zoom): the kept area is always the one shown.
   const handleCropArea = useCallback((_area: Area, pixels: Area) => {

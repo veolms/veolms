@@ -127,6 +127,7 @@ function LaptopScreen({
       role="group"
       aria-label="Your learning goals"
       aria-busy={busy}
+      data-dark-surface=""
       className={screenClasses}
       style={
         wallpaper.accent

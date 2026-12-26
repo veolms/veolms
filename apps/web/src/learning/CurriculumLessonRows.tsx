@@ -112,7 +112,12 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
       <span className="learning-curriculum__lesson-number">
         {displayNumber}.
       </span>
-      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span
+        className="min-w-0 flex-1 truncate"
+        title={isAvailable ? title : undefined}
+      >
+        {title}
+      </span>
       <span className="learning-curriculum__lesson-duration">{duration}</span>
     </button>
   );

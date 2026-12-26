@@ -402,6 +402,8 @@ export function ChatPage() {
         withWhatsApp={capabilities.can("whatsapp.answer")}
         rooms={rooms.data?.rooms}
         loading={rooms.isLoading}
+        error={rooms.error}
+        onRetry={() => void rooms.refetch()}
         requestsCount={rooms.data?.requestsCount ?? 0}
         selectedId={roomId}
         viewerId={viewerId}
@@ -440,6 +442,7 @@ export function ChatPage() {
   return (
     <ChatFrame
       paneOpen={paneOpen}
+      swipesMessages
       list={listPanel}
       onDragOver={(event) => {
         if (!current || !current.me.canPost) return;
@@ -508,6 +511,14 @@ export function ChatPage() {
               <p className="m-0">{getApiError(room.error).message}</p>
               <button
                 type="button"
+                onClick={() => void room.refetch()}
+                disabled={room.isFetching}
+                className="cursor-pointer border-0 bg-transparent font-semibold text-(--accent-ink) underline"
+              >
+                Try again
+              </button>
+              <button
+                type="button"
                 onClick={() => open(null)}
                 className="cursor-pointer border-0 bg-transparent font-semibold text-(--accent-ink) underline"
               >
@@ -533,6 +544,8 @@ export function ChatPage() {
     >
       {(roomId ? current : draftRoom) && drawer ? (
         <div
+          // Part of the open chat's window, as above.
+          data-sidebar-swipe-ignore=""
           className={cn(
             "absolute inset-y-0 right-0 z-30 flex w-full border-l border-solid border-(--chat-line) shadow-[-8px_0_24px_rgb(0_0_0/0.18)]",
             "min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:bg-(--chat-panel) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pr-(--app-inset-right) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pb-(--app-inset-bottom)",

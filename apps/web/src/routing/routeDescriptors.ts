@@ -61,6 +61,8 @@ export type ShellPage =
 export interface ShellRouteDescriptor {
   kind: "shell";
   page: ShellPage;
+  /** A page a plugin registered. */
+  fromPlugin?: boolean;
   section?: string;
   settingsTab?: string;
   platformTab?: string;
@@ -552,6 +554,12 @@ export const routeDescriptors = {
     title: "Certificates",
     description: "The certificates you have earned.",
   },
+  "short-link": {
+    kind: "shell",
+    page: "extension",
+    title: "Short link",
+    description: "Opens the page a short link was made for.",
+  },
   "certificate-lookup": {
     kind: "shell",
     page: "extension",
@@ -633,6 +641,13 @@ export const routeDescriptors = {
     section: "Marketing",
     title: "Create campaign",
     description: "Write to your students by email or WhatsApp.",
+  },
+  "marketing-links": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Links",
+    description: "Short links to share, and what came of them.",
   },
   "marketing-analytics": {
     kind: "shell",
@@ -761,6 +776,7 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   "coupon-edit": "/coupons/:couponId",
   marketing: "/marketing",
   "marketing-new": "/marketing/new",
+  "marketing-links": "/marketing/links",
   "marketing-analytics": "/marketing/analytics",
   "marketing-templates": "/marketing/templates",
   "marketing-template": "/marketing/templates/:templateId",
@@ -848,6 +864,7 @@ const canonicalPathsByRouteId = {
   "coupon-edit": "/coupons/:couponId",
   marketing: "/marketing",
   "marketing-new": "/marketing/new",
+  "marketing-links": "/marketing/links",
   "marketing-analytics": "/marketing/analytics",
   "marketing-templates": "/marketing/templates",
   "marketing-template": "/marketing/templates/:templateId",
@@ -1156,7 +1173,7 @@ export const getEffectiveRouteId = (
   }
 
   if (routeId === "tasks") {
-    return /^\/tasks(?:\/\d{1,18})?$/.test(normalizedPath)
+    return /^\/tasks(?:\/(?:\d{1,18}|new))?$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }
@@ -1236,6 +1253,7 @@ export const getRouteDescriptor = (
     ? {
         kind: "shell",
         page: "extension",
+        fromPlugin: true,
         title: extensionPage.title,
         description: extensionPage.description,
       }

@@ -1,8 +1,8 @@
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
-import { useEffect, useId, useRef } from "react";
+import { useId, useRef } from "react";
 import { createPortal } from "react-dom";
 
-import { useBackDismiss } from "../navigation/useBackDismiss";
+import { useModalLayer } from "../components/layers/useModalLayer";
 import { MyFiles } from "./MyFiles";
 import { StorageSpaceSummary } from "./StorageSpaceSummary";
 
@@ -16,20 +16,7 @@ import { StorageSpaceSummary } from "./StorageSpaceSummary";
 export function MyFilesSheet({ onClose }: { onClose: () => void }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
-  useBackDismiss({ open: true, onDismiss: onClose });
-
-  useEffect(() => {
-    panelRef.current?.focus({ preventScroll: true });
-    const onKey = (event: KeyboardEvent) => {
-      // A dialog or preview over it closes first (they take Esc).
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      const target = event.target instanceof Node ? event.target : null;
-      if (target && !panelRef.current?.contains(target)) return;
-      onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useModalLayer(panelRef, onClose);
 
   return createPortal(
     <div className="fixed inset-0 z-1100 flex justify-end">

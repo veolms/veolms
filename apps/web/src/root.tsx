@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -95,6 +96,7 @@ import {
 import { AuthPageFrame } from "./auth/AuthPageFrame";
 import { GlobalGoogleOneTap } from "./auth/GoogleOneTap";
 import { AnalyticsPageViews } from "./lib/AnalyticsPageViews";
+import { VisitCapture } from "./campaign/VisitCapture";
 import { AnalyticsIdentity } from "./lib/AnalyticsIdentity";
 import { NotificationTapHandler } from "./notifications/NotificationTapHandler";
 import { SystemBarsSync } from "./system-bars/SystemBarsSync";
@@ -178,6 +180,14 @@ const DEFAULT_ROOT_ATTRIBUTES: Record<string, string> = {
   "data-tab-navigation": "false",
 };
 
+// Marks a mounted page puts on the root and takes off as it closes. No head
+// script sets them, so the snapshot never takes them: after a crash on such a
+// page, the new Layout would otherwise write the mark back for good.
+const PAGE_OWNED_ATTRIBUTES = new Set([
+  "data-chat-page",
+  "data-course-wizard-active",
+]);
+
 type InitialLayoutDomState = {
   rootAttributes: Record<string, string>;
   rootStyle: Record<string, string>;
@@ -210,6 +220,7 @@ const getInitialLayoutDomState = (): InitialLayoutDomState => {
       }
       continue;
     }
+    if (PAGE_OWNED_ATTRIBUTES.has(attribute.name)) continue;
     rootAttributes[attribute.name === "class" ? "className" : attribute.name] =
       attribute.value;
   }
@@ -245,7 +256,13 @@ export function Layout({ children }: LayoutProps) {
   // The preference scripts run before hydration so they can prevent visual
   // flashes. Snapshot the already-mutated document into React's first render;
   // the server uses the deterministic defaults above.
-  const initialLayoutDomState = getInitialLayoutDomState();
+  //
+  // Once, never again. Pages mark the root while they are open (Chats takes
+  // the page's padding off with `data-chat-page`). Read again in the render
+  // that leaves such a page, the mark was still there, and React wrote it
+  // back after the page had removed it: Home and Discussions then had no
+  // space at their edges until a reload.
+  const [initialLayoutDomState] = useState(getInitialLayoutDomState);
 
   return (
     <html
@@ -547,23 +564,39 @@ export function ErrorBoundary() {
     () => false,
   );
 
+  // Without a connection no file loads: that is not an update.
+  const [offline] = useState(
+    () => isStaleBuild && typeof navigator !== "undefined" && !navigator.onLine,
+  );
+
   useEffect(() => {
-    if (isStaleBuild && !uploading) reloadOnceForNewBuild();
+    if (!isStaleBuild || uploading) return undefined;
+    // Does nothing while offline: then it waits for the connection.
+    const reload = () => void reloadOnceForNewBuild();
+    reload();
+    window.addEventListener("online", reload);
+    return () => window.removeEventListener("online", reload);
   }, [isStaleBuild, uploading]);
 
   const isNotFound = isRouteErrorResponse(error) && error.status === 404;
   const title = isNotFound
     ? "Page not found"
-    : isStaleBuild
-      ? "A new version is available"
-      : "Something went wrong";
+    : offline
+      ? "You're offline"
+      : isStaleBuild
+        ? "A new version is available"
+        : "Something went wrong";
   const message = isNotFound
     ? "The page you were looking for does not exist or has moved."
-    : isStaleBuild
+    : offline
       ? uploading
-        ? "This tab was open during an update. Your video uploads are still running; this page reloads when they finish."
-        : "This tab was open during an update. Reload to continue."
-      : "This screen could not be shown. Reloading usually fixes it; your saved work is not affected.";
+        ? "This page needs a connection to open. Your video uploads are still running; this page reloads when they finish."
+        : "This page needs a connection to open. Reload once you're back online."
+      : isStaleBuild
+        ? uploading
+          ? "This tab was open during an update. Your video uploads are still running; this page reloads when they finish."
+          : "This tab was open during an update. Reload to continue."
+        : "This screen could not be shown. Reloading usually fixes it; your saved work is not affected.";
 
   return (
     <main className="grid min-h-dvh place-items-center bg-(--canvas) px-6 text-(--text)">
@@ -607,6 +640,7 @@ export default function Root() {
         <GlobalGoogleOneTap />
         <AnalyticsPageViews />
         <AnalyticsIdentity />
+        <VisitCapture />
         <PushDeviceRegistration />
         <NotificationTapHandler />
         <SystemBarsSync />

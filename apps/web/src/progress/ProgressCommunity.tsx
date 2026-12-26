@@ -37,7 +37,7 @@ function LearnerRow({
               {entry.learner.name}
             </strong>
             {entry.isYou ? (
-              <span className="shrink-0 rounded-full bg-(--accent)/12 px-2 py-0.5 text-[0.65rem] font-semibold text-(--accent)">
+              <span className="shrink-0 rounded-full bg-(--accent)/12 px-2 py-0.5 text-[0.65rem] font-semibold text-(--accent-ink,var(--accent))">
                 You
               </span>
             ) : null}

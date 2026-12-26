@@ -64,15 +64,13 @@ export function ProgressSharingSwitch({
         aria-describedby="progress-sharing-note"
         onClick={toggle}
         className={`relative inline-flex h-6 w-10.5 shrink-0 cursor-pointer items-center rounded-full p-0.75 transition-[background-color,box-shadow] duration-150 hover:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_16%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) ${
-          checked
-            ? "bg-(--accent)"
-            : "bg-[color-mix(in_srgb,var(--text)_28%,var(--surface))]"
+          checked ? "bg-(--accent)" : "bg-(--switch-off-track)"
         }`}
       >
         <span
           aria-hidden="true"
-          className={`block size-4.5 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.28)] transition-transform duration-150 ease-out motion-reduce:transition-none ${
-            checked ? "translate-x-4.5" : ""
+          className={`block size-4.5 rounded-full shadow-[0_1px_3px_rgb(0_0_0/0.28)] transition-transform duration-150 ease-out motion-reduce:transition-none ${
+            checked ? "translate-x-4.5 bg-(--on-accent)" : "bg-white"
           }`}
         />
       </button>

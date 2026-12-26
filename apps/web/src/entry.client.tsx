@@ -6,6 +6,7 @@ import { prepareDocumentForHydration } from "./bootstrap/documentHydration";
 import { clearOversizedCookies } from "./bootstrap/oversizedCookies";
 import "./shell/embedMode";
 import { markAppStarted } from "./bootstrap/bootWatchdog";
+import { handAddressDownFromLayers } from "./navigation/useBackDismiss";
 import {
   loginDialogBody,
   preloadPrerenderedBodies,
@@ -19,6 +20,9 @@ markAppStarted();
 // Before the first API call: an overgrown cookie jar made every call fail
 // (see bootstrap/oversizedCookies.ts).
 clearOversizedCookies();
+
+// Before the router listens to Back (see navigation/useBackDismiss.ts).
+handAddressDownFromLayers();
 
 const hydrateApplication = () => {
   // Extensions such as Dark Mode mutate the SSR document at document_start

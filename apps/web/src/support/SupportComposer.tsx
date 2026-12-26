@@ -51,6 +51,7 @@ export function SupportComposer({
   actions,
   allowAttach = true,
   className = "",
+  onSend,
 }: {
   state: SupportDraftState;
   documentId: string;
@@ -64,6 +65,12 @@ export function SupportComposer({
   /** False when only the text can change (editing a sent message). */
   allowAttach?: boolean;
   className?: string;
+  /**
+   * What the send button does, for a message box: Enter then does it too,
+   * Shift+Enter adds a line, as in the comment box under a video. Left out
+   * for long text (a new report, a task's details), where Enter is a line.
+   */
+  onSend?: () => void;
 }) {
   const [editor, setEditor] = useState<DiscussionEditorController | null>(null);
   const [formatting, setFormatting] = useState(EMPTY_FORMATTING_STATE);
@@ -78,7 +85,11 @@ export function SupportComposer({
     >
       <div className="px-1 pt-1">
         <DiscussionEditor
-          documentId={documentId}
+          documentId={
+            state.restoreToken === 0
+              ? documentId
+              : `${documentId}-restored-${state.restoreToken}`
+          }
           resetToken={state.resetToken}
           value={state.draft}
           label={label}
@@ -92,6 +103,7 @@ export function SupportComposer({
           onControllerChange={setEditor}
           onFormattingStateChange={setFormatting}
           onAttachmentError={setAttachmentError}
+          onSubmitShortcut={onSend}
           onAttachmentSelected={(attachment) => {
             setAttachmentError(null);
             state.addAttachment(attachment);
@@ -312,7 +324,7 @@ function AttachmentPreview({ item }: { item: SupportDraftAttachment }) {
     ? (item.fileName.split(".").pop() ?? "").slice(0, 5).toUpperCase()
     : "FILE";
   return (
-    <span className="flex size-full flex-col items-center justify-center gap-1 text-(--accent)">
+    <span className="flex size-full flex-col items-center justify-center gap-1 text-(--accent-ink,var(--accent))">
       <FileText size={24} weight="duotone" aria-hidden="true" />
       <span className="text-[0.62rem] font-bold tracking-wide text-(--muted)">
         {extension}

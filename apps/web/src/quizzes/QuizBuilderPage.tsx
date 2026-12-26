@@ -1,31 +1,23 @@
-import { lazy, Suspense, useMemo, useState } from "react";
+import { LoadError } from "../components/LoadError";
+import { useMemo, useState } from "react";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { PuzzlePieceIcon as PuzzlePiece } from "@phosphor-icons/react/PuzzlePiece";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 
-import { EditorDraftsProvider, KeptWorkNotice } from "../editing/drafts";
 import { useMyCourses } from "../services/courses";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
-import { QuizAuthoringLoadingSkeleton } from "./QuizAuthoringLoadingSkeleton";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 
-const QuizAuthoringPanel = lazy(() =>
-  import("./QuizAuthoringPanel").then((module) => ({
-    default: module.QuizAuthoringPanel,
-  })),
-);
-
 interface Props {
-  quizId?: string;
   onNavigatePage?: (destination: string) => void;
 }
 
-export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
-  const coursesQuery = useMyCourses({ enabled: !quizId });
+export function QuizBuilderPage({ onNavigatePage }: Props) {
+  const coursesQuery = useMyCourses();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
 
@@ -46,33 +38,6 @@ export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
       `/courses/create?edit=${encodeURIComponent(courseId)}&tab=curriculum`,
     );
   };
-
-  if (quizId) {
-    // This page has no course or lesson of its own: what is typed here is
-    // kept under the quiz, as a page of its own.
-    return (
-      <EditorDraftsProvider
-        key={quizId}
-        page="lesson"
-        courseId="quizzes"
-        lessonId={quizId}
-      >
-        <main
-          data-quiz-surface=""
-          className="mx-auto w-full max-w-[1320px] px-0 py-0.5 sm:px-4 sm:py-6 lg:px-8"
-        >
-          <KeptWorkNotice thing="quiz" />
-          <Suspense fallback={<QuizAuthoringLoadingSkeleton />}>
-            <QuizAuthoringPanel
-              saveMode="self"
-              initialQuizId={quizId}
-              onBack={() => onNavigatePage?.("/quizzes")}
-            />
-          </Suspense>
-        </main>
-      </EditorDraftsProvider>
-    );
-  }
 
   return (
     <main data-quiz-surface="" className="mx-auto w-full max-w-[1800px]">
@@ -102,7 +67,7 @@ export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
       <ElevatedCard as="div" className="p-5 sm:p-7">
         <div className="flex items-center justify-between gap-4 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] pb-4 mb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] text-(--accent)">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] text-(--accent-ink,var(--accent))">
               <PuzzlePiece size={22} weight="duotone" />
             </div>
             <div>
@@ -141,9 +106,17 @@ export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
               className="min-h-48"
               size={24}
             />
+          ) : coursesQuery.isError && !coursesQuery.data ? (
+            <LoadError
+              compact
+              subject="your courses"
+              error={coursesQuery.error}
+              onRetry={() => void coursesQuery.refetch()}
+              retrying={coursesQuery.isFetching}
+            />
           ) : rawCourses.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 px-4 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] text-(--accent) mb-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] text-(--accent-ink,var(--accent)) mb-3">
                 <BookOpen size={24} weight="duotone" />
               </div>
               <h3 className="text-sm font-semibold text-(--text) mb-1">
@@ -190,7 +163,7 @@ export function QuizBuilderPage({ quizId, onNavigatePage }: Props) {
                       <BookOpen size={20} weight="duotone" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs sm:text-sm font-semibold text-(--text) truncate">
+                      <div className="text-xs sm:text-sm font-semibold text-(--text) break-words">
                         {course.title || "Untitled Course"}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5 text-[0.72rem] text-(--muted)">

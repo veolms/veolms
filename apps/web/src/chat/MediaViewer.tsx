@@ -2,6 +2,7 @@ import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
+import { ImageBrokenIcon as ImageBroken } from "@phosphor-icons/react/ImageBroken";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import {
   useCallback,
@@ -13,15 +14,16 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { useModalLayer } from "../components/layers/useModalLayer";
 import { useBackDismiss } from "../navigation/useBackDismiss";
-import { chatService } from "../services/chat";
+import { chatService, queuedFileId } from "../services/chat";
 import { ChatVideoFrame } from "./ChatVideoFrame";
 import { cn } from "../lib/utils";
 import { ChatAvatar } from "./ChatAvatar";
 import { ChatIconTheme } from "./ChatControls";
 import { dayLabel, formatBytes, messageTime } from "./chatFormat";
 import { CHAT_THEME } from "./chatTheme";
-import { ChatImage } from "./ChatImage";
+import { ChatImage, LOST_PHOTO, retryChatPhoto } from "./ChatImage";
 import { DocumentView } from "./FilePreview";
 import { fileTone, type ViewableMedia } from "./MessageAttachments";
 import type { BubbleContext } from "./MessageBubble";
@@ -34,6 +36,10 @@ import { useViewerSwipe } from "../components/photo-viewer/useViewerSwipe";
 import { VideoThumb } from "./VideoThumb";
 import { FullScreenLayer } from "../components/layers/FullScreenLayer";
 import { markDrawerOpen } from "../components/ui/drawerPresence";
+
+/** A file's key on screen: a photo's is the same before and after sending. */
+const mediaKey = (media: ViewableMedia) =>
+  media.kind === "image" ? queuedFileId(media.attachment.id) : media.url;
 
 /**
  * Full screen photos, videos and documents (WhatsApp's media viewer): the
@@ -82,6 +88,8 @@ export function MediaViewer({
   // The viewer itself: its keys, and where its bar's menus open (above it).
   const rootRef = useRef<HTMLDivElement>(null);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  // Focus in, kept in, and back afterwards; Escape and Back are its own.
+  useModalLayer(rootRef);
   const setRootRef = useCallback((node: HTMLDivElement | null) => {
     rootRef.current = node;
     setRoot(node);
@@ -119,7 +127,7 @@ export function MediaViewer({
   const zoom = usePhotoZoom(
     stageRef,
     photoRef,
-    `${index}:${item?.kind === "image" ? item.url : ""}`,
+    item?.kind === "image" ? mediaKey(item) : `${index}:`,
   );
   // A finger swipes between the files (WhatsApp); a zoomed photo pans.
   const slideRef = useRef<HTMLDivElement>(null);
@@ -172,22 +180,6 @@ export function MediaViewer({
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [index, items, onClose, onIndex]);
-
-  // Focus moves into the viewer (its keys, a screen reader's place), and
-  // back to what had it once the viewer closes, unless something else took
-  // it on the way out (the message box, after Reply).
-  useEffect(() => {
-    const before =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    rootRef.current?.focus({ preventScroll: true });
-    return () => {
-      const now = document.activeElement;
-      const lost = !now || now === document.body || !now.isConnected;
-      if (lost && before?.isConnected) before.focus({ preventScroll: true });
-    };
-  }, []);
 
   if (!item) return null;
   // Over the photo or page beside them (they come before it in the page):
@@ -352,7 +344,7 @@ export function MediaViewer({
             {item.kind === "image" ? (
               <div
                 ref={photoRef}
-                key={item.url}
+                key={mediaKey(item)}
                 className="flex size-full items-center justify-center"
                 // On desktop, clicks on the photo stay here and clicks on the
                 // space around it close the viewer; on phones, taps anywhere
@@ -365,8 +357,34 @@ export function MediaViewer({
                 <ChatImage
                   src={item.url}
                   alt={item.name}
+                  width={item.width}
+                  height={item.height}
+                  holdingClassName="bg-white/10"
                   className="max-h-full max-w-full object-contain select-none"
                   draggable={false}
+                  failure={
+                    <span
+                      data-photo-state="failed"
+                      className="flex flex-col items-center gap-3 px-6 text-center text-white/90"
+                    >
+                      <ImageBroken size={32} aria-hidden="true" />
+                      <span className="text-[0.95rem]">
+                        Couldn’t load this photo.
+                      </span>
+                      {item.url === LOST_PHOTO ? null : (
+                        <button
+                          type="button"
+                          className="h-10 cursor-pointer rounded-full border border-solid border-white/30 bg-transparent px-5 text-[0.88rem] font-semibold text-white hover:bg-white/10"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            retryChatPhoto(item.url);
+                          }}
+                        >
+                          Try again
+                        </button>
+                      )}
+                    </span>
+                  }
                 />
               </div>
             ) : item.kind === "video" ? (
@@ -467,7 +485,8 @@ function MediaStrip({
 }) {
   const stripRef = useRef<HTMLDivElement>(null);
   const currentRef = useRef<HTMLButtonElement>(null);
-  const currentUrl = items[index]?.url;
+  const open = items[index];
+  const openKey = open && mediaKey(open);
   const nearStart = useRef(onNearStart);
   useEffect(() => {
     nearStart.current = onNearStart;
@@ -481,20 +500,20 @@ function MediaStrip({
       inline: "center",
       behavior: "smooth",
     });
-  }, [currentUrl]);
+  }, [openKey]);
 
   // Earlier files added in front keep what you see where it was (as older
   // messages do in the chat): the strip moves by the room they took.
-  const anchor = useRef<{ url?: string; left: number }>({ left: 0 });
+  const anchor = useRef<{ key?: string; left: number }>({ left: 0 });
   useLayoutEffect(() => {
     const strip = stripRef.current;
     const current = currentRef.current;
     if (!strip || !current) return;
     const before = anchor.current;
-    if (before.url === currentUrl && current.offsetLeft !== before.left)
+    if (before.key === openKey && current.offsetLeft !== before.left)
       strip.scrollLeft += current.offsetLeft - before.left;
-    anchor.current = { url: currentUrl, left: current.offsetLeft };
-  }, [items, currentUrl]);
+    anchor.current = { key: openKey, left: current.offsetLeft };
+  }, [items, openKey]);
 
   useEffect(() => {
     const strip = stripRef.current;
@@ -532,7 +551,7 @@ function MediaStrip({
         const current = at === index;
         return (
           <button
-            key={media.url}
+            key={mediaKey(media)}
             ref={current ? currentRef : undefined}
             type="button"
             role="option"
@@ -543,7 +562,7 @@ function MediaStrip({
             className={cn(
               "relative size-14 shrink-0 cursor-pointer overflow-hidden rounded-md border-0 bg-white/10 p-0 transition-opacity sm:size-16",
               current
-                ? "opacity-100 outline-2 outline-offset-1 outline-(--accent) outline-solid"
+                ? "opacity-100 outline-2 outline-offset-1 outline-(--accent-on-dark) outline-solid"
                 : "opacity-60 hover:opacity-100",
             )}
           >

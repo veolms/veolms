@@ -2,11 +2,10 @@ import type {
   SupportTeamMember,
   SupportTicketCategory,
 } from "@veolms/contracts";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { MultiSelectFilter } from "../../components/MultiSelectFilter";
 import { SlideOverPanel } from "../../components/SlideOverPanel";
-import { useBackDismiss } from "../../navigation/useBackDismiss";
 import {
   useSetSupportRoute,
   useSupportRoutes,
@@ -31,16 +30,6 @@ export function AutoAssignPanel({ onClose }: { onClose: () => void }) {
   const routes = useSupportRoutes();
   const [error, setError] = useState<string | null>(null);
   // The panel covers the page, so Back and Esc close it.
-  useBackDismiss({ open: true, onDismiss: onClose });
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      // Esc in an open picker closes the picker only.
-      if (event.key === "Escape" && !event.defaultPrevented) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const failed = routes.error ?? team.error;
   return (
     <>

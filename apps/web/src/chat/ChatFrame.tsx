@@ -2,6 +2,7 @@ import "./chat.css";
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   type DragEvent as ReactDragEvent,
   type ReactNode,
@@ -22,6 +23,7 @@ import { useChatListWidth } from "./useChatListWidth";
  */
 export function ChatFrame({
   paneOpen,
+  swipesMessages = false,
   list,
   thread,
   onDragOver,
@@ -30,6 +32,8 @@ export function ChatFrame({
 }: {
   /** A chat is open in the right pane. */
   paneOpen: boolean;
+  /** The open chat's messages are swiped sideways (not in WhatsApp chats). */
+  swipesMessages?: boolean;
   list: ReactNode;
   thread: ReactNode;
   onDragOver?: (event: ReactDragEvent<HTMLDivElement>) => void;
@@ -38,6 +42,13 @@ export function ChatFrame({
   children?: ReactNode;
 }) {
   const areaRef = useRef<HTMLDivElement>(null);
+  // The shell's padding comes off while Chats is open (chat.css). Before the
+  // list is measured, and with no paint without it between Chats and WhatsApp.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-chat-page", "");
+    return () => root.removeAttribute("data-chat-page");
+  }, []);
   const { width: listWidth, handleProps } = useChatListWidth(areaRef);
   const prefs = useChatPrefs();
 
@@ -59,13 +70,6 @@ export function ChatFrame({
       window.removeEventListener("dragover", ignore);
       window.removeEventListener("drop", ignore);
     };
-  }, []);
-
-  // The shell's padding comes off while Chats is open (chat.css).
-  useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute("data-chat-page", "");
-    return () => root.removeAttribute("data-chat-page");
   }, []);
 
   return (
@@ -140,6 +144,11 @@ export function ChatFrame({
             paneOpen &&
               "max-[640px]:fixed max-[640px]:inset-0 max-[640px]:z-200",
           )}
+          // There a sideways swipe in the open chat is the message's (Reply,
+          // Message info): it never opens or closes the side panel.
+          {...(paneOpen && swipesMessages
+            ? { "data-sidebar-swipe-ignore": "" }
+            : {})}
         >
           {thread}
         </div>

@@ -1,6 +1,7 @@
 import { getApiError } from "../lib/api-error";
 import { useBlockedPeople, useBlockUser } from "../services/chat";
 import { ChatAvatar } from "./ChatAvatar";
+import { LoadError } from "../components/LoadError";
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
@@ -27,11 +28,15 @@ export function BlockedPeople({
       <p className="m-0 px-4 py-4 text-[0.85rem] text-(--muted)">Loading…</p>
     );
   }
-  if (blocked.isError) {
+  if (blocked.isError && !blocked.data) {
     return (
-      <p className="m-0 px-4 py-4 text-[0.85rem] text-(--muted)">
-        {getApiError(blocked.error).message}
-      </p>
+      <LoadError
+        compact
+        subject="blocked people"
+        error={blocked.error}
+        retrying={blocked.isFetching}
+        onRetry={() => void blocked.refetch()}
+      />
     );
   }
   return (

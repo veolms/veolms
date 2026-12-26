@@ -224,6 +224,8 @@ export function LessonEditWorkspace({
     LESSON_EDIT_STORAGE.list("practice"),
     LIST_STATES,
     "open",
+    // On a phone the list leaves no room for the lab beside it.
+    phone ? { forceOnLoad: "closed" } : undefined,
   );
   const practiceListId = useId();
 

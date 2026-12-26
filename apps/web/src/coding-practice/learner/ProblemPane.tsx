@@ -35,6 +35,7 @@ import {
 } from "../shared/ui";
 import { PracticeMarkdown } from "../shared/PracticeMarkdown";
 import { readOpenedHints, writeOpenedHints } from "./deviceStore";
+import { useDeviceKey } from "./useDeviceKey";
 import {
   CHECKING_TEXT,
   COULD_NOT_CHECK_TEXT,
@@ -120,10 +121,8 @@ function Disclosure({
 
 /** Topics and hints at the end of the description, as LeetCode puts them. */
 function DescriptionExtras({ lesson }: { lesson: CodingLesson }) {
-  const assignmentId = lesson.assignment.id;
-  const [opened, setOpened] = useState<string[]>(() =>
-    readOpenedHints(assignmentId),
-  );
+  const key = useDeviceKey(lesson.assignment.id);
+  const [opened, setOpened] = useState<string[]>(() => readOpenedHints(key));
   const [topicsOpen, setTopicsOpen] = useState(false);
   const failed = lesson.state.failedAttempts;
   const { hints, topics } = lesson.exercise;
@@ -132,7 +131,7 @@ function DescriptionExtras({ lesson }: { lesson: CodingLesson }) {
       ? opened.filter((item) => item !== id)
       : [...opened, id];
     setOpened(next);
-    writeOpenedHints(assignmentId, next);
+    writeOpenedHints(key, next);
   };
   if (hints.length === 0 && topics.length === 0) return null;
   return (

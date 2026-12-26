@@ -29,7 +29,12 @@ export function createHomePageController({
   async function updateSettings(
     request: FastifyRequest<{ Body: UpdateHomePageSettingsRequest }>,
   ) {
-    return await service.updateSettings(request.body, request.user?.id ?? null);
+    const { expectedUpdatedAt, ...settings } = request.body;
+    return await service.updateSettings(
+      settings,
+      request.user?.id ?? null,
+      expectedUpdatedAt,
+    );
   }
 
   async function getDiscussionList() {

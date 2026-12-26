@@ -1,3 +1,4 @@
+import { clearVisitorId } from "../../campaign-tracking/index.ts";
 import { DISPLAY_NAME_MAX_LENGTH } from "../shared/auth.constants.ts";
 import type { AuthContext } from "../shared/auth.context.ts";
 import {
@@ -134,6 +135,7 @@ export function createAuthController(context: AuthContext) {
     }
 
     clearSessionCookie(reply);
+    clearVisitorId(reply);
     return { message: "Logged out successfully" };
   }
 
