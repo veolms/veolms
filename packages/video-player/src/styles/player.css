@@ -275,12 +275,12 @@
   );
   font-variant: var(--video-player-caption-font-variant, normal);
   /* One continuous size: a phone's readability (~14.4px at 390px), held at
-     19px until 2.65% of the width passes it (~717px), so a wider player
+     19px until 2.7% of the width passes it (~704px), so a wider player
      never has smaller captions than a narrower one. */
   font-size: calc(
     var(
         --video-player-caption-base-size,
-        max(clamp(11px, 3.7cqw, 19px), clamp(6px, 2.65cqw, 40px))
+        max(clamp(11px, 3.7cqw, 19px), clamp(6px, 2.7cqw, 48px))
       ) *
       var(--video-player-subtitle-scale, 1) *
       var(--video-player-caption-font-scale, 1)
@@ -310,7 +310,7 @@
 [data-learning-mini-player]
   [data-video-player-subtitles]
   > .shaka-text-container {
-  --video-player-caption-base-size: clamp(6px, 2.65cqw, 14px);
+  --video-player-caption-base-size: clamp(6px, 2.7cqw, 48px);
 }
 
 /* YouTube caption window background (wraps the cue lines container).
@@ -320,7 +320,10 @@
    an 82% cap made a 70 letter caption three lines. */
 [data-video-player-subtitles] > .shaka-text-container > div {
   pointer-events: none;
-  background-color: var(--video-player-caption-window-bg, transparent) !important;
+  background-color: var(
+    --video-player-caption-window-bg,
+    transparent
+  ) !important;
   padding: 0.22em 0.45em;
   border-radius: 0.25em;
   max-width: min(100%, 44ch);
@@ -329,7 +332,10 @@
 }
 
 [data-video-player-subtitles] > .shaka-text-container span:not(:has(span)) {
-  background-color: var(--video-player-caption-bg, rgba(8, 8, 8, 0.75)) !important;
+  background-color: var(
+    --video-player-caption-bg,
+    rgba(8, 8, 8, 0.75)
+  ) !important;
   color: var(--video-player-caption-color, #ffffff) !important;
   font-family: inherit !important;
   font-variant: inherit !important;
