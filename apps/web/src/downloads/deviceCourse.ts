@@ -48,8 +48,8 @@ export interface DeviceCourse {
   outlined: boolean;
   rows: ReadonlyMap<number, DeviceLessonRow>;
   copies: readonly OfflineLesson[];
-  /** The kept lesson to play, when one plays. */
-  playNumber: number | null;
+  /** The lesson pressing the course opens. */
+  playNumber: number;
 }
 
 export function asCourseOverview(
@@ -161,7 +161,11 @@ export function buildDeviceCourse(
   const chosen =
     playable.find((row) => row.openNumber === saved.lastLesson) ??
     playable.find((row) => !row.done) ??
-    playable[0];
+    playable[0] ??
+    // None plays: the first kept one, whose page says why.
+    [...rows.values()]
+      .filter((row) => row.copy)
+      .sort((a, b) => a.number - b.number)[0];
 
   return {
     slug,
@@ -189,6 +193,6 @@ export function buildDeviceCourse(
     outlined: overview !== null,
     rows,
     copies,
-    playNumber: chosen?.openNumber ?? null,
+    playNumber: chosen?.openNumber ?? copies[0]?.lessonNumber ?? 1,
   };
 }
