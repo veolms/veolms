@@ -87,7 +87,7 @@ describe("quiz in the manifest", () => {
     }
   });
 
-  it("a quiz has its own panel tab, called Quiz, and the Lab tab steps aside while it is open", () => {
+  it("the Lab view is on the right, and a quiz keeps its own panel tab, called Quiz", () => {
     for (const [m, own] of [
       [pro, "procodrr"],
       [veo, "veolms"],
@@ -95,16 +95,28 @@ describe("quiz in the manifest", () => {
       // VS Code labels a panel tab with its container's title and never with the view's, so the quiz needs a container of its own.
       assert.deepEqual(
         m.contributes.viewsContainers.panel.map((c: any) => c.title),
-        ["Lab", "Quiz"],
+        ["Quiz"],
       );
-      const [lab] = m.contributes.views[`${own}-focus`];
+      assert.deepEqual(
+        m.contributes.viewsContainers.secondarySidebar.map((c: any) => [
+          c.id,
+          c.title,
+        ]),
+        [[`${own}-focus`, "Lab"]],
+      );
+      const [lab, room] = m.contributes.views[`${own}-focus`];
+      assert.deepEqual(room, {
+        id: `${own}.room`,
+        name: "Making room",
+        when: `${own}.makingRoom`,
+      });
       const [quiz, ...more] = m.contributes.views[`${own}-quiz`];
       assert.equal(more.length, 0);
       assert.equal(quiz.id, `${own}.quizStrip`);
       assert.equal(quiz.name, "Quiz");
       assert.equal(quiz.when, `${own}.inQuiz`);
       assert.equal(lab.id, `${own}.strip`);
-      assert.equal(lab.when, `${own}.inLab && !${own}.inQuiz`);
+      assert.equal(lab.when, `!${own}.paused`);
     }
   });
 });

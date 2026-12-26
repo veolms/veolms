@@ -7,7 +7,7 @@
   "publisher": "veolms",
   "license": "AGPL-3.0-only",
   "engines": {
-    "vscode": "^1.93.0"
+    "vscode": "^1.106.0"
   },
   "categories": [
     "Education"
@@ -41,12 +41,14 @@
           "icon": "media/veolms.svg"
         }
       ],
-      "panel": [
+      "secondarySidebar": [
         {
           "id": "veolms-focus",
           "title": "Lab",
           "icon": "media/veolms.svg"
-        },
+        }
+      ],
+      "panel": [
         {
           "id": "veolms-quiz",
           "title": "Quiz",
@@ -60,7 +62,12 @@
           "id": "veolms.strip",
           "name": "Lab",
           "type": "webview",
-          "when": "veolms.inLab && !veolms.inQuiz"
+          "when": "!veolms.paused"
+        },
+        {
+          "id": "veolms.room",
+          "name": "Making room",
+          "when": "veolms.makingRoom"
         }
       ],
       "veolms-quiz": [
@@ -481,7 +488,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.0",
-    "@types/vscode": "~1.93.0",
+    "@types/vscode": "~1.106.0",
     "@veolms/contracts": "workspace:*",
     "@veolms/code-checker": "workspace:*",
     "@veolms/lesson-notes": "workspace:*",

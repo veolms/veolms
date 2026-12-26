@@ -156,8 +156,8 @@ describe("display name", () => {
 
 describe("icons", () => {
   it("shows each build's own logo in the side bar and the panels", () => {
-    for (const c of ["activitybar", "panel"] as const) {
-      // The panel has two containers (Lab and Quiz): both wear the logo.
+    for (const c of ["activitybar", "panel", "secondarySidebar"] as const) {
+      // The Lab (right) and Quiz (panel) containers wear the logo too.
       for (const box of pro.contributes.viewsContainers[c])
         assert.equal(box.icon, "media/procodrr.svg");
       for (const box of veo.contributes.viewsContainers[c])
@@ -191,6 +191,9 @@ describe("icons", () => {
       const paths = [
         m.contributes.viewsContainers.activitybar[0].icon,
         ...m.contributes.viewsContainers.panel.map((c: any) => c.icon),
+        ...m.contributes.viewsContainers.secondarySidebar.map(
+          (c: any) => c.icon,
+        ),
         ...(m.icon ? [m.icon] : []),
       ];
       for (const path of paths)

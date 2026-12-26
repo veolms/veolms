@@ -208,6 +208,28 @@ describe("a jump to a line in a file that is gone", () => {
   });
 });
 
+describe("the Lab panel on the right", () => {
+  it("gives the size its page sent, and waits for one that is not there yet", async () => {
+    const t = await panel();
+    const first = t.strip.size();
+    t.press({ type: "size", width: "wide", windowWidth: 1452 });
+    t.press({ type: "size", width: 290, windowWidth: 1452 });
+    assert.deepEqual(await first, { width: 290, windowWidth: 1452 });
+    t.press({ type: "size", width: 650, windowWidth: 1452 });
+    await settle();
+    assert.deepEqual(await t.strip.size(), { width: 650, windowWidth: 1452 });
+  });
+
+  it("is still drawn while a quiz is open: it has its own place", async () => {
+    const t = await panel();
+    t.webview.html = "";
+    t.strip.showQuiz({ kind: "message", text: "Opening" } as never, () => {});
+    t.strip.redraw();
+    await settle();
+    assert.match(t.webview.html, /Sum/);
+  });
+});
+
 describe("the panel's height for a quiz", () => {
   const taller = "workbench.action.decreaseViewHeight";
   const shorter = "workbench.action.increaseViewHeight";

@@ -15,6 +15,7 @@ import { checkRows } from "./check-rows.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { columnOf } from "./focus-mode.ts";
 import { growSteps, isReading, STEP } from "./quiz-fit.ts";
+import type { Size } from "./lab-width.ts";
 import { createHelp, createNote, type fetchAnswer } from "./lab-answer.ts";
 import { labPassed } from "./lab-help.ts";
 import { META_DIR } from "./lab-layout.ts";
@@ -39,6 +40,7 @@ import {
   attemptItem,
   parseStripMessage,
   plainTask,
+  SIZE_SCRIPT,
   stripHtml,
 } from "./strip-html.ts";
 import type { TipId, Tips } from "./tips.ts";
@@ -79,7 +81,7 @@ export interface StripDeps {
 
 export const TASK_SCHEME = `${FLAVOUR.name}-task`;
 
-/** The small view in the panel area: task, Run & check, score, attempts. */
+/** The Lab view on the right: task, Run & check, score, attempts. A quiz has its own view in the panel area. */
 export function createStripView(deps: StripDeps) {
   let view: vscode.WebviewView | undefined;
   // A quiz has a panel tab of its own: VS Code titles a tab by its container, so the Lab tab cannot say Quiz.
@@ -120,7 +122,10 @@ export function createStripView(deps: StripDeps) {
     api: deps.api,
     changed: () => void render(),
   });
-  // While a quiz is open its tab shows it and the lab's tab is gone; the quiz view owns the model.
+  // The Lab page's newest width, and who is waiting for the first one.
+  let pageSize: Size | undefined;
+  const sizeWaiting = new Set<(size: Size) => void>();
+  // The quiz view owns the model while a quiz is open.
   let quiz:
     { model: QuizStripModel; send(m: QuizStripMessage): void } | undefined;
 
@@ -198,15 +203,16 @@ export function createStripView(deps: StripDeps) {
   // Each lab render takes a number: one that finds a newer render started (or another lab on screen) when its waits end draws nothing.
   let renderGen = 0;
 
-  /** The lab page. With a quiz on screen it does nothing: the lab's tab is gone. */
+  /** The lab page. */
   async function render(): Promise<void> {
-    if (quiz || !view) return;
+    if (!view) return;
     const webview = view.webview;
     const cur = current;
     const mine = ++renderGen;
     if (!cur) {
       tipShown = undefined;
-      webview.html = `<!doctype html><html><body style="font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-descriptionForeground);padding:16px">Open a lab file to see its task.</body></html>`;
+      const nonce = deps.nonce();
+      webview.html = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'"><style nonce="${nonce}">body{font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-descriptionForeground);padding:16px}</style></head><body>Open a lab file to see its task.<script nonce="${nonce}">const vs=acquireVsCodeApi();${SIZE_SCRIPT}</script></body></html>`;
       return;
     }
     const suite: LabSuite | undefined = await deps.suites.read(cur.labKey);
@@ -359,6 +365,14 @@ export function createStripView(deps: StripDeps) {
   }
 
   async function handle(raw: unknown): Promise<void> {
+    // Sent by every page, also one with no lab on it.
+    const sent = parseStripMessage(raw, [], 0);
+    if (sent?.type === "size") {
+      pageSize = { width: sent.width, windowWidth: sent.windowWidth };
+      for (const tell of sizeWaiting) tell(pageSize);
+      sizeWaiting.clear();
+      return;
+    }
     if (!current) return;
     const known = (await deps.attempts.list(current.labKey)).map((a) => a.n);
     const run = runStates.get(current.labKey);
@@ -616,6 +630,21 @@ export function createStripView(deps: StripDeps) {
   return {
     retarget,
     pickAttempt,
+    /** The Lab page's width; a page still loading is waited for, two seconds at most. */
+    size(): Promise<Size | undefined> {
+      if (pageSize) return Promise.resolve(pageSize);
+      return new Promise((done) => {
+        const tell = (size: Size | undefined) => {
+          clearTimeout(timer);
+          done(size);
+        };
+        const timer = setTimeout(() => {
+          sizeWaiting.delete(tell);
+          tell(undefined);
+        }, 2000);
+        sizeWaiting.add(tell);
+      });
+    },
     redraw: () => void render(),
     /** Whether the run starting now was pressed in the panel, so the keyboard is there. Asked once per run. */
     pressedRun(): boolean {
@@ -643,7 +672,7 @@ export function createStripView(deps: StripDeps) {
       questionShown = shown;
       renderQuiz();
     },
-    /** Back to the lab strip. */
+    /** The quiz is over. */
     endQuiz(): void {
       if (!quiz) return;
       quiz = undefined;

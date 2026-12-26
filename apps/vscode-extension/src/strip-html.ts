@@ -251,7 +251,11 @@ if(on){const b=[...document.querySelectorAll("button[data-type]")].find(x=>x.dat
 const who=document.querySelector(".who")?.textContent;
 if(who!==(vs.getState()||{}).who){set({who});scrollTo(0,1)}`;
 
+/** Says, once per page load, how wide the panel and the window are (inside a webview only outerWidth is the whole window's). */
+export const SIZE_SCRIPT = `vs.postMessage({type:"size",width:window.innerWidth,windowWidth:window.outerWidth});`;
+
 const SCRIPT = `const vs=acquireVsCodeApi();
+${SIZE_SCRIPT}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-type]");if(!b||b.disabled)return;const m={type:b.dataset.type};if(b.dataset.n)m.n=Number(b.dataset.n);vs.postMessage(m)});
 const q=i=>document.getElementById(i);
 // Ctrl+Enter from anywhere else in the page runs the check and leaves the keyboard here; the boxes below stop it before it gets this far.
@@ -669,7 +673,8 @@ export type StripMessage =
   | { type: "send"; input: RequestInput }
   | { type: "draft"; input: RequestInput; open?: boolean }
   /** A send the box cannot make (bad path, too much text): the strip says why. */
-  | { type: "refused" };
+  | { type: "refused" }
+  | { type: "size"; width: number; windowWidth: number };
 
 /** A message from the strip, or undefined when it is not one we sent (or names an attempt or a row that does not exist). */
 export function parseStripMessage(
@@ -678,8 +683,10 @@ export function parseStripMessage(
   rows: number,
 ): StripMessage | undefined {
   if (typeof m !== "object" || m === null) return undefined;
-  const { type, n, input, open, text } = m as {
+  const { type, n, input, open, text, width, windowWidth } = m as {
     type?: unknown;
+    width?: unknown;
+    windowWidth?: unknown;
     text?: unknown;
     n?: unknown;
     input?: unknown;
@@ -715,6 +722,10 @@ export function parseStripMessage(
     type === "askOpen"
   )
     return { type };
+  if (type === "size")
+    return Number.isFinite(width) && Number.isFinite(windowWidth)
+      ? { type, width: width as number, windowWidth: windowWidth as number }
+      : undefined;
   if (type === "askText")
     return typeof text === "string" && text.length <= ASK_LIMIT
       ? { type, text }

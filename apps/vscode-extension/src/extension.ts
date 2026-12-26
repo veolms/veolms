@@ -16,6 +16,7 @@ import { createMarksPort } from "./check-marks-port.ts";
 import { createCheckTerminal, type TerminalLab } from "./check-terminal.ts";
 import { columnOf, restoreFocusLeftOver } from "./focus-mode.ts";
 import { createLazyTerminal } from "./lazy-terminal.ts";
+import { createLabWidth, createShowStrip } from "./lab-width.ts";
 import { createMyServer, type MyServer } from "./my-server.ts";
 import { freePort } from "./run-check.ts";
 import { createAuth } from "./auth.ts";
@@ -476,13 +477,25 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
     onRefused: async (labKey, attemptId, author) =>
       (await labsRef.labs?.refused(labKey, attemptId, author)) ?? false,
   });
-  /** The Lab panel comes up, and the keyboard goes back to the code. */
-  const showStrip = async () => {
-    await vscode.commands.executeCommand(`${id("strip")}.focus`);
-    await vscode.commands.executeCommand(
-      "workbench.action.focusActiveEditorGroup",
-    );
-  };
+  const run = (command: string, ...args: unknown[]) =>
+    vscode.commands.executeCommand(command, ...args);
+  const labWidth = createLabWidth({
+    state: context.globalState,
+    run,
+    log: (line) => output.appendLine(line),
+  });
+  const showStrip = createShowStrip({
+    run,
+    size: () => strip.size(),
+    widen: (size) => labWidth.widen(size),
+  });
+  // The small view "Increase Current View Size" is pressed on (see lab-width.ts). It shows nothing.
+  context.subscriptions.push(
+    vscode.window.registerTreeDataProvider<vscode.TreeItem>(id("room"), {
+      getChildren: () => [],
+      getTreeItem: (item) => item,
+    }),
+  );
   /** A run is quiet, so its lab comes into view: the Lab panel follows the active file. */
   const revealLab = async (entryFile: string) => {
     // Pressed in the panel itself: it is on screen, and the keyboard stays there.

@@ -103,6 +103,7 @@ function page(model: StripModel, state: Record<string, unknown> = {}) {
     listeners[name]?.forEach((l) => l(e));
   const script = /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(html)![1]!;
   runInNewContext(script, {
+    window: { innerWidth: 290, outerWidth: 1452 },
     clearTimeout,
     setTimeout,
     acquireVsCodeApi: () => ({
@@ -151,10 +152,23 @@ function page(model: StripModel, state: Record<string, unknown> = {}) {
     fire,
     button,
     buttons,
-    posted: () => JSON.parse(JSON.stringify(posted)) as { type: string }[],
+    /** What the learner's presses sent: the size each page sends on load is left out. */
+    posted: () =>
+      (JSON.parse(JSON.stringify(posted)) as { type: string }[]).filter(
+        (m) => m.type !== "size",
+      ),
+    loaded: () => JSON.parse(JSON.stringify(posted)) as { type: string }[],
     state: () => kept,
   };
 }
+
+describe("lab strip page script: on load", () => {
+  it("says once how wide the panel and the window are", () => {
+    assert.deepEqual(page(base()).loaded(), [
+      { type: "size", width: 290, windowWidth: 1452 },
+    ]);
+  });
+});
 
 describe("lab strip page script: keys in the request box", () => {
   const withBox = () => page(base({ request }));

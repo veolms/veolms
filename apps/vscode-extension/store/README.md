@@ -37,7 +37,7 @@ Your code runs on your own computer. The extension does not read or send your ot
 ## What you need
 
 - A ProCodrr account with a course that has labs, quizzes or notes
-- VS Code 1.93 or newer
+- VS Code 1.106 or newer
 - Node.js is good to have. Without it, keep VS Code up to date: TypeScript labs need a recent one
 
 VS Code counts as one of the devices you can be signed in on. If something does not work, write to us from [Support](https://procodrr.com/support).
