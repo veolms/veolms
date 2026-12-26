@@ -61,11 +61,10 @@ export function StudentChoiceFilter<Id extends string>({
       trigger={
         <>
           {buttonLeading}
-          {buttonText ? (
-            <span title={buttonText} className="truncate">
-              {buttonText}
-            </span>
-          ) : null}
+          {/* Also when empty: in the filter window the last one stands right. */}
+          <span title={buttonText || undefined} className="truncate">
+            {buttonText}
+          </span>
         </>
       }
       triggerClassName={triggerClassName}
