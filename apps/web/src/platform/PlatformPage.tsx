@@ -134,11 +134,14 @@ export function PlatformPage({
 }: PlatformPageProps) {
   if (!canManage) return <AccessDenied onNavigatePage={onNavigatePage} />;
   return (
-    <PlatformSettings
-      tab={tab}
-      onNavigatePage={onNavigatePage}
-      setNotice={setNotice}
-    />
+    <>
+      <StatusBarBand />
+      <PlatformSettings
+        tab={tab}
+        onNavigatePage={onNavigatePage}
+        setNotice={setNotice}
+      />
+    </>
   );
 }
 
@@ -258,7 +261,6 @@ function PlatformSettings({
 
   return (
     <div className="settings-page" aria-labelledby="platform-page-title">
-      <StatusBarBand />
       {/* As in Settings, only the tabs stay pinned; the heading scrolls
           away, so the header takes no box of its own. */}
       <header className="settings-page__topbar contents!">

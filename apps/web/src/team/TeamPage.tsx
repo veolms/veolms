@@ -4,10 +4,10 @@ import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/Shield
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
-import { StatusBarBand } from "../components/StatusBarBand";
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
 import type { NavigateTo } from "../routing/navigation";
 import { useTeamRoles } from "../services/team";
