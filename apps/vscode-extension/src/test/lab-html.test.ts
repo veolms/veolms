@@ -562,7 +562,8 @@ describe("lab html: Help", () => {
 
   it("a lab without hints says so", () => {
     assert.match(help(), /This lab has no hints\./);
-    assert.match(pane(html(), "help"), /This lab has no hints\./);
+    // Not known yet (the checks have not been read) is not "no hints".
+    assert.doesNotMatch(pane(html(), "help"), /no hints/);
   });
 
   it("the answer button follows its state, word for word", () => {

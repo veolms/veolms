@@ -143,7 +143,9 @@ function helpPane(m: LabModel): string {
         : `<div class="card hint-card">${svg("signpost", 26, "hint")}<div><b>Hint ${h.n}</b><p class="sec pre">${esc(plainTask(h.body, Infinity))}</p></div></div>`,
     )
     .join("");
-  return `<div class="col">${hints.length ? title("Stuck? Start with a hint") + list : "<p>This lab has no hints.</p>"}${answerRow(m)}${askPart(m.ask)}</div>`;
+  // Without `help` the lab's checks are not read yet, so nothing is known about hints.
+  const none = m.help ? "<p>This lab has no hints.</p>" : "";
+  return `<div class="col">${hints.length ? title("Stuck? Start with a hint") + list : none}${answerRow(m)}${askPart(m.ask)}</div>`;
 }
 
 /** One try: a press opens its checks and the way to see its code. */

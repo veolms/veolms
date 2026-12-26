@@ -72,6 +72,7 @@ h2.t{font-size:25px;line-height:1.25;letter-spacing:-.02em}
 .want{color:#5fe0b0}
 .got{color:#ff8a8d}
 .acts{display:flex;gap:10px;flex-wrap:wrap}
+.acts>.btn{max-width:100%;white-space:normal;text-align:center;padding-block:8px}
 .bits{display:flex;gap:5px}
 .bits i{flex:1;height:7px;border-radius:4px;background:#3a3a3f}
 .bits .y{background:var(--pass)}
@@ -116,7 +117,7 @@ textarea.i{resize:vertical}
 .address{display:flex;gap:10px}
 .address select{width:104px}
 .address input{flex:1}
-#top h3{font-size:16px;margin-bottom:8px}
+[data-pane=server] h3{font-size:16px;margin-bottom:8px}
 #reply{max-height:14em;overflow:auto}
 .lab-tone{color:var(--lab)}
 .talk{color:#f08bb4}
