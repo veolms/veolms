@@ -27,7 +27,6 @@ async function preload() {
     load(),
     import("../lesson-notes/reader/NotesStage"),
     import("../learning/note-doc/NoteDocBody"),
-    import("../lesson-notes/blocks/drawNoteFormula"),
     import("../components/code/shikiTokens").then((code) =>
       code.preloadCodeColours(),
     ),
