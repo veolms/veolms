@@ -679,6 +679,36 @@ test("reverting over unsaved text asks first, and is painted when the editor was
   await expect.poll(accent).toBe(ACCENT);
 });
 
+test("a revert that is refused shows why, with 'Load latest' in reach", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("history_refused");
+  await applyJourneySettings(page, ACCENT);
+  await expectSettingsJsonEditor(page);
+  await page.route("**/v1/settings/apply", (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: false,
+        error: {
+          code: "SETTINGS_CONFLICT",
+          message: "Settings changed somewhere else.",
+        },
+      }),
+    }),
+  );
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  const history = page.getByRole("dialog", { name: "Theme revision history" });
+  await history.getByRole("button", { name: "Revert", exact: true }).click();
+  await expect(history).toHaveCount(0);
+  const reason = page.getByText("Settings changed somewhere else.");
+  await expect(reason).toBeVisible();
+  await page.getByRole("button", { name: "Load latest" }).click();
+  await expect(reason).toHaveCount(0);
+});
+
 test("leaving settings.json with unsaved changes asks first, and a save still running is applied", async ({
   page,
   academy,

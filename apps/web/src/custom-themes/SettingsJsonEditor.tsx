@@ -572,6 +572,7 @@ export default function SettingsJsonEditor({
         baseRevisionRef.current ?? targetRecord?.revision ?? null;
       if (expectedRevision === null) {
         setRevertingRevisionId(null);
+        closeHistory();
         setActionError("Reload settings.json and try reverting again.");
         return;
       }
@@ -614,12 +615,13 @@ export default function SettingsJsonEditor({
             if (!isCurrentAccount(requestAccount, requestAccountGeneration)) {
               return;
             }
-            setRevertingRevisionId(null);
+            // The message and its "Load latest" are on the page under the panel.
+            closeHistory();
             setActionError(error.message);
           },
         );
     },
-    [applySettings, commitSavedRecord, isCurrentAccount],
+    [applySettings, closeHistory, commitSavedRecord, isCurrentAccount],
   );
 
   useEffect(() => {
@@ -658,6 +660,7 @@ export default function SettingsJsonEditor({
       isCurrentAccount(request.accountId, request.accountGeneration) &&
       draftGenerationRef.current === request.draftGeneration;
     if (sameRequest) {
+      closeHistory();
       setActionError(
         revisionDetailQuery.error?.message ??
           "Could not restore that revision.",
@@ -666,6 +669,7 @@ export default function SettingsJsonEditor({
     clearRevertRequest(request);
   }, [
     clearRevertRequest,
+    closeHistory,
     isCurrentAccount,
     revisionDetailQuery.error,
     revisionDetailQuery.isError,
