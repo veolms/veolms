@@ -1019,6 +1019,54 @@ test("an edit written after the reply box was used gets every letter", async ({
   await expect(replyBox(page)).not.toContainText("end");
 });
 
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("an edit is cancelled by touch, and unsaved words are asked about first", async ({
+    page,
+    academy,
+  }) => {
+    const course = await academy.createCourse();
+    const learner = await academy.signedInLearner("cancel_edit");
+    await academy.giveCourse(learner, course);
+    await postComment(page, course, "Closures keep their variables");
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "PATCH") sent.push(request.url());
+    });
+    await openLesson(page, course, 1);
+    const cancel = page.getByRole("button", { name: "Cancel editing" });
+    const question = page.getByRole("dialog", {
+      name: "Discard your unsaved changes?",
+    });
+
+    // Nothing changed: it just closes.
+    await editComment(page, "Closures keep their variables");
+    await expect(editBox(page)).toHaveAttribute("contenteditable", "true");
+    await cancel.tap();
+    await expect(editBox(page)).toHaveCount(0);
+    await expect(question).toHaveCount(0);
+
+    await editComment(page, "Closures keep their variables");
+    await typeAtEnd(page, " and more");
+    await cancel.tap();
+    await question.getByRole("button", { name: "Cancel" }).tap();
+    await expect(question).toHaveCount(0);
+    await expect(editBox(page)).toContainText("and more");
+
+    await cancel.tap();
+    await question.getByRole("button", { name: "Discard" }).tap();
+    await expect(editBox(page)).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Open discussion composer" }),
+    ).not.toContainText("and more");
+    await expect(
+      commentWith(page, "Closures keep their variables"),
+    ).not.toContainText("and more");
+    expect(sent.filter((url) => url.includes("/threads"))).toEqual([]);
+  });
+});
+
 test("a link can be added in a browser without the Popover API (Safari 16)", async ({
   page,
   academy,
