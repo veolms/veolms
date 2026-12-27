@@ -2,9 +2,7 @@ import {
   WORKSHOP_DEFAULT_TIME_ZONE,
   formatMoney,
   isOpenEndedSession,
-  type WorkshopAdminListItem,
   type WorkshopPublicState,
-  type WorkshopSessionState,
 } from "@veolms/contracts";
 
 import { elevatedCardClasses } from "../components/ElevatedCard";
