@@ -600,9 +600,12 @@ export const Composer = forwardRef<
     !staged &&
     (text.includes("\n") || (wrapAt !== null && text.length >= wrapAt));
 
-  // Speak to text and a recording take the box's place: it comes back as a
-  // new element, one line high until it is measured again.
-  const boxShown = speech.phase === "idle" && recorder.state !== "recording";
+  // Speak to text and a recording (running or waiting) take the box's place:
+  // it comes back as a new element, one line high until it is measured again.
+  const boxShown =
+    speech.phase === "idle" &&
+    recorder.state !== "recording" &&
+    !(waitingVoice && !editing && files.length === 0);
 
   // Grow with the text, up to about eight lines.
   useLayoutEffect(() => {
