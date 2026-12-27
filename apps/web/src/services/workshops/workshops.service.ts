@@ -110,11 +110,21 @@ export const workshopsService = {
 
   listRegistrants: (
     workshopId: string,
-    query: { page?: number; search?: string } = {},
+    query: {
+      page?: number;
+      search?: string;
+      /** How they came in; with `exclude`, everybody but those. */
+      sources?: readonly string[];
+      exclude?: boolean;
+    } = {},
   ): Promise<WorkshopRegistrantsResponse> => {
     const params = new URLSearchParams();
     if (query.page && query.page > 1) params.set("page", String(query.page));
     if (query.search) params.set("search", query.search);
+    if (query.sources?.length) {
+      params.set("source", query.sources.join(","));
+      if (query.exclude) params.set("sourceMode", "exclude");
+    }
     const suffix = params.size > 0 ? `?${params.toString()}` : "";
     return api.get<WorkshopRegistrantsResponse>(
       `${ADMIN_BASE}/${workshopId}/registrants${suffix}`,

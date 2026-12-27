@@ -56,11 +56,14 @@ import {
   Fact,
   FactButton,
   MenuAction,
+  noButton,
   panelButtonClasses,
   panelCardClasses,
   PanelLead,
   panelLineClasses,
+  PanelPlace,
   PanelTabs,
+  PanelWait,
   WindowButtons,
   type SayDone,
 } from "./LivePanelParts";
@@ -137,19 +140,7 @@ export function MeetingPanel({
   return (
     <>
       <SidePanelHeader
-        title={
-          <>
-            Meeting
-            {position ? (
-              <>
-                <span aria-hidden="true"> / </span>
-                <span className="font-semibold text-(--text-secondary)">
-                  {position}
-                </span>
-              </>
-            ) : null}
-          </>
-        }
+        title={<PanelPlace noun="Meeting" position={position} />}
       />
       {existing.data ? (
         <MeetingView
@@ -171,11 +162,7 @@ export function MeetingPanel({
           />
         </div>
       ) : (
-        <div className="grid gap-4 p-5" aria-hidden="true">
-          <span className="h-16 animate-pulse rounded-xl bg-(--surface-strong) motion-reduce:animate-none" />
-          <span className="h-11 animate-pulse rounded-xl bg-(--surface-strong) motion-reduce:animate-none" />
-          <span className="h-56 animate-pulse rounded-2xl bg-(--surface-strong) motion-reduce:animate-none" />
-        </div>
+        <PanelWait />
       )}
     </>
   );
@@ -208,11 +195,6 @@ function stateOf(meeting: Meeting, now: number): LiveState {
     now,
   );
 }
-
-/** Opened from the menu, so it has no button of its own on the screen. */
-const noButton = (
-  <button type="button" hidden tabIndex={-1} aria-hidden="true" />
-);
 
 function MeetingView({
   meeting,

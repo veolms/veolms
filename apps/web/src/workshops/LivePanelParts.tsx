@@ -15,6 +15,7 @@ import {
 import { handleRovingTabKeyDown } from "../accessibility/rovingTabFocus";
 import { Button } from "../components/Button";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { ToggleSwitch } from "../components/ToggleSwitch";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -174,6 +175,45 @@ const pictureWait = (
   </span>
 );
 
+/** "Meeting / 2 of 9", at the panel's top. */
+export function PanelPlace({
+  noun,
+  position,
+}: {
+  noun: string;
+  position: string | null;
+}) {
+  return (
+    <>
+      {noun}
+      {position ? (
+        <>
+          <span aria-hidden="true"> / </span>
+          <span className="font-semibold text-(--text-secondary)">
+            {position}
+          </span>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** While an item is fetched. */
+export function PanelWait() {
+  return (
+    <div className="grid gap-4 p-5" aria-hidden="true">
+      <span className="h-16 animate-pulse rounded-xl bg-(--surface-strong) motion-reduce:animate-none" />
+      <span className="h-11 animate-pulse rounded-xl bg-(--surface-strong) motion-reduce:animate-none" />
+      <span className="h-56 animate-pulse rounded-2xl bg-(--surface-strong) motion-reduce:animate-none" />
+    </div>
+  );
+}
+
+/** For a window opened from a menu: it has no button of its own on the screen. */
+export const noButton = (
+  <button type="button" hidden tabIndex={-1} aria-hidden="true" />
+);
+
 /** The panel's first line: picture, name, and whose it is. */
 export function PanelLead({
   picture,
@@ -264,6 +304,44 @@ export function PictureField({
           ),
         })}
       />
+    </div>
+  );
+}
+
+/** What is wrong with a field, beside its name. */
+export function FieldError({ children }: { children: string | null }) {
+  return (
+    <span role="alert" className="text-right text-[0.8125rem] text-rose-500">
+      {children}
+    </span>
+  );
+}
+
+/** A choice of yes or no: its name, what it does, and the switch. */
+export function SwitchLine({
+  label,
+  line,
+  checked,
+  onChange,
+}: {
+  label: string;
+  line?: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <div className="flex min-h-10 items-center justify-between gap-4">
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold text-(--text)">
+          {label}
+        </span>
+        {line ? (
+          <span className="block text-[0.8125rem]/4.5 text-(--muted)">
+            {line}
+          </span>
+        ) : null}
+      </span>
+      <ToggleSwitch checked={checked} label={label} onChange={onChange} />
     </div>
   );
 }

@@ -168,20 +168,34 @@ export function useWorkshopViewer(
   });
 }
 
+/** Who is in a workshop, a page at a time, newest first. */
 export function useWorkshopRegistrants(
-  workshopId: string | null | undefined,
-  options: { page?: number; search?: string } = {},
+  workshopId: string,
+  filters: {
+    search?: string;
+    sources?: readonly string[];
+    exclude?: boolean;
+  },
 ) {
-  const page = options.page ?? 1;
-  const search = options.search?.trim() || undefined;
-  return useQuery<WorkshopRegistrantsResponse, ApiError>({
-    queryKey: [
-      ...workshopKeys.registrants(workshopId ?? ""),
-      { page, search: search ?? "" },
-    ],
-    queryFn: () =>
-      workshopsService.listRegistrants(workshopId!, { page, search }),
-    enabled: Boolean(workshopId),
+  return useInfiniteQuery<
+    WorkshopRegistrantsResponse,
+    ApiError,
+    { pages: WorkshopRegistrantsResponse[] },
+    readonly unknown[],
+    number
+  >({
+    queryKey: [...workshopKeys.registrants(workshopId), filters],
+    queryFn: ({ pageParam }) =>
+      workshopsService.listRegistrants(workshopId, {
+        ...filters,
+        page: pageParam,
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (_last, pages, page) =>
+      pages.reduce((sum, { items }) => sum + items.length, 0) <
+      (pages.at(-1)?.total ?? 0)
+        ? page + 1
+        : undefined,
     placeholderData: keepPreviousData,
     staleTime: 15 * 1000,
   });

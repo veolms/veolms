@@ -9,7 +9,8 @@ import { StudentAvatar } from "../students/StudentAvatar";
 import { taskFieldClasses } from "../tasks/taskStyles";
 import { WindowButtons } from "./LivePanelParts";
 
-export type Person = Pick<MeetingPerson, "userId" | "name" | "avatarUrl">;
+export type Person = Pick<MeetingPerson, "userId" | "name" | "avatarUrl"> &
+  Partial<Pick<MeetingPerson, "email">>;
 
 /**
  * People to tick, found by name or email. The switches say how they hear of
@@ -50,9 +51,7 @@ export function PeoplePicker({
         (person) => !already.includes(person.userId),
       )
     : [];
-  const rows: (Person & { email?: string | null })[] = searching
-    ? found
-    : picked;
+  const rows: Person[] = searching ? found : picked;
   const id = useId();
 
   return (
@@ -99,6 +98,7 @@ export function PeoplePicker({
                           userId: person.userId,
                           name: person.name,
                           avatarUrl: person.avatarUrl,
+                          email: person.email,
                         },
                       ],
                 )

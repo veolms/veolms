@@ -46,20 +46,27 @@ const ADDRESS_NAMES = [
   ADDRESS_KEYS.status,
   ADDRESS_KEYS.search,
   ADDRESS_KEYS.tab,
+  ADDRESS_KEYS.person,
+  ADDRESS_KEYS.way,
+  ADDRESS_KEYS.exceptWay,
 ] as const;
+/** These go with the open item. */
+const NO_PART = { tab: "", pq: "", way: "", xw: "" };
 /**
  * What is over is unfolded. The page's old tabs were in the address too:
  * "past" and "cancelled" lead here, "drafts" stand in the list itself.
  */
 const EARLIER = "past";
-const EDITOR_TAB_IDS = ["details", "recordings", "attendance"] as const;
+const WORKSHOP_TABS = ["details", "people", "recordings", "edit"] as const;
 
 /** Tells an open meeting's panel from a workshop's. */
 const MEETING_PREFIX = "meeting:";
 
 // The form brings the text editor; learners share this page's code.
-const WorkshopForm = lazy(() =>
-  import("./WorkshopForm").then((module) => ({ default: module.WorkshopForm })),
+const WorkshopPanel = lazy(() =>
+  import("./WorkshopPanel").then((module) => ({
+    default: module.WorkshopPanel,
+  })),
 );
 
 export interface WorkshopsAdminPageProps {
@@ -117,14 +124,18 @@ export function WorkshopsAdminPage({
     },
     { path },
   );
-  // A new one has only its setup until it is saved.
-  const editorTab =
-    (workshopId && EDITOR_TAB_IDS.find((value) => value === address.tab)) ||
-    "details";
+  const workshopTab =
+    // "attendance" is what People was called in older links.
+    address.tab === "attendance"
+      ? "people"
+      : (WORKSHOP_TABS.find((value) => value === address.tab) ?? "details");
   // The tab goes with its panel.
+  const hasPart = Boolean(
+    address.tab || address.pq || address.way || address.xw,
+  );
   useEffect(() => {
-    if (!openWorkshop && !meeting && address.tab) setAddress({ tab: "" });
-  }, [openWorkshop, meeting, address.tab, setAddress]);
+    if (!openWorkshop && !meeting && hasPart) setAddress(NO_PART);
+  }, [openWorkshop, meeting, hasPart, setAddress]);
   const search = address.q.trim();
   const searchBox = useSearchBox(search, (q) => setAddress({ q }));
   const itemKind = kind === "meetings" ? "meeting" : "workshop";
@@ -173,16 +184,19 @@ export function WorkshopsAdminPage({
     {
       view = kind,
       meetingId,
+      tab,
       closes = false,
     }: {
       view?: LiveKind;
       meetingId?: string;
+      tab?: string;
       closes?: boolean;
     } = {},
   ) => {
     const query = new URLSearchParams(window.location.search);
     query.delete("meeting");
-    query.delete("tab");
+    for (const name of Object.keys(NO_PART)) query.delete(name);
+    if (tab) query.set("tab", tab);
     // "Meetings" is what /workshops opens on. A workshop's address names its
     // view, so that the menu can lead back to the list it was opened from.
     if (view === "meetings" && to === "/workshops") query.delete("kind");
@@ -192,7 +206,7 @@ export function WorkshopsAdminPage({
       open: Boolean(openWorkshop ?? meeting),
       closes,
       // These go with the item; the rest of the address stays on the list.
-      own: ["meeting", "tab"],
+      own: ["meeting", ...Object.keys(NO_PART)],
     });
   };
   const close = () => show("/workshops", { closes: true });
@@ -202,33 +216,19 @@ export function WorkshopsAdminPage({
     if (openId) show("/workshops", { view: next, closes: true });
     else setAddress({ kind: next === "meetings" ? "" : next });
   };
-  const showWorkshop = (id: string) =>
+  const showWorkshop = (id: string, tab?: string) =>
     show(id === "create" ? "/workshops/new" : workshopEditPath(id), {
       view: "workshops",
+      tab,
     });
-  const showMeeting = (id: string) =>
-    show("/workshops", { view: "meetings", meetingId: id });
-  // A new workshop is made by its first save, while it is typed: from then
-  // on it has an address of its own, but its form is still the same one.
-  const [madeHere, setMadeHere] = useState<{ id: string | null; n: number }>({
-    id: null,
-    n: 0,
-  });
-  const [lastOpen, setLastOpen] = useState(openWorkshop);
-  if (openWorkshop !== lastOpen) {
-    setLastOpen(openWorkshop);
-    if (openWorkshop === "create") setMadeHere({ id: null, n: madeHere.n + 1 });
-  }
-  const newFormId = `new-${madeHere.n}`;
-  const workshopPanelId =
-    openWorkshop === "create" || (openWorkshop && openWorkshop === madeHere.id)
-      ? newFormId
-      : openWorkshop;
-
+  const showMeeting = (id: string, tab?: string) =>
+    show("/workshops", { view: "meetings", meetingId: id, tab });
   const openNewMeeting = () => showMeeting("new");
   const openCreate = () => showWorkshop("create");
-  const openItem = (item: WorkshopTimelineItem) =>
-    item.kind === "meeting" ? showMeeting(item.id) : showWorkshop(item.id);
+  const openItem = (item: WorkshopTimelineItem, tab?: string) =>
+    item.kind === "meeting"
+      ? showMeeting(item.id, tab)
+      : showWorkshop(item.id, tab);
 
   const { say, notice } = useLiveNotice();
   // A sheet or slide-over shuts the page off, to a screen reader too: the
@@ -259,7 +259,8 @@ export function WorkshopsAdminPage({
   const openIndex = items.findIndex(({ id }) => id === openId);
   const stepTo = (index: number) => {
     const item = items[index];
-    if (item) openItem(item);
+    // The next one opens on the same part.
+    if (item) openItem(item, address.tab === "edit" ? "" : address.tab);
   };
   const showsMeeting = meeting !== null && (canManage || meeting !== "new");
 
@@ -384,7 +385,7 @@ export function WorkshopsAdminPage({
             viewerId={user?.id}
             compact={compact}
             openId={openId}
-            onOpen={openItem}
+            onOpen={(item) => openItem(item)}
             onReveal={revealInList}
             ahead={part(ahead, aheadItems, totals.ahead - justOver)}
             earlier={part(
@@ -404,17 +405,19 @@ export function WorkshopsAdminPage({
       </ElevatedCard>
 
       <SidePanel
-        itemId={showsMeeting ? `${MEETING_PREFIX}${meeting}` : workshopPanelId}
+        itemId={showsMeeting ? `${MEETING_PREFIX}${meeting}` : openWorkshop}
         noun={meeting ? "meeting" : "workshop"}
         storageKey="veolms-live-panel-width"
         onClose={close}
         onReopen={(id) =>
           id.startsWith(MEETING_PREFIX)
             ? showMeeting(id.slice(MEETING_PREFIX.length))
-            : showWorkshop(id === newFormId ? (madeHere.id ?? "create") : id)
+            : showWorkshop(id)
         }
         step={
-          openWorkshop === "create" || meeting === "new"
+          openWorkshop === "create" ||
+          meeting === "new" ||
+          (openWorkshop && address.tab === "edit")
             ? undefined
             : {
                 hasPrev: openIndex > 0,
@@ -455,19 +458,23 @@ export function WorkshopsAdminPage({
               </>
             }
           >
-            <WorkshopForm
-              key={workshopPanelId}
+            <WorkshopPanel
+              key={openWorkshop}
               workshopId={openWorkshop}
-              editorTab={editorTab}
-              onEditorTabChange={(next) =>
-                setAddress({ tab: next === "details" ? "" : next })
+              tab={workshopTab}
+              onTab={(next) =>
+                setAddress({ ...NO_PART, tab: next === "details" ? "" : next })
               }
-              onCreated={(id) => {
-                setMadeHere((current) => ({ ...current, id }));
-                beneathBackEntry(() => showWorkshop(id));
+              position={
+                openIndex < 0 ? null : `${openIndex + 1} of ${items.length}`
+              }
+              canManage={canManage}
+              say={say}
+              onCreated={(id) => beneathBackEntry(() => showWorkshop(id))}
+              onDeleted={() => {
+                say("Workshop deleted.");
+                beneathBackEntry(close);
               }}
-              onDone={() => beneathBackEntry(close)}
-              setNotice={setNotice}
             />
           </Suspense>
         ) : null}
