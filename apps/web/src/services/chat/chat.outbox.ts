@@ -9,7 +9,7 @@ import {
 } from "@veolms/contracts";
 
 import { getApiError } from "../../lib/api-error";
-import { holdPageReload } from "../../lib/chunk-reload";
+import { holdPageReload, holdPageReloadWhile } from "../../lib/chunk-reload";
 import {
   CHAT_OUTBOX_FORGOTTEN,
   dropOutgoing,
@@ -174,6 +174,15 @@ if (typeof window !== "undefined") {
  * the originals), by client id. Absent when it could not be kept.
  */
 const kept = new Map<string, StoredOutgoing>();
+
+// One not kept (no storage, or not yet) is only in this tab, whether it is
+// going, waiting or failed: the app does not reload itself until it is sent,
+// discarded or kept.
+holdPageReloadWhile(() =>
+  [...outbox.values()].some((list) =>
+    list.some((message) => !kept.has(message.clientId)),
+  ),
+);
 
 function publish() {
   const before = snapshot;
