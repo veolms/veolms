@@ -493,58 +493,71 @@ export function createLiveService(dependencies: {
       profileOf(targetUserId),
       identitiesOf(node, room, targetUserId),
     ]);
-    try {
-      await Promise.all(
-        identities.map((identity) =>
-          node.rooms.updateParticipant(
-            room,
-            identity,
-            JSON.stringify({
-              role: "participant",
-              seat,
-              userId: targetUserId,
-              ...(profile.avatar ? { avatar: profile.avatar } : {}),
-            }),
-            {
-              canPublish: onCall,
-              canSubscribe: onCall,
-              canPublishData: true,
-              hidden: !onCall,
-              canPublishSources: sourcesFor(
-                "participant",
-                onCall,
-                locks,
-                micBlocked.has(targetUserId),
-              ),
-            },
-          ),
+    // Every device is tried: one that fails must not leave the others moved
+    // with no record of it, and no stream to watch.
+    const results = await Promise.allSettled(
+      identities.map((identity) =>
+        node.rooms.updateParticipant(
+          room,
+          identity,
+          JSON.stringify({
+            role: "participant",
+            seat,
+            userId: targetUserId,
+            ...(profile.avatar ? { avatar: profile.avatar } : {}),
+          }),
+          {
+            canPublish: onCall,
+            canSubscribe: onCall,
+            canPublishData: true,
+            hidden: !onCall,
+            canPublishSources: sourcesFor(
+              "participant",
+              onCall,
+              locks,
+              micBlocked.has(targetUserId),
+            ),
+          },
         ),
-      );
+      ),
+    );
+    const moved = identities.filter(
+      (_, at) => results[at]!.status === "fulfilled",
+    );
+    const failure = results.find((result) => result.status === "rejected");
+    if (moved.length > 0) {
       log.info(
         { sessionId, by: hostUserId, userId: targetUserId, seat },
         onCall ? "live: let onto the call" : "live: moved to watching",
       );
-    } catch (error) {
-      log.warn({ err: error, targetUserId }, "live: seat change failed");
+      await database
+        .updateTable("live_attendance")
+        .set({ seat })
+        .where("session_id", "=", sessionId)
+        .where("user_id", "=", targetUserId)
+        .where("left_at", "is", null)
+        .$if(failure !== undefined, (query) =>
+          query.where("identity", "in", moved),
+        )
+        .execute();
+      // Watching needs the class stream: start it if nothing runs.
+      if (!onCall && !session.live_record) {
+        void oneAtATime(session.id, () =>
+          ensureStream(session, node, { heal: true }),
+        ).catch((error: unknown) =>
+          log.warn({ err: error }, "live: stream check failed"),
+        );
+      }
+    }
+    if (failure) {
+      log.warn(
+        { err: failure.reason as unknown, targetUserId },
+        "live: seat change failed",
+      );
       throw new AppError(
         404,
         "LIVE_PARTICIPANT_NOT_FOUND",
         "That person is not in the class right now.",
-      );
-    }
-    await database
-      .updateTable("live_attendance")
-      .set({ seat })
-      .where("session_id", "=", sessionId)
-      .where("user_id", "=", targetUserId)
-      .where("left_at", "is", null)
-      .execute();
-    // Watching needs the class stream: start it if nothing runs.
-    if (!onCall && !session.live_record) {
-      void oneAtATime(session.id, () =>
-        ensureStream(session, node, { heal: true }),
-      ).catch((error: unknown) =>
-        log.warn({ err: error }, "live: stream check failed"),
       );
     }
   }
