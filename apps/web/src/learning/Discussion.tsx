@@ -1,5 +1,5 @@
 import React, {
-  lazy,
+  type ComponentProps,
   Suspense,
   useCallback,
   useDeferredValue,
@@ -45,7 +45,10 @@ import {
   writtenText,
 } from "./discussion/discussionEntries";
 import { useNewEntryDraft } from "./discussion/useNewEntryDraft";
-import { keepEntryCentered } from "./discussion/keepEntryCentered";
+import {
+  keepEntryCentered,
+  releaseHeldPlayer,
+} from "./discussion/keepEntryCentered";
 import type {
   DiscussionProps,
   EditingEntry,
@@ -70,6 +73,7 @@ import {
   useKeptWriting,
   writeKept,
 } from "./keptWriting";
+import { lazyPart, PartNotLoadedDialog } from "../lib/lazy-part";
 export {
   threadEntriesShareIdentity,
   mergeDirectThreadCommentIdentity,
@@ -113,10 +117,19 @@ import {
 
 export type { InteractionCapabilities };
 const loadDiscussionThreadPanel = () => import("./DiscussionThreadPanel");
-const DiscussionThreadPanel = lazy(() =>
-  loadDiscussionThreadPanel().then((module) => ({
-    default: module.DiscussionThreadPanel,
-  })),
+const DiscussionThreadPanel = lazyPart<
+  ComponentProps<typeof import("./DiscussionThreadPanel").DiscussionThreadPanel>
+>(
+  () =>
+    loadDiscussionThreadPanel().then((module) => module.DiscussionThreadPanel),
+  ({ onOpenChange, onCloseComplete }) => (
+    <PartNotLoadedDialog
+      onClose={() => {
+        onOpenChange(false);
+        onCloseComplete?.();
+      }}
+    />
+  ),
 );
 import {
   createDiscussionDraft,
@@ -1469,6 +1482,7 @@ function DiscussionInner({
   useEffect(
     () => () => {
       spotlightScrollRef.current?.stop();
+      releaseHeldPlayer();
       // Forget that the jump was made, so a re-run of the effects (which
       // React does in development, and on a remount) starts it again
       // instead of finding it "done" with its hold already stopped.

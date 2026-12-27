@@ -118,6 +118,25 @@ function countVisit(link, env, ctx) {
 }
 
 /**
+ * The link path this address would be looked up as, or null: links are off,
+ * it cannot be one, or it is one of the app's pages.
+ */
+async function lookupPath(pathname, request, env) {
+  if (!env.LINKS_API_URL) return null;
+  const path = normalizeLinkPath(pathname);
+  if (!path) return null;
+  const firstSegment = path.slice(1).split("/")[0];
+  const appSegments = await readAppSegments(request, env);
+  return appSegments.has(firstSegment) ? null : path;
+}
+
+/** Whether a link made later could answer this address. */
+export async function mayBecomeShortLink(request, env) {
+  const { pathname } = new URL(request.url);
+  return (await lookupPath(pathname, request, env)) !== null;
+}
+
+/**
  * The response for a short link at this address, or null when there is none
  * (the caller then serves the app as before).
  */
@@ -128,10 +147,8 @@ export async function handleShortLink(request, env, ctx) {
 
   const markAt = url.pathname.indexOf(PROXY_MARK);
   const linkPart = markAt > 0 ? url.pathname.slice(0, markAt) : url.pathname;
-  const path = normalizeLinkPath(linkPart);
+  const path = await lookupPath(linkPart, request, env);
   if (!path) return null;
-  const firstSegment = path.slice(1).split("/")[0];
-  if ((await readAppSegments(request, env)).has(firstSegment)) return null;
 
   const link = await resolveLink(path, env);
   if (!link) return null;

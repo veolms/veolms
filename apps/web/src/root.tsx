@@ -41,6 +41,7 @@ import {
   installChunkReloadHandler,
   isChunkLoadError,
   reloadOnceForNewBuild,
+  takeWaitingBuild,
 } from "./lib/chunk-reload";
 import { QueryProvider } from "./providers/query-provider";
 import { forgetDeviceCopies } from "./store/accountBrowserState";
@@ -59,6 +60,7 @@ import { getCutoutSideScript } from "./shell/cutoutSide";
 import { getLegacyBrowserSupportScript } from "./shell/legacyBrowserSupport";
 import { getIosViewportScaleScript } from "./shell/iosViewportScale";
 import { getNavigationOriginBootstrapScript } from "./routing/navigationOriginEarlyState";
+import { opensLessonPlayer } from "./routing/routeAccess";
 import { getLessonMenuSectionBootstrapScript } from "./shell/lessonMenuEarlyState";
 import { getCourseCardsEarlyStateBootstrapScript } from "./courses/courseCardEarlyState";
 import { getCoursePricesEarlyBootstrapScript } from "./courses/coursePricesEarlyState";
@@ -634,6 +636,25 @@ export function ErrorBoundary() {
   );
 }
 
+/**
+ * A new build that waited (see chunk-reload.ts) is loaded right after a
+ * change of page, when nothing would be lost by it.
+ */
+function NewBuildOnPageChange() {
+  const { pathname } = useLocation();
+  const shownRef = useRef(pathname);
+  useEffect(() => {
+    if (shownRef.current === pathname) return undefined;
+    shownRef.current = pathname;
+    // Not on the way into a lesson: its video is not there yet to be seen.
+    if (opensLessonPlayer(pathname)) return undefined;
+    // After the new page has taken over (a lesson leaves for its mini player).
+    const timer = window.setTimeout(takeWaitingBuild, 0);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
+  return null;
+}
+
 export default function Root() {
   // Whatever the app cuts off with an ellipsis shows in full on hover.
   useTruncatedTextTitles();
@@ -641,6 +662,7 @@ export default function Root() {
   return (
     <QueryProvider>
       <HydrationMarker />
+      <NewBuildOnPageChange />
       <SessionInitializer>
         <GlobalGoogleOneTap />
         <AnalyticsPageViews />

@@ -9,14 +9,15 @@
  * One reload fetches the new build. It is attempted once per short window
  * so a file that is genuinely missing cannot put the tab in a reload loop.
  *
- * It never reloads while a video upload runs: the upload would be lost. The
- * upload tray says a new version is ready instead.
+ * It never reloads while something would be lost by it (see
+ * `isPageReloadSafe`): the new build then waits for the next harmless
+ * moment, a change of page (`takeWaitingBuild`).
  */
 import {
   hasActiveLessonVideoUpload,
   noteNewBuildWaiting,
 } from "../store/lessonVideoUploads";
-import { lessonVideoPlaying } from "./lesson-playing";
+import { LESSON_PLAYERS, lessonVideoPlaying } from "./lesson-playing";
 
 const RELOAD_MARK_KEY = "veolms-chunk-reload-at";
 const RELOAD_WINDOW_MS = 60_000;
@@ -28,14 +29,180 @@ export function isChunkLoadError(error: unknown): boolean {
   return error instanceof Error && CHUNK_ERROR_PATTERN.test(error.message);
 }
 
-/** Reloads the page unless it was already reloaded for this a moment ago. */
-export function reloadOnceForNewBuild(): boolean {
+/** Each hold, with whether it gives way to a player whose files are gone. */
+const holds = new Map<symbol, () => boolean>();
+
+/**
+ * Keeps the page from being reloaded by itself until the returned function
+ * is called: for what a reload would cut off and the page cannot tell from
+ * its document (a meeting, a recording, a quiz being answered, files or
+ * changes not yet saved). `givesWay` says when the hold does not count
+ * against `ownPartMissing` (see reloadOnceForNewBuild).
+ */
+export function holdPageReload(
+  givesWay: () => boolean = () => false,
+): () => void {
+  const hold = Symbol();
+  holds.set(hold, givesWay);
+  return () => {
+    holds.delete(hold);
+  };
+}
+
+/** The fields the person typed into since the page loaded. */
+const typedInto = new Set<Element>();
+const NOT_TYPED =
+  /^(?:button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/u;
+
+function rememberTyping(event: Event): void {
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) return;
+  if (target instanceof HTMLInputElement && NOT_TYPED.test(target.type)) return;
+  typedInto.add(target);
+}
+
+function typedTextWaiting(): boolean {
+  for (const element of typedInto) {
+    if (!element.isConnected) {
+      typedInto.delete(element);
+      continue;
+    }
+    const text =
+      element instanceof HTMLInputElement ||
+      element instanceof HTMLTextAreaElement
+        ? element.value
+        : element.textContent;
+    if (text?.trim()) return true;
+  }
+  return false;
+}
+
+/** The videos of the lessons that are open (the mini player counts). */
+function openLessonVideos(): HTMLVideoElement[] {
+  return [
+    ...document.querySelectorAll<HTMLVideoElement>(`${LESSON_PLAYERS} video`),
+  ].filter((video) => Boolean(video.currentSrc));
+}
+
+/** A lesson that is open, playing or paused. */
+function lessonOpen(): boolean {
+  return openLessonVideos().length > 0;
+}
+
+/**
+ * A lesson opened and not played yet: one reached by a link to a comment
+ * stays paused on purpose, and one still loading is being waited for. A
+ * reload there is a reload of the page just opened.
+ */
+function lessonNotPlayedYet(): boolean {
+  return openLessonVideos().some(
+    // Not the second element, which holds the next lesson in readiness.
+    (video) =>
+      !video.hasAttribute("data-player-standby") && video.played.length === 0,
+  );
+}
+
+/** Anything heard playing: a muted loop (the home page's hero) is decoration. */
+function somethingHeard(): boolean {
+  return [...document.querySelectorAll<HTMLMediaElement>("video, audio")].some(
+    (media) => !media.paused && !media.ended && !media.muted,
+  );
+}
+
+/** Paused this long, a lesson is one the learner will come back to. */
+const LEFT_AFTER_MS = 60_000;
+/** When the lesson video last came to rest; 0 while it plays. */
+let stillSince = 0;
+/** The tab was out of sight with the lesson at rest, and it has not played since. */
+let leftWhileStill = false;
+
+function followLesson(event: Event): void {
+  const video = event.target;
+  if (!(video instanceof HTMLVideoElement)) return;
+  if (!video.closest(LESSON_PLAYERS)) return;
+  if (event.type === "playing") {
+    stillSince = 0;
+    leftWhileStill = false;
+    return;
+  }
+  stillSince = Date.now();
+  // A phone pauses the video only after the screen has gone.
+  if (document.visibilityState === "hidden") leftWhileStill = true;
+}
+
+function followTab(): void {
+  if (document.visibilityState === "hidden" && !lessonVideoPlaying()) {
+    leftWhileStill = true;
+  }
+}
+
+/**
+ * A paused lesson the learner left and is coming back to: it goes on where it
+ * is. One played and paused this moment, on a tab still in sight, is still
+ * reloaded into a new build, so that the screen asking for a missing file
+ * works.
+ */
+function lessonLeftPaused(): boolean {
+  if (!lessonOpen()) return false;
+  return (
+    leftWhileStill ||
+    (stillSince > 0 && Date.now() - stillSince >= LEFT_AFTER_MS)
+  );
+}
+
+export interface ReloadRequest {
+  /**
+   * Asked by a class stream or recording whose own player files a release
+   * took: there is nothing of it on screen to cut off, and only a reload
+   * brings it back.
+   */
+  ownPartMissing?: boolean;
+}
+
+/** Whether the page can be reloaded by itself without anyone losing anything. */
+export function isPageReloadSafe({
+  ownPartMissing = false,
+}: ReloadRequest = {}): boolean {
+  return (
+    // A live class on the call, or its recording.
+    (ownPartMissing || !document.querySelector("[data-live-class]")) &&
+    [...holds.values()].every((givesWay) => ownPartMissing && givesWay()) &&
+    !hasActiveLessonVideoUpload() &&
+    !lessonVideoPlaying() &&
+    !lessonNotPlayedYet() &&
+    !lessonLeftPaused() &&
+    !somethingHeard() &&
+    !typedTextWaiting()
+  );
+}
+
+let buildWaiting = false;
+
+/** A newer build is out; it is taken at the next harmless change of page. */
+export function noteNewBuild(): void {
+  buildWaiting = true;
+}
+
+/**
+ * Called when the page changes: loads the build that was waiting, unless a
+ * lesson is open (in its mini player, say) or something would be lost.
+ */
+export function takeWaitingBuild(): void {
+  if (buildWaiting && !lessonOpen()) reloadOnceForNewBuild();
+}
+
+/**
+ * Reloads the page unless the browser is offline, something would be lost by
+ * it, or it was already reloaded for this a moment ago.
+ */
+export function reloadOnceForNewBuild(request?: ReloadRequest): boolean {
   if (typeof window === "undefined") return false;
-  // Offline, no file loads: that is not a new build, and a reload would swap
-  // the open page for the browser's "no internet" page.
-  if (!navigator.onLine) return false;
-  if (hasActiveLessonVideoUpload()) {
-    noteNewBuildWaiting();
+  // The upload tray says a new version is ready instead.
+  if (hasActiveLessonVideoUpload()) noteNewBuildWaiting();
+  // Offline, a file fails for want of a connection, and a reload can lose the
+  // app: the build waits for a change of page once back online.
+  if (navigator.onLine === false || !isPageReloadSafe(request)) {
+    noteNewBuild();
     return false;
   }
   try {
@@ -61,11 +228,26 @@ export function installChunkReloadHandler(): () => void {
   const onPreloadError = (event: Event) => {
     // Most of these are files fetched ahead of need: never cut off a lesson,
     // a live class or its recording for one. A screen really opened still
-    // fails into the error screen.
-    if (lessonVideoPlaying()) return;
-    if (document.querySelector("[data-live-class]")) return;
+    // fails into the error screen. The new build is remembered all the same:
+    // most releases are first noticed while a lesson plays.
+    if (lessonVideoPlaying() || document.querySelector("[data-live-class]")) {
+      noteNewBuild();
+      return;
+    }
     if (reloadOnceForNewBuild()) event.preventDefault();
   };
   window.addEventListener("vite:preloadError", onPreloadError);
-  return () => window.removeEventListener("vite:preloadError", onPreloadError);
+  document.addEventListener("input", rememberTyping, true);
+  // Media events do not bubble; they reach a capturing listener.
+  const rest = ["playing", "pause", "loadstart"] as const;
+  for (const name of rest) document.addEventListener(name, followLesson, true);
+  document.addEventListener("visibilitychange", followTab);
+  return () => {
+    window.removeEventListener("vite:preloadError", onPreloadError);
+    document.removeEventListener("input", rememberTyping, true);
+    for (const name of rest) {
+      document.removeEventListener(name, followLesson, true);
+    }
+    document.removeEventListener("visibilitychange", followTab);
+  };
 }

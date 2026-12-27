@@ -1,0 +1,150 @@
+/**
+ * One person on a live class from two devices: the second join must not
+ * throw the first one out. LiveKit removes an older participant that has
+ * the same identity, so each device gets its own; the seat, the status and
+ * the host's controls still treat them as one person.
+ *
+ * LiveKit itself is a fake (setup/fake-livekit.ts), as in 39-live-classes.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type {
+  LiveJoinResponse,
+  LiveRoomStatus,
+  WorkshopAdmin,
+} from "@veolms/contracts";
+
+import { FakeLiveKit } from "./setup/fake-livekit.ts";
+
+const livekit = new FakeLiveKit();
+await livekit.start();
+process.env.LIVE_NODES = livekit.nodesEnv();
+
+const { signedInAdmin, signedUpLearner, startFlowApp } =
+  await import("./setup/flow-app.ts");
+const { createCourse, enrollForFree } = await import("./setup/flow-courses.ts");
+
+const flow = await startFlowApp();
+const admin = await signedInAdmin(flow);
+
+const course = await createCourse(flow, {
+  title: "Two devices course",
+  pricing: "free",
+});
+const created = await admin.post<WorkshopAdmin>("/v1/workshops/admin", {
+  title: "Two devices class",
+  summary: "A class joined from a laptop and a phone.",
+  courseId: course.id,
+  sessions: [
+    {
+      startsAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      endsAt: new Date(Date.now() + 70 * 60_000).toISOString(),
+      timeZone: "Asia/Kolkata",
+      delivery: "live",
+      liveSeatCap: 1,
+      joinUrl: null,
+      passcode: null,
+    },
+  ],
+});
+assert.equal(created.status, 201, JSON.stringify(created.body));
+const published = await admin.post<WorkshopAdmin>(
+  `/v1/workshops/admin/${created.body.data!.id}/publish`,
+);
+assert.equal(published.status, 200, JSON.stringify(published.body));
+const workshop = published.body.data!;
+const session = workshop.sessions[0]!;
+const live = `/v1/workshops/${workshop.id}/sessions/${session.id}/live`;
+const room = `ws-${session.id}`;
+
+const learner = await signedUpLearner(flow, "twodevices");
+assert.equal((await enrollForFree(learner.client, course)).status, 200);
+assert.equal(
+  (await learner.client.post(`/v1/workshops/${workshop.id}/register`)).status,
+  201,
+);
+assert.equal((await admin.post(`${live}/start`)).status, 200);
+
+function identityOf(token: string): string {
+  const payload = JSON.parse(
+    Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+  ) as { sub: string };
+  return payload.sub;
+}
+
+async function joinFrom(deviceId: string) {
+  const join = await learner.client.post<LiveJoinResponse>(`${live}/join`, {
+    deviceId,
+  });
+  assert.equal(join.status, 200, JSON.stringify(join.body));
+  const data = join.body.data!;
+  livekit.connect(room, identityOf(data.token!), data.seat!);
+  return data;
+}
+
+await test("a second device is another participant on the same seat", async () => {
+  const laptop = await joinFrom("laptop0001");
+  const phone = await joinFrom("phone00001");
+
+  assert.notEqual(identityOf(phone.token!), identityOf(laptop.token!));
+  assert.equal(identityOf(laptop.token!), `${learner.userId}~laptop0001`);
+  // The one call seat is theirs on both.
+  assert.equal(laptop.seat, "live");
+  assert.equal(phone.seat, "live");
+  assert.equal(phone.liveSeatsUsed, 1);
+  assert.equal(livekit.rooms.get(room)!.size, 2);
+
+  const status = await admin.get<LiveRoomStatus>(`${live}/status`);
+  assert.equal(status.body.data?.liveSeatsUsed, 1);
+  assert.equal(status.body.data?.viewers, 0);
+});
+
+await test("an unreadable room is an error, not a removal that missed", async () => {
+  // The fake answers every call through `handle`; fail the listing only.
+  const fake = livekit as unknown as {
+    handle: (call: string, body: unknown) => unknown;
+  };
+  const answer = fake.handle.bind(livekit);
+  fake.handle = (call, body) => {
+    if (call === "RoomService/ListParticipants") {
+      throw new Error("listing fails");
+    }
+    return answer(call, body);
+  };
+  try {
+    const removed = await admin.delete(
+      `${live}/participants/${learner.userId}`,
+    );
+    assert.equal(removed.status, 503, JSON.stringify(removed.body));
+    const moved = await admin.put(
+      `${live}/participants/${learner.userId}/seat`,
+      { seat: "viewer" },
+    );
+    assert.equal(moved.status, 503, JSON.stringify(moved.body));
+  } finally {
+    fake.handle = answer;
+  }
+  assert.equal(livekit.rooms.get(room)!.size, 2);
+});
+
+await test("the host's controls reach every device of the person", async () => {
+  const back = await admin.put<LiveRoomStatus>(
+    `${live}/participants/${learner.userId}/seat`,
+    { seat: "viewer" },
+  );
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  for (const person of livekit.rooms.get(room)!.values()) {
+    assert.equal(person.permission.canPublish, false);
+  }
+  assert.equal(back.body.data?.viewers, 1);
+
+  const removed = await admin.delete<LiveRoomStatus>(
+    `${live}/participants/${learner.userId}`,
+  );
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.equal(livekit.rooms.get(room)!.size, 0);
+});
+
+await flow.close();
+await livekit.stop();

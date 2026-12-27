@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -458,63 +459,67 @@ export function DiscussionWorkspaceRow({
 /**
  * A row as the list draws it: with its three-dot menu where there is a
  * pointer, and a long press that opens the action sheet on touch screens.
+ * Memoized: opening or closing the panel re-renders only the rows whose
+ * selection changes, not all of a long page.
  */
-export function DiscussionWorkspaceListRow({
-  card,
-  destination,
-  selected,
-  onOpen,
-  onClose,
-  onNavigatePage,
-  showActions,
-  onRequestMobileActions,
-  setNotice,
-  onEdit,
-  onReport,
-}: {
-  card: DiscussionWorkspaceCard;
-  destination: string | null;
-  selected: boolean;
-  onOpen: (card: DiscussionWorkspaceCard) => void;
-  onClose?: () => void;
-  onNavigatePage?: NavigateTo;
-  onEdit?: (card: DiscussionWorkspaceCard) => void;
-  onReport?: (card: DiscussionWorkspaceCard) => void;
-  showActions: boolean;
-  onRequestMobileActions?: (
-    card: DiscussionWorkspaceCard,
-    destination: string | null,
-  ) => void;
-  setNotice?: (message: string) => void;
-}) {
-  const { isPressed: _isPressed, ...longPressHandlers } =
-    useDiscussionWorkspaceCardLongPress({
-      enabled: Boolean(onRequestMobileActions),
-      onLongPress: () => onRequestMobileActions?.(card, destination),
-    });
+export const DiscussionWorkspaceListRow = memo(
+  function DiscussionWorkspaceListRow({
+    card,
+    destination,
+    selected,
+    onOpen,
+    onClose,
+    onNavigatePage,
+    showActions,
+    onRequestMobileActions,
+    setNotice,
+    onEdit,
+    onReport,
+  }: {
+    card: DiscussionWorkspaceCard;
+    destination: string | null;
+    selected: boolean;
+    onOpen: (card: DiscussionWorkspaceCard) => void;
+    onClose?: () => void;
+    onNavigatePage?: NavigateTo;
+    onEdit?: (card: DiscussionWorkspaceCard) => void;
+    onReport?: (card: DiscussionWorkspaceCard) => void;
+    showActions: boolean;
+    onRequestMobileActions?: (
+      card: DiscussionWorkspaceCard,
+      destination: string | null,
+    ) => void;
+    setNotice?: (message: string) => void;
+  }) {
+    const { isPressed: _isPressed, ...longPressHandlers } =
+      useDiscussionWorkspaceCardLongPress({
+        enabled: Boolean(onRequestMobileActions),
+        onLongPress: () => onRequestMobileActions?.(card, destination),
+      });
 
-  return (
-    <DiscussionWorkspaceRow
-      card={card}
-      destination={destination}
-      selected={selected}
-      onOpen={onOpen}
-      onClose={onClose}
-      setNotice={setNotice}
-      onNavigatePage={onNavigatePage}
-      onLongPressHandlers={longPressHandlers}
-      menu={
-        showActions ? (
-          <DiscussionWorkspaceActionMenu
-            card={card}
-            destination={destination}
-            setNotice={setNotice}
-            onNavigatePage={onNavigatePage}
-            onEdit={onEdit}
-            onReport={onReport}
-          />
-        ) : undefined
-      }
-    />
-  );
-}
+    return (
+      <DiscussionWorkspaceRow
+        card={card}
+        destination={destination}
+        selected={selected}
+        onOpen={onOpen}
+        onClose={onClose}
+        setNotice={setNotice}
+        onNavigatePage={onNavigatePage}
+        onLongPressHandlers={longPressHandlers}
+        menu={
+          showActions ? (
+            <DiscussionWorkspaceActionMenu
+              card={card}
+              destination={destination}
+              setNotice={setNotice}
+              onNavigatePage={onNavigatePage}
+              onEdit={onEdit}
+              onReport={onReport}
+            />
+          ) : undefined
+        }
+      />
+    );
+  },
+);

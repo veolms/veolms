@@ -28,6 +28,7 @@ import { NoteRenderer } from "./NoteRenderer";
 import { NotesToc } from "./NotesToc";
 import { useActiveNoteHeading } from "./useActiveNoteHeading";
 import { useNoteHeadingLinks } from "./useNoteHeadingLinks";
+import { holdPageReload } from "../../lib/chunk-reload";
 
 const HAIRLINE = "border-[color-mix(in_srgb,var(--text)_9%,transparent)]";
 const GUTTER = "px-3.5 sm:px-6 lg:px-8";
@@ -155,6 +156,8 @@ export default function NotesStage({
   onBackToVideo,
   onAccessRefused,
 }: NotesStageProps) {
+  // An open lesson: the page is not reloaded under it (chunk-reload.ts).
+  useEffect(() => holdPageReload(), []);
   const note = useLearnerLessonNote(courseId, lessonId);
   const embedded = useEmbedMode();
   const status = note.error?.status;

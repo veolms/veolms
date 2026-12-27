@@ -67,10 +67,7 @@ export function SupportNoteCard({
 
   const startEdit = () => setMode("edit");
   const save = (content: string) =>
-    action.mutate(
-      { type: "edit", messageId: note.id, content },
-      { onSuccess: () => setMode("view") },
-    );
+    action.mutateAsync({ type: "edit", messageId: note.id, content });
   const togglePin = () =>
     action.mutate({ type: "pin", messageId: note.id, pinned: !note.pinned });
   const copyLink = async () => {

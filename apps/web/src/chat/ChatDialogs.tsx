@@ -22,11 +22,14 @@ export function ChatDialog({
   children,
   footer,
   onClose,
+  closeOnBack = true,
 }: {
   title: string;
   children: ReactNode;
   footer?: ReactNode;
   onClose: () => void;
+  /** False when what opened it handles Back itself. */
+  closeOnBack?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -36,7 +39,10 @@ export function ChatDialog({
   }, []);
   return createPortal(
     <ChatIconTheme>
-      <ModalOverlay className={cn("bg-black/50", CHAT_THEME)} onClose={onClose}>
+      <ModalOverlay
+        className={cn("bg-black/50", CHAT_THEME)}
+        onClose={closeOnBack ? onClose : undefined}
+      >
         <div
           ref={panelRef}
           role="dialog"
@@ -100,6 +106,57 @@ export function ClearChatDialog({
         {mode === "delete"
           ? "It is removed from your chats, with its messages, on all your devices. They keep their copy. If either of you writes again, it comes back with the new messages only."
           : "All messages are removed for you, on all your devices. Others in the chat keep theirs."}
+      </p>
+    </ChatDialog>
+  );
+}
+
+/**
+ * Back while recording (Task #23): the recording goes on unless it is
+ * cancelled here, and only then does Back go back. The message box's own
+ * Back layer closes it again.
+ */
+export function CancelRecordingDialog({
+  onCancelRecording,
+  onClose,
+}: {
+  onCancelRecording: () => void;
+  onClose: () => void;
+}) {
+  // The message box's layer takes Back, so Escape is heard here.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+  return (
+    <ChatDialog
+      title="Cancel recording?"
+      onClose={onClose}
+      closeOnBack={false}
+      footer={
+        /* Two long labels: one line each, the second under the first on a
+           very narrow phone. */
+        <div className="mt-6 flex flex-wrap justify-end gap-2">
+          <button type="button" className={cn(pill, "px-4")} onClick={onClose}>
+            Keep recording
+          </button>
+          <button
+            type="button"
+            className={cn(dangerPill, "px-4")}
+            onClick={onCancelRecording}
+          >
+            Cancel recording
+          </button>
+        </div>
+      }
+    >
+      <p className="m-0 text-[0.9rem] leading-relaxed text-(--text-secondary)">
+        What you have recorded is deleted if you cancel it.
       </p>
     </ChatDialog>
   );
