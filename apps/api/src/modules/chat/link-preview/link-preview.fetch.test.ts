@@ -40,6 +40,12 @@ const server = http.createServer((request, response) => {
           `<meta property="og:image" content="/it's.png">`,
       ),
     );
+  } else if (path === "/greater-than") {
+    html(
+      page(
+        `<meta name=it's content="x"><meta property="og:title" content="Using List<T> in Java">`,
+      ),
+    );
   } else if (path === "/private-image") {
     html(
       page(
@@ -170,6 +176,13 @@ void test("reads a value up to the quote that opened it", async () => {
   assert.equal(read?.title, "Let's learn React");
   assert.equal(read?.description, 'Say "hello" first');
   assert.equal(read?.imageUrl, "http://site.test/it's.png");
+});
+
+void test("reads a value with a greater-than sign in it", async () => {
+  assert.equal(
+    (await preview("/greater-than"))?.title,
+    "Using List<T> in Java",
+  );
 });
 
 void test("gives no picture from a private address", async () => {
