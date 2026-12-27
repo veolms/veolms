@@ -12,13 +12,14 @@
  * (Chrome 156 with a graphics card, 1080p, 2026-11-21). YouTube's page,
  * which has nothing looping, played the same video at 16x without a stop.
  *
- * Only the lesson players count (the page's player and its mini player,
- * both inside `[data-learning-persistent-player]`): the muted hero video on
+ * Only the lesson players count (the page's player with its mini player, and
+ * a mini player brought back by a reload, which stands alone): the muted hero video on
  * the home page loops all the time, and the greeting beside it is meant to
  * move.
  */
 
-export const LESSON_PLAYERS = "[data-learning-persistent-player]";
+export const LESSON_PLAYERS =
+  ":is([data-learning-persistent-player], [data-learning-mini-player])";
 
 export function lessonVideoPlaying(): boolean {
   for (const video of document.querySelectorAll<HTMLVideoElement>(
