@@ -366,7 +366,8 @@
   );
   font-variant: var(--video-player-caption-font-variant, normal);
   font-size: calc(
-    clamp(6px, 2.7cqw, 48px) * var(--video-player-caption-font-scale, 1)
+    max(clamp(11px, 3.7cqw, 19px), clamp(6px, 2.7cqw, 48px)) *
+      var(--video-player-caption-font-scale, 1)
   );
   line-height: 1.35;
   text-shadow: var(--video-player-caption-text-shadow, none);
