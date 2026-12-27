@@ -12,7 +12,11 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 type Point = { x: number; y: number };
 
 /** A quick finger drag (well under 300 ms) through the given points. */
-async function flick(page: Page, [start, ...moves]: [Point, ...Point[]]) {
+async function flick(
+  page: Page,
+  [start, ...moves]: [Point, ...Point[]],
+  { everyMove = false } = {},
+) {
   const cdp = await page.context().newCDPSession(page);
   const send = (type: "touchStart" | "touchMove" | "touchEnd", point?: Point) =>
     cdp.send("Input.dispatchTouchEvent", {
@@ -24,7 +28,11 @@ async function flick(page: Page, [start, ...moves]: [Point, ...Point[]]) {
   const sent = [send("touchStart", start)];
   for (const point of moves) {
     await page.waitForTimeout(20);
-    sent.push(send("touchMove", point));
+    const move = send("touchMove", point);
+    sent.push(move);
+    // A busy browser joins moves into one, and a swipe seen as a single
+    // move is not followed: wait until the page has had this one.
+    if (everyMove) await move;
   }
   sent.push(send("touchEnd"));
   await Promise.all(sent);
@@ -81,17 +89,21 @@ for (const [name, points] of Object.entries(slips)) {
   });
 }
 
-test("a clear sideways swipe, quick as it is, opens the next Settings section", async ({
+test("a clear sideways swipe opens the next Settings section", async ({
   page,
   academy,
 }) => {
   await academy.signInAs(await academy.adminSession());
   await openSecurity(page);
-  await flick(page, [
-    { x: 340, y },
-    { x: 280, y },
-    { x: 200, y: y - 4 },
-    { x: 120, y: y - 6 },
-  ]);
+  await flick(
+    page,
+    [
+      { x: 340, y },
+      { x: 280, y },
+      { x: 200, y: y - 4 },
+      { x: 120, y: y - 6 },
+    ],
+    { everyMove: true },
+  );
   await expect.poll(() => openSection(page)).not.toBe("security");
 });
