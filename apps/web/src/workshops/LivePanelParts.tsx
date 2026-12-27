@@ -31,7 +31,7 @@ import { LivePicture, type LivePictureProps } from "./LivePicture";
 /** What the panel of a meeting and of a workshop are both made of. */
 
 export const panelButtonClasses =
-  "h-11! min-w-0 flex-1 rounded-xl! px-2.5! text-sm! font-semibold! whitespace-nowrap";
+  "h-11! min-w-0 flex-1 rounded-xl! px-2.5! text-sm! font-semibold! whitespace-nowrap [&_svg]:shrink-0";
 export const fieldLabelClasses = "text-[0.8125rem] font-medium text-(--text)";
 export const panelLineClasses =
   "border-solid border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
