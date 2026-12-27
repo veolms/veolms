@@ -256,6 +256,8 @@ export interface LinkedCommentHighlight {
   /** A reply in the comment that the link points at, if any. */
   replyId: string | null;
   viaEmail: boolean;
+  /** Whether the visitor has scrolled, tapped or typed since the link. */
+  hasVisitorActed: () => boolean;
   /** Takes the highlights off the comment and the reply. */
   onClear: () => void;
 }
@@ -542,6 +544,7 @@ export const CommentCard = React.memo(function CommentCard({
     wantedRepliesMissing,
   ]);
   const scrolledToLinkedReplyRef = useRef<string | null>(null);
+  const hasVisitorActed = linkedHighlight?.hasVisitorActed;
   useEffect(() => {
     if (
       !linkedReplyId ||
@@ -557,6 +560,8 @@ export const CommentCard = React.memo(function CommentCard({
       );
       if (!target) return;
       scrolledToLinkedReplyRef.current = linkedReplyId;
+      // A reply that arrives late leaves a page the visitor has moved.
+      if (hasVisitorActed?.()) return;
       // On a phone opened by a link, `keepEntryCentered` places it under
       // the video; this would be a second, different scroll. A reply that
       // arrives after it has stopped looking gets its own.
@@ -577,7 +582,7 @@ export const CommentCard = React.memo(function CommentCard({
       window.cancelAnimationFrame(frame);
       late?.stop();
     };
-  }, [linkedReplyFound, linkedReplyId]);
+  }, [hasVisitorActed, linkedReplyFound, linkedReplyId]);
 
   useEffect(() => {
     if (!isBackendMode) {
