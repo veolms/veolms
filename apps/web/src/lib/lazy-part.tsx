@@ -1,7 +1,9 @@
-import { lazy, type ComponentType } from "react";
+import { lazy, useEffect, type ComponentType } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "../components/Button";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import { isChunkLoadError, noteNewBuild } from "./chunk-reload";
 
 /**
@@ -43,7 +45,17 @@ export function PartNotLoadedNotice() {
 
 /** The same, for a part that would have opened over the page. */
 export function PartNotLoadedDialog({ onClose }: { onClose: () => void }) {
-  return (
+  useBackDismiss({ open: true, onDismiss: onClose });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+  // On the body: a phone's lesson column is transformed, and would size and
+  // place a fixed overlay by itself.
+  return createPortal(
     <ModalOverlay tone="page" onClick={onClose}>
       <div
         role="alertdialog"
@@ -57,6 +69,7 @@ export function PartNotLoadedDialog({ onClose }: { onClose: () => void }) {
           Close
         </Button>
       </div>
-    </ModalOverlay>
+    </ModalOverlay>,
+    document.body,
   );
 }
