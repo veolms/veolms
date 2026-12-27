@@ -32,6 +32,14 @@ const server = http.createServer((request, response) => {
           `<meta name="description" content="About"><meta property="og:image" content="/a.png">`,
       ),
     );
+  } else if (path === "/quotes") {
+    html(
+      page(
+        `<meta property="og:title" content="Let's learn React">` +
+          `<meta property='og:description' content='Say "hello" first'>` +
+          `<meta property="og:image" content="/it's.png">`,
+      ),
+    );
   } else if (path === "/private-image") {
     html(
       page(
@@ -147,6 +155,13 @@ void test("reads a page's preview, following a redirect", async () => {
     description: "About",
     imageUrl: "http://site.test/a.png",
   });
+});
+
+void test("reads a value up to the quote that opened it", async () => {
+  const read = await preview("/quotes");
+  assert.equal(read?.title, "Let's learn React");
+  assert.equal(read?.description, 'Say "hello" first');
+  assert.equal(read?.imageUrl, "http://site.test/it's.png");
 });
 
 void test("gives no picture from a private address", async () => {
