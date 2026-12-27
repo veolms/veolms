@@ -44,6 +44,10 @@ const STANDARDS = {
     ],
     guidance: [
       "Ask only about what this lecture and the lectures before it teach.",
+      "Cover the lecture's main ideas before side details.",
+      "At least two of every five questions make the learner use what was taught: what a small piece of code prints, which command fits a situation, what goes wrong and how to fix it. The situation or code may be new; the answer still follows from what the lecture says.",
+      "Explain a difficult word in a few words where the quiz first uses it, like: a closure (a function that remembers the variables around it).",
+      "Ask about the topic. Never ask what the teacher said or did, or how something went in the video.",
       "Each wrong option is a mistake a learner really makes.",
       "Each question has a short explanation of why the right answer is right.",
       "A question about code names what its answer depends on, like the Node.js version.",

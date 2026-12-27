@@ -111,6 +111,25 @@ await test("get_house_standard gives the quiz rules in plain words and the writi
   assert.equal(getHouseStandard.courseOf({ kind: "quiz" }), null);
 });
 
+await test("get_house_standard asks for more than remembering, as our own quiz writer does", async () => {
+  const { guidance } = await getHouseStandard.run(
+    {} as ToolServices,
+    actor,
+    { kind: "quiz" },
+    via,
+  );
+  for (const rule of [
+    /two of every five questions/iu,
+    /main ideas/iu,
+    /explain a difficult word/iu,
+    /never ask what the teacher said or did/iu,
+  ])
+    assert.ok(
+      guidance.some((one) => rule.test(one)),
+      `no rule for ${rule}`,
+    );
+});
+
 await test("checkQuiz: a repeat of a live question and a broken shape are errors", () => {
   const result = checkQuiz(
     [
