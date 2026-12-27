@@ -2171,6 +2171,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       Date.now(),
       this.#qualityChoice !== "manual",
     );
+    markPlayback("codec-switch-reload", { reason, startTime: place.time });
     this.#decodeLastReload = reload;
     this.reloadAfterDecodeFailure(source, reload);
     return true;
