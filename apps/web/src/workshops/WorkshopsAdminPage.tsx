@@ -35,7 +35,7 @@ import { LiveList, LiveListSkeleton, type ListPart } from "./LiveList";
 import { sessionAhead } from "./liveTimes";
 import { LiveKindSwitch, LiveSearchBox } from "./LiveTopParts";
 import { MeetingPanel } from "./MeetingPanel";
-import { PageTopWorkshopStrip } from "../home/learner/LearnerWorkshopStrip";
+import { LiveBar } from "./LiveBar";
 import type { LiveKind } from "./LivePageParts";
 import { useLiveNotice } from "./LivePanelParts";
 import { useNow } from "./useNow";
@@ -310,12 +310,12 @@ export function WorkshopsAdminPage({
       className="mx-auto flex w-full max-w-[1800px] min-w-0 flex-col"
       aria-labelledby="workshops-page-title"
     >
-      {onNavigatePage ? (
-        <PageTopWorkshopStrip
-          onNavigatePage={onNavigatePage}
-          className="mb-4"
-        />
-      ) : null}
+      <LiveBar
+        compact={compact}
+        onOpen={(card) =>
+          card.kind === "meeting" ? showMeeting(card.id) : showWorkshop(card.id)
+        }
+      />
       <div className="mb-4 flex items-start justify-between gap-4 max-[350px]:gap-2">
         <PageHeading
           id="workshops-page-title"

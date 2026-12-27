@@ -11,6 +11,12 @@ import { useWorkshopHomeList } from "../../services/workshops";
 import { WorkshopHostAvatar } from "../../workshops/WorkshopHostAvatar";
 import { WorkshopJoinButton } from "../../workshops/WorkshopJoinButton";
 import { useIsPhone } from "./useIsPhone";
+import {
+  dismissKey,
+  joinableBy,
+  readDismissed,
+  writeDismissed,
+} from "./workshopStripMemory";
 import { formatCountdown, useNow } from "../../workshops/useNow";
 import {
   browserTimeZone,
@@ -23,31 +29,6 @@ import {
 
 function dayKey(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date(iso));
-}
-
-function joinableBy(card: WorkshopHomeCard): boolean {
-  return (
-    card.registered && (card.state === "live" || card.state === "join_open")
-  );
-}
-
-/**
- * Closing the bar hides it until something changes: a new workshop, or
- * one of them opening for joining (the one moment it must not be missed).
- */
-function dismissKey(cards: WorkshopHomeCard[]): string {
-  return `veolms:workshop-strip:${cards
-    .map((card) => `${card.sessionId}:${joinableBy(card) ? "join" : "soon"}`)
-    .sort()
-    .join(",")}`;
-}
-
-function readDismissed(key: string): boolean {
-  try {
-    return window.localStorage.getItem(key) === "1";
-  } catch {
-    return false;
-  }
 }
 
 /** The small label before the title: LIVE, Starting in 5 min, Today 7 PM… */
@@ -185,11 +166,7 @@ export function LearnerWorkshopStrip({
   };
   const close = () => {
     setClosedKey(key);
-    try {
-      window.localStorage.setItem(key, "1");
-    } catch {
-      // Closed for this visit only.
-    }
+    writeDismissed(key);
   };
   const step = (by: number) =>
     setIndex((at + by + cards.length) % cards.length);

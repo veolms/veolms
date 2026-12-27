@@ -8,10 +8,18 @@ import {
 export type LiveState =
   "live" | "soon" | "upcoming" | "draft" | "ended" | "cancelled";
 
-type Timed = Pick<WorkshopTimelineItem, "status" | "session">;
+type Session = NonNullable<WorkshopTimelineItem["session"]>;
+type Timed<Of = Session> = Pick<WorkshopTimelineItem, "status"> & {
+  session: Of | null;
+};
+/** What tells whether a session runs. */
+type Clocked = Pick<Session, "state" | "delivery" | "startsAt" | "endsAt">;
 
 /** Its session still to come or running; the server's word that a room is on or over counts. */
-export function sessionAhead(item: Timed, now: number) {
+export function sessionAhead<Of extends Clocked>(
+  item: Timed<Of>,
+  now: number,
+): Of | null {
   const { session } = item;
   if (!session || session.state === "ended") return null;
   // Our own room runs until it is ended, also past its planned time.
@@ -25,7 +33,7 @@ export function sessionAhead(item: Timed, now: number) {
     : session;
 }
 
-export function liveStateOf(item: Timed, now: number): LiveState {
+export function liveStateOf(item: Timed<Clocked>, now: number): LiveState {
   if (item.status === "draft" || item.status === "cancelled")
     return item.status;
   if (!item.session) return "upcoming";

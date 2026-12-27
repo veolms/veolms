@@ -19,6 +19,7 @@ import {
   PanelRowButton,
 } from "../components/PanelRowButton";
 import { liveClassPath, openLiveClass } from "../live/liveClassLink";
+import { backToCall, useOnCall } from "../live/onCallSignal";
 import { CopyButton } from "../students/CopyButton";
 import { absoluteClassUrl } from "./calendarLinks";
 import { LivePicture } from "./LivePicture";
@@ -86,6 +87,8 @@ function LiveRow({
   const over = state === "ended" || state === "cancelled";
   const ahead = sessionAhead(item, now);
   const session = over ? item.session : ahead;
+  const call = useOnCall();
+  const onCall = Boolean(session) && session?.id === call?.sessionId;
   const [AudienceIcon, who] = audience(item);
   const by = `By ${item.host.userId === viewerId ? "you" : item.host.name.split(" ")[0]}`;
 
@@ -193,23 +196,25 @@ function LiveRow({
     state === "live" || state === "soon" ? (
       <button
         type="button"
-        aria-label={`Join: ${item.title}`}
+        aria-label={`${onCall ? "Back to the call" : "Join"}: ${item.title}`}
         onClick={() =>
-          // Our own room opens the class. A link elsewhere goes through the
-          // workshop's page, which signs the person in and shows the passcode.
-          session?.delivery === "live"
-            ? openLiveClass(
-                liveClassPath(item.slug, session.id),
-                (to) => void navigate(to),
-              )
-            : void navigate(path)
+          onCall
+            ? backToCall(item.slug, session!.id, (to) => void navigate(to))
+            : // Our own room opens the class. A link elsewhere goes through the
+              // workshop's page, which signs the person in and shows the passcode.
+              session?.delivery === "live"
+              ? openLiveClass(
+                  liveClassPath(item.slug, session.id),
+                  (to) => void navigate(to),
+                )
+              : void navigate(path)
         }
         className={buttonClassName({
           variant: "quiet",
           className: "relative z-1 rounded-[10px]! text-[0.84375rem]!",
         })}
       >
-        Join
+        {onCall ? (compact ? "Back" : "Back to call") : "Join"}
       </button>
     ) : over || state === "draft" ? null : (
       <CopyButton

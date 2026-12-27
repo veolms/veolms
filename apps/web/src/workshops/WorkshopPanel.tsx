@@ -41,6 +41,7 @@ import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMark
 import { getApiError } from "../lib/api-error";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { liveClassPath, openLiveClass } from "../live/liveClassLink";
+import { backToCall, useOnCall } from "../live/onCallSignal";
 import {
   useCancelWorkshop,
   useDeleteWorkshop,
@@ -243,20 +244,24 @@ function WorkshopView({
   const over = state === "ended" || state === "cancelled";
   const canJoin = state === "live" || state === "soon";
   const page = `/workshops/${workshop.slug}`;
+  const call = useOnCall();
+  const onCall = session !== null && session.id === call?.sessionId;
   // Our own room opens any time. A link elsewhere goes through the
   // workshop's page, which signs the person in and shows the passcode.
   const room =
-    published && !over && session
-      ? session.delivery === "live"
-        ? () =>
-            openLiveClass(
-              liveClassPath(workshop.slug, session.id),
-              (to) => void navigate(to),
-            )
-        : canJoin
-          ? () => void navigate(page)
-          : null
-      : null;
+    onCall && session
+      ? () => backToCall(workshop.slug, session.id, (to) => void navigate(to))
+      : published && !over && session
+        ? session.delivery === "live"
+          ? () =>
+              openLiveClass(
+                liveClassPath(workshop.slug, session.id),
+                (to) => void navigate(to),
+              )
+          : canJoin
+            ? () => void navigate(page)
+            : null
+        : null;
 
   const check = useWorkshopPublishCheck(workshopId, { enabled: draft });
   const issues = check.data?.issues ?? [];
@@ -318,7 +323,12 @@ function WorkshopView({
       ? button("Publish", Eye, () => setOpen("publish"), true, check.isPending)
       : null,
     room
-      ? button(canJoin ? "Join now" : "Open room", VideoCamera, room, true)
+      ? button(
+          onCall ? "Back to call" : canJoin ? "Join now" : "Open room",
+          VideoCamera,
+          room,
+          true,
+        )
       : null,
     canManage
       ? button("Edit", PencilSimple, () => onTab("edit"), !draft && !room)

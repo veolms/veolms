@@ -35,6 +35,7 @@ import {
 import { getApiError } from "../lib/api-error";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { openLiveClass } from "../live/liveClassLink";
+import { backToCall, useOnCall } from "../live/onCallSignal";
 import {
   useCancelMeeting,
   useInviteToMeeting,
@@ -177,7 +178,6 @@ function stateOf(meeting: Meeting, now: number): LiveState {
       status: meeting.workshop.status,
       session: session
         ? {
-            id: session.id,
             startsAt: session.startsAt,
             endsAt: session.endsAt,
             delivery: session.delivery,
@@ -221,6 +221,7 @@ function MeetingView({
   const state = stateOf(meeting, now);
   const over = state === "ended" || state === "cancelled";
   const canJoin = state === "live" || state === "soon";
+  const onCall = useOnCall()?.sessionId === meeting.sessionId;
   const session = workshop.sessions.find(
     (item) => item.id === meeting.sessionId,
   );
@@ -318,11 +319,17 @@ function MeetingView({
             elevation="flat"
             className={panelButtonClasses}
             onClick={() =>
-              openLiveClass(meeting.joinPath, (to) => void navigate(to))
+              onCall
+                ? backToCall(
+                    meeting.workshop.slug,
+                    meeting.sessionId,
+                    (to) => void navigate(to),
+                  )
+                : openLiveClass(meeting.joinPath, (to) => void navigate(to))
             }
           >
             <VideoCamera size={18} aria-hidden="true" />
-            {canJoin ? "Join now" : "Open room"}
+            {onCall ? "Back to call" : canJoin ? "Join now" : "Open room"}
           </Button>
           <Button
             motion="static"
