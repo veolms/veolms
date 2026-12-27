@@ -24,6 +24,10 @@ export function releaseHeldPlayer(): void {
  * `preferredId` is held instead once it is on the page: a reply the link
  * points at, which arrives after the comment around it.
  */
+/** The holds still looking; the video stays held after the last has ended. */
+let looking = 0;
+export const isKeepingEntryCentered = () => looking > 0;
+
 export function keepEntryCentered(
   elementId: string,
   checks: number,
@@ -95,7 +99,9 @@ export function keepEntryCentered(
     lastAim = aim;
     lastTop = top;
   };
+  looking += 1;
   const stop = () => {
+    if (running) looking -= 1;
     running = false;
     window.clearTimeout(timer);
     for (const name of interactions) {
