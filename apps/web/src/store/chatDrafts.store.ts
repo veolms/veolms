@@ -85,7 +85,8 @@ const shorten = (text: string) => text.slice(0, ALWAYS_STORED);
 // Not on disk whole: the app does not reload itself.
 holdPageReloadWhile(
   () =>
-    Boolean(drafts?.size) && (writeDue || writeFailed || shortened.size > 0),
+    // A due write counts with no draft left too: the last one's removal.
+    writeDue || (Boolean(drafts?.size) && (writeFailed || shortened.size > 0)),
 );
 
 /** Writes the drafts, and says when one did not fit whole. */
