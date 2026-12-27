@@ -200,7 +200,11 @@ export function noteNewBuild(): void {
  * lesson is open (in its mini player, say) or something would be lost.
  */
 export function takeWaitingBuild(): void {
-  if (buildWaiting && !lessonOpen()) reloadOnceForNewBuild();
+  // Its player, not its video: a lesson still loading is minimized with no
+  // video yet (and a YouTube lesson has none).
+  if (buildWaiting && !document.querySelector(LESSON_PLAYERS)) {
+    reloadOnceForNewBuild();
+  }
 }
 
 /**
