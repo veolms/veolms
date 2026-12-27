@@ -3,26 +3,10 @@ import type { LinkOffer } from "@veolms/contracts";
 import { useEffect, useRef, useState } from "react";
 
 import { PageTopBar, PulsePill } from "../components/PageTopBar";
-import {
-  couponCalendarDaysLeft,
-  formatCouponDate,
-} from "../coupons/couponHelpers";
 import { celebrateOnce } from "./celebrateOnce";
 import { setListOfferDisplay } from "./linkOfferStore";
 import { offerSaving, type OfferCoupon } from "./offerWords";
 import { useLinkOffer } from "./useLinkOffer";
-
-/** A date further off than this is said as a date, not as days left. */
-const NEAR_DAYS = 14;
-
-function endOf(expiresAt: string): string {
-  const days = couponCalendarDaysLeft(expiresAt);
-  if (days <= 0) return "Ends today";
-  if (days === 1) return "Ends tomorrow";
-  return days <= NEAR_DAYS
-    ? `Ends in ${days} days`
-    : `Ends ${formatCouponDate(expiresAt)}`;
-}
 
 /**
  * The message above the courses, in the bar a live class has at the top of a
@@ -43,10 +27,11 @@ export function OfferBannerView({
         <span className="max-w-full shrink-0 truncate text-[15px] font-semibold text-(--text) sm:text-base">
           {offer.title}
         </span>
-        <span className="hidden min-w-0 truncate text-[13px] text-(--muted) md:inline">
-          {offer.message ? `${offer.message} · ` : ""}
-          {endOf(coupon.expiresAt)}
-        </span>
+        {offer.message && (
+          <span className="hidden min-w-0 truncate text-[13px] text-(--muted) md:inline">
+            {offer.message}
+          </span>
+        )}
       </p>
       <span className="hidden h-9 shrink-0 items-center gap-1.5 rounded-xl bg-(--success)/15 px-3 text-[13px] font-semibold text-[color-mix(in_srgb,var(--success)_72%,var(--text))] sm:inline-flex">
         <CheckCircle size={16} weight="fill" aria-hidden="true" />
