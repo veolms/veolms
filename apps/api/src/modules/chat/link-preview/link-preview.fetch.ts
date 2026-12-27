@@ -98,6 +98,8 @@ function hostOf(url: URL): string {
 /** Whether the address as written may be fetched; names are checked later. */
 function isAllowedUrl(url: URL, network: LinkNetwork): boolean {
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  // A name or password in it would be sent on, signing the server in.
+  if (url.username || url.password) return false;
   // "" is the scheme's own port, the only one allowed.
   if (url.port !== "") return false;
   const host = hostOf(url);
