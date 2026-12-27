@@ -1158,6 +1158,9 @@ export function createLiveService(dependencies: {
               .select("seat")
               .where("session_id", "=", sessionId)
               .where("user_id", "=", userId)
+              // A stay still open (nulls come first) has the host's latest
+              // decision; a device that joined later and left may not.
+              .orderBy("left_at", "desc")
               .orderBy("joined_at", "desc")
               .limit(1)
               .executeTakeFirst()

@@ -7,6 +7,7 @@
  * LiveKit itself is a fake (setup/fake-livekit.ts), as in 39-live-classes.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import type {
@@ -14,6 +15,7 @@ import type {
   LiveRoomStatus,
   WorkshopAdmin,
 } from "@veolms/contracts";
+import { AccessToken } from "livekit-server-sdk";
 
 import { FakeLiveKit } from "./setup/fake-livekit.ts";
 
@@ -58,12 +60,17 @@ const session = workshop.sessions[0]!;
 const live = `/v1/workshops/${workshop.id}/sessions/${session.id}/live`;
 const room = `ws-${session.id}`;
 
-const learner = await signedUpLearner(flow, "twodevices");
-assert.equal((await enrollForFree(learner.client, course)).status, 200);
-assert.equal(
-  (await learner.client.post(`/v1/workshops/${workshop.id}/register`)).status,
-  201,
-);
+async function registeredLearner(name: string) {
+  const person = await signedUpLearner(flow, name);
+  assert.equal((await enrollForFree(person.client, course)).status, 200);
+  assert.equal(
+    (await person.client.post(`/v1/workshops/${workshop.id}/register`)).status,
+    201,
+  );
+  return person;
+}
+
+const learner = await registeredLearner("twodevices");
 assert.equal((await admin.post(`${live}/start`)).status, 200);
 
 function identityOf(token: string): string {
@@ -73,8 +80,8 @@ function identityOf(token: string): string {
   return payload.sub;
 }
 
-async function joinFrom(deviceId: string) {
-  const join = await learner.client.post<LiveJoinResponse>(`${live}/join`, {
+async function joinFrom(deviceId: string, person = learner) {
+  const join = await person.client.post<LiveJoinResponse>(`${live}/join`, {
     deviceId,
   });
   assert.equal(join.status, 200, JSON.stringify(join.body));
@@ -99,6 +106,23 @@ await test("a second device is another participant on the same seat", async () =
   assert.equal(status.body.data?.liveSeatsUsed, 1);
   assert.equal(status.body.data?.viewers, 0);
 });
+
+/** A device drops off the call, as the live server reports it. */
+async function deviceLeaves(identity: string) {
+  livekit.rooms.get(room)!.delete(identity);
+  const body = JSON.stringify({
+    event: "participant_left",
+    room: { name: room },
+    participant: { identity },
+  });
+  const token = new AccessToken(livekit.apiKey, livekit.apiSecret);
+  token.sha256 = createHash("sha256").update(body).digest("base64");
+  const delivered = await admin.request("POST", "/v1/live/webhook", body, {
+    authorization: await token.toJwt(),
+    "content-type": "application/webhook+json",
+  });
+  assert.equal(delivered.status, 200, JSON.stringify(delivered.body));
+}
 
 await test("an unreadable room is an error, not a removal that missed", async () => {
   await joinFrom("laptop0001");
@@ -148,6 +172,29 @@ await test("the host's controls reach every device of the person", async () => {
   );
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
   assert.equal(livekit.rooms.get(room)!.size, 0);
+});
+
+await test("rejoining follows the host's last decision, not an older stay", async () => {
+  const mover = await registeredLearner("mover");
+  const other = await registeredLearner("other");
+  const seatPath = (userId: string) => `${live}/participants/${userId}/seat`;
+  const laptop = await joinFrom("laptop0002", mover);
+  await admin.put(seatPath(mover.userId), { seat: "live" });
+  const phone = await joinFrom("phone00002", mover);
+  // The phone, which joined last, leaves while it still has a call seat.
+  await deviceLeaves(identityOf(phone.token!));
+  const moved = await admin.put(seatPath(mover.userId), { seat: "viewer" });
+  assert.equal(moved.status, 200, JSON.stringify(moved.body));
+  // Somebody else now has the only call seat.
+  await joinFrom("laptop0003", other);
+  const letOn = await admin.put(seatPath(other.userId), { seat: "live" });
+  assert.equal(letOn.status, 200, JSON.stringify(letOn.body));
+
+  assert.equal((await joinFrom("phone00002", mover)).seat, "viewer");
+  // The same once every device has gone.
+  await deviceLeaves(identityOf(phone.token!));
+  await deviceLeaves(identityOf(laptop.token!));
+  assert.equal((await joinFrom("laptop0002", mover)).seat, "viewer");
 });
 
 await flow.close();
