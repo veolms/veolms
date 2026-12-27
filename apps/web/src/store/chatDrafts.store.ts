@@ -67,9 +67,18 @@ function loadMentions(): Map<string, [string, string][]> {
 
 /** Drafts stored shortened at the last save (whole only for this visit). */
 let shortened = new Set<string>();
+/** Why the person is told: a draft too long, or the device's storage full. */
+type NotKept = "too-long" | "storage-full";
 /** Said to the open message box; with none open, to the next one. */
-let shortenedUntold = false;
-let tellShortened: (() => void) | undefined;
+let untold: NotKept | null = null;
+let tell: ((why: NotKept) => void) | undefined;
+/** A full storage is said once, not at every write that fails after it. */
+let fullSaid = false;
+
+function say(why: NotKept) {
+  if (tell) tell(why);
+  else untold = why;
+}
 
 const shorten = (text: string) => text.slice(0, ALWAYS_STORED);
 
@@ -118,13 +127,15 @@ function writeDrafts() {
     write(stored.map(([roomId, text]) => [roomId, shorten(text)]));
     writeFailed = false;
   } finally {
-    // Said also when even the shortened ones could not be written.
     const news = [...cut].some((roomId) => !shortened.has(roomId));
     shortened = cut;
-    if (news) {
-      if (tellShortened) tellShortened();
-      else shortenedUntold = true;
-    }
+    // Not even the shortened ones could be written: nothing typed is kept.
+    if (writeFailed) {
+      if (!fullSaid && all.length) {
+        fullSaid = true;
+        say("storage-full");
+      }
+    } else if (news) say("too-long");
   }
 }
 
@@ -196,13 +207,13 @@ export const chatDrafts = {
       if (arrivals.get(roomId) === listener) arrivals.delete(roomId);
     };
   },
-  /** Told when a draft was too long to be stored whole on this device. */
-  onShortened(listener: () => void) {
-    tellShortened = listener;
-    if (shortenedUntold) listener();
-    shortenedUntold = false;
+  /** Told when what was typed could not be stored whole on this device. */
+  onNotKept(listener: (why: NotKept) => void) {
+    tell = listener;
+    if (untold) listener(untold);
+    untold = null;
     return () => {
-      if (tellShortened === listener) tellShortened = undefined;
+      if (tell === listener) tell = undefined;
     };
   },
   mentions(roomId: string): [string, string][] {
@@ -220,7 +231,8 @@ export function forgetChatDrafts() {
   drafts = new Map();
   mentioned = new Map();
   shortened = new Set();
-  shortenedUntold = false;
+  untold = null;
+  fullSaid = false;
   writeDue = false;
   writeFailed = false;
   try {

@@ -505,9 +505,11 @@ export const Composer = forwardRef<
 
   useEffect(
     () =>
-      drafts.onShortened(() =>
+      drafts.onNotKept((why) =>
         onError(
-          "An unsent message is too long to keep on this device. Send or copy it before you close the app.",
+          why === "storage-full"
+            ? "Unsent messages can't be saved, as this device's storage is full. Send or copy them before you close the app."
+            : "An unsent message is too long to keep on this device. Send or copy it before you close the app.",
         ),
       ),
     [onError],
