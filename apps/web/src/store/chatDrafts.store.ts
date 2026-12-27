@@ -215,8 +215,8 @@ export const chatDraftFiles = {
 };
 
 /**
- * Unsent files live in memory only (typed text and voice recordings are kept
- * on the device): while there are any, the app does not reload itself.
+ * Unsent files live in memory only (typed text is kept on the
+ * device): while there are any, the app does not reload itself.
  */
 let releaseReload: (() => void) | undefined;
 function holdWhileUnsent() {

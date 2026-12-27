@@ -395,12 +395,8 @@ export const Composer = forwardRef<
   useEffect(() => () => cancelSpeechRef.current(), [room.id]);
   // Back while recording asks first: the recording goes on, and only
   // "Cancel recording" goes back. A courtesy only: a browser's second Back
-  // in a row gets past it, and the recorder then keeps a voice message as
-  // the chat's draft. One already stopped is not asked about: Back leaves,
-  // and it stays as the draft.
-  const recording =
-    (recorder.state === "recording" && !recorder.stopped) ||
-    speech.phase !== "idle";
+  // in a row gets past it, and the recording is then lost.
+  const recording = recorder.state === "recording" || speech.phase !== "idle";
   const [askCancel, setAskCancel] = useState(false);
   const cancellingRef = useRef(false);
   const leaveRecording = useBackDismiss({
