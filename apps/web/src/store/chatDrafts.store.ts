@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { holdPageReload, holdPageReloadWhile } from "../lib/chunk-reload";
+
 /**
  * Unsent messages, per chat, kept on this device (WhatsApp and Telegram
  * keep a draft until it is sent): they survive switching chats and
@@ -10,15 +12,24 @@ const STORAGE_KEY = "veolms.chat.drafts";
 /** Who was picked with "@" in a draft: chat id -> [person id, name]. */
 const MENTIONS_KEY = "veolms.chat.draftMentions";
 const MAX_DRAFTS = 50;
-/** WhatsApp's message length: far past what can be sent, so a long text
-    being shortened is never cut by saving it. */
-export const CHAT_DRAFT_MAX_LENGTH = 65_536;
-const MAX_LENGTH = CHAT_DRAFT_MAX_LENGTH;
+/** WhatsApp's message length: a draft up to this is always stored whole. */
+const ALWAYS_STORED = 65_536;
+/**
+ * Longer drafts are stored whole while all drafts together stay under this.
+ * The browser gives the whole site about five million characters.
+ */
+const STORED_ROOM = 1_000_000;
 const WRITE_DELAY_MS = 400;
+
+/** A write is due, or the last one failed: a reload would lose words. */
+let writeDue = false;
+let writeFailed = false;
 
 let drafts: Map<string, string> | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
+/** Open message boxes, told of text moved into their chat's draft. */
+const arrivals = new Map<string, (text: string) => void>();
 
 function load(): Map<string, string> {
   if (drafts) return drafts;
@@ -54,14 +65,92 @@ function loadMentions(): Map<string, [string, string][]> {
   return mentioned;
 }
 
+/** Drafts stored shortened at the last save (whole only for this visit). */
+let shortened = new Set<string>();
+/** Why the person is told: a draft too long, or the device's storage full. */
+type NotKept = "too-long" | "storage-full";
+/** Said to the open message box; with none open, to the next one. */
+let untold: NotKept | null = null;
+let tell: ((why: NotKept) => void) | undefined;
+/** A full storage is said once, not at every write that fails after it. */
+let fullSaid = false;
+
+function say(why: NotKept) {
+  if (tell) tell(why);
+  else untold = why;
+}
+
+const shorten = (text: string) => text.slice(0, ALWAYS_STORED);
+
+// Not on disk whole: the app does not reload itself.
+holdPageReloadWhile(
+  () =>
+    // A due write counts with no draft left too: the last one's removal.
+    writeDue || (Boolean(drafts?.size) && (writeFailed || shortened.size > 0)),
+);
+
+/** Writes the drafts, and says when one did not fit whole. */
+function writeDrafts() {
+  const all = [...load()];
+  let room = all.reduce(
+    (left, [, text]) => left - Math.min(text.length, ALWAYS_STORED),
+    STORED_ROOM,
+  );
+  const cut = new Set<string>();
+  // Newest first: what is being typed is the last to be shortened.
+  const stored = all
+    .reverse()
+    .map(([roomId, text]): [string, string] => {
+      const extra = text.length - ALWAYS_STORED;
+      if (extra <= 0) return [roomId, text];
+      if (extra <= room) {
+        room -= extra;
+        return [roomId, text];
+      }
+      cut.add(roomId);
+      return [roomId, shorten(text)];
+    })
+    .reverse();
+  const write = (entries: [string, string][]) =>
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(entries)),
+    );
+  writeFailed = true;
+  try {
+    write(stored);
+    writeFailed = false;
+  } catch {
+    // The rest of the site has filled the storage: the long ones give way.
+    for (const [roomId, text] of stored) {
+      if (text.length > ALWAYS_STORED) cut.add(roomId);
+    }
+    write(stored.map(([roomId, text]) => [roomId, shorten(text)]));
+    writeFailed = false;
+  } finally {
+    const news = [...cut].some((roomId) => !shortened.has(roomId));
+    shortened = cut;
+    // Not even the shortened ones could be written: nothing typed is kept.
+    if (writeFailed) {
+      if (!fullSaid && all.length) {
+        fullSaid = true;
+        say("storage-full");
+      }
+    } else {
+      // Filled again later, it is said again.
+      fullSaid = false;
+      if (news) say("too-long");
+    }
+  }
+}
+
 function save() {
   clearTimeout(timer);
+  writeDue = true;
   timer = setTimeout(() => {
+    writeDue = false;
     try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify(Object.fromEntries(load())),
-      );
+      writeDrafts();
       window.localStorage.setItem(
         MENTIONS_KEY,
         JSON.stringify(Object.fromEntries(loadMentions())),
@@ -89,7 +178,7 @@ export const chatDrafts = {
     } else {
       // Newest last; the oldest drafts go first past the limit.
       all.delete(roomId);
-      all.set(roomId, text.slice(0, MAX_LENGTH));
+      all.set(roomId, text);
       while (all.size > MAX_DRAFTS) {
         const oldest = all.keys().next().value;
         if (oldest === undefined) break;
@@ -102,6 +191,35 @@ export const chatDrafts = {
   delete(roomId: string) {
     const hadMentions = loadMentions().delete(roomId);
     if (load().delete(roomId) || hadMentions) changed();
+  },
+  /**
+   * Puts one chat's draft after another's: a chat just created takes what
+   * was typed before it was there. Its box may be open already, with a text
+   * of its own that the next keystroke would save over the moved one.
+   */
+  move(from: string, to: string) {
+    const typed = this.get(from);
+    if (!typed) return;
+    const there = this.get(to);
+    const joined = there ? `${there}\n${typed}` : typed;
+    this.set(to, joined);
+    this.delete(from);
+    arrivals.get(to)?.(joined);
+  },
+  onArrival(roomId: string, listener: (text: string) => void) {
+    arrivals.set(roomId, listener);
+    return () => {
+      if (arrivals.get(roomId) === listener) arrivals.delete(roomId);
+    };
+  },
+  /** Told when what was typed could not be stored whole on this device. */
+  onNotKept(listener: (why: NotKept) => void) {
+    tell = listener;
+    if (untold) listener(untold);
+    untold = null;
+    return () => {
+      if (tell === listener) tell = undefined;
+    };
   },
   mentions(roomId: string): [string, string][] {
     return loadMentions().get(roomId) ?? [];
@@ -126,14 +244,35 @@ export const chatDraftFiles = {
   set<T>(roomId: string, files: readonly T[]) {
     if (files.length === 0) draftFiles.delete(roomId);
     else draftFiles.set(roomId, [...files]);
+    holdWhileUnsent();
   },
 };
+
+/**
+ * Unsent files live in memory only (typed text is kept on the
+ * device): while there are any, the app does not reload itself.
+ */
+let releaseReload: (() => void) | undefined;
+function holdWhileUnsent() {
+  if (draftFiles.size > 0) {
+    releaseReload ??= holdPageReload();
+  } else {
+    releaseReload?.();
+    releaseReload = undefined;
+  }
+}
 
 export function forgetChatDrafts() {
   clearTimeout(timer);
   draftFiles.clear();
+  holdWhileUnsent();
   drafts = new Map();
   mentioned = new Map();
+  shortened = new Set();
+  untold = null;
+  fullSaid = false;
+  writeDue = false;
+  writeFailed = false;
   try {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(MENTIONS_KEY);

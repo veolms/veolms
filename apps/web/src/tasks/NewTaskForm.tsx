@@ -12,7 +12,8 @@ import {
 
 import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
-import { useAuthStore } from "../store/auth.store";
+import { holdPageReloadWhile } from "../lib/chunk-reload";
+import { authStore, useAuthStore } from "../store/auth.store";
 import {
   taskCreateKey,
   useCreateTask,
@@ -49,6 +50,10 @@ interface Choices {
 const EMPTY: Choices = { title: "", priority: "medium", dueOn: null };
 /** Closing the panel keeps what was filled in (files and details in the draft). */
 const kept = new Map<string, Choices>();
+// Only in this tab: the app does not reload itself over it.
+holdPageReloadWhile(() =>
+  Boolean(kept.get(authStore.getState().user?.id ?? "")?.title.trim()),
+);
 /** The form now open, to be emptied once what it shows is made. */
 const openForms = new Map<string, (keepChoices: boolean) => void>();
 

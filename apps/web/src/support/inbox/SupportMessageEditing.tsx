@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 
 import { SupportComposer } from "../SupportComposer";
 import { useSupportDraft } from "../useSupportDraft";
@@ -22,16 +22,34 @@ export function SupportMessageEditor({
   label: string;
   note?: boolean;
   saving: boolean;
-  onSave: (content: string) => void;
+  /** Saves the message; the box closes once it is saved. */
+  onSave: (content: string) => Promise<unknown>;
   onCancel: () => void;
 }) {
   const draft = useSupportDraft(content);
   const next = draft.draft.markdown.trim();
   const canSave = draft.hasText && !saving;
+  const latestText = useRef(next);
+  latestText.current = next;
+  // Cancelled, or the panel moved on: a save that ends later closes nothing.
+  const goneRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+    };
+  }, []);
   const save = () => {
     if (!canSave) return;
-    if (next === content) onCancel();
-    else onSave(next);
+    if (next === content) return onCancel();
+    onSave(next).then(
+      () => {
+        // Typed on while it was saving: the box stays, with the newer words.
+        if (!goneRef.current && latestText.current === next) onCancel();
+      },
+      // Refused: the box stays, and the card says why.
+      () => {},
+    );
   };
   // Capture, so the editor's own Ctrl+Enter (a blank line) never runs.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {

@@ -1122,6 +1122,7 @@ export function LessonMediaWorkspace({
             >
               <div className="flex min-w-0 items-center gap-3">
                 <div
+                  data-dark-surface=""
                   className={`relative flex h-10 w-14 ${onLessonPage ? "@2xl:h-11" : "sm:h-11"} ${onLessonPage ? "@2xl:w-16" : "sm:w-16"} shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[radial-gradient(ellipse_at_center,_#1e1b4b_0%,_#09090b_100%)]`}
                 >
                   {uploadingThumbnailUrl ? (

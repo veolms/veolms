@@ -141,14 +141,6 @@ import type { PlayerErrorReport } from "@veolms/video-player";
 import type { LessonStagePlan } from "../lessonWithoutVideo";
 import { ChapterPictureContext } from "./chapters/chapterPicture";
 
-/** Whether the lesson's video is not playing (none on screen counts too). */
-function isLessonVideoPaused(): boolean {
-  const video = document.querySelector<HTMLVideoElement>(
-    "[data-video-player-root] video",
-  );
-  return !video || video.paused;
-}
-
 /**
  * The stream has been waiting out failures for this many retries in a row
  * (about 7 s with the engine's 1s, 2s, 4s waits) before the player says so
@@ -1036,8 +1028,9 @@ export function LessonVideoPlayer({
   useEffect(() => {
     effectiveLessonIdRef.current = effectiveLessonId;
   }, [effectiveLessonId]);
-  // A tab open across a deploy moves onto the new player between lessons.
-  usePlayerBuildRefresh(effectiveLessonId, isLessonVideoPaused);
+  // A tab open across a deploy moves onto the new player once no lesson is
+  // open (never under one).
+  usePlayerBuildRefresh();
 
   useEffect(() => {
     const courseKey = watchTimeCourseKey;

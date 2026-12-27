@@ -716,7 +716,7 @@ export function MessageList({
         // (it drifted right while scrolling on phones).
         className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain py-3 [scrollbar-gutter:stable] [overscroll-behavior-x:none]"
         role="log"
-        data-chat-thread=""
+        data-chat-thread={roomId}
         aria-live="polite"
         aria-relevant="additions"
         aria-label="Messages"

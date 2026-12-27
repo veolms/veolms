@@ -284,3 +284,62 @@ test("a link's own id replaces one already in its destination", async () => {
   }
   ok(await staff.delete(`/v1/links/${link.id}`));
 });
+
+test("the chat's own link preview is not a visit", async () => {
+  const { handleShortLink } =
+    // @ts-expect-error The Worker is plain JavaScript, with no types.
+    await import("../../../web/cloudflare/short-links.js");
+  const realFetch = globalThis.fetch;
+  let visits = 0;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    if (String(input).includes("/links/visits")) visits += 1;
+    return Response.json({
+      data: { link: { id: "x", destination: "/courses", mode: "redirect" } },
+    });
+  }) as typeof fetch;
+  const open = (agent: string) =>
+    handleShortLink(
+      new Request("https://site.invalid/preview-me", {
+        headers: { "user-agent": agent },
+      }),
+      {
+        LINKS_API_URL: "https://api.invalid/v1",
+        ASSETS: { fetch: async () => Response.json({ segments: [] }) },
+      },
+      { waitUntil: () => {} },
+    );
+  try {
+    assert.equal((await open("VeoLMS-LinkPreview/1.0"))!.status, 302);
+    assert.equal(visits, 0);
+    await open("Mozilla/5.0");
+    assert.equal(visits, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("a failed read of the app's pages is not remembered", async () => {
+  // A copy of its own: the Worker keeps the list it read above.
+  const { mayBecomeShortLink } =
+    // @ts-expect-error The Worker is plain JavaScript, with no types.
+    await import("../../../web/cloudflare/short-links.js?unread");
+  const answers = [
+    () => new Response("Not found", { status: 404 }),
+    () => new Response("<!doctype html>"),
+    () => Response.json({ segments: ["courses"] }),
+  ];
+  const env = {
+    LINKS_API_URL: "https://api.invalid/v1",
+    ASSETS: { fetch: async () => answers.shift()!() },
+  };
+  const may = (path: string) =>
+    mayBecomeShortLink(new Request(`https://site.invalid${path}`), env);
+
+  // While the pages are unknown, none is taken for a possible link.
+  assert.equal(await may("/courses"), false);
+  assert.equal(await may("/courses"), false);
+  // The list is read at last, and then kept.
+  assert.equal(await may("/courses"), false);
+  assert.equal(await may("/not-a-page"), true);
+  assert.equal(answers.length, 0);
+});

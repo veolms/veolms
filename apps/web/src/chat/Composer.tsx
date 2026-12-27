@@ -27,10 +27,11 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 
 import {
   DropdownMenu,
@@ -68,6 +69,7 @@ import {
   type SendQuality,
 } from "./mediaQuality";
 import { formatDuration, plainPreview } from "./chatFormat";
+import { CancelRecordingDialog } from "./ChatDialogs";
 import { EmojiPanel } from "./EmojiPanel";
 import { EmojiSuggestions } from "./EmojiSuggestions";
 import { useEmojiAutocomplete } from "./useEmojiAutocomplete";
@@ -217,6 +219,10 @@ export const Composer = forwardRef<
   const [emojiOpen, setEmojiOpen] = useState(false);
   // Back closes the emoji panel before it leaves the chat (as the "+" menu).
   useBackDismiss({ open: emojiOpen, onDismiss: () => setEmojiOpen(false) });
+  // Posting taken away: the panel goes with the box, and its Back step with it.
+  useEffect(() => {
+    if (!room.me.canPost) setEmojiOpen(false);
+  }, [room.me.canPost]);
   const emoji = useEmojiAutocomplete({
     textareaRef,
     blocked: emojiOpen || mentionQuery !== null,
@@ -253,9 +259,12 @@ export const Composer = forwardRef<
   const isGroup = room.kind !== "direct";
   // The other side sees "recording audio…" while this runs, through the
   // same call as "typing…". It ends when the recording is sent, cancelled,
-  // stopped at the length limit, or the chat is left.
+  // stops by itself (length limit, microphone taken), or the chat is left.
   const tellsRecording =
-    recorder.state === "recording" && room.kind !== "course" && !onSendFirst;
+    recorder.state === "recording" &&
+    !recorder.stopped &&
+    room.kind !== "course" &&
+    !onSendFirst;
   useEffect(() => {
     if (!tellsRecording) return;
     const say = (activity: "recording" | "stopped") =>
@@ -410,6 +419,39 @@ export const Composer = forwardRef<
   const cancelSpeechRef = useRef(speech.cancel);
   cancelSpeechRef.current = speech.cancel;
   useEffect(() => () => cancelSpeechRef.current(), [room.id]);
+  // Back while recording asks first: the recording goes on, and only
+  // "Cancel recording" goes back. A courtesy only: a browser's second Back
+  // in a row gets past it, and the recorder then keeps a voice message as
+  // the chat's draft. One already stopped is not asked about: Back leaves,
+  // and it stays as the draft.
+  const recording =
+    (recorder.state === "recording" && !recorder.stopped) ||
+    speech.phase !== "idle";
+  const [askCancel, setAskCancel] = useState(false);
+  const cancellingRef = useRef(false);
+  const leaveRecording = useBackDismiss({
+    open: room.me.canPost && recording,
+    // Back again closes the question, and the recording goes on.
+    onDismiss: () => {
+      if (!cancellingRef.current) setAskCancel((asked) => !asked);
+      return false;
+    },
+  });
+  const keepRecording = useCallback(() => setAskCancel(false), []);
+  useEffect(() => {
+    if (!recording) setAskCancel(false);
+  }, [recording, room.id]);
+  function cancelRecordingAndGoBack() {
+    setAskCancel(false);
+    cancellingRef.current = true;
+    speech.cancel();
+    recorder.cancel();
+    // The box's own step first, then the one Back was pressed for.
+    leaveRecording(() => {
+      cancellingRef.current = false;
+      window.history.back();
+    });
+  }
   const editMessage = useEditMessage();
   // Settings › Chats › Enter is send (off: Enter starts a new line and
   // Ctrl/⌘ + Enter sends). On a phone Enter starts a new line unless
@@ -444,6 +486,37 @@ export const Composer = forwardRef<
       textareaRef.current?.focus({ preventScroll: true });
     }
   }, [room.id, clearEmojiQuery]);
+
+  useEffect(
+    () =>
+      drafts.onNotKept((why) =>
+        onError(
+          why === "storage-full"
+            ? "Unsent messages can't be saved, as this device's storage is full. Send or copy them before you close the app."
+            : "An unsent message is too long to keep on this device. Send or copy it before you close the app.",
+        ),
+      ),
+    [onError],
+  );
+
+  // Text moved into this chat's draft while its box is open joins what is in
+  // the box. During an edit it waits with the draft the edit put aside.
+  useEffect(
+    () =>
+      drafts.onArrival(room.id, (joined) => {
+        if (editing) {
+          draftBeforeEditRef.current = joined;
+          return;
+        }
+        // The caret stays in the words being typed, not after the moved ones.
+        const area = textareaRef.current;
+        const start = area?.selectionStart ?? 0;
+        const end = area?.selectionEnd ?? 0;
+        flushSync(() => setText(joined));
+        area?.setSelectionRange(start, end);
+      }),
+    [room.id, editing],
+  );
 
   // The emoji panel closes like a menu: Escape, wherever the focus is, and
   // a press outside it.
@@ -503,13 +576,37 @@ export const Composer = forwardRef<
     if (replyTo) textareaRef.current?.focus({ preventScroll: true });
   }, [replyTo]);
 
-  // Grow with the text, up to about six lines.
-  useEffect(() => {
+  // Text that no longer fits on one line beside the buttons gets the full
+  // width. It keeps it until cut back to less than where it wrapped, so the
+  // box never flips to and fro. Not the send screen's caption.
+  const [wrapAt, setWrapAt] = useState<number | null>(null);
+  const isLongText =
+    !staged &&
+    (text.includes("\n") || (wrapAt !== null && text.length >= wrapAt));
+
+  // Speak to text and a recording (running or waiting) take the box's place:
+  // it comes back as a new element, one line high until it is measured again.
+  const boxShown =
+    speech.phase === "idle" &&
+    recorder.state !== "recording" &&
+    !(waitingVoice && !editing && files.length === 0);
+
+  // Grow with the text, up to about eight lines.
+  useLayoutEffect(() => {
     const area = textareaRef.current;
     if (!area) return;
     area.style.height = "auto";
-    area.style.height = `${Math.min(area.scrollHeight, 152)}px`;
-  }, [text, staged]);
+    if (wrapAt !== null && text.length < wrapAt) setWrapAt(null);
+    else if (
+      wrapAt === null &&
+      !isLongText &&
+      text &&
+      area.scrollHeight > area.clientHeight + 4
+    ) {
+      setWrapAt(text.length);
+    }
+    area.style.height = `${Math.min(area.scrollHeight, 200)}px`;
+  }, [text, staged, isLongText, wrapAt, boxShown]);
 
   // The box moved to the send screen or back: on a computer it is ready to
   // type in again.
@@ -794,6 +891,8 @@ export const Composer = forwardRef<
           mimeType: recording.mimeType,
           durationMs: recording.durationMs,
           waveform: recording.waveform,
+          // Plays from this device’s copy while it is on its way: with no
+          // address it read “Can’t be played” until it was sent (3 Dec 2026).
           previewUrl: URL.createObjectURL(recording.blob),
           progress: 0,
           attachment: null,
@@ -1029,8 +1128,72 @@ export const Composer = forwardRef<
       <Smiley size={24} />
     </button>
   );
+  // Voice typing, beside the voice message button.
+  const speakButton = speech.available ? (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.preventDefault();
+        void speech.start();
+      }}
+      // One recording at a time.
+      disabled={speech.secondsLeft <= 0 || recorder.starting}
+      aria-label="Speak to text"
+      title={
+        speech.secondsLeft <= 0
+          ? "You've used today's Speak to text minutes"
+          : assistant
+            ? `Speak to text: speak, and the text is sent to ${assistantName}`
+            : "Speak to text: speak, then edit the text before sending"
+      }
+      className={cn(
+        iconButton,
+        speech.starting && "animate-pulse text-(--accent-ink)",
+      )}
+      aria-busy={speech.starting || undefined}
+    >
+      <Subtitles size={22} />
+    </button>
+  ) : dictation.supported ? (
+    <button
+      type="button"
+      onClick={(event) => {
+        event.preventDefault();
+        toggleDictation();
+      }}
+      aria-pressed={listening}
+      aria-label={listening ? "Stop voice typing" : "Voice typing"}
+      title={
+        listening
+          ? "Stop voice typing"
+          : "Voice typing: speak, and your words are typed here"
+      }
+      className={cn(
+        iconButton,
+        "relative",
+        listening && "bg-red-500 text-white hover:bg-red-500 hover:text-white",
+      )}
+    >
+      {listening ? (
+        <>
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 animate-ping rounded-full bg-red-500/40 motion-reduce:animate-none"
+          />
+          <Stop size={14} weight="fill" className="relative" />
+        </>
+      ) : (
+        <Waveform size={22} />
+      )}
+    </button>
+  ) : null;
   const messageBox = (
-    <label className="flex min-h-10 min-w-0 flex-1 items-center rounded-2xl bg-(--chat-input) px-3.5">
+    <label
+      className={cn(
+        "flex min-h-10 min-w-0 items-center rounded-2xl bg-(--chat-input) px-3.5",
+        isLongText ? "order-1 w-full flex-none" : "flex-1",
+      )}
+    >
       <span className="sr-only">Type a message</span>
       <textarea
         id="chat-composer"
@@ -1168,62 +1331,34 @@ export const Composer = forwardRef<
             onEditLast();
           }
         }}
-        className="max-h-38 min-h-6 w-full resize-none border-0 bg-transparent py-2 text-[0.94rem] leading-6 text-(--text) outline-none placeholder:text-(--muted) supports-[-webkit-touch-callout:none]:text-base"
+        className="max-h-50 min-h-6 w-full resize-none border-0 bg-transparent py-2 text-[0.94rem] leading-6 text-(--text) outline-none placeholder:text-(--muted) supports-[-webkit-touch-callout:none]:text-base"
       />
-      {speech.available ? (
-        <button
-          type="button"
-          onClick={(event) => {
-            event.preventDefault();
-            void speech.start();
-          }}
-          disabled={speech.secondsLeft <= 0}
-          aria-label="Speak to text"
-          title={
-            speech.secondsLeft <= 0
-              ? "You've used today's Speak to text minutes"
-              : assistant
-                ? `Speak to text: speak, and the text is sent to ${assistantName}`
-                : "Speak to text: speak, then edit the text before sending"
-          }
-          className="relative -mr-1.5 mb-1 ml-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-end rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Subtitles size={22} />
-        </button>
-      ) : dictation.supported ? (
-        <button
-          type="button"
-          onClick={(event) => {
-            event.preventDefault();
-            toggleDictation();
-          }}
-          aria-pressed={listening}
-          aria-label={listening ? "Stop voice typing" : "Voice typing"}
-          title={
-            listening
-              ? "Stop voice typing"
-              : "Voice typing: speak, and your words are typed here"
-          }
-          className={cn(
-            "relative -mr-1.5 ml-1 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-end rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)",
-            "mb-1",
-            listening && "bg-red-500 text-white hover:text-white",
-          )}
-        >
-          {listening ? (
-            <>
-              <span
-                aria-hidden="true"
-                className="absolute inset-0 animate-ping rounded-full bg-red-500/40 motion-reduce:animate-none"
-              />
-              <Stop size={14} weight="fill" className="relative" />
-            </>
-          ) : (
-            <Waveform size={22} />
-          )}
-        </button>
-      ) : null}
     </label>
+  );
+  const showSend =
+    canSend || editing || slowLeft > 0 || files.length > 0 || onSendFirst;
+  const canRecord =
+    !editing && !onSendFirst && slowLeft === 0 && files.length === 0;
+  const micButton = (
+    <button
+      type="button"
+      // Until the microphone delivers sound; the bar then takes its place.
+      className={cn(
+        iconButton,
+        recorder.starting && "animate-pulse text-(--accent-ink)",
+      )}
+      aria-busy={recorder.starting || undefined}
+      aria-label="Record voice message"
+      // One recording at a time.
+      disabled={speech.starting}
+      onClick={() => {
+        void recorder.start().then((problem) => {
+          if (problem) onError(problem);
+        });
+      }}
+    >
+      <Microphone size={24} />
+    </button>
   );
   const sendButton = (
     <button
@@ -1315,6 +1450,7 @@ export const Composer = forwardRef<
                   <div className="flex items-end gap-1">
                     {emojiButton}
                     {messageBox}
+                    {speakButton}
                   </div>
                   {lengthNote}
                   {slowNote}
@@ -1367,7 +1503,7 @@ export const Composer = forwardRef<
           <span
             className={cn(
               "size-2.5 rounded-full bg-red-500",
-              !recorder.limitReached && "animate-pulse",
+              !recorder.stopped && "animate-pulse",
             )}
             aria-hidden="true"
           />
@@ -1377,13 +1513,14 @@ export const Composer = forwardRef<
           >
             {formatDuration(recorder.elapsedMs)}
           </span>
-          {recorder.limitReached ? (
+          {recorder.stopped ? (
             <p
               role="status"
               className="m-0 min-w-0 flex-1 text-[0.8rem] text-(--muted)"
             >
-              Recording stopped at the {CHAT_VOICE_MAX_SECONDS / 60} minute
-              limit.
+              {recorder.limitReached
+                ? `Recording stopped at the ${CHAT_VOICE_MAX_SECONDS / 60} minute limit.`
+                : "Recording stopped."}
             </p>
           ) : (
             <div
@@ -1419,76 +1556,92 @@ export const Composer = forwardRef<
         // Its place is kept, so the messages don't move under the screen.
         <div className="h-10" aria-hidden="true" />
       ) : (
-        <div className="flex items-end gap-1">
-          {onSendFirst ? null : (
-            <DropdownMenu
-              onOpenChange={(open) => {
-                if (open) void preloadMediaScreen().catch(() => {});
-              }}
-            >
-              <DropdownMenuTrigger className={iconButton} aria-label="Attach">
-                <Plus size={24} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                side="top"
-                align="start"
-                className="w-60 min-w-0 p-1.5"
+        <div
+          className={cn(
+            "flex gap-1",
+            isLongText ? "flex-wrap items-center" : "items-end",
+          )}
+        >
+          <div
+            className={cn("flex items-end gap-1", isLongText ? "order-2" : "")}
+          >
+            {onSendFirst ? null : (
+              <DropdownMenu
+                onOpenChange={(open) => {
+                  if (open) void preloadMediaScreen().catch(() => {});
+                }}
               >
-                {(
-                  [
-                    ["Photos & videos", Images, "bg-[#007bfc]", mediaInputRef],
-                    ["Document", FileText, "bg-[#7f66ff]", documentInputRef],
-                    ["Camera", Camera, "bg-[#ff2e74]", cameraInputRef],
-                    ["Audio", MusicNotes, "bg-[#ff7a1a]", audioInputRef],
-                  ] as const
-                ).map(([label, Icon, tone, inputRef]) => (
-                  <DropdownMenuItem
-                    key={label}
-                    onClick={() => inputRef.current?.click()}
-                    className="gap-3 py-2"
-                  >
-                    <span
-                      className={cn(
-                        "flex size-8 items-center justify-center rounded-full text-white",
-                        tone,
-                      )}
-                      aria-hidden="true"
+                <DropdownMenuTrigger className={iconButton} aria-label="Attach">
+                  <Plus size={24} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  side="top"
+                  align="start"
+                  className="w-60 min-w-0 p-1.5"
+                >
+                  {(
+                    [
+                      [
+                        "Photos & videos",
+                        Images,
+                        "bg-[#007bfc]",
+                        mediaInputRef,
+                      ],
+                      ["Document", FileText, "bg-[#7f66ff]", documentInputRef],
+                      ["Camera", Camera, "bg-[#ff2e74]", cameraInputRef],
+                      ["Audio", MusicNotes, "bg-[#ff7a1a]", audioInputRef],
+                    ] as const
+                  ).map(([label, Icon, tone, inputRef]) => (
+                    <DropdownMenuItem
+                      key={label}
+                      onClick={() => inputRef.current?.click()}
+                      className="gap-3 py-2"
                     >
-                      <Icon size={17} weight="fill" />
-                    </span>
-                    {label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          {emojiButton}
+                      <span
+                        className={cn(
+                          "flex size-8 items-center justify-center rounded-full text-white",
+                          tone,
+                        )}
+                        aria-hidden="true"
+                      >
+                        <Icon size={17} weight="fill" />
+                      </span>
+                      {label}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            {emojiButton}
+          </div>
           {messageBox}
-          {canSend ||
-          editing ||
-          slowLeft > 0 ||
-          files.length > 0 ||
-          onSendFirst ? (
-            sendButton
-          ) : (
-            <button
-              type="button"
-              className={iconButton}
-              aria-label="Record voice message"
-              onClick={() => {
-                void recorder.start().then((problem) => {
-                  if (problem) onError(problem);
-                });
-              }}
-            >
-              <Microphone size={24} />
-            </button>
-          )}
+          <div
+            className={cn("flex items-end", isLongText && "order-3 ml-auto")}
+          >
+            {speakButton}
+            {showSend ? (
+              <>
+                {/* A long message has the row under it to itself: a voice
+                    message can still be recorded, and the text stays. */}
+                {isLongText && canRecord ? micButton : null}
+                {sendButton}
+              </>
+            ) : (
+              micButton
+            )}
+          </div>
         </div>
       )}
 
       {staged ? null : lengthNote}
       {staged ? null : slowNote}
+
+      {askCancel && recording ? (
+        <CancelRecordingDialog
+          onClose={keepRecording}
+          onCancelRecording={cancelRecordingAndGoBack}
+        />
+      ) : null}
 
       <input
         ref={mediaInputRef}

@@ -393,10 +393,11 @@ function ReplyCard({
             label="Edit reply"
             saving={action.isPending}
             onSave={(content) =>
-              action.mutate(
-                { type: "edit", messageId: message.id, content },
-                { onSuccess: () => setMode("view") },
-              )
+              action.mutateAsync({
+                type: "edit",
+                messageId: message.id,
+                content,
+              })
             }
             onCancel={() => setMode("view")}
           />
