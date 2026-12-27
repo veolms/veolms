@@ -47,6 +47,7 @@ import { createMenuPicks } from "./menu-picks.ts";
 import { createLive, type LiveStatus } from "./live.ts";
 import { homeItem } from "./home-item.ts";
 import { logoFile } from "./logo.ts";
+import { finishUpdate } from "./old-window.ts";
 import { OpenFileError, createFileOpener } from "./open-file.ts";
 import { createPanel } from "./panel.ts";
 import { createPendingSetup } from "./pending-setup.ts";
@@ -92,6 +93,7 @@ export function activate(
     extensionUri: context.extensionUri,
     nonce: () => randomBytes(16).toString("hex"),
   });
+  void finishUpdate(context.subscriptions); // not awaited: it may wait for a press
   context.subscriptions.push(
     bar.register(),
     whenTrusted(
@@ -473,13 +475,6 @@ async function start(
     size: () => strip.size(),
     widen: (size) => labWidth.widen(size),
   });
-  // The small view "Increase Current View Size" is pressed on (see lab-width.ts). It shows nothing.
-  context.subscriptions.push(
-    vscode.window.registerTreeDataProvider<vscode.TreeItem>(id("room"), {
-      getChildren: () => [],
-      getTreeItem: (item) => item,
-    }),
-  );
   /** A run is quiet, so its lab comes into view: the Lab panel follows the active file. */
   const revealLab = async (entryFile: string) => {
     // Pressed in the panel itself: it is on screen, and the keyboard stays there.
