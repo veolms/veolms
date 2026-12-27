@@ -530,14 +530,17 @@ export function createLiveService(dependencies: {
         { sessionId, by: hostUserId, userId: targetUserId, seat },
         onCall ? "live: let onto the call" : "live: moved to watching",
       );
+      // Stays already over get the decision too, so rejoining follows it
+      // whichever device joined last. A device that failed to move does not.
       await database
         .updateTable("live_attendance")
         .set({ seat })
         .where("session_id", "=", sessionId)
         .where("user_id", "=", targetUserId)
-        .where("left_at", "is", null)
         .$if(failure !== undefined, (query) =>
-          query.where("identity", "in", moved),
+          query.where((eb) =>
+            eb.or([eb("left_at", "is not", null), eb("identity", "in", moved)]),
+          ),
         )
         .execute();
       // Watching needs the class stream: start it if nothing runs.
@@ -1171,9 +1174,6 @@ export function createLiveService(dependencies: {
               .select("seat")
               .where("session_id", "=", sessionId)
               .where("user_id", "=", userId)
-              // A stay still open (nulls come first) has the host's latest
-              // decision; a device that joined later and left may not.
-              .orderBy("left_at", "desc")
               .orderBy("joined_at", "desc")
               .limit(1)
               .executeTakeFirst()
