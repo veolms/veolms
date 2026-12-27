@@ -187,6 +187,18 @@ void test("gives no picture from a name for a private address", async () => {
   );
 });
 
+void test("a picture's name that is never looked up is left out", async () => {
+  const fake = network();
+  const answer = fake.resolve;
+  fake.resolve = (host) =>
+    host === "pictures.test" ? new Promise(() => {}) : answer(host);
+  const started = performance.now();
+  const read = await preview("/image-elsewhere", fake);
+  assert.equal(read?.title, "Away");
+  assert.equal(read?.imageUrl, null);
+  assert.ok(performance.now() - started < 8_000);
+});
+
 void test("never asks for other schemes, ports or private hosts", async () => {
   asked = [];
   for (const url of [
