@@ -65,11 +65,16 @@
     .discussion-hub
     ~ [data-split-frame-pane] {
     position: sticky;
-    top: 12px;
+    /* 12px from the window's top and bottom, or the status bar's and home
+       indicator's inset where that is more. */
+    top: max(12px, var(--app-inset-top));
     flex: none;
     align-self: flex-start;
     width: var(--split-frame-target-width, 0px);
-    height: calc(100dvh - 24px);
+    height: calc(
+      100dvh - max(12px, var(--app-inset-top)) -
+        max(12px, var(--app-inset-bottom))
+    );
     /* The list's tabs, filters and selected row reach out over the page's
        side gutter; the card starts 12px past where they end. */
     margin-left: min(
@@ -136,7 +141,7 @@
 
 .discussion-hub__sticky-region {
   position: sticky;
-  top: var(--page-tabs-sticky-top, 0px);
+  top: var(--page-tabs-sticky-top, var(--application-page-inset-top, 0px));
   z-index: 26;
   margin-top: 23px;
   margin-bottom: 0;
@@ -161,7 +166,7 @@
 
 .discussion-hub__tabs {
   position: sticky;
-  top: var(--page-tabs-sticky-top, 0px);
+  top: var(--page-tabs-sticky-top, var(--application-page-inset-top, 0px));
   z-index: 26;
   display: flex;
   flex-wrap: nowrap;
