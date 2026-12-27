@@ -31,6 +31,7 @@ import {
   viewableMediaOf,
   type ViewableMedia,
 } from "./MessageAttachments";
+import { ReadMore, useFoldedText } from "./FoldedText";
 import {
   MessageContextMenu,
   MessageMenu,
@@ -94,11 +95,6 @@ export interface BubbleContext {
   /** Messages here can be made tasks (the chat is staff only). */
   tasksEnabled?: boolean;
 }
-
-/** Longer messages show this much, then "Read more". */
-const LONG_MESSAGE_CHARS = 700;
-/** Not folded for only a few more characters. */
-const FOLD_SLACK = 200;
 
 const EMOJI_ONLY =
   /^(?:\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic})*\s*){1,3}$/u;
@@ -212,13 +208,7 @@ export const MessageBubble = memo(function MessageBubble({
   onFollow,
 }: MessageBubbleProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  // WhatsApp folds a very long message: the start, then "Read more".
-  const [expanded, setExpanded] = useState(false);
-  const collapsed =
-    !expanded && message.body.length > LONG_MESSAGE_CHARS + FOLD_SLACK;
-  const shownBody = collapsed
-    ? message.body.slice(0, LONG_MESSAGE_CHARS).replace(/\s+\S*$/, "")
-    : message.body;
+  const { shown: shownBody, collapsed, expand } = useFoldedText(message.body);
   const bigEmoji = emojiOnlyCount(message.body);
   // An assistant's status card: drawn from the card's own data.
   const card = ctx.assistantCards?.get(message.seq) ?? null;
@@ -750,18 +740,7 @@ export const MessageBubble = memo(function MessageBubble({
                       : {}),
                   }}
                 />
-                {collapsed ? (
-                  <>
-                    {"… "}
-                    <button
-                      type="button"
-                      onClick={() => setExpanded(true)}
-                      className="cursor-pointer border-0 bg-transparent p-0 text-[0.88em] font-semibold text-(--accent-ink) hover:underline"
-                    >
-                      Read more
-                    </button>
-                  </>
-                ) : null}
+                {collapsed ? <ReadMore onClick={expand} /> : null}
                 {/* Room for "Edited", the time and ticks, exactly as wide as
                     they are, so the last line never runs under them. */}
                 <Meta

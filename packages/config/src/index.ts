@@ -895,6 +895,24 @@ const serverConfigSchema = z.object({
       typeof value === "string" && value.trim() === "" ? undefined : value,
     z.string().trim().min(20).optional(),
   ),
+  /**
+   * Soniox's key, for turning voice messages sent to the Veo Agent into
+   * text. Without it the agent asks for a few words instead, as for a photo.
+   */
+  SONIOX_API_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().min(20).optional(),
+  ),
+  /**
+   * Where Soniox is asked. A key only works on the address of its own region
+   * (the EU, Japan and India have their own).
+   */
+  SONIOX_API_URL: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.url().default("https://api.soniox.com"),
+  ),
 
   // Chat assistants ("Claude" in chat; PRD "Claude Assistant in VeoLMS Chat")
   /**

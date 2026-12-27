@@ -109,8 +109,9 @@ export function getDiscussionAttachmentDisposition(
     /['()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  const isInlineMedia =
-    mimeType.startsWith("image/") || mimeType.startsWith("video/");
+  const isInlineMedia = ["image/", "video/", "audio/"].some((type) =>
+    mimeType.startsWith(type),
+  );
   const dispositionType = isInlineMedia ? "inline" : "attachment";
   return `${dispositionType}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
 }
@@ -182,6 +183,8 @@ export interface UploadStoreLocation {
   objectPrefix: string;
   /** Local folder used when object storage is not configured. */
   diskDirectory: string;
+  /** Types this store takes besides the discussion ones. */
+  alsoAccepts?: (mimeType: string) => boolean;
 }
 
 /**
@@ -232,7 +235,10 @@ export function createDiscussionUploadStore(
         throw new Error("UNSUPPORTED_DISCUSSION_UPLOAD_TYPE");
       }
 
-      if (!isSupportedDiscussionUploadMimeType(mimeType)) {
+      if (
+        !isSupportedDiscussionUploadMimeType(mimeType) &&
+        !location.alsoAccepts?.(mimeType)
+      ) {
         throw new Error("UNSUPPORTED_DISCUSSION_UPLOAD_TYPE");
       }
 

@@ -2,6 +2,7 @@ import { extname } from "node:path";
 import type { Readable } from "node:stream";
 
 import {
+  CHAT_UPLOAD_MIME_TYPES,
   SUPPORT_ATTACHMENT_MAX_BYTES,
   supportStatusFitsKind,
   type CreateSupportMessageRequest,
@@ -122,7 +123,32 @@ function decodeCursor(
   throw httpError(400, "INVALID_CURSOR", "This page link is not valid.");
 }
 
+/**
+ * Voice messages and recordings: the audio types chat takes (its list types
+ * this one, so they cannot drift apart) and the extension each is kept under.
+ */
+const AUDIO_EXTENSIONS: Record<
+  (typeof CHAT_UPLOAD_MIME_TYPES.audio)[number],
+  string
+> = {
+  "audio/webm": ".weba",
+  "audio/ogg": ".ogg",
+  "audio/mp4": ".m4a",
+  "audio/x-m4a": ".m4a",
+  "audio/mpeg": ".mp3",
+  "audio/mp3": ".mp3",
+  "audio/aac": ".aac",
+  "audio/wav": ".wav",
+  "audio/x-wav": ".wav",
+};
+
+const isSupportAudio = (mimeType: string) =>
+  Object.hasOwn(AUDIO_EXTENSIONS, mimeType);
+
 function resolveExtension(fileName: string, mimeType: string): string {
+  if (isSupportAudio(mimeType)) {
+    return AUDIO_EXTENSIONS[mimeType as keyof typeof AUDIO_EXTENSIONS];
+  }
   const ext = extname(fileName).toLowerCase();
   if (ext && isAllowedExtensionForMimeType(mimeType, ext)) return ext;
   return DISCUSSION_DEFAULT_EXTENSION_FOR_MIME[mimeType] ?? "";
@@ -149,6 +175,7 @@ export function createSupportService({
   const uploadStore = createDiscussionUploadStore(services.storage, {
     objectPrefix: OBJECT_PREFIX,
     diskDirectory: `${process.cwd()}/.data/support-uploads`,
+    alsoAccepts: isSupportAudio,
   });
 
   function fileNameOf(storageKey: string): string {
@@ -826,13 +853,18 @@ export function createSupportService({
   async function uploadAttachment(
     userId: string,
     file: IncomingSupportFile,
-    roles: readonly string[] = [],
+    roles: readonly string[],
   ): Promise<SupportAttachment> {
-    if (!isSupportedDiscussionUploadMimeType(file.mimetype)) {
+    // Without codec parameters: "audio/webm;codecs=opus" is "audio/webm".
+    const mimeType = file.mimetype.split(";")[0]!.trim().toLowerCase();
+    if (
+      !isSupportedDiscussionUploadMimeType(mimeType) &&
+      !isSupportAudio(mimeType)
+    ) {
       throw httpError(
         415,
         "UNSUPPORTED_MEDIA_TYPE",
-        "Choose an image, a video, a PDF or a document.",
+        "Choose an image, a video, an audio recording, a PDF or a document.",
       );
     }
     const usedBytes = await supportRepository.uploadedBytesSince(
@@ -851,10 +883,10 @@ export function createSupportService({
     await storageGuard.precheck(database, { userId, roles, bytes: 0 });
 
     const id = crypto.randomUUID();
-    const fileName = `${id}${resolveExtension(file.filename, file.mimetype)}`;
+    const fileName = `${id}${resolveExtension(file.filename, mimeType)}`;
     const stored = await uploadStore.putNamedFromStream({
       fileName,
-      mimeType: file.mimetype,
+      mimeType,
       stream: file.stream,
     });
     if (stored.size > SUPPORT_ATTACHMENT_MAX_BYTES || file.isTruncated()) {
@@ -870,7 +902,7 @@ export function createSupportService({
       ownerId: userId,
       storageKey: `${OBJECT_PREFIX}/${fileName}`,
       fileName: file.filename.slice(0, 255) || fileName,
-      mimeType: file.mimetype,
+      mimeType,
       fileSize: stored.size,
       ...file.dimensions(),
     };

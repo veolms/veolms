@@ -106,9 +106,10 @@ export const supportRoutingRepository = {
 };
 
 /**
- * Category-wise routing: the people set for the ticket's category (when any
- * is set and still holds `support.manage`), else everyone who does. Then
- * `chooseAssignee`. Null when nobody holds the permission.
+ * Category-wise routing: the people set for the ticket's category who still
+ * hold `support.manage`, then `chooseAssignee`. Null when there is none:
+ * the ticket stays unassigned rather than going to whoever happens to be on
+ * the team (ticket #1079).
  */
 export async function routeTicket(
   database: DatabaseExecutor,
@@ -122,8 +123,7 @@ export async function routeTicket(
   const routed = (
     await supportRoutingRepository.routeUserIds(database, category)
   ).filter((id) => holders.includes(id));
-  const pool = routed.length > 0 ? routed : holders;
-  const rows = await supportRoutingRepository.workloads(database, pool);
+  const rows = await supportRoutingRepository.workloads(database, routed);
   return chooseAssignee(
     rows.map((row) => ({
       id: row.id,
