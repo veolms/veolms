@@ -91,7 +91,7 @@ export function EditorConnectPage() {
 
   return (
     <EditorCard
-      title={`Connect ${cameFrom?.name ?? "VS Code"} to ${productName}?`}
+      title={`Connect ${cameFrom?.name ?? EDITORS.map(({ name }) => name).join(" or ")} to ${productName}?`}
       note={`The ${extensionName} extension will be signed in as you and can open your courses in the editor. It is signed out by "Sign out all other devices" on the website and by Sign out inside the extension.`}
     >
       <div className="flex flex-wrap justify-center gap-3">

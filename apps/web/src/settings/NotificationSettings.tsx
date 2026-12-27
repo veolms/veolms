@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type {
   NotificationChannel,
   NotificationPreference,
@@ -8,6 +9,7 @@ import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { ChatCircleDotsIcon as ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
 import { MegaphoneIcon as Megaphone } from "@phosphor-icons/react/Megaphone";
+import { MoonStarsIcon as MoonStars } from "@phosphor-icons/react/MoonStars";
 import { ReceiptIcon as Receipt } from "@phosphor-icons/react/Receipt";
 import { TrophyIcon as Trophy } from "@phosphor-icons/react/Trophy";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
@@ -25,6 +27,9 @@ import { SettingRow, SettingsToggle } from "./SettingsControls";
 import { ChatChannelRow } from "./ChatChannelRow";
 import { CalendarInvitesRow } from "./CalendarInvitesRow";
 import { WhatsAppOffersRow } from "./WhatsAppOffersRow";
+import DailyQuietHoursCard from "./DailyQuietHoursCard";
+import { useQuietHoursSettings } from "./useQuietHoursSettings";
+import { LoadError } from "../components/LoadError";
 
 // The type names come from the list the API sends from, so a toggle here
 // always controls notifications that actually exist.
@@ -58,6 +63,8 @@ export function NotificationSettings({
 }) {
   const query = useNotificationPreferences({ enabled: isAuthenticated });
   const update = useUpdateNotificationPreferences();
+  const quietHours = useQuietHoursSettings({ enabled: isAuthenticated });
+  const [quietHoursInvalid, setQuietHoursInvalid] = useState(false);
   const preferenceMap = buildPreferenceMap(query.data?.preferences ?? []);
   const isEnabled = (type: string, channel: NotificationChannel) =>
     preferenceMap.get(preferenceKey(type, channel)) ?? true;
@@ -65,8 +72,15 @@ export function NotificationSettings({
     optionalNotificationTypes.some((type) => isEnabled(type, channel));
   const isGroupEnabled = (types: readonly string[]) =>
     types.every((type) => channels.some((channel) => isEnabled(type, channel)));
-  const isSaving = update.isPending;
-  const hasSaveError = query.isError || update.isError;
+  const isSaving = update.isPending || quietHours.saveStatus === "saving";
+  const hasLoadError = query.isError || quietHours.isError;
+  const hasSaveError =
+    hasLoadError ||
+    update.isError ||
+    quietHours.saveStatus === "error" ||
+    quietHoursInvalid;
+  const quietHoursDisabled =
+    !isAuthenticated || quietHours.isLoading || quietHours.isError;
 
   const save = (
     types: readonly string[],
@@ -113,15 +127,25 @@ export function NotificationSettings({
           )}
           {!isAuthenticated
             ? "Sign in to manage notifications"
-            : query.isError
+            : hasLoadError
               ? "Could not load notification settings"
-              : update.isError
-                ? "Save failed"
-                : isSaving
-                  ? "Saving…"
-                  : "Saved automatically"}
+              : quietHoursInvalid
+                ? "Check the quiet-hours times"
+                : update.isError || quietHours.saveStatus === "error"
+                  ? "Save failed"
+                  : isSaving
+                    ? "Saving…"
+                    : "Saved automatically"}
         </span>
       </header>
+      {query.isError && !query.data ? (
+        <LoadError
+          compact
+          subject="your notification settings"
+          retrying={query.isFetching}
+          onRetry={() => void query.refetch()}
+        />
+      ) : null}
 
       <section className="settings-section" aria-labelledby="delivery-heading">
         <header className="settings-section__heading">
@@ -143,7 +167,7 @@ export function NotificationSettings({
                 save(optionalNotificationTypes, ["in_app"], enabled)
               }
               label="In-app notifications"
-              disabled={!isAuthenticated || query.isPending || isSaving}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           <SettingRow
@@ -157,7 +181,7 @@ export function NotificationSettings({
                 save(optionalNotificationTypes, ["email"], enabled)
               }
               label="Email notifications"
-              disabled={!isAuthenticated || query.isPending || isSaving}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           {isAuthenticated ? <ChatChannelRow /> : null}
@@ -186,7 +210,7 @@ export function NotificationSettings({
               checked={isGroupEnabled(courseUpdateTypes)}
               onChange={(enabled) => save(courseUpdateTypes, channels, enabled)}
               label="Course updates"
-              disabled={!isAuthenticated || query.isPending || isSaving}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           <SettingRow
@@ -198,7 +222,7 @@ export function NotificationSettings({
               checked={isGroupEnabled(discussionTypes)}
               onChange={(enabled) => save(discussionTypes, channels, enabled)}
               label="Discussion replies"
-              disabled={!isAuthenticated || query.isPending || isSaving}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           <SettingRow
@@ -210,7 +234,7 @@ export function NotificationSettings({
               checked={isGroupEnabled(reminderTypes)}
               onChange={(enabled) => save(reminderTypes, channels, enabled)}
               label="Learning reminders"
-              disabled={!isAuthenticated || query.isPending || isSaving}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           <SettingRow
@@ -222,7 +246,7 @@ export function NotificationSettings({
               checked={isGroupEnabled(achievementTypes)}
               onChange={(enabled) => save(achievementTypes, channels, enabled)}
               label="Milestones and achievements"
-              disabled={!isAuthenticated || query.isPending || isSaving}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           <SettingRow
@@ -234,7 +258,7 @@ export function NotificationSettings({
               checked={isGroupEnabled(purchaseTypes)}
               onChange={(enabled) => save(purchaseTypes, channels, enabled)}
               label="Purchases and refunds"
-              disabled={!isAuthenticated || query.isPending || isSaving}
+              disabled={!isAuthenticated || !query.data || update.isPending}
             />
           </SettingRow>
           <SettingRow
@@ -250,6 +274,53 @@ export function NotificationSettings({
             />
           </SettingRow>
         </div>
+      </section>
+      <section className="settings-section" aria-labelledby="quiet-heading">
+        <header className="settings-section__heading">
+          <MoonStars size={20} weight="duotone" />
+          <div>
+            <h3 id="quiet-heading">Daily quiet hours</h3>
+            <p>Set it once. Quiet hours repeat automatically every day.</p>
+          </div>
+          {quietHours.isLoading ? (
+            <span
+              className="ml-auto inline-block h-7 w-12 shrink-0 motion-safe:animate-pulse rounded-full bg-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+              aria-hidden="true"
+            />
+          ) : (
+            <SettingsToggle
+              className="ml-auto align-middle"
+              checked={quietHours.schedule.enabled}
+              onChange={(enabled) =>
+                quietHours.setSchedule({ ...quietHours.schedule, enabled })
+              }
+              label="Daily quiet hours"
+              disabled={quietHoursDisabled}
+            />
+          )}
+        </header>
+        <DailyQuietHoursCard
+          schedule={quietHours.schedule}
+          override={quietHours.override}
+          timeZone={quietHours.timeZone}
+          active={quietHours.active}
+          windowEndsAt={quietHours.windowEndsAt}
+          hasSavedSchedule={quietHours.hasSavedSchedule}
+          saveStatus={quietHours.saveStatus}
+          saveError={quietHours.saveError}
+          loading={quietHours.isLoading}
+          loadError={quietHours.isError}
+          disabled={quietHoursDisabled}
+          onScheduleChange={quietHours.setSchedule}
+          onSetOverride={quietHours.setOverride}
+          onRemoveOverride={quietHours.removeOverride}
+          onOverrideExpired={quietHours.overrideExpired}
+          onRetrySave={() => {
+            void quietHours.retrySave().catch(() => undefined);
+          }}
+          onRefreshState={quietHours.refresh}
+          onValidationChange={setQuietHoursInvalid}
+        />
       </section>
     </div>
   );

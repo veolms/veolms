@@ -28,8 +28,8 @@ overrides:
 
 patchedDependencies:
   '@atomic-editor/editor@0.6.2': d2dfedd9f59e7ef4be64d2b4b09eba1ae35320dacdded1cf8976dabc8bacbd99
-  shaka-player@5.2.7: c0bcf70532c1c2a764028417d8c3b514e2ebe2386ebb4701172a42d7e8ae0f42
   monaco-editor@0.58.0: 0ae87208d7218ab471b605f6f34b8a87f961aab2e662e5065b480e917d6b4303
+  shaka-player@5.2.7: c0bcf70532c1c2a764028417d8c3b514e2ebe2386ebb4701172a42d7e8ae0f42
 
 importers:
 
@@ -489,6 +489,9 @@ importers:
       tailwind-merge:
         specifier: ^3.6.0
         version: 3.7.0
+      temml:
+        specifier: ^0.14.1
+        version: 0.14.1
       turndown:
         specifier: 7.2.4
         version: 7.2.4
@@ -6344,6 +6347,10 @@ packages:
   teeny-request@11.1.1:
     resolution: {integrity: sha512-I5OLOkPN3QDN2l1H/eGueuKaq32CdAcXt91WOF/bOfadtZD1WQ8/Fk28WsqDcGjIyhAW/GQDagYhVEjhuZUFyQ==}
     engines: {node: '>=22'}
+
+  temml@0.14.1:
+    resolution: {integrity: sha512-g4mi74qfAvLPLxI6QRnIIxOVhy3q7cZPMrXFWyh0JOVM47yYWpz5zd7n+Sk+aPDEue/t9rvSnxSW7KKvYPJHRg==}
+    engines: {node: '>=18.13.0'}
 
   thenify-all@1.6.0:
     resolution: {integrity: sha512-RNxQH/qI8/t3thXJDwcstUO4zeqo64+Uy/+sNVRBx4Xn2OX+OZ9oP+iJnNFqplFra2ZUVeKCSa2oVWi3T4uVmA==}
@@ -13077,6 +13084,8 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
     optional: true
+
+  temml@0.14.1: {}
 
   thenify-all@1.6.0:
     dependencies:

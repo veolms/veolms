@@ -66,6 +66,7 @@ import {
   lessonReadingShellClasses,
 } from "./LessonReadingStage";
 import { parseLessonMediaReading } from "../lessonWithoutVideo";
+import type { RefusedPrompts } from "./LessonMediaStage";
 import {
   LessonReadingFullscreenControls,
   LessonReadingNavigationControls,
@@ -338,6 +339,7 @@ export interface LessonVideoPlayerProps {
     message: string;
     actionLabel: string;
     onAction?: () => void;
+    refusedPrompts?: RefusedPrompts;
     /** Shown as the heading in place of the one the kind would get. */
     title?: string;
     /** A way out to another page, shown under the action. */
@@ -2013,6 +2015,7 @@ export function LessonVideoPlayer({
             clearBottom
             lessonTitle={lessonTitle}
             courseTitle={courseTitle}
+            refusedPrompts={playbackAccessError?.refusedPrompts}
             controlsHidden={readingControlsHidden}
             onTap={toggleReadingControls}
           />
@@ -2378,6 +2381,8 @@ export function LessonVideoPlayer({
             // is in the middle, so its room starts a little above their
             // lower edge.
             contentClassName="z-40 top-9! bottom-20!"
+            // Nothing of the full player's is in the room's top corners.
+            fullWidth
             // The drawing takes whatever height the title and the action
             // leave in that room (`cqh` is the room's own height), so it is
             // as large as the player allows at every size: 5rem to 10rem

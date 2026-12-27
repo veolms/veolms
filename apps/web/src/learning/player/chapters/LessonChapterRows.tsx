@@ -34,7 +34,7 @@ const TONE_CLASSES: Record<
       "bg-[color-mix(in_srgb,var(--accent)_11%,transparent)] hover:bg-[color-mix(in_srgb,var(--accent)_15%,transparent)]",
     title: "text-(--text)",
     muted: "text-(--text-secondary)",
-    accent: "text-(--accent)",
+    accent: "text-(--accent-ink,var(--accent))",
     accentFill: "bg-(--accent)",
     placeholder:
       "bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] text-(--text-secondary)",

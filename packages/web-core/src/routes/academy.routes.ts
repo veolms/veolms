@@ -13,6 +13,11 @@ export function getAcademyRoutes(): RouteConfigEntry {
     index(marker, { id: "root-courses" }),
     route("home", homeMarker, { id: "home-alias", caseSensitive: true }),
     route("dashboard", homeMarker, { id: "dashboard", caseSensitive: true }),
+    // "Copy short link" on a staff page: /s/<code> goes on to that page.
+    route("s/:code", "routes/short-link.tsx", {
+      id: "short-link",
+      caseSensitive: true,
+    }),
     route("courses", marker, { id: "courses", caseSensitive: true }),
     route("courses/create", marker, {
       id: "course-create",

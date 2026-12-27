@@ -27,13 +27,24 @@ function buttonLabel(button: HTMLElement | null): string {
 export function LessonCardPluginButtonItem({
   Action,
   actionProps,
+  onEmptyChange,
 }: {
   Action: ComponentType<LessonCardActionProps>;
   actionProps: LessonCardActionProps;
+  /** Told when the button draws no words and no icon (the row is then not drawn). */
+  onEmptyChange?: (empty: boolean) => void;
 }) {
   const slotRef = useRef<HTMLSpanElement>(null);
   const [label, setLabel] = useState("");
+  const [empty, setEmpty] = useState(false);
   const [disabled, setDisabled] = useState(false);
+  const onEmptyChangeRef = useRef(onEmptyChange);
+  useLayoutEffect(() => {
+    onEmptyChangeRef.current = onEmptyChange;
+  });
+  useLayoutEffect(() => {
+    onEmptyChangeRef.current?.(empty);
+  }, [empty]);
 
   useLayoutEffect(() => {
     const slot = slotRef.current;
@@ -45,8 +56,10 @@ export function LessonCardPluginButtonItem({
       )) {
         if (focusable.tabIndex !== -1) focusable.tabIndex = -1;
       }
-      setLabel(buttonLabel(button));
+      const words = buttonLabel(button);
+      setLabel(words);
       setDisabled(Boolean(button?.matches(":disabled")));
+      setEmpty(!words && !slot.querySelector("svg, img"));
     };
     sync();
     // The button may say something else as it works ("Downloading…").
@@ -78,7 +91,8 @@ export function LessonCardPluginButtonItem({
       closeOnClick={false}
       onClick={pressButton}
       aria-label={label || undefined}
-      disabled={disabled}
+      hidden={empty}
+      disabled={empty || disabled}
     >
       <span ref={slotRef} aria-hidden="true" className="contents">
         <Action {...actionProps} />

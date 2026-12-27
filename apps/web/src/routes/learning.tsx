@@ -201,10 +201,14 @@ export default function LearningRoute() {
   } = useLearningCourse(courseSlug, {
     enabled: Boolean(courseSlug),
   });
-  const { data: myQuizAssignments, isLoading: myQuizAssignmentsLoading } =
-    useMyQuizAssignments({
-      enabled: Boolean(activeUser),
-    });
+  const {
+    data: myQuizAssignments,
+    isLoading: myQuizAssignmentsLoading,
+    isError: isMyQuizAssignmentsError,
+    refetch: refetchMyQuizAssignments,
+  } = useMyQuizAssignments({
+    enabled: Boolean(activeUser),
+  });
   const searchParams = useMemo(
     () => new URLSearchParams(location.search),
     [location.search],
@@ -595,6 +599,8 @@ export default function LearningRoute() {
           quizAssignment={quizAssignment ?? null}
           quizAssignments={myQuizAssignments?.assignments ?? null}
           quizAssignmentLoading={myQuizAssignmentsLoading}
+          quizAssignmentsFailed={isMyQuizAssignmentsError && !myQuizAssignments}
+          onRetryQuizAssignments={() => void refetchMyQuizAssignments()}
         />
       </LessonEditorTargetContext.Provider>
     </>

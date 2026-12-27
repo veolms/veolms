@@ -85,7 +85,7 @@ function UploadRow({ upload }: { upload: KeptUpload }) {
         ) : (
           <CircleNotch
             size={14}
-            className="shrink-0 animate-spin text-(--accent)"
+            className="shrink-0 animate-spin text-(--accent-ink,var(--accent))"
           />
         )}
         <span className="min-w-0 break-words">{statusText(upload)}</span>
@@ -260,7 +260,7 @@ export function UploadTray({
                   <button
                     type="button"
                     onClick={() => window.location.reload()}
-                    className="cursor-pointer border-none bg-transparent p-0 font-semibold text-(--accent) underline"
+                    className="cursor-pointer border-none bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) underline"
                   >
                     Reload now
                   </button>
@@ -275,10 +275,15 @@ export function UploadTray({
 }
 
 /** The tray in a bottom dock of its own, for a page without one. */
-export function UploadTrayDock() {
+export function UploadTrayDock({
+  leaveQuestion = true,
+}: {
+  /** False where the page asks the leave question itself (one blocker only). */
+  leaveQuestion?: boolean;
+}) {
   return (
     <div className="pointer-events-none fixed inset-x-3 bottom-4 z-150 mx-auto flex max-w-xl flex-col items-center max-[640px]:bottom-[calc(58px+12px+var(--app-viewport-safe-area-bottom,0px))]">
-      <UploadTray />
+      <UploadTray leaveQuestion={leaveQuestion} />
     </div>
   );
 }

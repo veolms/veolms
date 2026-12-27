@@ -146,6 +146,10 @@ import type {
 import type {
   NotificationTable,
   NotificationDeliveryTable,
+  NotificationQuietHoursScheduleTable,
+  NotificationQuietHoursOverrideTable,
+  NotificationQuietHoursOccurrenceTable,
+  NotificationDigestTable,
   NotificationPreferenceTable,
   EmailSuppressionTable,
   PushDeviceTable,
@@ -174,7 +178,7 @@ import type { HomePageSettingsTable } from "./home-page.schema.ts";
 import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
 import type { LegalPageTable } from "./legal-pages.schema.ts";
 import type { QuoteTable } from "./quotes.schema.ts";
-import type { ShortLinkTable } from "./short-links.schema.ts";
+import type { PageLinkTable, ShortLinkTable } from "./short-links.schema.ts";
 import type {
   OrderSourceTable,
   SiteVisitTable,
@@ -390,6 +394,10 @@ export interface Database {
   notifications: NotificationTable;
   notification_deliveries: NotificationDeliveryTable;
   notification_preferences: NotificationPreferenceTable;
+  notification_quiet_hours_schedules: NotificationQuietHoursScheduleTable;
+  notification_quiet_hours_overrides: NotificationQuietHoursOverrideTable;
+  notification_quiet_hours_occurrences: NotificationQuietHoursOccurrenceTable;
+  notification_digests: NotificationDigestTable;
   email_suppressions: EmailSuppressionTable;
   push_devices: PushDeviceTable;
   push_deliveries: PushDeliveryTable;
@@ -416,6 +424,7 @@ export interface Database {
   legal_pages: LegalPageTable;
   quotes: QuoteTable;
   short_links: ShortLinkTable;
+  page_links: PageLinkTable;
   site_visits: SiteVisitTable;
   order_sources: OrderSourceTable;
 

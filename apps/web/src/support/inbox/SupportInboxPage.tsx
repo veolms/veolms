@@ -10,6 +10,7 @@ import type {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
+import { InfiniteListEnd } from "../../components/InfiniteListEnd";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { filterTriggerClasses } from "../../components/FilterDropdown";
 import { PageHeading } from "../../components/PageHeading";
@@ -378,13 +379,13 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
       <div>
         {list.isPending ? (
           <ListSkeleton />
-        ) : list.error ? (
+        ) : list.error && tickets.length === 0 ? (
           <ElevatedCard padded className="text-sm text-(--muted)">
             {list.error.message}{" "}
             <button
               type="button"
               onClick={() => void list.refetch()}
-              className="font-semibold text-(--accent) hover:underline"
+              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Try again
             </button>
@@ -397,7 +398,7 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
             <Tray
               size={36}
               weight="duotone"
-              className="text-(--accent)"
+              className="text-(--accent-ink,var(--accent))"
               aria-hidden="true"
             />
             <p className="m-0 font-semibold text-(--text)">
@@ -429,7 +430,15 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
                 />
               ))}
             </ul>
-            {list.hasNextPage ? (
+            {list.isFetchNextPageError && !list.isFetchingNextPage ? (
+              <InfiniteListEnd
+                hasNextPage={list.hasNextPage}
+                isFetchingNextPage={list.isFetchingNextPage}
+                isFetchNextPageError
+                fetchNextPage={() => list.fetchNextPage()}
+                label={kind === "problem" ? "reports" : "feedback"}
+              />
+            ) : list.hasNextPage ? (
               <button
                 type="button"
                 onClick={() => void list.fetchNextPage()}
@@ -450,33 +459,34 @@ function SupportInbox({ canManage }: { canManage: boolean }) {
         canManage={canManage}
         onClose={() => select(null)}
         onReopen={select}
-        hasPrev={selectedIndex > 0}
-        hasNext={
-          selectedIndex >= 0 &&
-          (selectedIndex < tickets.length - 1 || Boolean(list.hasNextPage))
-        }
-        onPrev={() => {
-          if (prevId) select(prevId);
-        }}
-        onNext={() => {
-          if (nextId) {
-            select(nextId);
-            return;
-          }
-          // The last one loaded: bring the next page and open its first.
-          if (!list.hasNextPage || list.isFetchingNextPage) return;
-          const requested = { selectedId, filters };
-          void list.fetchNextPage().then((result) => {
-            // Another one opened, or the filters changed, while it loaded.
-            const current = latestView.current;
-            if (
-              current.selectedId !== requested.selectedId ||
-              current.filters !== requested.filters
-            )
+        step={{
+          hasPrev: selectedIndex > 0,
+          hasNext:
+            selectedIndex >= 0 &&
+            (selectedIndex < tickets.length - 1 || Boolean(list.hasNextPage)),
+          onPrev: () => {
+            if (prevId) select(prevId);
+          },
+          onNext: () => {
+            if (nextId) {
+              select(nextId);
               return;
-            const first = result.data?.pages.at(-1)?.tickets[0];
-            if (first) select(first.id);
-          });
+            }
+            // The last one loaded: bring the next page and open its first.
+            if (!list.hasNextPage || list.isFetchingNextPage) return;
+            const requested = { selectedId, filters };
+            void list.fetchNextPage().then((result) => {
+              // Another one opened, or the filters changed, while it loaded.
+              const current = latestView.current;
+              if (
+                current.selectedId !== requested.selectedId ||
+                current.filters !== requested.filters
+              )
+                return;
+              const first = result.data?.pages.at(-1)?.tickets[0];
+              if (first) select(first.id);
+            });
+          },
         }}
       />
     </main>
@@ -534,7 +544,7 @@ function FilterChip({
       {icon}
       {label}
       {count !== undefined ? (
-        <span className="rounded-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-1.5 text-[0.7rem] text-(--muted) tabular-nums">
+        <span className="rounded-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)] px-1.5 text-[0.7rem] text-(--text-secondary) tabular-nums">
           {count}
         </span>
       ) : null}
@@ -566,7 +576,7 @@ function TicketCard({
         type="button"
         aria-current={selected ? "true" : undefined}
         onClick={onSelect}
-        className="flex w-full flex-col gap-2.5 px-4 py-3.5 text-left ring-(--accent) transition-[background-color,box-shadow] ring-inset hover:bg-(--card-surface-hover) aria-[current=true]:ring-2"
+        className="flex w-full flex-col gap-2.5 px-4 py-3.5 text-left item-look"
       >
         <span className="flex w-full items-start gap-3">
           {isFeedback && rating ? (
@@ -740,7 +750,7 @@ function AccessDenied() {
         as="div"
         className="mx-auto mt-6 grid max-w-xl place-items-center p-10 text-center"
       >
-        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <ShieldWarning size={24} weight="bold" />
         </span>
         <h1 className="mt-3 text-lg font-semibold">Access denied</h1>

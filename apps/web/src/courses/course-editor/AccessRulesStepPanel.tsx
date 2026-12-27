@@ -231,7 +231,7 @@ export function AccessRulesStepPanel({
         </TakingPartRow>
         <TakingPartRow
           icon={Notepad}
-          colour="amber"
+          colour="orange"
           name="Notes"
           line="Allow learners to take notes while learning."
           status={

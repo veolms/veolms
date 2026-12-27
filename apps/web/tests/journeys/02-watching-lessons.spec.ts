@@ -210,10 +210,12 @@ test("a lesson whose video is still being prepared says so, instead of a broken 
 
   const notice = page.getByRole("alert");
   await expect(
-    notice.getByRole("heading", { name: "Video not ready yet" }),
+    notice.getByRole("heading", { name: "Getting this video ready" }),
   ).toBeVisible();
   await expect(notice).toContainText("still being prepared");
-  await expect(notice.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(
+    notice.getByRole("button", { name: "Check again" }),
+  ).toBeVisible();
   await expectNoVideo(page);
 });
 

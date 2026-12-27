@@ -308,7 +308,7 @@ function CardThumbnail({
               <span
                 className={`inline-flex items-center gap-2 rounded-[10px] border bg-(--surface-strong) px-4 py-2 text-[calc(0.875rem*var(--le-scale,1))] font-semibold ${
                   dragging
-                    ? "border-(--accent) text-(--accent)"
+                    ? "border-(--accent) text-(--accent-ink,var(--accent))"
                     : "border-(--le-field-line) text-(--text)"
                 }`}
               >
@@ -495,7 +495,7 @@ function AboutThisCourse({
           aria-expanded={expanded}
           aria-controls={textId}
           onClick={() => setExpanded((was) => !was)}
-          className="mt-2 cursor-pointer border-none bg-transparent p-0 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold text-(--accent) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:min-h-11"
+          className="mt-2 cursor-pointer border-none bg-transparent p-0 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold text-(--accent-ink,var(--accent)) hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) max-sm:min-h-11"
         >
           {expanded ? "Show less" : "Show more"}
         </button>

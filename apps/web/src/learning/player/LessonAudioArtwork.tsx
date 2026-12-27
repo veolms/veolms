@@ -49,7 +49,7 @@ export function LessonAudioArtwork({
             ) : (
               <Headphones
                 weight="fill"
-                className="size-[45%] text-(--accent)"
+                className="size-[45%] text-(--accent-on-dark)"
               />
             )}
           </div>

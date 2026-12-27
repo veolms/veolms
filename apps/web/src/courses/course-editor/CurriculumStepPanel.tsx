@@ -110,6 +110,7 @@ import type { LessonEditorFieldsPatch } from "../curriculum/LessonStudioEditor";
 import type { CourseToast } from "./courseToast";
 import { useKeptValue } from "../../editing/drafts";
 import { sectionTitlePath } from "./KeptCurriculum";
+import { askFirst } from "../../shell/askFirst";
 
 /**
  * The open lesson card's Save and Cancel: the Edit lesson page's "Save
@@ -359,7 +360,11 @@ export interface CurriculumStepPanelProps {
     options?: PersistLessonOptions,
   ) => Promise<PersistLessonResult>;
   setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
-  handleDeleteLesson: (sectionId: string, lessonId: string) => void;
+  handleDeleteLesson: (
+    sectionId: string,
+    lessonId: string,
+    onDeleted?: () => void,
+  ) => void;
   currentCourseId: string | null;
   handleLessonMediaAttached: (
     sectionId: string,
@@ -674,6 +679,13 @@ export function CurriculumStepPanel({
     };
   };
 
+  // A save or a delete that ends late closes its own lesson's editor only:
+  // another one may have been opened meanwhile.
+  const closeEditorOf = (lessonId: string) =>
+    setEditingLessonTarget((target) =>
+      target?.lessonId === lessonId ? null : target,
+    );
+
   // prettier-ignore
   return (
     editingLessonTarget &&
@@ -771,7 +783,7 @@ export function CurriculumStepPanel({
                 if (saved) {
                   setToastMessage(lessonSaveToast(saved));
                   // Kept changes still waiting: the editor stays open.
-                  if (saved === true) setEditingLessonTarget(null);
+                  if (saved === true) closeEditorOf(activeLesson.id);
                 }
               }}
               onContentTypeChange={(contentType) => {
@@ -794,8 +806,8 @@ export function CurriculumStepPanel({
                 handleDeleteLesson(
                   activeSection.id,
                   activeLesson.id,
+                  () => closeEditorOf(activeLesson.id),
                 );
-                setEditingLessonTarget(null);
               } : undefined}
               onPreviewLesson={() => {
                 if (currentCourseId) {
@@ -893,12 +905,13 @@ export function CurriculumStepPanel({
                   });
                 }
               } : undefined}
-              onDeleteResource={editsSections ? async (resId) => {
+              onDeleteResource={editsSections ? (resId) => {
+                const resItem = activeLesson.resources.find(
+                  (r) => r.id === resId,
+                );
+                const remove = async () => {
                 try {
                   await handleDeleteLessonResource(resId);
-                  const resItem = activeLesson.resources.find(
-                    (r) => r.id === resId,
-                  );
                   if (resItem) {
                     handleLessonResourceRemoved(
                       activeSection.id,
@@ -917,6 +930,15 @@ export function CurriculumStepPanel({
                     type: "error",
                   });
                 }
+                };
+                askFirst(
+                  {
+                    title: `Remove ${resItem?.name ?? "this file"}?`,
+                    description: "Learners can no longer open it in this lesson.",
+                    confirmLabel: "Remove file",
+                  },
+                  () => void remove(),
+                );
               } : undefined}
               descriptionSection={
                 <div className="flex flex-col gap-2">
@@ -952,7 +974,7 @@ export function CurriculumStepPanel({
             role="status"
             className="m-0 inline-flex items-center gap-1.5 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-2)"
           >
-            <CircleNotch size={13} className="animate-spin text-(--accent)" />
+            <CircleNotch size={13} className="animate-spin text-(--accent-ink,var(--accent))" />
             <span>Saving section order...</span>
           </p>
         )}
@@ -984,7 +1006,7 @@ export function CurriculumStepPanel({
         {/* Sections list or Empty State */}
         {sections.length === 0 ? (
           <div className="flex flex-col items-center justify-center flex-1 min-h-[420px] p-8 text-center">
-            <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent) mb-3.5">
+            <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent)) mb-3.5">
               <BookOpen size={24} weight="bold" />
             </div>
             <h3 className="m-0 text-(--text) text-[calc(1.05rem*var(--le-scale,1))] font-bold">
@@ -1177,10 +1199,10 @@ export function CurriculumStepPanel({
                 </div>
                 <div className="flex shrink-0 items-center gap-1 max-[768px]:gap-0">
                   {sec.isPendingCreation ? (
-                    <span className="inline-flex items-center gap-1 text-(--accent) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
+                    <span className="inline-flex items-center gap-1 text-(--accent-ink,var(--accent)) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
                       <CircleNotch
                         size={12}
-                        className="animate-spin text-(--accent)"
+                        className="animate-spin text-(--accent-ink,var(--accent))"
                       />
                       <span>Creating...</span>
                     </span>
@@ -1193,10 +1215,10 @@ export function CurriculumStepPanel({
                       <span>Deleting...</span>
                     </span>
                   ) : reorderingLessonsSectionId === sec.id ? (
-                    <span className="inline-flex items-center gap-1 text-(--accent) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
+                    <span className="inline-flex items-center gap-1 text-(--accent-ink,var(--accent)) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
                       <CircleNotch
                         size={12}
-                        className="animate-spin text-(--accent)"
+                        className="animate-spin text-(--accent-ink,var(--accent))"
                       />
                       <span>Saving order...</span>
                     </span>
@@ -1227,7 +1249,7 @@ export function CurriculumStepPanel({
                     {updatingSectionId === sec.id ? (
                       <CircleNotch
                         size={14}
-                        className="animate-spin text-(--accent)"
+                        className="animate-spin text-(--accent-ink,var(--accent))"
                       />
                     ) : (
                       <PencilSimple size={15} />
@@ -1667,10 +1689,10 @@ export function CurriculumStepPanel({
                                         </div>
                                         <div className="flex items-center gap-2 max-[768px]:w-full max-sm:flex-wrap max-[768px]:justify-between max-[768px]:pt-2 max-[768px]:border-t max-[768px]:border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
                                           {les.isPendingCreation ? (
-                                            <span className="inline-flex items-center gap-1 text-(--accent) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
+                                            <span className="inline-flex items-center gap-1 text-(--accent-ink,var(--accent)) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border border-[color-mix(in_srgb,var(--accent)_28%,transparent)]">
                                               <CircleNotch
                                                 size={12}
-                                                className="animate-spin text-(--accent)"
+                                                className="animate-spin text-(--accent-ink,var(--accent))"
                                               />
                                               <span>
                                                 Creating...
@@ -1698,7 +1720,7 @@ export function CurriculumStepPanel({
                                           {les.isPublished ===
                                             false && (
                                             <span
-                                              className="inline-flex items-center gap-1 text-[#f59e0b] text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,#f59e0b_12%,transparent)] border border-[color-mix(in_srgb,#f59e0b_28%,transparent)]"
+                                              className="inline-flex items-center gap-1 text-(--warning) text-[calc(0.74rem*var(--le-scale,1))] font-bold px-2 py-0.5 rounded-md bg-[color-mix(in_srgb,#f59e0b_12%,transparent)] border border-[color-mix(in_srgb,#f59e0b_28%,transparent)]"
                                               title="Draft mode: This lesson is not published and is hidden from students."
                                             >
                                               <EyeSlash
@@ -1834,7 +1856,7 @@ export function CurriculumStepPanel({
                                               <div className="flex items-center gap-2 text-(--muted) text-[calc(0.86rem*var(--le-scale,1))] font-semibold">
                                                 <CircleNotch
                                                   size={16}
-                                                  className="animate-spin text-(--accent)"
+                                                  className="animate-spin text-(--accent-ink,var(--accent))"
                                                 />
                                                 Creating lesson...
                                               </div>
@@ -2233,7 +2255,7 @@ export function CurriculumStepPanel({
                                                       <label className="text-(--text-secondary) text-[calc(0.84rem*var(--le-scale,1))] font-semibold">
                                                         Content Type
                                                         {""}
-                                                        <span className="text-[#ff5252] ml-0.5">
+                                                        <span className="text-(--danger) ml-0.5">
                                                           *
                                                         </span>
                                                       </label>
@@ -2272,7 +2294,7 @@ export function CurriculumStepPanel({
                                                               <div className="w-1.5 h-1.5 rounded-full bg-(--accent)" />
                                                             )}
                                                           </div>
-                                                          <div className="flex items-center justify-center text-(--accent)">
+                                                          <div className="flex items-center justify-center text-(--accent-ink,var(--accent))">
                                                             <Video
                                                               size={
                                                                 16
@@ -2325,7 +2347,7 @@ export function CurriculumStepPanel({
                                                               <div className="w-1.5 h-1.5 rounded-full bg-(--accent)" />
                                                             )}
                                                           </div>
-                                                          <div className="flex items-center justify-center text-(--accent)">
+                                                          <div className="flex items-center justify-center text-(--accent-ink,var(--accent))">
                                                             <FileText
                                                               size={
                                                                 16
@@ -2354,7 +2376,7 @@ export function CurriculumStepPanel({
                                                           "video"
                                                             ? "Video Source"
                                                             : "Document / PDF Source"}
-                                                          <span className="text-[#ff5252] ml-0.5">
+                                                          <span className="text-(--danger) ml-0.5">
                                                             *
                                                           </span>
                                                         </label>
@@ -2647,7 +2669,7 @@ export function CurriculumStepPanel({
                         creatingLessonSectionId === sec.id ? (
                           <CircleNotch
                             size={14}
-                            className="animate-spin text-(--accent)"
+                            className="animate-spin text-(--accent-ink,var(--accent))"
                           />
                         ) : undefined
                       }

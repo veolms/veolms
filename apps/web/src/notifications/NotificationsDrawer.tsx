@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { SlideOverFrame } from "../components/SlideOverPanel";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import type { NavigateTo } from "../routing/navigation";
 import { NotificationsPanel } from "./NotificationsPanel";
 import { markReopenNotificationsOnBack } from "./reopenOnBack";
@@ -24,7 +23,6 @@ export function NotificationsDrawer({
   setNotice,
 }: NotificationsDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  useBackDismiss({ open, onDismiss: onClose });
   // The link takes the drawer's own history step, and the drawer stays up
   // until the new page is in: closing first stepped Back to the page under
   // it, which then showed for a moment (navigation waits for saves to end).
@@ -48,14 +46,8 @@ export function NotificationsDrawer({
   };
 
   useEffect(() => {
-    if (!open) return undefined;
-    closeRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    if (open) closeRef.current?.focus();
+  }, [open]);
 
   if (!open) return null;
   return (

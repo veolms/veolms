@@ -7,13 +7,13 @@ import { ColumnsIcon as Columns } from "@phosphor-icons/react/Columns";
 import { CubeIcon as Cube } from "@phosphor-icons/react/Cube";
 import { FrameCornersIcon as FrameCorners } from "@phosphor-icons/react/FrameCorners";
 import { ImageIcon as ImageGlyph } from "@phosphor-icons/react/Image";
-import { LightbulbIcon as Lightbulb } from "@phosphor-icons/react/Lightbulb";
+import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { ListBulletsIcon as ListBullets } from "@phosphor-icons/react/ListBullets";
-import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { MathOperationsIcon as MathOperations } from "@phosphor-icons/react/MathOperations";
 import { MinusIcon as Minus } from "@phosphor-icons/react/Minus";
 import { ParagraphIcon as Paragraph } from "@phosphor-icons/react/Paragraph";
 import { PathIcon as Path } from "@phosphor-icons/react/Path";
+import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
 import { QuotesIcon as Quotes } from "@phosphor-icons/react/Quotes";
 import { TableIcon as Table } from "@phosphor-icons/react/Table";
 import { TextHOneIcon as TextHOne } from "@phosphor-icons/react/TextHOne";
@@ -21,7 +21,11 @@ import type { EditorState } from "@tiptap/pm/state";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { TIPTAP_NODE as N } from "@veolms/lesson-notes";
 import { IconTile } from "../../../components/lesson-editor/IconTile";
-import type { TileColour } from "../../../components/lesson-editor/partIdentity";
+import {
+  PART_ICONS,
+  PART_TILE_COLOURS,
+  type TileColour,
+} from "../../../components/lesson-editor/partIdentity";
 import { settingsTargets, type SettingsTarget } from "./settingsTargets";
 
 interface BlockLook {
@@ -52,11 +56,11 @@ function lookOf(target: SettingsTarget | undefined): BlockLook {
     case "listItem":
       return sky("List item", ListBullets);
     case "idea":
-      return sky("Idea", Lightbulb);
+      return sky("Idea", Sparkle);
     case "timeline":
       return sky("Timeline", Path);
     case "callout":
-      return sky("Callout", Lightbulb);
+      return sky("Callout", Info);
     case "code":
       return sky("Code", CodeBlock);
     case "table":
@@ -72,7 +76,11 @@ function lookOf(target: SettingsTarget | undefined): BlockLook {
     case "math":
       return sky("Equation", MathOperations);
     case "quiz":
-      return { name: "Check yourself", icon: ListChecks, colour: "violet" };
+      return {
+        name: "Check yourself",
+        icon: PART_ICONS.quiz,
+        colour: PART_TILE_COLOURS.quiz,
+      };
     case "lab":
       return { name: "Lab", icon: Code, colour: "green" };
     case "plain":

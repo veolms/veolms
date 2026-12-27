@@ -28,7 +28,7 @@ export function PageTopBar({
         type="button"
         onClick={onClose}
         aria-label="Close"
-        className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-(--text)"
+        className="relative tap-area inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-(--text)"
       >
         <X size={15} weight="bold" />
       </button>

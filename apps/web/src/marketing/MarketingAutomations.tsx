@@ -9,6 +9,7 @@ import { useState } from "react";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { getApiError } from "../lib/api-error";
 import type { NavigateTo } from "../routing/navigation";
+import { useReturnAddress } from "../routing/sectionReturn";
 import {
   useMarketingAutomations,
   useSetMarketingAutomationActive,
@@ -106,6 +107,7 @@ export function MarketingAutomations({
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
 }) {
+  useReturnAddress({});
   const automations = useMarketingAutomations();
   const setActive = useSetMarketingAutomationActive();
   const [error, setError] = useState<string | null>(null);

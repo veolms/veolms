@@ -44,7 +44,7 @@ import { MoreRowsSkeleton, RowsSkeleton } from "../MarketingSkeletons";
 import { MarketingToolbar } from "../MarketingToolbar";
 import { EmptyState, LoadFailed, divideClass } from "../marketingUi";
 import { SearchField } from "../SearchField";
-import { useAddressFilters } from "../useAddressFilters";
+import { useAddressFilters } from "../../components/useAddressFilters";
 import { EmailTemplateDialog } from "./EmailTemplateDialog";
 import { TemplateThumb } from "./TemplateThumb";
 import { useTemplateActions } from "./useTemplateActions";

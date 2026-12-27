@@ -16,12 +16,14 @@ import {
   quizSchema,
   quizSubmissionSchema,
   quizSummarySchema,
+  restoreResultSchema,
   studentQuizReportSchema,
   type AssignQuizRequest,
   type BulkQuizAnswersRequest,
   type CreateQuizQuestionRequest,
   type CreateQuizRequest,
   type CreateQuizWithQuestionsRequest,
+  type RestoreQuizRequest,
   type SetQuizCoursePricingRequest,
   type SubmitQuizAttemptRequest,
   type UpdateQuizAssignmentRequest,
@@ -50,6 +52,13 @@ export const quizzesService = {
     quizDeleteResponseSchema.parse(
       await api.delete<unknown>(`/quizzes/${encodeURIComponent(id)}`),
     ),
+  restoreQuiz: async (id: string, payload: RestoreQuizRequest) =>
+    restoreResultSchema.parse(
+      await api.post<unknown>(
+        `/quizzes/${encodeURIComponent(id)}/restore`,
+        payload,
+      ),
+    ),
   addQuestion: async (id: string, payload: CreateQuizQuestionRequest) =>
     quizSchema.parse(
       await api.post<unknown>(
@@ -72,6 +81,13 @@ export const quizzesService = {
     quizDeleteResponseSchema.parse(
       await api.delete<unknown>(
         `/quizzes/${encodeURIComponent(quizId)}/questions/${encodeURIComponent(questionId)}`,
+      ),
+    ),
+  restoreQuestion: async (quizId: string, questionId: string) =>
+    restoreResultSchema.parse(
+      await api.post<unknown>(
+        `/quizzes/${encodeURIComponent(quizId)}/questions/${encodeURIComponent(questionId)}/restore`,
+        {},
       ),
     ),
   /**

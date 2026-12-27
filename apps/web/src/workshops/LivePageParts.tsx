@@ -16,7 +16,8 @@ import { inputClass } from "./workshopHelpers";
  * full-width page, the header every list page has (Coupons, Orders), and
  * the segmented tabs the lists use.
  */
-export const LIVE_PAGE_CLASS = "mx-auto grid w-full max-w-[1800px] gap-6";
+export const LIVE_PAGE_CLASS =
+  "mx-auto grid w-full max-w-[1800px] grid-cols-[minmax(0,1fr)] gap-6";
 
 /** Meetings and workshops: the two halves of the Live page. */
 export type LiveKind = "meetings" | "workshops";
@@ -108,14 +109,16 @@ export function SegmentTabs<T extends string>({
               <TabIcon
                 size={large ? 17 : 14}
                 weight={active ? "fill" : "regular"}
-                className={active ? "text-(--accent)" : ""}
+                className={active ? "text-(--accent-ink,var(--accent))" : ""}
               />
             ) : null}
             <span>{tab.label}</span>
             {tab.count !== undefined ? (
               <span
                 className={`rounded-full px-1.5 text-[0.68rem] leading-4 ${
-                  active ? "bg-(--accent)/12 text-(--accent)" : "opacity-70"
+                  active
+                    ? "bg-(--accent)/12 text-(--accent-ink,var(--accent))"
+                    : "opacity-70"
                 }`}
               >
                 {tab.count}
@@ -223,7 +226,7 @@ export function LiveSearch({
         aria-label={label}
         aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
         data-search-shortcut-target=""
-        className={`${inputClass} w-full pl-9! pr-16!`}
+        className={`${inputClass} native-search-clear-hidden w-full pl-9! pr-16!`}
       />
       {value ? (
         <button

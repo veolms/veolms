@@ -367,7 +367,7 @@ function ReplyCard({
             {message.author.name}
           </span>
           {fromTeam ? (
-            <span className="inline-flex items-center gap-1 font-semibold text-(--accent)">
+            <span className="inline-flex items-center gap-1 font-semibold text-(--accent-ink,var(--accent))">
               <PaperPlaneTilt size={12} weight="fill" aria-hidden="true" />
               Sent to {firstName}
             </span>

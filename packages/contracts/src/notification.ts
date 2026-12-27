@@ -124,6 +124,121 @@ export type UpdateNotificationPreferences = z.infer<
   typeof updateNotificationPreferencesSchema
 >;
 
+/**
+ * Built-in lengths for a "disable quiet hours for a while" override, in
+ * minutes. The student picks one of these, or skips quiet hours for their
+ * whole local calendar day ("today").
+ */
+export const NOTIFICATION_QUIET_HOURS_DURATION_MINUTES = [
+  30, 60, 120, 240,
+] as const;
+
+/** A local wall-clock time as `HH:mm`, the hours and minutes of the day. */
+export const notificationQuietHoursTimeSchema = z.iso
+  .time()
+  .refine((value) => /^\d{2}:\d{2}$/u.test(value), {
+    message: "Time must be HH:mm.",
+  });
+
+/** An IANA timezone name, validated against PostgreSQL's zone table. */
+export const notificationQuietHoursTimezoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100);
+
+/** The recurring daily quiet-hours schedule the student configures. */
+export const notificationQuietHoursScheduleSchema = z.strictObject({
+  /** Off keeps the saved times and timezone but suppresses nothing. */
+  enabled: z.boolean(),
+  /** IANA id (for example "Asia/Kolkata"), not a UTC offset. */
+  timezone: notificationQuietHoursTimezoneSchema,
+  /** Local wall-clock start. May cross midnight: start after end means
+   * quiet hours run from start tonight until end tomorrow morning. */
+  startTime: notificationQuietHoursTimeSchema,
+  endTime: notificationQuietHoursTimeSchema,
+});
+
+/**
+ * Create or update the signed-in user's recurring schedule. One row per
+ * user: updating never creates a second configuration.
+ */
+export const upsertNotificationQuietHoursSchema = z.strictObject({
+  timezone: notificationQuietHoursTimezoneSchema,
+  startTime: notificationQuietHoursTimeSchema,
+  endTime: notificationQuietHoursTimeSchema,
+  /** Omit to keep the current enabled state; put `false` to turn it off. */
+  enabled: z.boolean().optional(),
+});
+
+/** The two kinds of temporary override. */
+export const notificationQuietHoursOverrideKindSchema = z.enum([
+  "today",
+  "duration",
+]);
+
+/**
+ * Skip quiet hours for the student's current local calendar day ("today"),
+ * or for one of the preset lengths ("duration"). A `today` override also
+ * ends suppression for a quiet-hours window that started yesterday and
+ * continues into today; its digest is still generated at that window's
+ * original end.
+ */
+export const notificationQuietHoursOverrideSchema = z.discriminatedUnion(
+  "kind",
+  [
+    z.strictObject({ kind: z.literal("today") }),
+    z.strictObject({
+      kind: z.literal("duration"),
+      durationMinutes: z.union([
+        z.literal(NOTIFICATION_QUIET_HOURS_DURATION_MINUTES[0]),
+        z.literal(NOTIFICATION_QUIET_HOURS_DURATION_MINUTES[1]),
+        z.literal(NOTIFICATION_QUIET_HOURS_DURATION_MINUTES[2]),
+        z.literal(NOTIFICATION_QUIET_HOURS_DURATION_MINUTES[3]),
+      ]),
+    }),
+  ],
+);
+
+/** The active override as the API reports it. */
+export const notificationQuietHoursOverrideStateSchema = z.strictObject({
+  kind: notificationQuietHoursOverrideKindSchema,
+  /** When the override began. */
+  startsAt: z.iso.datetime(),
+  /** Absolute expiry of the override. */
+  expiresAt: z.iso.datetime(),
+  /** The student's local calendar day a "today" override covers (YYYY-MM-DD);
+   * null for a timed "duration" override. */
+  localDate: z.string().nullable(),
+});
+
+/** The schedule and what it means right now for the signed-in user. */
+export const notificationQuietHoursStateSchema = z.strictObject({
+  schedule: notificationQuietHoursScheduleSchema.nullable(),
+  /** Whether external delivery is suppressed at this instant. */
+  active: z.boolean(),
+  /** The open window's scheduled end when quiet hours are active, else null. */
+  windowEndsAt: z.iso.datetime().nullable(),
+  /** The temporary override in force, if any. */
+  override: notificationQuietHoursOverrideStateSchema.nullable(),
+});
+
+export type NotificationQuietHoursSchedule = z.infer<
+  typeof notificationQuietHoursScheduleSchema
+>;
+export type UpsertNotificationQuietHours = z.infer<
+  typeof upsertNotificationQuietHoursSchema
+>;
+export type NotificationQuietHoursOverride = z.infer<
+  typeof notificationQuietHoursOverrideSchema
+>;
+export type NotificationQuietHoursOverrideState = z.infer<
+  typeof notificationQuietHoursOverrideStateSchema
+>;
+export type NotificationQuietHoursState = z.infer<
+  typeof notificationQuietHoursStateSchema
+>;
+
 /** The signed token in an email's unsubscribe link (`/email/unsubscribe/:token`). */
 export const emailUnsubscribeParamsSchema = z.strictObject({
   token: z.string().min(16).max(1024),

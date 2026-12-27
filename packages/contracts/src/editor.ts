@@ -92,6 +92,16 @@ export const editorCourseSchema = z.object({
   id: z.uuid(),
   title: z.string(),
   slug: z.string(),
+  /**
+   * Lessons watched to the end, of the published ones: the outline's own
+   * count. Optional only so an older server's list still parses.
+   */
+  progress: z
+    .object({
+      done: z.number().int().nonnegative(),
+      total: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 export type EditorCourse = z.infer<typeof editorCourseSchema>;
 

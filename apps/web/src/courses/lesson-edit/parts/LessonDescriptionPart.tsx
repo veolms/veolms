@@ -27,17 +27,22 @@ export function LessonDescriptionPart({
   disabled,
 }: LessonDescriptionPartProps) {
   return (
-    <LessonDescriptionEditor
-      id={`lesson-description-${lessonId}`}
-      disabled={disabled}
-      value={draft.description ?? ""}
-      onChange={(description) => onDraftChange({ description })}
-      placeholder="Add a detailed description of what students will learn in this lesson..."
-      maxLength={10000}
-      // The page: the tools sit on top and the box grows with the text.
-      toolsOnTop={layout === "page"}
-      // The page: the box fills the part, and grows past it with long text.
-      fill={layout === "page"}
-    />
+    <div
+      data-edit-path={layout === "page" ? "lesson.description" : undefined}
+      className={layout === "page" ? "flex w-full flex-1 flex-col" : "contents"}
+    >
+      <LessonDescriptionEditor
+        id={`lesson-description-${lessonId}`}
+        disabled={disabled}
+        value={draft.description ?? ""}
+        onChange={(description) => onDraftChange({ description })}
+        placeholder="Add a detailed description of what students will learn in this lesson..."
+        maxLength={10000}
+        // The page: the tools sit on top and the box grows with the text.
+        toolsOnTop={layout === "page"}
+        // The page: the box fills the part, and grows past it with long text.
+        fill={layout === "page"}
+      />
+    </div>
   );
 }

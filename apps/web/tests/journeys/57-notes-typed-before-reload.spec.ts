@@ -5,6 +5,7 @@
  */
 import type { Page } from "@playwright/test";
 
+import { CONTROL_URL } from "./support/ports";
 import { storedDrafts } from "./support/kept-work";
 import { expect, test } from "./support/test";
 
@@ -74,10 +75,8 @@ test("notes typed just before the tab is hidden and the page reloaded come back"
 
   // ---------------------------------- Keep and Save make it permanent
   await page.getByRole("button", { name: "Keep", exact: true }).click();
-  await page
-    .getByRole("complementary", { name: "This note" })
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
+  // The page's one Save (top bar) saves the notes too.
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(saveStatus(page, "Draft saved")).toBeVisible();
   // Saved: nothing is left in storage to be offered again.
   await expect
@@ -86,4 +85,62 @@ test("notes typed just before the tab is hidden and the page reloaded come back"
   await page.reload();
   await expect(notes(page)).toContainText(TEXT, { timeout: 90_000 });
   await expect(page.getByText(/Restored your unsaved changes/u)).toHaveCount(0);
+});
+
+test("notes typed, then waiting to be deleted, still come back after a reload", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse();
+  const lessonId = course.lessons[0]!.id;
+  const made = await fetch(`${CONTROL_URL}/lesson-notes`, {
+    method: "POST",
+    body: JSON.stringify({
+      courseId: course.id,
+      lessonId,
+      doc: {
+        schemaVersion: 1,
+        blocks: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Saved first line." }],
+          },
+        ],
+      },
+      publish: false,
+    }),
+  });
+  if (!made.ok) throw new Error(`Lesson notes: ${await made.text()}`);
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/lessons/${lessonId}?part=notes`);
+  await expect(notes(page)).toContainText("Saved first line.", {
+    timeout: 90_000,
+  });
+
+  // Typed, and stored on this computer.
+  await notes(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.insertText(TEXT);
+  await expect
+    .poll(() => storedDrafts(page, lessonId, NOTES), STORED)
+    .toContainEqual(expect.stringContaining(TEXT));
+
+  // The notes are chosen for deletion, and the page is reloaded before Save.
+  await page.getByRole("button", { name: "More note actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Delete notes" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expect(notes(page)).not.toContainText(TEXT);
+  await page.waitForTimeout(1_500);
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.reload();
+
+  // The typing is offered back: the delete was never sent.
+  await expect(
+    page.getByText(/Restored your unsaved changes from/u),
+  ).toBeVisible({ timeout: 90_000 });
+  await expect(notes(page)).toContainText(TEXT);
 });

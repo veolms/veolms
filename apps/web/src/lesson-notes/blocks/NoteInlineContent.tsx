@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { isAllowedNoteLink, type NoteInline } from "@veolms/contracts";
 import { useNoteIdeasLook } from "./NoteBlocksContext";
+import { NoteFormula } from "./NoteFormula";
 import { isNoteBackgroundColor, noteColorClass } from "./noteColors";
 
 /**
- * Inline code and inline LaTeX: blue monospace text with a thin blue
+ * Inline code and LaTeX source: blue monospace text with a thin blue
  * underline a little below it, and no box behind it. The editor draws the
  * code mark with this class too, so staff see what learners see.
  */
@@ -71,11 +72,12 @@ function NoteInlineSegment({ segment }: { segment: NoteInline }) {
   }
 
   if (latex !== null) {
-    // Shown as its LaTeX source until math is rendered.
     node = (
-      <code className={codeClass} title="LaTeX">
-        {latex}
-      </code>
+      <NoteFormula latex={latex}>
+        <code className={codeClass} title="LaTeX">
+          {latex}
+        </code>
+      </NoteFormula>
     );
   } else if (isCode) {
     node = <code className={codeClass}>{node}</code>;

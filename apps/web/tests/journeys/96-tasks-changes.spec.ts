@@ -1,0 +1,139 @@
+/**
+ * Changing tasks on a slow line: a task's controls rest until its change is
+ * saved, Undo then takes back that change, and a new task being sent is one
+ * resting form until it is made or refused.
+ */
+import type { Page, Route } from "@playwright/test";
+
+import { API } from "./support/chatFiles";
+import { expect, test } from "./support/test";
+
+/** Holds the next request of this kind until it is let go. */
+async function holdNext(page: Page, url: RegExp, method: string) {
+  let go!: (answer: (route: Route) => Promise<void>) => void;
+  const released = new Promise<(route: Route) => Promise<void>>(
+    (resolve) => (go = resolve),
+  );
+  let taken = false;
+  await page.route(url, async (route) => {
+    if (taken || route.request().method() !== method) return route.fallback();
+    taken = true;
+    await (
+      await released
+    )(route);
+  });
+  return {
+    pass: () => go((route) => route.continue()),
+    refuse: () =>
+      go((route) =>
+        route.fulfill({
+          status: 500,
+          json: { success: false, error: { message: "Not now" } },
+        }),
+      ),
+  };
+}
+
+test("a task rests while a change is saved, and Undo takes back the last one", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const title = `quick ${Date.now().toString(36)}`;
+  const made = await page.request.post(`${API}/tasks`, { data: { title } });
+  const id = (await made.json()).data.task.id as string;
+  const saved = async () =>
+    (await (await page.request.get(`${API}/tasks/${id}`)).json()).data.task
+      .status as string;
+
+  await page.goto(`/tasks?q=${encodeURIComponent(title)}`);
+  const line = page.getByRole("listitem").filter({ hasText: title });
+  const status = line.getByRole("button", { name: /^Status: /u });
+  const priority = line.getByRole("button", { name: /^Priority: /u });
+  const choose = async (name: string) => {
+    await status.click();
+    await page.getByRole("menuitem", { name }).click();
+  };
+  const slow = await holdNext(page, /\/v1\/tasks\/\d+$/u, "PATCH");
+  await status.click({ timeout: 60_000 });
+  await page.getByRole("menuitem", { name: "Doing" }).click();
+
+  await expect(status).toBeDisabled();
+  await expect(priority).toBeDisabled();
+  // Pressed all the same, nothing opens.
+  await status.click({ force: true });
+  await expect(page.getByRole("menuitem", { name: "Done" })).toHaveCount(0);
+
+  slow.pass();
+  await expect(status).toBeEnabled();
+  await expect(status).toHaveAccessibleName(/^Status: Doing/u);
+  await choose("Done");
+  await expect.poll(saved).toBe("done");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(saved).toBe("doing");
+});
+
+test("a new task being sent is one resting form, until it is made or refused", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const title = `once ${Date.now().toString(36)}`;
+  await page.goto("/tasks");
+  const open = () => page.getByRole("button", { name: "New task" }).click();
+  const field = page.getByRole("textbox", { name: "Title" });
+  const details = page.getByRole("textbox", { name: "Task details" });
+  const priority = page.getByRole("button", { name: /^Priority: /u }).last();
+  const create = page.getByRole("button", { name: "Create task" });
+  const close = page.getByRole("button", { name: "Close panel" });
+  const file = page.getByRole("complementary").getByText("kept-note.txt");
+  const sendLeaveAndReturn = async () => {
+    await create.click();
+    await close.click();
+    await expect(field).toHaveCount(0);
+    await open();
+    await expect(field).toHaveValue(title);
+    await expect(field).not.toBeEditable();
+    await expect(create).toBeDisabled();
+  };
+
+  await test.step("refused: everything is back and can be changed", async () => {
+    const slow = await holdNext(page, /\/v1\/tasks$/u, "POST");
+    await open();
+    await field.fill(title);
+    await details.fill("the details");
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: /attach/iu }).click();
+    await (
+      await chooser
+    ).setFiles({
+      name: "kept-note.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("kept"),
+    });
+    await expect(file).toBeVisible();
+    await expect(create).toBeEnabled();
+    await priority.click();
+    await page.getByRole("menuitem", { name: "High" }).click();
+    await sendLeaveAndReturn();
+    slow.refuse();
+    await expect(field).toBeEditable();
+    await expect(field).toHaveValue(title);
+    await expect(details).toContainText("the details");
+    await expect(file).toBeVisible();
+    await expect(priority).toHaveAccessibleName("Priority: High");
+  });
+
+  await test.step("made: the form is empty", async () => {
+    const slow = await holdNext(page, /\/v1\/tasks$/u, "POST");
+    await sendLeaveAndReturn();
+    slow.pass();
+    await expect(field).toHaveValue("");
+    await expect(details).not.toContainText("the details");
+    await expect(file).toHaveCount(0);
+    await expect(field).toBeEditable();
+    await expect(
+      page.getByRole("button", { name: title, exact: true }),
+    ).toHaveCount(1);
+  });
+});

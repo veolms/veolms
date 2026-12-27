@@ -3,7 +3,7 @@
  * identity. A change typed in a question just before that (here: a colleague
  * edits another question while this tab's save is stuck) is not lost and not
  * set aside as "deleted": after a reload it is offered back in the same
- * question's copy, and Keep and Done save it there.
+ * question's copy, and Keep and Save send it there.
  */
 import type { Page } from "@playwright/test";
 
@@ -96,6 +96,10 @@ test("a question typed before its quiz was copied comes back in the copy", async
     .getByRole("textbox", { name: "Question prompt" })
     .click();
   await colleague.page.keyboard.insertText(" (edited by a colleague)");
+  // On this page a change is sent by the one Save.
+  await colleague.page
+    .getByRole("button", { name: "Save", exact: true })
+    .click();
   await copied;
   await colleague.context.close();
 
@@ -117,6 +121,7 @@ test("a question typed before its quiz was copied comes back in the copy", async
       response.ok(),
   );
   await page.getByRole("button", { name: "Keep", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await saved;
   await openQuestion(page, course, FIRST + ADDED);
   await expect(prompt).toContainText(ADDED.trim());

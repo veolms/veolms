@@ -57,21 +57,24 @@ export function WorkshopsListLoadingRows() {
 export function CoverThumb({
   coverUrl,
   title,
+  className = "sm:w-28",
 }: {
   coverUrl: string | null;
   title: string;
+  /** The width beside its text; full width above it. */
+  className?: string;
 }) {
   return coverUrl ? (
     <img
       src={coverUrl}
       alt=""
       loading="lazy"
-      className="aspect-video w-full rounded-lg object-cover sm:w-28"
+      className={`aspect-video w-full rounded-lg object-cover ${className}`}
     />
   ) : (
     <div
       aria-hidden="true"
-      className="flex aspect-video w-full items-center justify-center rounded-lg bg-(--accent)/10 text-(--accent) sm:w-28"
+      className={`flex aspect-video w-full items-center justify-center rounded-lg bg-(--accent)/10 text-(--accent-ink,var(--accent)) ${className}`}
       title={title}
     >
       <VideoConference size={24} weight="duotone" />
@@ -82,16 +85,21 @@ export function CoverThumb({
 export function WorkshopsAdminList({
   items,
   tab,
+  search,
   isLoading,
   canManage,
+  openId,
   onOpen,
   onCreate,
   onNewMeeting,
 }: {
   items: WorkshopAdminListItem[];
   tab: WorkshopAdminTab;
+  search: string;
   isLoading: boolean;
   canManage: boolean;
+  /** The one open in the side panel. */
+  openId: string | null;
   onOpen: (workshop: WorkshopAdminListItem) => void;
   onCreate?: () => void;
   onNewMeeting?: () => void;
@@ -99,10 +107,15 @@ export function WorkshopsAdminList({
   if (isLoading) return <WorkshopsListLoadingRows />;
 
   if (items.length === 0) {
-    const copy = EMPTY_COPY[tab];
+    const copy = search.trim()
+      ? {
+          title: `Nothing matches "${search.trim()}"`,
+          body: "Try another word, or clear the search.",
+        }
+      : EMPTY_COPY[tab];
     return (
       <div className="grid place-items-center p-6 text-center sm:p-12">
-        <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent) sm:size-11">
+        <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent)) sm:size-11">
           <VideoConference size={22} weight="bold" />
         </span>
         <h3 className="mt-3 text-sm font-semibold">{copy.title}</h3>
@@ -126,22 +139,31 @@ export function WorkshopsAdminList({
   const zone = browserTimeZone();
 
   return (
-    <ul className="divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)]">
+    <ul className="@container divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)]">
       {items.map((workshop) => {
         const status = workshopDisplayStatus(workshop);
         return (
-          <li key={workshop.id}>
+          <li
+            key={workshop.id}
+            data-open={workshop.id === openId ? "" : undefined}
+            className="item-look"
+          >
             <button
               type="button"
+              aria-expanded={workshop.id === openId}
               onClick={() => onOpen(workshop)}
-              className="grid w-full gap-3 px-3 py-3 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] focus-visible:outline-none sm:grid-cols-[7rem_minmax(0,1fr)_auto] sm:items-center sm:gap-5 sm:px-7 sm:py-4 cursor-pointer"
+              className="grid w-full gap-3 px-3 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) @xl:grid-cols-[7rem_minmax(0,1fr)_auto] @xl:items-center @xl:gap-5 @xl:px-7 @xl:py-4 cursor-pointer"
               aria-label={`${canManage ? "Edit" : "Open"} ${workshop.title}`}
             >
-              <CoverThumb coverUrl={workshop.coverUrl} title={workshop.title} />
+              <CoverThumb
+                coverUrl={workshop.coverUrl}
+                title={workshop.title}
+                className="@xl:w-28"
+              />
 
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="truncate text-sm font-semibold text-(--text) sm:text-[15px]">
+                  <h3 className="truncate text-sm font-semibold text-(--text) @xl:text-[15px]">
                     {workshop.title}
                   </h3>
                   <span
@@ -185,7 +207,7 @@ export function WorkshopsAdminList({
                 </p>
               </div>
 
-              <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1.5">
+              <div className="flex items-center justify-between gap-3 @xl:flex-col @xl:items-end @xl:gap-1.5">
                 {workshop.priceMinor ? (
                   <span className="text-sm font-semibold text-(--text)">
                     {formatWorkshopPrice(
@@ -196,7 +218,7 @@ export function WorkshopsAdminList({
                 ) : (
                   <span />
                 )}
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-(--accent)">
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-(--accent-ink,var(--accent))">
                   {workshop.kind === "meeting"
                     ? workshop.live
                       ? "Live · Open"

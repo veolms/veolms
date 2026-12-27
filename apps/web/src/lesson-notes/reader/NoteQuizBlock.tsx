@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { NoteQuiz, NoteQuizCheckResponse } from "@veolms/contracts";
+import { LoadError } from "../../components/LoadError";
 import { Button } from "../../components/Button";
 import { QuizQuestionView } from "../../quizzes/attempt/QuizQuestionView";
 import { STAGE_TONES } from "../../quizzes/attempt/QuizStage";
@@ -79,6 +80,9 @@ function Verdict({
   );
 }
 
+const CARD_CLASSES =
+  "my-3 rounded-2xl bg-(--card-surface-raised,var(--surface-strong)) p-4 ring-1 ring-[color-mix(in_srgb,var(--text)_8%,transparent)] ring-inset sm:p-5";
+
 /**
  * A quiz inside a lesson note: one question at a time, checked as often as
  * the learner likes. Nothing is saved; the score lives here.
@@ -99,6 +103,8 @@ export function NoteQuizBlock({
   const [missedFirst, setMissedFirst] = useState(false);
   const [firstTryRight, setFirstTryRight] = useState(0);
   const [finished, setFinished] = useState(false);
+  // A retry clears the failure until it settles; its card stays meanwhile.
+  const [retrying, setRetrying] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
 
@@ -109,7 +115,8 @@ export function NoteQuizBlock({
 
   const questions = quiz.data?.questions ?? [];
   const total = questions.length;
-  // 404 or 409: the quiz is gone or no longer fit for a note. Draw nothing.
+  // A 4xx (404, 409): the quiz is gone or no longer fit for a note. Draw
+  // nothing. Any other failure may pass, so its place says so.
   const gone = quiz.error !== null && quiz.error !== undefined;
   const question =
     total > 0 && !gone ? questions[Math.min(index, total - 1)] : undefined;
@@ -184,12 +191,29 @@ export function NoteQuizBlock({
     setResult(null);
   }
 
+  const loadFailed =
+    !quiz.data &&
+    (retrying ||
+      (quiz.isError && !(quiz.error.status >= 400 && quiz.error.status < 500)));
+
   return (
     <div ref={ref}>
-      {question ? (
+      {loadFailed ? (
+        <section aria-label="Quiz" className={`${CARD_CLASSES} ${STAGE_TONES}`}>
+          <LoadError
+            compact
+            subject="this quiz"
+            retrying={retrying}
+            onRetry={() => {
+              setRetrying(true);
+              void quiz.refetch().finally(() => setRetrying(false));
+            }}
+          />
+        </section>
+      ) : question ? (
         <section
           aria-label={`Quiz: ${quiz.data?.title ?? ""}`}
-          className={`my-3 rounded-2xl bg-(--card-surface-raised,var(--surface-strong)) p-4 ring-1 ring-[color-mix(in_srgb,var(--text)_8%,transparent)] ring-inset sm:p-5 ${STAGE_TONES}`}
+          className={`${CARD_CLASSES} ${STAGE_TONES}`}
         >
           {finished ? (
             <div>

@@ -153,6 +153,124 @@ async function homePageSettings(t: TestContext) {
   return settings;
 }
 
+await test("a home page save from an out-of-date copy is refused", async (t) => {
+  const settings = await homePageSettings(t);
+  const save = (headline: string, expectedUpdatedAt?: string | null) =>
+    admin.put<HomePageSettingsResponse>("/v1/home/page-settings", {
+      ...settings,
+      hero: { ...settings.hero, headline },
+      ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}),
+    });
+  const first = await save("Read by two tabs");
+  const readAt = first.body.data!.updatedAt;
+  const second = await save("Saved by the other tab", readAt);
+  assert.equal(second.status, 200, JSON.stringify(second.body.error));
+
+  for (const stale of [readAt, null]) {
+    const refused = await save("From the old tab", stale);
+    assert.equal(refused.status, 409, JSON.stringify(refused.body));
+    assert.equal(refused.body.error?.code, "HOME_PAGE_CHANGED");
+  }
+  const now = await admin.get<HomePageSettingsResponse>(
+    "/v1/home/page-settings",
+  );
+  assert.equal(now.body.data!.settings.hero.headline, "Saved by the other tab");
+});
+
+await test("two home page saves within one millisecond are still two versions", async (t) => {
+  const settings = await homePageSettings(t);
+  const { saveHomePageSettings } =
+    await import("../../src/modules/home/home-page.repository.ts");
+  // One transaction has one time, so both saves are written at the same one.
+  const [first, second] = await flow.database
+    .transaction()
+    .execute(async (trx) => [
+      await saveHomePageSettings(trx, { settings, updatedBy: null }),
+      await saveHomePageSettings(trx, { settings, updatedBy: null }),
+    ]);
+  assert.ok(second!.updatedAt.getTime() > first!.updatedAt.getTime());
+});
+
+/**
+ * Sends the requests in turn while the settings table takes no writes, so
+ * each has arrived before the one ahead of it is saved.
+ */
+async function whileWritesWait<T>(...requests: (() => Promise<T>)[]) {
+  const sent: Promise<T>[] = [];
+  await flow.database.transaction().execute(async (trx) => {
+    await sql`lock table home_page_settings in exclusive mode`.execute(trx);
+    for (const request of requests) {
+      sent.push(request());
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  });
+  return await Promise.all(sent);
+}
+
+await test("of two home page saves at the same moment one is refused", async (t) => {
+  const settings = await homePageSettings(t);
+  const save = (headline: string, expectedUpdatedAt: string | null) => () =>
+    admin.put<HomePageSettingsResponse>("/v1/home/page-settings", {
+      ...settings,
+      hero: { ...settings.hero, headline },
+      expectedUpdatedAt,
+    });
+  const read = async () =>
+    (await admin.get<HomePageSettingsResponse>("/v1/home/page-settings")).body
+      .data!;
+  const bothFrom = async (readAt: string | null) => {
+    const [first, second] = await whileWritesWait(
+      save("First", readAt),
+      save("Second", readAt),
+    );
+    assert.equal(first!.status, 200, JSON.stringify(first!.body.error));
+    assert.equal(second!.body.error?.code, "HOME_PAGE_CHANGED");
+    assert.equal((await read()).settings.hero.headline, "First");
+  };
+
+  await bothFrom((await read()).updatedAt);
+  // And the first save of all, when there is nothing to hold on to yet.
+  await flow.database.deleteFrom("home_page_settings").execute();
+  await bothFrom(null);
+});
+
+await test("a discussion hidden while the home page is saved stays hidden", async (t) => {
+  const settings = await homePageSettings(t);
+  const hide = (threadId: string) => () =>
+    admin.post(`/v1/home/page-settings/discussions/${threadId}`, {
+      action: "hide",
+    });
+  const read = async () =>
+    (await admin.get<HomePageSettingsResponse>("/v1/home/page-settings")).body
+      .data!;
+  const hidden = async () =>
+    (await read()).settings.discussions.hiddenThreadIds;
+
+  const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const answer of await whileWritesWait(hide(first), hide(second))) {
+    assert.equal(answer.status, 200, JSON.stringify(answer.body.error));
+  }
+  assert.deepEqual((await hidden()).slice(-2), [first, second], "both kept");
+
+  // Adding reads the comment first, within the same turn.
+  const unknown = await admin.post(
+    `/v1/home/page-settings/discussions/${crypto.randomUUID()}`,
+    { action: "add" },
+  );
+  assert.equal(unknown.body.error?.code, "DISCUSSION_NOT_PUBLIC");
+
+  const third = crypto.randomUUID();
+  const { updatedAt } = await read();
+  const [, saved] = await whileWritesWait(hide(third), () =>
+    admin.put("/v1/home/page-settings", {
+      ...settings,
+      expectedUpdatedAt: updatedAt,
+    }),
+  );
+  assert.equal(saved!.status, 409, JSON.stringify(saved!.body));
+  assert.ok((await hidden()).includes(third), "the older copy did not win");
+});
+
 /** The festive offer a visitor who has just arrived is given. */
 async function festiveOffer() {
   const shown = await flow

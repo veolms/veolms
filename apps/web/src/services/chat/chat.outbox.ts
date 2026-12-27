@@ -147,6 +147,7 @@ function forgetInMemory() {
   }
   outbox.clear();
   kept.clear();
+  safeListeners.clear();
   sentSeqs.clear();
   sentFiles.clear();
   if (wakeTimer) clearTimeout(wakeTimer);
@@ -183,6 +184,14 @@ holdPageReloadWhile(() =>
     list.some((message) => !kept.has(message.clientId)),
   ),
 );
+
+/** Who wants to know that a message can no longer be lost (`onSafe`). */
+const safeListeners = new Map<string, () => void>();
+
+function nowSafe(clientId: string) {
+  safeListeners.get(clientId)?.();
+  safeListeners.delete(clientId);
+}
 
 function publish() {
   const before = snapshot;
@@ -296,6 +305,7 @@ function remove(roomId: string, clientId: string) {
     list.filter((m) => m.clientId !== clientId),
   );
   kept.delete(clientId);
+  nowSafe(clientId);
   void dropOutgoing(
     clientId,
     (message?.files ?? []).map((file) => file.localId),
@@ -801,17 +811,35 @@ export async function enqueueMessage(
   draft: Omit<
     OutgoingMessage,
     "clientId" | "account" | "status" | "error" | "createdAt"
-  >,
+  > & { clientId?: string },
+  /**
+   * Called once when the message is kept on this device, or is delivered or
+   * discarded without having been: what it was made from can then go.
+   */
+  onSafe?: () => void,
 ) {
   signedInAs(client, viewerId);
   const message: OutgoingMessage = {
     ...draft,
-    clientId: crypto.randomUUID(),
+    clientId: draft.clientId ?? crypto.randomUUID(),
     account: viewerId,
     status: "sending",
     error: null,
     createdAt: new Date().toISOString(),
   };
+  // Already on its way in this tab: safe once that one is kept.
+  if (find(draft.roomId, message.clientId)) {
+    if (kept.has(message.clientId)) onSafe?.();
+    else if (onSafe) {
+      const first = safeListeners.get(message.clientId);
+      safeListeners.set(message.clientId, () => {
+        first?.();
+        onSafe();
+      });
+    }
+    return message.clientId;
+  }
+  if (onSafe) safeListeners.set(message.clientId, onSafe);
   outbox.set(draft.roomId, [...(outbox.get(draft.roomId) ?? []), message]);
   publish();
   // On the device first, then on its way: a tab closed from here on
@@ -845,12 +873,15 @@ export async function enqueueMessage(
       keeping,
       new Promise<false>((resolve) => setTimeout(() => resolve(false), 2_000)),
     ]);
-    if (done) kept.set(message.clientId, stored);
-    else
+    if (done) {
+      kept.set(message.clientId, stored);
+      nowSafe(message.clientId);
+    } else
       void keeping.then((late) => {
         // Kept after all, but later than the wait above; still useful.
         if (late) {
           kept.set(message.clientId, stored);
+          nowSafe(message.clientId);
           save(find(message.roomId, message.clientId));
         }
       });
@@ -901,12 +932,7 @@ export function resumeOutbox(client: QueryClient, viewerId: string) {
           height: meta.height,
           file: bytes,
           previewUrl:
-            blob &&
-            (meta.kind === "image" ||
-              meta.kind === "video" ||
-              meta.kind === "audio")
-              ? URL.createObjectURL(blob)
-              : null,
+            blob && meta.kind !== "file" ? URL.createObjectURL(blob) : null,
           progress: meta.attachment ? 1 : 0,
           attachment: meta.attachment ?? null,
         };

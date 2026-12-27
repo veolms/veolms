@@ -14,7 +14,8 @@ import {
   type StorageFileKindTotal,
   type StorageFileSort,
 } from "@veolms/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "../components/Button";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
@@ -31,6 +32,7 @@ import { SETTINGS_SELECT_TRIGGER } from "../settings/SettingsControls";
 import { ThemedSelect } from "../ThemedSelect";
 import { storageFileUrl, StorageFilePreview } from "./StorageFilePreview";
 import { useTouchLongPress } from "./useTouchLongPress";
+import { ToastNotification } from "../ToastNotification";
 
 type KindFilter = StorageFileKind | "all";
 
@@ -261,6 +263,15 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
   const [confirming, setConfirming] = useState<StorageFile[] | null>(null);
   const [previewing, setPreviewing] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  // In the newest window open over the page: it keeps the keyboard, and lies
+  // over the ones before it. Looked up again as one opens or closes.
+  const [failureHome, setFailureHome] = useState<Element | null>(null);
+  useLayoutEffect(() => {
+    if (!failure) return;
+    const open = document.querySelectorAll("[aria-modal=true]");
+    setFailureHome(open[open.length - 1] ?? document.body);
+  }, [failure, confirming, previewing]);
   // Searched on the server, so paging, the chips' counts and "Select all"
   // count only the files that match.
   const [query, setQuery] = useState("");
@@ -329,6 +340,10 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
     let more = files.hasNextPage;
     while (more) {
       const result = await files.fetchNextPage();
+      if (result.isError) {
+        setFailure("Couldn't load all your files, so not all are selected.");
+        return;
+      }
       pages = result.data?.pages ?? pages;
       more = Boolean(result.hasNextPage);
     }
@@ -357,7 +372,7 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
               : `${result.deleted === 1 ? "1 file" : `${result.deleted} files`} deleted. ${formatStorageBytes(result.freedBytes)} freed.`,
           );
         },
-        onError: (error) => tell(getApiError(error).message),
+        onError: (error) => setFailure(getApiError(error).message),
       },
     );
   };
@@ -524,6 +539,17 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
         </p>
       ) : null}
 
+      {failureHome
+        ? createPortal(
+            <ToastNotification
+              message={failure}
+              type="error"
+              onDismiss={() => setFailure(null)}
+            />,
+            failureHome,
+          )
+        : null}
+
       {files.isLoading ? (
         <div
           className="grid grid-cols-3 gap-2 @[480px]/files:grid-cols-4"
@@ -536,7 +562,7 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
             />
           ))}
         </div>
-      ) : files.isError ? (
+      ) : files.isError && !files.data ? (
         <p className="m-0 py-4 text-center text-[0.8rem] text-(--muted)">
           Couldn’t load your files.{" "}
           <button
@@ -596,6 +622,7 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
         hasNextPage={Boolean(files.hasNextPage)}
         isFetchingNextPage={files.isFetchingNextPage}
         fetchNextPage={files.fetchNextPage}
+        isFetchNextPageError={files.isFetchNextPageError}
         label="files"
       />
 
@@ -606,6 +633,7 @@ export function MyFiles({ onToast }: { onToast?: (message: string) => void }) {
           onIndex={setPreviewing}
           onClose={() => setPreviewing(null)}
           onDelete={(file) => confirmDelete([file])}
+          paused={confirming !== null}
           formatWhen={(file) =>
             [file.place, dateFormat.format(new Date(file.createdAt))]
               .filter(Boolean)

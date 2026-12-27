@@ -181,7 +181,27 @@ test("while the server is still the older one, a submit is accepted and stored o
       .getByRole("heading", { name: "Accepted" }),
   ).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("2 / 2 tests passed")).toBeVisible();
-  // Longer than the first automatic resend (5 seconds).
-  await page.waitForTimeout(8_000);
+  // Longer than the first automatic resend (5 seconds), by the page's own
+  // timers: a slow page is late with both.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 8_000)));
   expect(stored).toBe(1);
+});
+
+test("the number keys and Ctrl+arrows still change the page from the coding lab", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  await openLab(page, academy);
+  const lab = page.url();
+  const run = page.getByRole("button", { name: "Run", exact: true });
+
+  for (const keys of ["Control+ArrowDown", "1"]) {
+    await page.goto(lab);
+    await expect(run).toBeEnabled({ timeout: 60_000 });
+    // Not in the code: there the keys are typed.
+    await run.focus();
+    await page.keyboard.press(keys);
+    await expect(page, keys).not.toHaveURL(/\/practice\//u);
+  }
 });

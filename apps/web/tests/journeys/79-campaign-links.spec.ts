@@ -107,15 +107,12 @@ test("the preview shows the discount of a coupon outside the loaded list", async
     destination: "/courses",
     couponCode: coupon.code,
   });
-  // As with more than a hundred newer coupons: the first page lacks this one.
+  // As with more than a hundred newer coupons: only a search finds this one.
   await page.route(
-    (url) => url.pathname.endsWith("/v1/coupons"),
+    (url) =>
+      url.pathname.endsWith("/v1/coupons") && !url.searchParams.get("search"),
     async (route) => {
-      const url = new URL(route.request().url());
-      const next = url.searchParams.has("cursor");
-      url.searchParams.delete("cursor");
-      const response = await route.fetch({ url: url.href });
-      if (next) return await route.fulfill({ response });
+      const response = await route.fetch();
       const body = await response.json();
       body.data.items = body.data.items.filter(
         (item: { code: string }) => item.code !== coupon.code,
@@ -202,15 +199,60 @@ test("a link's coupon the account has used up stops the purchase and says so", a
   expect(orders).toBe(0);
 });
 
+test("no other coupon can be entered while Pay waits for the link's one", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const coupon = await createCoupon(page);
+  const link = await createLink(page, {
+    destination: "/courses",
+    couponCode: coupon.code,
+  });
+  const course = await academy.createCourse({ price: 900 });
+  await academy.signedInLearner("pays_early");
+
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let asked = 0;
+  await page.route(/\/v1\/checkout\/preview$/u, async (route) => {
+    asked += 1;
+    await held;
+    await route.continue();
+  });
+  const order = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith("/checkout/orders"),
+  );
+  await page.goto(`/courses/${course.slug}/overview?vl=${link.id}`);
+  const pay = page
+    .getByRole("region", { name: "Course pricing and enrollment" })
+    .getByRole("button", { name: "Pay Now" });
+  await expect(pay).toBeEnabled({ timeout: 60_000 });
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await pay.click();
+  await page.getByRole("button", { name: "Have a coupon?" }).first().click();
+  await expect(
+    page.getByRole("textbox", { name: "Coupon code" }).first(),
+  ).toBeDisabled();
+
+  answer();
+  expect((await order).postDataJSON()).toMatchObject({
+    couponCode: coupon.code,
+  });
+});
+
 test("one link shows every course's price with its coupon", async ({
   page,
   academy,
 }) => {
   await academy.signInAsAdmin();
+  // A tag of their own in the titles, to find these three by searching.
+  const tag = `sale${Date.now().toString(36)}`;
   const [most, usual, free] = [
-    await academy.createCourse({ price: 1000 }),
-    await academy.createCourse({ price: 800 }),
-    await academy.createCourse({ pricing: "free" }),
+    await academy.createCourse({ title: `Most off ${tag}`, price: 1000 }),
+    await academy.createCourse({ title: `Usual off ${tag}`, price: 800 }),
+    await academy.createCourse({ title: `No charge ${tag}`, pricing: "free" }),
   ];
   const coupon = await createCoupon(page, {
     discountRules: [
@@ -234,6 +276,9 @@ test("one link shows every course's price with its coupon", async ({
   const offer = page.locator("[data-link-offer-banner]");
   await expect(offer).toContainText("The sale is on!", { timeout: 60_000 });
   await expect(offer).toContainText("Up to 55% off");
+  // The list loads a page at a time: search, or the three may not be on it.
+  const search = () => page.getByPlaceholder("Search courses...").fill(tag);
+  await search();
   const cardOf = (title: string) =>
     page.locator("[data-course-card]").filter({ hasText: title });
   await expect(cardOf(most.title)).toContainText("₹450");
@@ -241,9 +286,11 @@ test("one link shows every course's price with its coupon", async ({
     `You save ₹550 with ${coupon.code}`,
   );
   await expect(cardOf(usual.title)).toContainText("₹640");
+  await expect(cardOf(free.title)).toBeVisible();
   await expect(cardOf(free.title)).not.toContainText(coupon.code);
 
   // A later load, without the link's id, keeps the prices.
   await page.goto("/courses");
+  await search();
   await expect(cardOf(most.title)).toContainText("₹450", { timeout: 60_000 });
 });

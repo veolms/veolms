@@ -1,4 +1,10 @@
-import { Suspense, useEffect, useState, type CSSProperties } from "react";
+import {
+  Suspense,
+  useEffect,
+  useState,
+  type CSSProperties,
+  type Ref,
+} from "react";
 
 import { lazyPart, PartNotLoadedNotice } from "../lib/lazy-part";
 import { cn } from "../lib/utils";
@@ -72,14 +78,17 @@ export function EmojiPanel({
   onPick,
   className,
   height = 360,
+  ref,
 }: {
   onPick: (emoji: string) => void;
   className?: string;
   height?: number | string;
+  ref?: Ref<HTMLDivElement>;
 }) {
   const scheme = useColorScheme();
   return (
     <div
+      ref={ref}
       role="dialog"
       aria-label="Emoji"
       className={cn(

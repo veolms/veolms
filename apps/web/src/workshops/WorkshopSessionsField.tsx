@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type {
   LiveStreamMode,
   WorkshopSessionAdmin,
@@ -11,6 +12,7 @@ import { Button } from "../components/Button";
 import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { ThemedSelect } from "../ThemedSelect";
 import {
+  dateFieldColours,
   DURATION_OPTIONS,
   durationMinutes,
   fieldClass,
@@ -20,6 +22,7 @@ import {
   timeZoneOptions,
   wallValueToInstant,
 } from "./workshopHelpers";
+import { askFirst } from "../shell/askFirst";
 
 /** A session as the form holds it: a wall-clock start in its own zone. */
 export interface SessionDraft {
@@ -160,14 +163,22 @@ export function WorkshopSessionsField({
   onChange,
   disabled = false,
   defaultTimeZone,
+  stillSeen,
 }: {
   sessions: SessionDraft[];
   onChange: (sessions: SessionDraft[]) => void;
   disabled?: boolean;
   defaultTimeZone: string;
+  /** What learners still see for a session whose new time waits for Save. */
+  stillSeen?: (session: SessionDraft) => string | null;
 }) {
   const zones = timeZoneOptions();
 
+  // Read after a question, when the list may have changed.
+  const latest = useRef(sessions);
+  latest.current = sessions;
+  const remove = (key: string) =>
+    onChange(latest.current.filter((session) => session.key !== key));
   const update = (key: string, patch: Partial<SessionDraft>) =>
     onChange(
       sessions.map((session) =>
@@ -183,15 +194,16 @@ export function WorkshopSessionsField({
 
       {sessions.map((session, index) => {
         const instants = sessionDraftInstants(session);
+        const seen = stillSeen?.(session);
         return (
           <div
             key={session.key}
-            className="grid gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,transparent)] p-3.5 sm:p-4"
+            className="grid gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_40%,transparent)] p-3.5 @md:p-4"
           >
             {sessions.length > 1 ? (
               <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-(--accent)/12 text-[11px] font-bold text-(--accent)">
+                  <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-(--accent)/12 text-[11px] font-bold text-(--accent-ink,var(--accent))">
                     {index + 1}
                   </span>
                   <input
@@ -209,17 +221,26 @@ export function WorkshopSessionsField({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {session.state ? (
-                    <span className="hidden rounded-full bg-(--canvas) px-2 py-0.5 text-[11px] font-semibold text-(--muted) sm:inline-flex">
+                    <span className="hidden rounded-full bg-(--canvas) px-2 py-0.5 text-[11px] font-semibold text-(--muted) @md:inline-flex">
                       {sessionStateLabel(session.state)}
                     </span>
                   ) : null}
                   <button
                     type="button"
-                    onClick={() =>
-                      onChange(
-                        sessions.filter((item) => item.key !== session.key),
-                      )
-                    }
+                    onClick={() => {
+                      // Not saved yet: nothing anyone could lose.
+                      if (!session.id) remove(session.key);
+                      else
+                        askFirst(
+                          {
+                            title: `Remove ${session.title.trim() || `Day ${index + 1}`}?`,
+                            description:
+                              "The session goes from the workshop, with its recording if it has one.",
+                            confirmLabel: "Remove session",
+                          },
+                          () => remove(session.key),
+                        );
+                    }}
                     disabled={disabled}
                     aria-label={`Remove session ${index + 1}`}
                     className="inline-flex size-9 items-center justify-center rounded-lg text-(--muted) hover:bg-rose-500/10 hover:text-rose-500 cursor-pointer disabled:opacity-50"
@@ -230,7 +251,7 @@ export function WorkshopSessionsField({
               </div>
             ) : null}
 
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            <div className="grid gap-3 @md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
               <div className="min-w-0">
                 <SmallLabel>Starts</SmallLabel>
                 <ThemedDateTimePicker
@@ -243,7 +264,13 @@ export function WorkshopSessionsField({
                   ariaLabel={`Session ${index + 1} start`}
                   placeholder="Date and time"
                   className="w-full"
+                  triggerClassName={dateFieldColours}
                 />
+                {seen ? (
+                  <p className="m-0 mt-1.5 text-[13px] text-amber-500">
+                    Learners still see {seen}
+                  </p>
+                ) : null}
               </div>
               <div className="min-w-0">
                 <SmallLabel>Duration</SmallLabel>
@@ -282,7 +309,7 @@ export function WorkshopSessionsField({
                   {session.delivery === "external" ? " · Outside link" : ""}
                 </span>
               </summary>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="mt-3 grid gap-3 @sm:grid-cols-2">
                 <div className="min-w-0">
                   <SmallLabel>Time zone</SmallLabel>
                   <div className={`${fieldClass} flex w-full items-center`}>

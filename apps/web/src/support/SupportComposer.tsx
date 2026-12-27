@@ -57,6 +57,7 @@ export function SupportComposer({
   minHeightClassName = "min-h-36",
   actions,
   allowAttach = true,
+  allowFormatting = true,
   acceptAudio = false,
   className = "",
   onSend,
@@ -72,6 +73,8 @@ export function SupportComposer({
   actions?: ReactNode;
   /** False when only the text can change (editing a sent message). */
   allowAttach?: boolean;
+  /** False for a box with the paperclip alone (New task's details). */
+  allowFormatting?: boolean;
   /** Audio files too (support messages). */
   acceptAudio?: boolean;
   className?: string;
@@ -135,8 +138,10 @@ export function SupportComposer({
         </p>
       ) : null}
       {/* Formatting, files and the send button, all in the box. */}
-      <div className="flex min-h-14 items-center gap-1 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-2">
-        {editor ? (
+      <div
+        className={`flex items-center gap-1 px-2 ${allowFormatting ? "min-h-14 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] py-2" : "pb-1"}`}
+      >
+        {editor && allowFormatting ? (
           <CommentFormattingToolbar
             editor={editor}
             formattingState={formatting}
@@ -145,9 +150,9 @@ export function SupportComposer({
             // The paperclip beside it takes several files at once.
             attachmentsEnabled={false}
           />
-        ) : (
+        ) : allowFormatting ? (
           <span aria-hidden="true" className="min-w-0 flex-1" />
-        )}
+        ) : null}
         {allowAttach ? (
           <>
             <button
@@ -176,6 +181,10 @@ export function SupportComposer({
             />
           </>
         ) : null}
+        {/* Alone, the paperclip sits at the left. */}
+        {allowFormatting ? null : (
+          <span aria-hidden="true" className="min-w-0 flex-1" />
+        )}
         {actions ? (
           <>
             <span
@@ -335,7 +344,7 @@ function AttachmentPreview({ item }: { item: SupportDraftAttachment }) {
     ? (item.fileName.split(".").pop() ?? "").slice(0, 5).toUpperCase()
     : "FILE";
   return (
-    <span className="flex size-full flex-col items-center justify-center gap-1 text-(--accent)">
+    <span className="flex size-full flex-col items-center justify-center gap-1 text-(--accent-ink,var(--accent))">
       <FileText size={24} weight="duotone" aria-hidden="true" />
       <span className="text-[0.62rem] font-bold tracking-wide text-(--muted)">
         {extension}

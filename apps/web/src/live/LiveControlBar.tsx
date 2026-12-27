@@ -127,7 +127,7 @@ function PanelButton({
       onClick={onClick}
       className={`relative inline-flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors ${focusRing} ${
         active
-          ? "bg-(--accent)/18 text-(--accent)"
+          ? "bg-(--accent)/18 text-(--accent-ink,var(--accent))"
           : "text-(--text) hover:bg-(--hover)"
       }`}
     >

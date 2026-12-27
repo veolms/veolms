@@ -317,7 +317,7 @@ export function LearningActivityGraph({
       >
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <div className="flex items-center gap-2.5">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-(--accent)/12 text-(--accent)">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
               <CalendarDots size={18} weight="fill" aria-hidden="true" />
             </span>
             <h3

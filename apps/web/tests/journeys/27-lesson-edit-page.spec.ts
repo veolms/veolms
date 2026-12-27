@@ -19,14 +19,16 @@ import { expect, lessonInList, openLesson, test } from "./support/test";
 const QUESTION = "What does a server do?";
 const LAB_TITLE = "Triple it";
 
-/**
- * Save or Publish of the notes, in the bar above them. On the Edit lesson
- * page the lesson's own button is "Save lesson".
- */
-function notesButton(page: Page, name: "Save" | "Publish note") {
+/** The page's top Save button. */
+function savePageButton(page: Page) {
+  return page.getByRole("button", { name: "Save", exact: true });
+}
+
+/** Publish of the notes, in the right panel of Notes. */
+function publishNoteButton(page: Page) {
   return page
     .getByRole("complementary", { name: "This note" })
-    .getByRole("button", { name, exact: true });
+    .getByRole("button", { name: "Publish note", exact: true });
 }
 
 function saveStatus(page: Page, words: string) {
@@ -127,9 +129,6 @@ test("staff build a lesson's note quiz and lab on the Edit lesson page, and a le
       .click();
     await expect(quizPanel.getByText(question.prompt)).toBeVisible();
   }
-  await expect(
-    quizPanel.getByRole("status").filter({ hasText: "Saving…" }),
-  ).toHaveCount(0);
 
   // Closed before it is published: the note says the quiz can't be shown.
   await quizPanel.getByRole("button", { name: "Done", exact: true }).click();
@@ -138,10 +137,11 @@ test("staff build a lesson's note quiz and lab on the Edit lesson page, and a le
     notes.getByText("This quiz can't be shown: it is not published."),
   ).toBeVisible({ timeout: 30_000 });
 
-  // Publishing the notes now is refused, and says which quiz and why.
-  await notesButton(editPage, "Save").click();
+  // Save the quiz questions and notes at the top, then Publish note is refused.
+  await savePageButton(editPage).click();
   await expect(saveStatus(editPage, "Draft saved")).toBeVisible();
-  await notesButton(editPage, "Publish note").click();
+  await expect(saveStatus(editPage, "Saved")).toBeVisible();
+  await publishNoteButton(editPage).click();
   await expect(
     editPage
       .getByRole("alert")
@@ -239,9 +239,9 @@ test("staff build a lesson's note quiz and lab on the Edit lesson page, and a le
   await expect(notes.getByText(LAB_TITLE)).toBeVisible({ timeout: 30_000 });
 
   // ------------------------------------------------ publish the notes
-  await notesButton(editPage, "Save").click();
+  await savePageButton(editPage).click();
   await expect(saveStatus(editPage, "Draft saved")).toBeVisible();
-  await notesButton(editPage, "Publish note").click();
+  await publishNoteButton(editPage).click();
   await expect(saveStatus(editPage, "Published")).toBeVisible();
 
   // An edit to the published quiz reaches learners once it is published.
@@ -430,7 +430,6 @@ test("a quiz question changed from the note is not undone by the copy left open 
   await expect(page.getByText("Unpublished changes")).toBeVisible({
     timeout: 30_000,
   });
-  await page.waitForLoadState("networkidle");
   await expect(
     page.getByRole("textbox", { name: "Question prompt" }),
   ).toBeVisible();
@@ -453,20 +452,23 @@ test("a quiz question changed from the note is not undone by the copy left open 
     .getByRole("button", { name: "Done editing question" })
     .click();
   await expect(quizPanel.getByText(NEW_PROMPT)).toBeVisible();
-  await expect(
-    quizPanel.getByRole("status").filter({ hasText: "Saving…" }),
-  ).toHaveCount(0);
   await quizPanel.getByRole("button", { name: "Done", exact: true }).click();
   await expect(quizPanel).toBeHidden();
 
-  // ------------- Quiz again: the change shows, and survives a fold + reload
+  // ------------- Quiz again: both places share the unsaved change before Save
   await parts.getByRole("button", { name: /^Quiz/u }).click();
   const changed = page.getByRole("button", { name: NEW_PROMPT });
   await expect(changed).toBeVisible({ timeout: 30_000 });
-  // A press on the question: it opens fresh, and sends nothing old.
-  await changed.click();
-  // Whatever the fold sends must reach the server before the reload.
-  await page.waitForLoadState("networkidle");
+  // Another copy of the quiz (the one behind the note) says it too: look in
+  // the Quiz part.
+  await expect(
+    page
+      .getByRole("region", { name: "Quiz", exact: true })
+      .getByText("Unpublished changes"),
+  ).toBeVisible();
+
+  await savePageButton(page).click();
+  await expect(saveStatus(page, "Saved")).toBeVisible();
 
   await page.reload();
   await expect(page.getByRole("button", { name: NEW_PROMPT })).toBeVisible({

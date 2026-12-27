@@ -30,3 +30,5 @@ export {
   type CourseCompletionReader,
   type CourseWatchEvidence,
 } from "./course-completion.service.ts";
+// Used by the courses module: the learners a lesson's delete question names.
+export { countLearnersStarted } from "./lesson-learners.service.ts";
