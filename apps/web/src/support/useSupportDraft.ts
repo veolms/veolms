@@ -62,11 +62,13 @@ const keptModes = new Map<string, string | undefined>();
 const openBoxes = new Map<string, () => void>();
 
 // A message put aside is only here: the app does not reload itself over it
-// (another account's, on a shared tab, does not count).
+// while its owner is signed in. Signed out, or another account on a shared
+// tab, it does not count: it would hold the tab on an old build for good.
 holdPageReloadWhile(() => {
   const account = authStore.getState().user?.id;
-  return [...keptMessages.keys()].some(
-    (keepAs) => !account || keepAs.startsWith(`${account}:`),
+  return (
+    Boolean(account) &&
+    [...keptMessages.keys()].some((keepAs) => keepAs.startsWith(`${account}:`))
   );
 });
 
