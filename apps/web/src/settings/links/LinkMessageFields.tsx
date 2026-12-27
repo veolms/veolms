@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import {
   OfferBannerView,
   OfferCardView,
+  offerSaving,
   playCelebration,
 } from "../../campaign";
 import { Button } from "../../components/Button";
@@ -27,7 +28,7 @@ const EFFECTS: readonly { value: OfferCelebration; label: string }[] = [
 
 type Offer = Pick<LinkOffer, "title" | "message" | "coupon" | "celebration">;
 
-/** The card as whoever opens the link sees it, with its effect. */
+/** The message as whoever opens the link sees it, with its effect. */
 function OfferPreview({
   offer,
   applied,
@@ -36,7 +37,7 @@ function OfferPreview({
 }: {
   offer: Offer;
   applied: boolean;
-  /** The link opens the courses page, which has it above the list. */
+  /** The link opens the courses page, whose prices all have the coupon. */
   aboveCourses: boolean;
   onClose: () => void;
 }) {
@@ -46,7 +47,8 @@ function OfferPreview({
   // From the card: the effect is then drawn above this pop-up.
   // As on the visitor's page: no effect for a coupon that does not work.
   const works = !offer.coupon || offer.coupon.state === "active";
-  const asBar = aboveCourses && works && Boolean(offer.coupon);
+  // A coupon stands in the bar at the top of the courses page or its course.
+  const asBar = (aboveCourses || applied) && works && Boolean(offer.coupon);
   useEffect(
     () =>
       works
@@ -71,7 +73,9 @@ function OfferPreview({
       {asBar && offer.coupon ? (
         <div ref={cardRef} className="w-full max-w-5xl">
           <OfferBannerView
-            offer={{ ...offer, coupon: offer.coupon }}
+            offer={offer}
+            saving={offerSaving(offer.coupon)}
+            appliedCode={offer.coupon.code}
             onClose={onClose}
           />
         </div>
