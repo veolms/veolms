@@ -9,6 +9,7 @@ import type {
   SetWorkshopRecordingRequest,
   UpdateWorkshopRequest,
   WorkshopAdminListQuery,
+  WorkshopTimelineQuery,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
@@ -30,6 +31,12 @@ export function createWorkshopsController({
     request: FastifyRequest<{ Querystring: WorkshopAdminListQuery }>,
   ) {
     return await service.list(request.query);
+  }
+
+  async function timeline(
+    request: FastifyRequest<{ Querystring: WorkshopTimelineQuery }>,
+  ) {
+    return await service.timeline(request.query);
   }
 
   async function getOne(request: FastifyRequest<WorkshopParams>) {
@@ -286,6 +293,7 @@ export function createWorkshopsController({
 
   return {
     list,
+    timeline,
     getOne,
     create,
     update,

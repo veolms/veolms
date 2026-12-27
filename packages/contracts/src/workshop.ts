@@ -282,6 +282,82 @@ export type WorkshopAdminListResponse = z.infer<
   typeof workshopAdminListResponseSchema
 >;
 
+/**
+ * The staff Live page: one kind at a time, by time. "ahead" is what runs,
+ * comes or has no day yet (drafts too), soonest first; "earlier" is what is
+ * over or cancelled, newest first. A cancelled meeting is in neither.
+ */
+export const workshopTimelineParts = ["ahead", "earlier"] as const;
+export const workshopTimelinePartSchema = z.enum(workshopTimelineParts);
+export type WorkshopTimelinePart = z.infer<typeof workshopTimelinePartSchema>;
+
+export const WORKSHOP_TIMELINE_PAGE_SIZE = 50;
+/** Faces a meeting's row shows beside its host's. */
+export const WORKSHOP_TIMELINE_PEOPLE = 4;
+
+export const workshopTimelineQuerySchema = z.strictObject({
+  kind: workshopKindSchema,
+  part: workshopTimelinePartSchema.default("ahead"),
+  /** In the title, the host's name or the course's title. */
+  search: z.string().trim().min(1).max(120).optional(),
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+});
+export type WorkshopTimelineQuery = z.output<
+  typeof workshopTimelineQuerySchema
+>;
+
+export const workshopTimelineItemSchema = workshopAdminListItemSchema
+  .omit({
+    nextSessionAt: true,
+    nextSessionId: true,
+    lastSessionEndsAt: true,
+    live: true,
+  })
+  .extend({
+    /** The running or next session; when all are over, the last. Null: no day. */
+    session: z
+      .strictObject({
+        id: z.uuid(),
+        startsAt: z.iso.datetime(),
+        endsAt: z.iso.datetime(),
+        delivery: workshopSessionDeliverySchema,
+        state: workshopSessionStateSchema,
+      })
+      .nullable(),
+    /** A meeting's first guests, without the host and those not going. */
+    people: z
+      .array(
+        z.strictObject({
+          userId: z.uuid(),
+          name: z.string(),
+          avatarUrl: z.string().nullable(),
+        }),
+      )
+      .max(WORKSHOP_TIMELINE_PEOPLE),
+    /** All of those guests, the ones in `people` included. */
+    peopleCount: z.number().int().nonnegative(),
+  });
+export type WorkshopTimelineItem = z.infer<typeof workshopTimelineItemSchema>;
+
+export const workshopTimelineResponseSchema = z.strictObject({
+  items: z.array(workshopTimelineItemSchema),
+  /** Where the next page starts; null when this was the last. */
+  nextOffset: z.number().int().positive().nullable(),
+  /** How many match the search, in each part of this kind. */
+  totals: z.strictObject({
+    ahead: z.number().int().nonnegative(),
+    earlier: z.number().int().nonnegative(),
+  }),
+  /** What is ahead of each kind, whatever is searched. */
+  counts: z.strictObject({
+    meetings: z.number().int().nonnegative(),
+    workshops: z.number().int().nonnegative(),
+  }),
+});
+export type WorkshopTimelineResponse = z.infer<
+  typeof workshopTimelineResponseSchema
+>;
+
 export const createWorkshopRequestSchema = z.strictObject({
   title: z.string().trim().min(3).max(160),
   /** Derived from the title when left out. */

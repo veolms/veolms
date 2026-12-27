@@ -45,7 +45,7 @@ export interface WorkshopListRow extends WorkshopDetailRow {
 
 const ADMIN_LIST_LIMIT = 200;
 
-function withJoins(database: DatabaseExecutor) {
+export function withJoins(database: DatabaseExecutor) {
   return database
     .selectFrom("workshops")
     .innerJoin("users as host", "host.id", "workshops.host_user_id")

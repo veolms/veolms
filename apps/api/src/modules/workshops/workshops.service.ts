@@ -10,6 +10,8 @@ import {
   type WorkshopAdmin,
   type WorkshopAdminListQuery,
   type WorkshopAdminListResponse,
+  type WorkshopTimelineQuery,
+  type WorkshopTimelineResponse,
   type HeroVideoPlayback,
   type WorkshopPublic,
   type WorkshopPublicListResponse,
@@ -54,6 +56,12 @@ import {
 } from "./workshops.presenter.ts";
 import * as repository from "./workshops.repository.ts";
 import { createRegistration } from "./workshop-orders.ts";
+import {
+  countTimeline,
+  listTimeline,
+  listTimelinePeople,
+  presentTimelineItem,
+} from "./workshop-timeline.ts";
 import type { WorkshopCourseLessons } from "./workshop-course-lessons.ts";
 import { audienceOf, lessonPathOf, sessionStateOf } from "./workshop-links.ts";
 
@@ -84,6 +92,8 @@ export interface WorkshopsServiceDependencies {
 
 export interface WorkshopsService {
   list(query: WorkshopAdminListQuery): Promise<WorkshopAdminListResponse>;
+  /** The staff Live page: one kind by time, a page at a time. */
+  timeline(query: WorkshopTimelineQuery): Promise<WorkshopTimelineResponse>;
   getAdmin(workshopId: string): Promise<WorkshopAdmin>;
   create(
     actorUserId: string,
@@ -393,6 +403,32 @@ export function createWorkshopsService({
       presentWorkshopListItem(row, invited[index]),
     );
     return { items, counts };
+  }
+
+  async function timeline(
+    query: WorkshopTimelineQuery,
+  ): Promise<WorkshopTimelineResponse> {
+    const now = new Date();
+    const [rows, { totals, counts }] = await Promise.all([
+      listTimeline(database, { ...query, now }),
+      countTimeline(database, { kind: query.kind, search: query.search, now }),
+    ]);
+    const [invited, people] = await Promise.all([
+      invitedCounts(rows),
+      listTimelinePeople(
+        database,
+        rows.flatMap((row) => (row.kind === "meeting" ? [row.id] : [])),
+      ),
+    ]);
+    const end = query.offset + rows.length;
+    return {
+      items: rows.map((row, index) =>
+        presentTimelineItem(row, invited[index] ?? 0, people.get(row.id), now),
+      ),
+      nextOffset: rows.length > 0 && end < totals[query.part] ? end : null,
+      totals,
+      counts,
+    };
   }
 
   async function create(
@@ -1776,6 +1812,7 @@ export function createWorkshopsService({
 
   return {
     list,
+    timeline,
     getAdmin,
     create,
     update,

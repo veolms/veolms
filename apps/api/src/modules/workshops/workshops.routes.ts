@@ -14,6 +14,8 @@ import {
   updateWorkshopRequestSchema,
   workshopAdminListQuerySchema,
   workshopAdminListResponseSchema,
+  workshopTimelineQuerySchema,
+  workshopTimelineResponseSchema,
   workshopAdminSchema,
   workshopDeletedResponseSchema,
   workshopIdParamsSchema,
@@ -136,6 +138,27 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.list,
+  );
+
+  app.get(
+    "/workshops/admin/timeline",
+    {
+      preHandler: reads,
+      schema: {
+        operationId: "listWorkshopTimeline",
+        tags,
+        summary: "Meetings or workshops by time: what is ahead, or earlier",
+        querystring: workshopTimelineQuerySchema,
+        response: {
+          200: jsonResponse(
+            "Ahead soonest first, earlier newest first.",
+            workshopTimelineResponseSchema,
+          ),
+          ...common,
+        },
+      },
+    },
+    controller.timeline,
   );
 
   app.post(

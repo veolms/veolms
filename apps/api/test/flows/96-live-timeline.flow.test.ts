@@ -1,0 +1,288 @@
+/**
+ * The staff Live page's list: one kind by time, what is ahead and what is
+ * earlier, a page at a time, with a meeting's guests for who may see them
+ * and its own picture.
+ */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  WORKSHOP_TIMELINE_PAGE_SIZE,
+  type Meeting,
+  type WorkshopAdmin,
+  type WorkshopTimelineResponse,
+} from "@veolms/contracts";
+
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+} from "./setup/flow-app.ts";
+import { createCourse } from "./setup/flow-courses.ts";
+
+const flow = await startFlowApp();
+const admin = await signedInAdmin(flow);
+const guests: Awaited<ReturnType<typeof signedUpLearner>>[] = [];
+for (const name of ["one", "two", "three", "four", "five", "six"]) {
+  guests.push(await signedUpLearner(flow, `timeline${name}`));
+}
+
+/** In every title here: the other files share this database. */
+const MARK = "tmln";
+const HOUR = 60 * 60_000;
+const at = (hours: number) => new Date(Date.now() + hours * HOUR).toISOString();
+
+async function timeline(query: string, client = admin) {
+  const response = await client.get<WorkshopTimelineResponse>(
+    `/v1/workshops/admin/timeline?${query}`,
+  );
+  assert.equal(response.status, 200, JSON.stringify(response.body));
+  return response.body.data!;
+}
+const titles = (list: WorkshopTimelineResponse) =>
+  list.items.map((item) => item.title.replace(`${MARK} `, ""));
+
+async function meet(title: string, more: Record<string, unknown> = {}) {
+  const made = await admin.post<Meeting>("/v1/meetings", {
+    title: `${MARK} ${title}`,
+    timeZone: "Asia/Kolkata",
+    notify: "app",
+    ...more,
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  return made.body.data!;
+}
+
+/** A draft with one session per start hour. */
+async function draft(title: string, starts: number[] = []) {
+  const made = await admin.post<WorkshopAdmin>("/v1/workshops/admin", {
+    title: `${MARK} ${title}`,
+    summary: "A live session.",
+    sessions: starts.map((hours) => ({
+      startsAt: at(hours),
+      endsAt: at(hours + 1),
+      timeZone: "Asia/Kolkata",
+      delivery: "live",
+    })),
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  return made.body.data!.id;
+}
+async function publish(id: string) {
+  const out = await admin.post(`/v1/workshops/admin/${id}/publish`, {
+    announce: false,
+  });
+  assert.equal(out.status, 200, JSON.stringify(out.body));
+}
+async function moveSessions(id: string, hours: number) {
+  await flow.database
+    .updateTable("workshop_sessions")
+    .set({ starts_at: new Date(at(hours)), ends_at: new Date(at(hours + 1)) })
+    .where("workshop_id", "=", id)
+    .execute();
+}
+
+await test("meetings: on now first, then by time; over ones and cancelled ones are not ahead", async () => {
+  const before = (await timeline("kind=meeting")).counts;
+  await meet("Later one", { startsAt: at(48) });
+  await meet("Sooner one", { startsAt: at(5) });
+  await meet("On now");
+  const over = await meet("Over by the clock", { startsAt: at(3) });
+  await moveSessions(over.workshop.id, -30);
+  const off = await meet("Called off", { startsAt: at(6) });
+  await admin.post(`/v1/meetings/${off.workshop.id}/cancel`);
+  // Its room was ended, though its planned end is hours away.
+  const ended = await meet("Ended early");
+  await flow.database
+    .updateTable("workshop_sessions")
+    .set({ live_state: "ended" })
+    .where("workshop_id", "=", ended.workshop.id)
+    .execute();
+
+  const ahead = await timeline(`kind=meeting&search=${MARK}`);
+  assert.deepEqual(titles(ahead), ["On now", "Sooner one", "Later one"]);
+  assert.equal(ahead.items[0]!.session?.state, "live");
+  assert.deepEqual(ahead.totals, { ahead: 3, earlier: 2 });
+  assert.equal(ahead.counts.meetings, before.meetings + 3);
+  assert.equal(ahead.nextOffset, null);
+
+  const earlier = await timeline(`kind=meeting&part=earlier&search=${MARK}`);
+  assert.deepEqual(titles(earlier), ["Ended early", "Over by the clock"]);
+  assert.equal(earlier.items[0]!.session?.state, "ended");
+});
+
+await test("workshops: a draft stands at its day, one without a day comes last, cancelled ones are earlier", async () => {
+  const before = (await timeline("kind=workshop")).counts;
+  const twoDays = await draft("Two days", [-50, 20]);
+  await publish(twoDays);
+  await draft("Draft with a day", [10]);
+  await draft("Draft without a day");
+  await draft("Draft whose day has passed", [-20]);
+  const past = await draft("Past", [2]);
+  await publish(past);
+  await moveSessions(past, -40);
+  const cancelled = await draft("Cancelled", [30]);
+  await publish(cancelled);
+  const off = await admin.post(`/v1/workshops/admin/${cancelled}/cancel`, {
+    reason: "The host is unwell.",
+  });
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+
+  const ahead = await timeline(`kind=workshop&search=${MARK}`);
+  assert.deepEqual(titles(ahead).slice(0, 2), ["Draft with a day", "Two days"]);
+  assert.deepEqual(titles(ahead).slice(2).sort(), [
+    "Draft whose day has passed",
+    "Draft without a day",
+  ]);
+  const two = ahead.items[1]!;
+  assert.equal(two.sessionCount, 2);
+  assert.ok(Date.parse(two.session!.startsAt) > Date.now(), "the day to come");
+  assert.equal(
+    ahead.items.find((item) => item.title === `${MARK} Draft without a day`)
+      ?.session,
+    null,
+  );
+  assert.deepEqual(ahead.counts, {
+    ...before,
+    workshops: before.workshops + 4,
+  });
+
+  const earlier = await timeline(`kind=workshop&part=earlier&search=${MARK}`);
+  assert.deepEqual(titles(earlier), ["Cancelled", "Past"]);
+});
+
+await test("a meeting shows at most four guests, by name and face only, without those not going", async () => {
+  const meeting = await meet("Full house", {
+    startsAt: at(7),
+    inviteeUserIds: guests.map((guest) => guest.userId),
+  });
+  await flow.database
+    .updateTable("workshop_registrations")
+    .set({ declined_at: new Date() })
+    .where("workshop_id", "=", meeting.workshop.id)
+    .where("user_id", "=", guests[0]!.userId)
+    .execute();
+  const list = await timeline("kind=meeting&search=full%20house");
+  const [item] = list.items;
+  assert.equal(item!.people.length, 4);
+  assert.equal(item!.peopleCount, 5);
+  assert.ok(!item!.people.some((one) => one.userId === guests[0]!.userId));
+  for (const person of item!.people) {
+    assert.deepEqual(Object.keys(person).sort(), [
+      "avatarUrl",
+      "name",
+      "userId",
+    ]);
+  }
+  for (const guest of guests) {
+    assert.ok(!JSON.stringify(list).includes(guest.learner.email));
+  }
+});
+
+await test("without the right to read workshops nobody gets the list or its guests", async () => {
+  const path = "/v1/workshops/admin/timeline?kind=meeting";
+  const guest = guests[1]!;
+  const refused = await guest.client.get(path);
+  assert.equal(refused.status, 403, JSON.stringify(refused.body));
+  assert.ok(!JSON.stringify(refused.body).includes("Full house"));
+  const stranger = await flow.visitor().get(path);
+  assert.equal(stranger.status, 401);
+
+  // Staff with another right only are refused too; with this one, not.
+  for (const [permission, status] of [
+    ["coupon.read", 403],
+    ["workshop.read", 200],
+  ] as const) {
+    const role = await admin.post<{ id: string }>("/v1/team/roles", {
+      name: `Timeline ${status}`,
+      permissions: [permission],
+    });
+    assert.ok(role.status < 300, JSON.stringify(role.body));
+    const given = await admin.put(`/v1/team/members/${guest.userId}/roles`, {
+      roleIds: [role.body.data!.id],
+    });
+    assert.equal(given.status, 200, JSON.stringify(given.body));
+    assert.equal((await guest.client.get(path)).status, status, permission);
+  }
+  // Reading is not changing.
+  const made = await guest.client.post("/v1/meetings", {
+    timeZone: "Asia/Kolkata",
+  });
+  assert.equal(made.status, 403);
+});
+
+await test("search finds the title, the host and the course, and takes % as typed", async () => {
+  const course = await createCourse(flow, { title: "Streams in depth" });
+  const id = await draft("Practice day", [12]);
+  const linked = await admin.patch(`/v1/workshops/admin/${id}`, {
+    courseId: course.id,
+  });
+  assert.equal(linked.status, 200, JSON.stringify(linked.body));
+  assert.deepEqual(
+    titles(await timeline("kind=workshop&search=streams%20in")),
+    ["Practice day"],
+  );
+  const all = await timeline("kind=meeting");
+  const { name } = all.items[0]!.host;
+  const hosted = await timeline(
+    `kind=meeting&search=${encodeURIComponent(name)}`,
+  );
+  assert.ok(hosted.items.some((item) => item.title.startsWith(MARK)));
+  const none = await timeline("kind=meeting&search=%25");
+  assert.deepEqual(none.totals, { ahead: 0, earlier: 0 });
+  assert.equal(none.counts.meetings, all.counts.meetings);
+});
+
+await test("a meeting gets its own picture and goes back to the default; only its maker changes it", async () => {
+  const coverUrl = "https://cdn.example.com/pictures/meeting.webp";
+  const meeting = await meet("With a picture", { startsAt: at(9), coverUrl });
+  assert.equal(meeting.workshop.coverUrl, coverUrl);
+  const path = `/v1/meetings/${meeting.workshop.id}`;
+  const renamed = await admin.patch<Meeting>(path, { title: "Still pictured" });
+  assert.equal(renamed.body.data?.workshop.coverUrl, coverUrl);
+  const back = await admin.patch<Meeting>(path, {
+    coverUrl: null,
+    coverMediaId: null,
+  });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.equal(back.body.data?.workshop.coverUrl, null);
+
+  await flow.database
+    .updateTable("workshops")
+    .set({ created_by: guests[2]!.userId, host_user_id: guests[2]!.userId })
+    .where("id", "=", meeting.workshop.id)
+    .execute();
+  const refused = await admin.patch(path, { coverUrl });
+  assert.equal(refused.status, 403, JSON.stringify(refused.body));
+});
+
+await test("a long list comes in pages, none twice and none left out", async () => {
+  const more = WORKSHOP_TIMELINE_PAGE_SIZE + 3;
+  const [host] = (await timeline("kind=workshop")).items;
+  await flow.database
+    .insertInto("workshops")
+    .values(
+      Array.from({ length: more }, (_, n) => ({
+        id: crypto.randomUUID(),
+        slug: `paged-${n}`,
+        title: `Paged ${n}`,
+        host_user_id: host!.host.userId,
+        created_by: host!.host.userId,
+        currency: "INR",
+        resources: "[]",
+      })),
+    )
+    .execute();
+  const first = await timeline("kind=workshop&search=paged");
+  assert.equal(first.items.length, WORKSHOP_TIMELINE_PAGE_SIZE);
+  assert.equal(first.totals.ahead, more);
+  assert.equal(first.nextOffset, WORKSHOP_TIMELINE_PAGE_SIZE);
+  const second = await timeline(
+    `kind=workshop&search=paged&offset=${first.nextOffset}`,
+  );
+  assert.equal(second.nextOffset, null);
+  const ids = [...first.items, ...second.items].map((item) => item.id);
+  assert.equal(new Set(ids).size, more);
+});
+
+await flow.close();

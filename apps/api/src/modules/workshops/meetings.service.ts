@@ -214,8 +214,8 @@ export function createMeetingsService({
         title,
         summary: null,
         description: null,
-        cover_media_id: null,
-        cover_url: null,
+        cover_media_id: request.coverMediaId ?? null,
+        cover_url: request.coverUrl ?? null,
         host_user_id: actor.userId,
         course_id: null,
         price_minor: null,
@@ -274,10 +274,16 @@ export function createMeetingsService({
     input: UpdateMeetingRequest,
   ): Promise<Meeting> {
     const { title, startsAt, durationMinutes, linkAccess } = input;
+    const { coverMediaId, coverUrl } = input;
     const removeUserIds = input.removeUserIds ?? [];
     // Link access stays any staff member's; the rest is the maker's.
     const makersOnly = Boolean(
-      title || startsAt || durationMinutes || removeUserIds.length,
+      title ||
+      startsAt ||
+      durationMinutes ||
+      removeUserIds.length ||
+      coverMediaId !== undefined ||
+      coverUrl !== undefined,
     );
     await database.transaction().execute(async (trx) => {
       await repository.lockWorkshop(trx, meetingId);
@@ -321,7 +327,13 @@ export function createMeetingsService({
       await repository.updateWorkshop(
         trx,
         meetingId,
-        title ? { title: title.trim() } : {},
+        {
+          ...(title ? { title: title.trim() } : {}),
+          ...(coverMediaId !== undefined
+            ? { cover_media_id: coverMediaId }
+            : {}),
+          ...(coverUrl !== undefined ? { cover_url: coverUrl } : {}),
+        },
         now,
       );
       if (linkAccess && linkAccess !== row.link_access) {
