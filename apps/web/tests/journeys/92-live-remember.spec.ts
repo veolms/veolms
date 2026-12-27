@@ -1,6 +1,6 @@
 /**
- * The staff Live page keeps Meetings or Workshops, the tab, the search, the
- * open workshop or meeting and the workshop's own tab: over a reload, Back and
+ * The staff Live page keeps Meetings or Workshops, whether what is over is
+ * unfolded, the search, the open workshop or meeting and its own part: over a reload, Back and
  * Forward, a visit to another section by the menu, and not for another account.
  */
 import type { Page } from "@playwright/test";
@@ -15,12 +15,13 @@ const tab = (page: Page, list: string, name: string) =>
     .getByRole("tab", { name: new RegExp(`^${name}`, "u") });
 const kind = (page: Page, name: string) =>
   tab(page, "Meetings or workshops", name);
-const status = (page: Page, name: string) => tab(page, "Workshop status", name);
-const part = (page: Page, name: string) => tab(page, "Workshop editor", name);
+/** What is over, folded at the list's end. */
+const earlier = (page: Page) => page.getByRole("button", { name: /^Earlier/u });
+const part = (page: Page, name: string) => tab(page, "Sections", name);
 const search = (page: Page, what = "workshops") =>
   page.getByRole("searchbox", { name: `Search ${what}` });
 const row = (page: Page, title: string) =>
-  page.getByRole("button", { name: `Edit ${title}` });
+  page.getByRole("button", { name: title, exact: true });
 const menu = (page: Page, name: string) =>
   page.getByRole("link", { name, exact: true }).first();
 const panel = (page: Page) => page.getByRole("button", { name: "Close panel" });
@@ -51,7 +52,34 @@ const draft = (page: Page, title: string) =>
     sessions: [],
   });
 
-test("Workshops, a tab, a search and an open workshop with its tab survive a reload, Back and Forward, and another section", async ({
+/** One that is called off: it stands under "Earlier". */
+async function cancelled(page: Page, title: string) {
+  const startsAt = new Date(Date.now() + 5 * 24 * 60 * 60_000);
+  const id = await create(page, "/workshops/admin", {
+    title,
+    summary: "A live session.",
+    sessions: [
+      {
+        startsAt: startsAt.toISOString(),
+        endsAt: new Date(startsAt.getTime() + 60 * 60_000).toISOString(),
+        timeZone: "Asia/Kolkata",
+        delivery: "live",
+      },
+    ],
+  });
+  for (const [step, data] of [
+    ["publish", { announce: false }],
+    ["cancel", { reason: "Not this week", refundPaid: false }],
+  ] as const) {
+    const answer = await page.request.post(
+      `${API}/workshops/admin/${id}/${step}`,
+      { data },
+    );
+    expect(answer.ok(), await answer.text()).toBe(true);
+  }
+}
+
+test("Workshops, what is over, a search and an open workshop with its part survive a reload, Back and Forward, and another section", async ({
   page,
   academy,
 }) => {
@@ -59,21 +87,22 @@ test("Workshops, a tab, a search and an open workshop with its tab survive a rel
   await academy.signInAsAdmin();
   const id = await draft(page, `${label} one`);
   await draft(page, `${label} two`);
+  await cancelled(page, `${label} off`);
   // Wide enough for the list beside the open workshop.
   await page.setViewportSize({ width: 1900, height: 1000 });
   await page.goto("/team");
   await menu(page, "Live").click();
   await kind(page, "Workshops").click({ timeout: 60_000 });
-  await status(page, "Drafts").click();
+  await earlier(page).click();
   await search(page).pressSequentially(label, { delay: 40 });
-  const filters = `?kind=workshops&status=drafts&q=${label}`;
+  const filters = `?kind=workshops&status=past&q=${label}`;
   await expect.poll(() => addressOf(page)).toBe(`/workshops${filters}`);
 
   await row(page, `${label} one`).click();
   const open = `/workshops/${id}/edit${filters}`;
   await expect.poll(() => addressOf(page)).toBe(open);
-  await part(page, "Recordings").click();
-  const left = `${open}&tab=recordings`;
+  await part(page, "People").click();
+  const left = `${open}&tab=people`;
   await expect.poll(() => addressOf(page)).toBe(left);
 
   const asLeft = async (item: boolean) => {
@@ -82,14 +111,12 @@ test("Workshops, a tab, a search and an open workshop with its tab survive a rel
       "aria-selected",
       "true",
     );
-    await expect(status(page, "Drafts")).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(earlier(page)).toHaveAttribute("aria-expanded", "true");
+    await expect(row(page, `${label} off`)).toBeVisible();
     await expect(row(page, `${label} two`)).toBeVisible();
     await expect(panel(page)).toHaveCount(item ? 1 : 0);
     if (item)
-      await expect(part(page, "Recordings")).toHaveAttribute(
+      await expect(part(page, "People")).toHaveAttribute(
         "aria-selected",
         "true",
       );
@@ -121,26 +148,29 @@ test("Workshops, a tab, a search and an open workshop with its tab survive a rel
     await expect.poll(() => addressOf(page)).toBe(`/workshops${filters}`);
   });
 
-  await test.step("a tab chosen beside the open workshop stays after closing, without the workshop's own tab, and one Back leaves", async () => {
+  await test.step("folding what is over beside the open workshop stays after closing, without the workshop's own part, and one Back leaves", async () => {
     await menu(page, "Team").click();
     await menu(page, "Live").click();
     await row(page, `${label} one`).click();
-    await part(page, "Recordings").click();
-    await status(page, "Past").click();
+    await part(page, "People").click();
+    await earlier(page).click();
     await panel(page).click();
     await expect(panel(page)).toHaveCount(0);
-    const changed = `/workshops?kind=workshops&q=${label}&status=past`;
+    const changed = `/workshops?kind=workshops&q=${label}`;
     await expect.poll(() => sortedAddress(page)).toBe(changed);
     await page.goBack();
     await expect(page).toHaveURL(/\/team/u);
     await page.goForward();
     await expect.poll(() => sortedAddress(page)).toBe(changed);
-    await status(page, "Drafts").click();
+    await page.goto(`/workshops${filters}`);
   });
 
-  await test.step("another workshop opens on Setup, and closing keeps the list", async () => {
+  await test.step("another workshop opens on Details, and closing keeps the list", async () => {
     await row(page, `${label} one`).click();
-    await expect(part(page, "Setup")).toHaveAttribute("aria-selected", "true");
+    await expect(part(page, "Details")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await panel(page).click();
     await asLeft(false);
   });
@@ -222,6 +252,7 @@ test.describe("on a phone", () => {
     const label = `phone${Date.now().toString(36)}`;
     await academy.signInAsAdmin();
     const id = await draft(page, label);
+    await cancelled(page, `${label} off`);
     const go = async (name: string) => {
       const bar = page.getByRole("navigation", { name: /mobile navigation/u });
       await expect(bar).toBeVisible({ timeout: 60_000 });
@@ -233,22 +264,19 @@ test.describe("on a phone", () => {
     await page.goto("/team");
     await go("Live");
     await kind(page, "Workshops").click({ timeout: 60_000 });
-    await status(page, "Drafts").click();
+    await earlier(page).click();
     await search(page).fill(label);
-    const left = `/workshops?kind=workshops&status=drafts&q=${label}`;
+    const left = `/workshops?kind=workshops&status=past&q=${label}`;
     await expect.poll(() => addressOf(page)).toBe(left);
 
     await page.reload();
     await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
-    await expect(status(page, "Drafts")).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await expect(earlier(page)).toHaveAttribute("aria-expanded", "true");
 
     await row(page, label).click();
     await expect(panel(page)).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`/workshops/${id}/edit\\?`, "u"));
-    await part(page, "Recordings").click();
+    await part(page, "People").click();
     await page.goBack();
     await expect(panel(page)).toHaveCount(0);
     await expect.poll(() => addressOf(page)).toBe(left);
@@ -295,7 +323,7 @@ test("the next account in the tab does not get the last one's Live filters", asy
   await expect(search(page, "meetings")).toHaveValue("");
 });
 
-test("a new workshop opens on its setup, whatever tab the address names", async ({
+test("a new workshop opens on its form, whatever part the address names", async ({
   page,
   academy,
 }) => {

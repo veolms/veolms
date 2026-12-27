@@ -397,8 +397,10 @@ export function WorkshopsAdminPage({
             loadingEarlier={earlier.isPending}
             earlierFailed={earlier.isError && !earlier.data}
             onRetryEarlier={() => void earlier.refetch()}
-            onShowEarlier={(show) =>
-              setAddress({ status: show ? EARLIER : "" })
+            onShowEarlier={
+              showsEarlier && !unfolded
+                ? undefined
+                : (show) => setAddress({ status: show ? EARLIER : "" })
             }
           />
         )}

@@ -6,11 +6,6 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 
 import { PageTopBar, PulsePill } from "../components/PageTopBar";
-import {
-  dismissKey,
-  readDismissed,
-  writeDismissed,
-} from "../home/learner/workshopStripMemory";
 import { liveClassPath, openLiveClass } from "../live/liveClassLink";
 import { backToCall, useOnCall, type OnCall } from "../live/onCallSignal";
 import { useWorkshopHomeList } from "../services/workshops";
@@ -24,6 +19,16 @@ import {
 } from "./liveTimes";
 import { useNow } from "./useNow";
 import { WorkshopHostAvatar } from "./WorkshopHostAvatar";
+
+/** What was closed; kept apart from the bar on Home, which remembers its own. */
+const CLOSED_KEY = "veolms:live-bar-closed";
+const readClosed = () => {
+  try {
+    return window.localStorage.getItem(CLOSED_KEY);
+  } catch {
+    return null;
+  }
+};
 
 /** As many as the arrows can sensibly step through. */
 const MOST = 8;
@@ -137,9 +142,15 @@ export function LiveBar({
     .slice(0, MOST);
 
   const all = cards.map(({ card }) => card);
-  const key = `${dismissKey(all)}${all.some(isCall) ? ":call" : ""}`;
+  const key = cards
+    .map(
+      ({ card, state }) =>
+        `${card.sessionId}:${card.startsAt}:${isCall(card) ? "call" : state === "upcoming" ? "" : "join"}`,
+    )
+    .sort()
+    .join();
   // Both are for this plan only: a new one starts at the soonest, open.
-  const [closed, setClosed] = useState<string | null>(null);
+  const [closed, setClosed] = useState(readClosed);
   const [picked, setPicked] = useState({ key, id: "" });
   const at = Math.max(
     0,
@@ -148,7 +159,7 @@ export function LiveBar({
       : 0,
   );
   const shown = cards[at];
-  if (!shown || closed === key || readDismissed(key)) return null;
+  if (!shown || closed === key) return null;
   const { card, state } = shown;
   const onCall = isCall(card) ? call : null;
   const joins = Boolean(onCall) || state === "live" || state === "soon";
@@ -176,7 +187,11 @@ export function LiveBar({
         onCall={Boolean(onCall)}
         onClose={() => {
           setClosed(key);
-          writeDismissed(key);
+          try {
+            window.localStorage.setItem(CLOSED_KEY, key);
+          } catch {
+            // Closed for this visit only.
+          }
         }}
       >
         <Pill

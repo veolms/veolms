@@ -25,16 +25,9 @@ const MONTHS = [
 ];
 
 /** Picks a day `daysAhead` from today at `hour`:00 in an open date field. */
-async function pick(
-  page: Page,
-  field: "Starts at" | "Starts",
-  daysAhead: number,
-  hour: number,
-) {
-  await page
-    .getByRole("button", { name: new RegExp(`^${field}:`, "u") })
-    .click();
-  const calendar = page.getByRole("dialog", { name: field, exact: true });
+async function pick(page: Page, daysAhead: number, hour: number) {
+  await page.getByRole("button", { name: /^Starts:/u }).click();
+  const calendar = page.getByRole("dialog", { name: "Starts", exact: true });
   const today = new Date();
   const day = new Date(today.getTime() + daysAhead * 24 * 60 * 60_000);
   // The calendar opens on the month of the day already chosen, or today's.
@@ -50,6 +43,20 @@ async function pick(
   await expect(calendar).toBeHidden();
 }
 
+/** An entry of the open meeting's own menu. */
+async function menu(page: Page, entry: string) {
+  await page.getByRole("button", { name: "More for this meeting" }).click();
+  await page.getByRole("menuitem", { name: entry }).click();
+}
+const openChange = (page: Page) => menu(page, "Change name or time");
+const changeWindow = (page: Page) =>
+  page.getByRole("dialog", { name: "Change meeting" });
+
+async function pickLength(page: Page, length: string) {
+  await page.getByRole("button", { name: /^Length/u }).click();
+  await page.getByRole("menuitem", { name: length, exact: true }).click();
+}
+
 test("a moved and then cancelled meeting tells its guest once each time", async ({
   page,
   academy,
@@ -60,22 +67,25 @@ test("a moved and then cancelled meeting tells its guest once each time", async 
 
   await page.goto("/workshops");
   await page.getByRole("button", { name: "New meeting" }).first().click();
-  await page.getByRole("textbox", { name: "Meeting name" }).fill("Design sync");
-  await page.getByRole("radio", { name: "Schedule" }).click();
-  await pick(page, "Starts at", 2, 11);
-  await page.getByPlaceholder("Add people by name or email").fill(guest.email);
+  await page.getByRole("textbox", { name: /^Name/u }).fill("Design sync");
+  await page.getByRole("button", { name: /^When/u }).click();
+  await page.getByRole("menuitem", { name: "On a day you pick" }).click();
+  await pick(page, 2, 11);
+  await page.getByRole("button", { name: "Add people" }).click();
   await page
-    .getByRole("button", { name: new RegExp(guest.email, "u") })
-    .click();
+    .getByRole("searchbox", { name: "Find people by name or email" })
+    .fill(guest.email);
+  await page
+    .getByRole("checkbox", { name: new RegExp(guest.email, "u") })
+    .check();
+  await page.getByRole("button", { name: "Add 1", exact: true }).click();
   await page.getByRole("button", { name: "Schedule", exact: true }).click();
 
-  await page.getByRole("button", { name: "Change meeting" }).click();
-  await pick(page, "Starts", 4, 15);
+  await openChange(page);
+  await pick(page, 4, 15);
   await expect(page.getByText(/guest still sees .*, 11:00/u)).toBeVisible();
-  await page.getByRole("button", { name: "Save and tell 1 guest" }).click();
-  await expect(
-    page.getByRole("button", { name: "Change meeting" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Save and tell 1" }).click();
+  await expect(changeWindow(page)).toBeHidden();
   const link = await page.getByText(/\/workshops\/.+\/live\//u).innerText();
   await academy.runNotifications();
 
@@ -89,17 +99,15 @@ test("a moved and then cancelled meeting tells its guest once each time", async 
     guestPage.getByText(/Design sync now starts .*3:00/u),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "Cancel meeting" }).click();
-  const question = page.getByRole("alertdialog", {
-    name: "Cancel Design sync?",
-  });
-  await expect(question).toContainText("The guest is told once");
+  await menu(page, "Cancel meeting");
+  const question = page.getByRole("dialog", { name: "Cancel this meeting?" });
+  await expect(question).toContainText(/guest is told once/iu);
   await question.getByRole("button", { name: "Cancel meeting" }).click();
   await expect(page.getByText("Meeting cancelled.")).toBeVisible();
   // The panel is gone, not left open on a meeting that is off.
-  await expect(
-    page.getByRole("complementary", { name: "Meeting details" }),
-  ).toBeHidden();
+  await expect(page.getByRole("button", { name: "Close panel" })).toHaveCount(
+    0,
+  );
   await expect(page.getByRole("button", { name: "Design sync" })).toHaveCount(
     0,
   );
@@ -109,7 +117,7 @@ test("a moved and then cancelled meeting tells its guest once each time", async 
   await expect(
     guestPage.getByText("Meeting cancelled", { exact: true }),
   ).toHaveCount(1);
-  await guestPage.goto(new URL(link).pathname);
+  await guestPage.goto(new URL(`http://${link}`).pathname);
   await expect(
     guestPage.getByText("This meeting was cancelled."),
   ).toBeVisible();
@@ -134,7 +142,7 @@ async function openMeeting(page: Page, title: string, startsAt: Date) {
   await page.getByRole("tab", { name: /^Meetings/u }).click();
   await page.getByRole("button", { name: title }).first().click();
   await expect(
-    page.getByRole("button", { name: "Change meeting" }),
+    page.getByRole("button", { name: "More for this meeting" }),
   ).toBeVisible();
   return ((await made.json()).data as Meeting).workshop.id;
 }
@@ -142,7 +150,7 @@ async function openMeeting(page: Page, title: string, startsAt: Date) {
 /** Plans a meeting and opens it in the panel, on its change form. */
 async function openChangeForm(page: Page, title: string, startsAt: Date) {
   await openMeeting(page, title, startsAt);
-  await page.getByRole("button", { name: "Change meeting" }).click();
+  await openChange(page);
 }
 
 test("Cancel asks before changes to a meeting are lost, and a save locks the form", async ({
@@ -156,13 +164,12 @@ test("Cancel asks before changes to a meeting are lost, and a save locks the for
     new Date(Date.now() + 2 * 24 * 60 * 60_000),
   );
   const name = page.getByRole("textbox", { name: "Name", exact: true });
-  const change = page.getByRole("button", { name: "Change meeting" });
   const cancel = page.getByRole("button", { name: "Cancel", exact: true });
   const question = page.getByRole("dialog", { name: "Leave without saving?" });
 
   // Nothing changed: nothing to ask.
   await cancel.click();
-  await change.click();
+  await openChange(page);
 
   await name.fill("Asks first, renamed");
   await cancel.click();
@@ -171,7 +178,7 @@ test("Cancel asks before changes to a meeting are lost, and a save locks the for
   await expect(name).toHaveValue("Asks first, renamed");
   await cancel.click();
   await question.getByRole("button", { name: "Leave" }).click();
-  await change.click();
+  await openChange(page);
   await expect(name).toHaveValue("Asks first");
 
   // While it is saved nothing can be typed that would be thrown away.
@@ -187,9 +194,9 @@ test("Cancel asks before changes to a meeting are lost, and a save locks the for
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(name).toBeDisabled();
   await expect(page.getByRole("button", { name: /^Starts:/u })).toBeDisabled();
-  await expect(page.getByRole("button", { name: /^Duration/u })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^Length/u })).toBeDisabled();
   letGo();
-  await expect(change).toBeVisible();
+  await expect(changeWindow(page)).toBeHidden();
   await expect(
     page.getByRole("heading", { name: "Saved name", level: 2 }),
   ).toBeVisible();
@@ -224,8 +231,7 @@ test("leaving asks while a new length is still being saved, though the meeting s
     if (route.request().method() === "PATCH") await held;
     await route.fallback();
   });
-  await page.getByRole("button", { name: /^Duration/u }).click();
-  await page.getByRole("option", { name: "2 hours", exact: true }).click();
+  await pickLength(page, "2 hours");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
 
@@ -245,8 +251,7 @@ test("a new length that was not saved before the meeting started says so", async
 }) => {
   await academy.signInAsAdmin();
   await openChangeForm(page, "Starts unsaved", new Date(Date.now() + 40_000));
-  await page.getByRole("button", { name: /^Duration/u }).click();
-  await page.getByRole("option", { name: "2 hours", exact: true }).click();
+  await pickLength(page, "2 hours");
   await expect(page.getByRole("button", { name: /^Starts:/u })).toBeHidden({
     timeout: 60_000,
   });
@@ -266,7 +271,6 @@ test("a time changed elsewhere shows in the open form, and saving a new name lea
     new Date(Date.now() + 2 * 24 * 60 * 60_000),
   );
   const address = `http://127.0.0.1:${PORTS.api}/v1/meetings/${id}`;
-  const change = page.getByRole("button", { name: "Change meeting" });
   const length = async () => {
     const { workshop } = (await (await page.request.get(address)).json())
       .data as Meeting;
@@ -281,15 +285,15 @@ test("a time changed elsewhere shows in the open form, and saving a new name lea
   });
   expect(moved.ok(), await moved.text()).toBe(true);
 
-  await change.click();
+  await openChange(page);
   await expect(
-    page.getByRole("button", { name: /^Duration.*2 hours/u }),
+    page.getByRole("button", { name: /^Length.*2 hours/u }),
   ).toBeVisible();
   await page
     .getByRole("textbox", { name: "Name", exact: true })
     .fill("Moved and renamed");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(change).toBeVisible();
+  await expect(changeWindow(page)).toBeHidden();
   await expect(
     page.getByRole("heading", { name: "Moved and renamed", level: 2 }),
   ).toBeVisible();
@@ -316,12 +320,8 @@ test("a length put back by hand does not undo the one set elsewhere", async ({
     if (route.request().method() === "GET") await held;
     await route.fallback();
   });
-  await page.getByRole("button", { name: "Change meeting" }).click();
-  const duration = page.getByRole("button", { name: /^Duration/u });
-  for (const length of ["2 hours", "1 hour"]) {
-    await duration.click();
-    await page.getByRole("option", { name: length, exact: true }).click();
-  }
+  await openChange(page);
+  for (const length of ["2 hours", "1 hour"]) await pickLength(page, length);
   const name = page.getByRole("textbox", { name: "Name", exact: true });
   await name.fill("Put back ");
   await name.blur();
@@ -333,7 +333,7 @@ test("a length put back by hand does not undo the one set elsewhere", async ({
   expect(moved.ok(), await moved.text()).toBe(true);
   letGo();
   await expect(
-    page.getByRole("button", { name: /^Duration.*3 hours/u }),
+    page.getByRole("button", { name: /^Length.*3 hours/u }),
   ).toBeVisible();
   await expect(name).toHaveValue("Renamed elsewhere");
 });

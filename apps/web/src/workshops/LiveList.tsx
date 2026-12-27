@@ -340,7 +340,8 @@ export function LiveList({
   loadingEarlier: boolean;
   earlierFailed: boolean;
   onRetryEarlier: () => void;
-  onShowEarlier: (show: boolean) => void;
+  /** None while a search or the open item needs them to stay. */
+  onShowEarlier?: (show: boolean) => void;
 }) {
   const groups: { heading: string; items: WorkshopTimelineItem[] }[] = [];
   for (const item of ahead.items) {
@@ -398,15 +399,18 @@ export function LiveList({
             <button
               type="button"
               aria-expanded={showsEarlier}
-              onClick={() => onShowEarlier(!showsEarlier)}
-              className={`flex min-h-13 w-full cursor-pointer items-center gap-2 rounded-none! border-0 bg-transparent text-left text-[0.84375rem]! font-semibold! text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${inset}`}
+              disabled={!onShowEarlier}
+              onClick={() => onShowEarlier?.(!showsEarlier)}
+              className={`flex min-h-13 w-full cursor-pointer items-center gap-2 rounded-none! border-0 bg-transparent text-left text-[0.84375rem]! font-semibold! text-(--muted) enabled:hover:text-(--text) disabled:cursor-default focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${inset}`}
             >
-              <CaretRight
-                size={14}
-                weight="bold"
-                aria-hidden="true"
-                className={`transition-transform motion-reduce:transition-none ${showsEarlier ? "rotate-90" : ""}`}
-              />
+              {onShowEarlier ? (
+                <CaretRight
+                  size={14}
+                  weight="bold"
+                  aria-hidden="true"
+                  className={`transition-transform motion-reduce:transition-none ${showsEarlier ? "rotate-90" : ""}`}
+                />
+              ) : null}
               Earlier
               <span className="font-medium">{count(earlier.total)}</span>
             </button>

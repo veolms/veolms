@@ -104,7 +104,18 @@ export function SmallWindow({
     );
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next, { event }) => {
+        // Pressed in a window that opened over this one (a date's calendar).
+        const at =
+          event instanceof FocusEvent ? event.relatedTarget : event.target;
+        const over = at instanceof Element ? at.closest("[role=dialog]") : null;
+        if (!next && anchor?.current && over && !over.contains(anchor.current))
+          return;
+        setOpen(next);
+      }}
+    >
       <PopoverTrigger
         render={trigger}
         onClick={(event) => event.stopPropagation()}
