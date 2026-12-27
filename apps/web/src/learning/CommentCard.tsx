@@ -31,6 +31,10 @@ import type {
 } from "./discussion-editor/types";
 import { useKeptReplyEdit } from "./useKeptReplyEdit";
 import {
+  isKeepingEntryCentered,
+  keepEntryCentered,
+} from "./discussion/keepEntryCentered";
+import {
   createDiscussionDraft,
   createEmptyDiscussionDraft,
   hasDiscussionDraftContent,
@@ -253,6 +257,8 @@ export interface LinkedCommentHighlight {
   /** A reply in the comment that the link points at, if any. */
   replyId: string | null;
   viaEmail: boolean;
+  /** Whether the visitor has scrolled, tapped or typed since the link. */
+  hasVisitorActed: () => boolean;
   /** Takes the highlights off the comment and the reply. */
   onClear: () => void;
 }
@@ -539,6 +545,7 @@ export const CommentCard = React.memo(function CommentCard({
     wantedRepliesMissing,
   ]);
   const scrolledToLinkedReplyRef = useRef<string | null>(null);
+  const hasVisitorActed = linkedHighlight?.hasVisitorActed;
   useEffect(() => {
     if (
       !linkedReplyId ||
@@ -547,15 +554,24 @@ export const CommentCard = React.memo(function CommentCard({
     ) {
       return undefined;
     }
+    let late: ReturnType<typeof keepEntryCentered> | undefined;
     const frame = window.requestAnimationFrame(() => {
       const target = document.getElementById(
         `discussion-entry-${linkedReplyId}`,
       );
       if (!target) return;
       scrolledToLinkedReplyRef.current = linkedReplyId;
+      // A reply that arrives late leaves a page the visitor has moved.
+      if (hasVisitorActed?.()) return;
       // On a phone opened by a link, `keepEntryCentered` places it under
-      // the video; this would be a second, different scroll.
-      if (document.querySelector("[data-learning-player-held]")) return;
+      // the video; this would be a second, different scroll. A reply that
+      // arrives after it has stopped looking gets its own.
+      if (document.querySelector("[data-learning-player-held]")) {
+        if (!isKeepingEntryCentered()) {
+          late = keepEntryCentered(target.id, 8);
+        }
+        return;
+      }
       target.scrollIntoView({
         block: "center",
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -563,8 +579,11 @@ export const CommentCard = React.memo(function CommentCard({
           : "smooth",
       });
     });
-    return () => window.cancelAnimationFrame(frame);
-  }, [linkedReplyFound, linkedReplyId]);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      late?.stop();
+    };
+  }, [hasVisitorActed, linkedReplyFound, linkedReplyId]);
 
   useEffect(() => {
     if (!isBackendMode) {

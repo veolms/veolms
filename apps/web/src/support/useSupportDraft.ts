@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isStorageErrorCode, type StorageErrorCode } from "@veolms/contracts";
 import { SUPPORT_ATTACHMENTS_PER_MESSAGE } from "@veolms/contracts/support";
 
-import { holdPageReload } from "../lib/chunk-reload";
+import { holdPageReload, holdPageReloadWhile } from "../lib/chunk-reload";
 
 import {
   createDiscussionDraft,
@@ -15,6 +15,7 @@ import {
   type LocalComposerAttachment,
 } from "../services/learning-interactions";
 import { supportService } from "../services/support";
+import { authStore } from "../store/auth.store";
 
 export interface SupportDraftAttachment {
   id: string;
@@ -59,6 +60,17 @@ const keptMessages = new Map<string, KeptMessage[]>();
 const keptModes = new Map<string, string | undefined>();
 /** Lets the box open now for a name take a message that has just come back. */
 const openBoxes = new Map<string, () => void>();
+
+// A message put aside is only here: the app does not reload itself over it
+// while its owner is signed in. Signed out, or another account on a shared
+// tab, it does not count: it would hold the tab on an old build for good.
+holdPageReloadWhile(() => {
+  const account = authStore.getState().user?.id;
+  return (
+    Boolean(account) &&
+    [...keptMessages.keys()].some((keepAs) => keepAs.startsWith(`${account}:`))
+  );
+});
 
 /** Takes a message out: the box that shows it holds it from now on. */
 function takeKept(
@@ -112,9 +124,12 @@ export function useSupportDraft(
   );
   const [notice, setNotice] = useState<string | null>(null);
   const uploads = useRef(new Map<string, AbortController>());
-  // Files attached and not yet sent: the app does not reload itself.
-  const attached = attachments.length > 0;
-  useEffect(() => (attached ? holdPageReload() : undefined), [attached]);
+  // Files attached and not yet sent, or words brought back into the box
+  // (nobody typed them here): the app does not reload itself.
+  const unsent =
+    attachments.length > 0 ||
+    (Boolean(keepAs) && hasDiscussionDraftContent(draft));
+  useEffect(() => (unsent ? holdPageReload() : undefined), [unsent]);
 
   const patch = useCallback(
     (id: string, change: Partial<SupportDraftAttachment>) =>
@@ -320,6 +335,9 @@ export function useSupportDraft(
   const clearOnceSent = useCallback(
     (request: Promise<unknown>) => {
       sendingRef.current = true;
+      // The box may be gone before the answer, with the words only in it.
+      const release = holdPageReload();
+      void request.then(release, release);
       const sent = {
         mode: latestMode.current,
         markdown: latestDraft.current.markdown,

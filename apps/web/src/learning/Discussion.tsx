@@ -47,6 +47,7 @@ import {
 import { useNewEntryDraft } from "./discussion/useNewEntryDraft";
 import {
   keepEntryCentered,
+  watchVisitor,
   releaseHeldPlayer,
 } from "./discussion/keepEntryCentered";
 import type {
@@ -1467,6 +1468,19 @@ function DiscussionInner({
   const spotlightEntryClientId = spotlightEntry
     ? getClientEntityId(spotlightEntry)
     : null;
+  // Watched from the moment of the link: a reply that loads late does not
+  // move a page the visitor has since scrolled, tapped or typed on.
+  const linkVisitorRef = useRef<ReturnType<typeof watchVisitor> | null>(null);
+  useEffect(() => {
+    if (!spotlightLink.threadId) return undefined;
+    const visitor = watchVisitor();
+    linkVisitorRef.current = visitor;
+    return visitor.stop;
+  }, [spotlightLink.threadId, spotlightLink.replyId]);
+  const hasVisitorActed = useCallback(
+    () => linkVisitorRef.current?.hasActed() ?? false,
+    [],
+  );
   // The hold keeps the reply a link points at in view, once it has loaded
   // inside the comment, rather than the comment around it.
   const spotlightReplyElementId =
@@ -2876,6 +2890,7 @@ function DiscussionInner({
                 ? {
                     replyId: spotlightLink.replyId,
                     viaEmail: spotlightLink.viaEmail,
+                    hasVisitorActed,
                     onClear: clearSpotlightHighlight,
                   }
                 : null

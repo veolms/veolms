@@ -280,10 +280,11 @@ export const Composer = forwardRef<
   const isGroup = room.kind !== "direct";
   // The other side sees "recording audio…" while this runs, through the
   // same call as "typing…". It ends when the recording is sent, cancelled,
-  // held at the length limit, or the chat is left.
+  // held (at the length limit, or the microphone taken), or the chat is left.
   const tellsRecording =
     recorder.state === "recording" &&
     !recorder.limitReached &&
+    !recorder.stopped &&
     room.kind !== "course" &&
     !onSendFirst;
   useEffect(() => {
@@ -504,9 +505,11 @@ export const Composer = forwardRef<
 
   useEffect(
     () =>
-      drafts.onShortened(() =>
+      drafts.onNotKept((why) =>
         onError(
-          "An unsent message is too long to keep on this device. Send or copy it before you close the app.",
+          why === "storage-full"
+            ? "Unsent messages can't be saved, as this device's storage is full. Send or copy them before you close the app."
+            : "An unsent message is too long to keep on this device. Send or copy it before you close the app.",
         ),
       ),
     [onError],

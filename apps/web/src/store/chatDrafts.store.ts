@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { holdPageReloadWhile } from "../lib/chunk-reload";
+
 /**
  * Unsent messages, per chat, kept on this device (WhatsApp and Telegram
  * keep a draft until it is sent): they survive switching chats and
@@ -18,6 +20,10 @@ const ALWAYS_STORED = 65_536;
  */
 const STORED_ROOM = 1_000_000;
 const WRITE_DELAY_MS = 400;
+
+/** A write is due, or the last one failed: a reload would lose words. */
+let writeDue = false;
+let writeFailed = false;
 
 let drafts: Map<string, string> | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,11 +67,26 @@ function loadMentions(): Map<string, [string, string][]> {
 
 /** Drafts stored shortened at the last save (whole only for this visit). */
 let shortened = new Set<string>();
+/** Why the person is told: a draft too long, or the device's storage full. */
+type NotKept = "too-long" | "storage-full";
 /** Said to the open message box; with none open, to the next one. */
-let shortenedUntold = false;
-let tellShortened: (() => void) | undefined;
+let untold: NotKept | null = null;
+let tell: ((why: NotKept) => void) | undefined;
+/** A full storage is said once, not at every write that fails after it. */
+let fullSaid = false;
+
+function say(why: NotKept) {
+  if (tell) tell(why);
+  else untold = why;
+}
 
 const shorten = (text: string) => text.slice(0, ALWAYS_STORED);
+
+// Not on disk whole: the app does not reload itself.
+holdPageReloadWhile(
+  () =>
+    Boolean(drafts?.size) && (writeDue || writeFailed || shortened.size > 0),
+);
 
 /** Writes the drafts, and says when one did not fit whole. */
 function writeDrafts() {
@@ -94,25 +115,35 @@ function writeDrafts() {
       STORAGE_KEY,
       JSON.stringify(Object.fromEntries(entries)),
     );
+  writeFailed = true;
   try {
     write(stored);
+    writeFailed = false;
   } catch {
     // The rest of the site has filled the storage: the long ones give way.
     for (const [roomId, text] of stored) {
       if (text.length > ALWAYS_STORED) cut.add(roomId);
     }
     write(stored.map(([roomId, text]) => [roomId, shorten(text)]));
+    writeFailed = false;
+  } finally {
+    const news = [...cut].some((roomId) => !shortened.has(roomId));
+    shortened = cut;
+    // Not even the shortened ones could be written: nothing typed is kept.
+    if (writeFailed) {
+      if (!fullSaid && all.length) {
+        fullSaid = true;
+        say("storage-full");
+      }
+    } else if (news) say("too-long");
   }
-  const news = [...cut].some((roomId) => !shortened.has(roomId));
-  shortened = cut;
-  if (!news) return;
-  if (tellShortened) tellShortened();
-  else shortenedUntold = true;
 }
 
 function save() {
   clearTimeout(timer);
+  writeDue = true;
   timer = setTimeout(() => {
+    writeDue = false;
     try {
       writeDrafts();
       window.localStorage.setItem(
@@ -176,13 +207,13 @@ export const chatDrafts = {
       if (arrivals.get(roomId) === listener) arrivals.delete(roomId);
     };
   },
-  /** Told when a draft was too long to be stored whole on this device. */
-  onShortened(listener: () => void) {
-    tellShortened = listener;
-    if (shortenedUntold) listener();
-    shortenedUntold = false;
+  /** Told when what was typed could not be stored whole on this device. */
+  onNotKept(listener: (why: NotKept) => void) {
+    tell = listener;
+    if (untold) listener(untold);
+    untold = null;
     return () => {
-      if (tellShortened === listener) tellShortened = undefined;
+      if (tell === listener) tell = undefined;
     };
   },
   mentions(roomId: string): [string, string][] {
@@ -200,7 +231,10 @@ export function forgetChatDrafts() {
   drafts = new Map();
   mentioned = new Map();
   shortened = new Set();
-  shortenedUntold = false;
+  untold = null;
+  fullSaid = false;
+  writeDue = false;
+  writeFailed = false;
   try {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(MENTIONS_KEY);

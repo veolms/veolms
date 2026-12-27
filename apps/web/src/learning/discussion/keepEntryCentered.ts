@@ -13,6 +13,31 @@ export function releaseHeldPlayer(): void {
     ?.removeAttribute(PLAYER_HELD_ATTRIBUTE);
 }
 
+/** What a visitor does that makes the page theirs to place. */
+const INTERACTIONS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+
+/** Notes whether the visitor has scrolled, tapped or typed from now on. */
+export function watchVisitor(): { hasActed: () => boolean; stop: () => void } {
+  let acted = false;
+  const stop = () => {
+    for (const name of INTERACTIONS) {
+      window.removeEventListener(name, note, true);
+    }
+  };
+  const note = () => {
+    acted = true;
+    stop();
+  };
+  for (const name of INTERACTIONS) {
+    window.addEventListener(name, note, { capture: true, passive: true });
+  }
+  return { hasActed: () => acted, stop };
+}
+
+/** The holds still looking; the video stays held after the last has ended. */
+let looking = 0;
+export const isKeepingEntryCentered = () => looking > 0;
+
 /**
  * Brings a discussion entry into view at once (the middle of the screen; on a
  * phone, scrolled no further than shows it under the video) and keeps it
@@ -29,12 +54,6 @@ export function keepEntryCentered(
   checks: number,
   preferredId?: string | null,
 ): { stop: () => void; isRunning: () => boolean } {
-  const interactions = [
-    "wheel",
-    "touchstart",
-    "keydown",
-    "pointerdown",
-  ] as const;
   let timer: number | undefined;
   let remaining = checks;
   let running = true;
@@ -95,10 +114,12 @@ export function keepEntryCentered(
     lastAim = aim;
     lastTop = top;
   };
+  looking += 1;
   const stop = () => {
+    if (running) looking -= 1;
     running = false;
     window.clearTimeout(timer);
-    for (const name of interactions) {
+    for (const name of INTERACTIONS) {
       window.removeEventListener(name, stop, true);
     }
   };
@@ -143,7 +164,7 @@ export function keepEntryCentered(
     if (remaining > 0) timer = window.setTimeout(check, 150);
     else stop();
   };
-  for (const name of interactions) {
+  for (const name of INTERACTIONS) {
     window.addEventListener(name, stop, { capture: true, passive: true });
   }
   check();

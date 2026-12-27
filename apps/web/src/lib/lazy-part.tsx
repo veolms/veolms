@@ -1,4 +1,5 @@
 import { lazy, type ComponentType } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "../components/Button";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
@@ -43,8 +44,10 @@ export function PartNotLoadedNotice() {
 
 /** The same, for a part that would have opened over the page. */
 export function PartNotLoadedDialog({ onClose }: { onClose: () => void }) {
-  return (
-    <ModalOverlay tone="page" onClick={onClose}>
+  // On the body: a phone's lesson column is transformed, and would size and
+  // place a fixed overlay by itself.
+  return createPortal(
+    <ModalOverlay tone="page" onClose={onClose}>
       <div
         role="alertdialog"
         aria-modal="true"
@@ -57,6 +60,7 @@ export function PartNotLoadedDialog({ onClose }: { onClose: () => void }) {
           Close
         </Button>
       </div>
-    </ModalOverlay>
+    </ModalOverlay>,
+    document.body,
   );
 }

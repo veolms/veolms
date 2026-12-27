@@ -6,7 +6,7 @@ import {
   chatCacheGetPrefixed,
   chatCacheSetMany,
 } from "../lib/chatCacheDb";
-import { holdPageReload } from "../lib/chunk-reload";
+import { holdPageReloadWhile } from "../lib/chunk-reload";
 import type { OutgoingFile } from "../services/chat";
 import { authStore } from "./auth.store";
 import { chatMediaEdits, type MediaEditState } from "./chatMediaEdits.store";
@@ -35,7 +35,8 @@ let drafts = new Map<string, OutgoingFile[]>();
 let onDevice = new Map<string, Set<string>>();
 /** The files (by id) read back from the browser copy: a reload keeps them. */
 let safe = new Set<string>();
-let releaseReload: (() => void) | undefined;
+/** By chat: the edits made and not on disk yet (counted, see `keep`). */
+let unwritten = new Map<string, number>();
 /** The account whose files these are. */
 let loadedFor: string | null = null;
 /** The reading of the browser copy, then one write after another. */
@@ -51,23 +52,17 @@ const fileKey = (account: string, localId: string) =>
   `${account}:draft-file:${localId}`;
 
 /**
- * While a picked file is in this tab only (still being written, or no space
- * for it), the app does not reload itself.
+ * While a picked file, or an edit to one, is in this tab only (still being
+ * written, or no space for it), the app does not reload itself.
  */
-function holdWhileUnsafe() {
-  const unsafe = [...drafts.values()].some((files) =>
-    files.some((file) => !safe.has(file.localId)),
-  );
-  if (unsafe) {
-    releaseReload ??= holdPageReload();
-  } else {
-    releaseReload?.();
-    releaseReload = undefined;
-  }
-}
+holdPageReloadWhile(
+  () =>
+    [...drafts.values()].some((files) =>
+      files.some((file) => !safe.has(file.localId)),
+    ) || [...unwritten.keys()].some((roomId) => drafts.has(roomId)),
+);
 
 function changed() {
-  holdWhileUnsafe();
   for (const listener of listeners) listener();
 }
 
@@ -82,6 +77,7 @@ function reset() {
   drafts = new Map();
   onDevice = new Map();
   safe = new Set();
+  unwritten = new Map();
 }
 
 function load() {
@@ -141,6 +137,7 @@ function keep(roomId: string) {
       // Signed out meanwhile: nothing of that person is written again.
       if (accountId() !== account || loadedFor !== account) return;
       const files = drafts.get(roomId) ?? NONE;
+      const edited = unwritten.get(roomId);
       const had = onDevice.get(roomId) ?? new Set<string>();
       const has = new Set(files.map((file) => file.localId));
       const entries: [string, unknown][] = files
@@ -161,7 +158,13 @@ function keep(roomId: string) {
         gone.push(chatKey(account, roomId));
       }
       onDevice.set(roomId, has);
-      await chatCacheSetMany(entries, gone);
+      // Not one made while this was being written: it has its own write.
+      if (
+        (await chatCacheSetMany(entries, gone)) &&
+        unwritten.get(roomId) === edited
+      ) {
+        unwritten.delete(roomId);
+      }
       // A write that finds no space says nothing: read back to know.
       const mine = safe;
       const unproven = [...has].filter((localId) => !mine.has(localId));
@@ -172,7 +175,6 @@ function keep(roomId: string) {
       unproven.forEach((localId, at) => {
         if (kept[at]) mine.add(localId);
       });
-      holdWhileUnsafe();
     })
     .catch(() => {});
 }
@@ -181,6 +183,7 @@ function keep(roomId: string) {
 chatMediaEdits.onChange((localId) => {
   for (const [roomId, files] of drafts) {
     if (!files.some((file) => file.localId === localId)) continue;
+    unwritten.set(roomId, (unwritten.get(roomId) ?? 0) + 1);
     clearTimeout(editTimers.get(roomId));
     editTimers.set(
       roomId,

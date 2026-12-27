@@ -32,6 +32,14 @@ const server = http.createServer((request, response) => {
           `<meta name="description" content="About"><meta property="og:image" content="/a.png">`,
       ),
     );
+  } else if (path === "/quotes") {
+    html(
+      page(
+        `<meta property="og:title" content="Let's learn React">` +
+          `<meta property='og:description' content='Say "hello" first'>` +
+          `<meta property="og:image" content="/it's.png">`,
+      ),
+    );
   } else if (path === "/private-image") {
     html(
       page(
@@ -50,7 +58,15 @@ const server = http.createServer((request, response) => {
         `<title>Own</title><meta property="og:image" content="http://x.localhost./a.png">`,
       ),
     );
-  } else if (path === "/to-page") redirect("/page");
+  } else if (path === "/image-signed-in") {
+    html(
+      page(
+        `<title>Away</title><meta property="og:image" content="http://user:secret@site.test/a.png">`,
+      ),
+    );
+  } else if (path === "/to-signed-in")
+    redirect("http://user:secret@site.test/page");
+  else if (path === "/to-page") redirect("/page");
   else if (path === "/to-private") redirect("http://10.0.0.1/page");
   else if (path === "/to-metadata")
     redirect("http://[::ffff:169.254.169.254]/");
@@ -149,6 +165,13 @@ void test("reads a page's preview, following a redirect", async () => {
   });
 });
 
+void test("reads a value up to the quote that opened it", async () => {
+  const read = await preview("/quotes");
+  assert.equal(read?.title, "Let's learn React");
+  assert.equal(read?.description, 'Say "hello" first');
+  assert.equal(read?.imageUrl, "http://site.test/it's.png");
+});
+
 void test("gives no picture from a private address", async () => {
   assert.equal((await preview("/private-image"))?.imageUrl, null);
 });
@@ -181,6 +204,21 @@ void test("never asks for other schemes, ports or private hosts", async () => {
     assert.equal(await fetchLinkPreview(url, network()), null, url);
   }
   assert.deepEqual(asked, []);
+});
+
+void test("never signs in with a name or password in an address", async () => {
+  asked = [];
+  for (const url of [
+    "http://user:secret@site.test/page",
+    "http://user@site.test/page",
+    "http://:secret@site.test/page",
+  ]) {
+    assert.equal(await fetchLinkPreview(url, network()), null, url);
+  }
+  assert.deepEqual(asked, []);
+  assert.equal(await preview("/to-signed-in"), null);
+  assert.deepEqual(asked, ["/to-signed-in"]);
+  assert.equal((await preview("/image-signed-in"))?.imageUrl, null);
 });
 
 void test("connects to the address it checked, asking DNS once", async () => {
@@ -228,5 +266,18 @@ void test(
 void test("a server that never answers is given up on", async () => {
   const started = performance.now();
   assert.equal(await preview("/silent"), null);
+  assert.ok(performance.now() - started < 8_000);
+});
+
+void test("a picture host's lookup is given up on too", async () => {
+  const fake = network();
+  const { resolve } = fake;
+  // The page's own name answers; the picture's never does.
+  fake.resolve = (host) =>
+    host === "pictures.test" ? new Promise(() => {}) : resolve(host);
+  const started = performance.now();
+  const read = await preview("/image-elsewhere", fake);
+  assert.equal(read?.title, "Away");
+  assert.equal(read?.imageUrl, null);
   assert.ok(performance.now() - started < 8_000);
 });

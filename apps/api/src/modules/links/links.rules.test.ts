@@ -10,6 +10,7 @@ import {
   isPageDestination,
   collectOwnHosts,
   findStaticClash,
+  isPreviewAgent,
   randomShortPath,
   suggestAlternatives,
   visitLocation,
@@ -159,5 +160,47 @@ void describe("where a visit is sent", () => {
       location("https://a.example/x", "?b=1"),
       "https://a.example/x?b=1",
     );
+  });
+});
+
+void describe("our own link preview fetcher", () => {
+  const agent = "VeoLMS-LinkPreview/1.0";
+
+  void it("is not a visit to the API", () => {
+    assert.equal(isPreviewAgent(agent), true);
+    assert.equal(isPreviewAgent("Mozilla/5.0"), false);
+  });
+
+  void it("is not a visit to the website Worker", async () => {
+    const { handleShortLink } =
+      // @ts-expect-error The Worker is plain JavaScript, with no types.
+      await import("../../../../web/cloudflare/short-links.js");
+    const asked: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      asked.push(new URL(String(input)).pathname);
+      return Response.json({
+        link: { id: "L1", destination: "/courses", mode: "redirect" },
+      });
+    }) as typeof fetch;
+    const open = (userAgent: string) =>
+      handleShortLink(
+        new Request("https://site.invalid/yt", {
+          headers: { "user-agent": userAgent },
+        }),
+        {
+          LINKS_API_URL: "https://api.invalid/v1",
+          ASSETS: { fetch: async () => Response.json({ segments: [] }) },
+        },
+        { waitUntil: () => {} },
+      );
+    try {
+      assert.equal((await open(agent))?.status, 302);
+      assert.deepEqual(asked, ["/v1/links/resolve"]);
+      await open("Mozilla/5.0");
+      assert.equal(asked.at(-1), "/v1/links/visits");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
