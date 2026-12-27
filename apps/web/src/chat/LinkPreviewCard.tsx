@@ -26,6 +26,8 @@ export function extractFirstPreviewUrl(text: string): string | null {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return null;
     }
+    // A name or password in a link stays out of the request's address.
+    if (parsed.username || parsed.password) return null;
     return parsed.toString();
   } catch {
     return null;
@@ -85,7 +87,10 @@ export function LinkPreviewCard({ text }: { text: string }) {
     };
   }, [url]);
 
-  if (!preview || (!preview.title && !preview.description && !preview.imageUrl)) {
+  if (
+    !preview ||
+    (!preview.title && !preview.description && !preview.imageUrl)
+  ) {
     return null;
   }
 
