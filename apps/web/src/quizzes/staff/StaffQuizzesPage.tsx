@@ -51,6 +51,8 @@ import { useStaffQuizFilters } from "./useStaffQuizFilters";
 /** What in the address belongs to the open quiz, and leaves with it. */
 const OWN = ["tab", "lesson", "student"] as const;
 
+const NOTICE_MS = 8_000;
+
 export interface StaffQuizzesPageProps {
   /** The quiz open in the panel; none when closed. */
   openQuiz: string | null;
