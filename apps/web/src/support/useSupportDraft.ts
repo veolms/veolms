@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isStorageErrorCode, type StorageErrorCode } from "@veolms/contracts";
 import { SUPPORT_ATTACHMENTS_PER_MESSAGE } from "@veolms/contracts/support";
 
+import { holdPageReload } from "../lib/chunk-reload";
+
 import {
   createDiscussionDraft,
   createEmptyDiscussionDraft,
@@ -71,6 +73,11 @@ function takeKept(
   return message;
 }
 
+/** The one put aside was sent after all, its box already gone. */
+export function dropKeptDraft(keepAs: string) {
+  takeKept(keepAs)?.attachments.forEach(revokeLocalAttachmentPreview);
+}
+
 /**
  * A message being written: its text and its files. Each file is uploaded
  * as soon as it is picked, so sending waits only for what is still going.
@@ -105,6 +112,9 @@ export function useSupportDraft(
   );
   const [notice, setNotice] = useState<string | null>(null);
   const uploads = useRef(new Map<string, AbortController>());
+  // Files attached and not yet sent: the app does not reload itself.
+  const attached = attachments.length > 0;
+  useEffect(() => (attached ? holdPageReload() : undefined), [attached]);
 
   const patch = useCallback(
     (id: string, change: Partial<SupportDraftAttachment>) =>
@@ -303,7 +313,10 @@ export function useSupportDraft(
     };
   }, [keepAs, putAside, isEmpty, show]);
 
-  /** Empties the box once the message is sent, also after the box has gone. */
+  /**
+   * Takes what was sent out of the box once it is sent, also after the box has
+   * gone. Words and files added while it was on its way stay.
+   */
   const clearOnceSent = useCallback(
     (request: Promise<unknown>) => {
       sendingRef.current = true;
@@ -315,8 +328,33 @@ export function useSupportDraft(
       request.then(
         () => {
           sendingRef.current = false;
-          if (!goneRef.current) reset();
-          else latest.current.forEach(revokeLocalAttachmentPreview);
+          const now = latestDraft.current.markdown;
+          // Added to the end of what was sent: only the addition is left.
+          // Changed in any other way, the words stay as they stand.
+          const markdown =
+            now === sent.markdown
+              ? ""
+              : now.startsWith(sent.markdown)
+                ? now.slice(sent.markdown.length).trimStart()
+                : now;
+          const attachments = latest.current.filter(
+            (item) => !sent.files.some((file) => file.id === item.id),
+          );
+          if (!markdown.trim() && attachments.length === 0) {
+            if (!goneRef.current) reset();
+            else latest.current.forEach(revokeLocalAttachmentPreview);
+            return;
+          }
+          sent.files.forEach(revokeLocalAttachmentPreview);
+          const rest = { markdown, attachments, mode: latestMode.current };
+          if (!goneRef.current) {
+            show(rest);
+          } else if (keepAs) {
+            latestDraft.current = createDiscussionDraft(markdown);
+            latest.current = attachments;
+            putAside();
+            openBoxes.get(keepAs)?.();
+          }
         },
         () => {
           sendingRef.current = false;
@@ -338,7 +376,7 @@ export function useSupportDraft(
         },
       );
     },
-    [keepAs, putAside, reset, setMode],
+    [keepAs, putAside, reset, setMode, show],
   );
 
   const uploading = attachments.some((item) => item.state === "uploading");

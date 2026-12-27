@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -6,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { BookOpenText } from "@phosphor-icons/react/BookOpenText";
+import { holdPageReload } from "../../lib/chunk-reload";
 import { cn } from "../../lib/utils";
 import { DiscussionMarkdown } from "../discussion-editor/DiscussionMarkdown";
 import { createDiscussionDraft } from "../discussion-editor/types";
@@ -90,6 +92,8 @@ export function LessonReadingStage({
    */
   onTap?: () => void;
 }) {
+  // An open lesson: the page is not reloaded under it (chunk-reload.ts).
+  useEffect(() => holdPageReload(), []);
   const pdfReading = useMemo(() => parseLessonPdfReading(article), [article]);
   const mediaReading = useMemo(
     () => parseLessonMediaReading(article),

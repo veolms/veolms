@@ -1,8 +1,7 @@
-import { useEffect, useState, type Ref } from "react";
+import type { Ref } from "react";
 import type { Icon } from "@phosphor-icons/react";
 import { ArrowsDownUpIcon as ArrowsDownUp } from "@phosphor-icons/react/ArrowsDownUp";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
-import { FunnelIcon as Funnel } from "@phosphor-icons/react/Funnel";
 import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/GraduationCap";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { ShoppingBagIcon as ShoppingBag } from "@phosphor-icons/react/ShoppingBag";
@@ -10,7 +9,7 @@ import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { XIcon as X } from "@phosphor-icons/react/X";
 
 import { FilterBar, filterControlClasses } from "../components/FilterBar";
-import { FilterDropdown } from "../components/FilterDropdown";
+import { FilterWindow, filterLineClasses } from "../components/FilterWindow";
 import { MultiSelectFilter } from "../components/MultiSelectFilter";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import {
@@ -26,9 +25,6 @@ import {
   type StudentFilters,
 } from "./useStudentsFilter";
 
-/** In a narrow list each filter is a line of the window: its name, its choice, ›. */
-const lineClass =
-  "h-14! w-full rounded-none! border-0! border-b! border-[color-mix(in_srgb,var(--text)_8%,transparent)]! bg-transparent! px-4! text-sm! hover:bg-(--hover)! focus-visible:-outline-offset-2! [&>span:last-of-type]:ml-auto [&>span:last-of-type]:font-medium [&>span:last-of-type]:text-(--muted) [&>svg:last-child]:ml-0! [&>svg:last-child]:-rotate-90";
 /** A fixed width each, so nothing moves when a choice changes; search takes the rest. */
 const rowButton =
   "w-43.5 min-w-0 text-sm! font-medium! not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]! not-data-open:not-hover:bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]! [&>svg:last-child]:hidden";
@@ -91,7 +87,7 @@ function StudentFilterControls({
   const [, sortName, reversedName] = studentSortOptions.find(
     ([sort]) => sort === filters.sortBy,
   )!;
-  const triggerClassName = asLines ? lineClass : rowButton;
+  const triggerClassName = asLines ? filterLineClasses : rowButton;
   return (
     <>
       {/* The box around it holds the whole choice for the pointer, and asks
@@ -154,96 +150,6 @@ function StudentFilterControls({
         triggerClassName={triggerClassName}
       />
     </>
-  );
-}
-
-/** The one filter button of a narrow list and the window it opens. */
-function StudentFilterWindow({
-  matchingCount,
-  totalCount,
-  ...controls
-}: ControlProps & { matchingCount?: number; totalCount?: number }) {
-  const [open, setOpen] = useState(false);
-  const inUse = studentFiltersInUse(controls.filters);
-
-  // A tap outside puts everything away. The tap itself closes (and applies)
-  // the menu on top; the window under it follows once that has happened.
-  useEffect(() => {
-    if (!open) return undefined;
-    let timer = 0;
-    const closeFromOutside = (event: MouseEvent) => {
-      if (
-        event.target instanceof Element &&
-        event.target.closest(
-          "[data-slot=drawer-popup], [data-slot=popover-content]",
-        )
-      )
-        return;
-      timer = window.setTimeout(() => setOpen(false), 0);
-    };
-    window.addEventListener("click", closeFromOutside, true);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("click", closeFromOutside, true);
-    };
-  }, [open]);
-
-  return (
-    <FilterDropdown
-      open={open}
-      onOpenChange={setOpen}
-      label={inUse > 0 ? `Filters, ${inUse} in use` : "Filters"}
-      align="end"
-      hideCaret
-      triggerClassName="relative w-11 shrink-0 justify-center px-0! not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]! not-data-open:not-hover:bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]!"
-      contentClassName="w-88"
-      trigger={
-        <>
-          <Funnel size={19} aria-hidden="true" />
-          {inUse > 0 ? (
-            <span
-              aria-hidden="true"
-              className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-(--accent) text-[0.6875rem] font-bold text-(--on-accent)"
-            >
-              {inUse}
-            </span>
-          ) : null}
-        </>
-      }
-    >
-      <p
-        aria-live="polite"
-        className="m-0 min-h-10 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3 text-xs text-(--muted)"
-      >
-        {matchingCount === undefined || totalCount === undefined
-          ? null
-          : matchingCount === totalCount
-            ? `Showing all ${totalCount} students`
-            : `Showing ${matchingCount} of ${totalCount} students`}
-      </p>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <StudentFilterControls {...controls} asLines />
-      </div>
-      <div className="flex items-center gap-2 px-4 py-3">
-        <span className="mr-auto text-xs text-(--muted)" aria-live="polite">
-          {inUse} of {controls.showsType ? 3 : 2} in use
-        </span>
-        <button
-          type="button"
-          onClick={() => controls.onChange(DEFAULT_STUDENT_FILTERS)}
-          className="h-9 rounded-lg px-3 text-sm font-semibold text-[color-mix(in_srgb,var(--accent-ink,var(--accent))_55%,var(--text))] hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
-        >
-          Reset
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="h-9 rounded-lg bg-(--accent) px-4 text-sm font-bold text-(--on-accent) hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-        >
-          Done
-        </button>
-      </div>
-    </FilterDropdown>
   );
 }
 
@@ -319,11 +225,20 @@ export function StudentFiltersBar({
           )}
         </label>
         {compact ? (
-          <StudentFilterWindow
-            {...controls}
-            matchingCount={matchingCount}
-            totalCount={totalCount}
-          />
+          <FilterWindow
+            inUse={studentFiltersInUse(controls.filters)}
+            of={controls.showsType ? 3 : 2}
+            showing={
+              matchingCount === undefined || totalCount === undefined
+                ? null
+                : matchingCount === totalCount
+                  ? `Showing all ${totalCount} students`
+                  : `Showing ${matchingCount} of ${totalCount} students`
+            }
+            onReset={() => controls.onChange(DEFAULT_STUDENT_FILTERS)}
+          >
+            <StudentFilterControls {...controls} asLines />
+          </FilterWindow>
         ) : (
           <div className="flex min-w-0 gap-2.5">
             <StudentFilterControls {...controls} />
