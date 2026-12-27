@@ -247,10 +247,12 @@ test("one link shows every course's price with its coupon", async ({
   academy,
 }) => {
   await academy.signInAsAdmin();
+  // A tag of their own in the titles, to find these three by searching.
+  const tag = `sale${Date.now().toString(36)}`;
   const [most, usual, free] = [
-    await academy.createCourse({ price: 1000 }),
-    await academy.createCourse({ price: 800 }),
-    await academy.createCourse({ pricing: "free" }),
+    await academy.createCourse({ title: `Most off ${tag}`, price: 1000 }),
+    await academy.createCourse({ title: `Usual off ${tag}`, price: 800 }),
+    await academy.createCourse({ title: `No charge ${tag}`, pricing: "free" }),
   ];
   const coupon = await createCoupon(page, {
     discountRules: [
@@ -274,6 +276,9 @@ test("one link shows every course's price with its coupon", async ({
   const offer = page.locator("[data-link-offer-banner]");
   await expect(offer).toContainText("The sale is on!", { timeout: 60_000 });
   await expect(offer).toContainText("Up to 55% off");
+  // The list loads a page at a time: search, or the three may not be on it.
+  const search = () => page.getByPlaceholder("Search courses...").fill(tag);
+  await search();
   const cardOf = (title: string) =>
     page.locator("[data-course-card]").filter({ hasText: title });
   await expect(cardOf(most.title)).toContainText("₹450");
@@ -281,9 +286,11 @@ test("one link shows every course's price with its coupon", async ({
     `You save ₹550 with ${coupon.code}`,
   );
   await expect(cardOf(usual.title)).toContainText("₹640");
+  await expect(cardOf(free.title)).toBeVisible();
   await expect(cardOf(free.title)).not.toContainText(coupon.code);
 
   // A later load, without the link's id, keeps the prices.
   await page.goto("/courses");
+  await search();
   await expect(cardOf(most.title)).toContainText("₹450", { timeout: 60_000 });
 });
