@@ -42,7 +42,7 @@ let writtenAbove: {
   url: string;
 } | null = null;
 
-const getHistoryIndex = () => {
+export const getHistoryIndex = () => {
   const { idx } = (window.history.state ?? {}) as { idx?: unknown };
   return typeof idx === "number" ? idx : -1;
 };
