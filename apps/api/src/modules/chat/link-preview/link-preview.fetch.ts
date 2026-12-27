@@ -183,15 +183,35 @@ function decodeHtmlEntities(input: string): string {
     .trim();
 }
 
+/** Where a tag ends: a ">" inside a quoted value is part of the value. */
+function tagEnd(html: string, start: number): number {
+  const stop = Math.min(html.length, start + MAX_TAG_CHARS);
+  let quote = "";
+  let before = "";
+  for (let at = start; at < stop; at += 1) {
+    const char = html[at]!;
+    if (quote) {
+      if (char === quote) quote = "";
+    } else if (char === ">") return at;
+    // Only after "=": an apostrophe elsewhere opens nothing.
+    else if (before === "=" && (char === '"' || char === "'")) {
+      quote = char;
+    }
+    if (char.trim()) before = char;
+  }
+  return -1;
+}
+
 /** The page's <meta> tags, found without scanning the page more than once. */
 function metaTags(html: string): string[] {
   const found: string[] = [];
   let readTo = 0;
   for (const { index } of html.matchAll(/<meta\s/gi)) {
     if (index < readTo) continue;
-    const end = html.slice(index, index + MAX_TAG_CHARS).indexOf(">");
+    const end = tagEnd(html, index);
+    // One that never ends is not read again from every "<meta" inside it.
+    readTo = end < 0 ? index + MAX_TAG_CHARS : end + 1;
     if (end < 0) continue;
-    readTo = index + end + 1;
     found.push(html.slice(index, readTo));
   }
   return found;

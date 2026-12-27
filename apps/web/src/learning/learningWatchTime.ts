@@ -114,6 +114,7 @@ export function createWatchTimeTracker(
   report: (seconds: number) => void,
 ): (event: VideoPlayerEvent) => void {
   let playing = false;
+  let buffering = false;
   let last: { mediaTime: number; wallTime: number } | null = null;
 
   return (event) => {
@@ -125,9 +126,24 @@ export function createWatchTimeTracker(
         return;
       case "pause":
       case "ended":
+        playing = false;
+        last = null;
+        return;
       case "unloaded":
       case "loadstart":
         playing = false;
+        // A new load starts unbuffered without saying so.
+        buffering = false;
+        last = null;
+        return;
+      // A timeline dragged while the video waits for data reports its new
+      // position before it says it is seeking. A starting point kept from the
+      // wait would allow for that jump and it would be counted as watched.
+      // Position reports still arrive after buffering has begun, so none is
+      // kept until it ends. The engine ends it when the playhead moves on,
+      // which covers a Safari stall that was no stall.
+      case "bufferingchange":
+        buffering = event.detail.buffering;
         last = null;
         return;
       case "seeking":
@@ -136,7 +152,7 @@ export function createWatchTimeTracker(
         last = null;
         return;
       case "timeupdate": {
-        if (!playing) return;
+        if (!playing || buffering) return;
         const mediaTime = event.detail.currentTime;
         const wallTime = performance.now();
         const previous = last;

@@ -92,6 +92,7 @@ import { tidyDictation, useDictation } from "./useDictation";
 import { SpeakToTextBar } from "./SpeakToTextBar";
 import { fitSpeech, useSpeakToText } from "./useSpeakToText";
 import { quoteMediaOf, quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
+import { sayRecording } from "./sayRecording";
 import {
   looksLikeAudioFile,
   useVoiceRecorder,
@@ -289,13 +290,12 @@ export const Composer = forwardRef<
     !onSendFirst;
   useEffect(() => {
     if (!tellsRecording) return;
-    const say = (activity: "recording" | "stopped") =>
-      void chatService.typing(room.id, activity).catch(() => {});
-    say("recording");
-    const timer = window.setInterval(() => say("recording"), TYPING_EVERY_MS);
+    const say = () => sayRecording(room.id, "recording");
+    say();
+    const timer = window.setInterval(say, TYPING_EVERY_MS);
     return () => {
       window.clearInterval(timer);
-      say("stopped");
+      sayRecording(room.id, "stopped");
     };
   }, [tellsRecording, room.id]);
   /**
@@ -600,9 +600,12 @@ export const Composer = forwardRef<
     !staged &&
     (text.includes("\n") || (wrapAt !== null && text.length >= wrapAt));
 
-  // Speak to text and a recording take the box's place: it comes back as a
-  // new element, one line high until it is measured again.
-  const boxShown = speech.phase === "idle" && recorder.state !== "recording";
+  // Speak to text and a recording (running or waiting) take the box's place:
+  // it comes back as a new element, one line high until it is measured again.
+  const boxShown =
+    speech.phase === "idle" &&
+    recorder.state !== "recording" &&
+    !(waitingVoice && !editing && files.length === 0);
 
   // Grow with the text, up to about eight lines.
   useLayoutEffect(() => {
