@@ -51,6 +51,10 @@ import { quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
 import { AssistantCard } from "./assistant/AssistantCard";
 import { VeoAgentCard } from "./veo-agent/VeoAgentCard";
 import { useSwipeToReply } from "./useSwipeToReply";
+import {
+  useCommentTapGestures,
+  type TapPoint,
+} from "../learning/useCommentTapGestures";
 
 export interface BubbleContext {
   viewerId: string | null;
@@ -66,6 +70,8 @@ export interface BubbleContext {
   /** Choosing messages (Forward several): a tap ticks instead. */
   selected?: ReadonlySet<number> | null;
   onToggleSelect?: (seq: number) => void;
+  /** A double tap or double click on a message (a like). */
+  onDoubleTap?: (message: ChatMessage, point: TapPoint) => void;
   /** A name, picture or @mention was clicked: show that person's card. */
   onOpenPerson?: (
     person: { id: string; name: string; avatarUrl: string | null },
@@ -168,6 +174,7 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
     (!after.rightClickMenu || a.menuBoundary === b.menuBoundary) &&
     a.myReactions === b.myReactions &&
     a.onToggleSelect === b.onToggleSelect &&
+    a.onDoubleTap === b.onDoubleTap &&
     a.onOpenPerson === b.onOpenPerson &&
     a.knownPerson === b.knownPerson &&
     a.onAssistantError === b.onAssistantError &&
@@ -251,6 +258,11 @@ export const MessageBubble = memo(function MessageBubble({
   const swipe = useSwipeToReply({
     canReply: swipeable,
     canInfo: swipeable && outgoing && message.seq > 0,
+  });
+  const { onDoubleTap } = ctx;
+  const tapGestures = useCommentTapGestures({
+    onDoubleTap: (point) => onDoubleTap?.(message, point),
+    enabled: Boolean(onDoubleTap) && swipeable && message.seq > 0,
   });
 
   // Its pictures are drawn inside the reply that made them.
@@ -501,7 +513,7 @@ export const MessageBubble = memo(function MessageBubble({
         className={cn(
           "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-2.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
           outgoing
-            ? "bg-(--chat-out) text-(--text)"
+            ? "bg-(--chat-out) text-(--text) [--accent-ink:var(--chat-out-link)] [--chat-mention:var(--chat-out-mention)] [--muted:var(--chat-out-muted)]"
             : "bg-(--chat-in) text-(--text)",
           // Leaf: soft corners all round but one, the same on every
           // message: tight at the top on the sender's side.
@@ -518,6 +530,9 @@ export const MessageBubble = memo(function MessageBubble({
             "w-full max-w-[min(100%,46rem)] px-2.5 pt-2 pb-1.5 max-[640px]:max-w-[94%]",
         )}
         data-bubble
+        data-tap-gesture
+        onMouseDown={tapGestures.onMouseDown}
+        onClick={tapGestures.onClick}
         ref={swipe.bubbleRef}
       >
         {firstOfRun && ctx.isGroup && !outgoing && message.sender ? (
@@ -779,6 +794,10 @@ export const MessageBubble = memo(function MessageBubble({
           <div
             className={cn(
               "absolute top-0 right-0 opacity-0 group-hover/message:opacity-100 focus-within:opacity-100",
+              // Touch: holding the message selects it; the unseen arrow
+              // must not take taps meant for what is under it. One still on
+              // its way can't be selected: this is how it is discarded.
+              message.seq > 0 && "[@media(hover:none)]:pointer-events-none",
               menuOpen && "opacity-100",
             )}
           >

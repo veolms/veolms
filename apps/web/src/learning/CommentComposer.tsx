@@ -1,3 +1,5 @@
+import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
+import { XIcon as X } from "@phosphor-icons/react/X";
 import { KeyReturnIcon as KeyReturn } from "@phosphor-icons/react/KeyReturn";
 import { useEffect, useRef, useState } from "react";
 import { CommentFormattingToolbar } from "./CommentFormattingToolbar";
@@ -169,6 +171,26 @@ export function CommentComposer({
       <div
         className={`flex min-h-0 flex-col ${presentation === "drawer" ? "flex-1" : ""}`}
       >
+        {editing ? (
+          <div className="flex shrink-0 items-center gap-2 py-1 pr-1.5 pl-4 text-sm font-medium text-(--muted) shadow-[inset_0_-1px_0_color-mix(in_srgb,var(--text)_8%,transparent)]">
+            <PencilSimple
+              size={16}
+              className="shrink-0 text-(--accent-ink,var(--accent))"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 flex-1 truncate">
+              {getEditorLabel(entryKind, true)}
+            </span>
+            <button
+              type="button"
+              aria-label="Cancel editing"
+              onClick={onClose}
+              className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text) pointer-coarse:size-11"
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
         <div
           className={`relative ${presentation === "drawer" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain" : ""}`}
         >
@@ -222,7 +244,7 @@ export function CommentComposer({
             />
           )}
           {attachmentError && (
-            <p role="alert" className="px-3 pb-2 text-xs text-red-500">
+            <p role="alert" className="px-3 pb-2 text-xs text-(--danger)">
               {attachmentError}
             </p>
           )}

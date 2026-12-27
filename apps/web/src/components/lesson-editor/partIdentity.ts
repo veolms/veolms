@@ -1,6 +1,6 @@
 import type { Icon } from "@phosphor-icons/react";
 import { CodeIcon } from "@phosphor-icons/react/Code";
-import { ListChecksIcon } from "@phosphor-icons/react/ListChecks";
+import { LightbulbIcon } from "@phosphor-icons/react/Lightbulb";
 import { NotepadIcon } from "@phosphor-icons/react/Notepad";
 import { PaperclipIcon } from "@phosphor-icons/react/Paperclip";
 import { PlayCircleIcon } from "@phosphor-icons/react/PlayCircle";
@@ -16,13 +16,22 @@ export const PART_ICONS: Record<LessonPartKind, Icon> = {
   description: TextAlignLeftIcon,
   resources: PaperclipIcon,
   notes: NotepadIcon,
-  quiz: ListChecksIcon,
+  quiz: LightbulbIcon,
   practice: CodeIcon,
 };
 
 /** The tile family: the six part colours and two more (spec 2.1). */
 export type TileColour =
-  "sky" | "slate" | "teal" | "amber" | "violet" | "green" | "indigo" | "red";
+  | "sky"
+  | "slate"
+  | "teal"
+  | "amber"
+  | "violet"
+  | "yellow"
+  | "orange"
+  | "green"
+  | "indigo"
+  | "red";
 
 /**
  * Each tile colour's solid fill (lesson-editor.css holds the values for
@@ -32,8 +41,10 @@ export const TILE_FILLS: Record<TileColour, string> = {
   sky: "bg-(--part-content)",
   slate: "bg-(--part-description)",
   teal: "bg-(--part-resources)",
-  amber: "bg-(--part-notes)",
-  violet: "bg-(--part-quiz)",
+  amber: "bg-(--tile-amber)",
+  violet: "bg-(--tile-violet)",
+  yellow: "bg-(--part-quiz)",
+  orange: "bg-(--part-notes)",
   green: "bg-(--part-practice)",
   indigo: "bg-(--tile-indigo)",
   red: "bg-(--tile-red)",
@@ -44,8 +55,8 @@ export const PART_TILE_COLOURS: Record<LessonPartKind, TileColour> = {
   content: "sky",
   description: "slate",
   resources: "teal",
-  notes: "amber",
-  quiz: "violet",
+  notes: "orange",
+  quiz: "yellow",
   practice: "green",
 };
 

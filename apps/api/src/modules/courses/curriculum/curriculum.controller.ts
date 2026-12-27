@@ -59,6 +59,18 @@ export function createCurriculumController({
     );
   }
 
+  async function restoreCourseSection(
+    request: FastifyRequest<{ Params: { id: string; sectionId: string } }>,
+  ) {
+    const { id, sectionId } = request.params;
+    return await service.restoreCourseSection(
+      id,
+      sectionId,
+      request.user!.id,
+      request.user?.roles,
+    );
+  }
+
   async function deleteCourseSection(
     request: FastifyRequest<{ Params: { id: string; sectionId: string } }>,
   ) {
@@ -153,6 +165,18 @@ export function createCurriculumController({
     );
   }
 
+  async function restoreCourseLesson(
+    request: FastifyRequest<{ Params: { id: string; lessonId: string } }>,
+  ) {
+    const { id, lessonId } = request.params;
+    return await service.restoreCourseLesson(
+      id,
+      lessonId,
+      request.user!.id,
+      request.user?.roles,
+    );
+  }
+
   async function reorderSectionLessons(
     request: FastifyRequest<{
       Params: { id: string; sectionId: string };
@@ -194,6 +218,18 @@ export function createCurriculumController({
     );
     reply.code(201);
     return resource;
+  }
+
+  async function restoreLessonResource(
+    request: FastifyRequest<{ Params: { id: string; resourceId: string } }>,
+  ) {
+    const { id, resourceId } = request.params;
+    return await service.restoreLessonResource(
+      id,
+      resourceId,
+      request.user!.id,
+      request.user?.roles,
+    );
   }
 
   async function removeLessonResource(
@@ -277,13 +313,16 @@ export function createCurriculumController({
     createCourseSection,
     updateCourseSection,
     deleteCourseSection,
+    restoreCourseSection,
     reorderCourseSections,
     createCourseLesson,
     updateCourseLesson,
     deleteCourseLesson,
+    restoreCourseLesson,
     reorderSectionLessons,
     addLessonResource,
     removeLessonResource,
+    restoreLessonResource,
   };
 }
 

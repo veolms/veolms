@@ -67,6 +67,12 @@ export function createQuizController({
         actor(request),
         (request.params as { id: string }).id,
       ),
+    restoreQuiz: async (request: FastifyRequest) =>
+      authoring.restoreQuiz(
+        actor(request),
+        (request.params as { id: string }).id,
+        request.body as never,
+      ),
     addQuestion: async (request: FastifyRequest) =>
       authoring.addQuestion(
         actor(request),
@@ -85,6 +91,14 @@ export function createQuizController({
     deleteQuestion: async (request: FastifyRequest) => {
       const params = request.params as { id: string; questionId: string };
       return authoring.deleteQuestion(
+        actor(request),
+        params.id,
+        params.questionId,
+      );
+    },
+    restoreQuestion: async (request: FastifyRequest) => {
+      const params = request.params as { id: string; questionId: string };
+      return authoring.restoreQuestion(
         actor(request),
         params.id,
         params.questionId,

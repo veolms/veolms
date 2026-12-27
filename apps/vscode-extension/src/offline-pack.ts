@@ -120,7 +120,7 @@ export function createDownloadNotes() {
   };
 }
 
-/** After a reload: the download goes on only for the account that asked. */
+/** After a reload: a download or a lab goes on only for the account that asked. */
 export async function resumeSection(
   action: { site: string; account: string },
   who: (site: string) => Promise<string | undefined>,

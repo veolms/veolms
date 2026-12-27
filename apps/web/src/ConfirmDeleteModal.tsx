@@ -2,7 +2,8 @@ import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { useBackDismiss } from "./navigation/useBackDismiss";
+import { ModalOverlay } from "./components/layers/ModalOverlay";
+import type { DrawerDismissThen } from "./components/ui/drawer";
 
 export interface ConfirmDeleteModalProps {
   isOpen: boolean;
@@ -25,14 +26,11 @@ export function ConfirmDeleteModal({
   onConfirm,
   onClose,
 }: ConfirmDeleteModalProps) {
-  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
-  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
   const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
   const [holdProgress, setHoldProgress] = useState(0);
   const [isHolding, setIsHolding] = useState(false);
 
-  const dismissThen = useBackDismiss({ open: isOpen, onDismiss: onClose });
-  const dismissModal = useCallback(() => dismissThen(() => {}), [dismissThen]);
+  const dismissThenRef = useRef<DrawerDismissThen>(null);
 
   const holdTimerRef = useRef<number | null>(null);
   const startTimeRef = useRef<number | null>(null);
@@ -49,8 +47,8 @@ export function ConfirmDeleteModal({
 
   const triggerConfirm = useCallback(() => {
     resetHold();
-    dismissThen(onConfirm);
-  }, [dismissThen, onConfirm, resetHold]);
+    dismissThenRef.current?.(onConfirm);
+  }, [onConfirm, resetHold]);
 
   const startHold = useCallback(() => {
     if (holdTimerRef.current !== null) return;
@@ -75,91 +73,51 @@ export function ConfirmDeleteModal({
 
   useEffect(() => {
     if (!isOpen) return undefined;
-
-    const previousActiveElement =
-      typeof document !== "undefined"
-        ? (document.activeElement as HTMLElement | null)
-        : null;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        resetHold();
-        dismissModal();
-        return;
-      }
-
-      if (e.key === "Tab") {
-        const focusableElements = [
-          closeBtnRef.current,
-          cancelBtnRef.current,
-          confirmBtnRef.current,
-        ].filter((el): el is HTMLButtonElement => el !== null);
-
-        if (!focusableElements.length) return;
-        const first = focusableElements[0]!;
-        const last = focusableElements[focusableElements.length - 1]!;
-
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
     resetHold();
-
     const focusTimer = window.setTimeout(() => {
       confirmBtnRef.current?.focus();
     }, 50);
-
     return () => {
-      window.removeEventListener("keydown", handleKeyDown);
       window.clearTimeout(focusTimer);
       resetHold();
-      previousActiveElement?.focus();
     };
-  }, [dismissModal, isOpen, resetHold]);
+  }, [isOpen, resetHold]);
 
   if (!isOpen || typeof document === "undefined") return null;
 
   return createPortal(
-    <div
+    <ModalOverlay
       className="delete-modal-overlay"
-      onClick={dismissModal}
+      onClose={onClose}
+      dismissThenRef={dismissThenRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="delete-modal-title"
       aria-describedby="delete-modal-description"
     >
       <div
-        className="delete-modal-card"
+        className="delete-modal-card flex max-h-full flex-col"
         data-fixed-radius
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
         <button
-          ref={closeBtnRef}
           type="button"
           className="delete-modal-close"
-          onClick={dismissModal}
+          onClick={onClose}
           aria-label="Close dialog"
         >
           <X size={15} weight="bold" />
         </button>
 
         {/* Header with Icon and Text */}
-        <div className="flex items-start gap-4 pr-7 mb-5.5">
+        <div className="flex min-h-0 items-start gap-4 pr-7 mb-5.5">
           <div
             className="flex w-11 h-11 items-center justify-center rounded-xl text-red-400 bg-red-500/12 border border-red-500/20 shadow-[0_2px_12px_rgba(239,68,68,0.16)] shrink-0"
             aria-hidden="true"
           >
             <Trash size={20} weight="duotone" />
           </div>
-          <div className="flex-1 min-w-0 pt-0.5">
+          <div className="flex min-h-0 flex-1 flex-col self-stretch min-w-0 pt-0.5">
             <h3
               id="delete-modal-title"
               className="m-0 mb-1.5 text-(--text) text-[1.1rem] font-bold tracking-[-0.015em] leading-snug break-words"
@@ -168,7 +126,7 @@ export function ConfirmDeleteModal({
             </h3>
             <p
               id="delete-modal-description"
-              className="m-0 text-(--muted) text-[0.86rem] leading-[1.5] break-words"
+              className="m-0 min-h-0 overflow-y-auto text-(--muted) text-[0.86rem] leading-[1.5] break-words"
             >
               {message}
             </p>
@@ -176,12 +134,11 @@ export function ConfirmDeleteModal({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center justify-end gap-3 max-[480px]:flex-col-reverse max-[480px]:w-full max-[480px]:gap-2.5">
+        <div className="flex shrink-0 items-center justify-end gap-3 max-[480px]:flex-col-reverse max-[480px]:w-full max-[480px]:gap-2.5">
           <button
-            ref={cancelBtnRef}
             type="button"
             className="delete-modal-cancel"
-            onClick={dismissModal}
+            onClick={onClose}
           >
             {cancelLabel}
           </button>
@@ -237,14 +194,14 @@ export function ConfirmDeleteModal({
                       : "opacity-0 invisible pointer-events-none"
                   }`}
                 >
-                  Hold to Delete...
+                  Hold to {confirmLabel}...
                 </span>
               </span>
             </span>
           </button>
         </div>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

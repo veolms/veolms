@@ -1,5 +1,6 @@
 /** A playable first phase stays available while the remaining renditions run. */
 import { expect, expectVideoToPlay, test } from "./support/test";
+import { WEB_URL } from "./support/ports";
 
 test("an author can change a completed video from a lesson", async ({
   page,
@@ -103,7 +104,7 @@ test("a replacement for a processing video remains attached after reopening", as
   });
   const newId = course.lessons[1]!.mediaId!;
   const headers = {
-    "access-control-allow-origin": "http://127.0.0.1:43917",
+    "access-control-allow-origin": WEB_URL,
     "access-control-allow-credentials": "true",
   };
   await context.route("**/media/multipart/start", (route) =>
@@ -124,7 +125,7 @@ test("a replacement for a processing video remains attached after reopening", as
           parts: [
             {
               partNumber: 1,
-              url: "http://127.0.0.1:43917/test-processing-part",
+              url: `${WEB_URL}/test-processing-part`,
             },
           ],
         },
@@ -164,12 +165,24 @@ test("a replacement for a processing video remains attached after reopening", as
   );
   await page.getByRole("button", { name: "Upload video", exact: true }).click();
   await attachment;
-  const editor = page.waitForResponse(
+  // Listen only once the new page has taken over: the old page reads the
+  // editor again after saving, and the reload throws that answer away.
+  await page.reload({ waitUntil: "commit" });
+  const editor = await page.waitForResponse(
     (response) =>
       response.url().includes(`/courses/${course.id}/editor`) && response.ok(),
   );
-  await page.reload();
-  expect(JSON.stringify(await (await editor).json())).toContain(newId);
+  const body = await editor.json();
+  expect(JSON.stringify(body)).toContain(newId);
+  // The second lesson holds this file too, so look at the first one's own.
+  const replaced = body.data.sections
+    .flatMap(
+      (section: {
+        lessons?: { id: string; contentMediaId?: string | null }[];
+      }) => section.lessons ?? [],
+    )
+    .find((item: { id: string }) => item.id === course.lessons[0]!.id);
+  expect(replaced?.contentMediaId).toBe(newId);
   const reopenSection = page.getByRole("button", { name: "Expand section" });
   if (await reopenSection.count()) await reopenSection.first().click();
   const collapsed = page.getByRole("button", {
@@ -206,7 +219,7 @@ test("an author can save a playable video while other qualities process", async 
     route.fulfill({
       json: progress,
       headers: {
-        "access-control-allow-origin": "http://127.0.0.1:43917",
+        "access-control-allow-origin": WEB_URL,
         "access-control-allow-credentials": "true",
       },
     }),
@@ -216,7 +229,7 @@ test("an author can save a playable video while other qualities process", async 
       status: 200,
       contentType: "text/event-stream",
       headers: {
-        "access-control-allow-origin": "http://127.0.0.1:43917",
+        "access-control-allow-origin": WEB_URL,
         "access-control-allow-credentials": "true",
       },
       body: `event: progress\ndata: ${JSON.stringify(progress)}\n\n`,
@@ -259,7 +272,7 @@ test("an uploaded video stays with its lesson while transcoding is queued", asyn
   // Storage and transcoding are external. The real API persists the lesson;
   // only the multipart transfer is replaced with an already queued asset.
   const cors = {
-    "access-control-allow-origin": "http://127.0.0.1:43917",
+    "access-control-allow-origin": WEB_URL,
     "access-control-allow-credentials": "true",
   };
   await context.route("**/media/multipart/start", (route) =>
@@ -277,9 +290,7 @@ test("an uploaded video stays with its lesson while transcoding is queued", asyn
       json: {
         success: true,
         data: {
-          parts: [
-            { partNumber: 1, url: "http://127.0.0.1:43917/test-video-part" },
-          ],
+          parts: [{ partNumber: 1, url: `${WEB_URL}/test-video-part` }],
         },
       },
     }),
@@ -406,7 +417,7 @@ test("a replacement for a failed video stays attached while queued", async ({
   const oldId = course.lessons[0]!.mediaId!;
   const newId = course.lessons[1]!.mediaId!;
   const headers = {
-    "access-control-allow-origin": "http://127.0.0.1:43917",
+    "access-control-allow-origin": WEB_URL,
     "access-control-allow-credentials": "true",
   };
   const failed = {
@@ -444,7 +455,7 @@ test("a replacement for a failed video stays attached while queued", async ({
           parts: [
             {
               partNumber: 1,
-              url: "http://127.0.0.1:43917/test-replacement-part",
+              url: `${WEB_URL}/test-replacement-part`,
             },
           ],
         },
@@ -511,7 +522,7 @@ test("an author can replace a failed lesson video", async ({
     error: "Video processing failed.",
   };
   const headers = {
-    "access-control-allow-origin": "http://127.0.0.1:43917",
+    "access-control-allow-origin": WEB_URL,
     "access-control-allow-credentials": "true",
   };
   await page.route(`**/media/${mediaId}/progress`, (route) =>

@@ -60,8 +60,17 @@ export function createEditorOutlineService({
 }): EditorOutlineService {
   async function listCourses(userId: string): Promise<EditorCourses> {
     const scopes = await accessService.listAccessScopes(database, userId);
+    const rows = await repo.listCourseSummaries(
+      database,
+      userId,
+      [...scopes.keys()],
+      DONE_PERCENT,
+    );
     return {
-      courses: await repo.listCourseSummaries(database, [...scopes.keys()]),
+      courses: rows.map(({ done, total, ...course }) => ({
+        ...course,
+        progress: { done, total },
+      })),
     };
   }
 

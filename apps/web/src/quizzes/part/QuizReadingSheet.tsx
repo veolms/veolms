@@ -24,7 +24,8 @@ export type SheetQuestion = {
 
 // A click on one of these leaves the open question open.
 // `data-keeps-question-open`: the "Edit quiz" panel's "Close panel" and the
-// tab that reopens it (the question is still open when it comes back).
+// tab that reopens it (the question is still open when it comes back), and
+// the page's Undo and Redo (the value they put back shows in the open question).
 const FLOATING_PORTAL_SELECTOR =
   "[data-quiz-sheet-question], [data-quiz-add-question], [data-keeps-question-open], [role='listbox'], [role='menu'], [role='option'], [role='menuitem'], .cm-tooltip";
 

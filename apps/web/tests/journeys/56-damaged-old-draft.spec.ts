@@ -69,7 +69,7 @@ test("a damaged old draft is partly kept and never breaks the page", async ({
       response.url().includes(`/lessons/${lessonId}`) &&
       response.ok(),
   );
-  await page.getByRole("button", { name: "Save lesson" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await saved;
   await page.reload();
   await expect(description(page)).toContainText(WRITTEN, { timeout: 90_000 });

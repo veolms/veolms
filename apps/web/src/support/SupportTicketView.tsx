@@ -12,6 +12,7 @@ import { Link } from "react-router";
 import { TimeAgo } from "../components/TimeAgo";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
 import { supportKeys } from "../services/support";
+import { useAuthStore } from "../store/auth.store";
 import {
   SupportMessageBody,
   SupportMessageList,
@@ -57,6 +58,7 @@ export function SupportTicketView({
   activity?: ReactNode;
   canReply?: boolean;
 }) {
+  const viewerId = useAuthStore((state) => state.user?.id);
   const category = SUPPORT_CATEGORIES[ticket.category];
   const rating = SUPPORT_RATINGS.find((item) => item.value === ticket.rating);
   const Heading = headingLevel === 1 ? "h1" : "h2";
@@ -105,7 +107,7 @@ export function SupportTicketView({
             {staff && ticket.requester.email ? (
               <a
                 href={`mailto:${ticket.requester.email}`}
-                className="block truncate text-xs text-(--muted) hover:text-(--accent)"
+                className="block truncate text-xs text-(--muted) hover:text-(--accent-ink,var(--accent))"
               >
                 {ticket.requester.email}
                 {ticket.kind === "feedback"
@@ -144,7 +146,7 @@ export function SupportTicketView({
               size={15}
               weight="duotone"
               aria-hidden="true"
-              className="shrink-0 text-(--accent)"
+              className="shrink-0 text-(--accent-ink,var(--accent))"
             />
             <span className="min-w-0 truncate">
               {ticket.kind === "problem" ? "Reported from " : "About "}
@@ -155,7 +157,7 @@ export function SupportTicketView({
             {isSitePath(ticket.pagePath) ? (
               <Link
                 to={ticket.pagePath}
-                className="ml-auto inline-flex shrink-0 items-center gap-1 font-semibold text-(--accent) hover:underline"
+                className="ml-auto inline-flex shrink-0 items-center gap-1 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
               >
                 Open
                 <ArrowSquareOut size={13} weight="bold" aria-hidden="true" />
@@ -228,7 +230,11 @@ export function SupportTicketView({
         </section>
       )}
 
-      <SupportReplyBox ticket={ticket} canReply={canReply} />
+      <SupportReplyBox
+        key={`${viewerId}:${ticket.id}`}
+        ticket={ticket}
+        canReply={canReply}
+      />
     </div>
   );
 }

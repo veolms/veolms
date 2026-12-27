@@ -57,14 +57,14 @@ function NowPlayingGlyph({
       <Icon
         size={15}
         weight="fill"
-        className={`text-(--accent) ${className}`}
+        className={`text-(--accent-ink,var(--accent)) ${className}`}
         aria-hidden="true"
       />
     );
   }
   return (
     <span
-      className={`flex size-3.5 items-end justify-center gap-[2.5px] text-(--accent) ${className}`}
+      className={`flex size-3.5 items-end justify-center gap-[2.5px] text-(--accent-ink,var(--accent)) ${className}`}
       aria-hidden="true"
     >
       {NOW_PLAYING_BARS.map((bar) => (
@@ -107,6 +107,8 @@ export interface CurriculumLessonCardProps {
   notes?: LessonCardMenuAction | null;
   /** "Edit lesson", for staff who may edit it; left out for everyone else. */
   editLesson?: { onOpen(): void } | null;
+  /** Signed out: the card has no More menu. */
+  viewerSignedIn?: boolean;
   hasQuiz?: boolean;
   /** The lesson's quiz is what the learner is looking at right now. */
   quizActive?: boolean;
@@ -202,6 +204,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   resourceCourseKey,
   notes = null,
   editLesson = null,
+  viewerSignedIn = true,
   hasQuiz = false,
   quizActive = false,
   onOpenQuiz,
@@ -282,11 +285,12 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   // in its More menu: the learner opens the lesson to reach them.
   const hasQuickActions = isActive && (Boolean(notes) || hasQuizAction);
   const showMenu =
-    hasPracticeAction ||
-    hasResources ||
-    Boolean(editLesson) ||
-    pluginItems.length > 0 ||
-    pluginButtons.length > 0;
+    viewerSignedIn &&
+    (hasPracticeAction ||
+      hasResources ||
+      Boolean(editLesson) ||
+      pluginItems.length > 0 ||
+      pluginButtons.length > 0);
   // The whole corner is in the markup whenever there is a course to act on,
   // and put away by the card's attributes when nothing in it may show. It
   // is anchored to the card's right edge, so the More button that arrives

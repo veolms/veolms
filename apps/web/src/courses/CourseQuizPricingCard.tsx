@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
+import { LightbulbIcon as Lightbulb } from "@phosphor-icons/react/Lightbulb";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
 import {
   useCourseQuizPricing,
@@ -200,6 +200,9 @@ export function CourseQuizPricingCard({
     validationError && !validationError.startsWith("Sale price")
       ? validationError
       : null;
+  // Emptying the field of a price already on sale does not make it free.
+  const waitsForPrice =
+    !priceInput.trim() && savedPricing?.pricingType !== "paid";
   const saleError =
     validationError && validationError.startsWith("Sale price")
       ? validationError
@@ -207,8 +210,8 @@ export function CourseQuizPricingCard({
 
   return (
     <CourseEditSection
-      colour="indigo"
-      icon={ListChecks}
+      colour="yellow"
+      icon={Lightbulb}
       title="Course quiz pricing"
       purpose="Whether the course quizzes cost extra"
     >
@@ -243,9 +246,8 @@ export function CourseQuizPricingCard({
                 void performSave("free", priceInput, salePriceInput);
                 return;
               }
-              const price = priceInput.trim() ? priceInput : DEFAULT_PASS_PRICE;
-              setPriceInput(price);
-              void performSave("paid", price, salePriceInput);
+              // Without a price yet, this waits: typing one saves it.
+              void performSave("paid", priceInput, salePriceInput);
             }}
             options={[
               { value: "free", label: "Free, included in the course" },
@@ -267,7 +269,7 @@ export function CourseQuizPricingCard({
                   value={priceInput}
                   placeholder={DEFAULT_PASS_PRICE}
                   disabled={false}
-                  error={priceError}
+                  error={waitsForPrice ? null : priceError}
                   onChange={(value) => {
                     const val = value.replace(/\D/g, "");
                     setPriceInput(val);
@@ -303,8 +305,9 @@ export function CourseQuizPricingCard({
                   </span>
                 ) : null}
                 <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
-                  A new quiz pass starts at {symbol}
-                  {DEFAULT_PASS_PRICE}. Change it here.
+                  {waitsForPrice
+                    ? "Type a price to make the quizzes paid. Until then they stay free."
+                    : "Changes to the price are saved as you type."}
                 </p>
               </div>
             </>

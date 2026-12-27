@@ -35,7 +35,6 @@ import { Button } from "../components/Button";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
 import { getApiError } from "../lib/api-error";
 import { formatExactTime } from "../lib/timeAgo";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import { askFirst } from "../shell/askFirst";
 import {
   claimSettingsWriteIntent,
@@ -86,9 +85,7 @@ const SettingsJsonMonacoEditor = lazy(
 
 const SETTINGS_THEME_NAME = "My theme";
 
-const FOCUSABLE =
-  "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [contenteditable=true], [tabindex]:not([tabindex='-1'])";
-
+const EXPORT_FAILED = "Could not export settings.json — ";
 /** Stable identity keeps the editor's marker effect from running needlessly. */
 const NO_ISSUES: readonly SettingsValidationIssue[] = [];
 
@@ -213,8 +210,6 @@ export default function SettingsJsonEditor({
   // Bumped by every draft change (typing, import, load) so an async file read
   // that finishes later cannot replace a newer document.
   const draftGenerationRef = useRef(0);
-  const historyTriggerRef = useRef<HTMLButtonElement>(null);
-  const historyPanelRef = useRef<HTMLElement>(null);
   const revertRequestRef = useRef<RevertRequest | null>(null);
   const revertRequestIdRef = useRef(0);
   const renameEditRef = useRef<RenameEdit | null>(null);
@@ -280,57 +275,6 @@ export default function SettingsJsonEditor({
     invalidateRevertRequest();
     clearRenameEdit();
   }, [clearRenameEdit, invalidateRevertRequest]);
-
-  useBackDismiss({ open: historyOpen, onDismiss: closeHistory });
-
-  // The history panel behaves like a dialog: focus moves in when it opens,
-  // Tab stays inside it, and closing puts focus back on the History button.
-  useEffect(() => {
-    if (!historyOpen) return;
-    const panel = historyPanelRef.current;
-    if (!panel) return;
-    const trigger = historyTriggerRef.current;
-    panel.focus({ preventScroll: true });
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      // A question asked over the panel has the keyboard to itself.
-      const layer = document.activeElement?.closest("[aria-modal=true]");
-      if (layer && layer !== panel) return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        closeHistory();
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const items = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-        (item) => item.getClientRects().length > 0,
-      );
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (!first || !last) {
-        event.preventDefault();
-        panel.focus({ preventScroll: true });
-        return;
-      }
-      const active = document.activeElement;
-      const outside = !panel.contains(active);
-      if (event.shiftKey) {
-        if (outside || active === first || active === panel) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (outside || active === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
-    };
-  }, [closeHistory, historyOpen]);
 
   const loadThemeDocument = useCallback(
     (document: ThemeDocument, key: string, revision: number | null) => {
@@ -736,15 +680,17 @@ export default function SettingsJsonEditor({
 
   const reloadLatest = async () => {
     const requestAccount = accountIdRef.current;
-    const requestScope = accountScope(requestAccount);
     const requestAccountGeneration = getCustomThemeAccountGeneration();
     const requestGeneration = draftGenerationRef.current;
+    const shownError = actionError;
+    const startedOn = loadedKeyRef.current;
     setActionError(null);
     setNotice(null);
-    loadedOnceRef.current = null;
+    // Counts as loaded: otherwise the answer moves the saved baseline under a
+    // draft that is kept, and the next save overwrites the newer version.
+    loadedOnceRef.current = accountScope(requestAccount);
     const result = await settingsQuery.refetch();
     if (!isCurrentAccount(requestAccount, requestAccountGeneration)) return;
-    loadedOnceRef.current = requestScope;
     // A failed read still carries the older data; it must not replace the draft.
     if (result.isError) {
       setActionError(result.error.message);
@@ -754,19 +700,40 @@ export default function SettingsJsonEditor({
     // Typing or importing while the reload was waiting makes this draft newer
     // than the server answer; keep it instead of replacing it.
     if (draftGenerationRef.current !== requestGeneration) return;
-    if (saved) {
-      loadThemeDocument(
-        saved.settings.methods.theme,
-        `settings:${saved.revision}`,
-        saved.revision,
-      );
+    const load = () => {
+      if (!isCurrentAccount(requestAccount)) return;
+      setActionError(null);
+      if (saved) {
+        loadThemeDocument(
+          saved.settings.methods.theme,
+          `settings:${saved.revision}`,
+          saved.revision,
+        );
+        return;
+      }
+      draftGenerationRef.current += 1;
+      loadedKeyRef.current = null;
+      setLoadedKey(null);
+      setBaseRevision(null);
+      setBaseAttempt((attempt) => attempt + 1);
+    };
+    if (textRef.current === savedTextRef.current) {
+      load();
       return;
     }
-    draftGenerationRef.current += 1;
-    loadedKeyRef.current = null;
-    setLoadedKey(null);
-    setBaseRevision(null);
-    setBaseAttempt((attempt) => attempt + 1);
+    // Cancel leaves the page as it was, message and button included, unless a
+    // save answered meanwhile: its error is newer, its success ends the old one.
+    if (loadedKeyRef.current === startedOn)
+      setActionError((shown) => shown ?? shownError);
+    askFirst(
+      {
+        title: "Load the latest version?",
+        description:
+          "What you typed here is not saved and will be replaced. Export it first to keep it.",
+        confirmLabel: "Load latest",
+      },
+      load,
+    );
   };
 
   const retryBaseDocument = () => {
@@ -862,12 +829,15 @@ export default function SettingsJsonEditor({
       setNotice(null);
       setActionError(
         first
-          ? `Could not export settings.json — ${first.path}: ${first.message}`
-          : "Could not export settings.json — it is not a valid theme document.",
+          ? `${EXPORT_FAILED}${first.path}: ${first.message}`
+          : `${EXPORT_FAILED}it is not a valid theme document.`,
       );
       return;
     }
-    setActionError(null);
+    // Only its own message: a refused save keeps "Load latest" beside it.
+    setActionError((shown) =>
+      shown?.startsWith(EXPORT_FAILED) ? null : shown,
+    );
     const url = URL.createObjectURL(
       new Blob([serializeSettingsDraft(latest.draft)], {
         type: "application/json",
@@ -889,6 +859,8 @@ export default function SettingsJsonEditor({
     const requestAccount = accountIdRef.current;
     const requestAccountGeneration = getCustomThemeAccountGeneration();
     const generation = (draftGenerationRef.current += 1);
+    const shownError = actionError;
+    const startedOn = loadedKeyRef.current;
     setActionError(null);
     setNotice(null);
     if (file.size > SETTINGS_DOCUMENT_MAX_BYTES) {
@@ -932,9 +904,31 @@ export default function SettingsJsonEditor({
       return;
     }
     const next = serializeSettingsDraft(imported.draft);
-    textRef.current = next;
-    replaceExternalText(next);
-    setNotice("Loaded settings.json. Apply to save it.");
+    const load = () => {
+      if (!isCurrentAccount(requestAccount)) return;
+      setActionError(null);
+      textRef.current = next;
+      replaceExternalText(next);
+      setNotice("Loaded settings.json. Apply to save it.");
+    };
+    const typed = textRef.current;
+    if (typed === savedTextRef.current || typed === next) {
+      load();
+      return;
+    }
+    // Cancel leaves the page as it was, message and button included, unless a
+    // save answered meanwhile: its error is newer, its success ends the old one.
+    if (loadedKeyRef.current === startedOn)
+      setActionError((shown) => shown ?? shownError);
+    askFirst(
+      {
+        title: "Replace your unsaved changes?",
+        description:
+          "What you changed here is not saved. Loading this file replaces it, and it cannot be undone.",
+        confirmLabel: "Replace",
+      },
+      load,
+    );
   };
 
   const handleEditorChange = useCallback((next: string) => {
@@ -1119,7 +1113,7 @@ export default function SettingsJsonEditor({
                     {problemCount} {problemCount === 1 ? "problem" : "problems"}
                   </button>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[0.62rem] font-bold text-(--accent)">
+                  <span className="inline-flex items-center gap-1 text-[0.62rem] font-bold text-(--accent-ink,var(--accent))">
                     <Check size={9} weight="bold" />
                     Valid
                   </span>
@@ -1158,7 +1152,6 @@ export default function SettingsJsonEditor({
               Export
             </Button>
             <Button
-              ref={historyTriggerRef}
               variant="quiet"
               className="h-8! w-full gap-1.5! px-2.5! text-[0.7rem]! sm:w-auto"
               onClick={() => setHistoryOpen(true)}
@@ -1225,7 +1218,7 @@ export default function SettingsJsonEditor({
                 <UploadSimple
                   size={24}
                   weight="bold"
-                  className="text-(--accent)"
+                  className="text-(--accent-ink,var(--accent))"
                   aria-hidden="true"
                 />
                 <p className="m-0 text-[0.9rem] font-bold text-(--text)">
@@ -1242,13 +1235,10 @@ export default function SettingsJsonEditor({
       {historyOpen
         ? createPortal(
             <ModalOverlay
-              className="z-40 items-start! justify-center overflow-y-auto bg-black/25 sm:justify-end"
-              onClick={(event) => {
-                if (event.target === event.currentTarget) closeHistory();
-              }}
+              className="items-start! justify-center overflow-y-auto bg-black/25 sm:justify-end"
+              onClose={closeHistory}
             >
               <aside
-                ref={historyPanelRef}
                 role="dialog"
                 aria-modal="true"
                 aria-label="Theme revision history"

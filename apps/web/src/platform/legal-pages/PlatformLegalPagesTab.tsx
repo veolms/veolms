@@ -3,11 +3,12 @@ import {
   type LegalPage,
   type LegalPageSlug,
 } from "@veolms/contracts";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BUILT_IN_LEGAL_DOCUMENTS } from "../../legal/legalDocuments";
 import { LEGAL_PAGES } from "../../legal/legalPages";
 import { useLegalPages } from "../../services/legal-pages";
 import { SETTINGS_SELECT_TRIGGER } from "../../settings/SettingsControls";
+import { askFirst } from "../../shell/askFirst";
 import { ThemedSelect, type ThemedSelectOption } from "../../ThemedSelect";
 import { PlatformSettingsStatus } from "../PlatformSettingsStatus";
 import { StaticSiteRebuildSection } from "../StaticSiteRebuildSection";
@@ -34,6 +35,22 @@ export function PlatformLegalPagesTab({
 }) {
   const query = useLegalPages();
   const [slug, setSlug] = useState<LegalPageSlug>("policies");
+  const unsavedRef = useRef(false);
+  const choosePage = (next: LegalPageSlug) => {
+    if (next === slug) return;
+    if (!unsavedRef.current) {
+      setSlug(next);
+      return;
+    }
+    askFirst(
+      {
+        title: "Leave without saving?",
+        description: `Your changes to ${pageName(slug)} are not saved yet. If you open ${pageName(next)}, they are lost.`,
+        confirmLabel: "Leave",
+      },
+      () => setSlug(next),
+    );
+  };
   const saved = new Map<LegalPageSlug, LegalPage>(
     (query.data?.pages ?? []).map((page) => [page.slug, page]),
   );
@@ -74,7 +91,7 @@ export function PlatformLegalPagesTab({
               triggerClassName={SETTINGS_SELECT_TRIGGER}
               value={slug}
               options={options}
-              onValueChange={setSlug}
+              onValueChange={choosePage}
             />
           </div>
           <LegalPageForm
@@ -84,6 +101,7 @@ export function PlatformLegalPagesTab({
             name={pageName(slug)}
             builtIn={BUILT_IN_LEGAL_DOCUMENTS[slug]}
             saved={saved.get(slug) ?? null}
+            unsavedRef={unsavedRef}
             setNotice={setNotice}
           />
           <StaticSiteRebuildSection />

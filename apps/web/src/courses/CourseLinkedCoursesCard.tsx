@@ -9,6 +9,7 @@ import {
   useMyCourses,
   useSetLinkedCourse,
 } from "../services/courses";
+import { askFirst } from "../shell/askFirst";
 
 export interface CourseLinkedCoursesCardProps {
   courseId: string | null;
@@ -114,7 +115,17 @@ export function CourseLinkedCoursesCard({
           <ThemedSelect
             value=""
             onValueChange={(value) => {
-              if (value) update(value, true);
+              if (!value) return;
+              const title = options.find(([id]) => id === value)?.[1];
+              askFirst(
+                {
+                  title: `Link ${title ?? "this course"}?`,
+                  description:
+                    "Everyone who has this course gets access to it at once, without paying.",
+                  confirmLabel: "Link course",
+                },
+                () => update(value, true),
+              );
             }}
             options={options}
             disabled={
@@ -143,7 +154,7 @@ export function CourseLinkedCoursesCard({
                     <LinkSimple
                       size={16}
                       weight="bold"
-                      className="shrink-0 text-(--accent)"
+                      className="shrink-0 text-(--accent-ink,var(--accent))"
                     />
                     <span className="min-w-0 flex-1 truncate text-[calc(0.88rem*var(--le-scale,1))] font-semibold text-(--text)">
                       {item.title}

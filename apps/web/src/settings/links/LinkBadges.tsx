@@ -14,7 +14,11 @@ export function LinkTypeBadge({
   const Icon = link.mode === "rewrite" ? Eye : ArrowSquareOut;
   return (
     <span className="inline-flex items-center gap-1.5 rounded-lg border border-(--border) bg-(--card-surface) px-2 py-1 text-xs font-semibold whitespace-nowrap text-(--text-secondary)">
-      <Icon size={13} className="shrink-0 text-(--accent)" aria-hidden />
+      <Icon
+        size={13}
+        className="shrink-0 text-(--accent-ink,var(--accent))"
+        aria-hidden
+      />
       {modeLabel(link)}
     </span>
   );

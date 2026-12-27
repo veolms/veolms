@@ -12,9 +12,12 @@ import { WorkshopsPage } from "./WorkshopsPage";
  * link to it works for whoever opens it.
  */
 export function WorkshopsHome({
+  openWorkshop,
   onNavigatePage,
   setNotice,
 }: {
+  /** Staff: the workshop open in the panel, "create" for a new one. */
+  openWorkshop?: string | null;
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
 }) {
@@ -39,6 +42,7 @@ export function WorkshopsHome({
   if (user && isStaff) {
     return (
       <WorkshopsAdminPage
+        openWorkshop={openWorkshop}
         onNavigatePage={onNavigatePage}
         setNotice={setNotice}
       />

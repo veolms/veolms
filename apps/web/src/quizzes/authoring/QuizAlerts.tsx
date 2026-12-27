@@ -20,13 +20,22 @@ export function QuizAlerts({ authoring }: { authoring: QuizAuthoring }) {
           <button
             type="button"
             onClick={() => authoring.setUnfinishedQuestion(null)}
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+            className="flex size-8 max-sm:size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
             aria-label="Dismiss notice"
             title="Dismiss notice"
           >
             <X size={14} weight="bold" aria-hidden="true" />
           </button>
         </div>
+      ) : null}
+
+      {authoring.nameNotice ? (
+        <p
+          role="alert"
+          className="m-0 text-[0.8rem] font-medium text-(--danger)"
+        >
+          {authoring.nameNotice}
+        </p>
       ) : null}
 
       {authoring.errorMessage ? (
@@ -114,6 +123,7 @@ function DialogError({ message }: { message: string }) {
 }
 
 export function QuizConfirmModals({ authoring }: { authoring: QuizAuthoring }) {
+  if (authoring.saveMode === "page") return null;
   const taken = authoring.learnerAttemptCount;
   const unknown = taken === null;
   const unknownLine = unknownCountLine(authoring.quiz.isError);

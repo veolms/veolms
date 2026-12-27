@@ -3,10 +3,14 @@
  * Extras page. Staff turn it with the keyboard (Home goes to 50, PageUp adds
  * 10, ArrowRight adds 1) to 85. The dial saves on its own once it rests, the
  * top bar says "All saved", and after a reload the dial shows 85 again.
+ *
+ * Also here, for certificates: the panel that issues one by hand closes on
+ * Escape from its empty search, and reopened it still knows what is on its
+ * way; and a saved layout of a design closes without asking to discard it.
  */
 import type { Page } from "@playwright/test";
 
-import { expect, test } from "./support/test";
+import { expect, test, type TestCourse } from "./support/test";
 
 /** The top bar's save words. */
 function saveState(page: Page, words: string) {
@@ -105,4 +109,150 @@ test("a 6-lesson course shows 6 lesson squares, and picking the last asks for al
   await expect(dial).toHaveAttribute("aria-valuenow", "100");
   await expect(page.getByText("100%", { exact: true })).toBeVisible();
   await expect(page.getByText("6 of 6 lessons", { exact: true })).toBeVisible();
+});
+
+/** Edit Course's Extras page, with the panel that issues a certificate open. */
+async function openIssuePanel(page: Page, course: TestCourse) {
+  await page.goto(`/courses/${course.id}/edit/extras`);
+  const certificate = page.getByRole("switch", { name: "Toggle certificate" });
+  await expect(certificate).toBeVisible({ timeout: 90_000 });
+  if ((await certificate.getAttribute("aria-checked")) === "false") {
+    await certificate.click();
+    await expect(saveState(page, "All saved")).toBeVisible();
+  }
+  await page.getByRole("button", { name: /^Issued certificates/u }).click();
+  await page.getByRole("button", { name: "Issue certificate" }).click();
+  return page.getByRole("searchbox", { name: "Search learners" });
+}
+
+for (const { screen, size } of [
+  { screen: "a laptop", size: { width: 1440, height: 900 } },
+  { screen: "a tablet", size: { width: 1000, height: 800 } },
+]) {
+  test(`on ${screen}, Escape closes the issue panel from its search once nothing is typed there`, async ({
+    page,
+    academy,
+  }) => {
+    test.setTimeout(240_000);
+    const course = await academy.createCourse({ status: "published" });
+    await academy.signInAsAdmin();
+    await page.setViewportSize(size);
+    const search = await openIssuePanel(page, course);
+
+    await search.fill("nobody");
+    await search.press("Escape");
+    await expect(search).toBeVisible();
+
+    await search.fill("");
+    await search.press("Escape");
+    await expect(search).toBeHidden();
+  });
+}
+
+test("a certificate still on its way when the panel is closed cannot be asked for again, and says why it failed", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({ status: "published" });
+  const learner = await academy.createLearner("certificate");
+  await academy.giveCourse(learner, course);
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // A test learner's name has a number in it, which no certificate prints.
+  await page.route(
+    "**/v1/certificates/admin/courses/*/candidates*",
+    async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      for (const item of body.data.items) item.nameProblem = null;
+      await route.fulfill({ response, json: body });
+    },
+  );
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let asked = 0;
+  await page.route(
+    "**/v1/certificates/admin/courses/*/issue",
+    async (route) => {
+      asked += 1;
+      await gate;
+      await route.fulfill({
+        status: 409,
+        json: {
+          success: false,
+          error: {
+            code: "CONFLICT",
+            message: "This one cannot be issued yet.",
+          },
+        },
+      });
+    },
+  );
+
+  await openIssuePanel(page, course);
+  const issue = page.getByRole("button", {
+    name: `Issue ${learner.displayName}'s certificate`,
+  });
+  await issue.click();
+  await expect(issue).toHaveText("Issuing…");
+
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await expect(issue).toBeHidden();
+  await page.getByRole("button", { name: "Issue certificate" }).click();
+  await expect(issue).toHaveText("Issuing…");
+  await expect(issue).toBeDisabled();
+
+  release();
+  await expect(page.getByRole("alert")).toContainText(
+    "This one cannot be issued yet.",
+  );
+  await expect(issue).toBeEnabled();
+  expect(asked).toBe(1);
+});
+
+test("saving a design's layout closes it without asking to discard it", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // An uploaded sheet, stood in: the built-in design under another name.
+  const id = "11111111-1111-4111-8111-111111111111";
+  let sheet: Record<string, unknown> | null = null;
+  await page.route("**/v1/certificates/designs", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    sheet ??= {
+      ...body.data.items[0],
+      id,
+      name: "My sheet",
+      kind: "upload",
+      isActive: false,
+    };
+    body.data.items.push(sheet);
+    await route.fulfill({ response, json: body });
+  });
+  await page.route(`**/v1/certificates/designs/${id}`, async (route) => {
+    sheet = { ...sheet, ...route.request().postDataJSON() };
+    await route.fulfill({ json: { success: true, data: sheet } });
+  });
+
+  await page.goto("/platform/certificates");
+  await page
+    .getByRole("button", { name: "Place details" })
+    .click({ timeout: 90_000 });
+  const editor = page.getByRole("region", {
+    name: "Place details on My sheet",
+  });
+  await editor
+    .getByLabel("Certificate sheet. Arrow keys move the selected detail.")
+    .press("ArrowRight");
+  await editor.getByRole("button", { name: "Save layout" }).click();
+
+  await expect(editor).toBeHidden();
+  await expect(
+    page.getByRole("dialog", { name: "Discard your layout changes?" }),
+  ).toBeHidden();
 });

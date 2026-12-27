@@ -33,7 +33,9 @@ test("a signed-in learner connects VS Code and is sent to the editor with a code
 
   await page.goto("/editor/connect");
   await expect(
-    page.getByRole("heading", { name: /^Connect VS Code to .+\?$/u }),
+    page.getByRole("heading", {
+      name: /^Connect VS Code or Antigravity to .+\?$/u,
+    }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Connect VS Code" }).click();
 
@@ -144,7 +146,7 @@ test("an editor the site does not know is ignored", async ({
   const addresses = await watchRequestedAddresses(page);
 
   await page.goto("/editor/connect?app=javascript");
-  await expect(page).toHaveTitle(/^Connect VS Code · /u);
+  await expect(page).toHaveTitle(/^Connect VS Code or Antigravity · /u);
   await expect(page.getByRole("button", { name: /^Connect /u })).toHaveText([
     "Connect VS Code",
     "Connect Antigravity",
@@ -254,7 +256,9 @@ test("when the sign-in check fails the learner sees why and can try again", asyn
   await page.unroute("**/v1/auth/me");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(
-    page.getByRole("heading", { name: /^Connect VS Code to .+\?$/u }),
+    page.getByRole("heading", {
+      name: /^Connect VS Code or Antigravity to .+\?$/u,
+    }),
   ).toBeVisible();
 });
 
@@ -277,7 +281,9 @@ test("a signed-out visitor signs in first and then lands on the connect page", a
     .fill(await academy.emailedCode(learner.email));
 
   await expect(
-    page.getByRole("heading", { name: /^Connect VS Code to .+\?$/u }),
+    page.getByRole("heading", {
+      name: /^Connect VS Code or Antigravity to .+\?$/u,
+    }),
   ).toBeVisible();
   await expect(page).toHaveURL(/\/editor\/connect$/u);
 });
@@ -351,7 +357,7 @@ for (const next of [
     );
 
     await expect(
-      page.getByText("sign in again from the VeoLMS panel in your editor."),
+      page.getByRole("heading", { name: "This page cannot open here" }),
     ).toBeVisible();
     expect(new URL(page.url()).origin).toBe(WEB_URL);
   });

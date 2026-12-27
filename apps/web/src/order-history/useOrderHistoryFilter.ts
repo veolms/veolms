@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
-import type { OrderSortOrder } from "@veolms/contracts";
+import type { LearnerOrder, OrderSortOrder } from "@veolms/contracts";
+import { formatMoney } from "@veolms/contracts/commerce/money";
 import {
   DEFAULT_DEBOUNCE_DELAY_MS,
   useDebounceValue,
@@ -28,15 +29,30 @@ export interface UseOrderHistoryFilterReturn {
   totalPages: number;
   sortOrder: OrderSortOrder;
   toggleSortOrder: () => void;
-  selectedReceiptOrder: OrderHistoryItem | null;
-  setSelectedReceiptOrder: (order: OrderHistoryItem | null) => void;
   resetFilters: () => void;
   isLoading: boolean;
+  /** Nothing could be loaded; a failed refresh or next page keeps the list. */
   isError: boolean;
+  isFetchNextPageError: boolean;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   fetchNextPage: () => void;
   refetch: () => void;
+}
+
+/** A partial refund leaves the purchase with the buyer: not "Refunded". */
+function toHistoryItem(order: LearnerOrder): OrderHistoryItem {
+  const item = adaptOrderToOrderHistoryItem(order);
+  if (order.status !== "partially_refunded") return item;
+  return {
+    ...item,
+    statusLabel: "Partly refunded",
+    ...(order.refundedAmount
+      ? {
+          returnedNote: `${formatMoney(order.refundedAmount, { currency: order.currency || "INR" })} returned`,
+        }
+      : {}),
+  };
 }
 
 function getDateBounds(range: string): { from?: Date; to?: Date } {
@@ -73,8 +89,6 @@ export function useOrderHistoryFilter(
   const [paymentMethodFilter, setPaymentMethodFilterState] = useState("all");
   const [currentPage, setCurrentPageState] = useState(1);
   const [sortOrder, setSortOrder] = useState<OrderSortOrder>("desc");
-  const [selectedReceiptOrder, setSelectedReceiptOrder] =
-    useState<OrderHistoryItem | null>(null);
   const pageSize = 10;
 
   const dateBounds = useMemo(
@@ -96,6 +110,7 @@ export function useOrderHistoryFilter(
     data,
     isLoading,
     isError,
+    isFetchNextPageError,
     hasNextPage = false,
     isFetchingNextPage,
     fetchNextPage,
@@ -103,10 +118,7 @@ export function useOrderHistoryFilter(
   } = useMyOrders(queryParams);
 
   const ordersList = useMemo(
-    () =>
-      (data?.pages.flatMap((page) => page.orders) ?? []).map(
-        adaptOrderToOrderHistoryItem,
-      ),
+    () => (data?.pages.flatMap((page) => page.orders) ?? []).map(toHistoryItem),
     [data?.pages],
   );
 
@@ -180,11 +192,10 @@ export function useOrderHistoryFilter(
     totalPages,
     sortOrder,
     toggleSortOrder,
-    selectedReceiptOrder,
-    setSelectedReceiptOrder,
     resetFilters,
     isLoading,
-    isError,
+    isError: isError && !data,
+    isFetchNextPageError,
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,

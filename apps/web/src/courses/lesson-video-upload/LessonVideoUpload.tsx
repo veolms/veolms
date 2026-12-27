@@ -72,9 +72,19 @@ export interface LessonVideoUploadProps {
   videoNoun?: string;
   stackStatusBelow?: boolean;
   onPreviewFile?: (file: File | null) => void;
-  onMediaAttached: (
+  onMediaAttached?: (
     mediaAssetId: string,
   ) => void | boolean | Promise<void | boolean>;
+  /**
+   * Called once a video is ready (or accepted for background processing) when
+   * the parent page saves attachment later instead of committing at upload.
+   */
+  onMediaReady?: (mediaAssetId: string) => void;
+  /**
+   * What is still running that the parent does not hold yet: a file on its
+   * way up, or a processed one waiting to be handed over (a replacement).
+   */
+  onWorkChange?: (work: "uploading" | "processing" | null) => void;
   onProcessingComplete?: (mediaAssetId: string) => void | Promise<void>;
   /** Persist a lesson's first uploaded video before transcoding completes. */
   attachWhileProcessing?: boolean;
@@ -177,6 +187,8 @@ export const LessonVideoUpload = forwardRef<
     stackStatusBelow = false,
     onPreviewFile,
     onMediaAttached,
+    onMediaReady,
+    onWorkChange,
     attachWhileProcessing = false,
     onProcessingComplete,
     onThumbnailAvailable,
@@ -193,7 +205,6 @@ export const LessonVideoUpload = forwardRef<
   const kept = useKeptUpload(keeperKey);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const previousActiveElementRef = useRef<HTMLElement | null>(null);
   const mountedRef = useRef(true);
   const uploadedThisSessionRef = useRef(false);
   const committedMediaIdRef = useRef<string | null>(null);
@@ -205,6 +216,7 @@ export const LessonVideoUpload = forwardRef<
   const reconnectTimerRef = useRef<number | null>(null);
   const streamReconnectAttemptRef = useRef(0);
   const onMediaAttachedRef = useRef(onMediaAttached);
+  const onMediaReadyRef = useRef(onMediaReady);
   const onProcessingCompleteRef = useRef(onProcessingComplete);
   const onThumbnailAvailableRef = useRef(onThumbnailAvailable);
   const thumbnailNotifiedMediaIdRef = useRef<string | null>(null);
@@ -212,6 +224,10 @@ export const LessonVideoUpload = forwardRef<
   useEffect(() => {
     onMediaAttachedRef.current = onMediaAttached;
   }, [onMediaAttached]);
+
+  useEffect(() => {
+    onMediaReadyRef.current = onMediaReady;
+  }, [onMediaReady]);
 
   useEffect(() => {
     onProcessingCompleteRef.current = onProcessingComplete;
@@ -318,6 +334,30 @@ export const LessonVideoUpload = forwardRef<
   }, [hasVideoAtRisk]);
   useEffect(() => () => onActiveChangeRef.current?.(false), []);
 
+  const work =
+    phase === "uploading" || phase === "confirming"
+      ? "uploading"
+      : candidateMediaId && (phase === "transcoding" || phase === "ready")
+        ? "processing"
+        : null;
+  useEffect(() => {
+    onWorkChange?.(work);
+  }, [onWorkChange, work]);
+  // Gone (Leave, another lesson): nothing is running here any more.
+  useEffect(() => () => onWorkChange?.(null), [onWorkChange]);
+
+  /**
+   * How a sent video is attached: handed to the page (which saves it with
+   * Save), or attached to the lesson at once.
+   */
+  const attachVideo = useCallback((id: string) => {
+    if (onMediaReadyRef.current) {
+      onMediaReadyRef.current(id);
+      return true;
+    }
+    return onMediaAttachedRef.current?.(id) ?? true;
+  }, []);
+
   const commitCandidate = useCallback(
     async (candidateId: string) => {
       if (
@@ -330,7 +370,22 @@ export const LessonVideoUpload = forwardRef<
       committingMediaIdRef.current = candidateId;
       setAttachmentError(null);
       try {
-        const result = await onMediaAttachedRef.current(candidateId);
+        if (onMediaReadyRef.current) {
+          // The page attaches it with Save: the keeper has nothing left to do.
+          onMediaReadyRef.current(candidateId);
+          finishKeptUpload(keeperKey, candidateId);
+          committedMediaIdRef.current = candidateId;
+          setCandidateMediaId((current) =>
+            current === candidateId ? null : current,
+          );
+          replacementForMediaIdRef.current = null;
+          setSelectedFile(null);
+          uploadedThisSessionRef.current = false;
+          return;
+        }
+        const result = onMediaAttachedRef.current
+          ? await onMediaAttachedRef.current(candidateId)
+          : true;
         // Attached: the keeper has nothing left to do, even if this card
         // was closed while the lesson was being saved.
         if (result !== false) finishKeptUpload(keeperKey, candidateId);
@@ -642,6 +697,8 @@ export const LessonVideoUpload = forwardRef<
       if (
         unattached &&
         !hasKeptUpload(keeperKey) &&
+        !onMediaReadyRef.current &&
+        onMediaAttachedRef.current &&
         replacementForMediaIdRef.current === null &&
         committedMediaIdRef.current !== unattached &&
         committingMediaIdRef.current !== unattached
@@ -656,12 +713,12 @@ export const LessonVideoUpload = forwardRef<
   // This card is on screen: the keeper leaves attaching a sent video to it.
   // The way to attach stays current for when the card is gone.
   useEffect(
-    () => watchKeptUpload(keeperKey, (id) => onMediaAttachedRef.current(id)),
-    [keeperKey],
+    () => watchKeptUpload(keeperKey, (id) => attachVideo(id)),
+    [attachVideo, keeperKey],
   );
   useEffect(() => {
-    setKeptUploadAttach(keeperKey, (id) => onMediaAttachedRef.current(id));
-  }, [keeperKey, onMediaAttached]);
+    setKeptUploadAttach(keeperKey, (id) => attachVideo(id));
+  }, [attachVideo, keeperKey, onMediaAttached, onMediaReady]);
 
   useEffect(() => {
     // Keep a candidate while its attachment is in flight. A first lesson
@@ -724,9 +781,6 @@ export const LessonVideoUpload = forwardRef<
   useEffect(() => {
     if (!isOpen || typeof document === "undefined") return undefined;
 
-    previousActiveElementRef.current = document.activeElement as HTMLElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     document.body.classList.add("modal-open");
     document.body.setAttribute("data-modal-open", "true");
 
@@ -736,10 +790,8 @@ export const LessonVideoUpload = forwardRef<
 
     return () => {
       window.clearTimeout(focusTimer);
-      document.body.style.overflow = previousOverflow;
       document.body.classList.remove("modal-open");
       document.body.removeAttribute("data-modal-open");
-      previousActiveElementRef.current?.focus();
     };
   }, [isOpen]);
 
@@ -1181,11 +1233,12 @@ export const LessonVideoUpload = forwardRef<
           attachWhileProcessing &&
           (!mediaAssetId ||
             failedReplacementForMediaIdRef.current === mediaAssetId),
-        attach: (id) => onMediaAttachedRef.current(id),
+        attach: (id) => attachVideo(id),
       });
     },
     [
       activeMediaId,
+      attachVideo,
       attachWhileProcessing,
       keeperKey,
       mediaAssetId,
@@ -1425,17 +1478,17 @@ export const LessonVideoUpload = forwardRef<
     );
   };
 
-  // The same reading as the card's "Processing" badge, for the preview.
+  // For the preview: only while the server says the video is being
+  // processed. A lesson opened with a finished video has no status yet, and
+  // "not known" must not cover that video and its Play button.
   const processingNow =
     uploadStage === "processing" &&
+    (transcodeStatus === "queued" ||
+      transcodeStatus === "provisioning" ||
+      transcodeStatus === "processing") &&
     !isReplacingVideo &&
     !isPendingReplacement &&
-    !(
-      playbackReady ||
-      transcodeStatus === "ready" ||
-      transcodeStatus === "completed"
-    ) &&
-    !(transcodeStatus === "failed" || transcodeStatus === "cancelled") &&
+    !playbackReady &&
     !(isStreamError ? null : errorMessage);
   const processingSecondsLeft = useProcessingSecondsLeft(
     hasReceivedProgress ? transcodeProgress : null,
@@ -1596,7 +1649,7 @@ export const LessonVideoUpload = forwardRef<
                 <>
                   <CircleNotch
                     size={14}
-                    className="animate-spin text-(--accent)"
+                    className="animate-spin text-(--accent-ink,var(--accent))"
                   />
                   {kept.note ??
                     (kept.status === "confirming"
@@ -1631,7 +1684,7 @@ export const LessonVideoUpload = forwardRef<
                 {phase === "transcoding" && (
                   <CircleNotch
                     size={14}
-                    className="animate-spin text-(--accent)"
+                    className="animate-spin text-(--accent-ink,var(--accent))"
                   />
                 )}
                 {phase === "ready" && (
@@ -1731,11 +1784,12 @@ export const LessonVideoUpload = forwardRef<
               aria-busy={isBusy(phase)}
               data-modal-open="true"
               data-lesson-video-modal=""
+              onClose={closeModal}
             >
               <div className={MODAL_FRAME_CLASS}>
                 <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-2 sm:px-6 sm:pt-6 sm:pb-3">
                   <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-                    <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-[10px] border-none bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_22%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_10%,var(--canvas))_100%)] text-(--accent) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_12%,transparent))]">
+                    <div className="flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-[10px] border-none bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_22%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_10%,var(--canvas))_100%)] text-(--accent-ink,var(--accent)) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_12%,transparent))]">
                       <PlayCircle size={19} weight="fill" />
                     </div>
                     <div className="min-w-0">
@@ -2014,7 +2068,7 @@ function SelectVideoStage({
               }
             }}
           >
-            <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_20%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_8%,var(--canvas))_100%)] text-(--accent) shadow-[var(--card-compact-shadow,0_3px_8px_color-mix(in_srgb,var(--text)_12%,transparent))] sm:h-16 sm:w-16">
+            <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_20%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_8%,var(--canvas))_100%)] text-(--accent-ink,var(--accent)) shadow-[var(--card-compact-shadow,0_3px_8px_color-mix(in_srgb,var(--text)_12%,transparent))] sm:h-16 sm:w-16">
               <CloudArrowUp size={34} weight="duotone" />
             </div>
             <p className="m-0 mt-3 text-[calc(0.88rem*var(--le-scale,1))] font-semibold text-(--text) sm:mt-4 sm:text-[calc(0.92rem*var(--le-scale,1))]">
@@ -2024,7 +2078,7 @@ function SelectVideoStage({
             </p>
             <p className="m-0 mt-1 text-[calc(0.72rem*var(--le-scale,1))] font-medium text-(--muted) sm:text-[calc(0.74rem*var(--le-scale,1))]">
               <span>or </span>
-              <span className="text-(--accent) underline-offset-4 hover:underline">
+              <span className="text-(--accent-ink,var(--accent)) underline-offset-4 hover:underline">
                 click to browse
               </span>
             </p>
@@ -2213,7 +2267,7 @@ function TranscodingProgressStage({
         <button
           type="button"
           onClick={onReplaceFromYoutube}
-          className="cursor-pointer border-none bg-transparent px-1 text-[calc(0.74rem*var(--le-scale,1))] font-semibold text-(--accent) underline-offset-4 hover:underline"
+          className="cursor-pointer border-none bg-transparent px-1 text-[calc(0.74rem*var(--le-scale,1))] font-semibold text-(--accent-ink,var(--accent)) underline-offset-4 hover:underline"
         >
           Import a replacement from YouTube
         </button>
@@ -2296,7 +2350,7 @@ function VideoFileSummary({
       ? "bg-emerald-500/15 text-emerald-400 font-semibold shadow-[inset_0_1px_0_color-mix(in_srgb,white_12%,transparent),0_1px_3px_rgba(0,0,0,0.15)]"
       : badge === "Failed"
         ? "bg-red-500/15 text-red-400 font-semibold shadow-[inset_0_1px_0_color-mix(in_srgb,white_12%,transparent),0_1px_3px_rgba(0,0,0,0.15)]"
-        : "bg-(--accent-soft,rgba(113,72,255,0.16)) text-(--accent) font-semibold shadow-[inset_0_1px_0_color-mix(in_srgb,white_12%,transparent),0_1px_3px_rgba(0,0,0,0.15)]";
+        : "bg-(--accent-soft,rgba(113,72,255,0.16)) text-(--accent-ink,var(--accent)) font-semibold shadow-[inset_0_1px_0_color-mix(in_srgb,white_12%,transparent),0_1px_3px_rgba(0,0,0,0.15)]";
 
   return (
     <div
@@ -2406,7 +2460,7 @@ function VideoThumbnail({ file }: { file: File | null }) {
 
   if (!previewUrl) {
     return (
-      <div className="flex h-11 w-18 sm:h-12 sm:w-20 shrink-0 items-center justify-center rounded-[9px] border-none bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_18%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_8%,var(--canvas))_100%)] text-(--accent) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_10%,transparent))]">
+      <div className="flex h-11 w-18 sm:h-12 sm:w-20 shrink-0 items-center justify-center rounded-[9px] border-none bg-[linear-gradient(145deg,color-mix(in_srgb,var(--accent)_18%,var(--surface))_0%,color-mix(in_srgb,var(--accent)_8%,var(--canvas))_100%)] text-(--accent-ink,var(--accent)) shadow-[var(--card-compact-shadow,0_2px_6px_color-mix(in_srgb,var(--text)_10%,transparent))]">
         <FileVideo size={21} weight="duotone" />
       </div>
     );

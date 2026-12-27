@@ -917,8 +917,6 @@ function CourseEditorPage({
     triggerPublishSavedBriefly,
     publishOverallStatus,
   } = usePublishStatus({
-    isPreviewModalOpen,
-    setIsPreviewModalOpen,
     isSavingPublish,
   });
 
@@ -2459,6 +2457,7 @@ function CourseEditorPage({
                     ...ACCESS_RULES_PANEL,
                     node: (
                       <AccessRulesPanel
+                        linkedOnly={factPricing.linkedOnly}
                         accessRules={
                           // A length waiting for "Save access" is not live:
                           // the panel says what learners get now.

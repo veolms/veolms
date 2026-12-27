@@ -112,7 +112,7 @@
   justify-content: center;
   border-radius: min(var(--control-radius-structured, 8px), 8px);
   background: color-mix(in srgb, var(--accent) 15%, transparent);
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
 }
 
 .toast-notification__content {
@@ -165,7 +165,7 @@
 
 .toast-notification--warning .toast-notification__icon-wrap {
   background: color-mix(in srgb, #f59e0b 18%, transparent);
-  color: #f59e0b;
+  color: var(--warning);
 }
 
 .toast-notification__message {

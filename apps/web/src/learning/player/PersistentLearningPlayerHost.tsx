@@ -877,6 +877,7 @@ export function PersistentLearningPlayerHost({
       popover={mini ? "manual" : undefined}
       data-learning-persistent-player=""
       data-learning-mini-player={mini ? "" : undefined}
+      data-dark-surface={mini ? "" : undefined}
       data-mini-player-mode={mini ? miniPlayer.mode : undefined}
       {...(mini ? miniPlayer.gestureProps : {})}
     >

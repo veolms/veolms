@@ -388,7 +388,9 @@ export function SwipeableTabPanel<T extends string>({
       disposed = true;
       observer.disconnect();
     };
-  }, [activeTab]);
+    // `tabs` too: tabs that join the row late (Links, Student storage) move
+    // the open slide, and the first one was watched instead of it.
+  }, [activeTab, tabs]);
 
   useEffect(() => {
     const tabList = tabListRef.current;

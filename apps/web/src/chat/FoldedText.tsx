@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { closeCutCode } from "./MessageText";
+
 /** Longer texts show this much, then "Read more". */
 const LONG_TEXT_CHARS = 700;
 /** Not folded for only a few more characters. */
@@ -11,7 +13,10 @@ export function useFoldedText(text: string) {
   const collapsed = !expanded && text.length > LONG_TEXT_CHARS + FOLD_SLACK;
   return {
     shown: collapsed
-      ? text.slice(0, LONG_TEXT_CHARS).replace(/\s+\S*$/, "")
+      ? closeCutCode(
+          text.slice(0, LONG_TEXT_CHARS).replace(/\s+\S*$/, ""),
+          text,
+        )
       : text,
     collapsed,
     expand: () => setExpanded(true),

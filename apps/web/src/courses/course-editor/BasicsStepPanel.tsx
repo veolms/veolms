@@ -461,7 +461,7 @@ export function BasicsStepPanel({
                 <Info
                   size={15}
                   weight="fill"
-                  className="shrink-0 text-(--accent)"
+                  className="shrink-0 text-(--accent-ink,var(--accent))"
                 />
                 <span>Continue course creation by entering a course title</span>
                 <button
@@ -576,7 +576,7 @@ export function BasicsStepPanel({
                 <>
                   <CircleNotch
                     size={13}
-                    className="shrink-0 animate-spin text-(--accent)"
+                    className="shrink-0 animate-spin text-(--accent-ink,var(--accent))"
                   />
                   <span>Creating course…</span>
                 </>

@@ -21,8 +21,16 @@ const labStateSchema = z.object({
   syncedAt: z.string().nullable(),
   files: hashes,
   readOnly: hashes,
+  /** Whose work the folder holds; missing in a folder from an older version. */
+  account: z.string().optional(),
 });
 export type LabState = z.infer<typeof labStateSchema>;
+
+/** Whether a lab folder is for this account: one that names no owner, or nobody signed in, fits anyone. */
+export const isFor = (state: LabState, account: string | undefined): boolean =>
+  state.account === undefined ||
+  account === undefined ||
+  state.account === account;
 
 export const LAB_STATE_FILE = "lab.json";
 

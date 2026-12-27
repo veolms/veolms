@@ -3,13 +3,13 @@ import { basename, isAbsolute, join, relative } from "node:path";
 
 import * as vscode from "vscode";
 
-import { ApiError, wayOut, type Api } from "./api.ts";
+import { ApiError, wayOut, WrongAccountError, type Api } from "./api.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
 import type { LastOpened } from "./last-opened.ts";
 import { reason, type createLabSetup } from "./lab-setup.ts";
-import { readLabState } from "./lab-state.ts";
+import { isFor, readLabState } from "./lab-state.ts";
 import { createLabReader, LabFilesError } from "./lab-read.ts";
 import { createLabSync } from "./lab-sync.ts";
 import { createActiveTime } from "./active-time.ts";
@@ -46,7 +46,7 @@ import {
 } from "./tree-model.ts";
 
 export interface LabsDeps {
-  api: Pick<Api, "get" | "put">;
+  api: Pick<Api, "get" | "put" | "account">;
   /** The site the learner is on, when there is one and they are signed in to it. */
   signedInSite(): Promise<string | undefined>;
   model: Pick<TreeModel, "outline">;
@@ -405,32 +405,45 @@ export function createLabs(deps: LabsDeps) {
   /** Makes sure the lab is on disk and in line with its online draft; undefined when it cannot be had. */
   async function prepareLab(
     args: LabArgs,
+    /** The account it is for: with another one signed in, nothing is written or sent. */
+    asked?: string,
   ): Promise<{ folder: string; entryFile: string } | undefined> {
+    const account = asked ?? (await deps.who?.(args.site));
     const outline = await model.outline(args.site, args.courseId);
     const location = labLocations(outline).get(args.assignmentId);
     if (!location) return void showInfo(NO_LAB);
     const root = await pickRoot(args.site, args.courseId, {
       kind: "lab",
       ...args,
+      account,
     });
     if (!root) return undefined;
-    const made = await serial(() => setup.ensureLab(args.site, root, location));
+    const made = await serial(() =>
+      setup.ensureLab(args.site, root, location, account),
+    );
     // The known spelling of the folder, so Run and sync see one folder, not two.
     const folder = known.add(made.folder);
     const { entryFile, skipped } = made;
     updateRunnable();
     if (skipped.length) showInfo(`Skipped: ${skipped.join(", ")}`);
     // Newer online code is pulled (or asked about) before anything runs or opens.
-    await sync.check(folder, { wait: true }).catch(logSyncError);
+    await sync.check(folder, { wait: true, account }).catch(logSyncError);
     return { folder, entryFile };
   }
 
-  async function openLab(arg: LabArgs | LabRow): Promise<void> {
+  async function openLab(
+    arg: LabArgs | LabRow,
+    /** The account that asked, when the request outlived a window reload. */
+    asked?: string,
+  ): Promise<void> {
     try {
       const args = toLabArgs(arg);
-      const account = await deps.who?.(args.site);
-      const lab = await prepareLab(args);
+      const account = asked ?? (await deps.who?.(args.site));
+      const lab = await prepareLab(args, account);
       if (!lab) return;
+      // Somebody else signed in meanwhile: the lab is not opened for them.
+      const now = await deps.who?.(args.site);
+      if (account !== undefined && now !== undefined && now !== account) return;
       const state = await readLabState(lab.folder);
       await showLab(
         {
@@ -502,6 +515,8 @@ export function createLabs(deps: LabsDeps) {
         }
       }
     } catch (error) {
+      // A request that outlived a reload is dropped quietly for another account.
+      if (asked !== undefined && error instanceof WrongAccountError) return;
       fail(error);
     }
   }
@@ -670,6 +685,9 @@ export function createLabs(deps: LabsDeps) {
       currentEntry = join(lab.folder, state.entry);
       if (!folderOf(currentEntry, [lab.folder]))
         return showError("This lab's entry file is outside its folder.");
+      // The attempt counts for whoever is signed in, so the folder must be theirs.
+      if (!isFor(state, await deps.who?.(state.site)))
+        return showInfo("You switched accounts. Press the button again.");
       await runCheckNow.run(state, lab.folder);
     } catch (error) {
       if (error instanceof LabFilesError) showError(error.message);
@@ -756,9 +774,14 @@ export function createLabs(deps: LabsDeps) {
   /** The folder of the lab this site's lab has on this computer, if any. */
   async function folderOfLab(site: string | undefined, assignmentId: string) {
     await scanned;
+    const account = site && (await deps.who?.(site));
     for (const folder of known.list()) {
       const state = await readLabState(folder);
-      if (state?.assignmentId === assignmentId && state.site === site)
+      if (
+        state?.assignmentId === assignmentId &&
+        state.site === site &&
+        isFor(state, account)
+      )
         return folder;
     }
     return undefined;
@@ -786,7 +809,8 @@ export function createLabs(deps: LabsDeps) {
       node.kind === "section"
         ? downloadSectionOf(node.site, node.courseId, node.section.id)
         : Promise.resolve(),
-    openLab,
+    // One argument only: a list row's menu hands a command more than that.
+    openLab: (arg: LabArgs | LabRow) => openLab(arg),
     makeFolder,
     runFile,
     runCheck,
@@ -931,8 +955,12 @@ export function createLabs(deps: LabsDeps) {
         await vscode.commands.executeCommand(id("getStarted"));
       // Anything else is from an older version: taken above, and dropped.
       else if (action.kind === "lab") {
-        const { site, courseId, lessonId, assignmentId } = action;
-        await openLab({ site, courseId, lessonId, assignmentId });
+        const { site, courseId, lessonId, assignmentId, account } = action;
+        if (
+          account !== undefined &&
+          (await resumeSection({ site, account }, async (s) => deps.who?.(s)))
+        )
+          await openLab({ site, courseId, lessonId, assignmentId }, account);
       }
     },
     dispose: () => {

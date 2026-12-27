@@ -18,7 +18,7 @@ export function CouponsAccessDenied({
       <div
         className={`${surfaceClass} grid place-items-center p-10 text-center`}
       >
-        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <ShieldWarning size={24} weight="bold" />
         </span>
         <h2 className="mt-3 text-lg font-semibold">Access denied</h2>

@@ -1,5 +1,6 @@
 export * from "./auth/index.ts";
 export * from "./editor.ts";
+export * from "./restore.ts";
 export * from "./navigation.ts";
 export * from "./course/index.ts";
 export * from "./academy-brand.ts";
@@ -10,6 +11,7 @@ export * from "./learner-home.ts";
 export * from "./learner-home-plan.ts";
 export * from "./quotes.ts";
 export * from "./short-links.ts";
+export * from "./page-links.ts";
 export * from "./campaign-tracking.ts";
 export * from "./wishlist.ts";
 export * from "./whatsapp-marketing.ts";

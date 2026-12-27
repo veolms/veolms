@@ -60,6 +60,19 @@ export const OPTIONAL_NOTIFICATION_GROUPS = {
   marketing: ["marketing.email"],
 } as const;
 
+/**
+ * The only notifications sent during quiet hours: someone may be in the
+ * account, or the account was shut. Everything else waits for the morning.
+ */
+export const QUIET_HOURS_URGENT_TYPES: readonly string[] = [
+  "auth.account_deactivated",
+  "auth.mfa_enabled",
+  "auth.passkey_added",
+  "auth.session_revoked",
+  "drm.watch_warning",
+  "moderation.user_suspended",
+];
+
 export type OptionalNotificationGroup =
   keyof typeof OPTIONAL_NOTIFICATION_GROUPS;
 

@@ -1,4 +1,4 @@
-import type { ColumnType, Generated } from "kysely";
+import type { ColumnType, Generated, JSONColumnType } from "kysely";
 
 /** Task tables (migration 20261219100000-create-tasks). */
 
@@ -66,6 +66,14 @@ export interface TaskTable {
   updated_at: Generated<Date>;
 }
 
+/** Who had a task and how it came to them; `forwardedAt` is an ISO time. */
+export interface TaskGiving {
+  assigneeId: string | null;
+  assignedBy: string | null;
+  forwardedBy: string | null;
+  forwardedAt: string | null;
+}
+
 /** What happened to a task, oldest first. */
 export interface TaskEventTable {
   id: Generated<string>;
@@ -75,6 +83,12 @@ export interface TaskEventTable {
   /** Status words, a person's name, a title or a day, as shown. */
   from_value: string | null;
   to_value: string | null;
+  /** Assigned and forwarded events: as it stood before. Read only for Undo. */
+  was: JSONColumnType<
+    TaskGiving | null,
+    string | null | undefined,
+    string | null
+  >;
   created_at: Generated<Date>;
 }
 

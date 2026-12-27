@@ -35,7 +35,9 @@ export function QuizDeliveryRules({
     >
       <div
         className={
-          compact ? "grid gap-2.5" : "grid gap-2.5 sm:gap-3 sm:grid-cols-3"
+          compact
+            ? "grid gap-2.5"
+            : "grid gap-2.5 sm:gap-3 sm:grid-cols-3 @max-2xl/quiz-panel:grid-cols-1"
         }
       >
         <label className="block">
@@ -51,7 +53,11 @@ export function QuizDeliveryRules({
               authoring.setPassPercentage(Number(event.target.value));
               authoring.scheduleAutoSaveAssignment();
             }}
-            onBlur={authoring.flushAssignmentPersistence}
+            onBlur={
+              authoring.saveMode === "page"
+                ? undefined
+                : authoring.flushAssignmentPersistence
+            }
             className={`${inputClass} w-full !h-9.5 sm:!h-10`}
           />
         </label>
@@ -68,7 +74,11 @@ export function QuizDeliveryRules({
               authoring.setMaxAttempts(Number(event.target.value));
               authoring.scheduleAutoSaveAssignment();
             }}
-            onBlur={authoring.flushAssignmentPersistence}
+            onBlur={
+              authoring.saveMode === "page"
+                ? undefined
+                : authoring.flushAssignmentPersistence
+            }
             className={`${inputClass} w-full !h-9.5 sm:!h-10`}
           />
         </label>
@@ -85,7 +95,11 @@ export function QuizDeliveryRules({
               authoring.setTimeLimitMinutes(Number(event.target.value));
               authoring.scheduleAutoSaveAssignment();
             }}
-            onBlur={authoring.flushAssignmentPersistence}
+            onBlur={
+              authoring.saveMode === "page"
+                ? undefined
+                : authoring.flushAssignmentPersistence
+            }
             className={`${inputClass} w-full !h-9.5 sm:!h-10`}
           />
         </label>
@@ -337,7 +351,9 @@ export function QuizMoreRules({
 
       <div
         className={
-          compact ? "grid gap-2.5" : "grid gap-2.5 sm:gap-3 sm:grid-cols-2"
+          compact
+            ? "grid gap-2.5"
+            : "grid gap-2.5 sm:gap-3 sm:grid-cols-2 @max-2xl/quiz-panel:grid-cols-1"
         }
       >
         <div>

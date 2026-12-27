@@ -54,7 +54,7 @@ export function ChatToggle({
       onClick={() => onChange(!checked)}
       className={cn(
         "relative h-6 w-10.5 shrink-0 cursor-pointer rounded-full border-0 transition-colors disabled:cursor-default disabled:opacity-50",
-        checked ? "bg-(--accent)" : "bg-(--chat-line-strong)",
+        checked ? "bg-(--accent)" : "bg-(--switch-off-track)",
       )}
     >
       <span

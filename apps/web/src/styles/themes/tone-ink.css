@@ -1,0 +1,183 @@
+/* The colour words and icons take from a fixed Tailwind shade
+   (`text-emerald-400`, `text-rose-500`, ...), made readable in every theme.
+   Only `text-*` utilities read these (the `--text-color-*` namespace), so
+   fills, tints and borders keep their shade.
+
+   Light themes: a 400 to 700 shade is pale on white, so it is drawn with the
+   hue's 800 (4.5:1 on a 15% tint of itself over every light surface). Dark
+   themes: the pale 400 stays; the deeper shades are lifted, because 500 is
+   under 4.5:1 on the lighter dark surfaces.
+
+   A surface that is dark in every theme marks itself `data-dark-surface`,
+   so the light values do not reach it.
+
+   Shades 100 to 300 are left alone: they are words on filled or dark
+   surfaces. Add a line here when a new hue or shade is used as text. */
+
+@theme {
+  --text-color-amber-400: var(--color-amber-400);
+  --text-color-amber-500: var(--color-amber-500);
+  --text-color-amber-600: var(--color-amber-600);
+  --text-color-amber-700: var(--color-amber-700);
+  --text-color-blue-400: var(--color-blue-400);
+  --text-color-blue-500: var(--color-blue-500);
+  --text-color-blue-700: var(--color-blue-700);
+  --text-color-cyan-400: var(--color-cyan-400);
+  --text-color-emerald-400: var(--color-emerald-400);
+  --text-color-emerald-500: var(--color-emerald-500);
+  --text-color-emerald-600: var(--color-emerald-600);
+  --text-color-emerald-700: var(--color-emerald-700);
+  --text-color-green-400: var(--color-green-400);
+  --text-color-indigo-400: var(--color-indigo-400);
+  --text-color-neutral-500: var(--color-neutral-500);
+  --text-color-orange-400: var(--color-orange-400);
+  --text-color-orange-500: var(--color-orange-500);
+  --text-color-pink-500: var(--color-pink-500);
+  --text-color-purple-500: var(--color-purple-500);
+  --text-color-purple-700: var(--color-purple-700);
+  --text-color-red-400: var(--color-red-400);
+  --text-color-red-500: var(--color-red-500);
+  --text-color-red-600: var(--color-red-600);
+  --text-color-rose-400: var(--color-rose-400);
+  --text-color-rose-500: var(--color-rose-500);
+  --text-color-rose-600: var(--color-rose-600);
+  --text-color-rose-700: var(--color-rose-700);
+  --text-color-sky-400: var(--color-sky-400);
+  --text-color-sky-500: var(--color-sky-500);
+  --text-color-sky-600: var(--color-sky-600);
+  --text-color-sky-700: var(--color-sky-700);
+  --text-color-teal-500: var(--color-teal-500);
+  --text-color-teal-700: var(--color-teal-700);
+  --text-color-violet-400: var(--color-violet-400);
+  --text-color-violet-500: var(--color-violet-500);
+  --text-color-violet-600: var(--color-violet-600);
+  --text-color-violet-700: var(--color-violet-700);
+  --text-color-zinc-400: var(--color-zinc-400);
+}
+
+:root[data-theme="light"] {
+  --text-color-amber-400: var(--color-amber-800);
+  --text-color-amber-500: var(--color-amber-800);
+  --text-color-amber-600: var(--color-amber-800);
+  --text-color-amber-700: var(--color-amber-800);
+  --text-color-blue-400: var(--color-blue-800);
+  --text-color-blue-500: var(--color-blue-800);
+  --text-color-blue-700: var(--color-blue-800);
+  --text-color-cyan-400: var(--color-cyan-800);
+  --text-color-emerald-400: var(--color-emerald-800);
+  --text-color-emerald-500: var(--color-emerald-800);
+  --text-color-emerald-600: var(--color-emerald-800);
+  --text-color-emerald-700: var(--color-emerald-800);
+  --text-color-green-400: var(--color-green-800);
+  --text-color-indigo-400: var(--color-indigo-800);
+  --text-color-neutral-500: var(--color-neutral-600);
+  --text-color-orange-400: var(--color-orange-800);
+  --text-color-orange-500: var(--color-orange-800);
+  --text-color-pink-500: var(--color-pink-800);
+  --text-color-purple-500: var(--color-purple-800);
+  --text-color-purple-700: var(--color-purple-800);
+  --text-color-red-400: var(--color-red-800);
+  --text-color-red-500: var(--color-red-800);
+  --text-color-red-600: var(--color-red-800);
+  --text-color-rose-400: var(--color-rose-800);
+  --text-color-rose-500: var(--color-rose-800);
+  --text-color-rose-600: var(--color-rose-800);
+  --text-color-rose-700: var(--color-rose-800);
+  --text-color-sky-400: var(--color-sky-800);
+  --text-color-sky-500: var(--color-sky-800);
+  --text-color-sky-600: var(--color-sky-800);
+  --text-color-sky-700: var(--color-sky-800);
+  --text-color-teal-500: var(--color-teal-800);
+  --text-color-teal-700: var(--color-teal-800);
+  --text-color-violet-400: var(--color-violet-800);
+  --text-color-violet-500: var(--color-violet-800);
+  --text-color-violet-600: var(--color-violet-800);
+  --text-color-violet-700: var(--color-violet-800);
+  --text-color-zinc-400: var(--color-zinc-600);
+}
+
+:root:not([data-theme="light"]),
+:root[data-theme="light"] [data-dark-surface] {
+  --text-color-amber-400: var(--color-amber-400);
+  --text-color-amber-500: var(--color-amber-400);
+  --text-color-amber-600: var(--color-amber-600);
+  --text-color-amber-700: var(--color-amber-700);
+  --text-color-blue-400: color-mix(
+    in srgb,
+    var(--color-blue-300) 65%,
+    var(--color-blue-400)
+  );
+  --text-color-blue-500: color-mix(
+    in srgb,
+    var(--color-blue-300) 65%,
+    var(--color-blue-400)
+  );
+  --text-color-blue-700: var(--color-blue-700);
+  --text-color-cyan-400: var(--color-cyan-400);
+  --text-color-emerald-400: var(--color-emerald-400);
+  --text-color-emerald-500: var(--color-emerald-400);
+  --text-color-emerald-600: var(--color-emerald-600);
+  --text-color-emerald-700: var(--color-emerald-700);
+  --text-color-green-400: var(--color-green-400);
+  --text-color-indigo-400: color-mix(
+    in srgb,
+    var(--color-indigo-300) 65%,
+    var(--color-indigo-400)
+  );
+  --text-color-neutral-500: var(--color-neutral-300);
+  --text-color-orange-400: var(--color-orange-400);
+  --text-color-orange-500: var(--color-orange-400);
+  --text-color-pink-500: color-mix(
+    in srgb,
+    var(--color-pink-300) 65%,
+    var(--color-pink-400)
+  );
+  --text-color-purple-500: color-mix(
+    in srgb,
+    var(--color-purple-300) 65%,
+    var(--color-purple-400)
+  );
+  --text-color-purple-700: var(--color-purple-700);
+  --text-color-red-400: color-mix(
+    in srgb,
+    var(--color-red-300) 65%,
+    var(--color-red-400)
+  );
+  --text-color-red-500: color-mix(
+    in srgb,
+    var(--color-red-300) 65%,
+    var(--color-red-400)
+  );
+  --text-color-red-600: var(--color-red-600);
+  --text-color-rose-400: color-mix(
+    in srgb,
+    var(--color-rose-300) 65%,
+    var(--color-rose-400)
+  );
+  --text-color-rose-500: color-mix(
+    in srgb,
+    var(--color-rose-300) 65%,
+    var(--color-rose-400)
+  );
+  --text-color-rose-600: var(--color-rose-600);
+  --text-color-rose-700: var(--color-rose-700);
+  --text-color-sky-400: var(--color-sky-400);
+  --text-color-sky-500: var(--color-sky-400);
+  --text-color-sky-600: var(--color-sky-600);
+  --text-color-sky-700: var(--color-sky-700);
+  --text-color-teal-500: var(--color-teal-400);
+  --text-color-teal-700: var(--color-teal-700);
+  --text-color-violet-400: color-mix(
+    in srgb,
+    var(--color-violet-300) 65%,
+    var(--color-violet-400)
+  );
+  --text-color-violet-500: color-mix(
+    in srgb,
+    var(--color-violet-300) 65%,
+    var(--color-violet-400)
+  );
+  --text-color-violet-600: var(--color-violet-600);
+  --text-color-violet-700: var(--color-violet-700);
+  --text-color-zinc-400: var(--color-zinc-300);
+}

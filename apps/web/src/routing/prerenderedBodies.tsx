@@ -35,10 +35,18 @@ export function definePrerenderedBody<Module, Props extends object>(
   let loaded: ComponentType<Props> | null = null;
   let pending: Promise<ComponentType<Props>> | null = null;
   const preload = () => {
-    pending ??= load().then((module) => {
-      loaded = pick(module);
-      return loaded;
-    });
+    pending ??= load().then(
+      (module) => {
+        loaded = pick(module);
+        return loaded;
+      },
+      (error: unknown) => {
+        // Not remembered: a load ahead of need that failed without a
+        // connection would otherwise fail the page opened later, too.
+        pending = null;
+        throw error;
+      },
+    );
     return pending;
   };
   const Lazy = lazy(() =>
@@ -209,6 +217,20 @@ export function preloadPrerenderedBodies(): Promise<unknown> | null {
     documentPreloads(LEARNING_PLAYER_HOST_CHUNK_URL_PLACEHOLDER)
   ) {
     pending.push(persistentLearningPlayerHostBody.preload());
+  }
+  // Settings is a lazy route body with no prerendered preload placeholder;
+  // in development the document is not prerendered at all. Start its page
+  // (and signed-in sections) with hydration instead of waiting for the
+  // shell and session check to render the route first.
+  const isDevelopmentSettingsPage =
+    import.meta.env.DEV &&
+    (window.location.pathname === "/settings" ||
+      window.location.pathname.startsWith("/settings/"));
+  if (isDevelopmentSettingsPage) {
+    // Start loading the page without delaying hydration on it. A detached
+    // preload must still consume its own failure so it never emits an
+    // unhandled rejection if the route has not consumed it yet.
+    void settingsPageBody.preload().catch(() => undefined);
   }
   return pending.length ? Promise.all(pending) : null;
 }

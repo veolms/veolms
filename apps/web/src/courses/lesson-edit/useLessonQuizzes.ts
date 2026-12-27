@@ -1,3 +1,4 @@
+import { usePageSave } from "../../editing/save";
 import { useCourseQuizAssignments, useQuiz } from "../../services/quizzes";
 import { useSavedNoteLinks } from "./useSavedNoteLinks";
 
@@ -35,8 +36,14 @@ export function useLessonQuizzes(
     enabled,
     refetchOnWindowFocus: enabled,
   });
+  // A quiz waiting to be deleted (or taken off the lesson) at Save stays
+  // hidden, whatever a refetch of the assignments brings back.
+  const { queuedDeletes } = usePageSave();
   const assignment = assignments.data?.find(
-    (item) => item.lessonId === lessonId,
+    (item) =>
+      item.lessonId === lessonId &&
+      !queuedDeletes.has(`quiz:${item.quizId}`) &&
+      !queuedDeletes.has(`quiz-detach:${item.id}`),
   );
   const lessonQuiz = useQuiz(assignment?.quizId, { enabled });
   // The note's quizzes, from the one answer the whole page counts with.
@@ -67,6 +74,7 @@ export function useLessonQuizzes(
     const entry = note.links?.quizzes.find((item) => item.quizId === quizId);
     // A deleted quiz cannot be opened: the note says so where it was.
     if (entry?.problem === "deleted") continue;
+    if (queuedDeletes.has(`quiz:${quizId}`)) continue;
     items.push({
       quizId,
       title: entry?.title ?? "Quiz",

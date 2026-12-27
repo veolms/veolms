@@ -94,6 +94,7 @@ export default function MfaSetupRoute() {
           onDone={finish}
           onError={setError}
           onClearError={() => setError(null)}
+          onSignOut={() => navigate("/logout", { replace: true })}
         />
       )}
     </section>

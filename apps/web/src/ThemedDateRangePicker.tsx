@@ -25,6 +25,7 @@ import {
   pickerTriggerIdleClassName,
   pickerTriggerOpenClassName,
 } from "./ThemedDateTimePicker";
+import { dropClickOnListRow } from "./lib/pressOnListRow";
 
 /** Two calendar days, `YYYY-MM-DD`, the first not after the last. */
 export interface DateRangeValue {
@@ -78,7 +79,7 @@ function shiftMonth(year: number, month: number, by: number) {
 
 /** A month title: opens the month and year chooser. */
 const monthTitleClassName =
-  "inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold tracking-tight text-(--text) transition-colors hover:bg-(--accent)/15 hover:text-(--accent) sm:text-sm";
+  "inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold tracking-tight text-(--text) transition-colors hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent)) sm:text-sm";
 
 /** A month or a year in the chooser, drawn as the day cells are. */
 function chooserCellClassName(selected: boolean, blocked: boolean): string {
@@ -88,7 +89,7 @@ function chooserCellClassName(selected: boolean, blocked: boolean): string {
       ? "cursor-not-allowed text-(--muted)/25"
       : selected
         ? "cursor-pointer bg-(--accent) font-bold text-(--on-accent-glyph,#000) shadow-xs"
-        : "cursor-pointer text-(--text) hover:bg-(--accent)/15 hover:text-(--accent)",
+        : "cursor-pointer text-(--text) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent))",
   );
 }
 
@@ -340,6 +341,7 @@ export function ThemedDateRangePicker({
       ) {
         return;
       }
+      dropClickOnListRow(event);
       closePicker();
     };
     const reposition = () => setPosition(calculatePosition(monthsShown));
@@ -347,10 +349,20 @@ export function ThemedDateRangePicker({
       if (contentRef.current?.contains(event.target as Node)) return;
       closePicker();
     };
+    // Escape closes the calendar only, wherever the focus is: it stays on
+    // the field as the calendar opens.
+    const handleEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePicker(true);
+    };
+    document.addEventListener("keydown", handleEscape, true);
     document.addEventListener("pointerdown", closeFromOutside, true);
     window.addEventListener("resize", reposition);
     window.addEventListener("scroll", closeOnScroll, true);
     return () => {
+      document.removeEventListener("keydown", handleEscape, true);
       document.removeEventListener("pointerdown", closeFromOutside, true);
       window.removeEventListener("resize", reposition);
       window.removeEventListener("scroll", closeOnScroll, true);
@@ -418,14 +430,6 @@ export function ThemedDateRangePicker({
     }
   };
 
-  const handleContentKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      closePicker(true);
-    }
-  };
-
   const months = Array.from({ length: monthsShown }, (_, index) =>
     shiftMonth(view.year, view.month, index),
   );
@@ -452,7 +456,7 @@ export function ThemedDateRangePicker({
         <CalendarBlank
           size={16}
           weight="duotone"
-          className="shrink-0 text-(--accent)"
+          className="shrink-0 text-(--accent-ink,var(--accent))"
         />
       </button>
 
@@ -464,7 +468,6 @@ export function ThemedDateRangePicker({
             role="dialog"
             aria-label={ariaLabel}
             aria-modal="true"
-            onKeyDown={handleContentKeyDown}
             style={
               {
                 position: "fixed",
@@ -473,7 +476,8 @@ export function ThemedDateRangePicker({
                 bottom: position.bottom,
                 width: position.width,
                 boxSizing: "border-box",
-                zIndex: 700,
+                // The menus' layer: above every pop-up.
+                zIndex: 1600,
               } as CSSProperties
             }
             className={pickerContentClassName}
@@ -598,10 +602,10 @@ export function ThemedDateRangePicker({
                                         : isEdge
                                           ? "z-1 cursor-pointer bg-(--accent) font-bold text-(--on-accent-glyph,#000) shadow-xs"
                                           : inBand
-                                            ? "cursor-pointer font-medium text-(--text) hover:bg-(--accent)/20 hover:text-(--accent)"
+                                            ? "cursor-pointer font-medium text-(--text) hover:bg-(--accent)/20 hover:text-(--accent-ink,var(--accent))"
                                             : key === today
-                                              ? "cursor-pointer border border-(--accent)/70 font-semibold text-(--accent)"
-                                              : "cursor-pointer font-medium text-(--text) hover:bg-(--accent)/15 hover:text-(--accent)",
+                                              ? "cursor-pointer border border-(--accent)/70 font-semibold text-(--accent-ink,var(--accent))"
+                                              : "cursor-pointer font-medium text-(--text) hover:bg-(--accent)/15 hover:text-(--accent-ink,var(--accent))",
                                     )}
                                   >
                                     {cell.day}

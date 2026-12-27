@@ -221,7 +221,7 @@ export function TicketProperties({
                 </span>
                 <Link
                   to="/team"
-                  className="font-semibold text-(--accent) hover:underline"
+                  className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
                 >
                   Manage team
                 </Link>

@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import type { ReactNode, Ref } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import { deepGroundClasses } from "../components/ElevatedCard";
 import { LongScrollElasticScroller } from "../components/elastic-scroller";
 import { usePageScrollportRef } from "../components/elastic-scroller/pageScrollport";
@@ -57,6 +57,9 @@ export interface ShellMainFrameProps {
   }) => ReactNode;
   routeContentHeld: boolean;
   compactNavigation: boolean;
+  /** The open section's colour in the menu; its lists are marked with it
+   * (see `item-look`). */
+  itemTone: string;
 }
 
 export function ShellMainFrame({
@@ -77,13 +80,17 @@ export function ShellMainFrame({
   renderPageContent,
   routeContentHeld,
   compactNavigation,
+  itemTone,
 }: ShellMainFrameProps) {
   // On a phone the document scrolls, not the main box (see
   // `usePageScrollportRef`); the control is set up again when that changes.
   const pageScrollportRef = usePageScrollportRef(mainScrollportRef);
   // prettier-ignore
   return (
-    <div className="courses-main-frame">
+    <div
+      className="courses-main-frame"
+      style={{ "--item-tone": itemTone } as CSSProperties}
+    >
       <main
         id="courses-main-scrollport"
         ref={mainScrollportRef}

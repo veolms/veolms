@@ -24,6 +24,7 @@ import {
   DIRECT_BLOCKED_REASON,
   type DraftChatPerson,
 } from "./useStartDirectChat";
+import { LoadError } from "../components/LoadError";
 
 const EMPTY_THREAD: ChatThread = {
   messages: [],
@@ -202,7 +203,7 @@ export function DraftConversation({
       ? lastSeenLabel(presence.lastSeenAt)
       : "click here for contact info";
   const blocked = startingVeo ? null : (card.data?.messageBlocked ?? null);
-  const failed = !startingVeo && card.isError;
+  const failed = !startingVeo && card.isError && !card.data;
 
   async function send(body: string): Promise<boolean> {
     if (startingVeo) {
@@ -274,8 +275,14 @@ export function DraftConversation({
       <div className="relative flex min-h-0 flex-1 flex-col [background:var(--chat-wall,var(--chat-bg))]">
         <div className="chat-wallpaper" aria-hidden="true" />
         {failed ? (
-          <div className="relative flex flex-1 items-center justify-center p-6 text-center text-(--muted)">
-            {getApiError(card.error).message}
+          <div className="relative flex flex-1 items-center justify-center">
+            <LoadError
+              compact
+              subject="this chat"
+              error={card.error}
+              retrying={card.isFetching}
+              onRetry={() => void card.refetch()}
+            />
           </div>
         ) : (
           <MessageList

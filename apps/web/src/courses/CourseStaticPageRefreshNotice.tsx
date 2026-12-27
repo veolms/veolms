@@ -45,7 +45,7 @@ export function CourseStaticPageRefreshNotice({
             href={status.runUrl}
             target="_blank"
             rel="noreferrer"
-            className="text-(--accent) underline"
+            className="text-(--accent-ink,var(--accent)) underline"
           >
             View deployment
           </a>
