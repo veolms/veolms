@@ -4,7 +4,15 @@ import {
   optionalNotificationGroupOf,
   pushRouteFor,
 } from "@veolms/contracts";
-import { escapeHtml, type EmailContent } from "@veolms/services/email";
+import {
+  emailColors,
+  escapeHtml,
+  heading,
+  layout,
+  paragraph,
+  smallPrint,
+  type EmailContent,
+} from "@veolms/services/email";
 
 import { config } from "../../config.ts";
 import { clampText } from "../../lib/text.ts";
@@ -116,23 +124,32 @@ export function buildNotificationDigestEmail(
     .map((item, index) => {
       const link = absoluteWebUrl(item.deepLink);
       const title = escapeHtml(item.title);
-      const heading = link
-        ? `<a href="${escapeHtml(link)}" style="color:#111;text-decoration:none;">${title}</a>`
+      const linked = link
+        ? `<a href="${escapeHtml(link)}" style="color:${emailColors.text};text-decoration:none">${title}</a>`
         : title;
-      return `<li style="margin:0 0 18px;"><p style="margin:0 0 4px;font-weight:700;font-size:15px;line-height:22px;">${heading}</p><p style="margin:0;font-size:14px;line-height:21px;color:#444;white-space:pre-line;">${escapeHtml(item.body)}</p></li>`;
+      return `<li style="margin:0 0 18px;color:${emailColors.muted}"><p style="margin:0 0 4px;font-weight:700;font-size:15px;line-height:22px;color:${emailColors.text}">${linked}</p><p style="margin:0;font-size:14px;line-height:21px;color:${emailColors.muted};white-space:pre-line">${escapeHtml(item.body)}</p></li>`;
     })
     .join("");
-  const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(subject)}</title></head>
-<body style="margin:0;padding:24px;background:#f6f7f9;color:#222;font-family:system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;">
-<main style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px 24px;">
-<p style="margin:0 0 6px;font-size:13px;color:#666;">${escapeHtml(academy)}</p>
-<h1 style="margin:0 0 16px;font-size:22px;line-height:28px;">${escapeHtml(subject)}</h1>
-<p style="margin:0 0 20px;font-size:15px;line-height:22px;color:#444;">You set quiet hours. Here is what arrived while they were on.</p>
-<ol style="margin:0;padding-left:20px;">${itemHtml}</ol>
-${unsubscribe ? `<p style="margin:24px 0 0;font-size:12px;line-height:18px;color:#777;"><a href="${escapeHtml(unsubscribe.url)}" style="color:#777;">Unsubscribe from these emails</a></p>` : `<p style="margin:24px 0 0;font-size:12px;line-height:18px;color:#777;">Manage which notifications you receive in your <a href="${escapeHtml(settings)}" style="color:#777;">notification settings</a>.</p>`}
-</main>
-</body></html>`;
+  const footerLink = (url: string, label: string) =>
+    `<a href="${escapeHtml(url)}" style="color:${emailColors.faint}">${label}</a>`;
+  const html = layout({
+    academyName: academy,
+    logoUrl: brand?.logoUrl ?? null,
+    title: subject,
+    preheader: "You set quiet hours. Here is what arrived while they were on.",
+    bodyHtml: [
+      heading(subject),
+      paragraph(
+        "You set quiet hours. Here is what arrived while they were on.",
+      ),
+      `<ol style="margin:20px 0 0;padding-left:20px">${itemHtml}</ol>`,
+    ].join(""),
+    footer: smallPrint(
+      unsubscribe
+        ? footerLink(unsubscribe.url, "Unsubscribe from these emails")
+        : `Manage which notifications you receive in your ${footerLink(settings, "notification settings")}.`,
+    ),
+  });
 
   return {
     subject,

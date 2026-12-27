@@ -36,3 +36,12 @@ export {
   marketingLinkAt,
   type MarketingEmailInput,
 } from "./marketing-email.templates.ts";
+export {
+  button,
+  colors as emailColors,
+  divider,
+  heading,
+  layout,
+  paragraph,
+  smallPrint,
+} from "./email.layout.ts";

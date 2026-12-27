@@ -204,7 +204,7 @@ export function withUnsubscribeFooter(
   url: string | null,
 ): EmailContent {
   if (!url) return content;
-  const link = `<p style="margin-top: 8px; font-size: 12px; color: #777;"><a href="${escapeHtml(url)}" style="color: #777;">Unsubscribe from these emails</a></p>`;
+  const link = `<p style="margin: 8px 16px; font-size: 12px; text-align: center; color: #777;"><a href="${escapeHtml(url)}" style="color: #777;">Unsubscribe from these emails</a></p>`;
   const closing = ["</body>", "</div>"]
     .map((tag) => ({ tag, index: content.html.lastIndexOf(tag) }))
     .find((candidate) => candidate.index !== -1);
