@@ -1423,10 +1423,13 @@ export class LiveRoomController {
       .on(RoomEvent.ParticipantDisconnected, (participant) => {
         const { userId } = participantInfo(participant);
         // Their hand and request stay while another of their devices does.
-        const stillHere = this.remotes.some(
-          (other) =>
-            other !== participant && participantInfo(other).userId === userId,
-        );
+        // This device counts too: `remotes` leaves it out.
+        const stillHere =
+          userId === this.self.userId ||
+          this.remotes.some(
+            (other) =>
+              other !== participant && participantInfo(other).userId === userId,
+          );
         if (!stillHere) {
           this.hands.delete(userId);
           this.asks.delete(userId);
