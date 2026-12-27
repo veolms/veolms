@@ -1,6 +1,6 @@
 /**
- * Files added while editing a comment, through the real API: they join the
- * comment beside those it already has, and a file that cannot be added is
+ * Files added while editing a comment or a reply, through the real API: they
+ * join it beside those it already has, and a file that cannot be added is
  * refused with the whole edit instead of being left out without a word.
  */
 import assert from "node:assert/strict";
@@ -108,4 +108,40 @@ test("someone else's file, or one in another comment, refuses the whole edit", a
   const shown = await ana.client.get<Thread>(`/v1/threads/${comment.id}`);
   assert.equal(shown.body.data!.content, "My plan");
   assert.deepEqual(shown.body.data!.attachments, []);
+});
+
+test("a file added in a reply's edit joins it, and one that cannot be added refuses the edit", async () => {
+  const comment = await postComment(ana.client, []);
+  const first = await uploadedFile(ana.userId, "first.txt");
+  const posted = await ana.client.post<Thread>(
+    `/v1/threads/${comment.id}/replies`,
+    { content: "My answer", attachmentIds: [first] },
+  );
+  assert.equal(posted.status, 201, JSON.stringify(posted.body));
+  const reply = `/v1/replies/${posted.body.data!.id}`;
+  const second = await uploadedFile(ana.userId, "second.txt");
+
+  // Sent twice, as a request whose answer was lost is.
+  for (let sent = 0; sent < 2; sent += 1) {
+    const edited = await ana.client.patch<Thread>(reply, {
+      content: "My answer, corrected",
+      attachmentIds: [second],
+    });
+    assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    assert.deepEqual(namesOf(edited.body.data!), ["first.txt", "second.txt"]);
+  }
+
+  const bens = await uploadedFile(ben.userId, "bens.txt");
+  const refused = await ana.client.patch(reply, {
+    content: "Not saved",
+    attachmentIds: [bens],
+  });
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
+
+  const shown = await ana.client.get<{ replies: Thread[] }>(
+    `/v1/threads/${comment.id}/replies`,
+  );
+  const [saved] = shown.body.data!.replies;
+  assert.equal(saved!.content, "My answer, corrected");
+  assert.deepEqual(namesOf(saved!), ["first.txt", "second.txt"]);
 });

@@ -30,6 +30,7 @@ import {
 } from "./optimistic-edit-coordinator";
 import { updateOptimisticEditInCaches } from "./edit-cache-updaters";
 import {
+  revokeLocalAttachmentPreview,
   toInteractionAttachment,
   type LocalComposerAttachment,
 } from "./attachment-model";
@@ -140,6 +141,12 @@ async function withUploadedAttachments<
       ...uploaded.map((attachment) => attachment.id),
     ],
   };
+}
+
+/** A saved edit shows the server's files: the local previews can go. */
+function releaseSentPreviews(variables: object): void {
+  const { __localAttachments = [] } = variables as LocalAttachmentEditMeta;
+  __localAttachments.forEach(revokeLocalAttachmentPreview);
 }
 
 type CreateThreadMutationInput = CreateLearningThreadRequest &
@@ -264,8 +271,9 @@ export function useUpdateThread(threadId?: string) {
         return undefined;
       return beginOptimisticEdit(queryClient, "thread", variables.__optimistic);
     },
-    onSuccess: (data, _variables, context) => {
+    onSuccess: (data, variables, context) => {
       if (context) confirmOptimisticEdit(queryClient, data, context);
+      releaseSentPreviews(variables);
     },
     onError: (_error, _variables, context) => {
       if (context) rollbackOptimisticEdit(queryClient, context);
@@ -351,17 +359,21 @@ export function useUpdateReply(threadId?: string) {
       replyId: string;
       payload: UpdateLearningReplyRequest;
       __optimistic?: OptimisticEditMutationMeta;
-    },
+    } & LocalAttachmentEditMeta,
     OptimisticEditMutationContext | undefined
   >({
-    mutationFn: ({ replyId, payload }) =>
-      learningInteractionsService.updateReply(replyId, payload),
+    mutationFn: async ({ replyId, payload, ...files }) =>
+      learningInteractionsService.updateReply(
+        replyId,
+        await withUploadedAttachments(payload, files),
+      ),
     onMutate: (variables) => {
       if (!variables.__optimistic) return undefined;
       return beginOptimisticEdit(queryClient, "reply", variables.__optimistic);
     },
-    onSuccess: (data, _variables, context) => {
+    onSuccess: (data, variables, context) => {
       if (context) confirmOptimisticEdit(queryClient, data, context);
+      releaseSentPreviews(variables);
     },
     onError: (_error, _variables, context) => {
       if (context) rollbackOptimisticEdit(queryClient, context);
@@ -589,8 +601,9 @@ export function useUpdateNote(noteId?: string) {
         return undefined;
       return beginOptimisticEdit(queryClient, "note", variables.__optimistic);
     },
-    onSuccess: (data, _variables, context) => {
+    onSuccess: (data, variables, context) => {
       if (context) confirmOptimisticEdit(queryClient, data, context);
+      releaseSentPreviews(variables);
     },
     onError: (_error, _variables, context) => {
       if (context) rollbackOptimisticEdit(queryClient, context);

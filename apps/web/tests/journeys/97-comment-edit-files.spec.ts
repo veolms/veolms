@@ -1,9 +1,10 @@
 /**
  * Files in the lesson's comment box while a posted comment is edited: one
  * added to the edit is saved with it and comes back when the save is refused,
- * and one waiting in the new comment stays there.
+ * and one waiting in the new comment stays there. The same for a picture
+ * pasted into a reply's edit, and on the Discussions page.
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { API } from "./support/chatFiles";
 import {
@@ -24,6 +25,7 @@ async function lessonWithComments(
   await academy.giveCourse(learner, course);
   for (const content of comments) await postComment(page, course, content);
   await openLesson(page, course, 1);
+  return course;
 }
 
 async function postComment(page: Page, course: TestCourse, content: string) {
@@ -33,6 +35,37 @@ async function postComment(page: Page, course: TestCourse, content: string) {
     { data: { courseId: course.id, lessonId, kind: "comment", content } },
   );
   expect(reply.ok(), await reply.text()).toBe(true);
+  return ((await reply.json()) as { data: { id: string } }).data.id;
+}
+
+/** A lesson with one comment that the learner has answered. */
+async function lessonWithReply(page: Page, academy: Academy) {
+  const course = await academy.createCourse();
+  await academy.giveCourse(await academy.signedInLearner("edit_files"), course);
+  const threadId = await postComment(page, course, "A question");
+  const reply = await page.request.post(`${API}/threads/${threadId}/replies`, {
+    data: { content: "My answer" },
+  });
+  expect(reply.ok(), await reply.text()).toBe(true);
+  return course;
+}
+
+/** Pastes a picture, as a screenshot is pasted. */
+async function pastePicture(box: Locator, name: string) {
+  await box.click();
+  await box.evaluate((element, fileName) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(
+      new File([new Uint8Array(8)], fileName, { type: "image/png" }),
+    );
+    element.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }, name);
 }
 
 const commentWith = (page: Page, text: string) =>
@@ -73,12 +106,13 @@ async function attach(page: Page, name: string) {
  * edit that names it (the API's part is in its own flow test).
  */
 async function answerUploadAndEdit(page: Page, name: string) {
+  const picture = name.endsWith(".png");
   const file = {
     id: crypto.randomUUID(),
-    kind: "document",
+    kind: picture ? "image" : "document",
     fileName: name,
     fileUrl: "/pretend-file-store",
-    mimeType: "text/plain",
+    mimeType: picture ? "image/png" : "text/plain",
     fileSize: 8,
   };
   const edits: Array<{ content: string; attachmentIds?: string[] }> = [];
@@ -107,7 +141,7 @@ async function answerUploadAndEdit(page: Page, name: string) {
     route.fulfill({ status: 200 }),
   );
   await answer(/\/attachments\/complete$/u, () => file);
-  await answer(/\/v1\/threads\/[^/]+$/u, (body) => {
+  await answer(/\/v1\/(?:threads|replies)\/[^/]+$/u, (body) => {
     const edit = JSON.parse(body ?? "{}") as (typeof edits)[number];
     edits.push(edit);
     if (state.refuse) return null;
@@ -195,4 +229,79 @@ test("a file added to an edit is asked about before it is thrown away", async ({
   await expect(editBox(page)).toHaveCount(0);
   await editComment(page, "One comment");
   await expect(chosenFile(page, "plan.txt")).toHaveCount(0);
+});
+
+test("a picture pasted into a reply's edit is saved with it, also after a refused save", async ({
+  page,
+  academy,
+}) => {
+  await openLesson(page, await lessonWithReply(page, academy), 1);
+  const { file, edits, state } = await answerUploadAndEdit(page, "shot.png");
+  await commentWith(page, "A question")
+    .getByRole("button", { name: "View 1 reply" })
+    .click();
+  const answer = page
+    .locator('article[id^="discussion-entry-"]', { hasText: "My answer" })
+    .last();
+  await answer.getByRole("button", { name: /^More actions for/u }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const forms = page.getByRole("textbox", { name: /^Edit reply by/u });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await pastePicture(forms, "shot.png");
+  await expect(chosenFile(page, "shot.png")).toHaveCount(1);
+
+  // Its thread, opened beside the list, has the same edit with its picture.
+  await commentWith(page, "A question")
+    .getByRole("button", { name: "Reply", exact: true })
+    .first()
+    .click();
+  await expect(forms).toHaveCount(2);
+  await expect(chosenFile(page, "shot.png")).toHaveCount(2);
+
+  state.refuse = true;
+  await save.last().click();
+  await expect(
+    page.getByText("Failed to update reply. Please try again.").first(),
+  ).toBeVisible();
+  await expect(chosenFile(page, "shot.png")).toHaveCount(2);
+
+  state.refuse = false;
+  await save.last().click();
+  await expect(forms).toHaveCount(0);
+  await expect.poll(() => edits.at(-1)?.attachmentIds).toEqual([file.id]);
+  await expect(chosenFile(page, "shot.png")).toHaveCount(0);
+  await expect(page.getByAltText("shot.png").first()).toBeAttached();
+});
+
+test("a picture pasted into an edit on the Discussions page is saved with it", async ({
+  page,
+  academy,
+}) => {
+  await lessonWithReply(page, academy);
+  await page.goto("/discussions/all");
+  const { file, edits, state } = await answerUploadAndEdit(page, "shot.png");
+  await page.getByText("A question").first().click();
+  const save = page.getByRole("button", { name: "Save", exact: true });
+
+  // A reply, then the comment itself.
+  for (const [menu, label] of [
+    [/^More actions for (?!discussion)/u, "Edit reply"],
+    [/^More actions for discussion$/u, "Edit comment"],
+  ] as const) {
+    await page.getByRole("button", { name: menu }).last().click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    const box = page.getByRole("textbox", { name: label });
+    await pastePicture(box, "shot.png");
+    await expect(chosenFile(page, "shot.png")).toBeVisible();
+
+    state.refuse = true;
+    await save.click();
+    await expect(page.getByText("Couldn't save your changes")).toBeVisible();
+    await expect(chosenFile(page, "shot.png")).toBeVisible();
+
+    state.refuse = false;
+    await save.click();
+    await expect(box).toHaveCount(0);
+    expect(edits.at(-1)?.attachmentIds).toEqual([file.id]);
+  }
 });
