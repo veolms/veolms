@@ -273,9 +273,10 @@ export function LiveClassPage() {
       };
       setBusy(true);
       try {
+        const deviceId = await liveDeviceId();
         const access: LiveJoinResponse = await withRetry(() =>
           liveClassService.join(workshopId, sessionId, {
-            deviceId: liveDeviceId(),
+            deviceId,
           }),
         );
         if (access.state !== "live" || !access.serverUrl || !access.token) {
