@@ -15,6 +15,7 @@ import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
 import { TextBIcon as TextB } from "@phosphor-icons/react/TextB";
 import { TextItalicIcon as TextItalic } from "@phosphor-icons/react/TextItalic";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -50,6 +51,8 @@ interface CommentFormattingToolbarProps {
   documentTools?: boolean;
   /** What the toolbar is named to assistive technology. */
   ariaLabel?: string;
+  /** 44px buttons, for a finger (the phone's quiz editor). */
+  touch?: boolean;
 }
 
 export function hasCommentToolbarOverflow(
@@ -68,6 +71,7 @@ export function CommentFormattingToolbar({
   toolsAlwaysOpen = false,
   documentTools = false,
   ariaLabel = "Comment formatting",
+  touch = false,
 }: CommentFormattingToolbarProps) {
   const attachmentInputRef = useRef<HTMLInputElement>(null);
   const scrollportRef = useRef<HTMLDivElement>(null);
@@ -85,6 +89,34 @@ export function CommentFormattingToolbar({
     setLinkUrl(formattingState.linkUrl);
     setLinkOpen(true);
   };
+
+  /** Shows the link box over the toolbar, and keeps it there on a scroll. */
+  const placeLinkBox = useCallback((box: HTMLDivElement | null) => {
+    const toolbar = box?.parentElement;
+    if (!box || !toolbar) return;
+    // Safari before 17 has no top layer: the box covers the toolbar instead,
+    // the one place there that nothing cuts off.
+    if (!("showPopover" in HTMLElement.prototype)) {
+      box.style.cssText = "position:absolute;inset:0;width:auto;z-index:1";
+      box.querySelector("input")?.focus({ preventScroll: true });
+      return;
+    }
+    box.showPopover();
+    const place = () => {
+      const bar = toolbar.getBoundingClientRect();
+      const above = bar.top - box.offsetHeight - 12;
+      box.style.left = `${Math.max(8, Math.min(bar.left, window.innerWidth - box.offsetWidth - 8))}px`;
+      box.style.top = `${above >= 8 ? above : bar.bottom + 12}px`;
+    };
+    place();
+    box.querySelector("input")?.focus({ preventScroll: true });
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, []);
 
   const applyLink = () => {
     const href = normalizeLink(linkUrl);
@@ -177,16 +209,16 @@ export function CommentFormattingToolbar({
       onPointerCancel={cancelToolsSwipe}
     >
       {linkOpen && (
-        <form
+        // Not a form: Help and feedback is one already, and a form inside a
+        // form reloads the page, which loses the message.
+        <div
+          ref={placeLinkBox}
+          role="group"
+          // In the browser's top layer: the toolbar and the box it is in
+          // both cut off what reaches past them.
+          popover="manual"
           aria-label="Edit link"
-          className="absolute bottom-[calc(100%+0.75rem)] left-0 z-30 flex w-[min(22rem,calc(100vw-2rem))] items-center gap-1.5 rounded-xl bg-(--surface-elevated,var(--surface)) p-2 shadow-[0_16px_44px_rgba(0,0,0,0.34),0_0_0_1px_color-mix(in_srgb,var(--text)_12%,transparent)]"
-          onSubmit={(event) => {
-            event.preventDefault();
-            // Inside a form of its own (Help and feedback), the submit
-            // would otherwise send that form too.
-            event.stopPropagation();
-            applyLink();
-          }}
+          className="fixed inset-auto m-0 flex w-[min(22rem,calc(100vw-1rem))] border-0 items-center gap-1.5 rounded-xl bg-(--surface-elevated,var(--surface)) p-2 shadow-[0_16px_44px_rgba(0,0,0,0.34),0_0_0_1px_color-mix(in_srgb,var(--text)_12%,transparent)]"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
             event.preventDefault();
@@ -196,9 +228,14 @@ export function CommentFormattingToolbar({
           }}
         >
           <input
-            autoFocus
             type="text"
             inputMode="url"
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                return;
+              event.preventDefault();
+              applyLink();
+            }}
             aria-label="Link URL"
             value={linkUrl}
             placeholder="https://example.com"
@@ -215,12 +252,13 @@ export function CommentFormattingToolbar({
             </button>
           )}
           <button
-            type="submit"
+            type="button"
+            onClick={applyLink}
             className="h-9 rounded-lg bg-(--accent) px-3 text-xs font-semibold text-(--on-accent) transition-colors hover:bg-(--accent-hover) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
           >
             Apply
           </button>
-        </form>
+        </div>
       )}
 
       {leadingDivider ? (
@@ -240,7 +278,7 @@ export function CommentFormattingToolbar({
           title={toolsOpen ? "Hide formatting" : "Show formatting"}
           aria-expanded={toolsOpen}
           onClick={() => setToolsOpen((open) => !open)}
-          className="ml-0.5 grid size-8 shrink-0 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
+          className="relative tap-area ml-0.5 grid size-8 shrink-0 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
         >
           <CaretRight
             size={15}
@@ -272,6 +310,7 @@ export function CommentFormattingToolbar({
             className="learning-comment-formatting-scrollport swiper-no-swiping flex h-full min-w-0 flex-1 touch-pan-x items-center gap-0.5 overflow-x-auto overscroll-x-contain"
           >
             <ToolbarButton
+              touch={touch}
               label="Undo"
               mobileOnly
               disabled={!formattingState.canUndo}
@@ -280,6 +319,7 @@ export function CommentFormattingToolbar({
               <ArrowCounterClockwise size={17} />
             </ToolbarButton>
             <ToolbarButton
+              touch={touch}
               label="Redo"
               mobileOnly
               disabled={!formattingState.canRedo}
@@ -288,6 +328,7 @@ export function CommentFormattingToolbar({
               <ArrowClockwise size={17} />
             </ToolbarButton>
             <ToolbarButton
+              touch={touch}
               label="Highlight"
               active={formattingState.highlight}
               onClick={withEditor((ready) => ready.toggleHighlight())}
@@ -295,6 +336,7 @@ export function CommentFormattingToolbar({
               <Highlighter size={17} />
             </ToolbarButton>
             <ToolbarButton
+              touch={touch}
               label="Add or edit link"
               active={formattingState.link}
               onClick={withEditor(openLinkEditor)}
@@ -303,6 +345,7 @@ export function CommentFormattingToolbar({
             </ToolbarButton>
             {attachmentsEnabled && DISCUSSION_ATTACHMENTS_ENABLED && (
               <ToolbarButton
+                touch={touch}
                 label="Attach file"
                 onClick={withEditor(() => attachmentInputRef.current?.click())}
               >
@@ -310,6 +353,7 @@ export function CommentFormattingToolbar({
               </ToolbarButton>
             )}
             <ToolbarButton
+              touch={touch}
               label="Bold"
               active={formattingState.bold}
               onClick={withEditor((ready) => ready.toggleBold())}
@@ -317,6 +361,7 @@ export function CommentFormattingToolbar({
               <TextB size={17} weight="bold" />
             </ToolbarButton>
             <ToolbarButton
+              touch={touch}
               label="Italic"
               active={formattingState.italic}
               onClick={withEditor((ready) => ready.toggleItalic())}
@@ -326,36 +371,42 @@ export function CommentFormattingToolbar({
             {documentTools ? (
               <>
                 <ToolbarButton
+                  touch={touch}
                   label="Strikethrough"
                   onClick={withEditor((ready) => ready.toggleStrikethrough())}
                 >
                   <TextStrikethrough size={17} />
                 </ToolbarButton>
                 <ToolbarButton
+                  touch={touch}
                   label="Heading"
                   onClick={withEditor((ready) => ready.toggleHeading(2))}
                 >
                   <TextHTwo size={17} />
                 </ToolbarButton>
                 <ToolbarButton
+                  touch={touch}
                   label="Subheading"
                   onClick={withEditor((ready) => ready.toggleHeading(3))}
                 >
                   <TextHThree size={17} />
                 </ToolbarButton>
                 <ToolbarButton
+                  touch={touch}
                   label="Bulleted list"
                   onClick={withEditor((ready) => ready.toggleBulletList())}
                 >
                   <ListBullets size={17} />
                 </ToolbarButton>
                 <ToolbarButton
+                  touch={touch}
                   label="Numbered list"
                   onClick={withEditor((ready) => ready.toggleOrderedList())}
                 >
                   <ListNumbers size={17} />
                 </ToolbarButton>
                 <ToolbarButton
+                  touch={touch}
                   label="Quote"
                   onClick={withEditor((ready) => ready.toggleBlockquote())}
                 >
@@ -366,9 +417,11 @@ export function CommentFormattingToolbar({
               <CommentEmojiPicker
                 editor={editor}
                 onEditorNeeded={onEditorNeeded}
+                touch={touch}
               />
             )}
             <ToolbarButton
+              touch={touch}
               label="Inline code"
               active={formattingState.code}
               onClick={withEditor((ready) => ready.toggleInlineCode())}
@@ -376,6 +429,7 @@ export function CommentFormattingToolbar({
               <Code size={17} />
             </ToolbarButton>
             <ToolbarButton
+              touch={touch}
               label="Code block"
               active={formattingState.codeBlock}
               onClick={withEditor((ready) => ready.toggleCodeBlock())}
@@ -413,6 +467,7 @@ interface ToolbarButtonProps {
   active?: boolean;
   disabled?: boolean;
   mobileOnly?: boolean;
+  touch?: boolean;
   onClick: () => void;
   children: ReactNode;
 }
@@ -422,6 +477,7 @@ function ToolbarButton({
   active = false,
   disabled = false,
   mobileOnly = false,
+  touch = false,
   onClick,
   children,
 }: ToolbarButtonProps) {
@@ -432,7 +488,7 @@ function ToolbarButton({
       aria-label={label}
       aria-pressed={active}
       disabled={disabled}
-      className={`size-8 shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-35 ${mobileOnly ? "grid sm:hidden" : "grid"} ${active ? "bg-(--accent-soft) text-(--accent-ink,var(--accent))" : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"}`}
+      className={`${touch ? "size-11" : "size-8"} shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-35 ${mobileOnly ? "grid sm:hidden" : "grid"} ${active ? "bg-(--accent-soft) text-(--accent-ink,var(--accent))" : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"}`}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
     >

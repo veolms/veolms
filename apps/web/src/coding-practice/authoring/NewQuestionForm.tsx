@@ -5,6 +5,7 @@ import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { ThemedSelect } from "../../ThemedSelect";
 import { getApiError } from "../../lib/api-error";
 import { useCreateCodingExercise } from "../../services/coding-practice";
+import { usePushLabAdd } from "./labAddStep";
 import { FIELD, FOCUS_RING, KIND_LABELS, SELECT_TRIGGER } from "../shared/ui";
 
 const LANGUAGES: readonly (readonly [CodingLanguage, string])[] = [
@@ -83,6 +84,7 @@ export function NewQuestionForm({
 }) {
   const ids = useId();
   const create = useCreateCodingExercise(courseId);
+  const pushLabAdd = usePushLabAdd();
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<CodingExerciseKind>("function");
   const [language, setLanguage] = useState<CodingLanguage>("javascript");
@@ -101,13 +103,15 @@ export function NewQuestionForm({
             ...(noteOnly ? { noteOnly: true } : {}),
           },
           {
-            onSuccess: (exercise) =>
+            onSuccess: (exercise) => {
+              pushLabAdd(exercise);
               onCreated(
                 exercise.id,
                 exercise.assignments.find(
                   (assignment) => assignment.lessonId === lessonId,
                 )?.id ?? null,
-              ),
+              );
+            },
           },
         );
       }}

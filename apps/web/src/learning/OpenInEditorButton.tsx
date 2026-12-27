@@ -73,7 +73,7 @@ export function OpenInEditorButton({
         // The lesson card makes room for it while it is drawn.
         data-open-in-editor=""
         aria-label={`Open ${lessonTitle} in your editor`}
-        title="Open in VS Code"
+        title="Open in your editor"
       >
         <EditorLogo app="vscode" size={16} />
       </DropdownMenuTrigger>

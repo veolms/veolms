@@ -27,6 +27,35 @@ export function findExercise(database: DatabaseExecutor, id: string) {
     .executeTakeFirst();
 }
 
+/** An exercise whether or not it was deleted: what a restore looks up. */
+export function findExerciseWithDeleted(
+  database: DatabaseExecutor,
+  id: string,
+) {
+  return database
+    .selectFrom("coding_exercises")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirst();
+}
+
+/**
+ * Brings a deleted exercise back by clearing `deleted_at`, and only that:
+ * the delete changes nothing else on the row. It updates only a row that is
+ * still deleted, so a restore sent twice (or at the same time) changes
+ * nothing the second time. Returns whether this call restored it.
+ */
+export async function restoreExercise(database: DatabaseExecutor, id: string) {
+  const restored = await database
+    .updateTable("coding_exercises")
+    .set({ deleted_at: null })
+    .where("id", "=", id)
+    .where("deleted_at", "is not", null)
+    .returning("id")
+    .executeTakeFirst();
+  return Boolean(restored);
+}
+
 export async function updateExercise(
   database: DatabaseExecutor,
   id: string,
@@ -183,13 +212,22 @@ export function findAssignmentRow(database: DatabaseExecutor, id: string) {
 
 /** A live assignment (published version), as learners and results see it. */
 export function findAssignment(database: DatabaseExecutor, id: string) {
-  return database
-    .selectFrom("coding_assignments as a")
-    .innerJoin("coding_exercise_versions as v", "v.id", "a.exercise_version_id")
-    .select(assignmentColumns)
-    .where("a.id", "=", id)
-    .$narrowType<{ exercise_version_id: string }>()
-    .executeTakeFirst();
+  return (
+    database
+      .selectFrom("coding_assignments as a")
+      .innerJoin(
+        "coding_exercise_versions as v",
+        "v.id",
+        "a.exercise_version_id",
+      )
+      // A deleted lab keeps its placements until it is restored: hidden.
+      .innerJoin("coding_exercises as e", "e.id", "a.exercise_id")
+      .select(assignmentColumns)
+      .where("a.id", "=", id)
+      .where("e.deleted_at", "is", null)
+      .$narrowType<{ exercise_version_id: string }>()
+      .executeTakeFirst()
+  );
 }
 
 /**
@@ -215,9 +253,11 @@ export function listCourseLinks(database: DatabaseExecutor, courseId: string) {
     .selectFrom("coding_assignments as a")
     .leftJoin("coding_exercise_versions as v", "v.id", "a.exercise_version_id")
     .innerJoin("course_lessons as l", "l.id", "a.lesson_id")
+    .innerJoin("coding_exercises as e", "e.id", "a.exercise_id")
     .select([...assignmentColumns, "l.title as lesson_title"])
     .where("a.course_id", "=", courseId)
     .where("a.lesson_id", "is not", null)
+    .where("e.deleted_at", "is", null)
     .orderBy("a.created_at")
     .$narrowType<{ lesson_id: string }>()
     .execute();
@@ -326,6 +366,46 @@ export async function insertAssignment(
   await database.insertInto("coding_assignments").values(values).execute();
 }
 
+/** A restore puts a kept placement back as the page showed it. */
+export async function updateAssignment(
+  database: DatabaseExecutor,
+  id: string,
+  values: Updateable<CodingAssignmentTable>,
+) {
+  await database
+    .updateTable("coding_assignments")
+    .set(values)
+    .where("id", "=", id)
+    .execute();
+}
+
+/** Whether any placement, of any lab, has this id. */
+export async function assignmentIdTaken(
+  database: DatabaseExecutor,
+  id: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("coding_assignments")
+    .select("id")
+    .where("id", "=", id)
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
+/**
+ * Takes the placement's row for this transaction. A learner's first save on
+ * it needs the row too, so a check for learner work made after this one is
+ * not undone by a save that was still on its way.
+ */
+export async function lockAssignment(database: DatabaseExecutor, id: string) {
+  await database
+    .selectFrom("coding_assignments")
+    .select("id")
+    .where("id", "=", id)
+    .forUpdate()
+    .execute();
+}
+
 export async function deleteAssignment(database: DatabaseExecutor, id: string) {
   await database
     .deleteFrom("coding_assignments")
@@ -343,6 +423,134 @@ export async function countSubmissions(
     .where("assignment_id", "=", assignmentId)
     .executeTakeFirst();
   return row?.count ?? 0;
+}
+
+/**
+ * Whether any learner has work saved on the assignment: code kept for later
+ * (a draft) or practice time and progress (a learner state). Deleting the
+ * assignment would erase it.
+ */
+export async function hasLearnerWork(
+  database: DatabaseExecutor,
+  assignmentId: string,
+) {
+  const [draft, state] = await Promise.all([
+    database
+      .selectFrom("coding_drafts")
+      .select("assignment_id")
+      .where("assignment_id", "=", assignmentId)
+      .limit(1)
+      .executeTakeFirst(),
+    database
+      .selectFrom("coding_learner_states")
+      .select("assignment_id")
+      .where("assignment_id", "=", assignmentId)
+      .limit(1)
+      .executeTakeFirst(),
+  ]);
+  return Boolean(draft || state);
+}
+
+/**
+ * The learners whose work deleting these assignments would erase: a
+ * submission (`countSubmissions`), a draft or a learner state
+ * (`hasLearnerWork`). Each learner once.
+ */
+export async function countLearnersWithWork(
+  database: DatabaseExecutor,
+  assignmentIds: readonly string[],
+): Promise<number> {
+  if (assignmentIds.length === 0) return 0;
+  const ids = [...assignmentIds];
+  const row = await database
+    .selectFrom(
+      database
+        .selectFrom("coding_drafts")
+        .select("user_id")
+        .where("assignment_id", "in", ids)
+        .union(
+          database
+            .selectFrom("coding_learner_states")
+            .select("user_id")
+            .where("assignment_id", "in", ids),
+        )
+        .union(
+          database
+            .selectFrom("coding_submissions")
+            .select("user_id")
+            .where("assignment_id", "in", ids),
+        )
+        .as("work"),
+    )
+    .select(sql<number>`count(*)::int`.as("count"))
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}
+
+/**
+ * The lessons whose lab list shows the exercise (a placement only in the
+ * notes is not one); deleted lessons left out.
+ */
+export async function countExerciseLessons(
+  database: DatabaseExecutor,
+  exerciseId: string,
+): Promise<number> {
+  const row = await database
+    .selectFrom("coding_assignments as a")
+    .innerJoin("course_lessons as l", "l.id", "a.lesson_id")
+    .select(sql<number>`count(distinct a.lesson_id)::int`.as("count"))
+    .where("a.exercise_id", "=", exerciseId)
+    .where("a.note_only", "=", false)
+    .where("l.deleted_at", "is", null)
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}
+
+/** Exercises, not deleted, in the lab list of any of these lessons. */
+export async function countLessonExercises(
+  database: DatabaseExecutor,
+  lessonIds: readonly string[],
+): Promise<number> {
+  if (lessonIds.length === 0) return 0;
+  const row = await database
+    .selectFrom("coding_assignments as a")
+    .innerJoin("coding_exercises as e", "e.id", "a.exercise_id")
+    .select(sql<number>`count(distinct a.exercise_id)::int`.as("count"))
+    .where("a.lesson_id", "in", [...lessonIds])
+    .where("a.note_only", "=", false)
+    .where("e.deleted_at", "is", null)
+    .executeTakeFirst();
+  return row?.count ?? 0;
+}
+
+/** A lesson whether or not it was deleted: what a restore checks a link against. */
+/**
+ * Whether the lecture is still there and not deleted, taking its row so a
+ * delete of it that starts meanwhile waits until this transaction ends.
+ */
+export async function lockLiveLesson(
+  database: DatabaseExecutor,
+  lessonId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("course_lessons")
+    .select("id")
+    .where("id", "=", lessonId)
+    .where("deleted_at", "is", null)
+    .forShare()
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
+export function findLessonWithDeleted(
+  database: DatabaseExecutor,
+  lessonId: string,
+) {
+  return database
+    .selectFrom("course_lessons")
+    .select(["id", "course_id", "deleted_at"])
+    .where("id", "=", lessonId)
+    .executeTakeFirst();
 }
 
 /**
@@ -390,6 +598,7 @@ export function listCourseNoteDocs(
     .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
     .select(["n.lesson_id", "n.doc", "n.published_doc"])
     .where("l.course_id", "=", courseId)
+    .where("n.deleted_at", "is", null)
     .execute();
 }
 

@@ -494,12 +494,15 @@ export function PartRailMenu<Id extends string>({
   sheet,
   buttonLabel,
   className = "",
+  trailing,
   ...list
 }: RailListProps<Id> & {
   /** The sheet's heading. */
   sheet: { heading: string };
   buttonLabel?: string;
   className?: string;
+  /** Drawn in the button after the part's name (the lesson's status). */
+  trailing?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   // From 1024 px the rail shows the parts and this button is hidden: a
@@ -537,6 +540,7 @@ export function PartRailMenu<Id extends string>({
         <span className="min-w-0 flex-1 truncate text-left">
           {current?.label ?? label}
         </span>
+        {trailing}
         {warns ? <WarnDot /> : null}
         <CaretDown size={12} weight="bold" aria-hidden="true" />
       </button>
@@ -628,7 +632,12 @@ export function LessonEditSideList({
  * Below 1024 px: the lesson's parts behind a button named after the part
  * shown, opening a sheet (as Edit course's parts do).
  */
-export function LessonEditPartMenu({ parts, active, onSelect }: PartListProps) {
+export function LessonEditPartMenu({
+  parts,
+  active,
+  onSelect,
+  trailing,
+}: PartListProps & { trailing?: ReactNode }) {
   const current = parts.find((part) => part.id === active);
   return (
     <PartRailMenu
@@ -638,7 +647,8 @@ export function LessonEditPartMenu({ parts, active, onSelect }: PartListProps) {
       onSelect={onSelect}
       sheet={{ heading: "Lesson parts" }}
       buttonLabel={`Lesson parts: ${current?.label ?? ""}`}
-      className="max-w-80 flex-1"
+      trailing={trailing}
+      className="max-w-80 flex-1 max-sm:h-12 max-sm:max-w-none max-sm:rounded-xl"
     />
   );
 }

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
@@ -58,8 +64,36 @@ export function TimerControl({ timer }: { timer: PracticeTimer }) {
       if (!box.current?.contains(event.target as Node)) setOpen(false);
     };
     window.addEventListener("pointerdown", onDown);
+    box.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     return () => window.removeEventListener("pointerdown", onDown);
   }, [open]);
+
+  const focusTrigger = () => box.current?.querySelector("button")?.focus();
+  const onMenuKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!open) return;
+    if (event.key === "Tab") {
+      setOpen(false);
+      return;
+    }
+    const items = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+    ];
+    const index = items.indexOf(event.target as HTMLElement);
+    const next = {
+      ArrowDown: items[(index + 1) % items.length],
+      ArrowUp: items[(index <= 0 ? items.length : index) - 1],
+      Home: items[0],
+      End: items[items.length - 1],
+    }[event.key];
+    if (event.key !== "Escape" && !next) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (next) next.focus();
+    else {
+      setOpen(false);
+      focusTrigger();
+    }
+  };
 
   const shown =
     timer.remaining !== null
@@ -67,7 +101,11 @@ export function TimerControl({ timer }: { timer: PracticeTimer }) {
       : clock(timer.seconds);
   const warn = timer.remaining !== null && timer.remaining <= 300;
   return (
-    <div ref={box} className="relative flex items-center">
+    <div
+      ref={box}
+      onKeyDown={onMenuKeys}
+      className="relative flex items-center"
+    >
       {timer.hidden ? (
         <IconAction label="Show the timer" onClick={timer.toggleHidden}>
           <Timer size={16} weight="bold" aria-hidden="true" />
@@ -141,6 +179,7 @@ export function TimerControl({ timer }: { timer: PracticeTimer }) {
               type="button"
               role="menuitem"
               onClick={() => {
+                focusTrigger();
                 action();
                 setOpen(false);
               }}

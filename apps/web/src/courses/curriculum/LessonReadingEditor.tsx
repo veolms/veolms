@@ -144,7 +144,7 @@ export function LessonReadingEditor({
   const tabClass = (active: boolean) =>
     `flex items-center gap-1.5 !rounded-none border-b-2 px-3.5 py-2.5 text-[calc(0.80rem*var(--le-scale,1))] sm:text-[calc(0.82rem*var(--le-scale,1))] font-bold cursor-pointer transition-colors ${
       active
-        ? "border-(--accent) text-(--accent)"
+        ? "border-(--accent) text-(--accent-ink,var(--accent))"
         : "border-transparent text-(--muted) hover:text-(--text)"
     }`;
 
@@ -217,7 +217,7 @@ export function LessonReadingEditor({
                 setReplaced(null);
                 setMode("write");
               }}
-              className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-semibold text-(--accent) hover:bg-(--hover) cursor-pointer"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) cursor-pointer"
             >
               <ArrowCounterClockwise size={13} weight="bold" />
               Restore previous text

@@ -61,6 +61,7 @@ import { SidebarProfileButton } from "./shell/SidebarProfileButton";
 import { SidebarAppearanceDock } from "./shell/SidebarAppearanceDock";
 import { AskFirstHost } from "./shell/askFirst";
 import { ShellMainFrame } from "./shell/ShellMainFrame";
+import { getNavigationIconColor } from "./shell/navigation";
 import { MobileBottomNavigation } from "./shell/MobileBottomNavigation";
 import { MobileSheetProfile } from "./shell/MobileSheetProfile";
 import { MobileSheetProfileMenu } from "./shell/MobileSheetProfileMenu";
@@ -1142,7 +1143,6 @@ export function CoursesPage({
     username,
     prepareCourseEditorEdit,
     role,
-    setRole,
     setSidebarMode,
     sidebarWidth,
     setTheme,
@@ -1515,6 +1515,7 @@ export function CoursesPage({
       <ShellDragSurface />
       <AskFirstHost />
       <ShellMainFrame
+        itemTone={getNavigationIconColor(activeSection, sidebarPreferences)}
         mainScrollportRef={mainScrollportRef}
         onDeepGround={onDeepGround}
         renderMain={renderMain}

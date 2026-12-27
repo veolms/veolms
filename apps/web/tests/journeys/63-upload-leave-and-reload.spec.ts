@@ -152,3 +152,47 @@ test("leaving the Edit lesson page while a video uploads asks first, even after 
     page.getByRole("region", { name: "Video uploads" }),
   ).toBeVisible();
 });
+
+test("a part that cannot load offline does not ask for a reload while a new video is being added", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const course = await academy.createCourse({
+    status: "draft",
+    lessons: [
+      { title: "Video lesson", video: "ready" },
+      { title: "Queued media fixture", video: "queued" },
+    ],
+  });
+  await academy.signInAsAdmin();
+  await stubVideoUpload(context, course.lessons[1]!.mediaId!);
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}`,
+  );
+  // Sent, and now processed: it replaces the lesson's video once it plays.
+  const chooser = page.getByLabel("Choose a video file").first();
+  await chooser.waitFor({ state: "attached", timeout: 90_000 });
+  await chooser.setInputFiles(VIDEO_FILE);
+  await page.getByRole("button", { name: "Upload video", exact: true }).click();
+  await expect(
+    page
+      .getByRole("region", { name: "Video uploads" })
+      .getByText("Sent. Waiting to be added to the lesson…"),
+  ).toBeVisible({ timeout: 60_000 });
+
+  await context.setOffline(true);
+  await page
+    .getByRole("navigation", { name: "Lesson parts" })
+    .getByRole("button", { name: /^Notes/u })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "You're offline" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Your video uploads are still running/u),
+  ).toBeVisible();
+  await expect(page.getByText(/Reload once/u)).toHaveCount(0);
+  await context.setOffline(false);
+});

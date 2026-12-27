@@ -351,7 +351,7 @@ function MessageMenuBody({
               onClick={() => onAction(`react:${emoji}`)}
               className={cn(
                 "size-8 justify-center rounded-full p-0 text-lg",
-                mine === emoji && "bg-(--chat-selected)",
+                mine === emoji && "bg-(--chat-selected,var(--selected))",
               )}
             >
               {emoji}

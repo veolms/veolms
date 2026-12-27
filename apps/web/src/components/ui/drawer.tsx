@@ -3,6 +3,7 @@ import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { isInTopModalLayer } from "../layers/useModalLayer";
 import { markDrawerOpen } from "./drawerPresence";
 import { speedUpSwipeClose } from "./drawerSwipeClose";
 
@@ -175,9 +176,15 @@ function Drawer({
     null,
   );
 
+  // The owner cancelled the last close: it asks something first.
+  const closeRefusedRef = React.useRef(false);
   const dismissThen = useBackDismiss({
     open,
-    onDismiss: () => drawerActionsRef.current?.close(),
+    onDismiss: () => {
+      closeRefusedRef.current = false;
+      drawerActionsRef.current?.close();
+      return !closeRefusedRef.current;
+    },
   });
   React.useImperativeHandle(dismissThenRef, () => dismissThen, [dismissThen]);
 
@@ -200,15 +207,30 @@ function Drawer({
     NonNullable<DrawerPrimitive.Root.Props["onOpenChange"]>
   >(
     (nextOpen, eventDetails) => {
+      // A pop-up or menu over the sheet has the focus: its Escape, not the sheet's.
+      const { target } = eventDetails.event;
+      if (
+        eventDetails.reason === "escape-key" &&
+        (isInTopModalLayer(target) ||
+          (target instanceof Element && target.closest("[role=menu]")))
+      ) {
+        eventDetails.cancel();
+        eventDetails.allowPropagation();
+        return;
+      }
       if (openProp === undefined) setUncontrolledOpen(nextOpen);
       const swipeClose = !nextOpen && eventDetails.reason === "swipe";
       if (swipeClose) speedUpSwipeClose(eventDetails.event);
       if (swipeClose && openProp !== undefined) {
         setSwipeDismissed(true);
-        deferUntilAfterFirstFrame(() => onOpenChange?.(nextOpen, eventDetails));
+        deferUntilAfterFirstFrame(() => {
+          onOpenChange?.(nextOpen, eventDetails);
+          if (eventDetails.isCanceled) setSwipeDismissed(false);
+        });
         return;
       }
       onOpenChange?.(nextOpen, eventDetails);
+      closeRefusedRef.current = eventDetails.isCanceled;
     },
     [deferUntilAfterFirstFrame, onOpenChange, openProp],
   );

@@ -53,6 +53,23 @@ export default [
       "react-hooks/purity": "off",
       "react-hooks/refs": "off",
       "react-hooks/set-state-in-effect": "off",
+      // Text on the accent colour takes `text-(--on-accent)`. A fixed white
+      // vanishes on palettes whose accent is light (graphite dark, lime dark).
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "Literal[value=/\\bbg-\\(--accent(-hover)?\\)(?![/\\w-]).*\\btext-white\\b|\\btext-white\\b.*\\bbg-\\(--accent(-hover)?\\)(?![/\\w-])/]",
+          message:
+            "Use text-(--on-accent) on a bg-(--accent) fill, not text-white: white is invisible on light accents.",
+        },
+        {
+          selector:
+            "TemplateElement[value.raw=/\\bbg-\\(--accent(-hover)?\\)(?![/\\w-]).*\\btext-white\\b|\\btext-white\\b.*\\bbg-\\(--accent(-hover)?\\)(?![/\\w-])/]",
+          message:
+            "Use text-(--on-accent) on a bg-(--accent) fill, not text-white: white is invisible on light accents.",
+        },
+      ],
     },
   },
   {

@@ -6,10 +6,10 @@ import type {
   HomePageDiscussionListResponse,
   HomePageLessonVideoOptionsResponse,
   HomePageOptionsResponse,
-  HomePageSettings,
   HomePageSettingsResponse,
   LearnerHomeResponse,
   UpdateHomePageDiscussionRequest,
+  UpdateHomePageSettingsRequest,
   VideoPlaybackToken,
 } from "@veolms/contracts";
 import { api } from "../../lib/api-client";
@@ -69,7 +69,7 @@ export const homeService = {
     );
   },
   updatePageSettings(
-    settings: HomePageSettings,
+    settings: UpdateHomePageSettingsRequest,
   ): Promise<HomePageSettingsResponse> {
     return api.put<HomePageSettingsResponse>("/home/page-settings", settings);
   },

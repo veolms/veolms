@@ -20,6 +20,7 @@
  *   POST /note-labs                staff write and publish a function lab on a lesson (a note's lab)
  *   POST /payments/pay             the fake gateway takes a payment for an order
  *   GET  /cdn/requests?mediaId=    what the test CDN was asked for that video
+ *   POST /notifications/run        the notification worker takes what is waiting
  *   POST /storage/uploads          a browser's upload reached storage (its bytes, optionally)
  *   GET  /storage/objects?key=     a stored file's bytes (base64)
  *
@@ -51,6 +52,9 @@ import {
   type FlowCourseOptions,
 } from "../flows/setup/flow-courses.ts";
 import { FLOW_ADMIN } from "../flows/setup/flow-fixtures.ts";
+import { config } from "../../src/config.ts";
+import { createNotificationProcessor } from "../../src/modules/notifications/index.ts";
+import { listWorkshopAudienceUserIds } from "../../src/modules/workshops/workshop-audience.ts";
 
 const SESSION_COOKIE = "veolms-session";
 
@@ -124,6 +128,40 @@ export function startControlServer(
     (url: URL, request: IncomingMessage) => Promise<unknown>
   > = {
     "GET /health": async () => ({ ok: true }),
+
+    // Nothing runs background jobs here: a test says when notices go out.
+    "POST /notifications/run": async () => {
+      const worker = createNotificationProcessor({
+        database: flow.database,
+        email: flow.email,
+        logger: flow.app.log,
+        config,
+        handlers: {
+          listActiveCourseRecipientUserIds: async () => [],
+          listWorkshopRegistrantUserIds: (workshopId: string) =>
+            listWorkshopAudienceUserIds(
+              flow.database,
+              workshopId,
+              async () => [],
+            ),
+        },
+        recipients: {
+          findRecipient: async (id: string) => {
+            const user = await flow.database
+              .selectFrom("users")
+              .select(["id", "email"])
+              .where("id", "=", id)
+              .executeTakeFirst();
+            return user;
+          },
+        },
+      });
+      for (let round = 0; round < 20; round += 1) {
+        const result = await worker.process();
+        if (result.outbox.processed === 0 && result.email.sent === 0) break;
+      }
+      return { ok: true };
+    },
 
     "GET /emails/code": async (url) => ({
       code: flow.email.lastCodeFor(url.searchParams.get("to") ?? ""),
@@ -594,6 +632,7 @@ export function startControlServer(
         starter,
         answer,
         entry,
+        noteOnly,
         hints,
       } = (await readJson(request)) as {
         courseId: string;
@@ -603,12 +642,14 @@ export function startControlServer(
         starter: string;
         answer: string;
         entry: { file: string; name: string };
+        /** Not in the learners' lab lists: opened from the notes only. */
+        noteOnly?: boolean;
         hints?: (Pick<CodingHint, "id" | "body"> & Partial<CodingHint>)[];
       };
       const author = await staff();
       const created = await author.post<{ id: string }>(
         `/v1/courses/${courseId}/coding-exercises`,
-        { lessonId, title, kind: "function" },
+        { lessonId, title, kind: "function", noteOnly },
       );
       if (created.status !== 201 || !created.body.data) {
         throw new Error(`Creating the lab answered ${created.status}`);

@@ -5,6 +5,8 @@ import type {
   LessonNoteDraftResponse,
   NoteQuizCheckRequest,
   NoteQuizCheckResponse,
+  RestoreNotesRequest,
+  RestoreResult,
   SaveLessonNoteRequest,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
@@ -53,7 +55,11 @@ export function usePublishLessonNote(courseId: string, lessonId: string) {
 /** Deletes the notes (draft and published copy). */
 export function useDeleteLessonNote(courseId: string, lessonId: string) {
   const queryClient = useQueryClient();
-  return useMutation<unknown, ApiError, void>({
+  return useMutation<
+    { success: true; deletedAt: string | null },
+    ApiError,
+    void
+  >({
     mutationFn: () => lessonNotesService.deleteNotes(courseId, lessonId),
     onSuccess: () => {
       queryClient.setQueryData(lessonNotesKeys.draft(courseId, lessonId), null);
@@ -61,6 +67,24 @@ export function useDeleteLessonNote(courseId: string, lessonId: string) {
         queryKey: lessonNotesKeys.allLearner(),
       });
       // The curriculum shows a Notes entry from the course overview.
+      void queryClient.invalidateQueries({ queryKey: courseKeys.overviews() });
+    },
+  });
+}
+
+/** Restores soft-deleted lesson notes so they can be undone after Save. */
+export function useRestoreLessonNote(courseId: string, lessonId: string) {
+  const queryClient = useQueryClient();
+  return useMutation<RestoreResult, ApiError, RestoreNotesRequest>({
+    mutationFn: (body) =>
+      lessonNotesService.restoreNotes(courseId, lessonId, body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: lessonNotesKeys.draft(courseId, lessonId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: lessonNotesKeys.allLearner(),
+      });
       void queryClient.invalidateQueries({ queryKey: courseKeys.overviews() });
     },
   });

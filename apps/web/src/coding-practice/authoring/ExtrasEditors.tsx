@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { LightbulbIcon } from "@phosphor-icons/react/Lightbulb";
+import { useId, useState } from "react";
+import { SignpostIcon } from "@phosphor-icons/react/Signpost";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import type { CodingHint, CodingMockRoute } from "@veolms/contracts";
@@ -13,7 +13,7 @@ import { IconTile } from "../../components/lesson-editor/IconTile";
 import { OutlinedItem } from "../../components/lesson-editor/OutlinedItem";
 import { SettingRow } from "../../components/lesson-editor/SettingRow";
 import { Stepper } from "../../components/lesson-editor/Stepper";
-import { IconAction, LAB_FIELD, MONO } from "../shared/ui";
+import { IconAction, InvalidValue, LAB_FIELD, MONO } from "../shared/ui";
 
 let counter = 0;
 const newId = (prefix: string) =>
@@ -55,7 +55,7 @@ export function HintsEditor({
   if (hints.length === 0) {
     return (
       <div className="grid justify-items-center gap-3 rounded-xl border border-dashed border-(--le-field-line) px-4 py-8 text-center">
-        <IconTile colour="amber" icon={LightbulbIcon} size="lg" />
+        <IconTile colour="teal" icon={SignpostIcon} size="lg" />
         <p className="text-sm text-(--le-text-2)">
           No hints yet. Learners open them one at a time when they are stuck.
         </p>
@@ -136,24 +136,29 @@ function BodyField({
     JSON.stringify(value ?? null, null, 2),
   );
   const [invalid, setInvalid] = useState(false);
+  const problemId = useId();
   return (
-    <textarea
-      value={text}
-      rows={4}
-      spellCheck={false}
-      aria-label={label}
-      aria-invalid={invalid}
-      onChange={(event) => {
-        setText(event.target.value);
-        try {
-          onChange(JSON.parse(event.target.value));
-          setInvalid(false);
-        } catch {
-          setInvalid(true);
-        }
-      }}
-      className={`${LAB_FIELD} py-2 ${MONO} ${invalid ? "border-(--danger)!" : ""}`}
-    />
+    <>
+      <textarea
+        value={text}
+        rows={4}
+        spellCheck={false}
+        aria-label={label}
+        aria-invalid={invalid}
+        aria-describedby={invalid ? problemId : undefined}
+        onChange={(event) => {
+          setText(event.target.value);
+          try {
+            onChange(JSON.parse(event.target.value));
+            setInvalid(false);
+          } catch {
+            setInvalid(true);
+          }
+        }}
+        className={`${LAB_FIELD} py-2 ${MONO} ${invalid ? "border-(--danger)!" : ""}`}
+      />
+      {invalid ? <InvalidValue id={problemId} /> : null}
+    </>
   );
 }
 

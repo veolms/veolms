@@ -1,5 +1,5 @@
 /* brainwave palette - dark mode. */
-:root[data-palette="brainwave"] {
+:root:where(:not([data-theme="light"]))[data-palette="brainwave"] {
   --canvas: #202224;
   --header: #242627;
   --surface: #343839;
@@ -10,7 +10,9 @@
   --border-strong: transparent;
   --text: #fefefe;
   --text-secondary: #d9dddf;
-  --muted: #969ea2;
+  --muted: #a6adb0;
+  /* This theme's surfaces are the lightest of the dark ones. */
+  --tone-min-l: 0.8;
   --accent: #0085ff;
   --accent-hover: #2c9bff;
   --accent-soft: rgba(0, 133, 255, 0.16);
@@ -31,7 +33,10 @@
   --on-button-primary: #ffffff;
 }
 
-:root[data-high-contrast="true"][data-palette="brainwave"] {
+/* Ties would lose to the shared high-contrast rule, which arrives later. */
+:root:not(
+    [data-theme="light"]
+  )[data-high-contrast="true"][data-palette="brainwave"] {
   --text: #ffffff;
   --text-secondary: #f1f5f9;
   --muted: #d5dde1;

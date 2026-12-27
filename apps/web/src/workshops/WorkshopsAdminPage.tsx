@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 import type {
   WorkshopAdminListItem,
   WorkshopAdminTab,
@@ -6,16 +8,25 @@ import type {
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
+import { fullId, shortId } from "../components/addressIds";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
+import { SidePanel, SidePanelHeader } from "../components/SidePanel";
+import {
+  ADDRESS_KEYS,
+  useAddressFilters,
+  useSearchBox,
+} from "../components/useAddressFilters";
+import { beneathBackEntry } from "../navigation/useBackDismiss";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
 import { useWorkshopsAdminList } from "../services/workshops";
 import { useAuthStore } from "../store/auth.store";
 import type { NavigateTo } from "../routing/navigation";
+import { useReturnAddress } from "../routing/sectionReturn";
 import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
 import { WorkshopsAdminList } from "./WorkshopsAdminList";
-import { MeetingDialog } from "./MeetingDialog";
+import { MeetingPanel } from "./MeetingPanel";
 import { PageTopWorkshopStrip } from "../home/learner/LearnerWorkshopStrip";
 import { WorkshopsAdminTabs } from "./WorkshopsAdminTabs";
 import {
@@ -27,22 +38,37 @@ import {
   LiveToolbar,
   type LiveKind,
 } from "./LivePageParts";
-import { surfaceClass } from "./workshopHelpers";
+import { surfaceClass, workshopEditPath } from "./workshopHelpers";
 
-export const WORKSHOPS_ADMIN_PATH = "/workshops";
+const ADDRESS_NAMES = [
+  ADDRESS_KEYS.kind,
+  ADDRESS_KEYS.status,
+  ADDRESS_KEYS.search,
+  ADDRESS_KEYS.tab,
+] as const;
+/** The first of each is the default, which the address leaves out. */
+const WORKSHOP_TABS = ["upcoming", "past", "drafts", "cancelled"] as const;
+const EDITOR_TAB_IDS = ["details", "recordings", "attendance"] as const;
 
-/** The editor of one workshop. */
-export function workshopEditPath(workshopId: string): string {
-  return `/workshops/${workshopId}/edit`;
-}
+/** Tells an open meeting's panel from a workshop's. */
+const MEETING_PREFIX = "meeting:";
+
+// The form brings the text editor; learners share this page's code.
+const WorkshopForm = lazy(() =>
+  import("./WorkshopForm").then((module) => ({ default: module.WorkshopForm })),
+);
 
 export interface WorkshopsAdminPageProps {
+  /** The workshop open in the panel, "create" for a new one. */
+  openWorkshop?: string | null;
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
 }
 
 export function WorkshopsAdminPage({
+  openWorkshop = null,
   onNavigatePage,
+  setNotice,
 }: WorkshopsAdminPageProps) {
   const { data: authUser, isFetched: authUserFetched } = useCurrentUser();
   const storeUser = useAuthStore((state) => state.user);
@@ -54,20 +80,117 @@ export function WorkshopsAdminPage({
   );
   const canManage = Boolean(user && can("workshop.manage"));
 
-  const [kind, setKind] = useState<LiveKind>("meetings");
-  const [workshopTab, setWorkshopTab] =
-    useState<Exclude<WorkshopAdminTab, "meetings">>("upcoming");
+  // Opening adds a step for Back; moving on and closing replace it.
+  const navigateItem = useItemNavigate();
+  const [searchParams] = useSearchParams();
+  // "new" for a new one; a workshop has an address of its own.
+  const named = openWorkshop ? null : searchParams.get("meeting");
+  const meeting = named === null ? null : fullId(named);
+  const workshopId = openWorkshop === "create" ? null : openWorkshop;
+  const path = workshopId ? workshopEditPath(workshopId) : "/workshops";
+  // Meetings or Workshops, the tab, the search and the open workshop's tab are
+  // kept in the address: Back, a reload, a shared link and the menu bring the
+  // same view back.
+  const [address, setAddress] = useAddressFilters(ADDRESS_NAMES, {
+    path,
+    // Pressing Live keeps the filters; with a meeting open it has to close it,
+    // and both are at /workshops, so there it opens Live afresh.
+    list: meeting ? "" : "/workshops",
+  });
+  const kind: LiveKind =
+    address.kind === "workshops" || address.kind === "meetings"
+      ? address.kind
+      : openWorkshop
+        ? "workshops"
+        : "meetings";
+  // A saved link to a workshop names no view: the menu still has to lead back
+  // to Workshops. With all the values, so that it is written after the filters.
+  useReturnAddress(
+    {
+      ...address,
+      kind: openWorkshop ? kind : address.kind,
+      meeting: meeting === "new" ? null : named,
+    },
+    { path },
+  );
+  const setKind = (next: LiveKind) =>
+    setAddress({
+      kind: next === "meetings" && !openWorkshop ? "" : next,
+    });
+  const workshopTab =
+    WORKSHOP_TABS.find((value) => value === address.status) ?? "upcoming";
   const tab: WorkshopAdminTab = kind === "meetings" ? "meetings" : workshopTab;
-  const [search, setSearch] = useState("");
+  // A new one has only its setup until it is saved.
+  const editorTab =
+    (workshopId && EDITOR_TAB_IDS.find((value) => value === address.tab)) ||
+    "details";
+  // The workshop's tab goes with its panel.
+  useEffect(() => {
+    if (!openWorkshop && address.tab) setAddress({ tab: "" });
+  }, [openWorkshop, address.tab, setAddress]);
+  const search = address.q.trim();
+  const searchBox = useSearchBox(search, (q) => setAddress({ q }));
   const list = useWorkshopsAdminList({ tab, search, enabled: canRead });
-  // null: closed; "new": a new meeting; otherwise the meeting shown.
-  const [meeting, setMeeting] = useState<string | null>(null);
+  // The list's view goes along; the open item and its tab are set anew.
+  const show = (
+    to: string,
+    {
+      view = kind,
+      status,
+      meetingId,
+      closes = false,
+    }: {
+      view?: LiveKind;
+      status?: string;
+      meetingId?: string;
+      closes?: boolean;
+    } = {},
+  ) => {
+    const query = new URLSearchParams(window.location.search);
+    query.delete("meeting");
+    query.delete("tab");
+    // "Meetings" is what /workshops opens on. A workshop's address names its
+    // view, so that the menu can lead back to the list it was opened from.
+    if (view === "meetings" && to === "/workshops") query.delete("kind");
+    else query.set("kind", view);
+    if (status) query.set("status", status);
+    if (meetingId) query.set("meeting", shortId(meetingId));
+    navigateItem(`${to}${query.size ? `?${query}` : ""}`, {
+      open: Boolean(openWorkshop ?? meeting),
+      closes,
+      // These go with the item; the rest of the address stays on the list.
+      own: ["meeting", "tab"],
+    });
+  };
+  const close = () => show("/workshops", { closes: true });
+  const showWorkshop = (id: string, status?: string) =>
+    show(id === "create" ? "/workshops/new" : workshopEditPath(id), {
+      view: "workshops",
+      status,
+    });
+  const showMeeting = (id: string) =>
+    show("/workshops", { view: "meetings", meetingId: id });
+  // A new workshop is made by its first save, while it is typed: from then
+  // on it has an address of its own, but its form is still the same one.
+  const [madeHere, setMadeHere] = useState<{ id: string | null; n: number }>({
+    id: null,
+    n: 0,
+  });
+  const [lastOpen, setLastOpen] = useState(openWorkshop);
+  if (openWorkshop !== lastOpen) {
+    setLastOpen(openWorkshop);
+    if (openWorkshop === "create") setMadeHere({ id: null, n: madeHere.n + 1 });
+  }
+  const newFormId = `new-${madeHere.n}`;
+  const workshopPanelId =
+    openWorkshop === "create" || (openWorkshop && openWorkshop === madeHere.id)
+      ? newFormId
+      : openWorkshop;
 
-  const openCreate = () => onNavigatePage?.("/workshops/new");
-  const openWorkshop = (workshop: WorkshopAdminListItem) =>
-    workshop.kind === "meeting"
-      ? setMeeting(workshop.id)
-      : onNavigatePage?.(workshopEditPath(workshop.id));
+  const openNewMeeting = () => showMeeting("new");
+  const openCreate = () => showWorkshop("create");
+  const openItem = (item: WorkshopAdminListItem) =>
+    item.kind === "meeting" ? showMeeting(item.id) : showWorkshop(item.id);
 
   if (!isAuthReady) {
     return (
@@ -80,9 +203,19 @@ export function WorkshopsAdminPage({
     );
   }
 
-  if (!canRead) {
+  if (!canRead || (openWorkshop === "create" && !canManage)) {
     return <WorkshopsAccessDenied onNavigatePage={onNavigatePage} />;
   }
+
+  const items = list.data?.items ?? [];
+  const openIndex = items.findIndex(
+    ({ id }) => id === (openWorkshop ?? meeting),
+  );
+  const stepTo = (index: number) => {
+    const item = items[index];
+    if (item) openItem(item);
+  };
+  const showsMeeting = meeting !== null && (canManage || meeting !== "new");
 
   return (
     <main className={LIVE_PAGE_CLASS} aria-labelledby="workshops-page-title">
@@ -98,7 +231,7 @@ export function WorkshopsAdminPage({
             <>
               <Button
                 variant={kind === "meetings" ? "primary" : "quiet"}
-                onClick={() => setMeeting("new")}
+                onClick={openNewMeeting}
               >
                 <VideoCamera size={16} weight="bold" />
                 New meeting
@@ -126,8 +259,8 @@ export function WorkshopsAdminPage({
         }
         search={
           <LiveSearch
-            value={search}
-            onChange={setSearch}
+            value={searchBox.text}
+            onChange={searchBox.type}
             label={kind === "meetings" ? "Search meetings" : "Search workshops"}
           />
         }
@@ -148,9 +281,9 @@ export function WorkshopsAdminPage({
 
         <WorkshopsAdminTabs
           activeTab={tab}
-          onTabChange={(next) => {
-            if (next !== "meetings") setWorkshopTab(next);
-          }}
+          onTabChange={(next) =>
+            setAddress({ status: next === "upcoming" ? "" : next })
+          }
           counts={list.data?.counts}
           tabIds={
             kind === "meetings"
@@ -176,22 +309,81 @@ export function WorkshopsAdminPage({
           </div>
         ) : (
           <WorkshopsAdminList
-            items={list.data?.items ?? []}
+            items={items}
             tab={tab}
+            search={search}
             isLoading={list.isLoading}
             canManage={canManage}
-            onOpen={openWorkshop}
+            openId={openWorkshop ?? meeting}
+            onOpen={openItem}
             onCreate={canManage ? openCreate : undefined}
-            onNewMeeting={canManage ? () => setMeeting("new") : undefined}
+            onNewMeeting={canManage ? openNewMeeting : undefined}
           />
         )}
       </section>
 
-      <MeetingDialog
-        open={meeting !== null}
-        meetingId={meeting === "new" ? null : meeting}
-        onClose={() => setMeeting(null)}
-      />
+      <SidePanel
+        itemId={showsMeeting ? `${MEETING_PREFIX}${meeting}` : workshopPanelId}
+        noun={meeting ? "meeting" : "workshop"}
+        storageKey="veolms-live-panel-width"
+        wideList
+        onClose={close}
+        onReopen={(id) =>
+          id.startsWith(MEETING_PREFIX)
+            ? showMeeting(id.slice(MEETING_PREFIX.length))
+            : showWorkshop(id === newFormId ? (madeHere.id ?? "create") : id)
+        }
+        step={
+          openWorkshop === "create" || meeting === "new"
+            ? undefined
+            : {
+                hasPrev: openIndex > 0,
+                hasNext: openIndex >= 0 && openIndex < items.length - 1,
+                onPrev: () => stepTo(openIndex - 1),
+                onNext: () => stepTo(openIndex + 1),
+              }
+        }
+      >
+        {showsMeeting ? (
+          <MeetingPanel
+            key={meeting}
+            meetingId={meeting}
+            onCreated={(id) => beneathBackEntry(() => showMeeting(id))}
+            onCancelled={() => {
+              setNotice?.("Meeting cancelled.");
+              beneathBackEntry(close);
+            }}
+          />
+        ) : openWorkshop ? (
+          <Suspense
+            fallback={
+              <>
+                <SidePanelHeader />
+                <CenteredLoadingSpinner
+                  label="Loading workshop"
+                  className="py-24"
+                />
+              </>
+            }
+          >
+            <WorkshopForm
+              key={workshopPanelId}
+              workshopId={openWorkshop}
+              editorTab={editorTab}
+              onEditorTabChange={(next) =>
+                setAddress({ tab: next === "details" ? "" : next })
+              }
+              onCreated={(id) => {
+                setMadeHere((current) => ({ ...current, id }));
+                // It is a draft until it is published: show it in the list.
+                beneathBackEntry(() => showWorkshop(id, "drafts"));
+              }}
+              onDone={() => beneathBackEntry(close)}
+              setNotice={setNotice}
+            />
+          </Suspense>
+        ) : null}
+      </SidePanel>
     </main>
   );
 }

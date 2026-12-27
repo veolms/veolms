@@ -27,6 +27,7 @@ These sets of tests protect what learners and staff rely on. Run all of them wit
 | Editor cache   | `packages/web-core/src/service-worker/*.test.js` | `pnpm test:web-core`                      | nothing                        |
 | API flow tests | `apps/api/test/flows/`                           | `pnpm test:flows`                         | Docker Postgres                |
 | Browser tests  | `apps/web/tests/journeys/`                       | `pnpm test:browser`                       | Docker Postgres, Google Chrome |
+| Changed only   | the tests your change reaches                    | `pnpm test:changed`                       | what the chosen tests need     |
 
 The flow and browser tests cover: signing in, who can open which lesson (the lesson
 lock), buying and joining courses, video playback, learning progress, and the staff
@@ -34,6 +35,9 @@ area. Each folder's README lists what each file covers.
 
 Rules for agents:
 
+- **Fix rounds run only what changed.** During fix rounds run `pnpm test:changed`
+  after each fix; run `pnpm test:all` once before pushing to `dev`. See
+  `scripts/test-changed/README.md`.
 - **Ask every time a covered feature changes.** When a change touches a feature these
   tests cover, ask the user before finishing: "This changes <feature>. Should I also
   update <test file>?" Ask each time; do not decide alone, and do not skip the
@@ -63,13 +67,12 @@ is available.
 - Check the selected diff for secrets or credentials before sending it to
   CodeRabbit. Never include secret contents in review scope or transcripts.
 - **Before committing:** review staged and unstaged tracked changes with
-  `coderabbit review --agent --uncommitted`. Add `--include-untracked` only after checking
-  that untracked files contain no secrets.
+  `coderabbit review --agent --uncommitted`. Add `--include-untracked` only after
+  checking that untracked files contain no secrets.
 - **Before pushing:** review committed branch changes with
   `coderabbit review --agent --committed --base <target>`, where `<target>` is
   the branch the PR goes into (`dev`, or `main` for a release). Any uncommitted
-  changes must already
-  have been reviewed with `--uncommitted`. Do not use `--use-credits` without
+  changes must already have been reviewed with `--uncommitted`. Do not use `--use-credits` without
   explicit approval.
 - Read `--agent` output as NDJSON, line by line. Ignore `heartbeat` events except
   for liveness, and check the final `complete` event and process exit code. A

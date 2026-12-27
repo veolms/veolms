@@ -1,3 +1,4 @@
+import { LoadError } from "../components/LoadError";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
@@ -7,7 +8,7 @@ import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { PuzzlePieceIcon as PuzzlePiece } from "@phosphor-icons/react/PuzzlePiece";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useMyCourses } from "../services/courses";
-import { useBackDismiss } from "../navigation/useBackDismiss";
+import type { DrawerDismissThen } from "../components/ui/drawer";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { ModalOverlay } from "../components/layers/ModalOverlay";
@@ -27,17 +28,7 @@ export function SelectCourseForQuizModal({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const modalRef = useRef<HTMLDivElement | null>(null);
-
-  const dismissThen = useBackDismiss({
-    enabled: true,
-    open: isOpen,
-    onDismiss: onClose,
-  });
-
-  const dismissModal = useCallback(() => {
-    dismissThen(() => {});
-  }, [dismissThen]);
+  const dismissThenRef = useRef<DrawerDismissThen>(null);
 
   useEffect(() => {
     if (!isOpen) {
@@ -46,51 +37,11 @@ export function SelectCourseForQuizModal({
       return undefined;
     }
 
-    const previousActiveElement =
-      typeof document !== "undefined"
-        ? (document.activeElement as HTMLElement | null)
-        : null;
-
     const timer = window.setTimeout(() => {
       searchInputRef.current?.focus();
     }, 60);
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        dismissModal();
-        return;
-      }
-
-      if (event.key !== "Tab" || !modalRef.current) return;
-
-      const focusableElements = Array.from(
-        modalRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter(
-        (el) => el.offsetParent !== null || el === searchInputRef.current,
-      );
-
-      if (!focusableElements.length) return;
-      const first = focusableElements[0]!;
-      const last = focusableElements[focusableElements.length - 1]!;
-
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.clearTimeout(timer);
-      previousActiveElement?.focus();
-    };
-  }, [isOpen, dismissModal]);
+    return () => window.clearTimeout(timer);
+  }, [isOpen]);
 
   const rawCourses = useMemo(
     () => coursesQuery.data?.courses ?? [],
@@ -106,14 +57,13 @@ export function SelectCourseForQuizModal({
 
   const handleProceed = useCallback(
     (courseId: string) => {
-      dismissThen(() => {
-        onClose();
+      dismissThenRef.current?.(() => {
         onNavigatePage?.(
           `/courses/create?edit=${encodeURIComponent(courseId)}&tab=curriculum`,
         );
       });
     },
-    [dismissThen, onClose, onNavigatePage],
+    [onNavigatePage],
   );
 
   if (!isOpen || typeof document === "undefined") return null;
@@ -121,22 +71,21 @@ export function SelectCourseForQuizModal({
   return createPortal(
     <ModalOverlay
       tone="page"
-      onClick={dismissModal}
+      onClose={onClose}
+      dismissThenRef={dismissThenRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="select-course-quiz-title"
     >
       <div
-        ref={modalRef}
-        className="relative flex flex-col w-full max-w-lg max-h-[85vh] rounded-[20px] border border-(--border) bg-(--card-surface,var(--surface)) p-5 sm:p-6 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150"
+        className="relative flex flex-col w-full max-w-lg max-h-full overflow-y-auto rounded-[20px] border border-(--border) bg-(--card-surface,var(--surface)) p-5 sm:p-6 text-(--text) shadow-2xl animate-in zoom-in-95 duration-150"
         style={{ boxShadow: "var(--card-floating-shadow,var(--card-shadow))" }}
-        onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)] pb-4">
           <div className="flex min-w-0 items-center gap-3">
             <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] text-(--accent)"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] text-(--accent-ink,var(--accent))"
               aria-hidden="true"
             >
               <PuzzlePiece size={22} weight="duotone" />
@@ -157,7 +106,7 @@ export function SelectCourseForQuizModal({
           <button
             type="button"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg p-1.5 text-(--muted) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] hover:text-(--text)"
-            onClick={dismissModal}
+            onClick={onClose}
             aria-label="Close dialog"
           >
             <X size={18} weight="bold" />
@@ -192,9 +141,17 @@ export function SelectCourseForQuizModal({
               className="min-h-[180px]"
               size={22}
             />
+          ) : coursesQuery.isError && !coursesQuery.data ? (
+            <LoadError
+              compact
+              subject="your courses"
+              error={coursesQuery.error}
+              onRetry={() => void coursesQuery.refetch()}
+              retrying={coursesQuery.isFetching}
+            />
           ) : rawCourses.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] text-(--accent) mb-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))] text-(--accent-ink,var(--accent)) mb-3">
                 <BookOpen size={24} weight="duotone" />
               </div>
               <h4 className="text-sm font-semibold text-(--text) mb-1">
@@ -207,8 +164,7 @@ export function SelectCourseForQuizModal({
               <button
                 type="button"
                 onClick={() => {
-                  dismissThen(() => {
-                    onClose();
+                  dismissThenRef.current?.(() => {
                     onNavigatePage?.("/courses/create");
                   });
                 }}
@@ -247,7 +203,7 @@ export function SelectCourseForQuizModal({
                       <BookOpen size={18} weight="duotone" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs sm:text-sm font-semibold text-(--text) truncate">
+                      <div className="text-xs sm:text-sm font-semibold text-(--text) break-words">
                         {course.title || "Untitled Course"}
                       </div>
                       <div className="flex items-center gap-2 mt-0.5 text-[0.72rem] text-(--muted)">
@@ -293,7 +249,7 @@ export function SelectCourseForQuizModal({
         <div className="flex items-center justify-between border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] pt-4 mt-2">
           <button
             type="button"
-            onClick={dismissModal}
+            onClick={onClose}
             className="inline-flex min-h-8.5 items-center rounded-[9px] border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-transparent px-3 py-1.5 text-xs font-semibold text-(--muted) transition-colors hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)] hover:text-(--text)"
           >
             Cancel

@@ -64,6 +64,8 @@ Use the correct state tool based on data ownership:
 - **Server / Backend Data -> TanStack Query**: All data fetched from or synchronized with the backend (`currentUser`, `courses`, `sessions`, `notifications`, `reviews`, etc.).
 - **Shared Frontend State -> Store**: Global or cross-component UI state only (`theme`, `sidebar`, `player preferences`, `temporary auth navigation state`).
 - **Component State -> useState / useReducer**: State local to a single screen or component (`modal open`, `form field state`, `dropdown toggle`).
+- **What a page shows -> the address**: search, filters, order, open tab and open item survive a reload, Back, a shared link and a visit to another section. Use `useAddressFilters`/`useSearchBox` (names and short forms from `ADDRESS_KEYS`; a default is left out; ids through `shortId`/`fullId`) and `usePanelItem`; a page with its own address handling names what the menu brings back with `useReturnAddress`.
+  Never name a one-off (a new form, a token, a payment's return) there. Typed words go under `q` only, and whatever sends the address on uses `currentAddressWithoutSearchText`.
 
 ### Anti-Duplication Rule (Single Source of Truth)
 

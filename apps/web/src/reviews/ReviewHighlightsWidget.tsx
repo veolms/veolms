@@ -14,7 +14,9 @@ export function ReviewHighlightsWidget({
   const getIcon = (type: HighlightItem["iconType"]) => {
     switch (type) {
       case "recommend":
-        return <ThumbsUp size={18} weight="fill" className="text-(--accent)" />;
+        return (
+          <ThumbsUp size={18} weight="fill" className="text-(--accent-ink)" />
+        );
       case "verified":
         return (
           <ShieldCheck size={18} weight="fill" className="text-emerald-500" />

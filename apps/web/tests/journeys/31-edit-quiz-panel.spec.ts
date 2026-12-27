@@ -223,8 +223,6 @@ test("leaving Notes ends a closed Edit quiz panel, so a change made in the Quiz 
   await page.keyboard.type(NEW_PROMPT);
   await page.getByRole("button", { name: "Done editing question" }).click();
   await expect(page.getByRole("button", { name: NEW_PROMPT })).toBeVisible();
-  // The change must have reached the server before anything else happens.
-  await page.waitForLoadState("networkidle");
 
   // Back on Notes: no tab was left behind, and the quiz opens with the change.
   await parts.getByRole("button", { name: /^Notes/u }).click();
@@ -241,7 +239,10 @@ test("leaving Notes ends a closed Edit quiz panel, so a change made in the Quiz 
   await expect(reopened.getByRole("button", { name: PROMPT })).toHaveCount(0);
   await reopened.getByRole("button", { name: "Done", exact: true }).click();
   await expect(reopened).toBeHidden();
-  await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status", { name: "Save state" })).toHaveText(
+    "Saved",
+  );
 
   // And it is still the change after a reload.
   await page.goto(

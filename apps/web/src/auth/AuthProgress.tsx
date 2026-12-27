@@ -8,9 +8,15 @@ import { AUTH_CARD_HEADING_ID } from "./authFlow";
 interface AuthProgressProps {
   title: string;
   detail: string;
+  /** Nothing left to wait for: the spinner and "Please wait" are left out. */
+  finished?: boolean;
 }
 
-export function AuthProgress({ title, detail }: AuthProgressProps) {
+export function AuthProgress({
+  title,
+  detail,
+  finished = false,
+}: AuthProgressProps) {
   return (
     <div className="auth-progress">
       <AuthBrandMark />
@@ -18,19 +24,21 @@ export function AuthProgress({ title, detail }: AuthProgressProps) {
         {title}
       </h1>
       <p className="auth-card__subheading">{detail}</p>
-      <div
-        aria-live="polite"
-        className="auth-progress__indicator"
-        role="status"
-      >
-        <LoadingSpinnerIcon size={22} />
-        <div className="auth-progress__indicator-copy">
-          <p className="auth-progress__indicator-title">Please wait</p>
-          <p className="auth-progress__indicator-detail">
-            This usually takes a few seconds.
-          </p>
+      {finished ? null : (
+        <div
+          aria-live="polite"
+          className="auth-progress__indicator"
+          role="status"
+        >
+          <LoadingSpinnerIcon size={22} />
+          <div className="auth-progress__indicator-copy">
+            <p className="auth-progress__indicator-title">Please wait</p>
+            <p className="auth-progress__indicator-detail">
+              This usually takes a few seconds.
+            </p>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

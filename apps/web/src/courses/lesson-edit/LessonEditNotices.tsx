@@ -9,8 +9,6 @@ const BAR =
 export interface LessonEditNoticesProps {
   problem: LessonSaveProblem | null;
   onDismissProblem: () => void;
-  /** Reloads the page; the unsaved fields are kept and offered back. */
-  onReload: () => void;
 }
 
 /**
@@ -20,7 +18,6 @@ export interface LessonEditNoticesProps {
 export function LessonEditNotices({
   problem,
   onDismissProblem,
-  onReload,
 }: LessonEditNoticesProps) {
   return (
     <>
@@ -37,7 +34,11 @@ export function LessonEditNotices({
           />
           <p className="m-0 min-w-0 flex-1">{problem.message}</p>
           {problem.kind === "changedElsewhere" ? (
-            <Button className="h-8 px-3" onClick={onReload}>
+            <Button
+              className="h-8 px-3"
+              elevation="flat"
+              onClick={() => window.location.reload()}
+            >
               Reload
             </Button>
           ) : null}

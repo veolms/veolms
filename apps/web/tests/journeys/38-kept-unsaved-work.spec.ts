@@ -1,7 +1,7 @@
 /**
  * Work typed on the Edit lesson page is kept on the computer: when the tab
  * crashes before it is saved, opening the page again puts it back ("Restored
- * your unsaved changes from ..."), Keep holds it, and Save lesson saves it.
+ * your unsaved changes from ..."), Keep holds it, and Save saves it.
  */
 import { expect, test } from "./support/test";
 
@@ -43,14 +43,14 @@ test("typing survives a crashed tab", async ({ page, academy }) => {
     0,
   );
 
-  // ------------------------------------- Save lesson saves it for good
+  // ------------------------------------- Save saves it for good
   const saved = again.waitForResponse(
     (response) =>
       response.request().method() === "PATCH" &&
       response.url().includes(`/lessons/${course.lessons[0]!.id}`) &&
       response.ok(),
   );
-  await again.getByRole("button", { name: "Save lesson" }).click();
+  await again.getByRole("button", { name: "Save", exact: true }).click();
   await saved;
   await again.reload();
   await expect(

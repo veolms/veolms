@@ -112,7 +112,12 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
       <span className="learning-curriculum__lesson-number">
         {displayNumber}.
       </span>
-      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span
+        className="min-w-0 flex-1 truncate"
+        title={isAvailable ? title : undefined}
+      >
+        {title}
+      </span>
       <span className="learning-curriculum__lesson-duration">{duration}</span>
     </button>
   );
@@ -153,6 +158,11 @@ interface CurriculumLessonRowsProps {
    * there.
    */
   editLessonOf?: (lessonNumber: number) => { onOpen(): void } | null;
+  /**
+   * Someone is signed in (or remembered). Without it a lesson card has no
+   * More menu: its rows are for signed-in learners. Left out counts as yes.
+   */
+  viewerSignedIn?: boolean;
   portalContainer?: RefObject<HTMLElement | null>;
 }
 
@@ -299,6 +309,7 @@ function CurriculumLesson({ rows, lesson, className }: CurriculumLessonProps) {
       resourceCourseKey={rows.resourceCourseKey}
       notes={notes}
       editLesson={editLesson}
+      viewerSignedIn={rows.viewerSignedIn ?? true}
       hasQuiz={rows.quizLessonNumbers?.has(number) ?? false}
       quizActive={rows.activeQuizLesson === number}
       onOpenQuiz={rows.onOpenLessonQuiz}

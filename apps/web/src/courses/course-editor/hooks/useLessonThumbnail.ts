@@ -7,7 +7,7 @@ import { waitForCourseThumbnailCdnUrl } from "../../courseMedia";
 import { getThumbnailUploadErrorMessage } from "../basicsState";
 
 /** Why a file cannot be a lesson's picture, or null when it can. */
-function lessonThumbnailFileProblem(file: File): string | null {
+export function lessonThumbnailFileProblem(file: File): string | null {
   if (!file.type.toLowerCase().startsWith("image/")) {
     return "Please choose an image file for the thumbnail.";
   }

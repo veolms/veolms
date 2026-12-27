@@ -16,6 +16,8 @@ const MAX_RECENT_EMOJIS = 24;
 interface CommentEmojiPickerProps {
   editor: DiscussionEditorController | null;
   onEditorNeeded?: () => void;
+  /** 44px, for a finger (the phone's quiz editor). */
+  touch?: boolean;
 }
 
 /**
@@ -26,6 +28,7 @@ interface CommentEmojiPickerProps {
 export function CommentEmojiPicker({
   editor,
   onEditorNeeded,
+  touch = false,
 }: CommentEmojiPickerProps) {
   const [open, setOpen] = useState(false);
   const [recentEmojis, setRecentEmojis] = useState(readRecentEmojis);
@@ -60,7 +63,7 @@ export function CommentEmojiPicker({
         title="Insert emoji"
         aria-pressed={open}
         onMouseDown={(event) => event.preventDefault()}
-        className={`grid size-8 shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${
+        className={`grid ${touch ? "size-11" : "size-8"} shrink-0 place-items-center rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${
           open
             ? "bg-(--accent-soft) text-(--accent-ink,var(--accent))"
             : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"

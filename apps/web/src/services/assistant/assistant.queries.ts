@@ -28,6 +28,11 @@ export function useAssistantInfo(enabled = true) {
   });
 }
 
+/** The name chosen for the assistant in Chat settings. */
+export function useAssistantName(enabled = true): string {
+  return useAssistantInfo(enabled).data?.assistant?.name ?? "Claude";
+}
+
 /** Your assistant chat's id, or null (not available or not opened yet). */
 export function useAssistantRoomId(): string | null {
   const info = useAssistantInfo();

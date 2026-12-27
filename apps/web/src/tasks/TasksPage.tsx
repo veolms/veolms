@@ -1,46 +1,39 @@
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
-import type { TaskPriority } from "@veolms/contracts";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
+import { PauseCircleIcon as PauseCircle } from "@phosphor-icons/react/PauseCircle";
+import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useParams } from "react-router";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
-import { FilterChips } from "../components/FilterChips";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { PageHeading } from "../components/PageHeading";
+import { StatBoxes } from "../components/StatBoxes";
+import { useStartDirectChat } from "../chat/useStartDirectChat";
+import { useCompactList } from "../coupons/useCompactList";
 import { useCapabilities } from "../services/authorization";
-import {
-  useTasks,
-  useTaskStats,
-  useTaskTeam,
-  type TaskFilters,
-} from "../services/tasks";
+import { useTasks, useTaskStats, useTaskTeam } from "../services/tasks";
 import {
   getApplicationScrollElement,
   scrollApplicationTo,
-  withKeepScroll,
 } from "../shell/applicationScroll";
-import { QUEUE_PRIORITIES } from "../support/inbox/supportQueueCatalog";
-import { SupportSelect } from "../support/SupportSelect";
-import { SearchField } from "../team/TeamBits";
-import { NewTaskDialog } from "./NewTaskDialog";
-import { TaskCard } from "./TaskCard";
-import { TaskPanel } from "./TaskPanel";
+import { useExtensionPageSidebarPreferences } from "../shell/extensionPageOutlet";
+import { getNavigationIconColor } from "../shell/navigation";
+import { useSidePanelVariant } from "../components/useSidePanelVariant";
+import { useAuthStore } from "../store/auth.store";
+import { NEW_TASK, TaskPanel } from "./TaskPanel";
+import { taskColumns, taskOpenColumns, TaskRow } from "./TaskRow";
 import { tasksPageClasses } from "./taskLayout";
-import { TeamOverview } from "./TeamOverview";
-
-type View = "mine" | "given" | "team";
-type StatusChip =
-  "open" | "todo" | "doing" | "done" | "overdue" | "stuck" | "all";
-const ANY = "any";
-const PRIORITY_ORDER: readonly TaskPriority[] = [
-  "urgent",
-  "high",
-  "medium",
-  "low",
-];
+import { TasksFiltersBar } from "./TasksFiltersBar";
+import { useStableOrder } from "./useStableOrder";
+import { useTaskChanges } from "./useTaskChanges";
+import { belongsInList, useTasksFilter } from "./useTasksFilter";
 
 /** /tasks(/:taskId): what is given to you, what you gave, and (for the team lead) everyone's. */
 export function TasksPage() {
@@ -48,359 +41,315 @@ export function TasksPage() {
   if (capabilities.isLoading) return <PageSkeleton />;
   const canSeeTeam =
     capabilities.can("tasks.read") || capabilities.can("tasks.manage");
-  return <Tasks canSeeTeam={canSeeTeam} />;
+  return (
+    <Tasks canSeeTeam={canSeeTeam} manages={capabilities.can("tasks.manage")} />
+  );
 }
 
-function Tasks({ canSeeTeam }: { canSeeTeam: boolean }) {
+function Tasks({
+  canSeeTeam,
+  manages,
+}: {
+  canSeeTeam: boolean;
+  manages: boolean;
+}) {
   const { taskId } = useParams();
-  const navigate = useNavigate();
-  const [params] = useSearchParams();
-  const requested = params.get("view");
-  const view: View =
-    requested === "given"
-      ? "given"
-      : requested === "team" && canSeeTeam
-        ? "team"
-        : "mine";
-  // "N open tasks" in a chat opens the list of that chat's tasks.
-  const roomParam = params.get("room");
-  const roomId =
-    roomParam && /^[0-9a-f-]{36}$/i.test(roomParam) ? roomParam : undefined;
-  const stats = useTaskStats(view, roomId);
-  const team = useTaskTeam(view === "team");
+  const navigateItem = useItemNavigate();
+  const viewerId = useAuthStore((state) => state.user?.id);
+  const sidebarPreferences = useExtensionPageSidebarPreferences();
+  const [teamWanted, setTeamWanted] = useState(false);
+  const wantTeam = useCallback(() => setTeamWanted(true), []);
+  const namesAPerson = new URLSearchParams(
+    typeof window === "undefined" ? "" : window.location.search,
+  ).has("assignee");
+  const team = useTaskTeam(teamWanted || namesAPerson);
+  const people = team.data?.people;
+  const filter = useTasksFilter({
+    returnTo: {
+      path: taskId && taskId !== NEW_TASK ? `/tasks/${taskId}` : "/tasks",
+      list: "/tasks",
+    },
+    canSeeTeam,
+  });
+  const { view, roomId, filters } = filter;
+  // The numbers are of the list's person, whatever else is filtered.
+  const stats = useTaskStats(view, roomId, true, filter.assignee);
+  const teamStats = useTaskStats("team", undefined, canSeeTeam && teamWanted);
+  const noteOf = (userId: string) => {
+    const counts = teamStats.data?.people?.find(
+      (row) => row.person?.id === userId,
+    );
+    return counts ? `${counts.todo} to do, ${counts.doing} doing` : undefined;
+  };
 
-  const [searchInput, setSearchInput] = useState("");
-  const [search, setSearch] = useState("");
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSearch(searchInput.trim()), 300);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
-
-  const [chip, setChip] = useState<StatusChip>("open");
-  const [assignee, setAssignee] = useState<string>(ANY);
-  const [priority, setPriority] = useState<string>(ANY);
-  const [sort, setSort] = useState<TaskFilters["sort"]>("newest");
-  const [creating, setCreating] = useState(false);
-  // Filters belong to one view.
-  useEffect(() => {
-    setChip("open");
-    setAssignee(ANY);
-    setPriority(ANY);
-  }, [view]);
-
-  const filters = useMemo<TaskFilters>(
-    () => ({
-      scope: view,
-      sort,
-      ...(roomId ? { roomId } : {}),
-      ...(chip === "overdue"
-        ? { overdue: "1" as const }
-        : chip === "stuck"
-          ? { stuck: "1" as const }
-          : chip !== "all"
-            ? { status: chip }
-            : {}),
-      ...(assignee !== ANY ? { assignee } : {}),
-      ...(priority !== ANY ? { priority: priority as TaskPriority } : {}),
-      ...(search ? { search } : {}),
-    }),
-    [view, sort, roomId, chip, assignee, priority, search],
+  const list = useTasks(filters);
+  const changes = useTaskChanges((task) =>
+    belongsInList(task, filter, viewerId),
   );
+  // A changed task stays where it is until the filters or the order change.
+  const loaded = useStableOrder(
+    list.data?.pages.flatMap((page) => page.items) ?? [],
+    JSON.stringify(filters),
+  );
+  const total = list.data?.pages.at(-1)?.total;
+
   const latestView = useRef({ taskId, filters });
   useEffect(() => {
     latestView.current = { taskId, filters };
   });
-  const list = useTasks(filters);
-  const tasks = list.data?.pages.flatMap((page) => page.items) ?? [];
-
   // The open task is kept in the address, so it can be shared and reloaded.
-  // Stepping to the next one replaces the entry rather than adding to it.
   const select = (nextId: string | null) => {
-    const query = new URLSearchParams();
-    if (view !== "mine") query.set("view", view);
-    if (roomId) query.set("room", roomId);
-    const suffix = query.size ? `?${query}` : "";
-    void navigate(`/tasks${nextId ? `/${nextId}` : ""}${suffix}`, {
-      replace: Boolean(taskId),
-      state: withKeepScroll(null),
-    });
+    navigateItem(
+      `/tasks${nextId ? `/${nextId}` : ""}${window.location.search}`,
+      { open: Boolean(taskId), closes: nextId === null },
+    );
   };
-  const selectedIndex = tasks.findIndex((task) => task.id === taskId);
-  const prevId = selectedIndex > 0 ? tasks[selectedIndex - 1]?.id : undefined;
-  const nextId = selectedIndex >= 0 ? tasks[selectedIndex + 1]?.id : undefined;
+  const selectedIndex = loaded.findIndex((task) => task.id === taskId);
+  const prevId = selectedIndex > 0 ? loaded[selectedIndex - 1]?.id : undefined;
+  const nextId = selectedIndex >= 0 ? loaded[selectedIndex + 1]?.id : undefined;
 
-  const withRoom = (path: string) =>
-    roomId ? `${path}${path.includes("?") ? "&" : "?"}room=${roomId}` : path;
-  const open = stats.data ? stats.data.todo + stats.data.doing : undefined;
-  const chips = [
-    { id: "open" as const, label: "Open", count: open },
-    { id: "todo" as const, label: "To do", count: stats.data?.todo },
-    { id: "doing" as const, label: "Doing", count: stats.data?.doing },
-    { id: "done" as const, label: "Done", count: stats.data?.done },
-    { id: "overdue" as const, label: "Overdue", count: stats.data?.overdue },
-    { id: "stuck" as const, label: "Stuck", count: stats.data?.stuck },
-    { id: "all" as const, label: "All" },
-  ];
-  const filtered =
-    search || chip !== "open" || assignee !== ANY || priority !== ANY;
+  const { ref, filterBarRef, compact } = useCompactList();
+  const beside = Boolean(taskId) && !compact;
+  const openChat = useStartDirectChat({ onError: changes.say });
+
+  // Beyond which of the three lists it is: something to take off.
+  const canClear = Boolean(
+    filter.search ||
+    filter.statusInUse ||
+    filter.priority.selected.length ||
+    filter.assignee,
+  );
+  const color = getNavigationIconColor("Tasks", sidebarPreferences);
+  const stat = [
+    ["To do", stats.data?.todo, Circle, "var(--text)", "bold"],
+    ["Doing", stats.data?.doing, CircleHalf, "#f5b83d", "fill"],
+    ["Overdue", stats.data?.overdue, Clock, "#fb7185", "fill"],
+    ["Stuck", stats.data?.stuck, PauseCircle, "#fb923c", "fill"],
+  ] as const;
+
+  // A sheet or slide-over shuts the page off, to a screen reader too: the
+  // message, and its Undo, then go inside it.
+  const covered = useSidePanelVariant() !== "desktop" && Boolean(taskId);
+  const notice = changes.notice ? (
+    <div
+      role="status"
+      className="fixed bottom-[calc(1.5rem+var(--app-inset-bottom,0px))] left-1/2 z-1500 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl bg-(--text) px-4 py-2.5 text-sm font-semibold text-(--canvas) shadow-lg max-[780px]:bottom-[calc(5rem+var(--app-inset-bottom,0px)+var(--side-panel-below-edge,0px))]"
+    >
+      {changes.notice.text}
+      {changes.notice.undo ? (
+        <button
+          type="button"
+          aria-disabled={changes.notice.saving || undefined}
+          onClick={changes.notice.saving ? undefined : changes.notice.undo}
+          className="aria-disabled:cursor-progress aria-disabled:opacity-55 min-h-8 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-sm! font-bold! text-(--canvas) underline"
+        >
+          Undo
+        </button>
+      ) : null}
+    </div>
+  ) : null;
 
   return (
-    <main className={tasksPageClasses} aria-labelledby="tasks-title">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <main
+      ref={ref}
+      className={`@container ${tasksPageClasses} gap-0!`}
+      aria-labelledby="tasks-title"
+    >
+      <div className="mb-4 flex items-start justify-between gap-4">
         <PageHeading
           id="tasks-title"
+          copyClassName="min-w-0 flex-1 @max-[27rem]:[&>p]:hidden"
           title="Tasks"
+          icon={
+            <ListChecks
+              size={28}
+              weight="fill"
+              aria-hidden="true"
+              style={{ color }}
+              className="shrink-0"
+            />
+          }
           description="What is given to you, what you gave, and how it is going."
         />
-        <div className="flex min-w-60 flex-1 items-center justify-end gap-2.5 max-sm:w-full max-sm:flex-col-reverse max-sm:items-stretch">
-          <SearchField
-            value={searchInput}
-            onChange={setSearchInput}
-            label="Search tasks"
-            placeholder="Search by title, text or #number"
-            shortcut
-            className="max-w-sm max-sm:max-w-none"
-          />
-          <Button
-            motion="static"
-            elevation="flat"
-            onClick={() => setCreating(true)}
-          >
-            <Plus size={16} weight="bold" aria-hidden="true" />
-            New task
-          </Button>
-        </div>
+        <Button
+          motion="static"
+          elevation="flat"
+          className="rounded-xl! text-sm! font-semibold!"
+          onClick={() => select(NEW_TASK)}
+        >
+          <Plus size={16} weight="bold" aria-hidden="true" />
+          New task
+        </Button>
       </div>
 
-      {roomId ? (
-        <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-(--muted)">
-          Only the tasks made in{" "}
-          <span className="font-semibold text-(--text)">
-            {tasks.find((task) => task.source.roomTitle)?.source.roomTitle ??
-              "one chat"}
-          </span>
-          <Link
-            to={view === "mine" ? "/tasks" : `/tasks?view=${view}`}
-            className="font-semibold text-(--accent) hover:underline"
-          >
-            Show all tasks
-          </Link>
-        </p>
-      ) : null}
-
-      <nav
-        aria-label="Tasks"
-        className="flex gap-1 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)]"
-      >
-        <ViewTab
-          to={withRoom("/tasks")}
-          active={view === "mine"}
-          label="My tasks"
-        />
-        <ViewTab
-          to={withRoom("/tasks?view=given")}
-          active={view === "given"}
-          label="Given by me"
-        />
-        {canSeeTeam ? (
-          <ViewTab
-            to={withRoom("/tasks?view=team")}
-            active={view === "team"}
-            label="Team"
-          />
-        ) : null}
-      </nav>
-
-      {/* The sideways scroller clips: room for the count badge and the chosen
-          chip's shadow. */}
-      <FilterChips
-        ariaLabel="Filter by status"
-        items={chips}
-        value={chip}
-        onChange={setChip}
-        className="-mx-3 -my-3 px-3 py-3"
+      <StatBoxes
+        stats={stat.map(([label, value, icon, tint, weight]) => ({
+          label,
+          value,
+          icon,
+          weight,
+          color: tint,
+        }))}
       />
 
-      {view === "team" && stats.data?.people ? (
-        <TeamOverview
-          people={stats.data.people}
-          selectedId={assignee !== ANY && assignee !== "none" ? assignee : null}
-          onSelect={(personId) => setAssignee(personId ?? ANY)}
-        />
+      {roomId ? (
+        <p className="m-0 mb-3 flex flex-wrap items-center gap-2 text-sm text-(--muted)">
+          Only the tasks made in{" "}
+          <span className="font-semibold text-(--text)">
+            {loaded.find((task) => task.source.roomTitle)?.source.roomTitle ??
+              "one chat"}
+          </span>
+          <button
+            type="button"
+            onClick={filter.showAllChats}
+            className="cursor-pointer border-0 bg-transparent p-0 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+          >
+            Show all tasks
+          </button>
+        </p>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2.5">
-        <p className="m-0 mr-auto text-sm text-(--muted)">
-          {list.data
-            ? `${tasks.length}${list.hasNextPage ? "+" : ""} ${tasks.length === 1 ? "task" : "tasks"}`
-            : ""}
-        </p>
-        <div className="ml-auto flex flex-wrap gap-2 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
-          {view === "team" ? (
-            <SupportSelect
-              value={assignee}
-              onValueChange={setAssignee}
-              ariaLabel="Assignee"
-              className="w-48 max-sm:col-span-2 max-sm:w-full"
-              options={[
-                [ANY, "Assignee: Anyone"],
-                ["none", "Nobody has it"],
-                ...(team.data?.people ?? []).map(
-                  (person) => [person.id, person.name] as const,
-                ),
-              ]}
-            />
-          ) : null}
-          <SupportSelect
-            value={priority}
-            onValueChange={setPriority}
-            ariaLabel="Priority"
-            className="w-44 max-sm:w-full"
-            options={[
-              [ANY, "All priorities"],
-              ...PRIORITY_ORDER.map(
-                (value) => [value, QUEUE_PRIORITIES[value].label] as const,
-              ),
-            ]}
-          />
-          <SupportSelect
-            value={sort}
-            onValueChange={setSort}
-            ariaLabel="Sort"
-            className="w-44 max-sm:w-full"
-            options={[
-              ["newest", "Latest activity"],
-              ["oldest", "Oldest activity"],
-              ["due", "Due soonest"],
-              ["priority", "Highest priority"],
-            ]}
-          />
-        </div>
-      </div>
+      <TasksFiltersBar
+        ref={filterBarRef}
+        compact={compact}
+        total={total}
+        filter={filter}
+        canSeeTeam={canSeeTeam}
+        team={people ?? []}
+        viewerId={viewerId}
+        onTeamWanted={wantTeam}
+      />
 
-      <div>
-        {list.isPending ? (
-          <ListSkeleton />
-        ) : list.error ? (
-          <ElevatedCard padded className="text-sm text-(--muted)">
-            {list.error.message}{" "}
+      {list.isPending ? (
+        <ListSkeleton />
+      ) : list.error && !list.data ? (
+        <ElevatedCard padded className="text-sm text-(--muted)">
+          {list.error.message}{" "}
+          <button
+            type="button"
+            onClick={() => void list.refetch()}
+            className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+          >
+            Try again
+          </button>
+        </ElevatedCard>
+      ) : loaded.length === 0 ? (
+        <ElevatedCard
+          padded
+          className="flex flex-col items-center gap-2 py-12 text-center"
+        >
+          <Tray
+            size={36}
+            weight="duotone"
+            className="text-(--accent-ink,var(--accent))"
+            aria-hidden="true"
+          />
+          <p className="m-0 font-semibold text-(--text)">No tasks here</p>
+          <p className="m-0 text-sm text-(--muted)">
+            {canClear
+              ? "Nothing matches these filters."
+              : view === "mine"
+                ? "Nothing is waiting for you."
+                : view === "given"
+                  ? "Tasks you give to someone show up here."
+                  : "Nobody on the team has a task yet."}
+          </p>
+          {canClear ? (
             <button
               type="button"
-              onClick={() => void list.refetch()}
-              className="font-semibold text-(--accent) hover:underline"
+              onClick={filter.clear}
+              className="cursor-pointer border-0 bg-transparent text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
-              Try again
+              Clear filters
             </button>
-          </ElevatedCard>
-        ) : tasks.length === 0 ? (
-          <ElevatedCard
-            padded
-            className="flex flex-col items-center gap-2 py-12 text-center"
-          >
-            <Tray
-              size={36}
-              weight="duotone"
-              className="text-(--accent)"
-              aria-hidden="true"
-            />
-            <p className="m-0 font-semibold text-(--text)">No tasks here</p>
-            <p className="m-0 text-sm text-(--muted)">
-              {filtered
-                ? "Nothing matches these filters."
-                : view === "mine"
-                  ? "Nothing is waiting for you."
-                  : view === "given"
-                    ? "Tasks you give to someone show up here."
-                    : "Nobody on the team has a task yet."}
-            </p>
-          </ElevatedCard>
-        ) : (
-          <div className="flex flex-col gap-3">
-            <ul className="m-0 grid list-none grid-cols-[minmax(0,1fr)] gap-2.5 p-0">
-              {tasks.map((task) => (
-                <TaskCard
+          ) : null}
+        </ElevatedCard>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <ElevatedCard as="div" className="overflow-clip">
+            {compact ? null : (
+              <div
+                aria-hidden="true"
+                className={`h-10 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] text-[0.6875rem] font-bold tracking-[0.06em] text-(--muted) uppercase ${beside ? taskOpenColumns : taskColumns}`}
+              >
+                <span className="col-span-2">Task</span>
+                <span>Status</span>
+                <span>Priority</span>
+                <span>{beside ? "" : "Assigned to"}</span>
+                <span>Due</span>
+              </div>
+            )}
+            <ul aria-label="Tasks list" className="m-0 list-none p-0">
+              {loaded.map((task) => (
+                <TaskRow
                   key={task.id}
                   task={task}
-                  selected={task.id === taskId}
-                  onSelect={() => select(task.id)}
+                  viewerId={viewerId}
+                  manages={manages}
+                  team={people ?? []}
+                  noteOf={noteOf}
+                  onTeamWanted={wantTeam}
+                  open={task.id === taskId}
+                  beside={beside}
+                  compact={compact}
+                  changes={changes}
+                  onOpen={() => select(task.id)}
+                  onMessage={openChat.openDirectByUserId}
                   onReveal={revealInList}
                 />
               ))}
             </ul>
-            <InfiniteListEnd
-              hasNextPage={Boolean(list.hasNextPage)}
-              isFetchingNextPage={list.isFetchingNextPage}
-              fetchNextPage={() => list.fetchNextPage()}
-              label="tasks"
-            />
-          </div>
-        )}
-      </div>
+          </ElevatedCard>
+          <InfiniteListEnd
+            hasNextPage={Boolean(list.hasNextPage)}
+            isFetchingNextPage={list.isFetchingNextPage}
+            fetchNextPage={() => list.fetchNextPage()}
+            isFetchNextPageError={list.isFetchNextPageError}
+            label="tasks"
+          />
+        </div>
+      )}
+
+      {covered ? null : notice}
 
       <TaskPanel
         taskId={taskId ?? null}
+        changes={changes}
+        notice={covered ? notice : null}
         onClose={() => select(null)}
+        onCreated={select}
         onReopen={select}
-        hasPrev={selectedIndex > 0}
-        hasNext={
-          selectedIndex >= 0 &&
-          (selectedIndex < tasks.length - 1 || Boolean(list.hasNextPage))
-        }
-        onPrev={() => {
-          if (prevId) select(prevId);
-        }}
-        onNext={() => {
-          if (nextId) {
-            select(nextId);
-            return;
-          }
-          // The last one loaded: bring the next page and open its first.
-          if (!list.hasNextPage || list.isFetchingNextPage) return;
-          const requestedView = { taskId, filters };
-          void list.fetchNextPage().then((result) => {
-            // Another one opened, or the filters changed, while it loaded.
-            const current = latestView.current;
-            if (
-              current.taskId !== requestedView.taskId ||
-              current.filters !== requestedView.filters
-            )
+        step={{
+          hasPrev: selectedIndex > 0,
+          hasNext:
+            selectedIndex >= 0 &&
+            (selectedIndex < loaded.length - 1 || Boolean(list.hasNextPage)),
+          onPrev: () => {
+            if (prevId) select(prevId);
+          },
+          onNext: () => {
+            if (nextId) {
+              select(nextId);
               return;
-            const first = result.data?.pages.at(-1)?.items[0];
-            if (first) select(first.id);
-          });
+            }
+            // The last one loaded: bring the next page and open its first.
+            if (!list.hasNextPage || list.isFetchingNextPage) return;
+            const requestedView = { taskId, filters };
+            void list.fetchNextPage().then((result) => {
+              // Another one opened, or the filters changed, while it loaded.
+              const current = latestView.current;
+              if (
+                current.taskId !== requestedView.taskId ||
+                current.filters !== requestedView.filters
+              )
+                return;
+              const first = result.data?.pages.at(-1)?.items[0];
+              if (first) select(first.id);
+            });
+          },
         }}
       />
-
-      {creating ? (
-        <NewTaskDialog
-          onClose={() => setCreating(false)}
-          onCreated={(createdId) => {
-            setCreating(false);
-            select(createdId);
-          }}
-        />
-      ) : null}
     </main>
-  );
-}
-
-function ViewTab({
-  to,
-  active,
-  label,
-}: {
-  to: string;
-  active: boolean;
-  label: string;
-}) {
-  return (
-    <Link
-      to={to}
-      aria-current={active ? "page" : undefined}
-      className="-mb-px inline-flex h-11 items-center gap-2 border-b-2 border-transparent px-3 text-sm font-semibold text-(--muted) no-underline transition-colors hover:text-(--text) aria-[current=page]:border-(--accent) aria-[current=page]:text-(--text)"
-    >
-      {label}
-    </Link>
   );
 }
 
@@ -458,7 +407,7 @@ export function TasksAccessDenied() {
         as="div"
         className="mx-auto mt-6 grid max-w-xl place-items-center p-10 text-center"
       >
-        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent)">
+        <span className="flex size-11 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent))">
           <ShieldWarning size={24} weight="bold" />
         </span>
         <h1 className="mt-3 text-lg font-semibold">Access denied</h1>

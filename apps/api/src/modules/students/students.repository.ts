@@ -4,6 +4,7 @@ import type { Database, DatabaseExecutor } from "@veolms/database";
 import { exactCursorTimestamp, isCursorUuid } from "../../lib/keyset.ts";
 import { escapeLikePattern } from "../../lib/like-pattern.ts";
 import { fuzzyMatchesAny } from "../../lib/fuzzy-search.ts";
+import { refundsOfLine } from "../analytics/analytics.repository.ts";
 
 export type StudentsExecutor = DatabaseExecutor;
 
@@ -136,9 +137,12 @@ export interface ListStudentsOptions {
   cursor?: string;
   limit: number;
   search?: string;
-  courseId?: string;
+  courseId?: string | string[];
+  courseMode?: "include" | "exclude";
+  studentType?: "free" | "paid";
   status?: "all" | "active" | "completed" | "inactive";
-  sortBy?: "recent" | "name" | "courses" | "progress";
+  sortBy?: "recent" | "enrolled" | "name" | "courses" | "progress";
+  reverse?: boolean;
   /** Restrict to learners of this creator's courses (non-admin callers). */
   creatorId?: string;
   /** Also match the search against phone numbers (admins only). */
@@ -147,8 +151,12 @@ export interface ListStudentsOptions {
 
 export interface StudentCountOptions {
   courseId?: string | string[];
+  courseMode?: "include" | "exclude";
+  studentType?: "free" | "paid";
   search?: string;
   status?: "all" | "active" | "completed" | "inactive";
+  /** Only those who have a course (the "enrolled" order lists no others). */
+  withCourse?: boolean;
   /** Restrict to learners of this creator's courses (non-admin callers). */
   creatorId?: string;
   /** Also match the search against phone numbers (admins only). */
@@ -159,12 +167,14 @@ export type StudentListSort = NonNullable<ListStudentsOptions["sortBy"]>;
 
 export type StudentListCursor =
   | { sortBy: "recent"; createdAt: string; id: string }
+  | { sortBy: "enrolled"; enrolledAt: string; id: string }
   | { sortBy: "name"; name: string; id: string }
   | { sortBy: "courses"; courses: number; id: string }
   | { sortBy: "progress"; progress: number; id: string };
 
 const studentListSorts: readonly StudentListSort[] = [
   "recent",
+  "enrolled",
   "name",
   "courses",
   "progress",
@@ -176,6 +186,19 @@ const studentListSorts: readonly StudentListSort[] = [
  */
 export function encodeStudentListCursor(cursor: StudentListCursor): string {
   return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+/** A time as the database writes it as text, which is how the enrolled cursor
+ * keeps it. It goes back to the database as it is, so nothing else may. */
+function isDatabaseTime(value: string): boolean {
+  const day =
+    /^([1-9]\d{3}-\d\d-\d\d) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,6})?[+-](0\d|1[0-4])(:[0-5]\d)?$/.exec(
+      value,
+    )?.[1];
+  if (!day) return false;
+  const date = new Date(`${day}T00:00:00Z`);
+  // 30 February rolls over to March, so it does not come back the same.
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day);
 }
 
 export function decodeStudentListCursor(
@@ -206,6 +229,13 @@ export function decodeStudentListCursor(
         : null;
     }
 
+    if (cursor.sortBy === "enrolled") {
+      return typeof cursor.enrolledAt === "string" &&
+        isDatabaseTime(cursor.enrolledAt)
+        ? { sortBy: "enrolled", enrolledAt: cursor.enrolledAt, id: cursor.id }
+        : null;
+    }
+
     if (cursor.sortBy === "name") {
       return typeof cursor.name === "string"
         ? { sortBy: "name", name: cursor.name, id: cursor.id }
@@ -226,6 +256,110 @@ export function decodeStudentListCursor(
   } catch {
     return null;
   }
+}
+
+/**
+ * Bought a course or bundle that still has money in it: a line of a paid
+ * order, less what was refunded of that line (Analytics' own sum, which
+ * shares a whole-order refund over the lines). For a creator, only a line
+ * that opened one of their courses.
+ */
+function hasPaid(userId: string, creatorId?: string) {
+  return sql<boolean>`exists (
+    select 1 from orders as o
+    inner join order_items as oi on oi.order_id = o.id
+    where o.user_id = ${sql.ref(userId)}
+      and o.status in ('paid', 'partially_refunded')
+      and oi.item_type in ('course', 'bundle')
+      and oi.final_amount > ${refundsOfLine}
+      ${
+        creatorId
+          ? sql`and (
+              oi.course_id in ${ownedCourseIds(creatorId)}
+              or (oi.item_type = 'bundle' and exists (
+                select 1 from enrollments as e_paid
+                where e_paid.order_id = o.id
+                  and e_paid.course_id in ${ownedCourseIds(creatorId)}
+              ))
+            )`
+          : sql``
+      }
+  )`;
+}
+
+/**
+ * The students a search and its filters match, within the caller's own
+ * courses when `creatorId` is set. The list, its count and its totals all
+ * start from this, so they always speak of the same students.
+ */
+function matchingStudents(
+  database: StudentsExecutor,
+  options: StudentCountOptions,
+) {
+  let query = database
+    .selectFrom("users as u")
+    .where("u.is_deleted", "=", false)
+    // Filter to users that are students (either have student role in
+    // user_roles/role_assignments, or have an enrollment). Expressed as a
+    // semi-join against a UNION rather than OR-of-three-EXISTS: the OR form
+    // probes all three subqueries PER CANDIDATE ROW, which dominated the
+    // measured latency of this endpoint at 10k users; the union is computed
+    // once and hash-joined.
+    .where("u.id", "in", isStudentUserIds);
+
+  const creatorId = options.creatorId;
+  if (creatorId) {
+    query = query.where((eb) => eb.exists(userEnrollments(eb, { creatorId })));
+  }
+
+  if (options.search) {
+    const search = studentSearchCondition(options.search, {
+      includePhone: options.searchPhone === true,
+    });
+    if (search) query = query.where(search);
+  }
+
+  const courseIds = toIdList(options.courseId);
+  if (courseIds.length > 0) {
+    query = query.where((eb) => {
+      const held = eb.exists(userEnrollments(eb, { courseIds, creatorId }));
+      return options.courseMode === "exclude" ? eb.not(held) : held;
+    });
+  }
+
+  if (options.withCourse) {
+    query = query.where(
+      sql<boolean>`exists (
+        select 1 from enrollments as e_has
+        inner join courses as c_has on c_has.id = e_has.course_id
+        where e_has.user_id = u.id and c_has.deleted_at is null
+        ${creatorId ? sql`and c_has.creator_id = ${creatorId}` : sql``}
+      )`,
+    );
+  }
+
+  if (options.studentType) {
+    const paid = hasPaid("u.id", creatorId);
+    query = query.where(
+      options.studentType === "paid" ? paid : sql<boolean>`not ${paid}`,
+    );
+  }
+
+  if (options.status === "active") {
+    query = query.where((eb) =>
+      eb.exists(userEnrollments(eb, { activeOnly: true, creatorId })),
+    );
+  } else if (options.status === "completed") {
+    // Has at least one completed lesson or 100% progress
+    query = query.where((eb) => eb.exists(completedProgress(eb, creatorId)));
+  } else if (options.status === "inactive") {
+    // No active enrollments
+    query = query.where((eb) =>
+      eb.not(eb.exists(userEnrollments(eb, { activeOnly: true, creatorId }))),
+    );
+  }
+
+  return query;
 }
 
 /**
@@ -255,115 +389,81 @@ export async function listStudentsPaginated(
     where lp_sort.user_id = u.id
       ${creatorId ? sql`and lp_sort.course_id in ${ownedCourseIds(creatorId)}` : sql``}
   )`;
+  const key = {
+    recent: sql.ref("u.created_at"),
+    enrolled: sql.ref("newest.enrolled_at"),
+    name: sql.ref("u.display_name"),
+    courses: enrolledCoursesSort,
+    progress: progressSort,
+  }[sortBy];
+  // Names start at A; everything else starts at the newest or the most.
+  const descending = (sortBy !== "name") !== Boolean(options.reverse);
+  const direction = descending ? "desc" : "asc";
 
-  let query = database
-    .selectFrom("users as u")
-    .select([
-      "u.id",
-      "u.username",
-      "u.display_name",
-      "u.email",
-      "u.phone_no",
-      "u.avatar_data_url",
-      "u.created_at",
-    ])
-    .where("u.is_deleted", "=", false)
-    // Filter to users that are students (either have student role in
-    // user_roles/role_assignments, or have an enrollment). Expressed as a
-    // semi-join against a UNION rather than OR-of-three-EXISTS: the OR form
-    // probes all three subqueries PER CANDIDATE ROW, which dominated the
-    // measured latency of this endpoint at 10k users; the union is computed
-    // once and hash-joined.
-    .where("u.id", "in", isStudentUserIds);
-
-  if (creatorId) {
-    query = query.where((eb) => eb.exists(userEnrollments(eb, { creatorId })));
-  }
-
-  if (options.search) {
-    const search = studentSearchCondition(options.search, {
-      includePhone: options.searchPhone === true,
-    });
-    if (search) query = query.where(search);
-  }
-
-  if (options.courseId) {
-    const courseIds = [options.courseId];
-    query = query.where((eb) =>
-      eb.exists(userEnrollments(eb, { courseIds, creatorId })),
-    );
-  }
-
-  if (options.status === "active") {
-    query = query.where((eb) =>
-      eb.exists(userEnrollments(eb, { activeOnly: true, creatorId })),
-    );
-  } else if (options.status === "completed") {
-    // Has at least one completed lesson or 100% progress
-    query = query.where((eb) => eb.exists(completedProgress(eb, creatorId)));
-  } else if (options.status === "inactive") {
-    // No active enrollments
-    query = query.where((eb) =>
-      eb.not(eb.exists(userEnrollments(eb, { activeOnly: true, creatorId }))),
-    );
+  let query = matchingStudents(database, options).select([
+    "u.id",
+    "u.username",
+    "u.display_name",
+    "u.email",
+    "u.phone_no",
+    "u.avatar_data_url",
+    "u.created_at",
+    // What the next page's cursor is made of. A time goes as text, which
+    // keeps the microseconds a Date would lose.
+    (sortBy === "enrolled"
+      ? sql<string>`newest.enrolled_at::text`
+      : sortBy === "courses" || sortBy === "progress"
+        ? key
+        : sql<null>`null`
+    ).as("sort_key"),
+  ]);
+  // Each student's newest course date, worked out once for everybody. The
+  // join also leaves out those with no course: they have no date to go by.
+  if (sortBy === "enrolled") {
+    query = query.innerJoin(
+      sql<{ user_id: string }>`(
+        select e_new.user_id, max(e_new.created_at) as enrolled_at
+        from enrollments as e_new
+        inner join courses as c_new on c_new.id = e_new.course_id
+        where c_new.deleted_at is null
+          ${creatorId ? sql`and c_new.creator_id = ${creatorId}` : sql``}
+        group by e_new.user_id
+      )`.as("newest"),
+      (join) => join.onRef("newest.user_id", "=", "u.id"),
+    ) as unknown as typeof query;
   }
 
   const cursor = decodeStudentListCursor(options.cursor);
   if (cursor?.sortBy === sortBy) {
-    if (cursor.sortBy === "recent") {
-      const createdAt = exactCursorTimestamp(
-        ["users"],
-        "created_at",
-        cursor.id,
-        new Date(cursor.createdAt),
-      );
-      query = query.where((eb) =>
-        eb.or([
-          eb("u.created_at", "<", createdAt),
-          eb.and([
-            eb("u.created_at", "=", createdAt),
-            eb("u.id", "<", cursor.id),
-          ]),
-        ]),
-      );
-    } else if (cursor.sortBy === "name") {
-      query = query.where((eb) =>
-        eb.or([
-          eb("u.display_name", ">", cursor.name),
-          eb.and([
-            eb("u.display_name", "=", cursor.name),
-            eb("u.id", ">", cursor.id),
-          ]),
-        ]),
-      );
-    } else if (cursor.sortBy === "courses") {
-      query = query.where(
-        sql<boolean>`(
-          ${enrolledCoursesSort} < ${cursor.courses}
-          or (${enrolledCoursesSort} = ${cursor.courses} and u.id < ${cursor.id})
-        )`,
-      );
-    } else {
-      query = query.where(
-        sql<boolean>`(
-          ${progressSort} < ${cursor.progress}
-          or (${progressSort} = ${cursor.progress} and u.id < ${cursor.id})
-        )`,
-      );
-    }
+    const after =
+      cursor.sortBy === "recent"
+        ? exactCursorTimestamp(
+            ["users"],
+            "created_at",
+            cursor.id,
+            new Date(cursor.createdAt),
+          )
+        : cursor.sortBy === "enrolled"
+          ? sql`${cursor.enrolledAt}::timestamptz`
+          : cursor.sortBy === "name"
+            ? cursor.name
+            : cursor.sortBy === "courses"
+              ? cursor.courses
+              : cursor.progress;
+    const past = sql.raw(descending ? "<" : ">");
+    query = query.where(
+      sql<boolean>`(
+        ${key} ${past} ${after}
+        or (${key} = ${after} and u.id ${past} ${cursor.id})
+      )`,
+    );
   }
 
-  if (sortBy === "name") {
-    query = query.orderBy("u.display_name", "asc").orderBy("u.id", "asc");
-  } else if (sortBy === "courses") {
-    query = query.orderBy(enrolledCoursesSort, "desc").orderBy("u.id", "desc");
-  } else if (sortBy === "progress") {
-    query = query.orderBy(progressSort, "desc").orderBy("u.id", "desc");
-  } else {
-    query = query.orderBy("u.created_at", "desc").orderBy("u.id", "desc");
-  }
-
-  return await query.limit(options.limit + 1).execute();
+  return await query
+    .orderBy(key, direction)
+    .orderBy("u.id", direction)
+    .limit(options.limit + 1)
+    .execute();
 }
 
 /**
@@ -373,47 +473,93 @@ export async function countTotalStudents(
   database: StudentsExecutor,
   options: StudentCountOptions,
 ): Promise<number> {
-  let query = database
-    .selectFrom("users as u")
+  const result = await matchingStudents(database, options)
     .select((eb) => eb.fn.count<number>("u.id").as("total"))
-    .where("u.is_deleted", "=", false)
-    // Same student membership semi-join as listStudentsPaginated — this
-    // count runs on EVERY page request alongside the list.
-    .where("u.id", "in", isStudentUserIds);
-
-  const creatorId = options.creatorId;
-  if (creatorId) {
-    query = query.where((eb) => eb.exists(userEnrollments(eb, { creatorId })));
-  }
-
-  if (options.search) {
-    const search = studentSearchCondition(options.search, {
-      includePhone: options.searchPhone === true,
-    });
-    if (search) query = query.where(search);
-  }
-
-  const courseIds = toIdList(options.courseId);
-  if (courseIds.length > 0) {
-    query = query.where((eb) =>
-      eb.exists(userEnrollments(eb, { courseIds, creatorId })),
-    );
-  }
-
-  if (options.status === "active") {
-    query = query.where((eb) =>
-      eb.exists(userEnrollments(eb, { activeOnly: true, creatorId })),
-    );
-  } else if (options.status === "completed") {
-    query = query.where((eb) => eb.exists(completedProgress(eb, creatorId)));
-  } else if (options.status === "inactive") {
-    query = query.where((eb) =>
-      eb.not(eb.exists(userEnrollments(eb, { activeOnly: true, creatorId }))),
-    );
-  }
-
-  const result = await query.executeTakeFirst();
+    .executeTakeFirst();
   return Number(result?.total ?? 0);
+}
+
+/**
+ * The numbers above the list, over every matching student. Each course's
+ * and each student's progress is worked out and rounded as the service does
+ * it for a row (`resolveCourseProgressPercent`), so these are what adding
+ * up all the rows gives. `floor(x + 0.5)` is JavaScript's `Math.round`.
+ * How many students match comes from the same statement, so the average is
+ * never over a count read at another moment.
+ */
+export async function getStudentListTotals(
+  database: StudentsExecutor,
+  options: StudentCountOptions,
+) {
+  const creatorId = options.creatorId;
+  const matching = matchingStudents(database, options).select("u.id");
+  const { rows } = await sql<{
+    matching_students: number;
+    paid_learners: number;
+    active_learners: number;
+    enrollments: number;
+    progress_sum: number;
+  }>`
+    with matching as materialized (${matching}),
+    enrolled as materialized (
+      select e.user_id, e.course_id
+      from enrollments as e
+      inner join courses as c on c.id = e.course_id
+      where c.deleted_at is null
+        and e.user_id in (select id from matching)
+        ${creatorId ? sql`and c.creator_id = ${creatorId}` : sql``}
+    ),
+    lessons as (
+      select cl.course_id, count(*) as published
+      from course_lessons as cl
+      where cl.is_published
+        and cl.deleted_at is null
+        and cl.course_id in (select course_id from enrolled)
+      group by cl.course_id
+    ),
+    progress as (
+      select
+        lp.user_id,
+        lp.course_id,
+        count(*) filter (where lp.progress_percent >= 90) as completed,
+        avg(lp.progress_percent)::float8 as average
+      from learning_progress as lp
+      where lp.user_id in (select user_id from enrolled)
+      group by lp.user_id, lp.course_id
+    ),
+    per_student as (
+      select
+        count(*) as courses,
+        floor(avg(least(100, floor(
+          case
+            when lessons.published > 0
+              then coalesce(progress.completed, 0)::float8
+                / lessons.published * 100
+            else coalesce(progress.average, 0)
+          end + 0.5
+        ))) + 0.5) as progress
+      from enrolled
+      left join lessons using (course_id)
+      left join progress using (user_id, course_id)
+      group by enrolled.user_id
+    )
+    select
+      (select count(*) from matching)::int as matching_students,
+      (select count(*) from matching
+        where ${hasPaid("matching.id", creatorId)})::int as paid_learners,
+      count(*)::int as active_learners,
+      coalesce(sum(courses), 0)::int as enrollments,
+      coalesce(sum(progress), 0)::int as progress_sum
+    from per_student
+  `.execute(database);
+  const totals = rows[0]!;
+  return {
+    matchingStudents: totals.matching_students,
+    paidLearners: totals.paid_learners,
+    activeLearners: totals.active_learners,
+    enrollments: totals.enrollments,
+    progressSum: totals.progress_sum,
+  };
 }
 
 /** Counts unique student accounts created in a date range. */
@@ -528,7 +674,7 @@ export async function listEnrollmentsForUserIds(
   let query = database
     .selectFrom("enrollments as e")
     .innerJoin("courses as c", "c.id", "e.course_id")
-    .select(["e.user_id", "e.course_id"])
+    .select(["e.user_id", "e.course_id", "e.created_at"])
     .where("e.user_id", "in", userIds)
     .where("c.deleted_at", "is", null);
 
@@ -693,6 +839,11 @@ export async function getStudentEnrolledCourses(
       "e.order_id",
       "o.status as order_status",
       "o.total_amount as order_total_amount",
+      sql<Date | null>`(
+        select max(r.created_at)
+        from refunds as r
+        where r.order_id = o.id and r.status = 'processed'
+      )`.as("order_refunded_at"),
       "c.slug as course_slug",
       "c.title as course_title",
       "c.short_description as course_description",

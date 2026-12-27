@@ -554,6 +554,12 @@ export const routeDescriptors = {
     title: "Certificates",
     description: "The certificates you have earned.",
   },
+  "short-link": {
+    kind: "shell",
+    page: "extension",
+    title: "Short link",
+    description: "Opens the page a short link was made for.",
+  },
   "certificate-lookup": {
     kind: "shell",
     page: "extension",
@@ -1162,7 +1168,7 @@ export const getEffectiveRouteId = (
   }
 
   if (routeId === "tasks") {
-    return /^\/tasks(?:\/\d{1,18})?$/.test(normalizedPath)
+    return /^\/tasks(?:\/(?:\d{1,18}|new))?$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }

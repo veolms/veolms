@@ -1,5 +1,6 @@
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
+import { LoadError } from "../../components/LoadError";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { PageHeading } from "../../components/PageHeading";
@@ -35,7 +36,7 @@ export function CoursePracticePage() {
     practice.data?.find((item) => item.status === "started") ??
     practice.data?.find((item) => item.status === "new");
 
-  const error = curriculum.error ?? practice.error;
+  const error = practice.data ? null : (curriculum.error ?? practice.error);
   return (
     <main className={PAGE} aria-labelledby="practice-course-title">
       <div className="flex flex-wrap items-end gap-3">
@@ -49,19 +50,34 @@ export function CoursePracticePage() {
           <Link
             to={practicePath(courseSlug, next.assignmentId)}
             state={{ practiceFrom: location.pathname }}
-            className="ml-auto inline-flex h-10 items-center gap-2 rounded-lg bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) no-underline hover:bg-(--accent-hover)"
+            className="ml-auto inline-flex h-10 max-w-full min-w-0 items-center gap-2 rounded-lg bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) no-underline hover:bg-(--accent-hover)"
           >
-            {next.status === "started" ? "Continue" : "Start"}: {next.title}
-            <ArrowRight size={16} weight="bold" aria-hidden="true" />
+            <span className="truncate" title={next.title}>
+              {next.status === "started" ? "Continue" : "Start"}: {next.title}
+            </span>
+            <ArrowRight
+              size={16}
+              weight="bold"
+              className="shrink-0"
+              aria-hidden="true"
+            />
           </Link>
         ) : null}
       </div>
-      {error ? (
+      {error && getApiError(error).status === 404 ? (
         <ElevatedCard padded className="text-sm text-(--text-secondary)">
-          {getApiError(error).status === 404
-            ? "This course has no practice, or it is not open to you."
-            : getApiError(error).message}
+          This course has no practice, or it is not open to you.
         </ElevatedCard>
+      ) : error ? (
+        <LoadError
+          subject="the questions"
+          message="Your progress is safe. Check your connection and try again."
+          error={error}
+          onRetry={() => {
+            if (curriculum.error) void curriculum.refetch();
+            if (practice.error) void practice.refetch();
+          }}
+        />
       ) : !practice.data ? (
         <span
           role="status"
@@ -84,7 +100,7 @@ export function CoursePracticePage() {
             are on your{" "}
             <Link
               to="/progress#coding-practice"
-              className="font-semibold text-(--accent) hover:underline"
+              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Progress
             </Link>

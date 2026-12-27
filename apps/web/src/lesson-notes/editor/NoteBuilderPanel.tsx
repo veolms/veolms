@@ -344,6 +344,7 @@ const NoteBuilderBody = memo(function NoteBuilderBody({
             <QuizAuthoringPanel
               key={target.quizId}
               look="part"
+              saveMode={inLessonEditor ? "page" : "self"}
               initialQuizId={target.quizId}
               forNote
               active={active}

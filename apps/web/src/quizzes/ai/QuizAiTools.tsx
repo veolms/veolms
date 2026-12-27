@@ -90,7 +90,7 @@ export function QuizAiWriter({
             writer.clearError();
             setOpen(true);
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))] px-3 py-1.5 text-xs font-semibold text-(--accent) transition-all hover:border-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,var(--surface))] px-3 py-1.5 text-xs font-semibold text-(--accent-ink,var(--accent)) transition-all hover:border-(--accent) hover:bg-[color-mix(in_srgb,var(--accent)_12%,var(--surface))] cursor-pointer"
         >
           <Sparkle size={13} weight="fill" aria-hidden="true" />
           <span>Write questions with AI</span>
@@ -110,7 +110,7 @@ export function QuizAiWriter({
           size={16}
           weight="fill"
           aria-hidden="true"
-          className="mt-0.5 shrink-0 text-(--accent)"
+          className="mt-0.5 shrink-0 text-(--accent-ink,var(--accent))"
         />
         <div className="min-w-0">
           <p className="text-sm font-semibold text-(--text)">
@@ -152,7 +152,7 @@ export function QuizAiWriter({
                   ),
                 )
               }
-              className={`${FIELD} h-10 w-24!`}
+              className={`${FIELD} h-10 max-sm:h-11 w-24!`}
             />
             <span className="text-xs font-semibold text-(--text-secondary)">
               Level
@@ -200,14 +200,17 @@ export function QuizAiWriter({
             />
           </label>
           <div className="flex flex-wrap items-center gap-2">
-            <Button className="h-9 px-3.5" onClick={() => void write()}>
+            <Button
+              className="h-9 max-sm:h-11 px-3.5"
+              onClick={() => void write()}
+            >
               <Sparkle size={15} weight="fill" aria-hidden="true" />
               Write {count} questions
             </Button>
             <Button
               variant="quiet"
               elevation="flat"
-              className="h-9 px-3"
+              className="h-9 max-sm:h-11 px-3"
               onClick={() => setOpen(false)}
             >
               Cancel
@@ -299,11 +302,11 @@ export function QuizQuestionAiRewrite({
               onChange={(event) => setInstruction(event.target.value)}
               placeholder="Or say what to change…"
               aria-label="What to change"
-              className={`${FIELD} h-10 min-w-0 flex-1`}
+              className={`${FIELD} h-10 max-sm:h-11 min-w-0 flex-1`}
             />
             <Button
               type="submit"
-              className="h-10 px-3"
+              className="h-10 max-sm:h-11 px-3"
               disabled={!instruction.trim()}
             >
               Rewrite
@@ -311,7 +314,7 @@ export function QuizQuestionAiRewrite({
             <Button
               variant="quiet"
               elevation="flat"
-              className="h-10 px-3"
+              className="h-10 max-sm:h-11 px-3"
               onClick={() => setOpen(false)}
             >
               Cancel
@@ -325,7 +328,7 @@ export function QuizQuestionAiRewrite({
             writer.clearError();
             setOpen(true);
           }}
-          className="inline-flex w-fit items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-(--accent) transition-colors hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] cursor-pointer"
+          className="inline-flex w-fit items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-(--accent-ink,var(--accent)) transition-colors hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] cursor-pointer"
         >
           <Sparkle size={13} weight="fill" aria-hidden="true" />
           Rewrite with AI

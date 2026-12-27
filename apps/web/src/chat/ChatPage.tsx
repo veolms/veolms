@@ -23,7 +23,7 @@ import {
   useChatStream,
   useUpdateMyChatState,
 } from "../services/chat";
-import { ShortcutsDialog } from "./ChatExtras";
+import { ShortcutsDialog } from "../shortcuts/ShortcutsDialog";
 import { ChatFrame } from "./ChatFrame";
 import { ChatHome } from "./ChatHome";
 import { ChatList, type ListPanel } from "./ChatList";
@@ -402,6 +402,8 @@ export function ChatPage() {
         withWhatsApp={capabilities.can("whatsapp.answer")}
         rooms={rooms.data?.rooms}
         loading={rooms.isLoading}
+        error={rooms.error}
+        onRetry={() => void rooms.refetch()}
         requestsCount={rooms.data?.requestsCount ?? 0}
         selectedId={roomId}
         viewerId={viewerId}
@@ -509,6 +511,14 @@ export function ChatPage() {
               <p className="m-0">{getApiError(room.error).message}</p>
               <button
                 type="button"
+                onClick={() => void room.refetch()}
+                disabled={room.isFetching}
+                className="cursor-pointer border-0 bg-transparent font-semibold text-(--accent-ink) underline"
+              >
+                Try again
+              </button>
+              <button
+                type="button"
                 onClick={() => open(null)}
                 className="cursor-pointer border-0 bg-transparent font-semibold text-(--accent-ink) underline"
               >
@@ -580,7 +590,7 @@ export function ChatPage() {
       ) : null}
 
       {shortcutsOpen ? (
-        <ShortcutsDialog onClose={() => setShortcutsOpen(false)} />
+        <ShortcutsDialog place="chat" onClose={() => setShortcutsOpen(false)} />
       ) : null}
       <ToastNotification message={toast} onDismiss={() => setToast(null)} />
     </ChatFrame>

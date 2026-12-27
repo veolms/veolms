@@ -102,7 +102,7 @@ export function ProfileMenuIdentity({
       </a>
       <button
         type="button"
-        className="profile-menu__identity-edit group absolute right-1.5 top-1/2 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full border border-(--border) bg-[color-mix(in_srgb,var(--surface-strong)_84%,black_16%)]! p-0 text-(--muted) outline-none transition-colors hover:text-(--accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+        className="profile-menu__identity-edit group absolute right-1.5 top-1/2 z-10 grid size-9 -translate-y-1/2 place-items-center rounded-full border border-(--border) bg-[color-mix(in_srgb,var(--surface-strong)_84%,black_16%)]! p-0 text-(--muted) outline-none transition-colors hover:text-(--accent-ink,var(--accent)) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
         aria-label="Edit profile"
         title="Edit profile"
         role={mobile ? undefined : "menuitem"}
@@ -412,7 +412,7 @@ export function ProfileMenu({
                     }}
                   >
                     <SignIn
-                      className="profile-menu__item-icon text-(--accent)"
+                      className="profile-menu__item-icon text-(--accent-ink,var(--accent))"
                       size={21}
                     />
                     <span>Log in or sign up</span>
@@ -436,7 +436,7 @@ export function ProfileMenu({
                   onClick={(event) => openDestination(event, "/progress")}
                 >
                   <ChartLineUp
-                    className="profile-menu__item-icon text-[#fb923c]"
+                    className="profile-menu__item-icon text-[oklch(from_#fb923c_clamp(var(--tone-min-l),l,var(--tone-max-l))_c_h)]"
                     size={21}
                     weight={isCurrentPage("/progress") ? "fill" : "regular"}
                   />
@@ -524,7 +524,7 @@ export function ProfileMenu({
               onClick={() => showScreen("help")}
             >
               <Question
-                className="profile-menu__item-icon text-[#4ade80]"
+                className="profile-menu__item-icon text-[oklch(from_#4ade80_clamp(var(--tone-min-l),l,var(--tone-max-l))_c_h)]"
                 size={21}
               />
               <span className="truncate">Help and feedback</span>
