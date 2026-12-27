@@ -734,7 +734,7 @@ export const MessageBubble = memo(function MessageBubble({
                 )}
               >
                 {!hasMedia && !asReply && !bigEmoji ? (
-                  <LinkPreviewCard text={shownBody} />
+                  <LinkPreviewCard text={message.body} />
                 ) : null}
                 <MessageText
                   text={shownBody}
