@@ -56,7 +56,12 @@ app.addHook("onListen", async () => {
   const address = app.server.address();
   if (address && typeof address === "object") report(`port ${address.port}`);
 });
-app.addHook("onClose", async () => report("hook-ran"));
+// SAVE_MS: how long writing out buffered work takes.
+app.addHook("onClose", async () => {
+  const saveMs = Number(process.env.SAVE_MS ?? 0);
+  if (saveMs) await new Promise((resolve) => setTimeout(resolve, saveMs));
+  report("hook-ran");
+});
 
 // Added before startApiServer's own listener, so it is written first.
 process.on("message", (message) => {
