@@ -107,10 +107,16 @@ suggestion of a code.
 - `veo_offer` (signed cookie) names the code the API gave out, so applying it
   does not use up the 30 tries a minute that a shared mobile address has.
 
+On the page of a course the coupon is for, the offer stands in the bar a live
+class has at the top of a page, with what that course gets ("₹550 off"). It says
+"applied" once the coupon is on the price. The floating card is left for a
+message without a coupon, a coupon that does not work, and staff. The bar never
+says when the coupon ends.
+
 A link to the courses page (`/courses`) is one link for every course:
 
-- The offer stands in the bar a live class has at the top of a page, with the
-  link's own title, message and effect, instead of on a floating card. The
+- The offer stands in the same bar, with the link's own title, message and
+  effect. The
   confetti bursts from the left and right of the courses. Closed, the bar stays
   away for that visit; the prices stay. Staff managing courses get the card.
 - Each course the coupon covers shows its price with the coupon, how much that
@@ -120,9 +126,12 @@ A link to the courses page (`/courses`) is one link for every course:
   them with the offer (`coupon.coursePrices`), so the list never promises
   another price than checkout charges.
 - `GET /v1/visits/offers/:linkId` gives the offer as it stands now, for a later
-  page load. It counts no visit.
+  page load, and every five minutes while the list is open. It counts no visit.
+  A coupon staff changed on the link is followed; one that ends goes at once.
 - A coupon with different rates per course is called by its highest one, as in
-  "Up to 55% off", here and wherever staff pick a coupon.
+  "Up to 55% off", here and wherever staff pick a coupon. Bundles do not count.
+- The rupee price and the one abroad each stand for themselves. A price that
+  changed since the offer was worked out shows without the coupon until then.
 
 Codes can be guessed: a coupon on a link is public. Limits belong on the coupon.
 

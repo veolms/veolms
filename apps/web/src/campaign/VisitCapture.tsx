@@ -17,7 +17,7 @@ import {
 } from "../services/visits";
 import { authStore } from "../store/auth.store";
 import { markTabReported, readArrival, type Arrival } from "./arrival";
-import { keepLinkOffer, useListOfferDisplay } from "./linkOfferStore";
+import { keepLinkOffer, useOfferDisplay } from "./linkOfferStore";
 import { OfferCard } from "./OfferCard";
 
 /**
@@ -62,7 +62,7 @@ export function VisitCapture() {
   const { mutateAsync: record } = useRecordVisit();
   const { mutateAsync: claim } = useClaimVisits();
   const knowLinkOffer = useKnowLinkOffer();
-  const listDisplay = useListOfferDisplay();
+  const offerDisplay = useOfferDisplay();
   // The claim sent last, to know whether a newer visit came while it ran.
   const claimedForRef = useRef<{ userId: string } | null>(null);
   // Counts visits answered as signed out, so the claim is looked at again.
@@ -111,8 +111,9 @@ export function VisitCapture() {
           setSignedOutVisits((count) => count + 1);
         }
         if (!offer) return;
-        // A course's own link answers with that course's rate only.
-        if (!/^\/courses\/./u.test(found.body.path)) knowLinkOffer(offer);
+        knowLinkOffer(offer, {
+          everyCourse: !/^\/courses\/./u.test(found.body.path),
+        });
         keepLinkOffer(offer);
         showOffer(offer);
       })
@@ -179,16 +180,15 @@ export function VisitCapture() {
   }, [pathname]);
 
   const offer = shown?.pathname === pathname ? shown.offer : null;
-  // The course list has a working offer above its courses instead. Until the
-  // list is there to say so, the card waits, so it never shows for a moment.
-  const listHasIt =
+  // The course list and a course page have a working offer in a bar at the top
+  // instead. Until the page is there to say so, the card waits, so it never
+  // shows for a moment.
+  const barHasIt =
     offer?.coupon?.state === "active" &&
-    isStudentCatalogueFilterPath(pathname) &&
-    listDisplay !== "card";
+    (isStudentCatalogueFilterPath(pathname) ||
+      /^\/courses\/./u.test(pathname)) &&
+    offerDisplay !== "card";
   return (
-    <OfferCard
-      offer={listHasIt ? null : offer}
-      onClose={() => setShown(null)}
-    />
+    <OfferCard offer={barHasIt ? null : offer} onClose={() => setShown(null)} />
   );
 }
