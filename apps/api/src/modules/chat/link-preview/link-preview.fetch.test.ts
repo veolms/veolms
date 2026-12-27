@@ -58,7 +58,15 @@ const server = http.createServer((request, response) => {
         `<title>Own</title><meta property="og:image" content="http://x.localhost./a.png">`,
       ),
     );
-  } else if (path === "/to-page") redirect("/page");
+  } else if (path === "/image-signed-in") {
+    html(
+      page(
+        `<title>Away</title><meta property="og:image" content="http://user:secret@site.test/a.png">`,
+      ),
+    );
+  } else if (path === "/to-signed-in")
+    redirect("http://user:secret@site.test/page");
+  else if (path === "/to-page") redirect("/page");
   else if (path === "/to-private") redirect("http://10.0.0.1/page");
   else if (path === "/to-metadata")
     redirect("http://[::ffff:169.254.169.254]/");
@@ -196,6 +204,21 @@ void test("never asks for other schemes, ports or private hosts", async () => {
     assert.equal(await fetchLinkPreview(url, network()), null, url);
   }
   assert.deepEqual(asked, []);
+});
+
+void test("never signs in with a name or password in an address", async () => {
+  asked = [];
+  for (const url of [
+    "http://user:secret@site.test/page",
+    "http://user@site.test/page",
+    "http://:secret@site.test/page",
+  ]) {
+    assert.equal(await fetchLinkPreview(url, network()), null, url);
+  }
+  assert.deepEqual(asked, []);
+  assert.equal(await preview("/to-signed-in"), null);
+  assert.deepEqual(asked, ["/to-signed-in"]);
+  assert.equal((await preview("/image-signed-in"))?.imageUrl, null);
 });
 
 void test("connects to the address it checked, asking DNS once", async () => {
