@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
-import api from "../lib/api-client";
+import api, { getApiError } from "../lib/api-client";
+import { isFinalRefusal } from "../lib/api-error";
 
 export interface ChatLinkPreview {
   url: string;
@@ -46,8 +47,9 @@ function fetchPreview(url: string): Promise<ChatLinkPreview | null> {
       clientCache.set(url, value);
       return value;
     })
-    .catch(() => {
-      clientCache.set(url, null);
+    .catch((error: unknown) => {
+      // "Too many requests" or no connection passes: the next card asks again.
+      if (isFinalRefusal(getApiError(error).status)) clientCache.set(url, null);
       return null;
     })
     .finally(() => {
