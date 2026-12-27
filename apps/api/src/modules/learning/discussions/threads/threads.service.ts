@@ -721,6 +721,32 @@ export function createThreadsService(
           });
         }
 
+        if (updates.attachmentIds?.length) {
+          await threadsRepo.attachOwnedUploads(trx, {
+            attachmentIds: updates.attachmentIds,
+            ownerId: actor.userId,
+            threadId,
+          });
+        }
+        const attachments =
+          (await listReadyAttachments(trx, "thread", [threadId])).get(
+            threadId,
+          ) ?? [];
+        // A file that could not be added refuses the edit, so its author
+        // hears of it. One already in this thread is fine: the same edit
+        // may be sent again when its answer was lost.
+        const attachedIds = new Set(attachments.map((it) => it.id));
+        const missing = updates.attachmentIds?.find(
+          (id) => !attachedIds.has(id.toLowerCase()),
+        );
+        if (missing) {
+          throw httpError(
+            400,
+            "INVALID_ATTACHMENT",
+            `Attachment ${missing} is unavailable or already attached elsewhere`,
+          );
+        }
+
         const updated = await threadsRepo.findThreadById(trx, threadId);
         if (!updated) {
           throw httpError(
@@ -736,6 +762,9 @@ export function createThreadsService(
           plainText: updated.plainText,
           timestampSeconds: updated.timestampSeconds ?? null,
           visibility: updated.visibility,
+          attachments: attachments.map((it) =>
+            presentDiscussionAttachment(it, storage),
+          ),
           updatedAt: toIsoString(updated.updatedAt),
         };
       });

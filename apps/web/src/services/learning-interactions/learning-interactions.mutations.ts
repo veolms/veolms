@@ -113,6 +113,35 @@ type LocalAttachmentCreateMeta = {
   __localAttachments?: readonly LocalComposerAttachment[];
 };
 
+/** Files added to an edit, held locally until it is saved. */
+type LocalAttachmentEditMeta = {
+  __localAttachments?: readonly LocalComposerAttachment[];
+  __uploadContext?: DiscussionAttachmentUploadContext;
+};
+
+/** Uploads the files added to an edit and names them in what is sent. */
+async function withUploadedAttachments<
+  T extends { attachmentIds?: string[] | undefined },
+>(
+  payload: T,
+  { __localAttachments = [], __uploadContext }: LocalAttachmentEditMeta,
+): Promise<T> {
+  if (__localAttachments.length === 0) return payload;
+  const uploaded = await uploadInteractionAttachments(
+    __localAttachments,
+    // The post shows them as uploading until the edit is confirmed.
+    () => undefined,
+    __uploadContext,
+  );
+  return {
+    ...payload,
+    attachmentIds: [
+      ...(payload.attachmentIds ?? []),
+      ...uploaded.map((attachment) => attachment.id),
+    ],
+  };
+}
+
 type CreateThreadMutationInput = CreateLearningThreadRequest &
   LocalAttachmentCreateMeta;
 
@@ -203,11 +232,11 @@ export function useCreateLessonThread(courseId: string, lessonId: string) {
 }
 
 type UpdateThreadMutationInput =
-  | {
+  | ({
       threadId?: string;
       payload: UpdateLearningThreadRequest;
       __optimistic?: OptimisticEditMutationMeta;
-    }
+    } & LocalAttachmentEditMeta)
   | UpdateLearningThreadRequest;
 
 export function useUpdateThread(threadId?: string) {
@@ -218,11 +247,14 @@ export function useUpdateThread(threadId?: string) {
     UpdateThreadMutationInput,
     OptimisticEditMutationContext | undefined
   >({
-    mutationFn: (variables) => {
+    mutationFn: async (variables) => {
       if ("payload" in variables) {
         const id = variables.threadId ?? threadId;
         if (!id) throw new Error("threadId is required to update thread");
-        return learningInteractionsService.updateThread(id, variables.payload);
+        return learningInteractionsService.updateThread(
+          id,
+          await withUploadedAttachments(variables.payload, variables),
+        );
       }
       if (!threadId) throw new Error("threadId is required to update thread");
       return learningInteractionsService.updateThread(threadId, variables);
@@ -525,11 +557,11 @@ export function useCreateNote() {
 }
 
 type UpdateNoteMutationInput =
-  | {
+  | ({
       noteId?: string;
       payload: UpdateLearningNoteRequest;
       __optimistic?: OptimisticEditMutationMeta;
-    }
+    } & LocalAttachmentEditMeta)
   | UpdateLearningNoteRequest;
 
 export function useUpdateNote(noteId?: string) {
@@ -540,11 +572,14 @@ export function useUpdateNote(noteId?: string) {
     UpdateNoteMutationInput,
     OptimisticEditMutationContext | undefined
   >({
-    mutationFn: (variables) => {
+    mutationFn: async (variables) => {
       if ("payload" in variables) {
         const id = variables.noteId ?? noteId;
         if (!id) throw new Error("noteId is required to update note");
-        return learningInteractionsService.updateNote(id, variables.payload);
+        return learningInteractionsService.updateNote(
+          id,
+          await withUploadedAttachments(variables.payload, variables),
+        );
       }
       if (!noteId) throw new Error("noteId is required to update note");
       return learningInteractionsService.updateNote(noteId, variables);
