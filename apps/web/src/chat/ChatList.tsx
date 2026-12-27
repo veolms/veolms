@@ -58,6 +58,7 @@ import {
   useUpdateMyChatState,
 } from "../services/chat";
 import { useChatDraft } from "../store/chatDrafts.store";
+import { useChatDraftFiles } from "../store/chatDraftFiles.store";
 import { useChatDraftVoice } from "../store/chatDraftVoices.store";
 import { useTouchLongPress } from "../storage/useTouchLongPress";
 import { useAssistantInfo, useAssistantRoomId } from "../services/assistant";
@@ -84,6 +85,7 @@ import { useHideOnScrollDown } from "./useHideOnScrollDown";
 import { usePullToRefresh } from "./usePullToRefresh";
 import { PeoplePicker, usePickedPeople } from "./PeoplePicker";
 import { ProfilePhotoPreview } from "./ProfilePhotoPreview";
+import { WaitingFilesIcon, waitingFilesLabel } from "./WaitingFiles";
 import type { DraftChatPerson } from "./useStartDirectChat";
 import { askFirst } from "../shell/askFirst";
 import { blockQuestion, leaveGroupQuestion } from "./chatQuestions";
@@ -582,7 +584,9 @@ function ChatRow({
   // An unsent message shows instead of the last one (WhatsApp, Telegram).
   const draft = useChatDraft(room.id);
   const draftVoice = useChatDraftVoice(room.id);
-  const showDraft = Boolean(draft || draftVoice) && !selected;
+  const draftFiles = useChatDraftFiles(room.id);
+  const showDraft =
+    Boolean(draft || draftVoice || draftFiles.length > 0) && !selected;
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const openMenu = () => {
@@ -804,7 +808,18 @@ function ChatRow({
                       <span className="font-semibold text-red-500">
                         Draft:{" "}
                       </span>
-                      {draftVoice ? (
+                      {draftFiles.length > 0 ? (
+                        // Its caption, when it has one, as in WhatsApp.
+                        <>
+                          <WaitingFilesIcon
+                            files={draftFiles}
+                            className="mr-[3px] inline align-[-2px]"
+                          />
+                          {draft
+                            ? draftPreview(draft)
+                            : waitingFilesLabel(draftFiles)}
+                        </>
+                      ) : draftVoice ? (
                         <>
                           <Microphone
                             size={15}

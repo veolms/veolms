@@ -2227,7 +2227,8 @@ export function createChatRepository() {
         message_seq: string | null;
       }>`
         update chat_uploads u
-          set removed_at = now(), message_deleted = true
+          -- A voice message's words go with its file.
+          set removed_at = now(), message_deleted = true, transcript = null
           where u.id = any (${[...ids]}::uuid[])
             and u.owner_id = ${ownerId}::uuid
             and not u.is_copy
@@ -2261,7 +2262,8 @@ export function createChatRepository() {
           attachments = coalesce((
             select jsonb_agg(
               case when a->>'id' = any (${[...uploadIds]}::text[])
-                then a || '{"removed": true}'::jsonb else a end
+                -- A deleted file's words go with it.
+                then (a - 'transcript') || '{"removed": true}'::jsonb else a end
               order by ord
             )
             from jsonb_array_elements(m.attachments) with ordinality as t (a, ord)
@@ -2272,9 +2274,79 @@ export function createChatRepository() {
     },
 
     /**
+     * Saves a voice message's words on its upload and in the message that
+     * shows it, and moves the chat's change number on. False when there is
+     * nothing to save them to any more: the message was deleted, or its
+     * sender deleted the file.
+     */
+    async saveTranscript(
+      db: Executor,
+      input: {
+        roomId: string;
+        seq: number;
+        uploadId: string;
+        transcript: string;
+      },
+    ): Promise<boolean> {
+      const { roomId, seq, uploadId, transcript } = input;
+      return db.transaction().execute(async (trx) => {
+        // Locked in the order the other changes take them, so none can
+        // deadlock with this one: the upload, the chat, then the message.
+        const upload = await trx
+          .selectFrom("chat_uploads")
+          .select("id")
+          .where("id", "=", uploadId)
+          .where("room_id", "=", roomId)
+          .where("message_seq", "=", String(seq))
+          .where("removed_at", "is", null)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!upload) return false;
+        const room = await sql`
+          select id from chat_rooms where id = ${roomId}::uuid
+          for no key update
+        `.execute(trx);
+        if (room.rows.length === 0) return false;
+        const message = await sql`
+          select seq from chat_messages
+          where room_id = ${roomId}::uuid and seq = ${seq}::bigint
+            and deleted_at is null
+          for no key update
+        `.execute(trx);
+        if (message.rows.length === 0) return false;
+        await trx
+          .updateTable("chat_uploads")
+          .set({ transcript })
+          .where("id", "=", uploadId)
+          .execute();
+        await sql`
+          with bump as (
+            update chat_rooms set last_event_seq = last_event_seq + 1
+            where id = ${roomId}::uuid
+            returning last_event_seq
+          )
+          update chat_messages m set
+            attachments = (
+              select jsonb_agg(
+                case when a->>'id' = ${uploadId}
+                  then a || jsonb_build_object('transcript', ${transcript}::text)
+                  else a end
+                order by ord
+              )
+              from jsonb_array_elements(m.attachments) with ordinality as t (a, ord)
+            ),
+            version_seq = (select last_event_seq from bump)
+          where m.room_id = ${roomId}::uuid and m.seq = ${seq}::bigint
+        `.execute(trx);
+        return true;
+      });
+    },
+
+    /**
      * A forwarded file: a new ready upload for `roomId`, owned by the person
      * forwarding, pointing at the same stored object. In the source's order.
-     * A copy (`is_copy`): it takes no new space from the forwarder.
+     * A copy (`is_copy`): it takes no new space from the forwarder. A voice
+     * message's words stay in the chat they were said in (not copied).
      *
      * Only from a file that is there: stored (`ready`/`attached`), not
      * deleted by its sender to free space. The source row is locked while
@@ -2894,13 +2966,25 @@ export function createChatRepository() {
       return Number(result.numAffectedRows ?? 0);
     },
 
-    /** Clears the text of messages deleted before `cutoff` (no longer restorable). */
+    /**
+     * Clears the text of messages deleted before `cutoff` (no longer
+     * restorable), and the words written out from their voice messages.
+     */
     async clearDeletedBodies(db: Executor, cutoff: Date, limit: number) {
       const result = await sql`
-        update chat_messages m set body = '', reaction_counts = '{}'::jsonb
+        update chat_messages m set body = '', reaction_counts = '{}'::jsonb,
+          attachments = case
+            when jsonb_path_exists(m.attachments, '$[*].transcript ? (@ != null)')
+            then (
+              select jsonb_agg(a - 'transcript' order by ord)
+              from jsonb_array_elements(m.attachments) with ordinality as t (a, ord)
+            )
+            else m.attachments end
         from (
           select room_id, seq from chat_messages
-          where deleted_at < ${cutoff} and body <> ''
+          where deleted_at < ${cutoff}
+            and (body <> ''
+              or jsonb_path_exists(attachments, '$[*].transcript ? (@ != null)'))
           limit ${limit}
         ) old
         where m.room_id = old.room_id and m.seq = old.seq

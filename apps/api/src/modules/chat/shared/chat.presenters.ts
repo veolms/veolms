@@ -162,6 +162,7 @@ export function presentMessage(row: MessageRow): ChatMessage {
             height: attachment.height ?? null,
             durationMs: attachment.durationMs ?? null,
             waveform: attachment.waveform ?? null,
+            transcript: attachment.transcript ?? null,
             url: chatUploadUrl(attachment.id),
           })),
     pinned: !deleted && row.pinned_at !== null,

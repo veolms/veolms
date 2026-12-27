@@ -1,28 +1,23 @@
-import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
+import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
-import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
+import { ChalkboardTeacherIcon as ChalkboardTeacher } from "@phosphor-icons/react/ChalkboardTeacher";
 import { ChartLineUpIcon as ChartLineUp } from "@phosphor-icons/react/ChartLineUp";
 import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
-import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
-import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { GithubLogoIcon as GithubLogo } from "@phosphor-icons/react/GithubLogo";
 import { GlobeIcon as Globe } from "@phosphor-icons/react/Globe";
-import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/GraduationCap";
 import { LinkedinLogoIcon as LinkedinLogo } from "@phosphor-icons/react/LinkedinLogo";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PhoneIcon as Phone } from "@phosphor-icons/react/Phone";
+import { PlayCircleIcon as PlayCircle } from "@phosphor-icons/react/PlayCircle";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
-import { TrendUpIcon as TrendUp } from "@phosphor-icons/react/TrendUp";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
-import { ChalkboardTeacherIcon as ChalkboardTeacher } from "@phosphor-icons/react/ChalkboardTeacher";
-import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useContext, useState } from "react";
 import type { AdminOrder, StudentCourseDetail } from "@veolms/contracts";
 import { useStartDirectChat } from "../chat/useStartDirectChat";
 import { safeExternalUrl } from "../lib/external-url";
-import { OrderRefundModal } from "../orders/OrderRefundModal";
+import { CourseActionMenu, MenuAction } from "../courses/CourseActionMenu";
 import type { NavigateTo } from "../routing/navigation";
 import { useFetchOrder } from "../services/orders";
 import { useStudent } from "../services/students";
@@ -32,18 +27,35 @@ import {
   StudentCourseAccessModal,
   type StudentCourseAccessChange,
 } from "./StudentCourseAccessModal";
-import { StudentAvatar } from "../orders/StudentAvatar";
+import {
+  getPublicProfilePath,
+  ProfileNavigationContext,
+} from "../profiles/ProfileLink";
+import { getNavigationIconColor } from "../shell/navigation";
+import { CopyButton } from "./CopyButton";
+import { StudentAvatar } from "./StudentAvatar";
+import { fullDate } from "./studentDates";
+import { downloadInvoice, StudentInvoiceBox } from "./StudentInvoiceBox";
+import { StudentRefundBox } from "./StudentRefundBox";
 import { StudentCourseCard } from "./StudentCourseCard";
 import { StudentDetailsSkeleton } from "./StudentDetailsSkeleton";
-import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
+import {
+  SidePanelHeader,
+  sidePanelIconButtonClasses,
+  useSidePanel,
+} from "../components/SidePanel";
 import { Button } from "../components/Button";
-import { ElevatedCard } from "../components/ElevatedCard";
 
 export interface StudentDetailsProps {
   username: string;
   onNavigatePage?: NavigateTo;
   setNotice?: (message: string) => void;
+  /** The list is complete and this student is not in it. */
+  outsideList?: boolean;
 }
+
+const squareClasses =
+  "inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-(--surface-strong) px-3 text-sm! font-semibold! text-(--text) transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60";
 
 // Only staff who may edit contact details open it, and it carries the
 // contact form's validation.
@@ -91,6 +103,7 @@ export function StudentDetails({
   username,
   onNavigatePage: navigatePage,
   setNotice,
+  outsideList = false,
 }: StudentDetailsProps) {
   // A phone sheet is put away before another page opens.
   const { leave } = useSidePanel();
@@ -122,7 +135,20 @@ export function StudentDetails({
   // The refund dialog is the one the Orders screen uses, so it needs the
   // whole order; it is read when "Issue refund" is picked on a course.
   const fetchOrder = useFetchOrder();
-  const [refundOrder, setRefundOrder] = useState<AdminOrder | null>(null);
+  const [refund, setRefund] = useState<{
+    order: AdminOrder;
+    course: StudentCourseDetail;
+    card: Element;
+  } | null>(null);
+  const [invoiceFor, setInvoiceFor] = useState<{
+    course: StudentCourseDetail;
+    card: Element;
+  } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // What the boxes open at.
+  const [grantButton, setGrantButton] = useState<Element | null>(null);
+  const [actions, setActions] = useState<Element | null>(null);
+  const navigateTo = useContext(ProfileNavigationContext);
   const [accessChange, setAccessChange] =
     useState<StudentCourseAccessChange | null>(null);
   const [editingContact, setEditingContact] = useState(false);
@@ -137,7 +163,7 @@ export function StudentDetails({
       `/courses/${encodeURIComponent(course.courseSlug)}/overview`,
     );
 
-  const startRefund = (course: StudentCourseDetail) => {
+  const startRefund = (course: StudentCourseDetail, card: Element) => {
     if (!course.orderId) return;
     fetchOrder(course.orderId, "admin").then(
       (order) => {
@@ -146,7 +172,7 @@ export function StudentDetails({
           setNotice?.(`Order ${order.orderNumber} is already refunded.`);
           return;
         }
-        setRefundOrder(order);
+        setRefund({ order, course, card });
       },
       () =>
         setNotice?.(
@@ -161,17 +187,6 @@ export function StudentDetails({
   const websiteUrl = safeExternalUrl(student?.socials?.websiteUrl);
   const metrics = data?.metrics;
   const courses = data?.courses ?? [];
-
-  const handleCopyEmail = () => {
-    if (
-      student?.email &&
-      typeof navigator !== "undefined" &&
-      navigator.clipboard
-    ) {
-      void navigator.clipboard.writeText(student.email);
-      setNotice?.(`Email ${student.email} copied to clipboard.`);
-    }
-  };
 
   if (taPanel === "manage" && taAccount)
     return (
@@ -240,36 +255,44 @@ export function StudentDetails({
       </Suspense>
     );
 
-  if (grantingCourses && student)
-    return (
-      <Suspense fallback={null}>
-        <GrantCoursePanel
-          userId={student.id}
-          studentName={student.displayName || `@${student.username}`}
-          // Lost access comes back with Restore on its card; only an
-          // expired course is offered again, and the whole of a course the
-          // student has part of.
-          heldCourseIds={courses
-            .filter(
-              (course) =>
-                course.accessStatus !== "expired" &&
-                course.enrollmentSource !== "partial_access",
-            )
-            .map((course) => course.courseId)}
-          onBack={() => setGrantingCourses(false)}
-          onGranted={(count) =>
-            setNotice?.(
-              `${student.displayName || `@${student.username}`} can open ${count === 1 ? "the course" : `${count} courses`} now.`,
-            )
-          }
-        />
-      </Suspense>
-    );
+  const profilePath = student ? getPublicProfilePath(student.username) : null;
+  const canSeeTa = Boolean(taAccount) && (canSeeTeam || canAssignRoles);
+  const canMakeTa = !taAccount && canAssignRoles && taOfLearner.isSuccess;
+  const hasMore = Boolean(
+    canEditContact ||
+    canOpenProgress ||
+    student?.phoneNo ||
+    (canAssignRoles && student?.email) ||
+    canSeeTa ||
+    canMakeTa,
+  );
 
   return (
     <>
-      <SidePanelHeader title="Student" />
-      <div className="min-h-0 flex-1 overflow-y-auto p-5">
+      <SidePanelHeader
+        title={
+          <>
+            Students /{" "}
+            <span className="font-mono font-semibold text-(--text)">
+              @{username}
+            </span>
+          </>
+        }
+        actions={
+          profilePath ? (
+            <button
+              type="button"
+              onClick={() => leave(() => navigateTo?.(profilePath))}
+              aria-label="Open the full page"
+              title="Open the full page"
+              className={sidePanelIconButtonClasses}
+            >
+              <ArrowSquareOut size={17} weight="bold" aria-hidden="true" />
+            </button>
+          ) : null
+        }
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
         {isLoading ? (
           <StudentDetailsSkeleton />
         ) : isError || !student ? (
@@ -280,237 +303,246 @@ export function StudentDetails({
             <Button onClick={() => void refetch()}>Try again</Button>
           </div>
         ) : (
-          <div className="flex flex-col gap-6">
+          <div className="flex flex-col gap-4">
             <section aria-label={student.displayName}>
-              <div className="flex items-center gap-3.5">
+              <div className="flex items-center gap-3">
                 <StudentAvatar
                   name={student.displayName}
-                  username={student.username}
-                  avatarUrl={student.avatarUrl ?? null}
-                  size="md"
+                  src={student.avatarUrl}
+                  size={52}
                 />
                 <div className="min-w-0">
-                  <h3 className="m-0 truncate text-lg font-bold text-(--text)">
+                  <h3 className="m-0 truncate text-lg/6 font-bold text-(--text)">
                     {student.displayName}
                   </h3>
-                  <p className="m-0 truncate font-mono text-xs text-(--muted)">
-                    @{student.username}
+                  <p className="m-0 truncate text-[0.8125rem]/5 text-(--muted)">
+                    Joined {fullDate(student.joinedAt)}
                   </p>
+                  {outsideList ? (
+                    <p className="m-0 text-[0.8125rem]/5 text-(--muted)">
+                      Not in the list on the left
+                    </p>
+                  ) : null}
                 </div>
               </div>
               {student.bio ? (
-                <p className="m-0 mt-3 text-sm leading-relaxed text-(--text-secondary)">
+                <p className="m-0 mt-3 text-sm leading-relaxed text-(--text)">
                   {student.bio}
                 </p>
               ) : null}
-              <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
-                {student.email && (
-                  <button
-                    type="button"
-                    onClick={handleCopyEmail}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--text-secondary) hover:text-(--accent-ink,var(--accent)) hover:border-(--accent) transition-colors cursor-pointer"
-                    title="Click to copy email"
-                  >
-                    <EnvelopeSimple
-                      size={14}
-                      className="shrink-0 text-(--muted)"
-                    />
-                    <span className="font-mono text-[11.5px]">
-                      {student.email}
-                    </span>
-                  </button>
-                )}
-
-                {student.phoneNo && (
-                  <a
-                    href={`tel:${student.phoneNo.replace(/[^\d+]/g, "")}`}
-                    title="Call this number"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
-                  >
-                    <Phone size={14} className="shrink-0" />
-                    <span className="font-mono text-[11.5px]">
-                      {student.phoneNo}
-                    </span>
-                  </a>
-                )}
-
-                {canEditContact ? (
-                  <button
-                    type="button"
-                    onClick={() => setEditingContact(true)}
-                    aria-haspopup="dialog"
-                    className="relative tap-area inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
-                  >
-                    <PencilSimple size={14} className="shrink-0" />
-                    <span>Edit contact</span>
-                  </button>
-                ) : null}
-
-                {canAssignRoles && student.email ? (
-                  <button
-                    type="button"
-                    onClick={() => setMakingTeamMember(true)}
-                    aria-haspopup="dialog"
-                    className="relative tap-area inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
-                  >
-                    <UserPlus size={14} className="shrink-0" />
-                    <span>Make team member</span>
-                  </button>
-                ) : null}
-
-                {taAccount && (canSeeTeam || canAssignRoles) ? (
-                  <button
-                    type="button"
-                    onClick={() => setTaPanel("manage")}
-                    aria-haspopup="dialog"
-                    className="relative tap-area inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-2.5 py-1 font-medium text-(--accent-ink,var(--accent)) transition-colors hover:border-(--accent)"
-                  >
-                    <ChalkboardTeacher size={14} className="shrink-0" />
-                    <span>
-                      TA account
-                      {taAccount.status === "suspended" ? " (suspended)" : ""} ·
-                      Manage
-                    </span>
-                  </button>
-                ) : canAssignRoles && taOfLearner.isSuccess ? (
-                  <button
-                    type="button"
-                    onClick={() => setTaPanel("make")}
-                    aria-haspopup="dialog"
-                    className="relative tap-area inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-2.5 py-1 font-medium text-(--muted) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent))"
-                  >
-                    <ChalkboardTeacher size={14} className="shrink-0" />
-                    <span>Make TA</span>
-                  </button>
-                ) : null}
-              </div>
-
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={directChat.isPending}
-                  onClick={() => void directChat.openDirectByUserId(student.id)}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-(--accent) px-3.5 text-xs font-semibold text-(--on-accent,#ffffff) shadow-xs transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {directChat.isPending ? (
-                    <CircleNotch
-                      size={15}
-                      className="animate-spin"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <ChatCircleText
-                      size={16}
-                      weight="bold"
-                      aria-hidden="true"
-                    />
+              {githubUrl || linkedinUrl || websiteUrl ? (
+                <div className="mt-3 flex gap-2">
+                  {(
+                    [
+                      [githubUrl, "GitHub profile", GithubLogo],
+                      [linkedinUrl, "LinkedIn profile", LinkedinLogo],
+                      [websiteUrl, "Personal website", Globe],
+                    ] as const
+                  ).map(([url, label, SiteIcon]) =>
+                    url ? (
+                      <a
+                        key={label}
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={label}
+                        title={label}
+                        className={`${squareClasses} w-11 px-0`}
+                      >
+                        <SiteIcon size={18} aria-hidden="true" />
+                      </a>
+                    ) : null,
                   )}
-                  Direct message
-                </button>
-                {canOpenProgress ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onNavigatePage(
-                        `/progress/${encodeURIComponent(student.username)}`,
-                      )
-                    }
-                    className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] px-3 text-xs font-semibold text-(--text) transition-colors hover:border-(--accent) hover:text-(--accent-ink,var(--accent)) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-                  >
-                    <ChartLineUp size={16} weight="bold" aria-hidden="true" />
-                    View progress
-                  </button>
-                ) : null}
-                {githubUrl && (
-                  <a
-                    href={githubUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] text-(--muted) hover:text-(--accent-ink,var(--accent)) hover:border-(--accent) transition-colors"
-                    title="GitHub Profile"
-                  >
-                    <GithubLogo size={18} weight="duotone" />
-                  </a>
-                )}
-                {linkedinUrl && (
-                  <a
-                    href={linkedinUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] text-(--muted) hover:text-(--accent-ink,var(--accent)) hover:border-(--accent) transition-colors"
-                    title="LinkedIn Profile"
-                  >
-                    <LinkedinLogo size={18} weight="duotone" />
-                  </a>
-                )}
-                {websiteUrl && (
-                  <a
-                    href={websiteUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] text-(--muted) hover:text-(--accent-ink,var(--accent)) hover:border-(--accent) transition-colors"
-                    title="Personal Website"
-                  >
-                    <Globe size={18} weight="duotone" />
-                  </a>
-                )}
-              </div>
+                </div>
+              ) : null}
             </section>
 
-            <dl className="m-0 flex flex-col gap-2.5 text-sm">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={directChat.isPending}
+                onClick={() => void directChat.openDirectByUserId(student.id)}
+                className={`${squareClasses} flex-1 bg-(--accent)! text-(--on-accent)!`}
+              >
+                {directChat.isPending ? (
+                  <CircleNotch
+                    size={17}
+                    className="shrink-0 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ChatCircleText
+                    size={17}
+                    className="shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                Message
+              </button>
+              {canManageAccess ? (
+                <button
+                  ref={setGrantButton}
+                  type="button"
+                  onClick={() => setGrantingCourses(true)}
+                  aria-haspopup="dialog"
+                  className={`${squareClasses} flex-1 gap-1.5! px-2! whitespace-nowrap`}
+                >
+                  <Plus size={16} weight="bold" className="shrink-0" />
+                  Grant course
+                </button>
+              ) : null}
+              {hasMore ? (
+                <span ref={setActions} className="shrink-0">
+                  <CourseActionMenu
+                    open={menuOpen}
+                    onOpenChange={setMenuOpen}
+                    ariaLabel="More actions"
+                    dismissOnScroll
+                    className="relative z-30 shrink-0"
+                    triggerClassName="size-11"
+                    triggerVisualClassName="size-11 rounded-xl bg-(--surface-strong)"
+                  >
+                    {canEditContact ? (
+                      <MenuAction
+                        Icon={PencilSimple}
+                        label="Edit contact"
+                        onClick={() => setEditingContact(true)}
+                      />
+                    ) : null}
+                    {student.phoneNo ? (
+                      <MenuAction
+                        Icon={Phone}
+                        label="Call"
+                        onClick={() => {
+                          window.location.href = `tel:${student.phoneNo!.replace(/[^\d+]/g, "")}`;
+                        }}
+                      />
+                    ) : null}
+                    {canOpenProgress ? (
+                      <MenuAction
+                        Icon={ChartLineUp}
+                        label="View progress"
+                        onClick={() =>
+                          onNavigatePage(
+                            `/progress/${encodeURIComponent(student.username)}`,
+                          )
+                        }
+                      />
+                    ) : null}
+                    {canAssignRoles && student.email ? (
+                      <MenuAction
+                        Icon={UserPlus}
+                        label="Make team member"
+                        onClick={() => setMakingTeamMember(true)}
+                      />
+                    ) : null}
+                    {canSeeTa ? (
+                      <MenuAction
+                        Icon={ChalkboardTeacher}
+                        label={`TA account${taAccount?.status === "suspended" ? " (suspended)" : ""} · Manage`}
+                        onClick={() => setTaPanel("manage")}
+                      />
+                    ) : null}
+                    {canMakeTa ? (
+                      <MenuAction
+                        Icon={ChalkboardTeacher}
+                        label="Make TA"
+                        onClick={() => setTaPanel("make")}
+                      />
+                    ) : null}
+                  </CourseActionMenu>
+                </span>
+              ) : null}
+            </div>
+
+            <div className="rounded-2xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3.5">
+              {(
+                [
+                  ["Email", "email", student.email],
+                  ["Phone", "phone number", student.phoneNo],
+                ] as const
+              ).map(([label, name, value]) => (
+                <div
+                  key={label}
+                  className="flex min-h-11.5 items-center gap-3 text-sm not-first:border-t not-first:border-[color-mix(in_srgb,var(--text)_8%,transparent)]"
+                >
+                  <span className="w-12 shrink-0 text-[0.8125rem] text-(--muted)">
+                    {label}
+                  </span>
+                  {value ? (
+                    <CopyButton
+                      text={value}
+                      label={`Copy ${name} ${value}`}
+                      className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-3 border-0 bg-transparent p-0 font-semibold text-(--text)"
+                      iconSize={17}
+                    >
+                      <span className="min-w-0 truncate">{value}</span>
+                    </CopyButton>
+                  ) : (
+                    <span className="text-(--muted)">Not given</span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <dl className="m-0 flex flex-wrap justify-between gap-1">
               {(
                 [
                   [
-                    "Joined",
-                    new Date(student.joinedAt).toLocaleDateString(undefined, {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    }),
+                    "Courses",
+                    metrics?.enrolledCoursesCount,
+                    BookOpen,
+                    getNavigationIconColor("Courses"),
                   ],
-                  ["Courses", metrics?.enrolledCoursesCount ?? 0],
-                  ["Finished", metrics?.completedCoursesCount ?? 0],
-                  ["Still learning", metrics?.inProgressCoursesCount ?? 0],
-                  ["Lessons done", metrics?.totalLessonsCompleted ?? 0],
                   [
-                    "Average progress",
-                    `${metrics?.averageProgressPercent ?? 0}%`,
+                    "Finished",
+                    metrics?.completedCoursesCount,
+                    CheckCircle,
+                    "#10b981",
+                  ],
+                  [
+                    "Lessons done",
+                    metrics?.totalLessonsCompleted,
+                    PlayCircle,
+                    getNavigationIconColor("Home"),
                   ],
                 ] as const
-              ).map(([label, value]) => (
-                <div key={label} className="flex justify-between gap-4">
-                  <dt className="text-(--muted)">{label}</dt>
-                  <dd className="m-0 font-semibold text-(--text) tabular-nums">
-                    {value}
+              ).map(([label, value, StatIcon, color]) => (
+                <div
+                  key={label}
+                  className="grid grid-cols-[auto_auto] items-center gap-x-1.5"
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{ color }}
+                    className="row-span-2 grid size-8 place-items-center rounded-full bg-(--surface-strong)"
+                  >
+                    <StatIcon size={17} weight="fill" />
+                  </span>
+                  <dd className="order-1 m-0 text-base/5 font-bold text-(--text) tabular-nums">
+                    {value ?? 0}
                   </dd>
+                  <dt className="order-2 text-xs/4 whitespace-nowrap text-(--muted)">
+                    {label}
+                  </dt>
                 </div>
               ))}
             </dl>
 
-            {/* Enrolled courses list */}
             <section aria-labelledby="enrolled-courses-heading">
-              <div className="flex items-center justify-between mb-4">
-                <h2
-                  id="enrolled-courses-heading"
-                  className="text-lg font-bold text-(--text) tracking-tight"
-                >
-                  Courses ({courses.length})
-                </h2>
-                {canManageAccess && courses.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setGrantingCourses(true)}
-                    aria-haspopup="dialog"
-                    className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-(--accent)/12 px-3.5 text-sm font-semibold text-(--accent-ink) transition-colors hover:bg-(--accent)/20"
-                  >
-                    <Plus size={16} weight="bold" className="shrink-0" />
-                    <span>Grant course</span>
-                  </button>
-                ) : null}
-              </div>
-
+              <h2
+                id="enrolled-courses-heading"
+                className="m-0 mb-2.5 flex items-center gap-2 text-sm font-bold text-(--text)"
+              >
+                <BookOpen
+                  size={18}
+                  aria-hidden="true"
+                  className="text-(--muted)"
+                />
+                Courses
+              </h2>
               {courses.length > 0 ? (
-                <div className="space-y-3 ">
+                <div className="grid gap-2.5">
                   {courses.map((course) => (
                     <StudentCourseCard
                       key={course.courseId}
@@ -518,6 +550,12 @@ export function StudentDetails({
                       canManageAccess={canManageAccess}
                       canIssueRefunds={canIssueRefunds}
                       onOpenCourse={openCourse}
+                      onViewInvoice={(target, card) =>
+                        setInvoiceFor({ course: target, card })
+                      }
+                      onDownloadInvoice={(target) => {
+                        if (target.orderId) downloadInvoice(target.orderId);
+                      }}
                       onRefund={startRefund}
                       onRevokeAccess={(target) =>
                         setAccessChange({ action: "revoke", course: target })
@@ -531,47 +569,75 @@ export function StudentDetails({
                   ))}
                 </div>
               ) : (
-                /* Clean Empty State Card */
-                <ElevatedCard
-                  as="div"
-                  className="flex flex-col items-center justify-center p-8 text-center"
-                >
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-(--accent)/12 text-(--accent-ink,var(--accent)) mb-3">
-                    <GraduationCap size={26} weight="duotone" />
-                  </div>
-
-                  <h3 className="text-base font-bold text-(--text)">
-                    No courses enrolled yet
-                  </h3>
-                  <p className="mt-1 text-xs text-(--muted) max-w-sm leading-relaxed">
-                    This student has an account but is not enrolled in any
-                    academy course yet.
-                  </p>
-                  {canManageAccess ? (
-                    <button
-                      type="button"
-                      onClick={() => setGrantingCourses(true)}
-                      aria-haspopup="dialog"
-                      className="mt-4 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) transition-[filter] hover:brightness-110"
-                    >
-                      <Plus size={16} weight="bold" className="shrink-0" />
-                      <span>Grant course</span>
-                    </button>
-                  ) : null}
-                </ElevatedCard>
+                <div className="grid justify-items-center gap-1 rounded-2xl bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-4 py-7 text-center">
+                  <strong className="text-sm text-(--text)">
+                    No course yet
+                  </strong>
+                  <span className="text-xs text-(--muted)">
+                    Give access to a course and it shows up here.
+                  </span>
+                </div>
               )}
             </section>
           </div>
         )}
 
-        {/* Keyed per opening so one order's amount, reason and "preserve
-          access" tick never carry over to the next. */}
-        <OrderRefundModal
-          key={refundOrder?.id ?? "closed"}
-          order={refundOrder}
-          onClose={() => setRefundOrder(null)}
-          setNotice={setNotice}
-        />
+        {/* Each is mounted per opening, so nothing typed carries over. */}
+        {refund ? (
+          <StudentRefundBox
+            key={refund.order.id}
+            order={refund.order}
+            courseTitle={refund.course.courseTitle}
+            orderCourses={courses
+              .filter((course) => course.orderId === refund.order.id)
+              .map((course) => course.courseTitle)}
+            linkedCourses={courses
+              .filter(
+                (course) =>
+                  course.enrollmentSource === "linked_course" &&
+                  course.accessStatus === "active",
+              )
+              .map((course) => course.courseTitle)}
+            anchor={refund.card}
+            onClose={() => setRefund(null)}
+            setNotice={setNotice}
+          />
+        ) : null}
+        {invoiceFor?.course.orderId && student ? (
+          <StudentInvoiceBox
+            key={invoiceFor.course.orderId}
+            orderId={invoiceFor.course.orderId}
+            course={invoiceFor.course}
+            anchor={invoiceFor.card}
+            onClose={() => setInvoiceFor(null)}
+          />
+        ) : null}
+
+        {grantingCourses && student ? (
+          <Suspense fallback={null}>
+            <GrantCoursePanel
+              userId={student.id}
+              studentName={student.displayName || `@${student.username}`}
+              // Lost access comes back with Restore on its card; only an
+              // expired course is offered again, and the whole of a course
+              // the student has part of.
+              heldCourseIds={courses
+                .filter(
+                  (course) =>
+                    course.accessStatus !== "expired" &&
+                    course.enrollmentSource !== "partial_access",
+                )
+                .map((course) => course.courseId)}
+              anchor={grantButton}
+              onClose={() => setGrantingCourses(false)}
+              onGranted={(count) =>
+                setNotice?.(
+                  `${student.displayName || `@${student.username}`} can open ${count === 1 ? "the course" : `${count} courses`} now.`,
+                )
+              }
+            />
+          </Suspense>
+        ) : null}
 
         {accessChange && student ? (
           <StudentCourseAccessModal
@@ -590,6 +656,7 @@ export function StudentDetails({
               studentName={student.displayName || `@${student.username}`}
               email={student.email ?? null}
               phoneNo={student.phoneNo ?? null}
+              anchor={actions}
               onClose={() => setEditingContact(false)}
               setNotice={setNotice}
             />

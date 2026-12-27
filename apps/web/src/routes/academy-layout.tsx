@@ -30,6 +30,7 @@ import { getStudentCatalogueEnrollmentFilterFromPath } from "../courses/catalogu
 import { authKeys, useCurrentUser, useSignOut } from "../services/auth";
 import { useAuthStore } from "../store/auth.store";
 import { queryClient } from "../lib/query-client";
+import { takeWaitingBuild } from "../lib/chunk-reload";
 import type { LearningCourse } from "../StudentPages";
 import {
   getLearningReturnLocation,
@@ -161,6 +162,7 @@ import {
 } from "../learning/lessonOpeningState";
 import { LessonOpeningOverlay } from "../learning/LessonOpeningOverlay";
 import { TabHistoryProvider } from "../editing/history";
+import "../downloads/registerDownloadsPages";
 import {
   getDestinationPath,
   getMatchedRouteDescriptor,
@@ -520,6 +522,7 @@ export default function AcademyLayout() {
     navigationMatch: currentNavigationMatch,
     navigationItems: workspaceNavigationItems,
     menuKnown: authUserFetched || Boolean(storeUser),
+    ownEntryOnly: route.kind === "shell" && route.fromPlugin,
   });
   const showRouteBackButton = !currentNavigationMatch?.exact;
   // Kept for a reload of this page in this tab: the hosted site's redirect
@@ -1366,6 +1369,12 @@ export default function AcademyLayout() {
     persistentPlayerRef.current = null;
     setPersistentPlayer(null);
     closeLearningMiniPlayerSession();
+    // No lesson is open now: a build that was waiting for that is taken
+    // here, once the player has left the page. Without this a learner who
+    // goes from lesson to lesson keeps the old player for days.
+    if (!isLearningRoutePath(renderedLocationPathRef.current)) {
+      window.setTimeout(takeWaitingBuild, 0);
+    }
   }, []);
 
   const openPersistentPlayerCourseOverview = useCallback(() => {

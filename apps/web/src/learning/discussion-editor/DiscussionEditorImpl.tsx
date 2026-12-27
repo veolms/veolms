@@ -124,6 +124,8 @@ export interface DiscussionEditorProps {
   onFormattingStateChange?: (state: DiscussionFormattingState) => void;
   onAttachmentError?: (message: string | null) => void;
   onAttachmentSelected?: (attachment: LocalComposerAttachment) => void;
+  /** Also take audio files. Discussions do not: their server refuses them. */
+  audioAttachments?: boolean;
   /**
    * Posts from the keyboard: Enter (Shift+Enter for a new line) and
    * Ctrl/⌘+Enter. See `submitKeymap.ts` for when Enter adds a line instead.
@@ -153,8 +155,10 @@ export function DiscussionEditorImpl({
   onFormattingStateChange,
   onAttachmentError,
   onAttachmentSelected,
+  audioAttachments = false,
   onSubmitShortcut,
 }: DiscussionEditorProps) {
+  const audioAttachmentsRef = useLatest(audioAttachments);
   const onSubmitShortcutRef = useLatest(onSubmitShortcut);
   // Whether the keys post at all is fixed for the editor's life; what they
   // post is read when pressed.
@@ -188,7 +192,9 @@ export function DiscussionEditorImpl({
           onAttachmentErrorRef.current?.(message);
           return { accepted: false, message };
         }
-        const result = await selectDiscussionAttachment(file);
+        const result = await selectDiscussionAttachment(file, {
+          audio: audioAttachmentsRef.current,
+        });
         onAttachmentErrorRef.current?.(result.message);
         if (result.accepted && result.attachment) {
           onAttachmentSelectedRef.current?.(result.attachment);
@@ -196,7 +202,12 @@ export function DiscussionEditorImpl({
         return result;
       },
     }),
-    [commands, onAttachmentErrorRef, onAttachmentSelectedRef],
+    [
+      commands,
+      audioAttachmentsRef,
+      onAttachmentErrorRef,
+      onAttachmentSelectedRef,
+    ],
   );
 
   const mentionExtensions = useMemo(() => {

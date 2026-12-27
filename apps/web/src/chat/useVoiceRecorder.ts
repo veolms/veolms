@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { CHAT_VOICE_MAX_SECONDS } from "@veolms/contracts";
 
+import { holdPageReload } from "../lib/chunk-reload";
+
 /**
  * Records a voice message with MediaRecorder (Opus in WebM where the
  * browser can, MP4/AAC on Safari) and samples the level for a waveform of
  * up to 64 bars, as WhatsApp draws it. Recording stops by itself at the
- * length limit, and is held until it is sent or thrown away; leaving the
+ * length limit, or when the microphone is taken (a call), and is held until
+ * it is sent or thrown away; leaving the
  * page stops it too and hands it to `onLeave`.
  *
  * One recording at a time. A second tap on the microphone while the first
@@ -54,6 +57,31 @@ function createAudioContext(): AudioContext | null {
     return Context ? new Context() : null;
   } catch {
     return null;
+  }
+}
+
+/** Longest wait for a microphone's first sound before recording anyway. */
+const SOUND_WAIT_MS = 1_500;
+
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Resolves once the microphone delivers sound. A waking one sends exact
+ * zeros first, up to a second and a half on a computer: the recording bar,
+ * which tells the person to speak, came up while nothing was heard yet
+ * (23 Dec 2026). Recording starts with the first sound and no later: all
+ * the microphone hears is kept, even while the browser is still raising
+ * its level. A microphone that stays silent is not waited for long.
+ */
+async function soundFlows(analyser: AnalyserNode): Promise<void> {
+  const data = new Float32Array(analyser.fftSize);
+  const until = Date.now() + SOUND_WAIT_MS;
+  for (;;) {
+    analyser.getFloatTimeDomainData(data);
+    if (data.some((value) => Math.abs(value) > 0.0001)) return;
+    if (Date.now() >= until) return;
+    await pause(20);
   }
 }
 
@@ -114,10 +142,14 @@ export function useVoiceRecorder({
   const onLimitRef = useRef(onLimit);
   onLimitRef.current = onLimit;
   const [state, setState] = useState<"idle" | "recording" | "error">("idle");
+  /** The microphone was asked for and is not recording yet. */
+  const [starting, setStarting] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [limitReached, setLimitReached] = useState(false);
+  /** Stopped by itself: held, as at the limit. */
+  const [stopped, setStopped] = useState(false);
   /** Stopped at the limit: waiting for stop() (send) or cancel(). */
   const heldRef = useRef<VoiceRecording | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -126,6 +158,8 @@ export function useVoiceRecorder({
   const busyRef = useRef(false);
   /** Gone from the page: a microphone granted after that is let go at once. */
   const unmountedRef = useRef(false);
+  /** Goes up when a recording still starting is called off. */
+  const attemptRef = useRef(0);
   const samplesRef = useRef<number[]>([]);
   const startedAtRef = useRef(0);
   const frameRef = useRef<number | null>(null);
@@ -151,6 +185,7 @@ export function useVoiceRecorder({
     unmountedRef.current = false;
     return () => {
       unmountedRef.current = true;
+      attemptRef.current += 1;
       const recorder = recorderRef.current;
       const leave = onLeaveRef.current;
       const held = heldRef.current;
@@ -174,12 +209,28 @@ export function useVoiceRecorder({
     };
   }, [cleanup]);
 
+  // Reloading or closing the page would lose it: the browser asks, and the
+  // app does not reload itself for a new build.
+  useEffect(() => {
+    if (state !== "recording") return undefined;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    const release = holdPageReload();
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      release();
+    };
+  }, [state]);
+
   /** Starts recording; answers why not, or null when it started. */
   const start = useCallback(async (): Promise<string | null> => {
     // Already starting or recording (a double click, a second tap while
     // the browser asks for the microphone): the one recording goes on.
     if (busyRef.current) return null;
     busyRef.current = true;
+    const attempt = ++attemptRef.current;
+    /** Cancelled, or its box went, before it recorded anything. */
+    const calledOff = () => attemptRef.current !== attempt;
     setError(null);
     if (
       typeof MediaRecorder === "undefined" ||
@@ -197,14 +248,38 @@ export function useVoiceRecorder({
     // line for a waveform (22 Nov 2026).
     const context = createAudioContext();
     contextRef.current = context;
+    setStarting(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (unmountedRef.current) {
+      // Called off while the browser was still asking.
+      if (calledOff()) {
         stream.getTracks().forEach((track) => track.stop());
         void context?.close().catch(() => {});
         return null;
       }
       streamRef.current = stream;
+      // Running for sure, and wired through to the output (silently):
+      // WebKit only processes an analyser that leads somewhere.
+      let analyser: AnalyserNode | null = null;
+      if (context) {
+        if (context.state !== "running") {
+          await context.resume().catch(() => undefined);
+        }
+        analyser = context.createAnalyser();
+        analyser.fftSize = 512;
+        const mute = context.createGain();
+        mute.gain.value = 0;
+        context.createMediaStreamSource(stream).connect(analyser);
+        analyser.connect(mute);
+        mute.connect(context.destination);
+        // "Recording" is shown, and recorded, only from here on.
+        if (context.state === "running") await soundFlows(analyser);
+      }
+      // Called off while it was waking: the microphone is let go.
+      if (calledOff()) {
+        stream.getTracks().forEach((track) => track.stop());
+        return null;
+      }
       const mimeType = pickMimeType();
       const recorder = new MediaRecorder(
         stream,
@@ -245,14 +320,17 @@ export function useVoiceRecorder({
           cleanup();
         }
         // Nobody asked for it yet: kept, never dropped.
-        if (atLimit && result && !resolveRef.current) {
+        // At the limit, or the microphone taken (a call).
+        if (result && !resolveRef.current) {
           // The box went away between the stop and now.
           if (unmountedRef.current) {
             onLeaveRef.current?.(result);
             return;
           }
           heldRef.current = result;
-          setLimitReached(true);
+          setElapsedMs(result.durationMs);
+          if (atLimit) setLimitReached(true);
+          setStopped(true);
           return;
         }
         busyRef.current = false;
@@ -265,21 +343,6 @@ export function useVoiceRecorder({
         resolveRef.current = null;
       };
 
-      // Running for sure, and wired through to the output (silently):
-      // WebKit only processes an analyser that leads somewhere.
-      let analyser: AnalyserNode | null = null;
-      if (context) {
-        if (context.state !== "running") {
-          await context.resume().catch(() => undefined);
-        }
-        analyser = context.createAnalyser();
-        analyser.fftSize = 512;
-        const mute = context.createGain();
-        mute.gain.value = 0;
-        context.createMediaStreamSource(stream).connect(analyser);
-        analyser.connect(mute);
-        mute.connect(context.destination);
-      }
       const data = new Uint8Array(analyser?.fftSize ?? 512).fill(128);
       let lastSample = 0;
       let limitMet = false;
@@ -316,13 +379,17 @@ export function useVoiceRecorder({
       recorder.start(250);
       // A tab in the background draws no frames: the limit has its own timer.
       limitTimerRef.current = window.setTimeout(meetLimit, maxSeconds * 1000);
+      setStarting(false);
       setState("recording");
       frameRef.current = requestAnimationFrame(tick);
       return null;
     } catch {
+      // Nothing to say about one nobody is waiting for.
+      if (calledOff()) return null;
       cleanup();
       busyRef.current = false;
       const message = "Allow the microphone to record a voice message.";
+      setStarting(false);
       setError(message);
       setState("error");
       return message;
@@ -336,6 +403,7 @@ export function useVoiceRecorder({
     heldRef.current = null;
     busyRef.current = false;
     setLimitReached(false);
+    setStopped(false);
     setState("idle");
     setElapsedMs(0);
     setLevels([]);
@@ -362,23 +430,28 @@ export function useVoiceRecorder({
     [release],
   );
 
+  /** Drops the recording; one still starting is called off. */
   const cancel = useCallback(() => {
     if (release()) return;
     cancelledRef.current = true;
+    attemptRef.current += 1;
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== "inactive") recorder.stop();
     else {
       cleanup();
       busyRef.current = false;
+      setStarting(false);
     }
   }, [cleanup, release]);
 
   return {
     state,
+    starting,
     elapsedMs,
     levels,
     error,
     limitReached,
+    stopped,
     start,
     stop,
     cancel,

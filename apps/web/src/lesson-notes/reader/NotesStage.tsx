@@ -12,6 +12,7 @@ import type { NoteLabBlock, NoteQuizBlock } from "@veolms/contracts";
 import { noteHeadings } from "@veolms/lesson-notes";
 import { Button } from "../../components/Button";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
+import { isNetworkFailure } from "../../lib/offline-data";
 import { useLearnerLessonNote } from "../../services/lesson-notes";
 import { useEmbedMode } from "../../shell/embedMode";
 import {
@@ -27,6 +28,7 @@ import { NoteRenderer } from "./NoteRenderer";
 import { NotesToc } from "./NotesToc";
 import { useActiveNoteHeading } from "./useActiveNoteHeading";
 import { useNoteHeadingLinks } from "./useNoteHeadingLinks";
+import { holdPageReload } from "../../lib/chunk-reload";
 
 const HAIRLINE = "border-[color-mix(in_srgb,var(--text)_9%,transparent)]";
 const GUTTER = "px-3.5 sm:px-6 lg:px-8";
@@ -154,6 +156,8 @@ export default function NotesStage({
   onBackToVideo,
   onAccessRefused,
 }: NotesStageProps) {
+  // An open lesson: the page is not reloaded under it (chunk-reload.ts).
+  useEffect(() => holdPageReload(), []);
   const note = useLearnerLessonNote(courseId, lessonId);
   const embedded = useEmbedMode();
   const status = note.error?.status;
@@ -289,14 +293,20 @@ export default function NotesStage({
     body = (
       <NotesStageMessage
         role="alert"
-        title="The notes could not be loaded"
+        title={
+          isNetworkFailure(note.error)
+            ? "These notes need the internet"
+            : "The notes could not be loaded"
+        }
         actions={
           <Button type="button" onClick={() => void note.refetch()}>
             Try again
           </Button>
         }
       >
-        {note.error?.message}
+        {isNetworkFailure(note.error)
+          ? "They are not saved on this device. Connect and try again."
+          : note.error?.message}
       </NotesStageMessage>
     );
   }

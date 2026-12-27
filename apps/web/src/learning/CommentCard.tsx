@@ -553,6 +553,9 @@ export const CommentCard = React.memo(function CommentCard({
       );
       if (!target) return;
       scrolledToLinkedReplyRef.current = linkedReplyId;
+      // On a phone opened by a link, `keepEntryCentered` places it under
+      // the video; this would be a second, different scroll.
+      if (document.querySelector("[data-learning-player-held]")) return;
       target.scrollIntoView({
         block: "center",
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches

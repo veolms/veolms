@@ -50,11 +50,12 @@ export function useTaskStats(
   scope: TaskScope,
   roomId?: string,
   enabled = true,
+  assignee?: string,
 ) {
   const account = useAccountKey();
   return useQuery<TaskStatsResponse, ApiError>({
-    queryKey: [...taskKeys.stats(scope, roomId), account],
-    queryFn: () => tasksService.stats(scope, roomId),
+    queryKey: [...taskKeys.stats(scope, roomId, assignee), account],
+    queryFn: () => tasksService.stats(scope, roomId, assignee),
     enabled,
     ...freshOnEveryVisit,
   });

@@ -7,6 +7,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
 import type { NavigateTo } from "../routing/navigation";
 import { useTeamRoles } from "../services/team";
@@ -159,6 +160,7 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
 
   return (
     <div className="settings-page" aria-labelledby="team-page-title">
+      <StatusBarBand />
       {/* As on Platform, only the tabs stay pinned; the heading scrolls
           away, so the header takes no box of its own. */}
       <header className="settings-page__topbar contents!">
