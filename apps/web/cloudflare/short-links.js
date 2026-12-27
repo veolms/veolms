@@ -53,14 +53,24 @@ const KEPT_RESPONSE_HEADERS = [
 
 let appSegmentsPromise = null;
 
-/** The app's first path segments, read once per Worker instance. */
+/**
+ * The app's first path segments, read once per Worker instance, or null when
+ * they could not be read. A failed read is not kept: the next request reads
+ * again.
+ */
 function readAppSegments(request, env) {
   appSegmentsPromise ??= env.ASSETS.fetch(
     new Request(new URL("/__app-paths.json", request.url)),
   )
-    .then((response) => (response.ok ? response.json() : { segments: [] }))
-    .then((body) => new Set(Array.isArray(body?.segments) ? body.segments : []))
-    .catch(() => new Set());
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body) => {
+      if (!Array.isArray(body?.segments)) throw new Error("No app paths.");
+      return new Set(body.segments);
+    })
+    .catch(() => {
+      appSegmentsPromise = null;
+      return null;
+    });
   return appSegmentsPromise;
 }
 
@@ -119,22 +129,30 @@ function countVisit(link, env, ctx) {
 }
 
 /**
- * The link path this address would be looked up as, or null: links are off,
- * it cannot be one, or it is one of the app's pages.
+ * The link path this address would be looked up as (null: links are off, it
+ * cannot be one, or it is one of the app's pages), and whether the app's
+ * pages are known. Without the list the address is still looked up, so links
+ * keep working.
  */
 async function lookupPath(pathname, request, env) {
-  if (!env.LINKS_API_URL) return null;
+  const none = { path: null, known: true };
+  if (!env.LINKS_API_URL) return none;
   const path = normalizeLinkPath(pathname);
-  if (!path) return null;
+  if (!path) return none;
   const firstSegment = path.slice(1).split("/")[0];
   const appSegments = await readAppSegments(request, env);
-  return appSegments.has(firstSegment) ? null : path;
+  if (!appSegments) return { path, known: false };
+  return appSegments.has(firstSegment) ? none : { path, known: true };
 }
 
-/** Whether a link made later could answer this address. */
+/**
+ * Whether a link made later could answer this address. False while the app's
+ * pages are unknown: an app page must not be taken for a possible link.
+ */
 export async function mayBecomeShortLink(request, env) {
   const { pathname } = new URL(request.url);
-  return (await lookupPath(pathname, request, env)) !== null;
+  const { path, known } = await lookupPath(pathname, request, env);
+  return known && path !== null;
 }
 
 /**
@@ -148,7 +166,7 @@ export async function handleShortLink(request, env, ctx) {
 
   const markAt = url.pathname.indexOf(PROXY_MARK);
   const linkPart = markAt > 0 ? url.pathname.slice(0, markAt) : url.pathname;
-  const path = await lookupPath(linkPart, request, env);
+  const { path } = await lookupPath(linkPart, request, env);
   if (!path) return null;
 
   const link = await resolveLink(path, env);

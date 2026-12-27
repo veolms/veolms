@@ -317,3 +317,29 @@ test("the chat's own link preview is not a visit", async () => {
     globalThis.fetch = realFetch;
   }
 });
+
+test("a failed read of the app's pages is not remembered", async () => {
+  // A copy of its own: the Worker keeps the list it read above.
+  const { mayBecomeShortLink } =
+    // @ts-expect-error The Worker is plain JavaScript, with no types.
+    await import("../../../web/cloudflare/short-links.js?unread");
+  const answers = [
+    () => new Response("Not found", { status: 404 }),
+    () => new Response("<!doctype html>"),
+    () => Response.json({ segments: ["courses"] }),
+  ];
+  const env = {
+    LINKS_API_URL: "https://api.invalid/v1",
+    ASSETS: { fetch: async () => answers.shift()!() },
+  };
+  const may = (path: string) =>
+    mayBecomeShortLink(new Request(`https://site.invalid${path}`), env);
+
+  // While the pages are unknown, none is taken for a possible link.
+  assert.equal(await may("/courses"), false);
+  assert.equal(await may("/courses"), false);
+  // The list is read at last, and then kept.
+  assert.equal(await may("/courses"), false);
+  assert.equal(await may("/not-a-page"), true);
+  assert.equal(answers.length, 0);
+});
