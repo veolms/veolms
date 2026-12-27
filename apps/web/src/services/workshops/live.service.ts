@@ -1,5 +1,6 @@
 import type {
   LiveClientEvent,
+  LiveJoinRequest,
   LiveJoinResponse,
   LiveLocks,
   LiveModerateRequest,
@@ -24,8 +25,8 @@ export const liveClassService = {
   peek: (workshopId: string, sessionId: string) =>
     api.get<LiveJoinResponse>(base(workshopId, sessionId)),
 
-  join: (workshopId: string, sessionId: string) =>
-    api.post<LiveJoinResponse>(`${base(workshopId, sessionId)}/join`, {}),
+  join: (workshopId: string, sessionId: string, request: LiveJoinRequest) =>
+    api.post<LiveJoinResponse>(`${base(workshopId, sessionId)}/join`, request),
 
   streamToken: (workshopId: string, sessionId: string) =>
     api.get<LiveStream>(`${base(workshopId, sessionId)}/stream-token`),

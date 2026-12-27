@@ -842,7 +842,7 @@ test("words added to a team note that is then sent stay a team note", async ({
   page,
   academy,
 }) => {
-  const { panel, reply, note, tab, write, send, accept } =
+  const { panel, reply, note, tab, write, send, accept, leave, comeBack } =
     await openWithHeldMessages(page, academy);
   await tab("Team note");
   await write(note, SECRET);
@@ -850,10 +850,24 @@ test("words added to a team note that is then sent stay a team note", async ({
   await tab("Reply");
   await write(reply, " and more");
   await accept();
-  await expect(note).toContainText(`${SECRET} and more`);
+  // What was sent is not offered again, only what was added.
+  await expect(note).toContainText("and more");
+  await expect(note).not.toContainText(SECRET);
   await expect(panel.getByRole("button", { name: "Add note" })).toBeEnabled();
   await page.reload();
-  await expect(note).toContainText(`${SECRET} and more`);
+  await expect(note).toContainText("and more");
+  await expect(note).not.toContainText(SECRET);
+
+  await test.step("also when its report was left and is open again", async () => {
+    await send("Add note");
+    await write(note, " and the last");
+    await leave();
+    await comeBack();
+    await expect(note).toContainText("and more and the last");
+    await accept();
+    await expect(note).not.toContainText("and more");
+    await expect(note).toContainText("and the last");
+  });
 });
 
 test("a reply written in place of a team note that is then sent stays a reply", async ({

@@ -98,6 +98,8 @@ function hostOf(url: URL): string {
 /** Whether the address as written may be fetched; names are checked later. */
 function isAllowedUrl(url: URL, network: LinkNetwork): boolean {
   if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  // A name or password in it would be sent on, signing the server in.
+  if (url.username || url.password) return false;
   // "" is the scheme's own port, the only one allowed.
   if (url.port !== "") return false;
   const host = hostOf(url);
@@ -181,27 +183,56 @@ function decodeHtmlEntities(input: string): string {
     .trim();
 }
 
+/** Where a tag ends: a ">" inside a quoted value is part of the value. */
+function tagEnd(html: string, start: number): number {
+  const stop = Math.min(html.length, start + MAX_TAG_CHARS);
+  let quote = "";
+  let before = "";
+  for (let at = start; at < stop; at += 1) {
+    const char = html[at]!;
+    if (quote) {
+      if (char === quote) quote = "";
+    } else if (char === ">") return at;
+    // Only after "=": an apostrophe elsewhere opens nothing.
+    else if (before === "=" && (char === '"' || char === "'")) {
+      quote = char;
+    }
+    if (char.trim()) before = char;
+  }
+  return -1;
+}
+
 /** The page's <meta> tags, found without scanning the page more than once. */
 function metaTags(html: string): string[] {
   const found: string[] = [];
   let readTo = 0;
   for (const { index } of html.matchAll(/<meta\s/gi)) {
     if (index < readTo) continue;
-    const end = html.slice(index, index + MAX_TAG_CHARS).indexOf(">");
+    const end = tagEnd(html, index);
+    // One that never ends is not read again from every "<meta" inside it.
+    readTo = end < 0 ? index + MAX_TAG_CHARS : end + 1;
     if (end < 0) continue;
-    readTo = index + end + 1;
     found.push(html.slice(index, readTo));
   }
   return found;
 }
 
+/** An attribute's value ends at the quote it opened with, not at the other. */
+const KEY_ATTRIBUTE = /(?:property|name)\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+const CONTENT_ATTRIBUTE = /content\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+
+function attribute(tag: string, pattern: RegExp): string | undefined {
+  const match = pattern.exec(tag);
+  return match?.[1] ?? match?.[2];
+}
+
 function extractMeta(tags: string[], names: string[]): string | null {
   for (const tag of tags) {
-    const keyMatch = tag.match(/(?:property|name)\s*=\s*["']([^"']+)["']/i);
-    if (!keyMatch?.[1] || !names.includes(keyMatch[1].toLowerCase())) continue;
-    const contentMatch = tag.match(/content\s*=\s*["']([^"']*)["']/i);
-    if (!contentMatch?.[1]) continue;
-    const value = decodeHtmlEntities(contentMatch[1]);
+    const key = attribute(tag, KEY_ATTRIBUTE);
+    if (!key || !names.includes(key.toLowerCase())) continue;
+    const content = attribute(tag, CONTENT_ATTRIBUTE);
+    if (!content) continue;
+    const value = decodeHtmlEntities(content);
     if (value) return value;
   }
   return null;
@@ -220,10 +251,23 @@ function extractTitle(html: string): string | null {
   return decodeHtmlEntities(text.replace(/\s+/g, " ")) || null;
 }
 
+/** `work`, given up on when `signal` ends: a DNS lookup takes no signal. */
+function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    void work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 async function resolveSafeImageUrl(
   rawImage: string | null,
   baseUrl: URL,
   network: LinkNetwork,
+  signal: AbortSignal,
 ): Promise<string | null> {
   if (!rawImage) return null;
   try {
@@ -234,7 +278,7 @@ async function resolveSafeImageUrl(
     // A name with a private address is not handed on either. The page's own
     // was checked when it was connected to.
     if (!isIP(host) && host !== hostOf(baseUrl)) {
-      const records = await network.resolve(host);
+      const records = await unlessAborted(network.resolve(host), signal);
       if (records.some((r) => network.isBlocked(r.address))) return null;
     }
     return resolved.toString();
@@ -247,6 +291,7 @@ async function parsePreview(
   html: string,
   url: URL,
   network: LinkNetwork,
+  signal: AbortSignal,
 ): Promise<LinkPreviewData | null> {
   const tags = metaTags(html);
   const title =
@@ -262,6 +307,7 @@ async function parsePreview(
     extractMeta(tags, ["og:image", "twitter:image", "twitter:image:src"]),
     url,
     network,
+    signal,
   );
 
   if (!title && !description && !imageUrl) return null;
@@ -318,7 +364,8 @@ export async function fetchLinkPreview(
         response.destroy();
         return null;
       }
-      return await parsePreview(await readLimitedText(response), url, network);
+      const html = await readLimitedText(response);
+      return await parsePreview(html, url, network, signal);
     }
     return null;
   } catch {

@@ -9,6 +9,7 @@ import {
 } from "@veolms/contracts";
 
 import { getApiError } from "../../lib/api-error";
+import { holdPageReload, holdPageReloadWhile } from "../../lib/chunk-reload";
 import {
   CHAT_OUTBOX_FORGOTTEN,
   dropOutgoing,
@@ -174,6 +175,15 @@ if (typeof window !== "undefined") {
  * the originals), by client id. Absent when it could not be kept.
  */
 const kept = new Map<string, StoredOutgoing>();
+
+// One not kept (no storage, or not yet) is only in this tab, whether it is
+// going, waiting or failed: the app does not reload itself until it is sent,
+// discarded or kept.
+holdPageReloadWhile(() =>
+  [...outbox.values()].some((list) =>
+    list.some((message) => !kept.has(message.clientId)),
+  ),
+);
 
 /** Who wants to know that a message can no longer be lost (`onSafe`). */
 const safeListeners = new Map<string, () => void>();
@@ -599,8 +609,14 @@ async function sendOne(
   const handover = await photoHandover(next);
   for (let attempt = 1; ; attempt += 1) {
     const attachments: ChatAttachment[] = [];
-    for (const file of next.files) {
-      attachments.push(await uploadFile(roomId, next, file));
+    // Files on their way up: the page is not reloaded under them.
+    const release = next.files.length > 0 ? holdPageReload() : undefined;
+    try {
+      for (const file of next.files) {
+        attachments.push(await uploadFile(roomId, next, file));
+      }
+    } finally {
+      release?.();
     }
     const keepPhotos = handOverPhotos(next, handover);
     // Deleted (discarded) while its files went up: not sent after all.

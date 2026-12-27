@@ -46,6 +46,7 @@ import { SealCheckIcon as SealCheck } from "@phosphor-icons/react/SealCheck";
 import { ThumbsUpIcon as ThumbsUp } from "@phosphor-icons/react/ThumbsUp";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { XIcon as X } from "@phosphor-icons/react/X";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import type { CourseRole } from "../courses/catalogue";
 import { formatRelativeDate } from "../settings/sessionDisplay";
@@ -2331,20 +2332,24 @@ export function DiscussionsWorkspace({
   const courses = new Map(Object.entries(knownCourseOptions));
   // Thumbnails of the courses, for the small picture in the open
   // discussion's panel.
-  const courseThumbnails = new Map<
-    string,
-    { url?: string | null; mediaId?: string | null }
-  >();
-  workspaceData?.pages.forEach((page) => {
-    page.courses.forEach((courseOption) => {
-      if (courseOption.thumbnailUrl || courseOption.thumbnailMediaId) {
-        courseThumbnails.set(courseOption.id, {
-          url: courseOption.thumbnailUrl,
-          mediaId: courseOption.thumbnailMediaId,
-        });
-      }
+  // Memoized: it is a context every row reads.
+  const courseThumbnails = useMemo(() => {
+    const thumbnails = new Map<
+      string,
+      { url?: string | null; mediaId?: string | null }
+    >();
+    workspaceData?.pages.forEach((page) => {
+      page.courses.forEach((courseOption) => {
+        if (courseOption.thumbnailUrl || courseOption.thumbnailMediaId) {
+          thumbnails.set(courseOption.id, {
+            url: courseOption.thumbnailUrl,
+            mediaId: courseOption.thumbnailMediaId,
+          });
+        }
+      });
     });
-  });
+    return thumbnails;
+  }, [workspaceData]);
   workspaceData?.pages.forEach((page) => {
     page.courses.forEach((courseOption) => {
       courses.set(courseOption.id, courseOption.title);
@@ -3174,6 +3179,7 @@ export function DiscussionsWorkspace({
           }
           aria-labelledby="discussions-title"
         >
+          <StatusBarBand />
           <header className="discussion-hub__header">
             <div className="min-w-0 min-[781px]:pr-[max(188px,min(448px,calc(100%-230px)))]">
               <h1 id="discussions-title">Discussions</h1>

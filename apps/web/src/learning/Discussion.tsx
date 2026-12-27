@@ -1,5 +1,5 @@
 import React, {
-  lazy,
+  type ComponentProps,
   Suspense,
   useCallback,
   useDeferredValue,
@@ -45,7 +45,11 @@ import {
   writtenText,
 } from "./discussion/discussionEntries";
 import { useNewEntryDraft } from "./discussion/useNewEntryDraft";
-import { keepEntryCentered } from "./discussion/keepEntryCentered";
+import {
+  keepEntryCentered,
+  watchVisitor,
+  releaseHeldPlayer,
+} from "./discussion/keepEntryCentered";
 import type {
   DiscussionProps,
   EditingEntry,
@@ -70,6 +74,7 @@ import {
   useKeptWriting,
   writeKept,
 } from "./keptWriting";
+import { lazyPart, PartNotLoadedDialog } from "../lib/lazy-part";
 export {
   threadEntriesShareIdentity,
   mergeDirectThreadCommentIdentity,
@@ -113,10 +118,19 @@ import {
 
 export type { InteractionCapabilities };
 const loadDiscussionThreadPanel = () => import("./DiscussionThreadPanel");
-const DiscussionThreadPanel = lazy(() =>
-  loadDiscussionThreadPanel().then((module) => ({
-    default: module.DiscussionThreadPanel,
-  })),
+const DiscussionThreadPanel = lazyPart<
+  ComponentProps<typeof import("./DiscussionThreadPanel").DiscussionThreadPanel>
+>(
+  () =>
+    loadDiscussionThreadPanel().then((module) => module.DiscussionThreadPanel),
+  ({ onOpenChange, onCloseComplete }) => (
+    <PartNotLoadedDialog
+      onClose={() => {
+        onOpenChange(false);
+        onCloseComplete?.();
+      }}
+    />
+  ),
 );
 import {
   createDiscussionDraft,
@@ -1454,6 +1468,19 @@ function DiscussionInner({
   const spotlightEntryClientId = spotlightEntry
     ? getClientEntityId(spotlightEntry)
     : null;
+  // Watched from the moment of the link: a reply that loads late does not
+  // move a page the visitor has since scrolled, tapped or typed on.
+  const linkVisitorRef = useRef<ReturnType<typeof watchVisitor> | null>(null);
+  useEffect(() => {
+    if (!spotlightLink.threadId) return undefined;
+    const visitor = watchVisitor();
+    linkVisitorRef.current = visitor;
+    return visitor.stop;
+  }, [spotlightLink.threadId, spotlightLink.replyId]);
+  const hasVisitorActed = useCallback(
+    () => linkVisitorRef.current?.hasActed() ?? false,
+    [],
+  );
   // The hold keeps the reply a link points at in view, once it has loaded
   // inside the comment, rather than the comment around it.
   const spotlightReplyElementId =
@@ -1469,6 +1496,7 @@ function DiscussionInner({
   useEffect(
     () => () => {
       spotlightScrollRef.current?.stop();
+      releaseHeldPlayer();
       // Forget that the jump was made, so a re-run of the effects (which
       // React does in development, and on a remount) starts it again
       // instead of finding it "done" with its hold already stopped.
@@ -2862,6 +2890,7 @@ function DiscussionInner({
                 ? {
                     replyId: spotlightLink.replyId,
                     viaEmail: spotlightLink.viaEmail,
+                    hasVisitorActed,
                     onClear: clearSpotlightHighlight,
                   }
                 : null

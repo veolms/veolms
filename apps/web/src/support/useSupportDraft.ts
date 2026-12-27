@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isStorageErrorCode, type StorageErrorCode } from "@veolms/contracts";
 import { SUPPORT_ATTACHMENTS_PER_MESSAGE } from "@veolms/contracts/support";
 
+import { holdPageReload, holdPageReloadWhile } from "../lib/chunk-reload";
 import {
   createDiscussionDraft,
   createEmptyDiscussionDraft,
@@ -14,6 +15,8 @@ import {
   type LocalComposerAttachment,
 } from "../services/learning-interactions";
 import { supportService } from "../services/support";
+import { accountScopedStorageKey } from "../store/accountScopedStorage";
+import { authStore } from "../store/auth.store";
 
 export interface SupportDraftAttachment {
   id: string;
@@ -60,10 +63,41 @@ const keptDrafts = new Map<string, KeptMessage>();
  * the way, so each waits until the box is empty.
  */
 const refusedMessages = new Map<string, KeptMessage[]>();
-/** Lets the box open now take a message that has just been refused. */
-const openBoxes = new Map<string, () => unknown>();
+/** What the box open now for a name can be told from outside. */
+interface OpenBox {
+  /** Takes a message that has just been refused. */
+  takeRefused: () => unknown;
+  /** Lets go of what was sent from the box before it, opened with `aside`. */
+  dropSent: (aside: string, message: KeptMessage) => void;
+}
+const openBoxes = new Map<string, OpenBox>();
 /** The kind of message last chosen, also while nothing is written. */
 const keptModes = new Map<string, string | undefined>();
+
+// A message put aside waits here with its files: the app does not reload
+// itself over it while its owner is signed in. Signed out, or another account
+// on a shared tab, it does not count: it would hold the tab on an old build
+// for good.
+holdPageReloadWhile(() => {
+  const account = authStore.getState().user?.id;
+  if (!account) return false;
+  const own = accountScopedStorageKey(account, "");
+  const waits = (message: KeptMessage) =>
+    Boolean(message.markdown.trim()) || message.attachments.length > 0;
+  return (
+    [...keptDrafts].some(([key, item]) => key.startsWith(own) && waits(item)) ||
+    [...refusedMessages].some(
+      ([key, list]) => key.startsWith(own) && list.some(waits),
+    )
+  );
+});
+
+/**
+ * What is left of `now` once `sent` has gone out. Added to the end of it, only
+ * the addition; changed in any other way, the words stay as they stand.
+ */
+const withoutSent = (now: string, sent: string) =>
+  now.startsWith(sent) ? now.slice(sent.length).trimStart() : now;
 
 /** Messages on their way: their box opened again does not offer them twice. */
 const sendingWords = new Map<string, string>();
@@ -156,6 +190,14 @@ export function useSupportDraft(
   );
   const [notice, setNotice] = useState<string | null>(null);
   const uploads = useRef(new Map<string, AbortController>());
+  // Files attached and not yet sent, or words brought back into the box
+  // (nobody typed them here): the app does not reload itself.
+  const unsent =
+    attachments.length > 0 ||
+    (Boolean(keepAs) &&
+      hasDiscussionDraftContent(draft) &&
+      draft.markdown !== initialMarkdown);
+  useEffect(() => (unsent ? holdPageReload() : undefined), [unsent]);
 
   const patch = useCallback(
     (id: string, change: Partial<SupportDraftAttachment>) =>
@@ -338,6 +380,28 @@ export function useSupportDraft(
     setResetToken((token) => token + 1);
   }, [keepAs, takeRefused]);
 
+  /** Shows `markdown` in place of the words now in the open box. */
+  const replaceWords = useCallback(
+    (markdown: string) => {
+      if (markdown === latestDraft.current.markdown) return;
+      latestDraft.current = markdown.trim()
+        ? createDiscussionDraft(markdown)
+        : createEmptyDiscussionDraft();
+      setDraft(latestDraft.current);
+      if (markdown.trim()) setRestoreToken((token) => token + 1);
+      else setResetToken((token) => token + 1);
+      saveWords();
+    },
+    [saveWords],
+  );
+
+  const dropFiles = useCallback((files: SupportDraftAttachment[]) => {
+    const stays = ({ id }: SupportDraftAttachment) =>
+      !files.some((file) => file.id === id);
+    latest.current = latest.current.filter(stays);
+    setAttachments((list) => list.filter(stays));
+  }, []);
+
   /** Puts the message aside for when its box opens again. */
   const putAside = useCallback(() => {
     if (!keepAs) return;
@@ -369,25 +433,35 @@ export function useSupportDraft(
   const goneRef = useRef(false);
   useEffect(() => {
     goneRef.current = false;
+    const box: OpenBox = {
+      takeRefused,
+      dropSent: (aside, message) => {
+        const now = latestDraft.current.markdown;
+        // Begun anew here, the words only look like those put aside.
+        if (now.startsWith(aside))
+          replaceWords(withoutSent(now, message.markdown));
+        dropFiles(message.attachments);
+      },
+    };
     if (keepAs) {
-      openBoxes.set(keepAs, takeRefused);
+      openBoxes.set(keepAs, box);
       takeRefused();
     }
     return () => {
       goneRef.current = true;
-      if (keepAs && openBoxes.get(keepAs) === takeRefused)
-        openBoxes.delete(keepAs);
+      if (keepAs && openBoxes.get(keepAs) === box) openBoxes.delete(keepAs);
       for (const controller of uploads.current.values()) controller.abort();
       if (!keepAs) latest.current.forEach(revokeLocalAttachmentPreview);
       // On its way: put aside only if it is refused, so it is not sent twice.
       else if (sentRef.current && isAsSent()) keptDrafts.delete(keepAs);
       else putAside();
     };
-  }, [keepAs, putAside, isAsSent, takeRefused]);
+  }, [keepAs, putAside, isAsSent, takeRefused, replaceWords, dropFiles]);
 
   /**
    * Empties the box once the message is sent, also after the box has gone.
-   * What was written or added while it was on its way stays. A message the
+   * What was added while it was on its way stays, without what was sent; an
+   * edit keeps its whole text, as saving it again replaces it. A message the
    * server refused is put back. Answers whether the box was emptied.
    */
   const clearOnceSent = useCallback(
@@ -401,6 +475,9 @@ export function useSupportDraft(
         attachments: sentFiles,
         as: latestMode.current,
       };
+      // The box may be gone before the answer, with its files only in it.
+      const release = holdPageReload();
+      void request.then(release, release);
       sentRef.current = message;
       if (keepAs) sendingWords.set(keepAs, sent);
       const settle = () => {
@@ -416,9 +493,12 @@ export function useSupportDraft(
       };
       return request.then(
         () => {
+          const own = latestDraft.current.markdown;
+          const rest =
+            initialMarkdown && own !== sent ? own : withoutSent(own, sent);
           const emptied =
             !goneRef.current &&
-            latestDraft.current.markdown === sent &&
+            !rest.trim() &&
             latest.current.every(isSentFile);
           // Once sent, only words that still hold the note stay one: an answer
           // written in its place must not go to the team alone.
@@ -434,22 +514,22 @@ export function useSupportDraft(
           sentFiles.forEach(revokeLocalAttachmentPreview);
           if (!goneRef.current) {
             saveWords();
-            setAttachments((list) => list.filter((item) => !isSentFile(item)));
-            if (latestDraft.current.markdown === sent) {
-              setDraft(createEmptyDiscussionDraft());
-              setResetToken((token) => token + 1);
-            }
+            dropFiles(sentFiles);
+            replaceWords(rest);
             return false;
           }
           if (!keepAs) return false;
           const aside = keptDrafts.get(keepAs);
           const words = readKept(keepAs, isKeptWords);
-          const own = latestDraft.current.markdown;
+          const box = openBoxes.get(keepAs);
           // Put aside by this box, and not open again yet.
-          if (own !== sent && !openBoxes.has(keepAs)) {
-            if (aside?.markdown === own) aside.as = as;
-            if (words?.markdown === own) writeKept(keepAs, { ...words, as });
+          if (own !== sent && !box) {
+            if (aside?.markdown === own)
+              Object.assign(aside, { markdown: rest, as });
+            if (words?.markdown === own)
+              writeKept(keepAs, rest.trim() ? { markdown: rest, as } : null);
           }
+          if (own !== sent && !initialMarkdown) box?.dropSent(own, message);
           if (aside)
             keptDrafts.set(keepAs, {
               ...aside,
@@ -476,7 +556,7 @@ export function useSupportDraft(
           }
           if (!newer) writeKept(keepAs, null);
           writeRefused(keepAs, [...readRefused(keepAs), message]);
-          openBoxes.get(keepAs)?.();
+          openBoxes.get(keepAs)?.takeRefused();
           return false;
         },
       );
@@ -484,9 +564,11 @@ export function useSupportDraft(
     [
       keepAs,
       initialMarkdown,
+      dropFiles,
       isAsSent,
       isEmpty,
       kind,
+      replaceWords,
       reset,
       saveWords,
       setMode,
