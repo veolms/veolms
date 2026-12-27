@@ -1,6 +1,7 @@
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/SlidersHorizontal";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { Button } from "../components/Button";
 import { PageHeading } from "../components/PageHeading";
 import { PanelSlotContext } from "../components/PanelSlot";
@@ -132,11 +133,14 @@ export function PlatformPage({
 }: PlatformPageProps) {
   if (!canManage) return <AccessDenied onNavigatePage={onNavigatePage} />;
   return (
-    <PlatformSettings
-      tab={tab}
-      onNavigatePage={onNavigatePage}
-      setNotice={setNotice}
-    />
+    <>
+      <StatusBarBand />
+      <PlatformSettings
+        tab={tab}
+        onNavigatePage={onNavigatePage}
+        setNotice={setNotice}
+      />
+    </>
   );
 }
 
