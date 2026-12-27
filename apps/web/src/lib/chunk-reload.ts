@@ -49,6 +49,17 @@ export function holdPageReload(
   };
 }
 
+const unsavedWork = new Set<() => boolean>();
+
+/**
+ * The same for work that waits in memory with nothing on screen to show for
+ * it (a draft put aside, a message not kept yet). `waiting` is asked before
+ * every reload, so there is nothing to release: it holds while it says so.
+ */
+export function holdPageReloadWhile(waiting: () => boolean): void {
+  unsavedWork.add(waiting);
+}
+
 /** The fields the person typed into since the page loaded. */
 const typedInto = new Set<Element>();
 const NOT_TYPED =
@@ -167,6 +178,7 @@ export function isPageReloadSafe({
     // A live class on the call, or its recording.
     (ownPartMissing || !document.querySelector("[data-live-class]")) &&
     [...holds.values()].every((givesWay) => ownPartMissing && givesWay()) &&
+    ![...unsavedWork].some((waiting) => waiting()) &&
     !hasActiveLessonVideoUpload() &&
     !lessonVideoPlaying() &&
     !lessonNotPlayedYet() &&

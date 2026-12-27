@@ -177,6 +177,9 @@ export function useSupportDraft(
    */
   const clearOnceSent = useCallback(
     (request: Promise<unknown>) => {
+      // The box may be gone before the answer, with the words only in it.
+      const release = holdPageReload();
+      void request.then(release, release);
       const sent = {
         markdown: latestDraft.current.markdown,
         files: latest.current,
