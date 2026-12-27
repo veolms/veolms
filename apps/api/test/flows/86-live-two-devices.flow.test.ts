@@ -197,5 +197,45 @@ await test("rejoining follows the host's last decision, not an older stay", asyn
   assert.equal((await joinFrom("laptop0002", mover)).seat, "viewer");
 });
 
+await test("a device that could not be moved does not undo the others' record", async () => {
+  const pair = await registeredLearner("pair");
+  await joinFrom("laptop0004", pair);
+  await admin.put(`${live}/participants/${pair.userId}/seat`, { seat: "live" });
+  const phone = await joinFrom("phone00004", pair);
+  const fake = livekit as unknown as {
+    handle: (call: string, body: unknown) => unknown;
+  };
+  const answer = fake.handle.bind(livekit);
+  fake.handle = (call, body) => {
+    const { identity } = body as { identity?: string };
+    if (
+      call === "RoomService/UpdateParticipant" &&
+      identity === identityOf(phone.token!)
+    ) {
+      throw new Error("update fails");
+    }
+    return answer(call, body);
+  };
+  try {
+    const moved = await admin.put(`${live}/participants/${pair.userId}/seat`, {
+      seat: "viewer",
+    });
+    assert.equal(moved.status, 404, JSON.stringify(moved.body));
+  } finally {
+    fake.handle = answer;
+  }
+  const rows = await flow.database
+    .selectFrom("live_attendance")
+    .select(["identity", "seat"])
+    .where("user_id", "=", pair.userId)
+    .where("left_at", "is", null)
+    .orderBy("identity")
+    .execute();
+  assert.deepEqual(
+    rows.map((row) => row.seat),
+    ["viewer", "live"],
+  );
+});
+
 await flow.close();
 await livekit.stop();
