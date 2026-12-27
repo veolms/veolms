@@ -199,8 +199,11 @@ export function useVoiceRecorder({
         recorder.state !== "inactive" &&
         !resolveRef.current
       ) {
+        // Handed over a moment after the box has gone: no reload between.
+        const letGo = holdPageReload();
         resolveRef.current = (recording) => {
           if (recording) leave(recording);
+          letGo();
         };
       }
       if (recorder && recorder.state !== "inactive") recorder.stop();
