@@ -1,16 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useItemNavigate } from "../navigation/useItemNavigate";
-import type {
-  WorkshopAdminListItem,
-  WorkshopAdminTab,
-} from "@veolms/contracts";
+import type { WorkshopTimelineItem } from "@veolms/contracts";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
-import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
 import { fullId, shortId } from "../components/addressIds";
 import { Button } from "../components/Button";
+import { ElevatedCard } from "../components/ElevatedCard";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
+import { PageHeading } from "../components/PageHeading";
 import { SidePanel, SidePanelHeader } from "../components/SidePanel";
 import {
   ADDRESS_KEYS,
@@ -20,25 +18,26 @@ import {
 import { beneathBackEntry } from "../navigation/useBackDismiss";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
-import { useWorkshopsAdminList } from "../services/workshops";
+import { useWorkshopTimeline } from "../services/workshops";
+import { useCompactList } from "../coupons/useCompactList";
+import {
+  getApplicationScrollElement,
+  scrollApplicationTo,
+} from "../shell/applicationScroll";
+import { useExtensionPageSidebarPreferences } from "../shell/extensionPageOutlet";
+import { getNavigationIconColor } from "../shell/navigation";
 import { useAuthStore } from "../store/auth.store";
 import type { NavigateTo } from "../routing/navigation";
 import { useReturnAddress } from "../routing/sectionReturn";
 import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
-import { WorkshopsAdminList } from "./WorkshopsAdminList";
+import { LiveList, LiveListSkeleton, type ListPart } from "./LiveList";
+import { sessionAhead } from "./liveTimes";
+import { LiveKindSwitch, LiveSearchBox } from "./LiveTopParts";
 import { MeetingPanel } from "./MeetingPanel";
 import { PageTopWorkshopStrip } from "../home/learner/LearnerWorkshopStrip";
-import { WorkshopsAdminTabs } from "./WorkshopsAdminTabs";
-import {
-  LIVE_PAGE_CLASS,
-  ListCardHeader,
-  LiveKindTabs,
-  LivePageHeader,
-  LiveSearch,
-  LiveToolbar,
-  type LiveKind,
-} from "./LivePageParts";
-import { surfaceClass, workshopEditPath } from "./workshopHelpers";
+import type { LiveKind } from "./LivePageParts";
+import { useNow } from "./useNow";
+import { workshopEditPath } from "./workshopHelpers";
 
 const ADDRESS_NAMES = [
   ADDRESS_KEYS.kind,
@@ -46,8 +45,11 @@ const ADDRESS_NAMES = [
   ADDRESS_KEYS.search,
   ADDRESS_KEYS.tab,
 ] as const;
-/** The first of each is the default, which the address leaves out. */
-const WORKSHOP_TABS = ["upcoming", "past", "drafts", "cancelled"] as const;
+/**
+ * What is over is unfolded. The page's old tabs were in the address too:
+ * "past" and "cancelled" lead here, "drafts" stand in the list itself.
+ */
+const EARLIER = "past";
 const EDITOR_TAB_IDS = ["details", "recordings", "attendance"] as const;
 
 /** Tells an open meeting's panel from a workshop's. */
@@ -113,13 +115,6 @@ export function WorkshopsAdminPage({
     },
     { path },
   );
-  const setKind = (next: LiveKind) =>
-    setAddress({
-      kind: next === "meetings" && !openWorkshop ? "" : next,
-    });
-  const workshopTab =
-    WORKSHOP_TABS.find((value) => value === address.status) ?? "upcoming";
-  const tab: WorkshopAdminTab = kind === "meetings" ? "meetings" : workshopTab;
   // A new one has only its setup until it is saved.
   const editorTab =
     (workshopId && EDITOR_TAB_IDS.find((value) => value === address.tab)) ||
@@ -130,18 +125,55 @@ export function WorkshopsAdminPage({
   }, [openWorkshop, address.tab, setAddress]);
   const search = address.q.trim();
   const searchBox = useSearchBox(search, (q) => setAddress({ q }));
-  const list = useWorkshopsAdminList({ tab, search, enabled: canRead });
+  const itemKind = kind === "meetings" ? "meeting" : "workshop";
+  const ahead = useWorkshopTimeline({
+    kind: itemKind,
+    part: "ahead",
+    search,
+    enabled: canRead,
+  });
+  const openId = openWorkshop ?? meeting;
+  const now = useNow(15_000);
+  const loadedAhead = (ahead.data?.pages ?? []).flatMap((page) => page.items);
+  // One that has just ended leaves at once; the next answer puts it below.
+  const aheadItems = loadedAhead.filter(
+    (item) =>
+      item.status !== "published" || !item.session || sessionAhead(item, now),
+  );
+  const justOver = loadedAhead.length - aheadItems.length;
+  const unfolded = address.status === EARLIER || address.status === "cancelled";
+  const opensEarlier =
+    openId !== null &&
+    openId !== "new" &&
+    openId !== "create" &&
+    Boolean(ahead.data) &&
+    !aheadItems.some((item) => item.id === openId);
+  const earlier = useWorkshopTimeline({
+    kind: itemKind,
+    part: "earlier",
+    search,
+    enabled: canRead && (unfolded || Boolean(search) || opensEarlier),
+  });
+  const earlierItems = (earlier.data?.pages ?? []).flatMap(
+    (page) => page.items,
+  );
+  const showsEarlier =
+    unfolded ||
+    Boolean(search) ||
+    earlierItems.some((item) => item.id === openId);
+  const { refetch: refetchAhead } = ahead;
+  useEffect(() => {
+    if (justOver > 0) void refetchAhead();
+  }, [justOver, refetchAhead]);
   // The list's view goes along; the open item and its tab are set anew.
   const show = (
     to: string,
     {
       view = kind,
-      status,
       meetingId,
       closes = false,
     }: {
       view?: LiveKind;
-      status?: string;
       meetingId?: string;
       closes?: boolean;
     } = {},
@@ -153,7 +185,6 @@ export function WorkshopsAdminPage({
     // view, so that the menu can lead back to the list it was opened from.
     if (view === "meetings" && to === "/workshops") query.delete("kind");
     else query.set("kind", view);
-    if (status) query.set("status", status);
     if (meetingId) query.set("meeting", shortId(meetingId));
     navigateItem(`${to}${query.size ? `?${query}` : ""}`, {
       open: Boolean(openWorkshop ?? meeting),
@@ -163,10 +194,15 @@ export function WorkshopsAdminPage({
     });
   };
   const close = () => show("/workshops", { closes: true });
-  const showWorkshop = (id: string, status?: string) =>
+  // An open item goes with its kind.
+  const setKind = (next: LiveKind) => {
+    if (next === kind) return;
+    if (openId) show("/workshops", { view: next, closes: true });
+    else setAddress({ kind: next === "meetings" ? "" : next });
+  };
+  const showWorkshop = (id: string) =>
     show(id === "create" ? "/workshops/new" : workshopEditPath(id), {
       view: "workshops",
-      status,
     });
   const showMeeting = (id: string) =>
     show("/workshops", { view: "meetings", meetingId: id });
@@ -189,8 +225,14 @@ export function WorkshopsAdminPage({
 
   const openNewMeeting = () => showMeeting("new");
   const openCreate = () => showWorkshop("create");
-  const openItem = (item: WorkshopAdminListItem) =>
+  const openItem = (item: WorkshopTimelineItem) =>
     item.kind === "meeting" ? showMeeting(item.id) : showWorkshop(item.id);
+
+  const { ref, compact } = useCompactList();
+  const color = getNavigationIconColor(
+    "Live",
+    useExtensionPageSidebarPreferences(),
+  );
 
   if (!isAuthReady) {
     return (
@@ -207,120 +249,153 @@ export function WorkshopsAdminPage({
     return <WorkshopsAccessDenied onNavigatePage={onNavigatePage} />;
   }
 
-  const items = list.data?.items ?? [];
-  const openIndex = items.findIndex(
-    ({ id }) => id === (openWorkshop ?? meeting),
-  );
+  const items = showsEarlier ? [...aheadItems, ...earlierItems] : aheadItems;
+  const openIndex = items.findIndex(({ id }) => id === openId);
   const stepTo = (index: number) => {
     const item = items[index];
     if (item) openItem(item);
   };
   const showsMeeting = meeting !== null && (canManage || meeting !== "new");
 
+  const head = ahead.data?.pages[0];
+  const totals = ahead.data?.pages.at(-1)?.totals;
+  const part = (
+    query: typeof ahead,
+    rows: WorkshopTimelineItem[],
+    total: number,
+  ): ListPart => ({
+    items: rows,
+    total,
+    loadingMore: query.isFetchingNextPage,
+    moreFailed: query.isFetchNextPageError,
+    onMore: () => void query.fetchNextPage(),
+  });
+  const actions = (
+    <div className="flex shrink-0 gap-2.5 max-[350px]:gap-1.75">
+      {(
+        [
+          ["meetings", "New meeting", "Meeting", openNewMeeting],
+          ["workshops", "Create workshop", "Workshop", openCreate],
+        ] as const
+      ).map(([of, label, short, open]) => {
+        const AddIcon = of === "meetings" && !compact ? VideoCamera : Plus;
+        return (
+          <Button
+            key={of}
+            motion="static"
+            elevation="flat"
+            variant={kind === of ? "primary" : "quiet"}
+            aria-label={label}
+            className={`h-11! rounded-xl! text-sm! font-semibold! ${compact ? "gap-1.5! px-3! max-[350px]:px-2.25! max-[350px]:[&_svg]:hidden" : ""}`}
+            onClick={open}
+          >
+            <AddIcon size={16} weight="bold" aria-hidden="true" />
+            {compact ? short : label}
+          </Button>
+        );
+      })}
+    </div>
+  );
+
   return (
-    <main className={LIVE_PAGE_CLASS} aria-labelledby="workshops-page-title">
+    <main
+      ref={ref}
+      className="mx-auto flex w-full max-w-[1800px] min-w-0 flex-col"
+      aria-labelledby="workshops-page-title"
+    >
       {onNavigatePage ? (
-        <PageTopWorkshopStrip onNavigatePage={onNavigatePage} />
+        <PageTopWorkshopStrip
+          onNavigatePage={onNavigatePage}
+          className="mb-4"
+        />
       ) : null}
-      <LivePageHeader
-        id="workshops-page-title"
-        title="Live"
-        description="Meetings with your team and learners, and the workshops you run. Start one, schedule one, join from here."
-        actions={
-          canManage ? (
-            <>
-              <Button
-                variant={kind === "meetings" ? "primary" : "quiet"}
-                onClick={openNewMeeting}
-              >
-                <VideoCamera size={16} weight="bold" />
-                New meeting
-              </Button>
-              <Button
-                variant={kind === "workshops" ? "primary" : "quiet"}
-                onClick={openCreate}
-              >
-                <Plus size={16} weight="bold" />
-                Create workshop
-              </Button>
-            </>
-          ) : undefined
-        }
-      />
+      <div className="mb-4 flex items-start justify-between gap-4 max-[350px]:gap-2">
+        <PageHeading
+          id="workshops-page-title"
+          title="Live"
+          copyClassName={`min-w-0 flex-1 ${compact ? "[&>p]:hidden" : ""}`}
+          icon={
+            <VideoCamera
+              size={28}
+              weight="fill"
+              aria-hidden="true"
+              style={{ color }}
+              className="shrink-0"
+            />
+          }
+          description="Meetings with your team and learners, and the workshops you run."
+        />
+        {canManage ? actions : null}
+      </div>
 
-      <LiveToolbar
-        tabs={
-          <LiveKindTabs
-            value={kind}
-            onChange={setKind}
-            meetings={list.data?.counts.meetings}
-            workshops={list.data?.counts.upcoming}
-          />
-        }
-        search={
-          <LiveSearch
-            value={searchBox.text}
-            onChange={searchBox.type}
-            label={kind === "meetings" ? "Search meetings" : "Search workshops"}
-          />
-        }
-      />
-
-      <section
-        className={surfaceClass}
-        aria-label={kind === "meetings" ? "Meetings" : "Workshops"}
+      <div
+        className={`mb-4 flex justify-between gap-2.5 ${compact ? "flex-col" : "items-center"}`}
       >
-        <ListCardHeader
-          title={kind === "meetings" ? "Meetings" : "Workshops"}
-          description={
-            kind === "meetings"
-              ? "Quick calls: open one now or for later, and share the link."
-              : "Scheduled live classes, with sign-ups, reminders and recordings."
-          }
+        <LiveKindSwitch
+          value={kind}
+          counts={head?.counts}
+          compact={compact}
+          onChange={setKind}
         />
-
-        <WorkshopsAdminTabs
-          activeTab={tab}
-          onTabChange={(next) =>
-            setAddress({ status: next === "upcoming" ? "" : next })
-          }
-          counts={list.data?.counts}
-          tabIds={
-            kind === "meetings"
-              ? ["meetings"]
-              : ["upcoming", "past", "drafts", "cancelled"]
-          }
+        <LiveSearchBox
+          value={searchBox.text}
+          label={kind === "meetings" ? "Search meetings" : "Search workshops"}
+          compact={compact}
+          onChange={searchBox.type}
         />
+      </div>
 
-        {list.isError ? (
-          <div className="grid place-items-center p-6 text-center sm:p-12">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-500">
-              <VideoConference size={22} weight="bold" />
-            </span>
-            <h3 className="mt-3 text-sm font-semibold">
-              Could not load workshops
-            </h3>
-            <p className="mt-1 max-w-sm text-xs leading-5 text-(--muted)">
-              {list.error?.message || "Try again in a moment."}
-            </p>
-            <div className="mt-4">
-              <Button onClick={() => void list.refetch()}>Retry</Button>
-            </div>
-          </div>
+      <ElevatedCard as="section" className="overflow-clip">
+        {ahead.isPending ? (
+          <LiveListSkeleton rows={4} compact={compact} />
+        ) : !totals ? (
+          <ListWords
+            title={`The ${kind} could not be loaded`}
+            body={ahead.error?.message || "Try again in a moment."}
+            action={["Try again", () => void ahead.refetch()]}
+          />
+        ) : totals.ahead + totals.earlier === 0 ? (
+          search ? (
+            <ListWords
+              title={`Nothing matches "${search}"`}
+              body="Try another word, or clear the search."
+              action={["Clear", () => searchBox.type("")]}
+            />
+          ) : (
+            <ListWords
+              title={`No ${kind} yet`}
+              body={
+                kind === "meetings"
+                  ? "Press New meeting to get a link in one step."
+                  : "Create one, add the days, and publish it when it is ready."
+              }
+            />
+          )
         ) : (
-          <WorkshopsAdminList
-            items={items}
-            tab={tab}
-            search={search}
-            isLoading={list.isLoading}
-            canManage={canManage}
-            openId={openWorkshop ?? meeting}
+          <LiveList
+            label={kind === "meetings" ? "Meetings" : "Workshops"}
+            now={now}
+            viewerId={user?.id}
+            compact={compact}
+            openId={openId}
             onOpen={openItem}
-            onCreate={canManage ? openCreate : undefined}
-            onNewMeeting={canManage ? openNewMeeting : undefined}
+            onReveal={revealInList}
+            ahead={part(ahead, aheadItems, totals.ahead - justOver)}
+            earlier={part(
+              earlier,
+              earlierItems,
+              earlier.data?.pages.at(-1)?.totals.earlier ?? totals.earlier,
+            )}
+            showsEarlier={showsEarlier}
+            loadingEarlier={earlier.isPending}
+            earlierFailed={earlier.isError && !earlier.data}
+            onRetryEarlier={() => void earlier.refetch()}
+            onShowEarlier={(show) =>
+              setAddress({ status: show ? EARLIER : "" })
+            }
           />
         )}
-      </section>
+      </ElevatedCard>
 
       <SidePanel
         itemId={showsMeeting ? `${MEETING_PREFIX}${meeting}` : workshopPanelId}
@@ -375,8 +450,7 @@ export function WorkshopsAdminPage({
               }
               onCreated={(id) => {
                 setMadeHere((current) => ({ ...current, id }));
-                // It is a draft until it is published: show it in the list.
-                beneathBackEntry(() => showWorkshop(id, "drafts"));
+                beneathBackEntry(() => showWorkshop(id));
               }}
               onDone={() => beneathBackEntry(close)}
               setNotice={setNotice}
@@ -386,4 +460,54 @@ export function WorkshopsAdminPage({
       </SidePanel>
     </main>
   );
+}
+
+function ListWords({
+  title,
+  body,
+  action,
+}: {
+  title: string;
+  body: string;
+  action?: [label: string, run: () => void];
+}) {
+  return (
+    <div className="flex flex-col items-center gap-2 px-5 py-12 text-center">
+      <p className="m-0 font-semibold [overflow-wrap:anywhere] text-(--text)">
+        {title}
+      </p>
+      <p className="m-0 max-w-md text-sm text-(--muted)">{body}</p>
+      {action ? (
+        <Button
+          variant="quiet"
+          motion="static"
+          className="mt-2"
+          onClick={action[1]}
+        >
+          {action[0]}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Stepped to with the panel's arrows: brought to the middle when not in view. */
+function revealInList(item: HTMLElement | null) {
+  if (!item) return;
+  const scroller = getApplicationScrollElement();
+  const view = scroller?.getBoundingClientRect() ?? {
+    top: 0,
+    bottom: window.innerHeight,
+    height: window.innerHeight,
+  };
+  const rect = item.getBoundingClientRect();
+  if (rect.top >= view.top && rect.bottom <= view.bottom) return;
+  scrollApplicationTo({
+    top:
+      (scroller ? scroller.scrollTop : window.scrollY) +
+      rect.top -
+      view.top -
+      (view.height - rect.height) / 2,
+    behavior: "smooth",
+  });
 }

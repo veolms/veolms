@@ -13,6 +13,8 @@ import type {
   WorkshopAdmin,
   WorkshopAdminListQuery,
   WorkshopAdminListResponse,
+  WorkshopTimelineQuery,
+  WorkshopTimelineResponse,
   WorkshopPublishCheck,
   EmailWorkshopLearnersRequest,
   EmailWorkshopLearnersResponse,
@@ -32,6 +34,11 @@ export const workshopsService = {
     query: Partial<WorkshopAdminListQuery>,
   ): Promise<WorkshopAdminListResponse> =>
     api.get<WorkshopAdminListResponse>(ADMIN_BASE, { params: query }),
+
+  timeline: (query: WorkshopTimelineQuery): Promise<WorkshopTimelineResponse> =>
+    api.get<WorkshopTimelineResponse>(`${ADMIN_BASE}/timeline`, {
+      params: query,
+    }),
 
   getAdmin: (workshopId: string): Promise<WorkshopAdmin> =>
     api.get<WorkshopAdmin>(`${ADMIN_BASE}/${workshopId}`),

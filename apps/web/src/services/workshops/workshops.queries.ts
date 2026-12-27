@@ -1,4 +1,8 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import type {
   WorkshopStandingsResponse,
   WorkshopCourseSectionsResponse,
@@ -7,6 +11,8 @@ import type {
   WorkshopAdmin,
   WorkshopAdminListResponse,
   WorkshopAdminTab,
+  WorkshopTimelineQuery,
+  WorkshopTimelineResponse,
   WorkshopPublishCheck,
   WorkshopPublic,
   WorkshopPublicListResponse,
@@ -54,6 +60,42 @@ export function useWorkshopsAdminList(options: {
     staleTime: 30 * 1000,
     // Switching tabs keeps the old rows on screen until the new ones arrive.
     placeholderData: keepPreviousData,
+  });
+}
+
+/** The staff Live page's list: what is ahead, or what is earlier. */
+export function useWorkshopTimeline({
+  kind,
+  part,
+  search = "",
+  enabled = true,
+}: Pick<WorkshopTimelineQuery, "kind" | "part"> & {
+  search?: string;
+  enabled?: boolean;
+}) {
+  const filters = { kind, part, ...(search ? { search } : {}) };
+  return useInfiniteQuery<
+    WorkshopTimelineResponse,
+    ApiError,
+    { pages: WorkshopTimelineResponse[] },
+    readonly unknown[],
+    number
+  >({
+    queryKey: workshopKeys.timeline(filters),
+    queryFn: ({ pageParam }) =>
+      workshopsService.timeline({ ...filters, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (page) => page.nextOffset ?? undefined,
+    enabled,
+    staleTime: 30_000,
+    // Colleagues plan, start and end things while the page stands open.
+    refetchInterval: 60_000,
+    // Typing in the search keeps the rows on screen; the other kind's rows
+    // never stand under this one's name.
+    placeholderData: (previous, query) =>
+      (query?.queryKey.at(-1) as typeof filters | undefined)?.kind === kind
+        ? previous
+        : undefined,
   });
 }
 
