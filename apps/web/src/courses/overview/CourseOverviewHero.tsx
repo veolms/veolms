@@ -158,7 +158,8 @@ export const heroPlacementClasses: Record<
   edge: {
     // Edge to edge above 640px it reaches the screen's top: its content starts
     // below the status bar (iPad; 0 elsewhere). Phones keep their own room.
-    surface: `${heroSurfaceClasses} -mx-(--application-page-inline-gutter) -mt-(--application-page-block-start) min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top)`,
+    // Under the bar of a link's offer that room is already taken.
+    surface: `${heroSurfaceClasses} -mx-(--application-page-inline-gutter) -mt-(--application-page-block-start) [[data-link-offer-banner]+&]:[--app-inset-top:0px] min-[641px]:[:root[data-content-layout=edge-to-edge]_&]:pt-(--app-inset-top)`,
     // Its controls stay below the status bar where the hero reaches the
     // screen's top (a phone, or edge to edge).
     controls:
