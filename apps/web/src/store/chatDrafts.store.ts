@@ -136,7 +136,11 @@ function writeDrafts() {
         fullSaid = true;
         say("storage-full");
       }
-    } else if (news) say("too-long");
+    } else {
+      // Filled again later, it is said again.
+      fullSaid = false;
+      if (news) say("too-long");
+    }
   }
 }
 
