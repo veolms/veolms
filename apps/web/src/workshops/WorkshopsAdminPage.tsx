@@ -10,6 +10,7 @@ import { ElevatedCard } from "../components/ElevatedCard";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { PageHeading } from "../components/PageHeading";
 import { SidePanel, SidePanelHeader } from "../components/SidePanel";
+import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import {
   ADDRESS_KEYS,
   useAddressFilters,
@@ -36,6 +37,7 @@ import { LiveKindSwitch, LiveSearchBox } from "./LiveTopParts";
 import { MeetingPanel } from "./MeetingPanel";
 import { PageTopWorkshopStrip } from "../home/learner/LearnerWorkshopStrip";
 import type { LiveKind } from "./LivePageParts";
+import { useLiveNotice } from "./LivePanelParts";
 import { useNow } from "./useNow";
 import { workshopEditPath } from "./workshopHelpers";
 
@@ -119,10 +121,10 @@ export function WorkshopsAdminPage({
   const editorTab =
     (workshopId && EDITOR_TAB_IDS.find((value) => value === address.tab)) ||
     "details";
-  // The workshop's tab goes with its panel.
+  // The tab goes with its panel.
   useEffect(() => {
-    if (!openWorkshop && address.tab) setAddress({ tab: "" });
-  }, [openWorkshop, address.tab, setAddress]);
+    if (!openWorkshop && !meeting && address.tab) setAddress({ tab: "" });
+  }, [openWorkshop, meeting, address.tab, setAddress]);
   const search = address.q.trim();
   const searchBox = useSearchBox(search, (q) => setAddress({ q }));
   const itemKind = kind === "meetings" ? "meeting" : "workshop";
@@ -228,6 +230,10 @@ export function WorkshopsAdminPage({
   const openItem = (item: WorkshopTimelineItem) =>
     item.kind === "meeting" ? showMeeting(item.id) : showWorkshop(item.id);
 
+  const { say, notice } = useLiveNotice();
+  // A sheet or slide-over shuts the page off, to a screen reader too: the
+  // message, and its Undo, then go inside it.
+  const covered = useSidePanelVariant() !== "desktop" && openId !== null;
   const { ref, compact } = useCompactList();
   const color = getNavigationIconColor(
     "Live",
@@ -401,7 +407,6 @@ export function WorkshopsAdminPage({
         itemId={showsMeeting ? `${MEETING_PREFIX}${meeting}` : workshopPanelId}
         noun={meeting ? "meeting" : "workshop"}
         storageKey="veolms-live-panel-width"
-        wideList
         onClose={close}
         onReopen={(id) =>
           id.startsWith(MEETING_PREFIX)
@@ -423,9 +428,18 @@ export function WorkshopsAdminPage({
           <MeetingPanel
             key={meeting}
             meetingId={meeting}
+            tab={address.tab === "people" ? "people" : "details"}
+            onTab={(next) =>
+              setAddress({ tab: next === "details" ? "" : next })
+            }
+            position={
+              openIndex < 0 ? null : `${openIndex + 1} of ${items.length}`
+            }
+            canManage={canManage}
+            say={say}
             onCreated={(id) => beneathBackEntry(() => showMeeting(id))}
             onCancelled={() => {
-              setNotice?.("Meeting cancelled.");
+              say("Meeting cancelled.");
               beneathBackEntry(close);
             }}
           />
@@ -457,7 +471,9 @@ export function WorkshopsAdminPage({
             />
           </Suspense>
         ) : null}
+        {covered ? notice : null}
       </SidePanel>
+      {covered ? null : notice}
     </main>
   );
 }

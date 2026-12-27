@@ -4,16 +4,8 @@ import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSi
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { Button } from "../components/Button";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
-import { waitForCourseThumbnailCdnUrl } from "../courses/courseMedia";
 import { getApiError } from "../lib/api-error";
-import { mediaService } from "../services/media";
-
-export interface CoverValue {
-  coverMediaId: string | null;
-  coverUrl: string | null;
-}
-
-const MAX_BYTES = 8 * 1024 * 1024;
+import { uploadCover, type CoverValue } from "./coverUpload";
 
 /**
  * The 16:9 image on the workshop card and page. Uploaded the way course
@@ -37,30 +29,10 @@ export function WorkshopCoverUpload({
 
   const handleFile = async (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setError("Choose an image file (JPG, PNG or WebP).");
-      return;
-    }
-    if (file.size > MAX_BYTES) {
-      setError("Keep the image under 8 MB.");
-      return;
-    }
     setError(null);
     setStatus("uploading");
     try {
-      const presigned = await mediaService.presignMediaUpload({
-        filename: file.name,
-        contentType: file.type,
-        fileSize: file.size,
-        type: "image",
-        visibility: "public",
-      });
-      await mediaService.uploadFileToPresignedUrl(presigned.uploadUrl, file);
-      await mediaService.confirmUpload(presigned.mediaAssetId);
-      const coverUrl = await waitForCourseThumbnailCdnUrl(
-        presigned.mediaAssetId,
-      );
-      onChange({ coverMediaId: presigned.mediaAssetId, coverUrl });
+      onChange(await uploadCover(file));
     } catch (caught) {
       setError(getApiError(caught).message || "The upload did not finish.");
     } finally {

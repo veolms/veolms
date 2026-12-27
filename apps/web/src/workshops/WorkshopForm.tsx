@@ -48,7 +48,8 @@ import {
   useWorkshopPublishCheck,
 } from "../services/workshops";
 import { useAuthStore } from "../store/auth.store";
-import { WorkshopCoverUpload, type CoverValue } from "./WorkshopCoverUpload";
+import type { CoverValue } from "./coverUpload";
+import { WorkshopCoverUpload } from "./WorkshopCoverUpload";
 import {
   WorkshopResourcesField,
   type ResourceDraft,

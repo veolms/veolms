@@ -14,6 +14,8 @@ type Timed = Pick<WorkshopTimelineItem, "status" | "session">;
 export function sessionAhead(item: Timed, now: number) {
   const { session } = item;
   if (!session || session.state === "ended") return null;
+  // Our own room runs until it is ended, also past its planned time.
+  if (session.state === "live" && session.delivery === "live") return session;
   return workshopSessionState(
     session.startsAt,
     session.endsAt,

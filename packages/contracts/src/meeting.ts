@@ -110,6 +110,8 @@ export const meetingSchema = z.strictObject({
       userId: z.uuid(),
       name: z.string(),
       avatarUrl: z.string().nullable(),
+      /** Only there for a reader who manages workshops. */
+      email: z.string().nullable().optional(),
       /** Said "I'm not going": not told of a change or a cancellation. */
       declined: z.boolean(),
     }),

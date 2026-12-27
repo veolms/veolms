@@ -1238,6 +1238,7 @@ export async function listMeetingInvitees(
     user_id: string;
     display_name: string | null;
     avatar_data_url: string | null;
+    email: string | null;
     declined_at: Date | null;
   }[]
 > {
@@ -1248,6 +1249,7 @@ export async function listMeetingInvitees(
       "r.user_id",
       "u.display_name",
       "u.avatar_data_url",
+      "u.email",
       "r.declined_at",
     ])
     .where("r.workshop_id", "=", workshopId)

@@ -211,6 +211,61 @@ await test("without the right to read workshops nobody gets the list or its gues
   assert.equal(made.status, 403);
 });
 
+await test("an open meeting gives its guests' emails to staff who manage workshops only", async () => {
+  const [reader, ...invited] = [guests[2]!, guests[3]!, guests[4]!];
+  const invitedIds = invited.map((guest) => guest.userId);
+  const made = await meet("Emails", {
+    startsAt: at(60),
+    inviteeUserIds: invitedIds,
+  });
+  const path = `/v1/meetings/${made.workshop.id}`;
+  const rows = await flow.database
+    .selectFrom("users")
+    .select(["id", "email"])
+    .where("id", "in", invitedIds)
+    .execute();
+  assert.equal(rows.length, 2);
+
+  const managed = await admin.get<Meeting>(path);
+  assert.equal(managed.status, 200, JSON.stringify(managed.body));
+  for (const { id, email } of rows) {
+    const guest = managed.body.data!.invitees.find((one) => one.userId === id);
+    assert.ok(email);
+    assert.equal(guest?.email, email);
+  }
+
+  /** Looks through the whole answer, names included. */
+  const hidesAddresses = (answer: unknown) => {
+    const text = JSON.stringify(answer).toLowerCase();
+    for (const { email } of rows)
+      assert.ok(!text.includes(email!.toLowerCase()), text);
+  };
+  const learner = await reader.client.get(path);
+  assert.equal(learner.status, 403);
+  hidesAddresses(learner.body);
+  const stranger = await flow.visitor().get(path);
+  assert.equal(stranger.status, 401);
+  hidesAddresses(stranger.body);
+
+  const role = await admin.post<{ id: string }>("/v1/team/roles", {
+    name: "Emails reader",
+    permissions: ["workshop.read"],
+  });
+  assert.ok(role.status < 300, JSON.stringify(role.body));
+  const given = await admin.put(`/v1/team/members/${reader.userId}/roles`, {
+    roleIds: [role.body.data!.id],
+  });
+  assert.equal(given.status, 200, JSON.stringify(given.body));
+  const read = await reader.client.get<Meeting>(path);
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assert.equal(read.body.data!.invitees.length, 2);
+  for (const guest of read.body.data!.invitees)
+    assert.ok(!("email" in guest), JSON.stringify(guest));
+  hidesAddresses(read.body);
+  // The list never has them, for whoever manages too.
+  hidesAddresses(await timeline(`kind=meeting&search=${MARK}%20Emails`));
+});
+
 await test("search finds the title, the host and the course, and takes % as typed", async () => {
   const course = await createCourse(flow, { title: "Streams in depth" });
   const id = await draft("Practice day", [12]);
