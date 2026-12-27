@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import { holdPageReload } from "../lib/chunk-reload";
+import { holdPageReload, holdPageReloadWhile } from "../lib/chunk-reload";
 
 /**
  * Unsent messages, per chat, kept on this device (WhatsApp and Telegram
@@ -20,6 +20,10 @@ const ALWAYS_STORED = 65_536;
  */
 const STORED_ROOM = 1_000_000;
 const WRITE_DELAY_MS = 400;
+
+/** A write is due, or the last one failed: a reload would lose words. */
+let writeDue = false;
+let writeFailed = false;
 
 let drafts: Map<string, string> | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -69,6 +73,12 @@ let tellShortened: (() => void) | undefined;
 
 const shorten = (text: string) => text.slice(0, ALWAYS_STORED);
 
+// Not on disk whole: the app does not reload itself.
+holdPageReloadWhile(
+  () =>
+    Boolean(drafts?.size) && (writeDue || writeFailed || shortened.size > 0),
+);
+
 /** Writes the drafts, and says when one did not fit whole. */
 function writeDrafts() {
   const all = [...load()];
@@ -96,25 +106,33 @@ function writeDrafts() {
       STORAGE_KEY,
       JSON.stringify(Object.fromEntries(entries)),
     );
+  writeFailed = true;
   try {
     write(stored);
+    writeFailed = false;
   } catch {
     // The rest of the site has filled the storage: the long ones give way.
     for (const [roomId, text] of stored) {
       if (text.length > ALWAYS_STORED) cut.add(roomId);
     }
     write(stored.map(([roomId, text]) => [roomId, shorten(text)]));
+    writeFailed = false;
+  } finally {
+    // Said also when even the shortened ones could not be written.
+    const news = [...cut].some((roomId) => !shortened.has(roomId));
+    shortened = cut;
+    if (news) {
+      if (tellShortened) tellShortened();
+      else shortenedUntold = true;
+    }
   }
-  const news = [...cut].some((roomId) => !shortened.has(roomId));
-  shortened = cut;
-  if (!news) return;
-  if (tellShortened) tellShortened();
-  else shortenedUntold = true;
 }
 
 function save() {
   clearTimeout(timer);
+  writeDue = true;
   timer = setTimeout(() => {
+    writeDue = false;
     try {
       writeDrafts();
       window.localStorage.setItem(
@@ -236,6 +254,8 @@ export function forgetChatDrafts() {
   mentioned = new Map();
   shortened = new Set();
   shortenedUntold = false;
+  writeDue = false;
+  writeFailed = false;
   try {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(MENTIONS_KEY);
