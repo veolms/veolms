@@ -23,6 +23,7 @@ import { ToggleSwitch } from "../components/ToggleSwitch";
 import { ThemedSelect } from "../ThemedSelect";
 import { QuizRichTextField } from "../quizzes/QuizRichTextField";
 import { getApiError, type ApiError } from "../lib/api-error";
+import { holdPageReload } from "../lib/chunk-reload";
 import {
   autosyncManager,
   readAutosyncDraftSync,
@@ -808,6 +809,8 @@ export function WorkshopForm({
       waitingParts.hasCapacity !== undefined ||
       waitingParts.capacity !== undefined;
     setSavingWaiting(true);
+    // The form can be left while this goes on: a reload would cut it off.
+    const letGo = holdPageReload();
     await run(
       async () => {
         // What saves by itself first: a save on its way holds the old times.
@@ -859,6 +862,7 @@ export function WorkshopForm({
         ? `Saved. ${tells === 1 ? "1 learner is" : `${tells} learners are`} being told.`
         : "Saved. Learners see it now.",
     );
+    letGo();
     setSavingWaiting(false);
   };
 
