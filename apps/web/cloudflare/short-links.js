@@ -24,8 +24,9 @@ const LOOKUP_TIMEOUT_MS = 3_000;
 const PROXY_TIMEOUT_MS = 15_000;
 // Link previews and crawlers are not visits (docs/campaign-tracking.md).
 // A preview names itself first ("WhatsApp/2.23"); "Cubot" is a phone maker.
+// "VeoLMS-LinkPreview" is our own, for a link in a chat message.
 const PREVIEW_AGENT =
-  /^whatsapp\/|facebookexternalhit|facebot|slack-imgproxy|skypeuripreview|bingpreview|(?<!cu)bot\b|crawler|spider/iu;
+  /^whatsapp\/|^veolms-linkpreview\/|facebookexternalhit|facebot|slack-imgproxy|skypeuripreview|bingpreview|(?<!cu)bot\b|crawler|spider/iu;
 const PAGE_EDGE_SECONDS = 60;
 const FILE_EDGE_SECONDS = 300;
 
