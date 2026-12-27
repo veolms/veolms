@@ -31,6 +31,10 @@ import type {
 } from "./discussion-editor/types";
 import { useKeptReplyEdit } from "./useKeptReplyEdit";
 import {
+  isKeepingEntryCentered,
+  keepEntryCentered,
+} from "./discussion/keepEntryCentered";
+import {
   createDiscussionDraft,
   createEmptyDiscussionDraft,
   hasDiscussionDraftContent,
@@ -547,6 +551,7 @@ export const CommentCard = React.memo(function CommentCard({
     ) {
       return undefined;
     }
+    let late: ReturnType<typeof keepEntryCentered> | undefined;
     const frame = window.requestAnimationFrame(() => {
       const target = document.getElementById(
         `discussion-entry-${linkedReplyId}`,
@@ -554,8 +559,14 @@ export const CommentCard = React.memo(function CommentCard({
       if (!target) return;
       scrolledToLinkedReplyRef.current = linkedReplyId;
       // On a phone opened by a link, `keepEntryCentered` places it under
-      // the video; this would be a second, different scroll.
-      if (document.querySelector("[data-learning-player-held]")) return;
+      // the video; this would be a second, different scroll. A reply that
+      // arrives after it has stopped looking gets its own.
+      if (document.querySelector("[data-learning-player-held]")) {
+        if (!isKeepingEntryCentered()) {
+          late = keepEntryCentered(target.id, 8);
+        }
+        return;
+      }
       target.scrollIntoView({
         block: "center",
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -563,7 +574,10 @@ export const CommentCard = React.memo(function CommentCard({
           : "smooth",
       });
     });
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      late?.stop();
+    };
   }, [linkedReplyFound, linkedReplyId]);
 
   useEffect(() => {
