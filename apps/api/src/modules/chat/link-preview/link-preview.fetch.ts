@@ -195,13 +195,22 @@ function metaTags(html: string): string[] {
   return found;
 }
 
+/** An attribute's value ends at the quote it opened with, not at the other. */
+const KEY_ATTRIBUTE = /(?:property|name)\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+const CONTENT_ATTRIBUTE = /content\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+
+function attribute(tag: string, pattern: RegExp): string | undefined {
+  const match = pattern.exec(tag);
+  return match?.[1] ?? match?.[2];
+}
+
 function extractMeta(tags: string[], names: string[]): string | null {
   for (const tag of tags) {
-    const keyMatch = tag.match(/(?:property|name)\s*=\s*["']([^"']+)["']/i);
-    if (!keyMatch?.[1] || !names.includes(keyMatch[1].toLowerCase())) continue;
-    const contentMatch = tag.match(/content\s*=\s*["']([^"']*)["']/i);
-    if (!contentMatch?.[1]) continue;
-    const value = decodeHtmlEntities(contentMatch[1]);
+    const key = attribute(tag, KEY_ATTRIBUTE);
+    if (!key || !names.includes(key.toLowerCase())) continue;
+    const content = attribute(tag, CONTENT_ATTRIBUTE);
+    if (!content) continue;
+    const value = decodeHtmlEntities(content);
     if (value) return value;
   }
   return null;
