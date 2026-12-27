@@ -65,24 +65,25 @@ function fetchPreview(url: string): Promise<ChatLinkPreview | null> {
  */
 export function LinkPreviewCard({ text }: { text: string }) {
   const url = extractFirstPreviewUrl(text);
-  const [preview, setPreview] = useState<ChatLinkPreview | null>(() =>
-    url && clientCache.has(url) ? (clientCache.get(url) ?? null) : null,
-  );
+  // With the link it was read for: an edited message does not show the old
+  // link’s card over the new one.
+  const [read, setRead] = useState<{
+    url: string;
+    preview: ChatLinkPreview | null;
+  } | null>(null);
+  const preview = !url
+    ? null
+    : read?.url === url
+      ? read.preview
+      : (clientCache.get(url) ?? null);
   const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
     setImageFailed(false);
-    if (!url) {
-      setPreview(null);
-      return;
-    }
-    if (clientCache.has(url)) {
-      setPreview(clientCache.get(url) ?? null);
-      return;
-    }
+    if (!url || clientCache.has(url)) return;
     let cancelled = false;
     void fetchPreview(url).then((next) => {
-      if (!cancelled) setPreview(next);
+      if (!cancelled) setRead({ url, preview: next });
     });
     return () => {
       cancelled = true;
