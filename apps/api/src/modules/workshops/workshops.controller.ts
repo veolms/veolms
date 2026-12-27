@@ -219,6 +219,8 @@ export function createWorkshopsController({
     return await service.listRegistrants(request.params.workshopId, {
       page: request.query.page,
       ...(request.query.search ? { search: request.query.search } : {}),
+      sources: request.query.source,
+      exceptSources: request.query.sourceMode === "exclude",
     });
   }
 

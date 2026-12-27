@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { orderFilterModeSchema } from "./commerce/order-filters.ts";
+
 /**
  * Workshops: live sessions on Zoom, Google Meet, YouTube Live or any link
  * the host pastes. The platform owns the page, registration, reminders,
@@ -619,6 +621,9 @@ export const workshopRegistrantSourceSchema = z.enum([
   "admin",
   "course",
 ]);
+export type WorkshopRegistrantSource = z.infer<
+  typeof workshopRegistrantSourceSchema
+>;
 
 export const workshopRegistrantSchema = z.strictObject({
   registrationId: z.uuid(),
@@ -642,6 +647,14 @@ export const workshopRegistrantsResponseSchema = z.strictObject({
   items: z.array(workshopRegistrantSchema),
   /** All matching rows, for the pager (equal to items.length when not paged). */
   total: z.number().int().nonnegative(),
+  /**
+   * How many came in each way. The search counts, the chosen ways do not: a
+   * person sees what else there is.
+   */
+  sources: z.record(
+    workshopRegistrantSourceSchema,
+    z.number().int().nonnegative(),
+  ),
 });
 export type WorkshopRegistrantsResponse = z.infer<
   typeof workshopRegistrantsResponseSchema
@@ -784,6 +797,14 @@ export type WorkshopCourseSectionsResponse = z.infer<
 export const workshopRegistrantsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   search: z.string().trim().min(1).max(120).optional(),
+  /** How they came in, several with a comma between: "order,admin". */
+  source: z
+    .string()
+    .trim()
+    .transform((value) => value.split(",").filter(Boolean))
+    .pipe(z.array(workshopRegistrantSourceSchema).max(4))
+    .optional(),
+  sourceMode: orderFilterModeSchema.optional(),
 });
 export type WorkshopRegistrantsQuery = z.output<
   typeof workshopRegistrantsQuerySchema

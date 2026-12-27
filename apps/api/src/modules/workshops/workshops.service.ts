@@ -184,7 +184,7 @@ export interface WorkshopsService {
   ): Promise<VideoPlaybackToken>;
   listRegistrants(
     workshopId: string,
-    query?: { page?: number; search?: string },
+    query?: repository.RegistrantsFilter & { page?: number },
   ): Promise<WorkshopRegistrantsResponse>;
   registrantsCsv(
     workshopId: string,
@@ -1336,20 +1336,22 @@ export function createWorkshopsService({
 
   async function listRegistrants(
     workshopId: string,
-    query: { page?: number; search?: string } = {},
+    query: repository.RegistrantsFilter & { page?: number } = {},
   ): Promise<WorkshopRegistrantsResponse> {
     await load(workshopId);
     const page = Math.max(1, query.page ?? 1);
-    const { rows, total } = await repository.listRegistrantsPage(
+    const { rows, total, sources } = await repository.listRegistrantsPage(
       database,
       workshopId,
       {
         offset: (page - 1) * WORKSHOP_REGISTRANTS_PAGE_SIZE,
         limit: WORKSHOP_REGISTRANTS_PAGE_SIZE,
-        ...(query.search ? { search: query.search } : {}),
+        search: query.search,
+        sources: query.sources,
+        exceptSources: query.exceptSources,
       },
     );
-    return { items: rows.map(presentRegistrant), total };
+    return { items: rows.map(presentRegistrant), total, sources };
   }
 
   /** The registrants as a spreadsheet: one row each, sessions as columns. */

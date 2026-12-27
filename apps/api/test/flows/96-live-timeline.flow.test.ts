@@ -10,6 +10,7 @@ import {
   WORKSHOP_TIMELINE_PAGE_SIZE,
   type Meeting,
   type WorkshopAdmin,
+  type WorkshopRegistrantsResponse,
   type WorkshopTimelineResponse,
 } from "@veolms/contracts";
 
@@ -264,6 +265,87 @@ await test("an open meeting gives its guests' emails to staff who manage worksho
   hidesAddresses(read.body);
   // The list never has them, for whoever manages too.
   hidesAddresses(await timeline(`kind=meeting&search=${MARK}%20Emails`));
+});
+
+await test("a workshop's people by how they came in: each way, all but some, with a search and over pages", async () => {
+  const id = await draft("Ways in", [70]);
+  const path = `/v1/workshops/admin/${id}/registrants`;
+  // One file, so all of them have the same time.
+  const rows = Array.from({ length: 70 }, (_, index) => ({
+    email: `tmlnway${index}.${Date.now()}@flow.test`,
+    name: `Way ${index < 60 ? "Anna" : "Bela"} ${index}`,
+  }));
+  const imported = await admin.post(`${path}/import`, {
+    rows,
+    createAccounts: true,
+  });
+  assert.ok(imported.status < 300, JSON.stringify(imported.body));
+  // 55 stay added by staff; Anna 55 to 59 signed up, five Belas came by the
+  // course and five paid.
+  const ways = { free: [55, 60], course: [60, 65], order: [65, 70] } as const;
+  for (const [source, [from, to]] of Object.entries(ways))
+    await flow.database
+      .updateTable("workshop_registrations")
+      .set({ source: source as keyof typeof ways })
+      .where("workshop_id", "=", id)
+      .where("user_id", "in", (eb) =>
+        eb
+          .selectFrom("users")
+          .select("id")
+          .where(
+            "email",
+            "in",
+            rows.slice(from, to).map((row) => row.email),
+          ),
+      )
+      .execute();
+  const people = async (query = "") => {
+    const answer = await admin.get<WorkshopRegistrantsResponse>(
+      `${path}?${query}`,
+    );
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    return answer.body.data!;
+  };
+  /** Every page, to its end. */
+  const all = async (query: string) => {
+    const found = await people(query);
+    const items = [...found.items];
+    for (let page = 2; items.length < found.total; page += 1) {
+      const next = await people(`${query}&page=${page}`);
+      assert.ok(next.items.length > 0, "a page before the total is empty");
+      items.push(...next.items);
+    }
+    assert.equal(new Set(items.map((item) => item.userId)).size, found.total);
+    return { ...found, items };
+  };
+
+  const everybody = { free: 5, order: 5, admin: 55, course: 5 };
+  const list = await all("");
+  assert.equal(list.total, 70);
+  assert.deepEqual(list.sources, everybody);
+  for (const [source, count] of Object.entries(everybody)) {
+    const some = await all(`source=${source}`);
+    assert.equal(some.total, count, source);
+    assert.ok(some.items.every((item) => item.source === source));
+    // The numbers beside the choices stay.
+    assert.deepEqual(some.sources, everybody);
+    const others = await all(`source=${source}&sourceMode=exclude`);
+    assert.equal(others.total, 70 - count, source);
+    assert.ok(others.items.every((item) => item.source !== source));
+  }
+  assert.equal((await all("source=order,course")).total, 10);
+  assert.equal((await all("source=order,course&sourceMode=exclude")).total, 60);
+
+  const annas = await all("search=Way%20Anna&source=admin");
+  assert.equal(annas.total, 55);
+  assert.deepEqual(annas.sources, { free: 5, order: 0, admin: 55, course: 0 });
+  assert.equal((await all("search=Way%20Bela&source=admin")).total, 0);
+
+  assert.equal((await admin.get(`${path}?source=nothing`)).status, 400);
+  const refused = await guests[4]!.client.get(`${path}?source=order`);
+  assert.equal(refused.status, 403);
+  assert.ok(!JSON.stringify(refused.body).includes("tmlnway"));
+  assert.equal((await flow.visitor().get(path)).status, 401);
 });
 
 await test("search finds the title, the host and the course, and takes % as typed", async () => {
