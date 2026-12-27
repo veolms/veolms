@@ -1,8 +1,6 @@
 export const workshopKeys = {
   all: ["workshops"] as const,
   adminLists: () => [...workshopKeys.all, "admin", "list"] as const,
-  adminList: (filters: { tab: string; search?: string }) =>
-    [...workshopKeys.adminLists(), filters] as const,
   /** Under the lists: whatever refreshes those refreshes it too. */
   timeline: (filters: { kind: string; part: string; search?: string }) =>
     [...workshopKeys.adminLists(), "timeline", filters] as const,

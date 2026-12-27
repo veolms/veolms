@@ -159,8 +159,11 @@ export function describeWaitingChange({
   const sessionsWait = !sameSessions(saved.sessions, now.sessions);
   const priceWaits =
     priceApplies &&
-    (saved.isPaid !== now.isPaid ||
-      (now.isPaid && saved.priceRupees !== now.priceRupees));
+    // Paid, with no price typed yet: nothing to say.
+    (now.isPaid
+      ? Number(now.priceRupees) > 0 &&
+        (!saved.isPaid || saved.priceRupees !== now.priceRupees)
+      : saved.isPaid);
   if (!sessionsWait && !priceWaits) return null;
 
   const lines: string[] = [];

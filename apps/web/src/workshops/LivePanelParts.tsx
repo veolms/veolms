@@ -311,7 +311,7 @@ export function PictureField({
 /** What is wrong with a field, beside its name. */
 export function FieldError({ children }: { children: string | null }) {
   return (
-    <span role="alert" className="text-right text-[0.8125rem] text-rose-500">
+    <span role="alert" className="text-[0.8125rem] text-rose-500">
       {children}
     </span>
   );

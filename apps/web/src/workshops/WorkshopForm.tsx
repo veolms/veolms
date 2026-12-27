@@ -488,7 +488,7 @@ export function WorkshopForm({
                     <div className="grid grid-cols-2 gap-2.5">
                       {(
                         [
-                          ["price", "Price in ₹", "499", form.priceRupees],
+                          ["price", "Price in ₹", "Like 499", form.priceRupees],
                           ["seats", "Seats", "No limit", form.capacity],
                         ] as const
                       ).map(([field, label, hint, value]) => (

@@ -45,6 +45,11 @@ async function pick(page: Page, daysAhead: number, hour: number) {
 
 /** An entry of the open meeting's own menu. */
 async function menu(page: Page, entry: string) {
+  // A window that just closed first takes back its step for the browser's
+  // Back; pressed within that moment, the menu would go with it.
+  await page.waitForFunction(
+    () => !window.history.state?.__veolmsOverlayHistoryEntry,
+  );
   await page.getByRole("button", { name: "More for this meeting" }).click();
   await page.getByRole("menuitem", { name: entry }).click();
 }

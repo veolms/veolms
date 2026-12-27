@@ -231,6 +231,8 @@ export function WorkshopPeople({
             const { chosen, except } = writeSelection(next);
             setAddress({ way: chosen, xw: except });
           }}
+          // Narrow enough to stay inside the panel.
+          contentClassName="w-68"
           // Only its icon: the row is as wide as the panel.
           triggerClassName={`${squareClasses} w-11! min-w-0! justify-center! gap-0! [&>span]:hidden [&>svg:not(:first-child)]:hidden ${ways.selected.length > 0 ? "ring-2 ring-(--accent) ring-inset" : ""}`}
         />

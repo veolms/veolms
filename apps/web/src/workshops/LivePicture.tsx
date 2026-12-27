@@ -89,14 +89,22 @@ export function LivePicture({
         className={`${frame} bg-(--surface-strong) object-cover`}
       />
     );
-  if (kind === "workshop")
+  if (kind === "workshop") {
+    const name = title || "Workshop";
+    // Smaller for a long word, so that it is not broken in two.
+    const longest = Math.max(...name.split(/\s+/u).map((word) => word.length));
     return (
       <span
         aria-hidden="true"
         className={`${frame} [container-type:size] bg-[linear-gradient(#c9692b_89%,#8f431a_89%)]`}
       >
-        <span className="absolute top-[7%] left-[4%] h-[74%] w-[61%] overflow-hidden rounded-[5cqh] border-[2.4cqh] border-solid border-[#f3d9b8] bg-[#1d2b2a] px-[4cqw] py-[4cqh] text-left text-[17cqh] leading-[1.16] font-bold [overflow-wrap:anywhere] text-white">
-          <span className="line-clamp-3">{title || "Workshop"}</span>
+        <span
+          className="absolute top-[7%] left-[4%] h-[74%] w-[61%] overflow-hidden rounded-[5cqh] border-[2.4cqh] border-solid border-[#f3d9b8] bg-[#1d2b2a] px-[4cqw] py-[4cqh] text-left leading-[1.16] font-bold [overflow-wrap:anywhere] text-white"
+          style={{
+            fontSize: `${Math.min(17, Math.max(10, 140 / longest))}cqh`,
+          }}
+        >
+          <span className="line-clamp-3">{name}</span>
         </span>
         <Face
           person={host}
@@ -105,6 +113,7 @@ export function LivePicture({
         />
       </span>
     );
+  }
   const total = 1 + peopleCount;
   const shown = [host, ...people].slice(0, total > 4 ? 3 : 4);
   const places = Math.min(total, 4);

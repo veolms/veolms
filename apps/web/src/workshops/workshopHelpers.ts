@@ -33,26 +33,6 @@ export function workshopEditPath(workshopId: string): string {
 export type WorkshopDisplayStatus =
   "draft" | "upcoming" | "live" | "past" | "cancelled";
 
-export function workshopDisplayStatus(
-  item: Pick<
-    WorkshopAdminListItem,
-    "status" | "nextSessionAt" | "lastSessionEndsAt"
-  >,
-  now: number = Date.now(),
-): WorkshopDisplayStatus {
-  if (item.status === "draft") return "draft";
-  if (item.status === "cancelled") return "cancelled";
-  const lastEnd = item.lastSessionEndsAt
-    ? new Date(item.lastSessionEndsAt).getTime()
-    : null;
-  if (lastEnd !== null && lastEnd <= now) return "past";
-  const next = item.nextSessionAt
-    ? new Date(item.nextSessionAt).getTime()
-    : null;
-  if (next !== null && next <= now) return "live";
-  return "upcoming";
-}
-
 export function workshopStatusLabel(status: WorkshopDisplayStatus): string {
   switch (status) {
     case "draft":
@@ -82,35 +62,12 @@ export function workshopStatusClass(status: WorkshopDisplayStatus): string {
   }
 }
 
-export function sessionStateLabel(state: WorkshopSessionState): string {
-  switch (state) {
-    case "upcoming":
-      return "Upcoming";
-    case "join_open":
-      return "Starting soon";
-    case "live":
-      return "Live now";
-    case "ended":
-      return "Ended";
-  }
-}
-
 export function formatWorkshopPrice(
   priceMinor: number | null,
   currency: string,
 ): string {
   if (priceMinor === null || priceMinor === 0) return "Free";
   return formatMoney(priceMinor, { currency });
-}
-
-export function formatRegistrations(
-  count: number,
-  capacity: number | null,
-): string {
-  if (capacity === null) {
-    return count === 1 ? "1 joined or added" : `${count} joined or added`;
-  }
-  return `${count} / ${capacity} seats`;
 }
 
 /** "Wed, 12 Nov 2026" */

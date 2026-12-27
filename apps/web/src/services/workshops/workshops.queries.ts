@@ -40,29 +40,6 @@ export function workshopRefetchInterval(
   return near ? 30_000 : false;
 }
 
-export function useWorkshopsAdminList(options: {
-  tab: WorkshopAdminTab;
-  search?: string;
-  enabled?: boolean;
-}) {
-  const search = options.search?.trim() || undefined;
-  return useQuery<WorkshopAdminListResponse, ApiError>({
-    queryKey: workshopKeys.adminList({
-      tab: options.tab,
-      ...(search ? { search } : {}),
-    }),
-    queryFn: () =>
-      workshopsService.listAdmin({
-        tab: options.tab,
-        ...(search ? { search } : {}),
-      }),
-    enabled: options.enabled ?? true,
-    staleTime: 30 * 1000,
-    // Switching tabs keeps the old rows on screen until the new ones arrive.
-    placeholderData: keepPreviousData,
-  });
-}
-
 /** The staff Live page's list: what is ahead, or what is earlier. */
 export function useWorkshopTimeline({
   kind,

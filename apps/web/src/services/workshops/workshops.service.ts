@@ -30,11 +30,6 @@ import type {
 const ADMIN_BASE = "/workshops/admin";
 
 export const workshopsService = {
-  listAdmin: (
-    query: Partial<WorkshopAdminListQuery>,
-  ): Promise<WorkshopAdminListResponse> =>
-    api.get<WorkshopAdminListResponse>(ADMIN_BASE, { params: query }),
-
   timeline: (query: WorkshopTimelineQuery): Promise<WorkshopTimelineResponse> =>
     api.get<WorkshopTimelineResponse>(`${ADMIN_BASE}/timeline`, {
       params: query,
