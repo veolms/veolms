@@ -209,8 +209,9 @@ function metaTags(html: string): string[] {
   for (const { index } of html.matchAll(/<meta\s/gi)) {
     if (index < readTo) continue;
     const end = tagEnd(html, index);
+    // One that never ends is not read again from every "<meta" inside it.
+    readTo = end < 0 ? index + MAX_TAG_CHARS : end + 1;
     if (end < 0) continue;
-    readTo = end + 1;
     found.push(html.slice(index, readTo));
   }
   return found;
