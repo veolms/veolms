@@ -218,3 +218,17 @@ with the old key.
   spelling: those are left alone and need a person to decide which account
   is the real one. Checks 5 and 6 in `docs/audit-pre-push-checks.sql` count
   what each will touch and what will be left; run them first.
+- `20261227110000-watch-allowance` (the limit on counted watch time) goes live
+  in this order:
+  1. **The migration, while the old API still runs.** It only adds an empty
+     table the old code does not know, so the old code keeps working. It needs
+     a short lock on `users`; if a long transaction holds that, it gives up
+     after 5 seconds, changes nothing, and can be run again.
+  2. **The API.** Restart the processes one by one or together: old and new
+     may run side by side. The new code needs the table, so never start it
+     first. A learner's first save on it starts from their last saved
+     progress; nothing is backfilled.
+  3. **The website** needs nothing: the requests have not changed.
+
+  To go back, put the old API back and leave the table. Drop it only when no
+  process runs the new code: saving progress fails without it.

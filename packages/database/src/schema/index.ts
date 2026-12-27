@@ -171,6 +171,7 @@ import type {
 import type {
   LearningDailyActivityTable,
   LearningDailyCourseActivityTable,
+  LearningWatchAllowanceTable,
   UserLearningSettingsTable,
   UserLearningStreakTable,
 } from "./learning-goals.schema.ts";
@@ -416,6 +417,7 @@ export interface Database {
   learning_daily_activity: LearningDailyActivityTable;
   learning_daily_course_activity: LearningDailyCourseActivityTable;
   learning_progress: LearningProgressTable;
+  learning_watch_allowances: LearningWatchAllowanceTable;
   lesson_playback_records: LessonPlaybackRecordTable;
   user_learning_settings: UserLearningSettingsTable;
   user_learning_streaks: UserLearningStreakTable;
