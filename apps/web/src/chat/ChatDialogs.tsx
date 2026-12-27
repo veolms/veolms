@@ -42,6 +42,14 @@ export function ChatDialog({
       <ModalOverlay
         className={cn("bg-black/50", CHAT_THEME)}
         onClose={closeOnBack ? onClose : undefined}
+        // Only Back is the opener's: a press beside the card still closes.
+        onClick={
+          closeOnBack
+            ? undefined
+            : (event) => {
+                if (event.target === event.currentTarget) onClose();
+              }
+        }
       >
         <div
           ref={panelRef}
