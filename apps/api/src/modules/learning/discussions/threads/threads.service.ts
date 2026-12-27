@@ -41,6 +41,7 @@ import {
   toIsoString,
 } from "../shared/discussion.presenters.ts";
 import {
+  listAttachmentsAfterEdit,
   listReadyAttachments,
   presentDiscussionAttachment,
   type DiscussionAttachmentRow,
@@ -728,24 +729,12 @@ export function createThreadsService(
             threadId,
           });
         }
-        const attachments =
-          (await listReadyAttachments(trx, "thread", [threadId])).get(
-            threadId,
-          ) ?? [];
-        // A file that could not be added refuses the edit, so its author
-        // hears of it. One already in this thread is fine: the same edit
-        // may be sent again when its answer was lost.
-        const attachedIds = new Set(attachments.map((it) => it.id));
-        const missing = updates.attachmentIds?.find(
-          (id) => !attachedIds.has(id.toLowerCase()),
+        const attachments = await listAttachmentsAfterEdit(
+          trx,
+          "thread",
+          threadId,
+          updates.attachmentIds,
         );
-        if (missing) {
-          throw httpError(
-            400,
-            "INVALID_ATTACHMENT",
-            `Attachment ${missing} is unavailable or already attached elsewhere`,
-          );
-        }
 
         const updated = await threadsRepo.findThreadById(trx, threadId);
         if (!updated) {

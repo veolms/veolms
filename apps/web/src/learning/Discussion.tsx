@@ -44,7 +44,7 @@ import {
   entryOfEdit,
   writtenText,
 } from "./discussion/discussionEntries";
-import { useEditAttachments } from "./discussion/useEditAttachments";
+import { editFilesToSend, useEditFiles } from "./editFiles";
 import { useNewEntryDraft } from "./discussion/useNewEntryDraft";
 import {
   keepEntryCentered,
@@ -177,8 +177,6 @@ import {
 import {
   createClientEntityId,
   revokeLocalAttachmentPreview,
-  toInteractionAttachment,
-  type InteractionAttachment,
   type LocalComposerAttachment,
 } from "../services/learning-interactions/attachment-model";
 import {
@@ -1258,33 +1256,22 @@ function DiscussionInner({
       writeKept(asideKey(refused), refused);
   };
   const [editOpenRequest, setEditOpenRequest] = useState(0);
-  const { editFiles, setEditFiles, discardEditFiles, putEditFilesBack } =
-    useEditAttachments(editingEntry, currentUser?.id);
+  const editFilesName = (edit: Pick<EditingEntry, "id" | "serverId">) =>
+    `veolms-lesson-post-edit-${edit.serverId ?? edit.id}`;
+  const {
+    files: editFiles,
+    set: setEditFiles,
+    discard: discardEditFiles,
+    putBack: putEditFilesBack,
+  } = useEditFiles(editingEntry && editFilesName(editingEntry));
+  const editUploadContext = {
+    courseId: courseId ?? "",
+    lessonId: lessonId ?? "",
+  };
   const editUnsaved =
     editingEntry !== null &&
     (editFiles.length > 0 ||
       writtenText(editingEntry.draft) !== editingEntry.original);
-  /** What an edit's own files add to its save, and to the post meanwhile. */
-  const editFilesToSend = (post: Partial<Comment> | undefined) => {
-    if (editFiles.length === 0) return null;
-    const saved = post?.attachments as InteractionAttachment[] | undefined;
-    return {
-      baseline: saved ? { attachments: saved } : {},
-      optimistic: {
-        attachments: [
-          ...(saved ?? []),
-          ...editFiles.map((file) => ({
-            ...toInteractionAttachment(file),
-            uploadProgress: undefined,
-          })),
-        ],
-      },
-      upload: {
-        __localAttachments: editFiles,
-        __uploadContext: { courseId: courseId ?? "", lessonId: lessonId ?? "" },
-      },
-    };
-  };
   const [openThread, setOpenThread] = useState<OpenDiscussionThread | null>(
     null,
   );
@@ -2036,7 +2023,13 @@ function DiscussionInner({
         // digest stands in as `content` until the server answers. Its
         // pictures go with it, so one a paste brought in shows at once.
         const doc = activeDraft.noteDoc;
-        const files = doc ? null : editFilesToSend(note);
+        const files = doc
+          ? null
+          : editFilesToSend(
+              editFiles,
+              (note as Partial<Comment> | undefined)?.attachments,
+              editUploadContext,
+            );
         const baseline = {
           content: note?.content?.markdown ?? note?.text ?? "",
           plainText: note?.content?.plainText ?? note?.text ?? "",
@@ -2077,18 +2070,17 @@ function DiscussionInner({
             ...files?.upload,
           });
           setEditingEntry(null);
-          setEditFiles(submittedEdit, []);
+          setEditFiles(editFilesName(submittedEdit), []);
           setNotice("");
           onLocallyAccepted?.();
           await request;
-          editFiles.forEach(revokeLocalAttachmentPreview);
           setStorageRefusal(null);
           return true;
         } catch (error) {
           // The editor closed when the edit was sent: a refused edit goes
           // back in the editor as it was sent.
           keepRefusedEdit(submittedEdit);
-          putEditFilesBack(submittedEdit, editFiles);
+          putEditFilesBack(editFilesName(submittedEdit), editFiles);
           const refusal = storageRefusalOf(error);
           if (refusal) {
             setStorageRefusal(refusal);
@@ -2190,7 +2182,11 @@ function DiscussionInner({
           setNotice("This discussion entry is already being updated.");
           return false;
         }
-        const files = editFilesToSend(thread);
+        const files = editFilesToSend(
+          editFiles,
+          (thread as Partial<Comment> | undefined)?.attachments,
+          editUploadContext,
+        );
         const baseline = {
           content: thread?.content?.markdown ?? thread?.text ?? "",
           plainText: thread?.content?.plainText ?? thread?.text ?? "",
@@ -2223,16 +2219,15 @@ function DiscussionInner({
             ...files?.upload,
           });
           setEditingEntry(null);
-          setEditFiles(submittedEdit, []);
+          setEditFiles(editFilesName(submittedEdit), []);
           setNotice("");
           onLocallyAccepted?.();
           await request;
-          editFiles.forEach(revokeLocalAttachmentPreview);
           setStorageRefusal(null);
           return true;
         } catch (error) {
           keepRefusedEdit(submittedEdit);
-          putEditFilesBack(submittedEdit, editFiles);
+          putEditFilesBack(editFilesName(submittedEdit), editFiles);
           const refusal = storageRefusalOf(error);
           if (refusal) {
             setStorageRefusal(refusal);
@@ -2960,7 +2955,7 @@ function DiscussionInner({
             attachments={editingEntry ? editFiles : composerAttachments}
             onAttachmentsChange={(files) =>
               editingEntry
-                ? setEditFiles(editingEntry, files)
+                ? setEditFiles(editFilesName(editingEntry), files)
                 : setComposerAttachments(files)
             }
             isNotesLoading={
@@ -3045,7 +3040,7 @@ function DiscussionInner({
                 current?.id === editingEntry.id ? null : current,
               );
               writeKept(asideKey(editingEntry), null);
-              discardEditFiles(editingEntry);
+              discardEditFiles(editFilesName(editingEntry));
             }}
             onEntryFilterChange={chooseEntryFilter}
             onFeedViewChange={chooseFeedView}

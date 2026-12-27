@@ -31,6 +31,7 @@ import {
   toIsoString,
 } from "../shared/discussion.presenters.ts";
 import {
+  listAttachmentsAfterEdit,
   listReadyAttachments,
   presentDiscussionAttachment,
   type DiscussionAttachmentRow,
@@ -444,6 +445,20 @@ export function createRepliesService({
           });
         }
 
+        if (updates.attachmentIds?.length) {
+          await repliesRepo.attachOwnedUploads(trx, {
+            attachmentIds: updates.attachmentIds,
+            ownerId: actor.userId,
+            replyId,
+          });
+        }
+        const attachments = await listAttachmentsAfterEdit(
+          trx,
+          "reply",
+          replyId,
+          updates.attachmentIds,
+        );
+
         const updated = await repliesRepo.findReplyById(trx, replyId);
         if (!updated) {
           throw httpError(500, "UPDATE_FAILED", "Failed to load updated reply");
@@ -452,6 +467,9 @@ export function createRepliesService({
           id: updated.id,
           content: updated.content,
           plainText: updated.plainText,
+          attachments: attachments.map((it) =>
+            presentDiscussionAttachment(it, storage),
+          ),
           updatedAt: toIsoString(updated.updatedAt),
         };
       });
