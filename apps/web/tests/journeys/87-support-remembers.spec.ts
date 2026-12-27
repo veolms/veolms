@@ -668,6 +668,8 @@ test("a half-written team note waits as a team note until it is sent", async ({
 
   // Sent whole, it is not offered again.
   await panel.getByRole("button", { name: "Add note" }).click();
+  // The box is emptied once the server has it: only then is a reload fair.
+  await expect(note).not.toContainText("one more thing");
   await expect(panel.getByText(/and one more thing/u).first()).toBeVisible();
   await page.reload();
   await expect(
