@@ -237,5 +237,28 @@ await test("a device that could not be moved does not undo the others' record", 
   );
 });
 
+await test("a seat taken on a second device is kept when the host decided nothing", async () => {
+  const filler = await registeredLearner("filler");
+  const twice = await registeredLearner("twice");
+  const capTo = async (seatCap: number) => {
+    const set = await admin.put(`${live}/seat-cap`, { seatCap });
+    assert.equal(set.status, 200, JSON.stringify(set.body));
+  };
+  livekit.rooms.get(room)!.clear();
+  await capTo(10);
+  assert.equal((await joinFrom("laptop0005", filler)).seat, "live");
+  await capTo(1);
+  // The call is full, so the laptop only watches.
+  assert.equal((await joinFrom("laptop0006", twice)).seat, "viewer");
+  // A seat frees, the phone takes it, drops, and the call is full again.
+  await capTo(10);
+  const phone = await joinFrom("phone00006", twice);
+  assert.equal(phone.seat, "live");
+  await deviceLeaves(identityOf(phone.token!));
+  await capTo(1);
+
+  assert.equal((await joinFrom("phone00006", twice)).seat, "live");
+});
+
 await flow.close();
 await livekit.stop();
