@@ -294,3 +294,93 @@ test("one link shows every course's price with its coupon", async ({
   await search();
   await expect(cardOf(most.title)).toContainText("₹450", { timeout: 60_000 });
 });
+
+test("a link's changed coupon is followed, also where nothing can be stored", async ({
+  page,
+  academy,
+  browser,
+}) => {
+  await academy.signInAsAdmin();
+  const course = await academy.createCourse({ price: 1000 });
+  const [before, after] = [
+    await createCoupon(page),
+    await createCoupon(page, { discountValue: 30 }),
+  ];
+  const link = await createLink(page, {
+    destination: "/courses",
+    couponCode: before.code,
+    offerTitle: "The sale is on!",
+  });
+  // The visitor has a browser of their own, which refuses to store the offer.
+  const visitor = await browser.newContext({ baseURL: WEB_URL });
+  await visitor.addInitScript(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key.startsWith("veolms-link-offer")) throw new Error("full");
+      save.call(this, key, value);
+    };
+  });
+  const theirs = await visitor.newPage();
+  const cardOf = (on: Page) =>
+    on.locator("[data-course-card]").filter({ hasText: course.title });
+  await theirs.goto(`/courses?vl=${link.id}`);
+  await expect(theirs.locator("[data-link-offer-banner]")).toContainText(
+    "The sale is on!",
+    { timeout: 60_000 },
+  );
+  await expect(cardOf(theirs)).toContainText("₹800");
+  await visitor.close();
+
+  // This one stores it, and comes back after staff changed the coupon.
+  await page.goto(`/courses?vl=${link.id}`);
+  const kept = () =>
+    page.evaluate(() => localStorage.getItem("veolms-link-offer-v1"));
+  await expect.poll(kept, { timeout: 60_000 }).toContain(before.code);
+  await send(page, "PATCH", `/links/${link.id}`, { couponCode: after.code });
+  await page.goto("/courses");
+  // What a course page applies is what the list shows.
+  await expect.poll(kept, { timeout: 60_000 }).toContain(after.code);
+});
+
+test("a course's link shows the bar with what that course gets", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const course = await academy.createCourse({ price: 1000 });
+  const coupon = await createCoupon(page, {
+    discountRules: [
+      {
+        targetType: "course",
+        targetId: course.id,
+        discountType: "percentage",
+        discountValue: 55,
+      },
+    ],
+  });
+  const link = await createLink(page, {
+    destination: `/courses/${course.slug}/overview`,
+    couponCode: coupon.code,
+    offerTitle: "The sale is on!",
+    offerMessage: "Our biggest discounts of the year.",
+  });
+  await page.context().clearCookies();
+
+  await page.goto(`/courses/${course.slug}/overview?vl=${link.id}`);
+  const bar = page.locator("[data-link-offer-banner]");
+  await expect(bar).toContainText("The sale is on!", { timeout: 60_000 });
+  await expect(bar).toContainText("₹550 off");
+  await expect(bar).toContainText(`${coupon.code} applied`);
+  await expect(bar).not.toContainText(/ends/iu);
+  // No floating card beside it.
+  await expect(page.getByText("The sale is on!")).toHaveCount(1);
+
+  // Closed here, it stays away on the course list too; the prices do not.
+  await bar.getByRole("button", { name: "Close" }).click();
+  await expect(bar).toHaveCount(0);
+  await page.goto("/courses");
+  await expect(
+    page.locator("[data-course-card]").filter({ hasText: course.title }),
+  ).toContainText("₹450", { timeout: 60_000 });
+  await expect(bar).toHaveCount(0);
+});
