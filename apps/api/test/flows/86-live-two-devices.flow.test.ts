@@ -101,6 +101,8 @@ await test("a second device is another participant on the same seat", async () =
 });
 
 await test("an unreadable room is an error, not a removal that missed", async () => {
+  await joinFrom("laptop0001");
+  await joinFrom("phone00001");
   // The fake answers every call through `handle`; fail the listing only.
   const fake = livekit as unknown as {
     handle: (call: string, body: unknown) => unknown;
@@ -129,6 +131,8 @@ await test("an unreadable room is an error, not a removal that missed", async ()
 });
 
 await test("the host's controls reach every device of the person", async () => {
+  await joinFrom("laptop0001");
+  await joinFrom("phone00001");
   const back = await admin.put<LiveRoomStatus>(
     `${live}/participants/${learner.userId}/seat`,
     { seat: "viewer" },
