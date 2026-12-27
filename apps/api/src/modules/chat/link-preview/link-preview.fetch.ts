@@ -231,10 +231,23 @@ function extractTitle(html: string): string | null {
   return decodeHtmlEntities(text.replace(/\s+/g, " ")) || null;
 }
 
+/** `work`, given up on when `signal` ends: a DNS lookup takes no signal. */
+function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    void work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 async function resolveSafeImageUrl(
   rawImage: string | null,
   baseUrl: URL,
   network: LinkNetwork,
+  signal: AbortSignal,
 ): Promise<string | null> {
   if (!rawImage) return null;
   try {
@@ -245,7 +258,7 @@ async function resolveSafeImageUrl(
     // A name with a private address is not handed on either. The page's own
     // was checked when it was connected to.
     if (!isIP(host) && host !== hostOf(baseUrl)) {
-      const records = await network.resolve(host);
+      const records = await unlessAborted(network.resolve(host), signal);
       if (records.some((r) => network.isBlocked(r.address))) return null;
     }
     return resolved.toString();
@@ -258,6 +271,7 @@ async function parsePreview(
   html: string,
   url: URL,
   network: LinkNetwork,
+  signal: AbortSignal,
 ): Promise<LinkPreviewData | null> {
   const tags = metaTags(html);
   const title =
@@ -273,6 +287,7 @@ async function parsePreview(
     extractMeta(tags, ["og:image", "twitter:image", "twitter:image:src"]),
     url,
     network,
+    signal,
   );
 
   if (!title && !description && !imageUrl) return null;
@@ -329,7 +344,8 @@ export async function fetchLinkPreview(
         response.destroy();
         return null;
       }
-      return await parsePreview(await readLimitedText(response), url, network);
+      const html = await readLimitedText(response);
+      return await parsePreview(html, url, network, signal);
     }
     return null;
   } catch {

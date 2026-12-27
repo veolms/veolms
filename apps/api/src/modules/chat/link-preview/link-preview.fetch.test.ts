@@ -268,3 +268,16 @@ void test("a server that never answers is given up on", async () => {
   assert.equal(await preview("/silent"), null);
   assert.ok(performance.now() - started < 8_000);
 });
+
+void test("a picture host's lookup is given up on too", async () => {
+  const fake = network();
+  const { resolve } = fake;
+  // The page's own name answers; the picture's never does.
+  fake.resolve = (host) =>
+    host === "pictures.test" ? new Promise(() => {}) : resolve(host);
+  const started = performance.now();
+  const read = await preview("/image-elsewhere", fake);
+  assert.equal(read?.title, "Away");
+  assert.equal(read?.imageUrl, null);
+  assert.ok(performance.now() - started < 8_000);
+});
