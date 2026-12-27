@@ -1,4 +1,5 @@
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
+import { CHAT_UPLOAD_MIME_TYPES } from "@veolms/contracts/chat";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
@@ -22,6 +23,12 @@ import type {
 /** The files the comment editor takes (see its toolbar). */
 const ATTACH_ACCEPT =
   "image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.json";
+
+/** Support also takes recordings; tasks, which share this composer, do not. */
+const ATTACH_ACCEPT_WITH_AUDIO = [
+  ATTACH_ACCEPT,
+  ...CHAT_UPLOAD_MIME_TYPES.audio,
+].join(",");
 
 const EMPTY_FORMATTING_STATE: DiscussionFormattingState = {
   bold: false,
@@ -51,6 +58,7 @@ export function SupportComposer({
   actions,
   allowAttach = true,
   allowFormatting = true,
+  acceptAudio = false,
   className = "",
   onSend,
 }: {
@@ -67,6 +75,8 @@ export function SupportComposer({
   allowAttach?: boolean;
   /** False for a box with the paperclip alone (New task's details). */
   allowFormatting?: boolean;
+  /** Audio files too (support messages). */
+  acceptAudio?: boolean;
   className?: string;
   /**
    * What the send button does, for a message box: Enter then does it too,
@@ -100,6 +110,7 @@ export function SupportComposer({
           invalid={invalid}
           autoFocus={autoFocus}
           autoGrow
+          audioAttachments={acceptAudio}
           maxHeight="26rem"
           className={minHeightClassName}
           onChange={state.setDraft}
@@ -149,7 +160,7 @@ export function SupportComposer({
               onClick={() => fileInputRef.current?.click()}
               disabled={!editor}
               aria-label="Attach files"
-              title="Attach files: images, videos or documents, up to 10 files of 50 MB. You can also paste or drop them in."
+              title={`Attach files: images, videos${acceptAudio ? ", audio" : ""} or documents, up to 10 files of 50 MB. You can also paste or drop them in.`}
               className="grid size-9 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-(--accent)"
             >
               <Paperclip size={19} weight="bold" aria-hidden="true" />
@@ -158,7 +169,7 @@ export function SupportComposer({
               ref={fileInputRef}
               type="file"
               multiple
-              accept={ATTACH_ACCEPT}
+              accept={acceptAudio ? ATTACH_ACCEPT_WITH_AUDIO : ATTACH_ACCEPT}
               tabIndex={-1}
               aria-hidden="true"
               className="hidden"

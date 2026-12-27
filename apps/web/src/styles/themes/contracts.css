@@ -13,6 +13,30 @@
   --tone-min-l: 0;
   --tone-max-l: 0.45;
   --switch-off-track: color-mix(in srgb, var(--text) 52%, var(--surface));
+  /* The default palette's light colours, for when the palette's own light
+     stylesheet fails to load: without them the dark base tokens of
+     theme-contract.css stayed under the light page (task #73). Every palette
+     file is more specific, so this shows only then. */
+  --canvas: #e9eef4;
+  --header: #e4eaf0;
+  --surface: #fbfdff;
+  --hover: #e1e8f1;
+  --selected: #dbe5f7;
+  --track: #d9e1eb;
+  --border: #cfd9ef;
+  --border-strong: #aabbdc;
+  --text: #111827;
+  --text-secondary: #334155;
+  --muted: #58677e;
+  --accent: #3154c8;
+  --accent-hover: #2945a6;
+  --accent-soft: rgba(49, 84, 200, 0.12);
+  --accent-border: rgba(49, 84, 200, 0.3);
+  --accent-shadow: rgba(49, 84, 200, 0.16);
+  --on-accent: #ffffff;
+  --app-shell: #dfe5ed;
+  --main-surface: #f2f6fa;
+  --surface-strong: #e9eff6;
   /* Some palettes only customize their core light surfaces. Keep those
      palettes from inheriting the card materials declared by their dark
      counterpart while allowing explicit light card tokens to win. */

@@ -41,6 +41,10 @@ export function TaskMenu<Value extends string>({
   day?: { value: string; onPick: (day: string) => void };
 }) {
   const [open, setOpen] = useState(false);
+  // A trigger marked `aria-disabled` rests: its menu does not open.
+  const resting = Boolean(
+    (trigger.props as { "aria-disabled"?: boolean })["aria-disabled"],
+  );
   const [query, setQuery] = useState("");
   // Typing a date changes it digit by digit: taken on Enter or on leaving.
   const [typedDay, setTypedDay] = useState<string | null>(null);
@@ -59,6 +63,7 @@ export function TaskMenu<Value extends string>({
     <DropdownMenu
       open={open}
       onOpenChange={(next) => {
+        if (next && resting) return;
         if (next) setQuery("");
         setTypedDay(null);
         setOpen(next);
@@ -125,7 +130,8 @@ export function TaskMenu<Value extends string>({
                 if (event.key === "Escape") return;
                 event.stopPropagation();
                 if (event.key === "Enter") takeDay(event.currentTarget.value);
-                else if (event.key !== "Tab") setTypedDay(day.value);
+                else if (event.key !== "Tab")
+                  setTypedDay((now) => now ?? day.value);
               }}
               onChange={(event) => {
                 if (typedDay === null) takeDay(event.target.value);

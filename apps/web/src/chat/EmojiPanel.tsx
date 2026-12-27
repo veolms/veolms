@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useEffect,
   useState,
@@ -7,11 +6,15 @@ import {
   type Ref,
 } from "react";
 
+import { lazyPart, PartNotLoadedNotice } from "../lib/lazy-part";
 import { cn } from "../lib/utils";
 
 // The full catalogue (categories, search, skin tones) loads only when the
 // panel first opens, so it adds nothing to the chat page's first load.
-const EmojiPicker = lazy(() => import("emoji-picker-react"));
+const EmojiPicker = lazyPart(
+  () => import("emoji-picker-react").then((module) => module.default),
+  PartNotLoadedNotice,
+);
 
 function isTouchScreen(): boolean {
   return (

@@ -22,6 +22,7 @@ import {
 } from "./customThemeStorage";
 import {
   getActiveCustomThemeSnapshot,
+  invalidateActiveCustomThemeSnapshot,
   setActiveCustomThemeSnapshot,
   useActiveCustomTheme,
 } from "./customThemeStore";
@@ -31,10 +32,13 @@ import {
   readPreferredThemeMode,
 } from "./customThemeRoot";
 import {
+  getCustomThemeAccountGeneration,
+  isCustomThemeAccountCurrent,
   isCustomThemeActionCurrent,
   registerCustomThemeActuator,
   repaintCustomTheme,
   resumeCustomTheme,
+  syncCustomThemeAccount,
   type CustomThemeApplyOptions,
 } from "./customThemeRuntime";
 import { isThemeDocumentShaped } from "./themeSnapshot";
@@ -65,7 +69,7 @@ export function useCustomThemeControls({
   setAppliedAcademyTheme,
   appliedPaletteRef,
 }: UseCustomThemeControlsArgs): void {
-  const active = useActiveCustomTheme();
+  const active = useActiveCustomTheme(accountId);
 
   // Latest values for the stable callbacks the editor and palette menu use.
   const accountIdRef = useRef(accountId);
@@ -93,8 +97,11 @@ export function useCustomThemeControls({
       // for it; if either changes while the reveal runs, the newer action
       // owns the screen and this commit must not overwrite it.
       const account = accountIdRef.current;
+      const accountGeneration = getCustomThemeAccountGeneration();
+      if (!isCustomThemeAccountCurrent(account, accountGeneration)) return;
       const commit = () => {
         if (accountIdRef.current !== account) return;
+        if (!isCustomThemeAccountCurrent(account, accountGeneration)) return;
         if (
           generation !== undefined &&
           !isCustomThemeActionCurrent(generation)
@@ -103,7 +110,7 @@ export function useCustomThemeControls({
         }
         const mode = applyCustomThemeToRoot(snapshot, preferredMode());
         setResolvedTheme(mode);
-        setActiveCustomThemeSnapshot(snapshot);
+        setActiveCustomThemeSnapshot(account, snapshot);
         if (account) writeActiveCustomThemeSnapshot(account, snapshot);
       };
       if (options.animate) {
@@ -118,8 +125,11 @@ export function useCustomThemeControls({
   const deactivate = useCallback(
     (options: CustomThemeApplyOptions = {}, generation?: number) => {
       const account = accountIdRef.current;
+      const accountGeneration = getCustomThemeAccountGeneration();
+      if (!isCustomThemeAccountCurrent(account, accountGeneration)) return;
       const commit = () => {
         if (accountIdRef.current !== account) return;
+        if (!isCustomThemeAccountCurrent(account, accountGeneration)) return;
         if (
           generation !== undefined &&
           !isCustomThemeActionCurrent(generation)
@@ -141,7 +151,7 @@ export function useCustomThemeControls({
         const palette = displayedPaletteRef.current;
         applyRootPalette(palette);
         setAppliedAcademyTheme(palette);
-        setActiveCustomThemeSnapshot(null);
+        setActiveCustomThemeSnapshot(account, null);
         if (account) clearActiveCustomThemeSnapshot(account);
       };
       if (options.animate) {
@@ -159,7 +169,13 @@ export function useCustomThemeControls({
   );
 
   const suspend = useCallback(() => {
-    if (!getActiveCustomThemeSnapshot()) return;
+    const account = accountIdRef.current;
+    if (
+      !isCustomThemeAccountCurrent(account, getCustomThemeAccountGeneration())
+    ) {
+      return;
+    }
+    if (!getActiveCustomThemeSnapshot(account)) return;
     // Only the paint goes: the selection stays, so a cancelled palette
     // preview can put it back. A one-variant theme may have forced a mode;
     // while the built-in palette is previewed the account's own light/dark
@@ -175,7 +191,13 @@ export function useCustomThemeControls({
   }, [preferredMode, setResolvedTheme]);
 
   const resume = useCallback(() => {
-    const snapshot = getActiveCustomThemeSnapshot();
+    const account = accountIdRef.current;
+    if (
+      !isCustomThemeAccountCurrent(account, getCustomThemeAccountGeneration())
+    ) {
+      return;
+    }
+    const snapshot = getActiveCustomThemeSnapshot(account);
     if (!snapshot) return;
     const mode = applyCustomThemeToRoot(snapshot, preferredMode());
     setResolvedTheme(mode);
@@ -203,6 +225,31 @@ export function useCustomThemeControls({
     setResolvedTheme(mode);
   }, [preferredMode, setResolvedTheme]);
 
+  // The active snapshot belongs to the previous account as soon as the
+  // authenticated account changes; never leave it consumable by the new one.
+  // Clearing the root and restoring the built-in look here happens before
+  // paint, while the new account's own snapshot waits for its preferences.
+  const previousAccountRef = useRef<string | null | undefined>(undefined);
+  useLayoutEffect(() => {
+    syncCustomThemeAccount(accountId);
+    const previousAccount = previousAccountRef.current;
+    previousAccountRef.current = accountId;
+    const rootThemeId = document.documentElement.dataset.customTheme;
+    const activeForAccount = getActiveCustomThemeSnapshot(accountId);
+    const rootMatchesAccountTheme =
+      Boolean(rootThemeId) && activeForAccount?.id === rootThemeId;
+    if (previousAccount === undefined || previousAccount === accountId) {
+      // First mount with the bootstrapped theme already owned by this
+      // account: keep it as painted and let the restore effect reconcile it.
+      // On a later render, only a root theme the store does not own for this
+      // account is stale (for example a handoff rejected before mount).
+      if (!rootThemeId || rootMatchesAccountTheme) return;
+    }
+    invalidateActiveCustomThemeSnapshot();
+    clearCustomThemeFromRoot();
+    restorePreferredAppearance();
+  }, [accountId, restorePreferredAppearance]);
+
   // Restore the account's last applied theme before the first paint after
   // stored preferences are known. A damaged snapshot is discarded and the
   // built-in look remains.
@@ -215,7 +262,7 @@ export function useCustomThemeControls({
     if (!accountId) {
       clearCustomThemeFromRoot();
       restorePreferredAppearance();
-      setActiveCustomThemeSnapshot(null);
+      invalidateActiveCustomThemeSnapshot();
       resumeCustomTheme({ invalidate: true });
       return;
     }
@@ -225,7 +272,7 @@ export function useCustomThemeControls({
       clearActiveCustomThemeSnapshot(accountId);
       clearCustomThemeFromRoot();
       restorePreferredAppearance();
-      setActiveCustomThemeSnapshot(null);
+      setActiveCustomThemeSnapshot(accountId, null);
       resumeCustomTheme({ invalidate: true });
       return;
     }
@@ -238,7 +285,7 @@ export function useCustomThemeControls({
     };
     const mode = applyCustomThemeToRoot(normalized, preferredMode());
     setResolvedTheme(mode);
-    setActiveCustomThemeSnapshot(normalized);
+    setActiveCustomThemeSnapshot(accountId, normalized);
     // A fresh account restore is not a palette preview suspension; clear any
     // leftover suspension so later mode changes can repaint the theme.
     resumeCustomTheme({ invalidate: true });
@@ -260,7 +307,7 @@ export function useCustomThemeControls({
   // the custom theme on purpose, so the repaint must respect that and leave
   // the preview (and the account's own appearance) on screen.
   useEffect(() => {
-    if (!getActiveCustomThemeSnapshot()) return;
+    if (!getActiveCustomThemeSnapshot(accountIdRef.current)) return;
     repaintCustomTheme();
   }, [active, preferredMode, setResolvedTheme, themePreference]);
 

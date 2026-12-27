@@ -9,9 +9,10 @@ import { test } from "node:test";
 
 import type { TaskDetailResponse, TaskListResponse } from "@veolms/contracts";
 import { mkdir, rm, writeFile } from "node:fs/promises";
+import { cacheTags, invalidateCache } from "@veolms/api-core";
 
 import { createTaskReminders } from "../../src/modules/tasks/tasks.reminder.ts";
-import { grantPlatformRole } from "@veolms/database";
+import { grantPlatformRole, revokePlatformRole } from "@veolms/database";
 import { createChatRepository } from "../../src/modules/chat/shared/chat.repository.ts";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
@@ -234,6 +235,198 @@ await test("the assignee forwards a task and keeps tracking it", async () => {
     assigneeId: learner.userId,
   });
   assert.equal(toLearner.status, 400);
+});
+
+await test("an undo takes back one exact change, and is refused once there is a newer one", async () => {
+  const made = await makeTask(ann.client, {
+    title: "undo me",
+    assigneeId: bob.userId,
+  });
+  const url = `/v1/tasks/${made.task.id}`;
+  const read = async () => ok<TaskDetailResponse>(await admin.get(url)).task;
+  const change = async (client: typeof ann.client, body: object) =>
+    ok<TaskDetailResponse>(await client.patch(url, body)).change!;
+
+  // To do, Doing, Done, and Doing again: the first Doing is not the newest.
+  const first = await change(bob.client, { status: "doing" });
+  assert.deepEqual(first.before, { status: "todo" });
+  await change(admin, { status: "done" });
+  const again = await change(admin, { status: "doing" });
+  const late = await bob.client.patch(url, {
+    ...first.before,
+    undoes: first.id,
+  });
+  assert.equal(late.status, 409);
+  assert.equal((await read()).status, "doing");
+  // Another field changed meanwhile does not stand in the way.
+  await change(admin, { priority: "urgent" });
+  await change(admin, { ...again.before, undoes: again.id });
+  assert.equal((await read()).status, "done");
+
+  // The answer says who really had it, whatever the browser last saw.
+  await change(admin, { assigneeId: eve.userId });
+  const forwarded = ok<TaskDetailResponse>(
+    await admin.post(`${url}/forward`, { assigneeId: ann.userId }),
+  ).change!;
+  assert.deepEqual(forwarded.before, { assigneeId: eve.userId });
+  // Given on and back again: the same person, but no longer that hand over.
+  await change(admin, { assigneeId: bob.userId });
+  await change(admin, { assigneeId: ann.userId });
+  const changed = await admin.patch(url, {
+    ...forwarded.before,
+    undoes: forwarded.id,
+  });
+  assert.equal(changed.status, 409);
+  const back = await admin.post(`${url}/forward`, {
+    ...forwarded.before,
+    undoes: forwarded.id,
+  });
+  assert.equal(back.status, 409);
+  assert.equal((await read()).assignee?.id, ann.userId);
+});
+
+await test("an undo of a hand over puts its giver and forwarder back, also after earlier undos", async () => {
+  // Admin makes it and Ann gets it from them; Bob only ever gives it.
+  const made = await makeTask(admin, {
+    title: "hand me back",
+    assigneeId: bob.userId,
+  });
+  const url = `/v1/tasks/${made.task.id}`;
+  const read = async () => ok<TaskDetailResponse>(await admin.get(url)).task;
+  const parties = async () => {
+    const task = await read();
+    return [
+      task.assignee?.id ?? null,
+      task.assignedBy?.id ?? null,
+      task.forwardedBy?.id ?? null,
+    ];
+  };
+  const given = async () =>
+    ok<TaskListResponse>(
+      await bob.client.get("/v1/tasks?scope=given&search=hand me back"),
+    ).items.map((task) => task.id);
+  const forward = async (who: typeof ann.client, body: object) => {
+    const answer = ok<TaskDetailResponse>(
+      await who.post(`${url}/forward`, body),
+    );
+    assert.doesNotMatch(JSON.stringify(answer), /"was"/);
+    return answer.change!;
+  };
+  await forward(bob.client, { assigneeId: eve.userId });
+  const before = [eve.userId, bob.userId, bob.userId];
+  assert.deepEqual(await parties(), before);
+  assert.deepEqual(await given(), [made.task.id]);
+
+  // Twice over: a manager forwards it from Eve and then undoes that.
+  for (let turn = 0; turn < 2; turn++) {
+    const moved = await forward(admin, { assigneeId: ann.userId });
+    assert.deepEqual(await given(), []);
+    ok(await admin.patch(url, { ...moved.before, undoes: moved.id }));
+    assert.deepEqual(await parties(), before);
+    assert.deepEqual(await given(), [made.task.id]);
+  }
+
+  // Eve forwards it on and undoes that herself, twice: Eve made none of the
+  // earlier hand overs, so must not show as who forwarded it.
+  const kept = await makeTask(eve.client, { title: "eve's own" });
+  const own = `/v1/tasks/${kept.task.id}`;
+  for (let turn = 0; turn < 2; turn++) {
+    const sent = ok<TaskDetailResponse>(
+      await eve.client.post(`${own}/forward`, { assigneeId: ann.userId }),
+    ).change!;
+    const back = ok<TaskDetailResponse>(
+      await eve.client.post(`${own}/forward`, {
+        ...sent.before,
+        undoes: sent.id,
+      }),
+    ).task;
+    assert.equal(back.assignee?.id, eve.userId);
+    assert.equal(back.assignedBy?.id, eve.userId);
+    assert.equal(back.forwardedBy, null);
+  }
+
+  // An event from before this was kept: the undo writes as it used to.
+  const old = await forward(admin, { assigneeId: ann.userId });
+  await flow.database
+    .updateTable("task_events")
+    .set({ was: null })
+    .where("id", "=", old.id)
+    .execute();
+  ok(await admin.patch(url, { ...old.before, undoes: old.id }));
+  const [who, by, forwardedBy] = await parties();
+  assert.equal(who, eve.userId);
+  assert.notEqual(by, bob.userId);
+  assert.notEqual(forwardedBy, bob.userId);
+});
+
+await test("only one's own hand over is undone, and never out of one's own sight", async () => {
+  const forward = async (who: typeof ann.client, url: string, body: object) =>
+    ok<TaskDetailResponse>(await who.post(`${url}/forward`, body));
+
+  // Ann gives it to Bob, Bob to Eve. Eve names Bob's hand over to send it
+  // back: an ordinary forward by Eve, so Ann does not get it again.
+  const made = await makeTask(admin, {
+    title: "not yours to undo",
+    assigneeId: ann.userId,
+  });
+  const url = `/v1/tasks/${made.task.id}`;
+  await forward(ann.client, url, { assigneeId: bob.userId });
+  const bobs = (await forward(bob.client, url, { assigneeId: eve.userId }))
+    .change!;
+  const sent = (
+    await forward(eve.client, url, { ...bobs.before, undoes: bobs.id })
+  ).task;
+  assert.equal(sent.assignee?.id, bob.userId);
+  assert.equal(sent.assignedBy?.id, eve.userId);
+  assert.equal(sent.forwardedBy?.id, eve.userId);
+  assert.equal((await ann.client.get(url)).status, 404);
+
+  // A manager takes it, loses the role and undoes: putting Ann back would
+  // hide the task from them, so they stay as who forwarded it.
+  const max = await signedUpLearner(flow, "tmmax");
+  for (const role of [SYSTEM_ROLES.instructor, SYSTEM_ROLES.admin]) {
+    await grantPlatformRole(flow.database, {
+      userId: max.userId,
+      roleId: role.id,
+    });
+  }
+  const other = await makeTask(admin, {
+    title: "taken and given back",
+    assigneeId: ann.userId,
+  });
+  const own = `/v1/tasks/${other.task.id}`;
+  await forward(ann.client, own, { assigneeId: bob.userId });
+  const taken = ok<TaskDetailResponse>(
+    await admin.post(`${own}/forward`, { assigneeId: max.userId }),
+  );
+  assert.equal(taken.task.assignee?.id, max.userId);
+  await admin.patch(own, { assigneeId: bob.userId });
+  const mine = (await forward(max.client, own, { assigneeId: max.userId }))
+    .change!;
+  await revokePlatformRole(flow.database, {
+    userId: max.userId,
+    roleId: SYSTEM_ROLES.admin.id,
+  });
+  // As the app does when a role is taken away.
+  invalidateCache([cacheTags.rbac]);
+  const cards = async () =>
+    (
+      await flow.database
+        .selectFrom("task_forward_cards")
+        .select("room_id")
+        .where("task_id", "=", other.task.id)
+        .execute()
+    ).length;
+  const before = await cards();
+  const back = await forward(max.client, own, {
+    ...mine.before,
+    undoes: mine.id,
+  });
+  assert.equal(back.task.assignee?.id, bob.userId);
+  assert.equal(back.task.assignedBy?.id, max.userId);
+  assert.equal(back.task.forwardedBy?.id, max.userId);
+  assert.equal((await max.client.get(own)).status, 200);
+  assert.equal(await cards(), before + 1, "announced in chat");
 });
 
 await test("comments: add, edit your own, others cannot, a manager can delete", async () => {
@@ -679,6 +872,9 @@ await test("status and priority take several choices and all but them; the count
   ]);
   assert.equal((await eve.client.get("/v1/tasks?status=nonsense")).status, 400);
 
+  // Somebody else's and nobody's, to tell Eve's numbers from the team's.
+  await makeTask(ann.client, { title: "pick-other", assigneeId: bob.userId });
+  await makeTask(ann.client, { title: "pick-nobody", assigneeId: null });
   const counts = ok<{ todo: number; doing: number; nobody: number }>(
     await admin.get(`/v1/tasks/stats?scope=team&assignee=${eve.userId}`),
   );

@@ -398,7 +398,10 @@ const messagesRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/chat/rooms/:roomId/typing",
     {
-      config: { rateLimit: perUser(30, "1 minute") },
+      // "typing…" and "recording audio…" go at most every 3 s (20 a minute;
+      // the screen drops the sign 5 s after the last one). Each voice message
+      // adds a start and a stop, and several short ones in a minute are usual.
+      config: { rateLimit: perUser(90, "1 minute") },
       preHandler: [...preHandler],
       schema: {
         operationId: "sendChatTyping",

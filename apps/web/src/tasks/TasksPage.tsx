@@ -15,7 +15,6 @@ import { ElevatedCard } from "../components/ElevatedCard";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { PageHeading } from "../components/PageHeading";
 import { StatBoxes } from "../components/StatBoxes";
-import { UndoNotice } from "../components/UndoNotice";
 import { useStartDirectChat } from "../chat/useStartDirectChat";
 import { useCompactList } from "../coupons/useCompactList";
 import { useCapabilities } from "../services/authorization";
@@ -132,7 +131,22 @@ function Tasks({
   // message, and its Undo, then go inside it.
   const covered = useSidePanelVariant() !== "desktop" && Boolean(taskId);
   const notice = changes.notice ? (
-    <UndoNotice text={changes.notice.text} undo={changes.notice.undo} />
+    <div
+      role="status"
+      className="fixed bottom-[calc(1.5rem+var(--app-inset-bottom,0px))] left-1/2 z-1500 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl bg-(--text) px-4 py-2.5 text-sm font-semibold text-(--canvas) shadow-lg max-[780px]:bottom-[calc(5rem+var(--app-inset-bottom,0px)+var(--side-panel-below-edge,0px))]"
+    >
+      {changes.notice.text}
+      {changes.notice.undo ? (
+        <button
+          type="button"
+          aria-disabled={changes.notice.saving || undefined}
+          onClick={changes.notice.saving ? undefined : changes.notice.undo}
+          className="aria-disabled:cursor-progress aria-disabled:opacity-55 min-h-8 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-sm! font-bold! text-(--canvas) underline"
+        >
+          Undo
+        </button>
+      ) : null}
+    </div>
   ) : null;
 
   return (

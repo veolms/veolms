@@ -42,6 +42,7 @@ import {
   useTask,
   useTaskTeam,
   useUpdateTask,
+  useTaskSaving,
 } from "../services/tasks";
 import { useAuthStore } from "../store/auth.store";
 import { ForwardWindow } from "./ForwardWindow";
@@ -77,6 +78,7 @@ import {
   taskFieldClasses,
   taskLabelClasses,
   taskQuietClasses,
+  taskRestingClasses,
   taskSendClasses,
   taskFaceClasses,
 } from "./taskStyles";
@@ -235,11 +237,17 @@ const lineContent = (label: string, value: ReactNode, opens: boolean) => (
   </>
 );
 
-const lineButton = (label: string, value: ReactNode, name: string) => (
+const lineButton = (
+  label: string,
+  value: ReactNode,
+  name: string,
+  resting: true | undefined,
+) => (
   <button
     type="button"
     aria-label={name}
-    className={`${lineClasses} cursor-pointer hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)`}
+    aria-disabled={resting}
+    className={`${lineClasses} ${taskRestingClasses} cursor-pointer hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)`}
   >
     {lineContent(label, value, true)}
   </button>
@@ -258,6 +266,7 @@ function TaskView({
   const team = useTaskTeam(canManage);
   const remove = useDeleteTask();
   const update = useUpdateTask(task.id);
+  const resting = useTaskSaving(task.id) || undefined;
   // Its maker, or a task manager, may delete it.
   const canDelete =
     canManage || (viewerId != null && task.createdBy?.id === viewerId);
@@ -386,7 +395,8 @@ function TaskView({
                   type="button"
                   aria-label="Edit title and details"
                   title="Edit"
-                  className={sidePanelIconButtonClasses}
+                  aria-disabled={resting}
+                  className={`${sidePanelIconButtonClasses} ${taskRestingClasses}`}
                 >
                   <PencilSimple size={16} aria-hidden="true" />
                 </button>
@@ -478,13 +488,14 @@ function TaskView({
           {canChange ? (
             <button
               type="button"
-              disabled={changes.pending}
-              onClick={() =>
+              aria-disabled={resting}
+              onClick={() => {
+                if (resting) return;
                 changes.change(task, {
                   status: task.status === "done" ? "todo" : "done",
-                })
-              }
-              className={`${bigButtonClasses} bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)`}
+                });
+              }}
+              className={`${bigButtonClasses} ${taskRestingClasses} bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)`}
             >
               <Check size={16} weight="bold" aria-hidden="true" />
               {task.status === "done" ? "Open again" : "Mark done"}
@@ -498,7 +509,11 @@ function TaskView({
               open={open === "forward"}
               onOpenChange={(next) => setOpen(next ? "forward" : null)}
               trigger={
-                <button type="button" className={quietBigClasses}>
+                <button
+                  type="button"
+                  aria-disabled={resting}
+                  className={`${quietBigClasses} ${taskRestingClasses}`}
+                >
                   <ShareFat size={16} aria-hidden="true" />
                   Forward
                 </button>
@@ -520,7 +535,12 @@ function TaskView({
               />
               <DropdownMenuContent>
                 {canChange ? (
-                  <DropdownMenuItem dismissBeforeClick onClick={startEdit}>
+                  <DropdownMenuItem
+                    dismissBeforeClick
+                    aria-disabled={resting}
+                    className={taskRestingClasses}
+                    onClick={resting ? undefined : startEdit}
+                  >
                     <PencilSimple aria-hidden="true" />
                     Edit title and details
                   </DropdownMenuItem>
@@ -528,7 +548,9 @@ function TaskView({
                 {canForward ? (
                   <DropdownMenuItem
                     dismissBeforeClick
-                    onClick={() => setOpen("forward")}
+                    aria-disabled={resting}
+                    className={taskRestingClasses}
+                    onClick={resting ? undefined : () => setOpen("forward")}
                   >
                     <ShareFat aria-hidden="true" />
                     Forward
@@ -611,6 +633,7 @@ function TaskView({
               "Status",
               statusValue,
               `Status: ${TASK_STATUSES[task.status].label}`,
+              resting,
             )}
             onPick={(status) => changes.change(task, { status })}
           />
@@ -626,6 +649,7 @@ function TaskView({
               "Assigned to",
               assigneeValue,
               `Assigned to: ${called(task.assignee, viewerId)}`,
+              resting,
             )}
             onPick={(id) =>
               changes.change(task, { assigneeId: id === NOBODY ? null : id })
@@ -641,6 +665,7 @@ function TaskView({
               "Assigned to",
               assigneeValue,
               `Assigned to: ${called(task.assignee, viewerId)}. Forward`,
+              resting,
             )}
           />
         ) : (
@@ -649,7 +674,7 @@ function TaskView({
         {canChange ? (
           <TaskMenu
             {...dueMenu(task.dueOn)}
-            trigger={lineButton("Due", dueValue, `Due: ${day}`)}
+            trigger={lineButton("Due", dueValue, `Due: ${day}`, resting)}
             onPick={(next) =>
               changes.change(task, { dueOn: next === NOBODY ? null : next })
             }
@@ -669,6 +694,7 @@ function TaskView({
               "Priority",
               priorityValue,
               `Priority: ${TASK_PRIORITIES[task.priority].label}`,
+              resting,
             )}
             onPick={(priority) => changes.change(task, { priority })}
           />

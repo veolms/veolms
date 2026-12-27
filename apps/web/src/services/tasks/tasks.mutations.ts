@@ -1,9 +1,15 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type {
   TaskCommentRequest,
   TaskCreateRequest,
   TaskDetailResponse,
+  TaskForwardRequest,
   TaskFromMessageRequest,
+  TaskListResponse,
   TaskUpdateRequest,
 } from "@veolms/contracts";
 
@@ -19,6 +25,24 @@ function useStoreTask() {
   const account = useAuthStore((state) => state.user?.id) ?? "";
   return (task: TaskDetailResponse) => {
     queryClient.setQueryData([...taskKeys.detail(task.task.id), account], task);
+    // Its row shows what was saved at once, before the list is asked again.
+    queryClient.setQueriesData<{ pages: TaskListResponse[] }>(
+      {
+        queryKey: taskKeys.lists(),
+        // Not the next account's: a task can carry what only this one may see.
+        predicate: ({ queryKey }) => queryKey.at(-1) === account,
+      },
+      (list) =>
+        list && {
+          ...list,
+          pages: list.pages.map((page) => ({
+            ...page,
+            items: page.items.map((item) =>
+              item.id === task.task.id ? { ...item, ...task.task } : item,
+            ),
+          })),
+        },
+    );
     void queryClient.invalidateQueries({ queryKey: taskKeys.lists() });
     void queryClient.invalidateQueries({ queryKey: taskKeys.stats() });
     // A task from a message shows on it, and in the chat's open count.
@@ -31,9 +55,31 @@ function useStoreTask() {
   };
 }
 
+/** Every change to a task is filed under this, so its controls can rest. */
+const CHANGE = "task-change";
+
+/** A change of this task is on its way. */
+export function useTaskSaving(taskId: string | undefined): boolean {
+  return (
+    useIsMutating({
+      mutationKey: [CHANGE],
+      predicate: ({ options, state }) =>
+        (options.mutationKey?.[1] ??
+          (state.variables as { taskId?: string } | undefined)?.taskId) ===
+        taskId,
+    }) > 0
+  );
+}
+
+/** The New task form's send, to be seen by a form opened meanwhile. */
+export const taskCreateKey = (account: string) =>
+  ["task-create", account] as const;
+
 export function useCreateTask() {
   const storeTask = useStoreTask();
+  const account = useAuthStore((state) => state.user?.id) ?? "";
   return useMutation<TaskDetailResponse, ApiError, TaskCreateRequest>({
+    mutationKey: taskCreateKey(account),
     mutationFn: tasksService.create,
     onSuccess: storeTask,
   });
@@ -51,6 +97,7 @@ export function useCreateTaskFromMessage() {
 export function useUpdateTask(taskId: string) {
   const storeTask = useStoreTask();
   return useMutation<TaskDetailResponse, ApiError, TaskUpdateRequest>({
+    mutationKey: [CHANGE, taskId],
     mutationFn: (body) => tasksService.update(taskId, body),
     onSuccess: storeTask,
   });
@@ -62,8 +109,9 @@ export function useForwardTask(taskId?: string) {
   return useMutation<
     TaskDetailResponse,
     ApiError,
-    { assigneeId: string; note?: string; taskId?: string }
+    TaskForwardRequest & { taskId?: string }
   >({
+    mutationKey: taskId ? [CHANGE, taskId] : [CHANGE],
     mutationFn: ({ taskId: own = taskId!, ...body }) =>
       tasksService.forward(own, body),
     onSuccess: storeTask,
@@ -101,6 +149,7 @@ export function useUpdateAnyTask() {
     ApiError,
     { taskId: string; body: TaskUpdateRequest }
   >({
+    mutationKey: [CHANGE],
     mutationFn: ({ taskId, body }) => tasksService.update(taskId, body),
     onSuccess: storeTask,
   });

@@ -20,9 +20,8 @@ export interface StartApiServerOptions {
 const EVENT_STREAM_DRAIN_MS = 5000;
 /**
  * Longest a shutdown waits for the other requests in progress to be answered.
- * 9 s, because SHUTDOWN_TIMEOUT_MS ends the process at 10 s: the last second
- * is for the onClose hooks, which write out buffered work, and the database
- * close.
+ * The rest of SHUTDOWN_TIMEOUT_MS, 5 s, is for the onClose hooks, which write
+ * out buffered work, and the database close.
  */
 const DRAIN_TIMEOUT_MS = 9000;
 /**
@@ -31,8 +30,11 @@ const DRAIN_TIMEOUT_MS = 9000;
  * it.
  */
 const MIN_DRAIN_MS = 250;
-/** Longest a whole shutdown may take before the process is ended anyway. */
-const SHUTDOWN_TIMEOUT_MS = 10_000;
+/**
+ * Longest a whole shutdown may take before the process is ended anyway. Below
+ * pm2's kill_timeout (15 s, ecosystem.config.cjs), so that the log says why.
+ */
+const SHUTDOWN_TIMEOUT_MS = 14_000;
 
 /**
  * Whether the response is being sent as an event stream. Headers passed

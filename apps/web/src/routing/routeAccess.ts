@@ -200,6 +200,18 @@ export function isLearningPath(pathname: string): boolean {
 }
 
 /**
+ * Whether the address is on its way to a lesson's player. A course's own
+ * page and the course lists live under `/courses/` too, and are not.
+ */
+export function opensLessonPlayer(pathname: string): boolean {
+  return (
+    isLearningPath(pathname) &&
+    !isCoursesPublicPath(pathname) &&
+    !/^\/courses\/[^/]+\/overview$/.test(normalizeAppPath(pathname))
+  );
+}
+
+/**
  * A certificate's page, `/verify/<code>` (and the old `/certificate/<code>`,
  * which sends people on to it): anyone may check a
  * certificate, signed in or not (the QR code on each PDF opens it).

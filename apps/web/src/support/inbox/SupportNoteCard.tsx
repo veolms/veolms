@@ -23,6 +23,7 @@ import {
   SupportDeleteConfirm,
   SupportMessageEditor,
 } from "./SupportMessageEditing";
+import { CardActionBar } from "./CardActionBar";
 import { AssigneeAvatar } from "./supportQueueCatalog";
 
 const barButton =
@@ -66,10 +67,7 @@ export function SupportNoteCard({
 
   const startEdit = () => setMode("edit");
   const save = (content: string) =>
-    action.mutate(
-      { type: "edit", messageId: note.id, content },
-      { onSuccess: () => setMode("view") },
-    );
+    action.mutateAsync({ type: "edit", messageId: note.id, content });
   const togglePin = () =>
     action.mutate({ type: "pin", messageId: note.id, pinned: !note.pinned });
   const copyLink = async () => {
@@ -167,94 +165,98 @@ export function SupportNoteCard({
       {mode === "view" ? (
         // Shown on hover or focus; always on a touch screen, which has no
         // hover. A phone has room only for the menu, which holds them all.
-        <div className="absolute top-2.5 right-2.5 flex items-center gap-0.5 rounded-lg bg-(--surface) p-0.5 opacity-0 shadow-sm ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100 max-sm:opacity-100">
-          {canChange ? (
-            <button
-              type="button"
-              onClick={startEdit}
-              aria-label="Edit note"
-              title="Edit (E)"
-              className={`${barButton} max-sm:hidden`}
-            >
-              <PencilSimple size={15} aria-hidden="true" />
-            </button>
-          ) : null}
-          {canPin ? (
-            <button
-              type="button"
-              onClick={togglePin}
-              disabled={action.isPending}
-              aria-label={note.pinned ? "Unpin note" : "Pin to top"}
-              aria-pressed={note.pinned}
-              title={note.pinned ? "Unpin (P)" : "Pin to top (P)"}
-              className={`${barButton} max-sm:hidden`}
-            >
-              <PushPin
-                size={15}
-                weight={note.pinned ? "fill" : "regular"}
-                aria-hidden="true"
-              />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => void copyLink()}
-            aria-label="Copy link"
-            title={copied ? "Link copied" : "Copy link"}
-            className={`${barButton} max-sm:hidden`}
-          >
-            <LinkSimple size={15} aria-hidden="true" />
-          </button>
-          <DropdownMenu>
-            <DropdownMenuTrigger aria-label="More" className={barButton}>
-              <DotsThree size={16} weight="bold" aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="min-w-48">
+        <CardActionBar>
+          {(onMenuOpenChange) => (
+            <>
               {canChange ? (
-                <DropdownMenuItem onClick={startEdit}>
+                <button
+                  type="button"
+                  onClick={startEdit}
+                  aria-label="Edit note"
+                  title="Edit (E)"
+                  className={`${barButton} max-sm:hidden`}
+                >
                   <PencilSimple size={15} aria-hidden="true" />
-                  <span className="flex-1">Edit note</span>
-                  <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
-                    E
-                  </kbd>
-                </DropdownMenuItem>
+                </button>
               ) : null}
               {canPin ? (
-                <DropdownMenuItem onClick={togglePin}>
-                  <PushPin size={15} aria-hidden="true" />
-                  <span className="flex-1">
-                    {note.pinned ? "Unpin" : "Pin to top"}
-                  </span>
-                  <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
-                    P
-                  </kbd>
-                </DropdownMenuItem>
+                <button
+                  type="button"
+                  onClick={togglePin}
+                  disabled={action.isPending}
+                  aria-label={note.pinned ? "Unpin note" : "Pin to top"}
+                  aria-pressed={note.pinned}
+                  title={note.pinned ? "Unpin (P)" : "Pin to top (P)"}
+                  className={`${barButton} max-sm:hidden`}
+                >
+                  <PushPin
+                    size={15}
+                    weight={note.pinned ? "fill" : "regular"}
+                    aria-hidden="true"
+                  />
+                </button>
               ) : null}
-              <DropdownMenuItem onClick={() => void copyLink()}>
+              <button
+                type="button"
+                onClick={() => void copyLink()}
+                aria-label="Copy link"
+                title={copied ? "Link copied" : "Copy link"}
+                className={`${barButton} max-sm:hidden`}
+              >
                 <LinkSimple size={15} aria-hidden="true" />
-                Copy link
-              </DropdownMenuItem>
-              {canPin ? (
-                <DropdownMenuItem onClick={onHandOff}>
-                  <ArrowBendUpRight size={15} aria-hidden="true" />
-                  Hand off to…
-                </DropdownMenuItem>
-              ) : null}
-              {canChange ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => setMode("delete")}
-                    className="text-rose-500 data-highlighted:text-rose-500"
-                  >
-                    <Trash size={15} aria-hidden="true" />
-                    Delete note
+              </button>
+              <DropdownMenu onOpenChange={onMenuOpenChange}>
+                <DropdownMenuTrigger aria-label="More" className={barButton}>
+                  <DotsThree size={16} weight="bold" aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="min-w-48">
+                  {canChange ? (
+                    <DropdownMenuItem onClick={startEdit}>
+                      <PencilSimple size={15} aria-hidden="true" />
+                      <span className="flex-1">Edit note</span>
+                      <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
+                        E
+                      </kbd>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canPin ? (
+                    <DropdownMenuItem onClick={togglePin}>
+                      <PushPin size={15} aria-hidden="true" />
+                      <span className="flex-1">
+                        {note.pinned ? "Unpin" : "Pin to top"}
+                      </span>
+                      <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
+                        P
+                      </kbd>
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuItem onClick={() => void copyLink()}>
+                    <LinkSimple size={15} aria-hidden="true" />
+                    Copy link
                   </DropdownMenuItem>
-                </>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+                  {canPin ? (
+                    <DropdownMenuItem onClick={onHandOff}>
+                      <ArrowBendUpRight size={15} aria-hidden="true" />
+                      Hand off to…
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canChange ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={() => setMode("delete")}
+                        className="text-rose-500 data-highlighted:text-rose-500"
+                      >
+                        <Trash size={15} aria-hidden="true" />
+                        Delete note
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          )}
+        </CardActionBar>
       ) : null}
       <span aria-live="polite" className="sr-only">
         {copied ? "Link copied" : ""}

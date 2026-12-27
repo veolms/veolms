@@ -6,9 +6,10 @@ import net from "node:net";
 import { createInterface } from "node:readline";
 import { describe, test, type TestContext } from "node:test";
 
-async function startServer(t: TestContext) {
+async function startServer(t: TestContext, env: NodeJS.ProcessEnv = {}) {
   const child = fork(new URL("./server-shutdown.fixture.ts", import.meta.url), {
     execArgv: [],
+    env: { ...process.env, ...env },
     stdio: ["ignore", "pipe", "inherit", "ipc"],
   });
   t.after(() => child.kill("SIGKILL"));
@@ -167,8 +168,8 @@ await describe(
       assert.ok(lines.includes("database-closed"), "the database was closed");
     });
 
-    void test("a request that never ends does not keep the app from closing", async (t) => {
-      const server = await startServer(t);
+    void test("a request that never ends leaves time to write out buffered work", async (t) => {
+      const server = await startServer(t, { SAVE_MS: "2500" });
       // The server cuts it off.
       get(server.url("/never")).catch(() => {});
       await server.line("never-started");
@@ -176,7 +177,7 @@ await describe(
       server.shutdown();
       const { code, lines } = await server.ended();
 
-      // 1 if the 10 s limit had ended the process.
+      // 1 if the time limit had ended the process.
       assert.equal(code, 0);
       assert.ok(lines.includes("hook-ran"), "the onClose hooks ran");
       assert.ok(lines.includes("database-closed"), "the database was closed");

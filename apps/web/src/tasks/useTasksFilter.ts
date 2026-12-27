@@ -104,7 +104,12 @@ export function useTasksFilter({
       ...(roomId ? { roomId } : {}),
       ...(statusKey
         ? {
-            status: statusKey,
+            // The start list in the old word, which an older server reads too.
+            status:
+              statusKey === DEFAULT_STATUSES.join(",") &&
+              status.mode !== "exclude"
+                ? "open"
+                : statusKey,
             ...(status.mode === "exclude"
               ? { exceptStatus: "1" as const }
               : {}),

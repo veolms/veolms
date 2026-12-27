@@ -1,6 +1,7 @@
 import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { TASK_TITLE_MAX_CHARS, type TaskPriority } from "@veolms/contracts";
+import { useIsMutating } from "@tanstack/react-query";
 import {
   useEffect,
   useRef,
@@ -11,10 +12,16 @@ import {
 
 import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
-import { useAuthStore } from "../store/auth.store";
-import { useCreateTask, tasksService, useTaskTeam } from "../services/tasks";
+import { holdPageReloadWhile } from "../lib/chunk-reload";
+import { authStore, useAuthStore } from "../store/auth.store";
+import {
+  taskCreateKey,
+  useCreateTask,
+  tasksService,
+  useTaskTeam,
+} from "../services/tasks";
 import { SupportComposer } from "../support/SupportComposer";
-import { useSupportDraft } from "../support/useSupportDraft";
+import { dropKeptDraft, useSupportDraft } from "../support/useSupportDraft";
 import { dueLabel, TASK_PRIORITIES, TaskPriorityIcon } from "./taskCatalog";
 import {
   dueMenu,
@@ -28,6 +35,7 @@ import {
   taskFieldClasses,
   taskLabelClasses,
   taskQuietClasses,
+  taskRestingClasses,
   taskSendClasses,
 } from "./taskStyles";
 
@@ -42,11 +50,26 @@ interface Choices {
 const EMPTY: Choices = { title: "", priority: "medium", dueOn: null };
 /** Closing the panel keeps what was filled in (files and details in the draft). */
 const kept = new Map<string, Choices>();
+// Only in this tab: the app does not reload itself over it.
+holdPageReloadWhile(() =>
+  Boolean(kept.get(authStore.getState().user?.id ?? "")?.title.trim()),
+);
+/** The form now open, to be emptied once what it shows is made. */
+const openForms = new Map<string, (keepChoices: boolean) => void>();
 
 const pickButtonClasses = `${taskFieldClasses} flex cursor-pointer items-center gap-2.5 text-left hover:bg-(--hover)`;
 
-const pickButton = (label: string, value: ReactNode) => (
-  <button type="button" aria-label={label} className={pickButtonClasses}>
+const pickButton = (
+  label: string,
+  value: ReactNode,
+  resting: true | undefined,
+) => (
+  <button
+    type="button"
+    aria-label={label}
+    aria-disabled={resting}
+    className={`${pickButtonClasses} ${taskRestingClasses}`}
+  >
     {value}
     <CaretDown
       size={13}
@@ -70,21 +93,32 @@ export function NewTaskForm({
   const viewerId = useAuthStore((state) => state.user?.id) ?? "";
   const team = useTaskTeam();
   const create = useCreateTask();
-  const draft = useSupportDraft(
-    "",
-    tasksService.uploadAttachment,
-    `${viewerId}:task-new`,
-  );
+  // Also a send made by this form before it was closed and opened again.
+  const sending = useIsMutating({ mutationKey: taskCreateKey(viewerId) }) > 0;
+  const resting = sending || undefined;
+  const draftKey = `${viewerId}:task-new`;
+  const draft = useSupportDraft("", tasksService.uploadAttachment, draftKey);
   const [choices, setChoices] = useState(() => kept.get(viewerId) ?? EMPTY);
   useEffect(() => {
     kept.set(viewerId, choices);
   }, [viewerId, choices]);
+  const { reset } = draft;
+  useEffect(() => {
+    openForms.set(viewerId, (keepChoices) => {
+      reset();
+      setChoices((current) =>
+        keepChoices ? { ...current, title: "" } : EMPTY,
+      );
+    });
+    return () => void openForms.delete(viewerId);
+  }, [viewerId, reset]);
   const set = (change: Partial<Choices>) =>
     setChoices((current) => ({ ...current, ...change }));
   const [another, setAnother] = useState(false);
   const [missing, setMissing] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
 
   const { title, priority, dueOn } = choices;
   const assignee = choices.assignee ?? viewerId;
@@ -103,8 +137,10 @@ export function NewTaskForm({
       titleRef.current?.focus();
       return;
     }
-    if (draft.uploading || draft.failed || create.isPending) return;
-    create.mutate(
+    if (draft.uploading || draft.failed || sending) return;
+    // The details box rests next: the focus waits on the button.
+    sendRef.current?.focus();
+    const request = create.mutateAsync(
       {
         title: title.trim(),
         ...(draft.hasText ? { description: draft.draft.markdown } : {}),
@@ -116,18 +152,26 @@ export function NewTaskForm({
           : {}),
       },
       {
+        // Not heard once the form has closed.
         onSuccess: ({ task }) => {
-          draft.reset();
           if (another) {
-            set({ title: "" });
             onMade(task.id);
             titleRef.current?.focus();
             return;
           }
-          kept.delete(viewerId);
           onCreated(task.id);
         },
       },
+    );
+    // Made: the one draft goes, wherever it is by now. Refused: it stays.
+    request.then(
+      () => {
+        kept.delete(viewerId);
+        const empty = openForms.get(viewerId);
+        if (empty) empty(another);
+        else dropKeptDraft(draftKey);
+      },
+      () => {},
     );
   };
   const submitShortcut = (event: KeyboardEvent) => {
@@ -178,12 +222,18 @@ export function NewTaskForm({
                   ?.focus();
               }}
               aria-invalid={missing && !title.trim()}
+              readOnly={sending}
+              aria-disabled={resting}
               maxLength={TASK_TITLE_MAX_CHARS}
               placeholder="What needs doing?"
-              className={taskFieldClasses}
+              className={`${taskFieldClasses} ${taskRestingClasses}`}
             />
           </label>
-          <div ref={detailsRef} className="flex flex-col gap-1.5">
+          <div
+            ref={detailsRef}
+            inert={sending}
+            className="flex flex-col gap-1.5 inert:opacity-55 inert:transition-opacity inert:delay-300"
+          >
             <span className={taskLabelClasses}>Details and files</span>
             <SupportComposer
               state={draft}
@@ -212,6 +262,7 @@ export function NewTaskForm({
                   <PersonFace person={chosen} size={22} />
                   <span className="truncate">{assigneeName}</span>
                 </>,
+                resting,
               )}
             />
           </div>
@@ -237,6 +288,7 @@ export function NewTaskForm({
                       {dueOn ? dueLabel(dueOn) : "No due day"}
                     </span>
                   </>,
+                  resting,
                 )}
               />
             </div>
@@ -252,6 +304,7 @@ export function NewTaskForm({
                     <TaskPriorityIcon priority={priority} />
                     {TASK_PRIORITIES[priority].label}
                   </>,
+                  resting,
                 )}
               />
             </div>
@@ -268,15 +321,20 @@ export function NewTaskForm({
               type="checkbox"
               role="switch"
               checked={another}
-              onChange={(event) => setAnother(event.target.checked)}
-              className="relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-[color-mix(in_srgb,var(--text)_22%,transparent)] transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-4 before:rounded-full before:bg-white before:transition-transform checked:bg-(--accent) checked:before:translate-x-4 checked:before:bg-(--on-accent)"
+              aria-disabled={resting}
+              onChange={(event) => {
+                if (!sending) setAnother(event.target.checked);
+              }}
+              className="aria-disabled:cursor-progress aria-disabled:opacity-55 relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-[color-mix(in_srgb,var(--text)_22%,transparent)] transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-4 before:rounded-full before:bg-white before:transition-transform checked:bg-(--accent) checked:before:translate-x-4 checked:before:bg-(--on-accent)"
             />
             Add another
           </label>
           <button
             type="button"
-            className={`${taskQuietClasses} bg-transparent! px-2.5! ring-0!`}
+            aria-disabled={resting}
+            className={`${taskQuietClasses} ${taskRestingClasses} bg-transparent! px-2.5! ring-0!`}
             onClick={() => {
+              if (sending) return;
               kept.delete(viewerId);
               draft.reset();
               close();
@@ -285,9 +343,11 @@ export function NewTaskForm({
             Cancel
           </button>
           <button
+            ref={sendRef}
             type="submit"
-            className={`${taskSendClasses} w-34 justify-center px-2! max-[350px]:w-30`}
-            disabled={draft.uploading || draft.failed || create.isPending}
+            aria-disabled={resting}
+            className={`${taskSendClasses} ${taskRestingClasses} w-34 justify-center px-2! max-[350px]:w-30`}
+            disabled={draft.uploading || draft.failed}
           >
             <span className="truncate">
               {chosen && assignee !== viewerId

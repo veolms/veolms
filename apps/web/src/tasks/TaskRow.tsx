@@ -9,6 +9,8 @@ import {
 } from "../components/PanelRowButton";
 import { StudentProfilePopup } from "../students/StudentProfilePopup";
 import { StudentAvatar } from "../students/StudentAvatar";
+import { useTaskSaving } from "../services/tasks";
+import { taskRestingClasses } from "./taskStyles";
 import { ForwardWindow } from "./ForwardWindow";
 import {
   dueLabel,
@@ -87,6 +89,7 @@ export function TaskRow({
 
   const from: TaskPerson | null = task.forwardedBy ?? task.createdBy;
   const editable = task.canChange;
+  const resting = useTaskSaving(task.id) || undefined;
 
   const size = compact ? "text-[0.84375rem]!" : "text-sm!";
   const field = (
@@ -100,7 +103,8 @@ export function TaskRow({
         <button
           type="button"
           aria-label={name}
-          className={`${fieldClasses} ${size} ${className}`}
+          aria-disabled={resting}
+          className={`${fieldClasses} ${taskRestingClasses} ${size} ${className}`}
         >
           {content}
         </button>,
@@ -216,7 +220,8 @@ export function TaskRow({
           <button
             type="button"
             aria-label={`Assigned to: ${who}. Forward`}
-            className={`${fieldClasses} ${size}`}
+            aria-disabled={resting}
+            className={`${fieldClasses} ${taskRestingClasses} ${size}`}
           >
             {assigneeContent}
           </button>

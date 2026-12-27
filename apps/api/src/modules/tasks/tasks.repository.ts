@@ -4,6 +4,7 @@ import type {
   TaskEventKind,
   TaskPriority,
   TaskStatus,
+  TaskGiving,
 } from "@veolms/database";
 import type { TaskStatusFilter } from "@veolms/contracts";
 import {
@@ -342,6 +343,8 @@ export interface TaskPatch {
   dueOn?: string | null;
   assignee?: { id: string | null; by: string };
   forward?: { to: string; by: string };
+  /** An Undo: who had given and forwarded it, as before what is taken back. */
+  restore?: Omit<TaskGiving, "assigneeId">;
   statusChangedBy?: string;
 }
 
@@ -386,6 +389,16 @@ export async function updateTask(
             forwarded_at: now,
           }
         : {}),
+      // Last: it stands over what the change itself would write.
+      ...(patch.restore
+        ? {
+            assigned_by: patch.restore.assignedBy,
+            forwarded_by: patch.restore.forwardedBy,
+            forwarded_at: patch.restore.forwardedAt
+              ? new Date(patch.restore.forwardedAt)
+              : null,
+          }
+        : {}),
       last_activity_at: now,
       updated_at: now,
     })
@@ -415,9 +428,10 @@ export async function addEvent(
     kind: TaskEventKind;
     from?: string | null;
     to?: string | null;
+    was?: TaskGiving;
   },
 ) {
-  await database
+  const { id } = await database
     .insertInto("task_events")
     .values({
       task_id: event.taskId,
@@ -425,8 +439,47 @@ export async function addEvent(
       kind: event.kind,
       from_value: event.from ?? null,
       to_value: event.to ?? null,
+      was: event.was ? JSON.stringify(event.was) : null,
     })
-    .execute();
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return String(id);
+}
+
+/** What stood before this person's own assigned or forwarded event. */
+export async function findGivingBefore(
+  database: DatabaseExecutor,
+  taskId: string,
+  eventId: string,
+  actorId: string,
+) {
+  const event = await database
+    .selectFrom("task_events")
+    .select("was")
+    .where("task_id", "=", taskId)
+    .where("id", "=", eventId)
+    .where("kind", "in", ["assigned", "forwarded"])
+    .where("actor_id", "=", actorId)
+    .executeTakeFirst();
+  return event?.was ?? undefined;
+}
+
+/** Whether the task has an event of one of these kinds after that one. */
+export async function hasEventAfter(
+  database: DatabaseExecutor,
+  taskId: string,
+  eventId: string,
+  kinds: TaskEventKind[],
+) {
+  const newer = await database
+    .selectFrom("task_events")
+    .select("id")
+    .where("task_id", "=", taskId)
+    .where("id", ">", eventId)
+    .where("kind", "in", kinds)
+    .limit(1)
+    .executeTakeFirst();
+  return Boolean(newer);
 }
 
 export async function listEvents(database: DatabaseExecutor, taskId: string) {

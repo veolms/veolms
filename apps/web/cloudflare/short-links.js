@@ -24,8 +24,9 @@ const LOOKUP_TIMEOUT_MS = 3_000;
 const PROXY_TIMEOUT_MS = 15_000;
 // Link previews and crawlers are not visits (docs/campaign-tracking.md).
 // A preview names itself first ("WhatsApp/2.23"); "Cubot" is a phone maker.
+// "VeoLMS-LinkPreview" is the API, fetching a link in chat for its card.
 const PREVIEW_AGENT =
-  /^whatsapp\/|facebookexternalhit|facebot|slack-imgproxy|skypeuripreview|bingpreview|(?<!cu)bot\b|crawler|spider/iu;
+  /^whatsapp\/|facebookexternalhit|facebot|slack-imgproxy|skypeuripreview|bingpreview|veolms-linkpreview|(?<!cu)bot\b|crawler|spider/iu;
 const PAGE_EDGE_SECONDS = 60;
 const FILE_EDGE_SECONDS = 300;
 
@@ -118,6 +119,25 @@ function countVisit(link, env, ctx) {
 }
 
 /**
+ * The link path this address would be looked up as, or null: links are off,
+ * it cannot be one, or it is one of the app's pages.
+ */
+async function lookupPath(pathname, request, env) {
+  if (!env.LINKS_API_URL) return null;
+  const path = normalizeLinkPath(pathname);
+  if (!path) return null;
+  const firstSegment = path.slice(1).split("/")[0];
+  const appSegments = await readAppSegments(request, env);
+  return appSegments.has(firstSegment) ? null : path;
+}
+
+/** Whether a link made later could answer this address. */
+export async function mayBecomeShortLink(request, env) {
+  const { pathname } = new URL(request.url);
+  return (await lookupPath(pathname, request, env)) !== null;
+}
+
+/**
  * The response for a short link at this address, or null when there is none
  * (the caller then serves the app as before).
  */
@@ -128,10 +148,8 @@ export async function handleShortLink(request, env, ctx) {
 
   const markAt = url.pathname.indexOf(PROXY_MARK);
   const linkPart = markAt > 0 ? url.pathname.slice(0, markAt) : url.pathname;
-  const path = normalizeLinkPath(linkPart);
+  const path = await lookupPath(linkPart, request, env);
   if (!path) return null;
-  const firstSegment = path.slice(1).split("/")[0];
-  if ((await readAppSegments(request, env)).has(firstSegment)) return null;
 
   const link = await resolveLink(path, env);
   if (!link) return null;
@@ -149,7 +167,13 @@ export async function handleShortLink(request, env, ctx) {
   }
 
   const agent = request.headers.get("user-agent") ?? "";
-  if (request.method === "GET" && !PREVIEW_AGENT.test(agent)) {
+  // Not the offline worker fetching the address on its own (to keep or check
+  // a copy): nobody is visiting.
+  if (
+    request.method === "GET" &&
+    !PREVIEW_AGENT.test(agent) &&
+    !request.headers.has("x-veolms-offline-warm")
+  ) {
     countVisit(link, env, ctx);
   }
   if (link.mode === "rewrite") {

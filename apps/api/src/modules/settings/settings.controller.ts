@@ -3,6 +3,8 @@ import {
   getSettingsJsonSchema,
   getThemeJsonSchema,
   type CreateSettingsRequest,
+  type RenameSettingsRevisionRequest,
+  type SettingsRevisionParams,
   type UpdateSettingsRequest,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -60,6 +62,46 @@ export function createSettingsController({
     );
   }
 
+  async function apply(
+    request: FastifyRequest<{ Body: UpdateSettingsRequest }>,
+  ) {
+    assertInitiatingAccount(request);
+    return await service.apply(
+      request.user!.id,
+      request.body.revision,
+      request.body.settings,
+    );
+  }
+
+  async function listRevisions(request: FastifyRequest) {
+    assertInitiatingAccount(request);
+    return await service.listSettingsRevisions(request.user!.id);
+  }
+
+  async function getRevision(
+    request: FastifyRequest<{ Params: SettingsRevisionParams }>,
+  ) {
+    assertInitiatingAccount(request);
+    return await service.getSettingsRevision(
+      request.user!.id,
+      request.params.id,
+    );
+  }
+
+  async function renameRevision(
+    request: FastifyRequest<{
+      Params: SettingsRevisionParams;
+      Body: RenameSettingsRevisionRequest;
+    }>,
+  ) {
+    assertInitiatingAccount(request);
+    return await service.renameSettingsRevision(
+      request.user!.id,
+      request.params.id,
+      request.body.name,
+    );
+  }
+
   async function settingsJsonSchema(
     _request: FastifyRequest,
     reply: FastifyReply,
@@ -77,7 +119,17 @@ export function createSettingsController({
     return getThemeJsonSchema();
   }
 
-  return { get, create, update, settingsJsonSchema, themeJsonSchema };
+  return {
+    get,
+    create,
+    update,
+    apply,
+    listRevisions,
+    getRevision,
+    renameRevision,
+    settingsJsonSchema,
+    themeJsonSchema,
+  };
 }
 
 export type SettingsController = ReturnType<typeof createSettingsController>;

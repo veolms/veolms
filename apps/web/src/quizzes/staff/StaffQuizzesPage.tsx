@@ -48,14 +48,6 @@ import { StaffQuizFiltersBar } from "./StaffQuizFiltersBar";
 import { quizColumns, StaffQuizRow } from "./StaffQuizRow";
 import { useStaffQuizFilters } from "./useStaffQuizFilters";
 
-const NOTICE_MS = 8_000;
-/**
- * Whether the address has a quiz (or the new one) open. Just after Back the
- * page still shows the panel that is leaving; going by that, the next step
- * would replace the list in the history, and Back from it would leave the app.
- */
-const panelInAddress = () => window.location.pathname !== "/quizzes";
-
 /** What in the address belongs to the open quiz, and leaves with it. */
 const OWN = ["tab", "lesson", "student"] as const;
 
@@ -139,12 +131,12 @@ export function StaffQuizzesPage({
       for (const [name, value] of Object.entries(also)) query.set(name, value);
       const search = query.size ? `?${query}` : "";
       navigateItem(`/quizzes${id ? `/${id}` : ""}${search}`, {
-        open: panelInAddress(),
+        open: Boolean(openQuiz) || creating,
         closes: id === null,
         own: OWN,
       });
     },
-    [openQuiz, navigateItem],
+    [openQuiz, creating, navigateItem],
   );
   const openIndex = rows.findIndex((quiz) => quiz.id === openQuiz);
   const stepTo = (index: number) => {
@@ -269,7 +261,7 @@ export function StaffQuizzesPage({
     )
       setDraft({ ...draft, courseId: only });
     navigateItem(`/quizzes/create${window.location.search}`, {
-      open: panelInAddress(),
+      open: Boolean(openQuiz) || creating,
       closes: false,
       own: OWN,
     });

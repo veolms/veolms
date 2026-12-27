@@ -235,3 +235,36 @@ export function collectOwnHosts(urls: readonly (string | undefined)[]) {
   }
   return hosts;
 }
+
+/**
+ * Link previews and crawlers are not visits. The website Worker's rule; keep
+ * the two the same (apps/web/cloudflare/short-links.js, PREVIEW_AGENT).
+ */
+const PREVIEW_AGENT =
+  /^whatsapp\/|facebookexternalhit|facebot|slack-imgproxy|skypeuripreview|bingpreview|veolms-linkpreview|(?<!cu)bot\b|crawler|spider/iu;
+
+export function isPreviewAgent(userAgent: string | undefined): boolean {
+  return PREVIEW_AGENT.test(userAgent ?? "");
+}
+
+/**
+ * Where a visit to a link is sent, as the website Worker does it: a page of
+ * this site gets the link's id (`vl`), and the visitor's own query is added
+ * after the destination's. A page of this site stays a path.
+ */
+export function visitLocation(
+  link: { id: string; destination: string },
+  visitorQuery: string,
+): string {
+  const ownPage = isPageDestination(link.destination);
+  const target = new URL(link.destination, "http://site.invalid");
+  if (ownPage && target.searchParams.getAll("vl").join() !== link.id) {
+    target.searchParams.set("vl", link.id);
+  }
+  for (const [key, value] of new URLSearchParams(visitorQuery)) {
+    if (!target.searchParams.has(key)) target.searchParams.append(key, value);
+  }
+  return ownPage
+    ? `${target.pathname}${target.search}${target.hash}`
+    : target.toString();
+}

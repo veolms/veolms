@@ -13,11 +13,13 @@ import {
   type TaskListResponse,
   type TaskPriority,
   type TaskStatsResponse,
+  type TaskSavedChange,
+  type TaskEventKind,
   type TaskStatus,
   type TaskTeamResponse,
   type TaskUpdateRequest,
 } from "@veolms/contracts";
-import type { Database, DatabaseExecutor } from "@veolms/database";
+import type { Database, DatabaseExecutor, TaskGiving } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { config } from "../../config.ts";
@@ -443,6 +445,84 @@ export function createTasksService({
     };
   }
 
+  /**
+   * An Undo must not write over a newer change of the same kind, also when
+   * the value is the same again. Call under the task's lock.
+   */
+  async function assertNothingNewer(
+    database: DatabaseExecutor,
+    taskId: string,
+    undoes: string | undefined,
+    kinds: TaskEventKind[],
+  ) {
+    if (
+      undoes &&
+      (await repository.hasEventAfter(database, taskId, undoes, kinds))
+    ) {
+      throw httpError(
+        409,
+        "TASK_CHANGED_SINCE",
+        "This task was changed again since, so it was not undone.",
+      );
+    }
+  }
+
+  /** As it stands now, for the event of the change about to be made. */
+  function givingOf(task: {
+    assignee_id: string | null;
+    assigned_by: string | null;
+    forwarded_by: string | null;
+    forwarded_at: Date | null;
+  }): TaskGiving {
+    return {
+      assigneeId: task.assignee_id,
+      assignedBy: task.assigned_by,
+      forwardedBy: task.forwarded_by,
+      forwardedAt: task.forwarded_at?.toISOString() ?? null,
+    };
+  }
+
+  /**
+   * An Undo that gives the task back puts its giver and forwarder back too,
+   * from the event it takes back, never from the browser. Only one's own change
+   * is taken back, and only if one still sees the task afterwards. Nothing is
+   * put back for an older event, and somebody who has left the team stays out.
+   */
+  async function givingToRestore(
+    database: DatabaseExecutor,
+    userId: string,
+    task: { created_by: string | null },
+    taskId: string,
+    undoes: string | undefined,
+    assigneeId: string | null,
+  ) {
+    if (!undoes) return undefined;
+    const was = await repository.findGivingBefore(
+      database,
+      taskId,
+      undoes,
+      userId,
+    );
+    if (!was || was.assigneeId !== assigneeId) return undefined;
+    const still = async (id: string | null) =>
+      id && (await access.isTeamMember(id)) ? id : null;
+    const forwardedBy = await still(was.forwardedBy);
+    const assignedBy = await still(was.assignedBy);
+    const sees =
+      access.isInvolved(userId, {
+        assignee_id: assigneeId,
+        created_by: task.created_by,
+        assigned_by: assignedBy,
+        forwarded_by: forwardedBy,
+      }) || (await access.canReadAll(userId));
+    if (!sees) return undefined;
+    return {
+      assignedBy,
+      forwardedBy,
+      forwardedAt: forwardedBy ? was.forwardedAt : null,
+    };
+  }
+
   /** Change a task by its number; giving it to someone else is a forward. */
   async function update(
     userId: string,
@@ -451,11 +531,22 @@ export function createTasksService({
   ): Promise<TaskDetailResponse> {
     assertRealDay(body.dueOn);
     await assertAssignable(body.assigneeId);
+    let change: TaskSavedChange | undefined;
     await database.transaction().execute(async (trx) => {
       const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
       const can = await powers(userId, task);
       if (!can.canChange) throw forbidden();
       if (body.assigneeId !== undefined && !can.canManage) throw forbidden();
+      await assertNothingNewer(trx, taskId, body.undoes, [
+        ...(body.status !== undefined ? ["status" as const] : []),
+        ...(body.priority !== undefined ? ["priority" as const] : []),
+        ...(body.dueOn !== undefined ? ["due" as const] : []),
+        ...(body.assigneeId !== undefined
+          ? ["assigned" as const, "forwarded" as const]
+          : []),
+      ]);
+      /** What this write goes over, for its Undo. */
+      const before: TaskSavedChange["before"] = {};
 
       const patch: repository.TaskPatch = {};
       const events: Parameters<typeof repository.addEvent>[1][] = [];
@@ -466,6 +557,7 @@ export function createTasksService({
       ) => events.push({ taskId, actorId: userId, kind, from, to });
 
       if (body.status !== undefined && body.status !== task.status) {
+        before.status = task.status as TaskStatus;
         patch.status = body.status;
         patch.statusChangedBy = userId;
         log(
@@ -489,6 +581,7 @@ export function createTasksService({
       if (body.dueOn !== undefined) {
         const was = task.due_on ? String(task.due_on).slice(0, 10) : null;
         if (body.dueOn !== was) {
+          before.dueOn = was;
           patch.dueOn = body.dueOn;
           log("due", was, body.dueOn);
         }
@@ -497,6 +590,8 @@ export function createTasksService({
         patch.category = body.category;
       }
       if (body.priority !== undefined && body.priority !== task.priority) {
+        before.priority =
+          task.priority as TaskSavedChange["before"]["priority"];
         patch.priority = body.priority;
         log(
           "priority",
@@ -508,7 +603,16 @@ export function createTasksService({
         body.assigneeId !== undefined &&
         body.assigneeId !== task.assignee_id
       ) {
+        before.assigneeId = task.assignee_id;
         patch.assignee = { id: body.assigneeId, by: userId };
+        patch.restore = await givingToRestore(
+          trx,
+          userId,
+          task,
+          taskId,
+          body.undoes,
+          body.assigneeId,
+        );
         const people = await peopleFor(trx, [
           task.assignee_id,
           body.assigneeId,
@@ -523,7 +627,14 @@ export function createTasksService({
       }
       if (events.length === 0) return;
       await repository.updateTask(trx, taskId, patch);
-      for (const event of events) await repository.addEvent(trx, event);
+      let eventId = "";
+      for (const event of events) {
+        eventId = await repository.addEvent(trx, {
+          ...event,
+          ...(event.kind === "assigned" ? { was: givingOf(task) } : {}),
+        });
+      }
+      if (Object.keys(before).length) change = { id: eventId, before };
       const actorName =
         (await peopleFor(trx, [userId])).get(userId)?.name ?? "";
       if (patch.status === "done") {
@@ -546,7 +657,12 @@ export function createTasksService({
         });
       }
     });
-    return await announce("updated", await detail(userId, taskId), userId);
+    const done = await announce(
+      "updated",
+      await detail(userId, taskId),
+      userId,
+    );
+    return { ...done, change };
   }
 
   /**
@@ -560,10 +676,15 @@ export function createTasksService({
     body: TaskForwardRequest,
   ): Promise<TaskDetailResponse> {
     await assertAssignable(body.assigneeId);
+    let change: TaskSavedChange | undefined;
     await database.transaction().execute(async (trx) => {
       const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
       const can = await powers(userId, task);
       if (!can.canForward) throw forbidden();
+      await assertNothingNewer(trx, taskId, body.undoes, [
+        "assigned",
+        "forwarded",
+      ]);
       if (task.assignee_id === body.assigneeId) {
         throw httpError(
           400,
@@ -574,16 +695,26 @@ export function createTasksService({
       const people = await peopleFor(trx, [task.assignee_id, body.assigneeId]);
       await repository.updateTask(trx, taskId, {
         forward: { to: body.assigneeId, by: userId },
+        restore: await givingToRestore(
+          trx,
+          userId,
+          task,
+          taskId,
+          body.undoes,
+          body.assigneeId,
+        ),
       });
-      await repository.addEvent(trx, {
+      const eventId = await repository.addEvent(trx, {
         taskId,
         actorId: userId,
         kind: "forwarded",
+        was: givingOf(task),
         from: task.assignee_id
           ? (people.get(task.assignee_id)?.name ?? null)
           : null,
         to: people.get(body.assigneeId)?.name ?? null,
       });
+      change = { id: eventId, before: { assigneeId: task.assignee_id } };
       await taskNotes.assigned(trx, {
         taskId,
         title: task.title,
@@ -602,9 +733,13 @@ export function createTasksService({
         });
       }
     });
-    return await announce("forwarded", await detail(userId, taskId), userId, {
-      assigneeId: body.assigneeId,
-    });
+    const done = await announce(
+      "forwarded",
+      await detail(userId, taskId),
+      userId,
+      { assigneeId: body.assigneeId },
+    );
+    return { ...done, change };
   }
 
   async function addComment(
@@ -696,11 +831,14 @@ export function createTasksService({
   /**
    * Makes a task from a chat message the person is in: its text becomes the
    * description, its files come along by reference. A message has one task:
-   * asking again answers the existing one.
+   * asking again answers the existing one. `alsoSeqs`: other messages of
+   * that chat whose files come along too (the agent's: a voice message
+   * saying what a photo sent before it is about).
    */
   async function createFromMessage(
     userId: string,
     body: TaskFromMessageRequest,
+    alsoSeqs: readonly number[] = [],
   ): Promise<{ detail: TaskDetailResponse; created: boolean }> {
     if (!(await access.isTeamMember(userId))) throw forbidden();
     assertRealDay(body.dueOn);
@@ -776,7 +914,9 @@ export function createTasksService({
           to: people.get(assigneeId)?.name ?? null,
         });
       }
-      await repository.copyChatFilesToTask(trx, id, body.roomId, body.seq);
+      for (const seq of [body.seq, ...alsoSeqs]) {
+        await repository.copyChatFilesToTask(trx, id, body.roomId, seq);
+      }
       await taskNotes.assigned(trx, {
         taskId: id,
         title,

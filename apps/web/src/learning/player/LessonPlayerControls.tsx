@@ -46,6 +46,7 @@ import {
   LEARNING_PLAYER_MINIMIZE_SHORTCUT,
   LEARNING_PLAYER_MINIMIZE_TITLE,
 } from "./learningPlayerShortcuts";
+import { FULLSCREEN_LESSONS_SIZED_CLASS } from "../fullscreenLessonsDrag";
 import {
   COURSE_CONTENT_SHORTCUT_ARIA,
   getRightPanelShortcutLabel,
@@ -1614,7 +1615,7 @@ export function LessonPlayerControls({
     <div
       data-player-timeline-wrap=""
       data-player-timeline-layer=""
-      className={`pointer-events-none absolute inset-x-0 bottom-0 translate-y-1/2 z-80 overflow-visible max-sm:z-170 transition-[opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none sm:inset-x-3 sm:bottom-16 sm:translate-y-0 ${EXPAND_MOTION_HIDDEN_CLASS} ${wideLessonsBeside ? "sm:!right-[calc(100%-var(--learning-fullscreen-video-width)+0.75rem)]" : ""} ${timelineDisplayed ? "visible opacity-100" : "invisible opacity-0"} ${visible ? "" : "[&_*]:!pointer-events-none"} ${mobileInteraction ? (mobileFullscreen ? (fullscreenCoursePanelVisible ? `!left-(--learning-fullscreen-video-offset-x) !right-auto !bottom-11 !z-170 !w-(--learning-fullscreen-video-width) !max-w-full !translate-x-0 !translate-y-0 !px-3 sm:!left-(--learning-fullscreen-video-offset-x) sm:!right-auto sm:!bottom-11 sm:!w-(--learning-fullscreen-video-width) sm:!translate-x-0 sm:!translate-y-0 sm:!px-3 ${QUARTER_TURN_TIMELINE_CLASS}` : `!left-(--player-fullscreen-edge) !right-(--player-fullscreen-edge) !bottom-11 !z-170 !w-auto !max-w-none !translate-x-0 !translate-y-0 !px-3 sm:!left-(--player-fullscreen-edge) sm:!right-(--player-fullscreen-edge) sm:!bottom-11 sm:!w-auto sm:!translate-x-0 sm:!translate-y-0 sm:!px-3 ${FULLSCREEN_EDGE_CLASS} ${QUARTER_TURN_TIMELINE_CLASS}`) : "!z-170 sm:!inset-x-0 sm:!bottom-2 sm:!translate-y-0") : ""}`}
+      className={`${FULLSCREEN_LESSONS_SIZED_CLASS} pointer-events-none absolute inset-x-0 bottom-0 translate-y-1/2 z-80 overflow-visible max-sm:z-170 transition-[opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none sm:inset-x-3 sm:bottom-16 sm:translate-y-0 ${EXPAND_MOTION_HIDDEN_CLASS} ${wideLessonsBeside ? "sm:!right-[calc(100%-var(--learning-fullscreen-video-width)+0.75rem)]" : ""} ${timelineDisplayed ? "visible opacity-100" : "invisible opacity-0"} ${visible ? "" : "[&_*]:!pointer-events-none"} ${mobileInteraction ? (mobileFullscreen ? (fullscreenCoursePanelVisible ? `!left-(--learning-fullscreen-video-offset-x) !right-auto !bottom-11 !z-170 !w-(--learning-fullscreen-video-width) !max-w-full !translate-x-0 !translate-y-0 !px-3 sm:!left-(--learning-fullscreen-video-offset-x) sm:!right-auto sm:!bottom-11 sm:!w-(--learning-fullscreen-video-width) sm:!translate-x-0 sm:!translate-y-0 sm:!px-3 ${QUARTER_TURN_TIMELINE_CLASS}` : `!left-(--player-fullscreen-edge) !right-(--player-fullscreen-edge) !bottom-11 !z-170 !w-auto !max-w-none !translate-x-0 !translate-y-0 !px-3 sm:!left-(--player-fullscreen-edge) sm:!right-(--player-fullscreen-edge) sm:!bottom-11 sm:!w-auto sm:!translate-x-0 sm:!translate-y-0 sm:!px-3 ${FULLSCREEN_EDGE_CLASS} ${QUARTER_TURN_TIMELINE_CLASS}`) : "!z-170 sm:!inset-x-0 sm:!bottom-2 sm:!translate-y-0") : ""}`}
       aria-hidden={visible ? undefined : true}
       inert={visible ? undefined : true}
     >
@@ -1804,7 +1805,7 @@ export function LessonPlayerControls({
   const fullscreenBottomControlsLayer = (
     <div
       data-player-fullscreen-bottom-controls=""
-      className={`pointer-events-none absolute bottom-15 sm:bottom-16 ${QUARTER_TURN_CORNER_CLASS} left-(--learning-fullscreen-video-offset-x) z-180 flex h-11 w-(--learning-fullscreen-video-width) max-w-full items-center justify-between px-3 text-white transition-[opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none ${
+      className={`${FULLSCREEN_LESSONS_SIZED_CLASS} pointer-events-none absolute bottom-15 sm:bottom-16 ${QUARTER_TURN_CORNER_CLASS} left-(--learning-fullscreen-video-offset-x) z-180 flex h-11 w-(--learning-fullscreen-video-width) max-w-full items-center justify-between px-3 text-white transition-[opacity,visibility] duration-200 ease-in-out motion-reduce:transition-none ${
         visible
           ? "visible opacity-100"
           : "invisible opacity-0 [&_*]:!pointer-events-none"
@@ -2095,7 +2096,7 @@ export function LessonPlayerControls({
             <div
               aria-hidden="true"
               data-mobile-player-fullscreen-vignette-layer=""
-              className={`pointer-events-none absolute inset-y-0 z-20 ${
+              className={`${FULLSCREEN_LESSONS_SIZED_CLASS} pointer-events-none absolute inset-y-0 z-20 ${
                 fullscreenCoursePanelVisible
                   ? "left-(--learning-fullscreen-video-offset-x) w-(--learning-fullscreen-video-width)"
                   : "left-0 right-0"

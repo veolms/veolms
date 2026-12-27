@@ -155,7 +155,10 @@ function WhoseFilter({
             label:
               person.id === viewerId ? `${person.name} (you)` : person.name,
             leading: <PersonFace person={person} size={22} />,
-            trailing: everyone.data ? (openOf.get(person.id) ?? 0) : undefined,
+            // With a chat filter the answer has no numbers per person.
+            trailing: everyone.data?.people
+              ? (openOf.get(person.id) ?? 0)
+              : undefined,
           })),
           {
             id: "none",
