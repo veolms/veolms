@@ -6,6 +6,12 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {
+  DEFAULT_HOME_PAGE_SETTINGS,
+  type GuestHomePageResponse,
+  type HomePageSettingsResponse,
+} from "@veolms/contracts";
+import type { Kysely } from "kysely";
 
 // Its own database, so the other flow files keep their administrator.
 const base = new URL(
@@ -21,6 +27,8 @@ const { FLOW_DATABASE_URL } = await import("./setup/flow-env.ts");
 const { rebuildTestDatabase } = await import("./setup/flow-database.ts");
 await rebuildTestDatabase(FLOW_DATABASE_URL, { fixtures: false });
 const { startFlowApp } = await import("./setup/flow-app.ts");
+const { findHomePageSettings, saveHomePageSettings } =
+  await import("../../src/modules/home/home-page.repository.ts");
 
 const flow = await startFlowApp();
 const setupKey = process.env.SETUP_TOKEN;
@@ -68,6 +76,61 @@ await test("the first administrator is created on a new install, and setup then 
     .post("/v1/auth/verify-token", { token: setupKey });
   assert.equal(again.status, 403);
   assert.equal(again.body.error?.code, "SETUP_ALREADY_COMPLETED");
+
+  // The welcome line holds 40 characters: a longer name leaves it out.
+  const welcome = async () => {
+    const editor = await browser.get<HomePageSettingsResponse>(
+      "/v1/home/page-settings",
+    );
+    assert.equal(editor.status, 200, JSON.stringify(editor.body.error));
+    return editor.body.data!.settings.hero.eyebrow;
+  };
+  const { up: renameSavedWelcome } =
+    await import("../../../../packages/database/migrations/20261228100000-home-welcome-academy-name.ts");
+  for (const [length, named] of [
+    [29, true],
+    [30, false],
+    [255, false],
+  ] as const) {
+    const name = "N".repeat(length);
+    const renamed = await browser.put("/v1/academy/brand", { name });
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.body.error));
+    const line = named ? `Welcome to ${name}` : "Welcome";
+    assert.equal(await welcome(), line);
+    const page = await flow
+      .visitor()
+      .get<GuestHomePageResponse>("/v1/home/guest-page");
+    assert.equal(page.status, 200, JSON.stringify(page.body.error));
+    assert.equal(page.body.data!.hero.eyebrow, line);
+
+    // A page saved with the old built-in line gets the same one on an update,
+    // as a new version for an editor that was left open.
+    const old = {
+      ...DEFAULT_HOME_PAGE_SETTINGS,
+      hero: {
+        ...DEFAULT_HOME_PAGE_SETTINGS.hero,
+        eyebrow: "Welcome to ProCodrr",
+      },
+    };
+    const before = await saveHomePageSettings(flow.database, {
+      settings: old,
+      updatedBy: null,
+    });
+    await renameSavedWelcome(flow.database as unknown as Kysely<unknown>);
+    assert.equal(await welcome(), line);
+    const after = await findHomePageSettings(flow.database);
+    assert.ok(after!.updatedAt.getTime() > before.updatedAt.getTime());
+    await flow.database.deleteFrom("home_page_settings").execute();
+  }
+
+  // The first save of anything else on the home page keeps the welcome.
+  await browser.put("/v1/academy/brand", { name: "Installer Academy" });
+  const hidden = await browser.post(
+    "/v1/home/page-settings/discussions/11111111-1111-4111-8111-111111111111",
+    { action: "hide" },
+  );
+  assert.equal(hidden.status, 200, JSON.stringify(hidden.body.error));
+  assert.equal(await welcome(), "Welcome to Installer Academy");
 });
 
 await flow.close();

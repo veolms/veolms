@@ -1,3 +1,4 @@
+import { useBrand } from "../store/academyBrand";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { TEAM_TITLE_MAX_LENGTH } from "@veolms/contracts";
 import { useState } from "react";
@@ -43,6 +44,7 @@ export function PersonTitleEditor({
   onSaved: (title: string | null) => void;
   onToast: (message: string) => void;
 }) {
+  useBrand();
   const allowed = useCanSetTitles();
   const save = useSetTeamMemberTitle();
   const [draft, setDraft] = useState<string | null>(null);

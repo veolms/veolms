@@ -1,10 +1,9 @@
-import { academyName } from "../store/academyBrand";
 import { useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { EditorCard } from "./EditorCard";
-import { embeddedPagePath } from "./editorLink";
+import { editorExtensionFor, embeddedPagePath } from "./editorLink";
 
 /**
  * The one address the extension's panel loads (`/editor/frame?embed=editor&
@@ -27,7 +26,7 @@ export function EditorFramePage() {
     return (
       <EditorCard
         title="This page cannot open here"
-        note={`Open it again from the ${academyName()} view in your editor.`}
+        note={`Open it again from the ${editorExtensionFor(window.location.origin).name} view in your editor.`}
       />
     );
 

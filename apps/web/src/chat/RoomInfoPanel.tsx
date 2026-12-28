@@ -1,3 +1,4 @@
+import { useBrand } from "../store/academyBrand";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CameraIcon as Camera } from "@phosphor-icons/react/Camera";
 import { ImageSquareIcon as ImageSquare } from "@phosphor-icons/react/ImageSquare";
@@ -149,6 +150,7 @@ export function RoomInfoPanel({
   /** Opens the chat's media viewer at this file (WhatsApp), not a tab. */
   onOpenMedia: (url: string) => void;
 }) {
+  useBrand();
   const client = useQueryClient();
   const navigate = useNavigate();
   const [view, setView] = useState<"info" | "reports" | "restricted" | "add">(

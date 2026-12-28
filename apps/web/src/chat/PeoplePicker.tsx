@@ -1,3 +1,4 @@
+import { useBrand } from "../store/academyBrand";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useState } from "react";
@@ -36,6 +37,7 @@ export function PeoplePicker({
   hideIds?: ReadonlySet<string>;
   onEscape: () => void;
 }) {
+  useBrand();
   const [search, setSearch] = useState("");
   const term = useDebounce(search.trim(), 250);
   const candidates = useChatCandidates(term, true);

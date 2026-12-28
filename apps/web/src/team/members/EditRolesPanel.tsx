@@ -1,3 +1,4 @@
+import { useBrand } from "../../store/academyBrand";
 import { TEAM_TITLE_MAX_LENGTH, type TeamMember } from "@veolms/contracts";
 import { useState, type ReactNode } from "react";
 import { Button } from "../../components/Button";
@@ -73,6 +74,7 @@ export function EditRolesPanel({
   onCancel?: () => void;
   setNotice?: (message: ToastMessage) => void;
 }) {
+  useBrand();
   const savedRoles = idList(member.roles.map((role) => role.id));
   const [roleList, setRoleList] = useFollowing(savedRoles);
   const roleIds = roleList ? roleList.split(" ") : [];

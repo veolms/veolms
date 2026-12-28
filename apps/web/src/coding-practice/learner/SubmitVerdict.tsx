@@ -1,9 +1,11 @@
+import { useBrand } from "../../store/academyBrand";
 import type { ReactNode } from "react";
 import { checkingText, differentText } from "./serverCheck";
 import type { SubmitOutcome } from "./useSubmitWithRetry";
 
 /** The lab's word on a submit: what the server recorded, never the local run. */
 export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
+  useBrand();
   const heading = (text: string, good: boolean | null, detail: ReactNode) => (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 pt-3">
       <h3

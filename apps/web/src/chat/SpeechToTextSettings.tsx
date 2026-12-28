@@ -1,4 +1,4 @@
-import { academyName } from "../store/academyBrand";
+import { useBrand } from "../store/academyBrand";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import {
@@ -36,6 +36,7 @@ export function SpeechToTextSettings({
 }: {
   onToast: (message: string) => void;
 }) {
+  const { name: academy } = useBrand();
   const ids = useId();
   const settings = useChatPlatformSettings();
   const update = useUpdateChatPlatformSettings();
@@ -180,7 +181,7 @@ export function SpeechToTextSettings({
             aria-describedby={`${ids}-term-note`}
             onChange={(event) => setDraft(event.target.value)}
             placeholder={
-              full ? "The list is full" : `e.g. ${academyName()}, BITS Pilani`
+              full ? "The list is full" : `e.g. ${academy}, BITS Pilani`
             }
             className="h-11 min-w-0 flex-1 rounded-xl border border-solid border-(--chat-line) bg-(--chat-panel) px-3 text-[0.95rem] text-(--text) outline-none focus:border-(--accent) disabled:opacity-60"
           />

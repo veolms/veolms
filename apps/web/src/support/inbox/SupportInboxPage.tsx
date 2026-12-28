@@ -1,4 +1,4 @@
-import { academyName } from "../../store/academyBrand";
+import { academyName, useBrand } from "../../store/academyBrand";
 import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
@@ -112,6 +112,7 @@ function SupportInbox({
   kind: SupportTicketKind;
   canManage: boolean;
 }) {
+  useBrand();
   const page = PAGES[kind];
   const { narrow, pageProps } = useNarrowSupportList();
   const [params] = useSearchParams();

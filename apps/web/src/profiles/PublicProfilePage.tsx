@@ -1,4 +1,4 @@
-import { academyName } from "../store/academyBrand";
+import { academyName, useBrand } from "../store/academyBrand";
 import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
@@ -129,6 +129,7 @@ export function PublicProfilePage({
   username,
   onNavigateBack,
 }: PublicProfilePageProps) {
+  useBrand();
   const navigateTo = useContext(ProfileNavigationContext);
   const {
     data: profile,

@@ -1,4 +1,3 @@
-import { academyName } from "../../store/academyBrand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useNativeBridge } from "@veolms/react-webview-bridge";
@@ -29,10 +28,13 @@ import {
   useCodingPractice,
 } from "../../services/coding-practice";
 import { EditorCard } from "../EditorCard";
+import { editorExtensionFor } from "../editorLink";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+/** The view in the editor is the extension's, whatever the academy is called. */
+const viewName = () => editorExtensionFor(window.location.origin).name;
 const openFromEditor = () =>
-  `Open this page from the ${academyName()} view in your editor.`;
+  `Open this page from the ${viewName()} view in your editor.`;
 const HAIRLINE = "border-[color-mix(in_srgb,var(--text)_9%,transparent)]";
 
 /**
@@ -52,7 +54,7 @@ export function LabRunPage() {
     return (
       <EditorCard
         title="This page needs a lab"
-        note={`Open a lab from the editor's ${academyName()} view.`}
+        note={`Open a lab from the editor's ${viewName()} view.`}
       />
     );
   if (practice.isPending)

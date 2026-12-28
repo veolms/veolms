@@ -1,4 +1,4 @@
-import { academyName } from "../store/academyBrand";
+import { useBrand } from "../store/academyBrand";
 import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { useState } from "react";
 
@@ -31,6 +31,7 @@ export function ChatNotificationsCard({
   show: boolean;
   onNotice?: (message: string) => void;
 }) {
+  const { name: academy } = useBrand();
   const me = useCurrentUser();
   const chat = useChatNotifications(me.data?.id);
   const [hidden, setHidden] = useState(snoozed);
@@ -64,8 +65,8 @@ export function ChatNotificationsCard({
         aria-hidden="true"
       />
       <p className="m-0 min-w-48 flex-1 text-[13px] leading-snug text-(--text)">
-        Get replies and live classes on this device, even when {academyName()}{" "}
-        is closed.
+        Get replies and live classes on this device, even when {academy} is
+        closed.
       </p>
       <div className="ml-auto flex gap-1">
         <button

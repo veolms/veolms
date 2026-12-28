@@ -1,3 +1,4 @@
+import { useBrand } from "../store/academyBrand";
 import { ArchiveIcon as Archive } from "@phosphor-icons/react/Archive";
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { BellSlashIcon as BellSlash } from "@phosphor-icons/react/BellSlash";
@@ -147,6 +148,7 @@ export function ChatList({
   onShowShortcuts: () => void;
   onToast: (message: string) => void;
 }) {
+  useBrand();
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const assistant = useAssistantInfo();
@@ -1034,6 +1036,7 @@ function NewChatPanel({
   onStartDirect: (person: DraftChatPerson) => void;
   onNewGroup: () => void;
 }) {
+  useBrand();
   const canManageChat = useCapabilities().can("chat.manage");
   const [search, setSearch] = useState("");
   const assistant = useAssistantInfo();

@@ -1,4 +1,4 @@
-import { academyName } from "../store/academyBrand";
+import { academyName, useBrand } from "../store/academyBrand";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
 import { useEffect } from "react";
@@ -25,6 +25,7 @@ export function ChatHeading({
   side: Side;
   withWhatsApp: boolean;
 }) {
+  useBrand();
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">
       {/* Both titles take their room, so the switch stays where it was. */}
@@ -54,6 +55,7 @@ export function ChatHeading({
 
 /** Off: our own chats. On: WhatsApp. Both icons show, so it says which. */
 function WhatsAppSwitch({ on }: { on: boolean }) {
+  useBrand();
   const navigate = useNavigate();
   const unread = useWhatsAppUnreadChats(true);
   const waiting = on ? 0 : unread;

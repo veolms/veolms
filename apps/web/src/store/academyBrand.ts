@@ -32,7 +32,11 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-/** For what is drawn: follows a change, and hydrates with the built page's. */
+/**
+ * For what is drawn: follows a change, and hydrates with the built page's.
+ * Called for the change alone where the words come from a helper that reads
+ * `academyName()`, such as `teamBadge()`.
+ */
 export function useBrand(): PublicAcademyBrand {
   return useSyncExternalStore(
     subscribe,

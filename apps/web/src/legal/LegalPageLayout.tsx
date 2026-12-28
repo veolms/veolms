@@ -124,11 +124,11 @@ function BackButton() {
   const { key } = useLocation();
   const cameFromApp = key !== "default";
   const { name } = useBrand();
-  const className = `inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-(--border-strong,var(--border)) bg-(--surface) text-sm font-semibold text-(--text) no-underline transition-colors hover:bg-(--hover) sm:w-auto sm:pr-4 sm:pl-3 ${FOCUS_RING}`;
+  const className = `inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-(--border-strong,var(--border)) bg-(--surface) text-sm font-semibold text-(--text) no-underline transition-colors hover:bg-(--hover) sm:w-auto sm:max-w-64 sm:pr-4 sm:pl-3 ${FOCUS_RING}`;
   const content = (
     <>
-      <ArrowLeft className="size-4.5" weight="bold" />
-      <span className="hidden sm:inline">
+      <ArrowLeft className="size-4.5 shrink-0" weight="bold" />
+      <span className="hidden truncate sm:inline">
         {cameFromApp ? "Back" : `Back to ${name}`}
       </span>
     </>

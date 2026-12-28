@@ -293,8 +293,12 @@ function signature(
     });
   }
   goldRule(doc, 593, 782, 506, 1.2);
-  doc.font(SANS_BOLD).fillColor("#FFFFFF");
-  if (!assets.covers(SANS_BOLD, academyName)) doc.font(FALLBACK);
+  const font = [SANS_BOLD, FALLBACK].find((file) =>
+    assets.covers(file, academyName),
+  );
+  // Left out, never empty boxes, in an alphabet the fonts do not have.
+  if (!font) return;
+  doc.font(font).fillColor("#FFFFFF");
   doc.fontSize(fit(doc, academyName, 14, 189));
   text(doc, academyName, 688 - widthOf(doc, academyName) / 2, 527.3);
 }

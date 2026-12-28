@@ -1,3 +1,4 @@
+import { useBrand } from "../store/academyBrand";
 import { AtIcon as At } from "@phosphor-icons/react/At";
 import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
@@ -69,6 +70,7 @@ export function PersonCard({
   onClose: () => void;
   onToast: (message: string) => void;
 }) {
+  useBrand();
   const navigate = useNavigate();
   const card = useChatPersonCard(person.id);
   const assistant = useAssistantInfo(Boolean(person.id));

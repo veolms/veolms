@@ -1,4 +1,4 @@
-import { academyName } from "../store/academyBrand";
+import { academyName, useBrand } from "../store/academyBrand";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
@@ -28,11 +28,12 @@ function withOrigin(path: string): string {
   }
   const from = `${window.location.pathname}${window.location.search}`;
   if (from.startsWith("/support")) return path;
-  const suffix = academyName();
-  const label = document.title
-    .replace(suffix, "")
-    .replace(/\s*[·|-]\s*$/u, "")
-    .trim();
+  // Only the "· <academy>" at the end: the page's own words may hold the name.
+  const { title } = document;
+  const page = title.endsWith(academyName())
+    ? title.slice(0, -academyName().length).trimEnd()
+    : "";
+  const label = /[·|-]$/u.test(page) ? page.slice(0, -1).trim() : title.trim();
   const params = new URLSearchParams({ from });
   if (label) params.set("fromLabel", label);
   return `${path}&${params.toString()}`;
@@ -116,6 +117,7 @@ export function ProfileHelpScreen({
   onBack: () => void;
   onNavigate: (event: MouseEvent<HTMLAnchorElement>, path: string) => void;
 }) {
+  useBrand();
   // Drawn again when the page changes, so each link names the page it is
   // opened from, a new tab or a copied link included.
   useLocation();

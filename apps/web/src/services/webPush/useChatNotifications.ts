@@ -1,4 +1,4 @@
-import { academyName } from "../../store/academyBrand";
+import { academyName, useBrand } from "../../store/academyBrand";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useChatPrefs } from "../../store/chatPrefs.store";
@@ -37,6 +37,7 @@ function loadWebPush() {
 
 /** `userId`: the signed-in account (subscriptions are saved for it). */
 export function useChatNotifications(userId: string | null | undefined) {
+  useBrand();
   const prefs = useChatPrefs();
   const [permission, setPermission] =
     useState<ChatNotificationPermission>(readPermission);

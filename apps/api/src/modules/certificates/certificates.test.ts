@@ -116,4 +116,11 @@ void test("a certificate is drawn as a PDF, the same each time", async () => {
   assert.ok(first.length > 50_000 && first.length < 600_000, `${first.length}`);
   const second = await renderCertificatePdf(input);
   assert.equal(second.length, first.length);
+
+  // An academy name in an alphabet no font has is left out, not drawn as boxes.
+  const drawnFor = async (academyName: string) =>
+    (await renderCertificatePdf(input, { kind: "builtin", academyName }))
+      .length;
+  assert.notEqual(await drawnFor("Sunrise"), await drawnFor("Sunrise Academy"));
+  assert.equal(await drawnFor("学堂"), await drawnFor("学堂学堂学堂"));
 });

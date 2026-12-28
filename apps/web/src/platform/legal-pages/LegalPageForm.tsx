@@ -74,8 +74,6 @@ export function LegalPageForm({
   unsavedRef: RefObject<boolean>;
   setNotice?: (message: string) => void;
 }) {
-  // Fixed while the form is open, so a rename elsewhere cannot replace typing.
-  const [unsavedStart] = useState(builtIn);
   const savedDraft = useMemo<Draft | null>(
     () =>
       saved
@@ -94,7 +92,7 @@ export function LegalPageForm({
     <LegalPageDraftForm
       slug={slug}
       name={name}
-      start={savedDraft ?? unsavedStart}
+      start={savedDraft ?? builtIn}
       saved={saved}
       unsavedRef={unsavedRef}
       setNotice={setNotice}
@@ -124,8 +122,10 @@ function LegalPageDraftForm({
   const save = useSaveLegalPage();
 
   // A save moves the starting point: what was typed while it ran stays, as
-  // unsaved text on top of it. A reset replaces everything.
+  // unsaved text on top of it. A reset replaces everything. The built-in text
+  // follows the academy's name until something is typed.
   const [draftStart, setDraftStart] = useState(start);
+  const [wasSaved, setWasSaved] = useState(saved !== null);
   // When the text this draft was written on was saved: only a save from here
   // moves it on, another admin's does not.
   const [basedOn, setBasedOn] = useState(saved?.updatedAt ?? null);
@@ -133,7 +133,8 @@ function LegalPageDraftForm({
   const saving = checking || save.isPending;
   if (draftStart !== start) {
     setDraftStart(start);
-    if (!saved || sameDraft(draft, draftStart)) {
+    setWasSaved(saved !== null);
+    if ((wasSaved && !saved) || sameDraft(draft, draftStart)) {
       setDraft(start);
       setBasedOn(saved?.updatedAt ?? null);
     }

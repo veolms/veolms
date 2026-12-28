@@ -4,6 +4,7 @@ import {
   HOME_PAGE_DISCUSSION_COUNT,
   HOME_PAGE_MAX_HIDDEN_DISCUSSIONS,
   HOME_PAGE_MAX_PINNED_DISCUSSIONS,
+  homePageHeroSchema,
   homePageSettingsSchema,
   type CourseSummary,
   type GuestHomePageResponse,
@@ -152,7 +153,7 @@ export function createHomePageService({
     try {
       saved = await database.transaction().execute(async (transaction) => {
         await lockHomePageSettings(transaction);
-        const stored = toStored(await findHomePageSettings(transaction));
+        const stored = await storedSettings(transaction);
         const settings = await change(stored, transaction);
         const row = await saveHomePageSettings(transaction, {
           settings,
@@ -182,10 +183,8 @@ export function createHomePageService({
   }
 
   function toStored(
-    row: Awaited<ReturnType<typeof findHomePageSettings>>,
+    row: NonNullable<Awaited<ReturnType<typeof findHomePageSettings>>>,
   ): StoredSettings {
-    if (!row) return { settings: DEFAULT_HOME_PAGE_SETTINGS, updatedAt: null };
-
     // A document saved by an older version of the contract falls back to the
     // defaults rather than breaking the public page.
     const parsed = homePageSettingsSchema.safeParse(row.settings);
@@ -194,28 +193,38 @@ export function createHomePageService({
       : { settings: DEFAULT_HOME_PAGE_SETTINGS, updatedAt: null };
   }
 
+  async function storedSettings(
+    executor: Kysely<Database>,
+  ): Promise<StoredSettings> {
+    const row = await findHomePageSettings(executor);
+    return row ? toStored(row) : await unsavedSettings(executor);
+  }
+
   async function readSettings(): Promise<StoredSettings> {
     try {
-      const row = await findHomePageSettings(database);
-      return row ? toStored(row) : await unsavedSettings();
+      return await storedSettings(database);
     } catch (error) {
       // Until the settings migration has run there is nothing to read; the
       // public home page must keep working on the defaults.
       if (!isMissingHomePageSettingsTable(error)) throw error;
-      return await unsavedSettings();
+      return await unsavedSettings(database);
     }
   }
 
   /** The defaults, welcoming visitors to this academy by name. */
-  async function unsavedSettings(): Promise<StoredSettings> {
-    const academy = await getAcademyRow(database);
+  async function unsavedSettings(
+    executor: Kysely<Database>,
+  ): Promise<StoredSettings> {
+    const academy = await getAcademyRow(executor);
     const name = academy?.name.trim() || config.ACADEMY_NAME;
-    const { settings } = toStored(null);
+    const { hero } = DEFAULT_HOME_PAGE_SETTINGS;
+    const welcome = `Welcome to ${name}`;
+    // A name too long for the line leaves the plain "Welcome", not half a name.
+    const eyebrow = homePageHeroSchema.shape.eyebrow.safeParse(welcome).success
+      ? welcome
+      : hero.eyebrow;
     return {
-      settings: {
-        ...settings,
-        hero: { ...settings.hero, eyebrow: `Welcome to ${name}`.slice(0, 60) },
-      },
+      settings: { ...DEFAULT_HOME_PAGE_SETTINGS, hero: { ...hero, eyebrow } },
       updatedAt: null,
     };
   }

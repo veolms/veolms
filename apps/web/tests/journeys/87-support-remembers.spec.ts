@@ -4,6 +4,7 @@
  * menu. A report about a page never carries what was typed in its search.
  */
 import type { Page } from "@playwright/test";
+import type { PublicPlatformSettingsResponse } from "@veolms/contracts";
 
 import { PORTS } from "./support/ports";
 import { expect, test, type Academy } from "./support/test";
@@ -1147,4 +1148,26 @@ test("an old link with the whole report id still opens that report", async ({
   await expect(
     panel.getByRole("heading", { name: "Remember the dark theme" }),
   ).toBeVisible();
+});
+
+test("a report names the page it is about, also where the page's own title holds the academy's name", async ({
+  page,
+  academy,
+}) => {
+  await page.route(/\/platform\/public-settings(?:\?|$)/u, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      data: PublicPlatformSettingsResponse;
+    };
+    if (body.data.academy) body.data.academy.name = "Set";
+    await route.fulfill({ response, json: body });
+  });
+  await academy.signedInLearner("reporter");
+  await page.goto("/settings");
+  await expect(page).toHaveTitle("Settings · Set");
+
+  await page.getByRole("button", { name: /Open profile menu$/u }).click();
+  await page.getByRole("menuitem", { name: "Help and feedback" }).click();
+  await page.getByRole("menuitem", { name: "Report a problem" }).click();
+  await expect(page).toHaveURL(/[?&]fromLabel=Settings(?:&|$)/u);
 });

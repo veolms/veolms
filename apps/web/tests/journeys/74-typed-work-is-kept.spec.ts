@@ -3,12 +3,14 @@
  * with its own report and stays internal, also one the server refused, and
  * unsaved text of a legal page is asked about before another page takes its
  * place, stays when it was typed while a save ran, and never replaces what
- * another admin saved meanwhile without asking.
+ * another admin saved meanwhile without asking. A text nobody touched follows
+ * the academy's name; a typed one stays.
  */
 import type { BrowserContext, Page } from "@playwright/test";
 import type {
   CreateSupportTicketResponse,
   LegalPagesResponse,
+  PublicPlatformSettingsResponse,
 } from "@veolms/contracts";
 import { PORTS, WEB_URL } from "./support/ports";
 import { expect, test, type Academy } from "./support/test";
@@ -264,6 +266,52 @@ test("unsaved text of a legal page is asked about first", async ({
   await pick();
   await question.getByRole("button", { name: "Leave" }).click();
   await expect(heading).not.toHaveValue("A heading nobody saved");
+});
+
+test("a legal page's built-in text follows the academy's name until it is typed on", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  // The name arrives late, as after a rename the built pages do not know yet.
+  const newName = "Long name ".repeat(12).trim();
+  let release = () => {};
+  let held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/platform\/public-settings(?:\?|$)/u, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      data: PublicPlatformSettingsResponse;
+    };
+    body.data.academy = {
+      logoUrl: null,
+      supportEmail: null,
+      ...body.data.academy,
+      name: newName,
+    };
+    await held;
+    await route.fulfill({ response, json: body });
+  });
+  const title = page.getByRole("textbox", { name: "Page title" });
+  const description = page.getByRole("textbox", { name: "Meta description" });
+  const heading = page.getByRole("textbox", { name: /^Heading/u });
+
+  await page.goto("/platform/legal");
+  await expect(title).toHaveValue(/ · /u, { timeout: 60_000 });
+  release();
+  await expect(description).toHaveValue(new RegExp(newName, "u"));
+  // Too long for a title the page could be saved with: left out.
+  await expect(title).toHaveValue("Refund & Cancellation Policy");
+
+  held = new Promise<void>((resolve) => (release = resolve));
+  await page.reload();
+  await heading.fill("Typed before the name came");
+  const before = await description.inputValue();
+  const arrived = page.waitForResponse(/\/platform\/public-settings(?:\?|$)/u);
+  release();
+  await arrived;
+  await expect(page.getByText(newName).first()).toBeAttached();
+  await expect(heading).toHaveValue("Typed before the name came");
+  await expect(description).toHaveValue(before);
 });
 
 test("legal page text typed while a save runs is kept, and a reset replaces it", async ({

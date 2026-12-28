@@ -1,3 +1,4 @@
+import { useBrand } from "../store/academyBrand";
 import { ArchiveIcon as Archive } from "@phosphor-icons/react/Archive";
 import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { BellSlashIcon as BellSlash } from "@phosphor-icons/react/BellSlash";
@@ -209,6 +210,7 @@ export function Conversation({
   pendingDropFiles?: { files: File[]; token: number } | null;
   onConsumePendingDropFiles?: () => void;
 }) {
+  useBrand();
   const client = useQueryClient();
   const thread = useChatThread(room.id);
   // The chat assistant's own chat: its cards, header and welcome.

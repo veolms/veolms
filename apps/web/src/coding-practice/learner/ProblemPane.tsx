@@ -1,3 +1,4 @@
+import { useBrand } from "../../store/academyBrand";
 import { useState, type ReactNode } from "react";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { BookOpenTextIcon as BookOpenText } from "@phosphor-icons/react/BookOpenText";
@@ -318,6 +319,7 @@ function SubmissionDetail({
   onBack: () => void;
   onLoadCode: (files: CodingFile[]) => void;
 }) {
+  useBrand();
   const names = new Map(
     (lesson.exercise.tests.format === "cases"
       ? lesson.exercise.tests.cases
@@ -426,6 +428,7 @@ function SubmissionsList({
   lesson: CodingLesson;
   onLoadCode: (files: CodingFile[]) => void;
 }) {
+  useBrand();
   const submissions = useCodingSubmissions(lesson.assignment.id);
   const [openId, setOpenId] = useState<string | null>(null);
   if (submissions.isLoading)
@@ -519,6 +522,7 @@ export interface SubmitResult {
 }
 
 function ResultPanel({ result }: { result: SubmitResult | null }) {
+  useBrand();
   if (!result)
     return (
       <p className="text-sm text-(--muted)">Submit to see your result here.</p>

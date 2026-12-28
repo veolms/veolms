@@ -1,4 +1,4 @@
-import { academyName } from "../store/academyBrand";
+import { useBrand } from "../store/academyBrand";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
@@ -80,6 +80,7 @@ function MessageItem({
   message: SupportMessage;
   viewerIsStaff: boolean;
 }) {
+  const { name: academy } = useBrand();
   const fromTeam = message.authorRole === "staff";
   // Staff see who in the team wrote it; the learner sees a team member's
   // name with the team badge.
@@ -109,7 +110,7 @@ function MessageItem({
           {fromTeam ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-(--accent)/14 px-2 py-0.5 text-[0.68rem] font-bold tracking-wide text-(--accent-ink,var(--accent)) uppercase">
               <SealCheck size={12} weight="fill" aria-hidden="true" />
-              {academyName()} team
+              {academy} team
             </span>
           ) : null}
           {message.internal ? (

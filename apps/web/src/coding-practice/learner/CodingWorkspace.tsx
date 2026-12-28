@@ -1,3 +1,4 @@
+import { useBrand } from "../../store/academyBrand";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import {
@@ -1166,6 +1167,7 @@ function OutcomeBar({
   onContinue?: () => void;
   onReload: () => void;
 }) {
+  useBrand();
   if (!outcome) return null;
   const base = `flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2.5 text-sm sm:px-5 ${HAIRLINE}`;
   if (outcome.kind === "passed") {

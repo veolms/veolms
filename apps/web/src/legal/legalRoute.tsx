@@ -1,4 +1,4 @@
-import type { LegalPageContent } from "@veolms/contracts";
+import type { LEGAL_PAGE_LIMITS, LegalPageContent } from "@veolms/contracts";
 import { useMemo } from "react";
 import { useRouteLoaderData } from "react-router";
 import type { AcademyStaticPageData } from "../routes/academyStaticPageData";
@@ -6,6 +6,9 @@ import { legalDocumentFromPage } from "./legalMarkdown";
 import { LegalPageLayout } from "./LegalPageLayout";
 import { LEGAL_PAGES, type LegalPagePath } from "./legalPages";
 import { academyName, useBrand } from "../store/academyBrand";
+
+/** The contract's limit, by type only: these public pages do not load zod. */
+const TITLE_LIMIT: (typeof LEGAL_PAGE_LIMITS)["title"] = 120;
 
 /** What a page says until an administrator saves its text. */
 export function unpublishedPage(
@@ -15,8 +18,10 @@ export function unpublishedPage(
   const { title } = LEGAL_PAGES.find((page) => page.path === path)!;
   // The name is plain text, not Markdown.
   const plainName = name.replace(/[\\`*_~#<>&|[\]]/gu, "\\$&");
+  const fullTitle = `${title} · ${name}`;
   return {
-    title: `${title} · ${name}`,
+    // A long academy name must not make a title that cannot be saved.
+    title: fullTitle.length <= TITLE_LIMIT ? fullTitle : title,
     description: `${title} of ${name}.`,
     heading: title,
     effective: "",

@@ -1,3 +1,4 @@
+import { useBrand } from "../store/academyBrand";
 import { ArrowBendUpLeftIcon as ArrowBendUpLeft } from "@phosphor-icons/react/ArrowBendUpLeft";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
@@ -215,6 +216,7 @@ export const MessageBubble = memo(function MessageBubble({
   onJumpTo,
   onFollow,
 }: MessageBubbleProps) {
+  useBrand();
   const [menuOpen, setMenuOpen] = useState(false);
   const { shown: shownBody, collapsed, expand } = useFoldedText(message.body);
   const bigEmoji = emojiOnlyCount(message.body);

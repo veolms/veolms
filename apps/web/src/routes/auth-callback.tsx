@@ -1,4 +1,4 @@
-import { academyName } from "../store/academyBrand";
+import { academyName, useBrand } from "../store/academyBrand";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AuthProgress } from "../auth/AuthProgress";
@@ -27,6 +27,7 @@ export function meta() {
 }
 
 export default function AuthCallbackRoute() {
+  const { name: academy } = useBrand();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const oauthLoginMutation = useOauthLogin();
@@ -122,7 +123,7 @@ export default function AuthCallbackRoute() {
         <AuthProgress
           detail="You can close this window if it stays open."
           finished
-          title={`Continuing in ${academyName()}`}
+          title={`Continuing in ${academy}`}
         />
       </section>
     );

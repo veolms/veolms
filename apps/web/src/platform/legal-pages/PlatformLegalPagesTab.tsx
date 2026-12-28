@@ -5,7 +5,7 @@ import {
   type LegalPage,
   type LegalPageSlug,
 } from "@veolms/contracts";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { LEGAL_PAGES } from "../../legal/legalPages";
 import { useLegalPages } from "../../services/legal-pages";
 import { SETTINGS_SELECT_TRIGGER } from "../../settings/SettingsControls";
@@ -35,6 +35,10 @@ export function PlatformLegalPagesTab({
   const query = useLegalPages();
   const [slug, setSlug] = useState<LegalPageSlug>("policies");
   const unsavedRef = useRef(false);
+  const builtIn = useMemo(
+    () => unpublishedPage(`/${slug}`, brandName),
+    [slug, brandName],
+  );
   const choosePage = (next: LegalPageSlug) => {
     if (next === slug) return;
     if (!unsavedRef.current) {
@@ -98,7 +102,7 @@ export function PlatformLegalPagesTab({
             key={slug}
             slug={slug}
             name={pageName(slug)}
-            builtIn={unpublishedPage(`/${slug}`, brandName)}
+            builtIn={builtIn}
             saved={saved.get(slug) ?? null}
             unsavedRef={unsavedRef}
             setNotice={setNotice}

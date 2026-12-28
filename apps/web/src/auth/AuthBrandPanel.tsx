@@ -7,5 +7,8 @@ export interface AuthBrandMarkProps {
 export function AuthBrandMark({
   className = "auth-card__brand",
 }: AuthBrandMarkProps) {
-  return <AcademyLogo className={className} />;
+  return (
+    // A long name stays clear of the dialog's close button.
+    <AcademyLogo className={`${className} [&_.academy-name]:pr-8`} />
+  );
 }

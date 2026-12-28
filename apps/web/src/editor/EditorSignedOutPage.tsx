@@ -1,4 +1,4 @@
-import { academyName } from "../store/academyBrand";
+import { useBrand } from "../store/academyBrand";
 import { EditorCard } from "./EditorCard";
 import { editorExtensionFor } from "./editorLink";
 
@@ -8,11 +8,12 @@ import { editorExtensionFor } from "./editorLink";
  * stay, so the learner signs in again from the extension.
  */
 export function EditorSignedOutPage() {
+  const { name: academy } = useBrand();
   const extensionName = editorExtensionFor(window.location.origin).name;
   return (
     <EditorCard
       title="You are signed out"
-      note={`You are signed out of ${academyName()} in the editor. Please sign in again from the ${extensionName} panel in your editor.`}
+      note={`You are signed out of ${academy} in the editor. Please sign in again from the ${extensionName} panel in your editor.`}
     />
   );
 }

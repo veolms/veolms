@@ -1,4 +1,4 @@
-import { academyName } from "../store/academyBrand";
+import { useBrand } from "../store/academyBrand";
 import { editorSignInStateSchema } from "@veolms/contracts";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -26,6 +26,7 @@ import {
  * known one is the only button, until "Use another editor".
  */
 export function EditorConnectPage() {
+  const { name: academy } = useBrand();
   const navigate = useNavigate();
   const location = useLocation();
   const currentUser = useCurrentUser();
@@ -91,7 +92,7 @@ export function EditorConnectPage() {
 
   return (
     <EditorCard
-      title={`Connect ${cameFrom?.name ?? EDITORS.map(({ name }) => name).join(" or ")} to ${academyName()}?`}
+      title={`Connect ${cameFrom?.name ?? EDITORS.map(({ name }) => name).join(" or ")} to ${academy}?`}
       note={`The ${extensionName} extension will be signed in as you and can open your courses in the editor. It is signed out by "Sign out all other devices" on the website and by Sign out inside the extension.`}
     >
       <div className="flex flex-wrap justify-center gap-3">

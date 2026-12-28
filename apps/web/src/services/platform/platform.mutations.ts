@@ -59,8 +59,14 @@ export function useUpdatePlatformSettings() {
       const { appearance, security, learning } = saved.settings;
       queryClient.setQueryData<PublicPlatformSettingsResponse>(
         platformKeys.publicSettings(),
-        { appearance, security, learning },
+        (current) => ({ ...current, appearance, security, learning }),
       );
+      // The support address every page shows is the invoices' one.
+      if (changes.invoice) {
+        void queryClient.invalidateQueries({
+          queryKey: platformKeys.publicSettings(),
+        });
+      }
       if (changes.security?.requireVerifiedPhoneForEnrollment !== undefined) {
         void queryClient.invalidateQueries({ queryKey: authKeys.config() });
       }
