@@ -423,6 +423,10 @@ describe("request session: a try with no web server", () => {
     );
     await t.s.tryIt("A", undefined, async () => assert.fail("refused"));
     assert.match(t.s.view("A", call).result!.words, /too much/);
+    // A pasted full address is kept in the box, and the reason is about that.
+    t.s.draft("B", { ...typed, path: "http://localhost:3000/health" });
+    await t.s.tryIt("B", undefined, async () => assert.fail("refused"));
+    assert.match(t.s.view("B", call).result!.words, /Start the address with/);
   });
 
   it("a result that comes after an account change is dropped", async () => {

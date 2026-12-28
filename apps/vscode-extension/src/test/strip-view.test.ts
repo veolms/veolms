@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 
 import { id } from "../flavour.ts";
+import { TRY_CHILD } from "./try-child-source.ts";
 
 import type { StripDeps } from "../strip-view.ts";
 
@@ -240,6 +241,8 @@ async function panel(
     log: (line: string) => void logged.push(line),
     saveFiles: async () => {},
     listed: () => {},
+    fetchSuite: async () => false,
+    tryChild: TRY_CHILD,
     ...over,
   } as unknown as StripDeps);
   strip.register();
@@ -1026,6 +1029,44 @@ test("a", () => { expect(twice(2)).toBe(4); });`,
     assert.equal(asked, 1);
     assert.deepEqual(s.order, [`saved ${s.folder}`]);
     await rm(s.folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  it("lists the checks for Testing at start, before the panel is opened, and again for another learner", async () => {
+    const lists: { entry: string; checks: unknown[] }[] = [];
+    const t = await panel([], "node", {
+      listed: (l: (typeof lists)[number]) => void lists.push(l),
+    });
+    await settle();
+    const before = lists.length;
+    assert.ok(before > 0);
+    t.strip.accountChanged();
+    await settle();
+    assert.ok(lists.length > before);
+  });
+
+  it("a lab whose checks are not here empties the list, then gets them", async () => {
+    const lists: string[][] = [];
+    let here = false;
+    const suite = {
+      title: "Sum",
+      statement: "Add.",
+      entry: { file: "index.js" },
+      tests: { format: "script", source: "", tests: [{ id: "a", name: "A" }] },
+      settings: { showHiddenInputs: false },
+      hints: [],
+    };
+    await panel([], "node", {
+      suites: {
+        read: async () => (here ? suite : undefined),
+        readState: async () => undefined,
+      },
+      fetchSuite: async () => (here = true),
+      listed: (l: { checks: { id: string }[] }) =>
+        void lists.push(l.checks.map((c) => c.id)),
+    });
+    for (let i = 0; i < 50 && !lists.at(-1)?.length; i++) await settle();
+    assert.deepEqual(lists[0], []);
+    assert.deepEqual(lists.at(-1), ["a"]);
   });
 
   it("an entry file outside the lab's folder is refused with a note", async () => {

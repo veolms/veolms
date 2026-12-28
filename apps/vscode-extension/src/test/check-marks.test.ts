@@ -18,14 +18,18 @@ function setup() {
   const calls = {
     items: [] as Parameters<MarksPort["items"]>[0][],
     finish: [] as Parameters<MarksPort["finish"]>[0][],
-    blank: [] as boolean[],
+    folders: [] as string[],
+    outdated: [] as string[][],
+    cleared: 0,
   };
   const port: MarksPort = {
-    items: (i, blank) => {
+    items: (i, folder) => {
       calls.items.push(i);
-      calls.blank.push(blank);
+      calls.folders.push(folder);
     },
     finish: (o) => void calls.finish.push(o),
+    outdated: (ids) => void calls.outdated.push(ids),
+    clear: () => void calls.cleared++,
   };
   const marks = createCheckMarks(port);
   const finished = (
@@ -64,37 +68,72 @@ describe("the list before and between runs", () => {
     assert.equal(calls.items.length, 2);
   });
 
-  it("an edit of the lab's code clears the marks, once; other files do not", () => {
+  const some = (over: object = {}) => ({
+    folder,
+    entry: "server.js",
+    files: ["server.js"],
+    showHiddenInputs: false,
+    results: [r({ id: "b" })] as never,
+    ...over,
+  });
+  const file = join(folder, "server.js");
+
+  it("an edit of the lab's code makes the marks old, once; other files do not", () => {
     const { calls, marks, finished } = setup();
     marks.listed(lab);
-    marks.edited(join(folder, "server.js")); // nothing ran yet
-    assert.equal(calls.items.length, 1);
+    marks.edited(file); // nothing ran yet
+    assert.deepEqual(calls.outdated, []);
     finished([{ id: "a" }, { id: "b" }]);
     marks.edited(join("elsewhere", "x.js"));
-    assert.deepEqual(calls.blank, [true, false]);
-    marks.edited(join(folder, "server.js"));
-    marks.edited(join(folder, "server.js"));
-    assert.deepEqual(calls.blank, [true, false, true]);
-    // The same checks, listed again on a redraw, keep what they have.
-    marks.listed(lab);
-    assert.equal(calls.items.length, 3);
+    assert.deepEqual(calls.outdated, []);
+    marks.edited(file);
+    marks.edited(file);
+    assert.deepEqual(calls.outdated, [["a", "b"]]);
+    // The items stay: VS Code's "Rerun" buttons look for them.
+    assert.equal(calls.items.length, 2);
   });
 
-  it("after one check ran alone, an edit clears that one too", () => {
+  it("after one check ran alone, an edit makes only that one old", () => {
     const { calls, marks } = setup();
     marks.listed(lab);
-    marks.finished(
-      {
-        folder,
-        entry: "server.js",
-        files: ["server.js"],
-        showHiddenInputs: false,
-        results: [r({ id: "b" })] as never,
-      },
-      true,
-    );
-    marks.edited(join(folder, "server.js"));
-    assert.deepEqual(calls.blank, [true, true]);
+    marks.finished(some(), true);
+    marks.edited(file);
+    assert.deepEqual(calls.outdated, [["b"]]);
+  });
+
+  it("results for code that was changed while the checks ran are old at once", () => {
+    const { calls, marks } = setup();
+    marks.listed(lab);
+    const edits = marks.edits(folder);
+    marks.edited(file);
+    marks.finished(some({ edits }), true);
+    assert.deepEqual(calls.outdated, [["b"]]);
+    marks.finished(some({ edits: marks.edits(folder) }), true);
+    assert.equal(calls.outdated.length, 1);
+  });
+
+  it("a run that ends when another lab is open leaves that lab's list alone", () => {
+    const { calls, marks } = setup();
+    const other = { ...lab, folder: join("other") };
+    for (const one of [true, false]) {
+      marks.listed(lab);
+      marks.listed(other);
+      const { length } = calls.items;
+      marks.finished(some(), one);
+      assert.equal(calls.items.length, length);
+      assert.equal(calls.finish.length, 0);
+      assert.equal(marks.entryFile(), join("other", "server.js"));
+    }
+  });
+
+  it("another learner finds nothing of the last one's", () => {
+    const { calls, marks, finished } = setup();
+    finished([{ id: "a" }]);
+    marks.clear();
+    assert.equal(calls.cleared, 1);
+    assert.equal(marks.entryFile(), undefined);
+    marks.listed(lab);
+    assert.equal(calls.items.length, 2);
   });
 });
 

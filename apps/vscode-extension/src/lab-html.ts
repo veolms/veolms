@@ -269,9 +269,9 @@ function answerRow(m: LabModel): string {
   const won = passed(m);
   // The same place and size as the button it takes over from: nothing moves.
   if (m.compare?.with === "answer")
-    return `<div class="card">${besideCode(m.compare)}</div>`;
+    return `<div class="card swap">${besideCode(m.compare)}</div>`;
   if (a?.state === "ready")
-    return `<div class="card">${acts(
+    return `<div class="card swap">${acts(
       press(
         'data-type="answer"',
         "btn",
@@ -406,13 +406,13 @@ function replyPart(lines: string[]): string {
     /^(\d{3}) ?(.*?)(?: · (\d+ ms))?$/.exec(first) ?? [];
   if (!code)
     return first
-      ? `<div class="card"><div class="name">${svg("fail", 26, "fail")}<span>${esc(first)}</span></div>${text ? `<div class="out" id="reply">${esc(text)}</div>` : ""}</div>`
+      ? `<div class="card" id="result"><div class="name">${svg("fail", 26, "fail")}<span>${esc(first)}</span></div>${text ? `<div class="out" id="reply">${esc(text)}</div>` : ""}</div>`
       : "";
   const shown =
     text.length > REPLY_SHOWN
       ? `${text.slice(0, REPLY_SHOWN)}\n(Showing the first ${REPLY_SHOWN} characters.)`
       : text;
-  return `<div class="card"><h3>Your server replied</h3><p class="status"><b class="${Number(code) < 400 ? "pass" : "now"}">${esc(`${code} ${name}`)}</b><span>${ms}</span></p><div class="out" id="reply">${valueLines(shown || "(an empty reply)")}</div></div>`;
+  return `<div class="card" id="result"><h3>Your server replied</h3><p class="status"><b class="${Number(code) < 400 ? "pass" : "now"}">${esc(`${code} ${name}`)}</b><span>${ms}</span></p><div class="out" id="reply">${valueLines(shown || "(an empty reply)")}</div></div>`;
 }
 
 /** What a try gave, in a lab with no web server. */
@@ -430,7 +430,7 @@ function resultPart(r: TryResult | undefined): string {
   const words = r.ok
     ? `<h3>${esc(r.words)}</h3>`
     : `<div class="name">${svg("fail", 26, "fail")}<span>${esc(r.words)}</span></div>`;
-  return `<div class="card">${words}${status}${value ? `<div class="out" id="reply">${valueLines(shown)}</div>` : ""}${r.note ? `<p>${esc(r.note)}</p>` : ""}${printedPart(r.printed)}</div>`;
+  return `<div class="card" id="result">${words}${status}${value ? `<div class="out" id="reply">${valueLines(shown)}</div>` : ""}${r.note ? `<p>${esc(r.note)}</p>` : ""}${printedPart(r.printed)}</div>`;
 }
 
 /** The kind of request, the address and, where one is sent, the body. */
@@ -463,7 +463,7 @@ function tryPane(r: NonNullable<LabModel["request"]>): string {
     lab.kind === "request"
       ? `${title("Send a request")}<p class="sec">Send your function any request and see what it returns. ${NO_TRY}</p>${requestBoxes(r, "Address", lab.body)}${go("send", "Send")}`
       : lab.kind === "program"
-        ? `${title("Try your program")}<p class="sec">Type the command as you would in a terminal, and see what your program prints. ${NO_TRY}</p><label class="f">Command<input class="i" id="code" value="${esc(text)}" spellcheck="false"></label>${go("play", "Try it")}`
+        ? `${title("Try your program")}<p class="sec">Type the command as you would in a terminal, and see what your program prints.${/^\w+=/.test(lab.example) ? " Settings go in front, as in the example. That works here on every computer." : ""} ${NO_TRY}</p><label class="f">Command<input class="i" id="code" value="${esc(text)}" spellcheck="false"></label>${go("play", "Try it")}`
         : `${title("Try your code")}<p class="sec">Change the values to your own and see what your code returns. ${NO_TRY}</p><label class="f">Code to run<textarea class="i" id="code" rows="${rows}" spellcheck="false">${esc(text)}</textarea></label>${go("play", "Try it")}`;
   const { result } = r;
   const said = result

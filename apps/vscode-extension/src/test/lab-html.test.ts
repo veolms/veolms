@@ -918,6 +918,15 @@ describe("lab html: Try it without a web server", () => {
       }),
       /<input[^>]*id="code" value="node index\.js &quot;a&quot;"/,
     );
+    const settings = /Settings go in front/;
+    assert.match(
+      tried({ lab: { kind: "program", example: "PORT=4000 node index.js" } }),
+      settings,
+    );
+    assert.doesNotMatch(
+      tried({ lab: { kind: "program", example: "node index.js" } }),
+      settings,
+    );
     assert.match(
       button(tried({ lab: call, busy: true }), 'id="send"'),
       /disabled[^]*Running…/,

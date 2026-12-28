@@ -26,9 +26,13 @@ export interface Outcome {
 
 /** The editor side, so the logic runs without vscode: Testing view items and results. */
 export interface MarksPort {
-  /** `blank`: with no marks, also where the same checks had some. */
-  items(items: MarkItem[], blank: boolean): void;
+  /** The checks of the lab in this folder. A check that was listed before keeps its mark. */
+  items(items: MarkItem[], folder: string): void;
   finish(outcomes: Outcome[]): void;
+  /** These checks have marks for older code: they stay, and say so. */
+  outdated(ids: string[]): void;
+  /** An empty list, with every mark gone for good. */
+  clear(): void;
 }
 
 export interface FinishedRun {
@@ -40,6 +44,8 @@ export interface FinishedRun {
   entryLine?: number;
   showHiddenInputs: boolean;
   results: CheckResult[];
+  /** `edits()` as it was when the files were read. */
+  edits?: number;
 }
 
 const HIDDEN = "Hidden check failed.";
@@ -55,11 +61,16 @@ function noteText(r: CheckResult, row: CheckRow): string {
 }
 
 export function createCheckMarks(port: MarksPort) {
-  let entryFile: string | undefined;
   /** What the list holds now. */
-  let shown: { lab: string; folder: string; items: MarkItem[] } | undefined;
-  /** Some check has a mark. */
-  let marked = false;
+  let shown: { lab: string; folder: string; entryFile: string } | undefined;
+  /** The checks with a mark for the code as it is. */
+  const marked = new Set<string>();
+  /** How often each lab's code was changed in this window. */
+  const edits = new Map<string, number>();
+  const outdate = () => {
+    if (marked.size) port.outdated([...marked]);
+    marked.clear();
+  };
   const nameOf = (folder: string, ids: string[]) =>
     [folder, ...ids.toSorted()].join("\n");
   return {
@@ -75,29 +86,33 @@ export function createCheckMarks(port: MarksPort) {
         lab.checks.map((c) => c.id),
       );
       if (shown?.lab === name) return;
-      entryFile = join(folder, lab.entry);
-      const file = entryFile;
-      const items = lab.checks.map((c) => ({
-        id: c.id,
-        label: c.name,
-        file,
-        line: 0,
-      }));
-      shown = { lab: name, folder, items };
-      marked = false;
-      port.items(items, true);
+      const file = join(folder, lab.entry);
+      shown = { lab: name, folder, entryFile: file };
+      marked.clear();
+      port.items(
+        lab.checks.map((c) => ({ id: c.id, label: c.name, file, line: 0 })),
+        folder,
+      );
     },
     /** The code changed: a mark for the code as it was would be read as one for the code as it is. */
     edited(file: string): void {
-      if (!marked || !shown || !folderOf(file, [shown.folder])) return;
-      marked = false;
-      port.items(shown.items, true);
+      if (!shown || !folderOf(file, [shown.folder])) return;
+      edits.set(shown.folder, (edits.get(shown.folder) ?? 0) + 1);
+      outdate();
+    },
+    edits: (folder: string): number => edits.get(folder) ?? 0,
+    /** Another learner signed in: nothing of the last one's stays. */
+    clear(): void {
+      shown = undefined;
+      marked.clear();
+      port.clear();
     },
     /** The entry file of the lab that owns the items, for the Testing view's run button. */
-    entryFile: () => entryFile,
+    entryFile: () => shown?.entryFile,
     /** `some`: only these checks were run, so the list keeps the others. */
     finished(run: FinishedRun, some = false): void {
-      entryFile = join(run.folder, run.entry);
+      // The learner is in another lab by now: its list is not this run's to change.
+      if (shown && shown.folder !== run.folder) return;
       const items: MarkItem[] = [];
       const outcomes: Outcome[] = [];
       for (const r of run.results) {
@@ -120,7 +135,6 @@ export function createCheckMarks(port: MarksPort) {
           line,
         });
       }
-      marked = true;
       if (!some) {
         shown = {
           lab: nameOf(
@@ -128,11 +142,16 @@ export function createCheckMarks(port: MarksPort) {
             items.map((i) => i.id),
           ),
           folder: run.folder,
-          items,
+          entryFile: join(run.folder, run.entry),
         };
-        port.items(items, false);
+        marked.clear();
+        port.items(items, run.folder);
       }
       port.finish(outcomes);
+      for (const o of outcomes) marked.add(o.id);
+      // Typed on while the checks ran: these are for the code as it was.
+      if (run.edits !== undefined && run.edits !== (edits.get(run.folder) ?? 0))
+        outdate();
     },
   };
 }

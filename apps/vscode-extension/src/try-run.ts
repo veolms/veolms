@@ -12,6 +12,7 @@ import { runAsNode } from "@veolms/code-checker";
 import { killTree } from "./check-terminal.ts";
 import type { TryKind } from "./try-example.ts";
 import { plainCrash, pretty } from "./pretty.ts";
+import type { Asked } from "./try-child.ts";
 
 export interface TryResult {
   ok: boolean;
@@ -27,6 +28,8 @@ export interface TryResult {
 }
 
 interface Place {
+  /** What node is started with for typed code: the built `try-child`. */
+  child: string[];
   /** What starts the entry. */
   node: string;
   folder: string;
@@ -35,84 +38,11 @@ interface Place {
 }
 
 const KEPT = 20_000;
+/** How long code may go on after it has answered. */
+const AFTER_MS = 1500;
 const COLOURS = /\u001b\[[0-9;]*m/g;
 
-/**
- * Loads the lab's entry and runs the typed code with everything it exports in
- * reach. The last thing typed is the value, as in a console. A plain script
- * with no exports gives its function by name.
- */
-const CHILD = String.raw`
-const { createRequire, stripTypeScriptTypes } = require("node:module");
-const { pathToFileURL } = require("node:url");
-const { inspect, isDeepStrictEqual } = require("node:util");
-const { readFileSync } = require("node:fs");
-const vm = require("node:vm");
-const post = process.send.bind(process);
-// What was printed goes out first: the parent ends us at the message.
-const send = (m) => process.stdout.write("", () => process.stderr.write("", () => post(m)));
-// Not once: listening is what keeps this open until the answer is out.
-process.on("message", async ({ entry, folder, name, text }) => {
-  const url = pathToFileURL(folder).href;
-  const said = (e) => {
-    if (typeof e?.message !== "string") return "Thrown: " + inspect(e);
-    const line = String(e.stack).split("\n").find((l) => (l.includes(folder) || l.includes(url)) && /:\d+/.test(l));
-    const [, file, at] = /([^\\/]+?):(\d+)/.exec(line ? line.slice(line.indexOf(line.includes(url) ? url : folder) + (line.includes(url) ? url : folder).length) : "") ?? [];
-    return (e.name ?? "Error") + ": " + e.message + (file ? "\n\n" + file + ", line " + at : "");
-  };
-  const fail = (e) => send({ error: said(e) });
-  process.on("uncaughtException", fail);
-  process.on("unhandledRejection", fail);
-  try {
-    const load = createRequire(entry);
-    let all;
-    const source = readFileSync(entry, "utf8");
-    if (name && !/\bexports\b|^\s*export\b/m.test(source)) {
-      const js = /\.[mc]?ts$/.test(entry) ? stripTypeScriptTypes(source) : source;
-      all = { [name]: vm.compileFunction(js + "\n;return typeof " + name + "==='undefined'?undefined:" + name, ["require"], { filename: entry })(load) };
-    } else {
-      const got = await import(pathToFileURL(entry).href);
-      const own = got.default;
-      all = { ...got, ...(typeof own === "object" ? own : {}) };
-      if (typeof own === "function") all[name || own.name] = own;
-    }
-    const keys = Object.keys(all).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && k !== "default" && k !== "require");
-    const Async = (async () => {}).constructor;
-    const make = (body) => new Async("require", ...keys, "return (async () => {" + body + "\n})()");
-    const code = text.trim().replace(/[;\s]+$/, "");
-    let run;
-    const cuts = [0, ...[...code.matchAll(/[\n;]/g)].map((m) => m.index + 1)];
-    try {
-      make(code);
-      // The shortest end that is a whole value is the value.
-      for (const cut of cuts.reverse()) {
-        try {
-          run = make(code.slice(0, cut) + "\nreturn (" + code.slice(cut) + "\n)");
-          break;
-        } catch {}
-      }
-      run ??= make(code);
-    } catch (e) {
-      return send({ typed: true, error: e.name + ": " + e.message });
-    }
-    const value = await run(load, ...keys.map((k) => all[k]));
-    let shown;
-    try {
-      const json = JSON.stringify(value);
-      if (isDeepStrictEqual(JSON.parse(json), value)) shown = json;
-    } catch {}
-    const status = value?.status;
-    send({
-      json: shown !== undefined,
-      value: (shown ?? inspect(value, { depth: 5, breakLength: 60 })).slice(0, ${KEPT}),
-      status: Number.isInteger(status) && status > 99 && status < 600 ? status : undefined,
-    });
-  } catch (e) {
-    fail(e);
-  }
-});`;
-
-type Said = {
+export type Said = {
   value?: string;
   json?: boolean;
   status?: number;
@@ -146,8 +76,8 @@ function start(
     child.stdout?.on("data", onOut);
     child.stderr?.on("data", onOut);
     let settled = false;
+    let said: Said | undefined;
     const done = (how: {
-      said?: Said;
       code?: number | null;
       late?: true;
       broken?: true;
@@ -157,13 +87,15 @@ function start(
       clearTimeout(timer);
       if (child.exitCode === null) killTree(child);
       const text = printed.replace(COLOURS, "").trimEnd();
-      resolve({ printed: plainCrash(text), ...how });
+      resolve({ printed: plainCrash(text), said, ...how });
     };
-    const timer = setTimeout(() => done({ late: true }), at.timeoutMs ?? 5000);
-    // The printed lines and the message come by two ways: the lines get a moment.
-    child.once("message", (said) =>
-      setTimeout(() => done({ said: said as Said }), 20),
-    );
+    let timer = setTimeout(() => done({ late: true }), at.timeoutMs ?? 5000);
+    child.once("message", (m) => {
+      said = m as Said;
+      // It ends by itself now; what it still prints on a timer is waited for, but not for ever.
+      clearTimeout(timer);
+      timer = setTimeout(() => done({}), AFTER_MS);
+    });
     child.once("close", (code) => done({ code }));
     child.once("error", () => done({ broken: true }));
     if (ask) child.send(ask, () => {});
@@ -183,17 +115,13 @@ export async function tryCode(
   text: string,
   name?: string,
 ): Promise<TryResult> {
-  const { printed, said, late, broken } = await start(
-    at,
-    ["-e", CHILD],
-    {},
-    {
-      entry: join(at.folder, at.entry),
-      folder: at.folder,
-      name,
-      text,
-    },
-  );
+  const { printed, said, late, broken } = await start(at, at.child, {}, {
+    entry: join(at.folder, at.entry),
+    folder: at.folder,
+    name,
+    text,
+    kept: KEPT,
+  } satisfies Asked);
   const also = printed ? { printed } : {};
   if (broken) return BROKEN;
   if (late)
@@ -238,6 +166,13 @@ export async function tryCommand(
   );
   const first = words.findIndex((w) => !/^[A-Za-z_]\w*=/.test(w));
   const file = words[first + 1]?.replace(/^\.[\\/]/, "");
+  // How PowerShell and cmd give a setting: here it goes in front, on every computer.
+  if (/^\s*(\$env:|set\s|export\s)/i.test(command))
+    return {
+      ok: false,
+      words: "Put settings in front of the command",
+      note: `Like this: PORT=4000 node ${at.entry}. It works here on every computer.`,
+    };
   if (words[first] !== "node" || file !== at.entry)
     return {
       ok: false,

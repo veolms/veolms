@@ -663,6 +663,7 @@ export function createLabs(deps: LabsDeps) {
   async function runCheck(
     arg?: LabArgs | vscode.Uri,
     picked?: unknown,
+    stop?: AbortSignal,
   ): Promise<void> {
     try {
       const args = await labArgsFor(arg);
@@ -694,6 +695,8 @@ export function createLabs(deps: LabsDeps) {
       // The attempt counts for whoever is signed in, so the folder must be theirs.
       if (!isFor(state, await deps.who?.(state.site)))
         return showInfo("You switched accounts. Press the button again.");
+      // Stopped while the lab was made ready.
+      if (stop?.aborted) return;
       if (some) await runCheckNow.runSome(state, lab.folder, some);
       else await runCheckNow.run(state, lab.folder);
     } catch (error) {

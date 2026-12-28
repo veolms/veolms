@@ -117,6 +117,8 @@ export interface RunCheckDeps {
   clearResult?(lab: LabState): void;
   /** The checks have run: their results, for the Testing list. `some`: only the picked ones. */
   checked?(run: FinishedRun, some: boolean): void;
+  /** How often this lab's code was changed so far, to know whether results are for the code as it is. */
+  edits?(folder: string): number;
   /** Replaceable in tests. */
   runChecks?: typeof realRunChecks;
   freePort?(): Promise<number>;
@@ -554,6 +556,7 @@ export function createRunCheck(deps: RunCheckDeps) {
         return halt(
           "The checks of this lab have changed. Press Run to see the new ones.",
         );
+      const edits = deps.edits?.(folder);
       const files = await deps.readFiles(folder, lab, true);
       let node;
       try {
@@ -603,6 +606,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           entryLine,
           showHiddenInputs,
           results: report.results,
+          edits,
         },
         true,
       );
@@ -670,6 +674,7 @@ export function createRunCheck(deps: RunCheckDeps) {
         });
         return;
       }
+      const edits = deps.edits?.(folder);
       const files = await deps.readFiles(folder, lab);
       if (signal.aborted) return;
       let node;
@@ -771,6 +776,7 @@ export function createRunCheck(deps: RunCheckDeps) {
               entryLine,
               showHiddenInputs: suite.settings.showHiddenInputs,
               results: report.results,
+              edits,
             },
             false,
           );

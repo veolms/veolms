@@ -340,6 +340,24 @@ describe("only the checks that were picked", () => {
     assert.deepEqual(here, [true]);
   });
 
+  it("tells which code the results are for: as it was when the files were read", async () => {
+    const t = setup();
+    let edits = 0;
+    (t.deps as any).saveFiles = async () => void edits++; // a format on save
+    (t.deps as any).edits = () => edits;
+    const { runChecks } = t.deps as any;
+    (t.deps as any).runChecks = (...args: unknown[]) => {
+      edits = 9; // typed on while they run
+      return runChecks(...args);
+    };
+    const rc = createRunCheck(t.deps);
+    await rc.runSome(lab("function"), "/f", ["a"]);
+    assert.equal((t.some[0] as any).edits, 1);
+    edits = 0;
+    await rc.run(lab("function"), "/f");
+    assert.equal((t.whole[0] as any).edits, 1);
+  });
+
   it("takes the last whole run's word off the status bar", async () => {
     const t = setup({ results: [[result("a", true)], [result("a", false)]] });
     const rc = createRunCheck(t.deps);

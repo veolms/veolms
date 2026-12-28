@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 
+import { TRY_CHILD } from "./try-child-source.ts";
 import { runTry, tryCode, tryCommand } from "../try-run.ts";
 
 const made: string[] = [];
@@ -12,11 +13,11 @@ after(() =>
     made.map((d) => rm(d, { recursive: true, force: true, maxRetries: 5 })),
   ),
 );
-async function lab(code: string, entry = "index.js", timeoutMs?: number) {
+async function lab(code: string, entry = "index.js", timeoutMs = 30_000) {
   const folder = await mkdtemp(join(tmpdir(), "try-"));
   made.push(folder);
   await writeFile(join(folder, entry), code);
-  return { node: process.execPath, folder, entry, timeoutMs };
+  return { node: process.execPath, child: TRY_CHILD, folder, entry, timeoutMs };
 }
 
 describe("tryCode", () => {
@@ -42,6 +43,62 @@ describe("tryCode", () => {
   it("finds the function of a script that exports nothing", async () => {
     const at = await lab("function add(a, b) { return a + b; }");
     assert.equal((await tryCode(at, "add(1, 2)", "add")).value, "3");
+  });
+
+  it("a module that was not loaded is missing here too, as in the checks", async () => {
+    for (const [code, entry] of [
+      ['exports.f = () => fs.existsSync("x");', "index.js"],
+      ['export const f = () => fs.existsSync("x");', "index.mjs"],
+      ['function f() { return readFileSync("x"); }', "index.js"],
+    ] as const) {
+      const r = await tryCode(await lab(code, entry), "f()", "f");
+      assert.match(r.value!, /^ReferenceError: \w+ is not defined/, code);
+    }
+  });
+
+  it("finds a named function the way the checks do, whatever else is exported", async () => {
+    for (const code of [
+      "// This file needs no exports.\nfunction add(a, b) { return a + b; }",
+      "function add(a, b) { return a + b; }\nmodule.exports = { helper: 1 };",
+      "import path from 'node:path';\nfunction add(a, b) { return a + b; }",
+      "export default function add(a, b) { return a + b; }",
+      "module.exports = (a, b) => a + b;",
+    ])
+      assert.equal(
+        (await tryCode(await lab(code), "add(1, 2)", "add")).value,
+        "3",
+        code,
+      );
+  });
+
+  it("TypeScript runs, and Node's own warnings are not shown as the learner's output", async () => {
+    const at = await lab(
+      "function add(a: number, b: number): number { return a + b; }",
+      "index.ts",
+    );
+    const r = await tryCode(at, "add(1, 2)", "add");
+    assert.equal(r.value, "3");
+    assert.equal(r.printed, undefined);
+  });
+
+  it("an export that is a reserved word does not spoil the others", async () => {
+    const at = await lab("exports.get = () => 1; exports.delete = () => 2;");
+    assert.equal((await tryCode(at, "get()")).value, "1");
+  });
+
+  it("shows what is printed a moment later, and does not wait for ever", async () => {
+    const at = await lab(
+      'exports.f = () => void setTimeout(() => console.log("later"), 200);\nexports.g = () => void setInterval(() => {}, 50);',
+    );
+    assert.equal((await tryCode(at, "f()")).printed, "later");
+    assert.equal((await tryCode(at, "g()")).ok, true);
+  });
+
+  it("a file that is no code says which one and where", async () => {
+    const at = await lab("import a from 'node:path';\nconst = 1;");
+    const r = await tryCode(at, "f()");
+    assert.equal(r.words, "Your code stopped with an error");
+    assert.match(r.value!, /^SyntaxError: [^]*index\.js, line 2/);
   });
 
   it("an error in the code says where; one in what was typed says so", async () => {
@@ -71,6 +128,15 @@ describe("tryCommand", () => {
     const r = await tryCommand(at, 'WHO=me node index.js add "Call Kabir"');
     assert.equal(r.words, "Your program printed");
     assert.equal(r.value, "add|Call Kabir me");
+  });
+
+  it("the Windows way of a setting is told how it goes here", async () => {
+    const at = await lab("");
+    for (const typed of [
+      "$env:APP_PORT=4000; node index.js",
+      "set APP_PORT=4000 && node index.js",
+    ])
+      assert.match((await tryCommand(at, typed)).words, /settings in front/);
   });
 
   it("only ever runs the lab's own program", async () => {

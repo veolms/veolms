@@ -32,7 +32,11 @@ import {
   runStatusBar,
 } from "./lab-results.ts";
 import { createLabSetup } from "./lab-setup.ts";
-import { createSuiteStore, loadSealingKey } from "./lab-suite.ts";
+import {
+  createSuiteStore,
+  loadSealingKey,
+  prefetchSuite,
+} from "./lab-suite.ts";
 import { createOutbox } from "./outbox.ts";
 import { createLabs } from "./labs-commands.ts";
 import {
@@ -434,10 +438,10 @@ async function start(
   const suites = createSuiteStore(storageRoot);
   // The Testing view's top play button does what Ctrl+Enter does, for the lab that owns the items; one check's runs that check.
   const markPort = createMarksPort(
-    (picked) => {
+    (picked, stop) => {
       const entry = checkMarks.entryFile();
       return entry
-        ? labsRef.labs!.runCheck(vscode.Uri.file(entry), picked)
+        ? labsRef.labs!.runCheck(vscode.Uri.file(entry), picked, stop)
         : Promise.resolve();
     },
     () => labsRef.labs?.haltCheck(),
@@ -547,6 +551,7 @@ async function start(
       reveal: revealLab,
       beforeProgram: () => strip.beforeProgram(),
       checked: (run, some) => checkMarks.finished(run, some),
+      edits: checkMarks.edits,
       streamLive,
       refreshStrip: (labKey) => stripRef.refresh?.(labKey),
       statusBar: runBar,
@@ -778,6 +783,7 @@ async function start(
   // Another account's answer is never left on screen.
   const dropAnswers = () => {
     answerDocs.clear();
+    checkMarks.clear();
     stripRef.accountChanged?.();
     const tabs = vscode.window.tabGroups.all
       .flatMap((g) => g.tabs)
@@ -869,7 +875,10 @@ async function start(
     openExternal: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
     server,
     nodeFor,
+    tryChild: [context.asAbsolutePath("try-child.js")],
     listed: (lab) => checkMarks.listed(lab),
+    fetchSuite: (site, assignmentId) =>
+      prefetchSuite({ api, store: suites }, site, assignmentId),
     tips,
     outline: (site, courseId, fresh) => model.outline(site, courseId, fresh),
     log: (line) => output.appendLine(line),

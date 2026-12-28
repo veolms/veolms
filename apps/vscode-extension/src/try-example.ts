@@ -129,7 +129,12 @@ function stepsOf(source: string): string | undefined {
     // A loop or a condition around the look at the value is not one line to try.
     if (/^(for|while|if)\b/.test(step)) return undefined;
     const from = expect.index + expect[0].length;
-    const looked = step.slice(from, closeOf(inside, from - 1)).trim();
+    const inBrackets = step.slice(from, closeOf(inside, from - 1)).trim();
+    // `expect(() => f("bad")).toThrow()`: what is in the arrow is what to try.
+    const arrow = /^(?:async\s*)?\(\s*\)\s*=>\s*(?:\{([^]*)\}|([^]*))$/.exec(
+      inBrackets,
+    );
+    const looked = (arrow?.[1] ?? arrow?.[2] ?? inBrackets).trim();
     // `const result = f(1); expect(result.status)`: the whole result says more.
     const last = /^const\s+([\w$]+)\s*=\s*([^]+?);?(?:\s*\/\/.*)?$/.exec(
       steps.at(-1) ?? "",
@@ -165,24 +170,41 @@ const word = (text: string) =>
       ? `'${text}'`
       : `"${text}"`;
 
+/** What is between the quotes of a string in code, with its escapes read. */
+const unquoted = (inside: string): string => {
+  try {
+    return JSON.parse(
+      `"${inside.replace(/\\'/g, "'").replace(/(?<!\\)"/g, '\\"')}"`,
+    ) as string;
+  } catch {
+    return inside;
+  }
+};
+
 /** The first command a check runs, as it is typed in a terminal. */
 function commandOf(source: string, entry: string): string {
   const shape = shapeOf(source);
   const text = (code: string): string | undefined => {
     const own = /^\s*(["'])(.*)\1\s*$/.exec(code);
-    if (own) return own[2];
+    if (own) return unquoted(own[2]!);
     const name = /^\s*([\w$]+)\s*$/.exec(code)?.[1];
-    return name
-      ? new RegExp(
-          `\\b(?:const|let|var)\\s+${name.replaceAll("$", "\\$")}\\s*=\\s*(["'])(.*?)\\1`,
-        ).exec(source)?.[2]
-      : undefined;
+    const set =
+      name &&
+      new RegExp(
+        `\\b(?:const|let|var)\\s+${name.replaceAll("$", "\\$")}\\s*=\\s*(["'])(.*?)\\1`,
+      ).exec(source)?.[2];
+    return set === undefined || name === undefined ? undefined : unquoted(set);
   };
-  const list = (from: number): string[] =>
-    source
-      .slice(from + 1, closeOf(shape, from))
-      .split(/,(?=(?:[^"']|"[^"]*"|'[^']*')*$)/)
-      .filter((part) => part.trim());
+  const list = (from: number): string[] => {
+    const parts: string[] = [];
+    let at = from + 1;
+    // In the shape a comma inside a string is gone.
+    for (const part of shape.slice(at, closeOf(shape, from)).split(",")) {
+      parts.push(source.slice(at, at + part.length));
+      at += part.length + 1;
+    }
+    return parts.filter((part) => part.trim());
+  };
   const run = /\brun\s*\(\s*\[/.exec(shape);
   const args = run
     ? list(run.index + run[0].length - 1).map((part) => text(part))

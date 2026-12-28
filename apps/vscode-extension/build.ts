@@ -55,6 +55,13 @@ Promise.all([
     outfile: `${out}/check-harness.js`,
     define: { "import.meta.url": "__importMetaUrl" },
   }),
+  // What the learner types in "Try it" runs in this file.
+  build({
+    ...common,
+    entryPoints: ["src/try-child.ts"],
+    outfile: `${out}/try-child.js`,
+    define: { "import.meta.url": "__importMetaUrl" },
+  }),
 ])
   .then((builds) => {
     writeFileSync(
@@ -124,6 +131,7 @@ Promise.all([
     );
     for (const needed of [
       "check-harness.js",
+      "try-child.js",
       "sandbox/shared.js",
       "server-hook.cjs",
     ])

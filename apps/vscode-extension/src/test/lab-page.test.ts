@@ -810,9 +810,24 @@ describe("lab page: presses", () => {
     p.click('[data-tab="server"]');
     const reply = { request: { ...request, reply: ["200 OK · 1 ms", "hi"] } };
     p.draw(reply);
-    assert.equal(p.$("#reply").scrolledIntoView, 1);
+    assert.equal(p.$("#result").scrolledIntoView, 1);
     p.draw(reply);
-    assert.equal(p.$("#reply").scrolledIntoView, 0);
+    assert.equal(p.$("#result").scrolledIntoView, 0);
+  });
+
+  it("a failure with nothing under its heading is brought into view too", () => {
+    const p = page();
+    p.draw();
+    p.click('[data-tab="server"]');
+    p.draw({ request: { ...request, reply: ["No reply within 5 seconds."] } });
+    assert.equal(p.$("#result").scrolledIntoView, 1);
+  });
+
+  it("the open tab is brought into view on a narrow panel", () => {
+    const p = page();
+    p.draw();
+    p.click('[data-tab="server"]');
+    assert.ok(p.$('[data-tab="server"]').scrolledIntoView);
   });
 
   it("a tab press shows its pane and sends nothing", () => {

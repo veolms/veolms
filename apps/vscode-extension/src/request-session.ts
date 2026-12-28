@@ -10,7 +10,12 @@ export const REFUSED =
 const TOO_LONG: TryResult = {
   ok: false,
   words: "That is too much to try at once",
-  note: "Keep it under 20,000 characters, and an address starts with /.",
+  note: "Keep it under 20,000 characters.",
+};
+const NO_PATH: TryResult = {
+  ok: false,
+  words: "Start the address with /",
+  note: "Only the part after the site's name is needed, like /health.",
 };
 
 const whyStopped = (printed = ""): string[] =>
@@ -176,7 +181,10 @@ export function createRequestSession(deps: {
       const e = entry(labKey);
       if (e.busy) return;
       if (!input) {
-        put(labKey, { ...e, result: TOO_LONG });
+        put(labKey, {
+          ...e,
+          result: e.path.startsWith("/") ? TOO_LONG : NO_PATH,
+        });
         return deps.changed();
       }
       const mine = generation;

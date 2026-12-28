@@ -67,6 +67,15 @@ test("adds", () => {
     );
   });
 
+  it("a check that wants an error gives the call, not the arrow around it", () => {
+    for (const looked of ['() => add("x")', '() => { add("x"); }'])
+      assert.match(
+        example(`const { add } = require("./index.js");
+test("refuses words", () => { expect(${looked}).toThrow("no"); });`),
+        /^add\("x"\);?$/,
+      );
+  });
+
   it("a hidden check never gives its values away", () => {
     const got = example(`const { add } = require("./index.js");
 test.hidden("secret", () => { expect(add(41, 1)).toBe(42); });
@@ -86,6 +95,12 @@ test.hidden("secret", () => { expect(add(41, 1)).toBe(42); });`),
   expect(out.stdout).toBe("ok");
 });`),
       'PORT=4000 node index.js add "Call Kabir"',
+    );
+    assert.equal(
+      example(String.raw`test("reads", async () => {
+  await run(["C:\\Users\\Riya", 'it\'s']);
+});`),
+      String.raw`node index.js C:\Users\Riya "it's"`,
     );
   });
 });

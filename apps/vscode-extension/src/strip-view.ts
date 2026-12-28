@@ -114,8 +114,12 @@ export interface StripDeps {
     entry: string;
     checks: { id: string; name: string }[];
   }): void;
+  /** Downloads a lab's checks; false when that did not work. */
+  fetchSuite(site: string, assignmentId: string): Promise<boolean>;
   /** What starts the learner's code for a try. */
   nodeFor(file: string): Promise<NodeCheck>;
+  /** What node is started with for a try. */
+  tryChild: string[];
   tips: Tips;
   log(line: string): void;
 }
@@ -667,7 +671,16 @@ export function createStripView(deps: StripDeps) {
           await deps.saveFiles(folder);
           const node = await deps.nodeFor(join(folder, state.entry));
           return node.ok
-            ? runTry({ ...node, folder, entry: state.entry }, kind, typed)
+            ? runTry(
+                {
+                  ...node,
+                  folder,
+                  entry: state.entry,
+                  child: deps.tryChild,
+                },
+                kind,
+                typed,
+              )
             : { ok: false, words: node.message };
         });
       if (!input) return requests.send(labKey, undefined);
@@ -807,8 +820,10 @@ export function createStripView(deps: StripDeps) {
   async function retarget(file: string): Promise<void> {
     const found = await deps.labForFile(file);
     if (!found) return;
-    const labKey = `${found.state.site}|${found.state.assignmentId}`;
-    if (current?.labKey !== labKey) {
+    const { site, assignmentId } = found.state;
+    const labKey = `${site}|${assignmentId}`;
+    const moved = current?.labKey !== labKey;
+    if (moved) {
       viewing = undefined;
       toTries = false;
       note.clear();
@@ -817,6 +832,22 @@ export function createStripView(deps: StripDeps) {
     current = { ...found, labKey };
     void list();
     await render();
+    // A lab opened from the Explorer may not have its checks here yet.
+    if (
+      moved &&
+      !(await deps.suites.read(labKey)) &&
+      (await deps.fetchSuite(site, assignmentId)) &&
+      current?.labKey === labKey
+    ) {
+      void list();
+      await render();
+    }
+  }
+
+  /** The file on screen, if it is one of a lab's. */
+  async function retargetActive(): Promise<void> {
+    const file = vscode.window.activeTextEditor?.document.uri;
+    if (file?.scheme === "file") await retarget(file.fsPath);
   }
 
   const checksOf = (suite: LabSuite): { id: string; name: string }[] =>
@@ -826,11 +857,14 @@ export function createStripView(deps: StripDeps) {
   async function list(): Promise<void> {
     const cur = current;
     const suite = cur && (await deps.suites.read(cur.labKey));
-    if (!suite || current !== cur) return;
+    if (!cur || current !== cur) return;
     deps.listed({
       folder: cur.folder,
       entry: cur.state.entry,
-      checks: checksOf(suite).map(({ id, name }) => ({ id, name })),
+      // Not here yet: an empty list, never the last lab's.
+      checks: suite
+        ? checksOf(suite).map(({ id, name }) => ({ id, name }))
+        : [],
     });
   }
 
@@ -850,8 +884,7 @@ export function createStripView(deps: StripDeps) {
         .asWebviewUri(vscode.Uri.joinPath(deps.media, "manrope-core.woff2"))
         .toString(),
     });
-    const file = vscode.window.activeTextEditor?.document.uri;
-    if (file?.scheme === "file") await retarget(file.fsPath);
+    await retargetActive();
     await render();
   }
 
@@ -927,6 +960,7 @@ export function createStripView(deps: StripDeps) {
       listed = undefined;
       toTries = false;
       askedFor = undefined;
+      void list();
       void render();
     },
     /** The quiz page, until `endQuiz`; `send` gets what the learner pressed. */
@@ -962,6 +996,8 @@ export function createStripView(deps: StripDeps) {
     },
     /** Register everything with VS Code. */
     register(): vscode.Disposable {
+      // The file open since the last time: no event comes for it.
+      void retargetActive();
       const changed = deps.onCheckState(({ labKey, state }) => {
         runStates.set(labKey, state);
         if (state.phase === "running") {

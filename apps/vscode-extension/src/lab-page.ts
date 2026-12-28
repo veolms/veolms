@@ -40,6 +40,7 @@ function show(){
 const tab=one('[data-pane="'+now.tab+'"]')?now.tab:"task";
 now.tab=tab;
 all("[data-tab]").forEach(b=>{if(b.hasAttribute("aria-pressed"))b.setAttribute("aria-pressed",String(b.dataset.tab===tab))});
+one('[data-tab][aria-pressed="true"]').scrollIntoView({block:"nearest",inline:"nearest"});
 all("[data-pane]").forEach(p=>{const name=p.dataset.pane;if(name!=="results")p.hidden=name!==tab;if(!p.hidden)p.scrollTop=now.scroll[name]||0});
 split();
 }
@@ -103,7 +104,7 @@ if(asking&&!q("askText")&&has)focus(onLab?'[data-type="ask"]':'[data-type="askOp
 scrolled.forEach(([i,top,text])=>{const el=q(i);if(el&&(i!=="reply"||el.textContent===text))el.scrollTop=top});
 if(same){
 if(say!==now.say)said.textContent=say;
-if(reply!==now.reply){said.textContent=reply;const r=q("reply");if(reply&&r)r.scrollIntoView({block:"nearest"})}
+if(reply!==now.reply){said.textContent=reply;const r=q("result");if(reply&&r)r.scrollIntoView({block:"nearest"})}
 }
 save(onLab?{run,say,reply}:{});
 }
