@@ -1,7 +1,6 @@
-import { policiesDocument } from "../../legal/documents/policies";
 import { createLegalRoute } from "../../legal/legalRoute";
 
-const route = createLegalRoute(policiesDocument);
+const route = createLegalRoute("/policies");
 
 export const meta = route.meta;
 

@@ -1,12 +1,11 @@
-import { defaultDocument } from "../../legal/legalRoute";
+import { unpublishedPage } from "../../legal/legalRoute";
 import { useBrand } from "../../store/academyBrand";
 import {
   LEGAL_PAGE_SLUGS,
   type LegalPage,
   type LegalPageSlug,
 } from "@veolms/contracts";
-import { useMemo, useRef, useState } from "react";
-import { BUILT_IN_LEGAL_DOCUMENTS } from "../../legal/legalDocuments";
+import { useRef, useState } from "react";
 import { LEGAL_PAGES } from "../../legal/legalPages";
 import { useLegalPages } from "../../services/legal-pages";
 import { SETTINGS_SELECT_TRIGGER } from "../../settings/SettingsControls";
@@ -18,10 +17,7 @@ import { LegalPageForm } from "./LegalPageForm";
 
 /** The page's name as the legal pages' own menu shows it. */
 function pageName(slug: LegalPageSlug) {
-  return (
-    LEGAL_PAGES.find((page) => page.path === `/${slug}`)?.title ??
-    BUILT_IN_LEGAL_DOCUMENTS[slug].heading
-  );
+  return LEGAL_PAGES.find((page) => page.path === `/${slug}`)?.title ?? slug;
 }
 
 /**
@@ -35,14 +31,10 @@ export function PlatformLegalPagesTab({
 }: {
   setNotice?: (message: string) => void;
 }) {
-  const brand = useBrand();
+  const brandName = useBrand().name;
   const query = useLegalPages();
   const [slug, setSlug] = useState<LegalPageSlug>("policies");
   const unsavedRef = useRef(false);
-  const builtIn = useMemo(
-    () => defaultDocument(BUILT_IN_LEGAL_DOCUMENTS[slug], brand),
-    [slug, brand],
-  );
   const choosePage = (next: LegalPageSlug) => {
     if (next === slug) return;
     if (!unsavedRef.current) {
@@ -106,7 +98,7 @@ export function PlatformLegalPagesTab({
             key={slug}
             slug={slug}
             name={pageName(slug)}
-            builtIn={builtIn}
+            builtIn={unpublishedPage(`/${slug}`, brandName)}
             saved={saved.get(slug) ?? null}
             unsavedRef={unsavedRef}
             setNotice={setNotice}

@@ -17,7 +17,6 @@ import {
   useUploadCertificateImage,
 } from "../../services/certificates";
 import { askFirst } from "../../shell/askFirst";
-import { useBrand } from "../../store/academyBrand";
 
 const IMAGE_TYPES = ["image/png", "image/jpeg"];
 
@@ -28,16 +27,16 @@ const COPY: Record<
   signature: {
     title: "Signature",
     hint: "Printed above the signature line. The built-in design is navy, so use white ink on a transparent PNG.",
-    none: "Built-in signature",
+    none: "No signature",
     saved: "The signature is saved. New certificates print it.",
-    removed: "Certificates print the built-in signature again.",
+    removed: "Certificates print your academy's name there again.",
   },
   badge: {
     title: "Badge",
     hint: "The seal on the right of the built-in design. A transparent PNG looks best.",
-    none: "Built-in badge",
+    none: "No badge",
     saved: "The badge is saved. New certificates print it.",
-    removed: "Certificates print the built-in badge again.",
+    removed: "Certificates print no badge again.",
   },
   background: {
     title: "Background",
@@ -49,16 +48,6 @@ const COPY: Record<
 };
 
 const ICONS = { signature: Signature, badge: Seal, background: ImageGlyph };
-
-/** Without the original academy's art, there is nothing built in to show. */
-const NO_BUILT_IN_ART = {
-  signature: {
-    none: "No signature",
-    removed: "Certificates print your academy's name there again.",
-  },
-  badge: { none: "No badge", removed: "Certificates print no badge again." },
-  background: {},
-};
 
 /** Width and height of a picked image, read in the browser before uploading. */
 function imageSize(file: File): Promise<{ width: number; height: number }> {
@@ -94,10 +83,7 @@ export function CertificateImageRow({
   setNotice?: (message: string) => void;
 }) {
   const rules = CERTIFICATE_IMAGE_RULES[kind];
-  const { originalBrand } = useBrand();
-  const copy = originalBrand
-    ? COPY[kind]
-    : { ...COPY[kind], ...NO_BUILT_IN_ART[kind] };
+  const copy = COPY[kind];
   const Icon = ICONS[kind];
   const saved = settings[kind];
   const picture = useCertificateImage(kind, saved?.updatedAt ?? null);

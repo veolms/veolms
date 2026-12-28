@@ -165,14 +165,12 @@ export function createCertificateDesignsService({
     return row;
   }
 
-  /** The built-in design, as this academy may print it. */
+  /** The built-in design, with this academy's name where the signer goes. */
   async function builtinDesign() {
     const academy = await getAcademyRow(database);
     return {
       kind: "builtin" as const,
-      ...(academy?.original_brand
-        ? {}
-        : { academyName: academy?.name.trim() || config.ACADEMY_NAME }),
+      academyName: academy?.name.trim() || config.ACADEMY_NAME,
     };
   }
 
@@ -420,14 +418,15 @@ export function createCertificateDesignsService({
     if (!row) {
       const design = await builtinDesign();
       // A renamed academy is drawn again, not served from a cache.
-      const named = design.academyName
-        ? `.${createHash("sha1").update(design.academyName).digest("hex").slice(0, 8)}`
-        : "";
+      const named = createHash("sha1")
+        .update(design.academyName)
+        .digest("hex")
+        .slice(0, 8);
       return {
         id: null,
         // The template version, so downloads cached before a new built-in
         // design are drawn again.
-        version: `${BUILTIN_CERTIFICATE_DESIGN_ID}.${CERTIFICATE_TEMPLATE.version}${named}`,
+        version: `${BUILTIN_CERTIFICATE_DESIGN_ID}.${CERTIFICATE_TEMPLATE.version}.${named}`,
         design,
       };
     }

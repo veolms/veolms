@@ -133,8 +133,6 @@ export type PublicPlatformSettings = Omit<PlatformSettings, "invoice"> & {
 export interface PublicAcademyBrand {
   name: string;
   logoUrl: string | null;
-  /** Keeps the built-in wordmark, certificate art and legal texts. */
-  originalBrand: boolean;
   /** The email printed on invoices (Platform > Invoice), if any. */
   supportEmail: string | null;
 }

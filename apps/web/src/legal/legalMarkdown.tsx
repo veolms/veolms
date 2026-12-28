@@ -1,4 +1,4 @@
-import type { LegalPage } from "@veolms/contracts";
+import type { LegalPageContent } from "@veolms/contracts";
 import { Fragment } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { Link } from "react-router";
@@ -149,19 +149,16 @@ export function LegalMarkdown({ markdown }: { markdown: string }) {
 
 /**
  * A page's saved text as the document the legal page layout shows, in the
- * same markup as the built-in documents: numbered sections with their
- * anchors, and empty elements carrying the old anchors.
+ * layout's own markup: numbered sections with their anchors, and empty
+ * elements carrying the old anchors.
  */
 export function legalDocumentFromPage(
-  builtIn: Pick<LegalDocument, "path">,
-  page: Pick<
-    LegalPage,
-    "title" | "description" | "heading" | "effective" | "markdown"
-  >,
+  { path }: Pick<LegalDocument, "path">,
+  page: LegalPageContent,
   parsed: ParsedLegalMarkdown = parseLegalMarkdown(page.markdown),
 ): LegalDocument {
   return {
-    path: builtIn.path,
+    path,
     title: page.title,
     description: page.description,
     heading: page.heading,

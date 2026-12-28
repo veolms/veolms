@@ -1,54 +1,37 @@
-import type { LegalPage } from "@veolms/contracts";
-import type { PublicAcademyBrand } from "@veolms/contracts/platform-settings-defaults";
+import type { LegalPageContent } from "@veolms/contracts";
 import { useMemo } from "react";
 import { useRouteLoaderData } from "react-router";
 import type { AcademyStaticPageData } from "../routes/academyStaticPageData";
-import type { LegalDocument } from "./legalDocument";
 import { legalDocumentFromPage } from "./legalMarkdown";
 import { LegalPageLayout } from "./LegalPageLayout";
-import { LEGAL_PAGES } from "./legalPages";
-import { academyBrand, useBrand } from "../store/academyBrand";
+import { LEGAL_PAGES, type LegalPagePath } from "./legalPages";
+import { academyName, useBrand } from "../store/academyBrand";
 
-/** The page's saved text from the root loader's data, when it is this page's. */
-function savedPage(
-  builtIn: LegalDocument,
-  data: AcademyStaticPageData | null | undefined,
-): LegalPage | undefined {
-  const page = data?.legalPage;
-  return page && `/${page.slug}` === builtIn.path ? page : undefined;
-}
-
-/**
- * The built-in documents state one company's facts, so every other academy
- * sees that the page is not written until it saves its own.
- */
-export function defaultDocument(
-  builtIn: LegalDocument,
-  { name, originalBrand }: PublicAcademyBrand,
-): LegalDocument {
-  if (originalBrand) return builtIn;
-  const title =
-    LEGAL_PAGES.find(({ path }) => path === builtIn.path)?.title ??
-    builtIn.heading;
+/** What a page says until an administrator saves its text. */
+export function unpublishedPage(
+  path: LegalPagePath,
+  name: string,
+): LegalPageContent {
+  const { title } = LEGAL_PAGES.find((page) => page.path === path)!;
+  // The name is plain text, not Markdown.
+  const plainName = name.replace(/[\\`*_~#<>&|[\]]/gu, "\\$&");
   return {
-    path: builtIn.path,
     title: `${title} · ${name}`,
     description: `${title} of ${name}.`,
     heading: title,
-    intro: <p>{name} has not published this page yet.</p>,
-    sections: [],
-    body: null,
+    effective: "",
+    markdown: `${plainName} has not published this page yet.`,
   };
 }
 
-function resolveDocument(
-  builtIn: LegalDocument,
+/** The page's saved text from the root loader's data, else that it has none. */
+function pageContent(
+  path: LegalPagePath,
   data: AcademyStaticPageData | null | undefined,
-  brand: PublicAcademyBrand,
-) {
-  const page = savedPage(builtIn, data);
-  const fallback = defaultDocument(builtIn, brand);
-  return page ? legalDocumentFromPage(fallback, page) : fallback;
+  name: string,
+): LegalPageContent {
+  const page = data?.legalPage;
+  return page && `/${page.slug}` === path ? page : unpublishedPage(path, name);
 }
 
 interface MetaMatch {
@@ -57,16 +40,15 @@ interface MetaMatch {
 }
 
 /**
- * A legal page's route: its built-in document, or the text an administrator
- * saved for it (Platform → Legal pages), which the build reads into the
- * root loader's data so the prerendered page and its head carry it.
+ * A legal page's route: the text an administrator saved for it (Platform →
+ * Legal pages), which the build reads into the root loader's data so the
+ * prerendered page and its head carry it.
  */
-export function createLegalRoute(builtIn: LegalDocument) {
+export function createLegalRoute(path: LegalPagePath) {
   function meta({ matches }: { matches: readonly (MetaMatch | undefined)[] }) {
     const data = matches.find((match) => match?.id === "root")?.loaderData as
       AcademyStaticPageData | null | undefined;
-    const page =
-      savedPage(builtIn, data) ?? defaultDocument(builtIn, academyBrand());
+    const page = pageContent(path, data, academyName());
     return [
       { title: page.title },
       { name: "description", content: page.description },
@@ -76,10 +58,10 @@ export function createLegalRoute(builtIn: LegalDocument) {
   function LegalRoute() {
     const data = useRouteLoaderData("root") as
       AcademyStaticPageData | null | undefined;
-    const brand = useBrand();
+    const { name } = useBrand();
     const document = useMemo(
-      () => resolveDocument(builtIn, data, brand),
-      [data, brand],
+      () => legalDocumentFromPage({ path }, pageContent(path, data, name)),
+      [data, name],
     );
     return <LegalPageLayout document={document} />;
   }

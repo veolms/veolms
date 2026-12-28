@@ -454,7 +454,6 @@ export function createPlatformSettingsService({
         academy: {
           name: academy?.name.trim() || config.ACADEMY_NAME,
           logoUrl: academy?.logo_url ?? null,
-          originalBrand: academy?.original_brand ?? false,
           supportEmail: invoiceEmail.trim() || null,
         },
       };

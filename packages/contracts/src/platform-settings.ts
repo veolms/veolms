@@ -175,7 +175,6 @@ export const publicPlatformSettingsResponseSchema = platformSettingsSchema
       .strictObject({
         name: z.string(),
         logoUrl: z.string().nullable(),
-        originalBrand: z.boolean(),
         supportEmail: z.string().nullable(),
       })
       .optional(),

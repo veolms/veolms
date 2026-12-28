@@ -985,22 +985,11 @@ function applyAcademyBrand(outDir: string, brand: PublicAcademyBrand | null) {
       fs.readFileSync(llms, "utf8").replace(/\bAcademy\b/gu, () => name),
     );
   }
-
-  // The app icons in the repo are the original academy's own art.
-  if (brand?.originalBrand) return;
-  for (const [icon, neutral] of [
-    ["app-icon-192.png", "neutral-icon-192.png"],
-    ["app-icon-512.png", "neutral-icon-512.png"],
-    ["app-icon-maskable-512.png", "neutral-icon-512.png"],
-  ]) {
-    const source = file(`static/${neutral}`);
-    if (fs.existsSync(source)) fs.copyFileSync(source, file(`static/${icon}`));
-  }
 }
 
 /**
- * The files that are not pages name the academy too: the install manifest,
- * llms.txt and, for every academy but the one they were drawn for, the icons.
+ * The files that are not pages name the academy too: the install manifest and
+ * llms.txt.
  */
 function academyStaticFilesPlugin(brand: PublicAcademyBrand | null): Plugin {
   return {
@@ -1042,27 +1031,6 @@ async function fetchPublicSettings(apiUrl: string): Promise<{
   } catch {
     return null;
   }
-}
-
-/**
- * The mug in the home page's desk pictures carries the original academy's
- * name; every other academy gets the same pictures with a plain mug.
- */
-function plainHeroPicturesPlugin(brand: PublicAcademyBrand | null): Plugin {
-  return {
-    name: "plain-hero-pictures",
-    enforce: "pre",
-    async resolveId(source, importer, options) {
-      if (brand?.originalBrand || !/\/guest-hero-[\w-]+\.webp$/u.test(source)) {
-        return null;
-      }
-      return await this.resolve(
-        source.replace("/home/guest-hero-", "/home/plain/guest-hero-"),
-        importer,
-        { ...options, skipSelf: true },
-      );
-    },
-  };
 }
 
 export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
@@ -1168,7 +1136,6 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
     },
     plugins: [
       academyStaticFilesPlugin(academyBrand),
-      plainHeroPicturesPlugin(academyBrand),
       earlyHlsPreloadPlugin(),
       routeChunkPreloadPlugin(),
       editorAssetCachePlugin(),

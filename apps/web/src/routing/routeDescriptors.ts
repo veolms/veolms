@@ -2,7 +2,7 @@
 // schema into this module's chunk, which loads in the startup path of every
 // page. username-rules is dependency-free and stays in lockstep with
 // publicProfileUsernameParamsSchema.
-import { academyBrand, academyName } from "../store/academyBrand";
+import { academyName } from "../store/academyBrand";
 import { isValidPublicProfileUsername } from "@veolms/contracts/username-rules";
 import { getDemoCourseTitle } from "../learning/courseMetadata";
 import type { AcademyStaticPageData } from "../routes/academyStaticPageData";
@@ -125,15 +125,9 @@ export const routeDescriptors = {
   "root-courses": {
     kind: "shell",
     page: "home",
-    get title() {
-      return academyBrand().originalBrand
-        ? "Online Programming Courses"
-        : "Online Courses";
-    },
+    title: "Online Courses",
     get description() {
-      return academyBrand().originalBrand
-        ? `Learn programming online with video courses in JavaScript, TypeScript, Node.js, Next.js and more. Practical lessons, projects and progress tracking on ${academyName()}.`
-        : `Online video courses from ${academyName()}, with lesson discussions and progress tracking.`;
+      return `Online video courses from ${academyName()}, with lesson discussions and progress tracking.`;
     },
   },
   home: {

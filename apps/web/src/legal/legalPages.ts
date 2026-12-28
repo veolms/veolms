@@ -1,6 +1,7 @@
 /**
  * The legal and company pages, as the logo menu and the pages' own
- * navigation list them. Their words are in `documents/`.
+ * navigation list them. Their words are the academy's own (Platform → Legal
+ * pages).
  */
 export interface LegalPageLink {
   path: string;

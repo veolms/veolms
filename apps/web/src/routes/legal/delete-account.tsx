@@ -1,7 +1,6 @@
-import { deleteAccountDocument } from "../../legal/documents/delete-account";
 import { createLegalRoute } from "../../legal/legalRoute";
 
-const route = createLegalRoute(deleteAccountDocument);
+const route = createLegalRoute("/delete-account");
 
 export const meta = route.meta;
 

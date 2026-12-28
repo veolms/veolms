@@ -11,10 +11,8 @@ const SOURCES = [
   "apps/api/src",
   "packages/contracts/src",
 ];
-/** The original academy's own art and words, shown only to it. */
+/** Not an academy's branding. */
 const ALLOWED = [
-  "apps/web/src/legal/documents/",
-  "apps/web/src/legal/LegalPageLayout.tsx", // its company name in the footer
   "apps/web/src/editor/editorLink.ts", // the published extension's name
   "apps/web/src/learning/courseMetadata.ts", // a demo course's title
   "apps/web/src/reviews/reviewsData.ts",

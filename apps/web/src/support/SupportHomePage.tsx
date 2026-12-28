@@ -1,4 +1,4 @@
-import { academySupportEmail, useBrand } from "../store/academyBrand";
+import { useBrand } from "../store/academyBrand";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
 import type { SupportTicketSummary } from "@veolms/contracts/support";
@@ -20,7 +20,7 @@ import { SupportPageHeader } from "./SupportTabs";
 /** /support, the "Your reports" tab: what the learner sent, and the replies. */
 export function SupportHomePage() {
   const tickets = useMySupportTickets();
-  const supportEmail = academySupportEmail(useBrand());
+  const { supportEmail } = useBrand();
 
   return (
     <main className={supportPageClasses} aria-labelledby="support-title">

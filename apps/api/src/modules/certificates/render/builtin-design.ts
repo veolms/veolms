@@ -1,22 +1,19 @@
 /**
- * The built-in certificate: ProCodrr's navy design (finalised 26-27 Nov
- * 2026).
+ * The built-in certificate: a navy design (finalised 26-27 Nov 2026).
  *
  * The background is artwork only (`assets/navy-sheet.jpg`: navy, frame,
  * wave; no text). Everything written on the certificate is drawn here with
  * the template's fonts:
  * - fixed text: "Certificate of Completion" and its gold rule, "AWARDED
  *   TO", "In recognition of successful completion of", the signature's
- *   gold rule, "ANURAG SINGH" and "Founder & Instructor";
+ *   gold rule and the academy's name under it;
  * - the certificate's details: the learner's name, the course and its
  *   line, and the footer (issue date, QR code, "Verify Certificate", the
  *   /verify address, the certificate ID).
  *
- * The background, the badge and the signature can each be replaced by one
- * uploaded in Platform > Certificates. Without uploads the defaults are
- * drawn as JPEG tiles laid on the default background (no transparency to
- * embed, so the PDF stays small); on an uploaded background the defaults'
- * transparent PNGs are used instead.
+ * The badge and the signature are the ones uploaded in Platform >
+ * Certificates, left out until then; an uploaded background replaces the
+ * default one.
  */
 
 import QRCode from "qrcode";
@@ -31,24 +28,13 @@ export interface CertificateImage {
 export interface BuiltinDesignAssets {
   /** The default background: artwork only, A4 landscape proportions. */
   sheet: Buffer;
-  /** The default badge laid on the default background (JPEG tile). */
-  badgeTile: CertificateImage;
-  /** The default badge on transparency (for uploaded backgrounds). */
-  badge: CertificateImage;
-  /** Anurag Singh's signature laid on the default background (JPEG tile). */
-  signatureTile: CertificateImage;
-  /** Anurag Singh's signature, white on transparency. */
-  signature: CertificateImage;
   /** Whether `font` has every letter of `text` (names are checked). */
   covers: (font: string, text: string) => boolean;
-  /**
-   * Set for every academy but the one the signature and badge are of: they
-   * are then left out, and this name stands where the signer's does.
-   */
-  academyName?: string | undefined;
+  /** Printed under the signature's rule. */
+  academyName: string;
 }
 
-/** Images uploaded in Platform > Certificates; each replaces the default. */
+/** Images uploaded in Platform > Certificates. */
 export interface BuiltinDesignUploads {
   background?: CertificateImage | null;
   badge?: CertificateImage | null;
@@ -84,7 +70,7 @@ const FALLBACK = "Arimo-400.ttf";
 const LEFT = 65;
 const COLUMN = 500;
 
-/** Where the badge goes (the default badge's tile fills it exactly). */
+/** Where the badge goes. */
 const BADGE_BOX = { x: 556.24, y: 58.64, w: 240.32, h: 300.3 };
 /** Where the signature goes: centred on x 690, its bottom on y 498. */
 const SIGNATURE_BOX = { x: 604, y: 446, w: 172, h: 52 };
@@ -152,7 +138,7 @@ function fit(doc: Doc, value: string, size: number, maxWidth: number) {
 
 /**
  * Writes `value` at `size`, letter-spaced so it runs exactly `width`
- * (the design's spacing); `centre` centres it on x instead of starting there.
+ * (the design's spacing).
  */
 function spaced(
   doc: Doc,
@@ -161,15 +147,13 @@ function spaced(
   baseline: number,
   size: number,
   width: number,
-  centre = false,
 ) {
   doc.fontSize(size);
   const spacing = Math.max(
     0,
     (width - widthOf(doc, value)) / Math.max(1, value.length - 1),
   );
-  const drawn = widthOf(doc, value, spacing) - spacing;
-  text(doc, value, centre ? x - drawn / 2 : x, baseline, spacing);
+  text(doc, value, x, baseline, spacing);
 }
 
 function wrap(doc: Doc, value: string, maxWidth: number): string[] {
@@ -214,24 +198,17 @@ export function drawBuiltinCertificate(
   }
 
   // The badge in the seal's place.
-  if (assets.academyName !== undefined && !uploads.badge) {
-    // No badge but an uploaded one.
-  } else if (uploads.badge || ownBackground) {
-    const badge = uploads.badge ?? assets.badge;
-    doc.image(badge.data, BADGE_BOX.x, BADGE_BOX.y, {
+  if (uploads.badge) {
+    doc.image(uploads.badge.data, BADGE_BOX.x, BADGE_BOX.y, {
       fit: [BADGE_BOX.w, BADGE_BOX.h],
       align: "center",
       valign: "center",
-    });
-  } else {
-    doc.image(assets.badgeTile.data, BADGE_BOX.x, BADGE_BOX.y, {
-      width: BADGE_BOX.w,
     });
   }
 
   heading(doc);
   details(doc, assets, d);
-  signature(doc, assets, uploads, ownBackground !== null);
+  signature(doc, assets, uploads);
   footer(doc, d);
 }
 
@@ -301,55 +278,35 @@ function details(
   }
 }
 
-/**
- * The signature over its gold rule, "ANURAG SINGH" and "Founder &
- * Instructor".
- */
+/** The signature over its gold rule, and the academy's name. */
 function signature(
   doc: Doc,
   assets: BuiltinDesignAssets,
   uploads: BuiltinDesignUploads,
-  ownBackground: boolean,
 ) {
   const { academyName } = assets;
-  if (academyName !== undefined && !uploads.signature) {
-    // No one's signature but an uploaded one.
-  } else if (uploads.signature || ownBackground) {
-    const image = uploads.signature ?? assets.signature;
-    doc.image(image.data, SIGNATURE_BOX.x, SIGNATURE_BOX.y, {
+  if (uploads.signature) {
+    doc.image(uploads.signature.data, SIGNATURE_BOX.x, SIGNATURE_BOX.y, {
       fit: [SIGNATURE_BOX.w, SIGNATURE_BOX.h],
       align: "center",
       valign: "bottom",
     });
-  } else {
-    const tile = assets.signatureTile;
-    const height = (SIGNATURE_BOX.w * tile.height) / tile.width;
-    doc.image(tile.data, SIGNATURE_BOX.x, 498 - height, {
-      width: SIGNATURE_BOX.w,
-    });
   }
   goldRule(doc, 593, 782, 506, 1.2);
   doc.font(SANS_BOLD).fillColor("#FFFFFF");
-  if (academyName !== undefined) {
-    if (!assets.covers(SANS_BOLD, academyName)) doc.font(FALLBACK);
-    doc.fontSize(fit(doc, academyName, 14, 189));
-    text(doc, academyName, 688 - widthOf(doc, academyName) / 2, 527.3);
-    return;
-  }
-  spaced(doc, "ANURAG SINGH", 688, 527.3, 10, 128.7, true);
-  doc.font(SANS).fillColor("#C9CCE8");
-  spaced(doc, "Founder & Instructor", 688, ROLE_BASELINE, 9.6, 135.5, true);
+  if (!assets.covers(SANS_BOLD, academyName)) doc.font(FALLBACK);
+  doc.fontSize(fit(doc, academyName, 14, 189));
+  text(doc, academyName, 688 - widthOf(doc, academyName) / 2, 527.3);
 }
 
-/** The baseline "Founder & Instructor" sits on, under the signature. */
-const ROLE_BASELINE = 544.7;
+/** The baseline of the certificate ID, the footer's last line. */
+const ID_BASELINE = 544.7;
 const MUTED = "#C9CCE8";
 
 /**
  * The footer, left to right: the issue date; a fine divider; the QR code
  * (opens the certificate's page); "Verify Certificate", the /verify
- * address and the certificate ID. The ID line sits on the signature
- * title's baseline and the QR code ends there, as in the design.
+ * address and the certificate ID, on whose baseline the QR code ends.
  */
 function footer(doc: Doc, d: BuiltinDesignDetails) {
   doc.font(SANS).fontSize(8.6).fillColor(MUTED);
@@ -368,7 +325,7 @@ function footer(doc: Doc, d: BuiltinDesignDetails) {
 
   const size = 50;
   const qrLeft = 252;
-  const qrTop = ROLE_BASELINE + 3.5 - size;
+  const qrTop = ID_BASELINE + 3.5 - size;
   qrCode(doc, d.verifyUrl, qrLeft, qrTop, size);
 
   const x = qrLeft + size + 16;
@@ -384,7 +341,7 @@ function footer(doc: Doc, d: BuiltinDesignDetails) {
     16 + doc.widthOfString(address, { characterSpacing: 0.2 });
   const id = `CERTIFICATE ID: ${d.displayCode}`;
   doc.font(SANS).fontSize(8.3).fillColor(MUTED);
-  text(doc, id, x, ROLE_BASELINE, 1);
+  text(doc, id, x, ID_BASELINE, 1);
   const idWidth = doc.widthOfString(id, { characterSpacing: 1 });
 
   // Clicking the QR code or the verify block opens the certificate's page
@@ -395,7 +352,7 @@ function footer(doc: Doc, d: BuiltinDesignDetails) {
     x - 2,
     blockTop,
     Math.max(headingWidth, addressWidth, idWidth) + 4,
-    ROLE_BASELINE + 3.5 - blockTop,
+    ID_BASELINE + 3.5 - blockTop,
     d.verifyUrl,
   );
 }

@@ -1,7 +1,6 @@
-import { communityGuidelinesDocument } from "../../legal/documents/community-guidelines";
 import { createLegalRoute } from "../../legal/legalRoute";
 
-const route = createLegalRoute(communityGuidelinesDocument);
+const route = createLegalRoute("/community-guidelines");
 
 export const meta = route.meta;
 

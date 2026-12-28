@@ -18,7 +18,6 @@ import {
   type RefObject,
 } from "react";
 import { Button } from "../../components/Button";
-import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import { TimeAgo } from "../../components/TimeAgo";
 import { CourseDescriptionEditor } from "../../courses/CourseDescriptionEditor";
 import {
@@ -27,7 +26,6 @@ import {
   surfaceClass,
 } from "../../home-page-settings/homePageSettingsControls";
 import { useUnsavedOnPage } from "../../editing/PageUnsaved";
-import type { LegalDocument } from "../../legal/legalDocument";
 import {
   legalDocumentFromPage,
   parseLegalMarkdown,
@@ -39,7 +37,6 @@ import {
   useSaveLegalPage,
 } from "../../services/legal-pages";
 import { askFirst } from "../../shell/askFirst";
-import { builtInLegalMarkdown } from "./builtInLegalMarkdown";
 
 type Draft = LegalPageContent;
 
@@ -53,56 +50,6 @@ const FIELDS = [
 
 function sameDraft(a: Draft, b: Draft) {
   return FIELDS.every((field) => a[field].trim() === b[field].trim());
-}
-
-/**
- * The built-in document's text as a draft: its head fields as they are, its
- * body converted to Markdown from the document as it renders (read from a
- * hidden copy, then dropped).
- */
-function useBuiltInDraft(builtIn: LegalDocument, needed: boolean) {
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [failed, setFailed] = useState(false);
-  const introRef = useRef<HTMLDivElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!needed || draft) return;
-    const intro = introRef.current;
-    const body = bodyRef.current;
-    if (!intro || !body) return;
-    let cancelled = false;
-    builtInLegalMarkdown(intro, body).then(
-      (markdown) => {
-        if (cancelled) return;
-        setDraft({
-          title: builtIn.title,
-          description: builtIn.description,
-          heading: builtIn.heading,
-          effective: builtIn.effective ?? "",
-          markdown,
-        });
-      },
-      () => {
-        if (!cancelled) setFailed(true);
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [builtIn, draft, needed]);
-
-  // The copy carries the document's own ids, so it stays out of the page
-  // (and of the accessibility tree) and is removed once read.
-  const source =
-    needed && !draft ? (
-      <div hidden aria-hidden="true">
-        <div ref={introRef}>{builtIn.intro}</div>
-        <div ref={bodyRef}>{builtIn.body}</div>
-      </div>
-    ) : null;
-
-  return { draft, failed, source };
 }
 
 /**
@@ -120,13 +67,15 @@ export function LegalPageForm({
 }: {
   slug: LegalPageSlug;
   name: string;
-  builtIn: LegalDocument;
+  /** What the page says while no text is saved. */
+  builtIn: LegalPageContent;
   saved: LegalPage | null;
   /** Says whether something typed here is not saved. */
   unsavedRef: RefObject<boolean>;
   setNotice?: (message: string) => void;
 }) {
-  const builtInDraft = useBuiltInDraft(builtIn, !saved);
+  // Fixed while the form is open, so a rename elsewhere cannot replace typing.
+  const [unsavedStart] = useState(builtIn);
   const savedDraft = useMemo<Draft | null>(
     () =>
       saved
@@ -140,47 +89,22 @@ export function LegalPageForm({
         : null,
     [saved],
   );
-  const start = savedDraft ?? builtInDraft.draft;
-
-  if (!start) {
-    return (
-      <>
-        {builtInDraft.source}
-        {builtInDraft.failed ? (
-          <p role="alert" className="text-sm text-rose-500">
-            The built-in text of this page could not be read. Reload the page to
-            try again.
-          </p>
-        ) : (
-          <CenteredLoadingSpinner
-            label="Loading the page's text"
-            className="min-h-52 py-24"
-          />
-        )}
-      </>
-    );
-  }
 
   return (
-    <>
-      {builtInDraft.source}
-      <LegalPageDraftForm
-        slug={slug}
-        name={name}
-        builtIn={builtIn}
-        start={start}
-        saved={saved}
-        unsavedRef={unsavedRef}
-        setNotice={setNotice}
-      />
-    </>
+    <LegalPageDraftForm
+      slug={slug}
+      name={name}
+      start={savedDraft ?? unsavedStart}
+      saved={saved}
+      unsavedRef={unsavedRef}
+      setNotice={setNotice}
+    />
   );
 }
 
 function LegalPageDraftForm({
   slug,
   name,
-  builtIn,
   start,
   saved,
   unsavedRef,
@@ -188,7 +112,6 @@ function LegalPageDraftForm({
 }: {
   slug: LegalPageSlug;
   name: string;
-  builtIn: LegalDocument;
   start: Draft;
   saved: LegalPage | null;
   /** Says whether something typed here is not saved. */
@@ -321,11 +244,11 @@ function LegalPageDraftForm({
   const previewDocument = useMemo(
     () =>
       legalDocumentFromPage(
-        builtIn,
+        { path: `/${slug}` },
         { ...draft, markdown: deferredMarkdown },
         parsed,
       ),
-    [builtIn, draft, deferredMarkdown, parsed],
+    [slug, draft, deferredMarkdown, parsed],
   );
 
   const tabClass = (active: boolean) =>
@@ -383,8 +306,7 @@ function LegalPageDraftForm({
             {draft.title || "Page title"}
           </p>
           <p className="truncate text-xs text-(--muted)">
-            {window.location.host}
-            {builtIn.path}
+            {window.location.host}/{slug}
           </p>
           <p className="mt-1 line-clamp-2 text-[13px] text-(--text-secondary)">
             {draft.description}

@@ -743,9 +743,11 @@
 }
 
 .courses-app--collapsed .courses-logo-clip img {
-  width: 177px;
-  height: auto;
+  /* A wide logo is cut to its first part, usually its mark. */
+  width: auto;
+  height: 30px;
   max-width: none;
+  margin-block: 9px;
 }
 
 .courses-app--collapsed .courses-sidebar__label,
@@ -1492,9 +1494,10 @@
   }
 
   .courses-app:not(.courses-app--hidden) .courses-logo-clip img {
-    width: 177px;
-    height: auto;
+    width: auto;
+    height: 30px;
     max-width: none;
+    margin-block: 9px;
   }
 
   .courses-app:not(.courses-app--hidden) .courses-sidebar__label,

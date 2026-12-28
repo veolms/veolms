@@ -59,10 +59,9 @@ await test("the first administrator is created on a new install, and setup then 
 
   // Every visitor's pages are given this academy's name, not a built-in one.
   const shown = await flow.visitor().get<{
-    academy: { name: string; originalBrand: boolean };
+    academy: { name: string };
   }>("/v1/platform/public-settings");
   assert.equal(shown.body.data?.academy.name, "Installer Academy");
-  assert.equal(shown.body.data?.academy.originalBrand, false);
 
   const again = await flow
     .visitor()

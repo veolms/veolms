@@ -1,19 +1,12 @@
-import originalLogoSvg from "../assets/procodrr-logo-dark.svg?raw";
-import originalMark from "../assets/procodrr-logo-mark.svg";
 import { useBrand } from "../store/academyBrand";
-
-const originalWordmark = originalLogoSvg.replace(
-  /fill="black"/g,
-  'fill="currentColor"',
-);
 
 const initialOf = (name: string) =>
   [...name.trim()][0]?.toLocaleUpperCase() ?? "";
 
 /**
- * The academy's wordmark: its uploaded logo, else its name. The built-in art
- * is only the academy's it was drawn for. `withInitial` adds the letter the
- * collapsed sidebar shows in place of a name.
+ * The academy's wordmark: its uploaded logo, else its name.
+ * `withInitial` adds the letter the collapsed sidebar shows in place of a
+ * name.
  */
 export function AcademyLogo({
   className,
@@ -22,23 +15,14 @@ export function AcademyLogo({
   className?: string;
   withInitial?: boolean;
 }) {
-  const { name, logoUrl, originalBrand } = useBrand();
-  if (originalBrand) {
-    return (
-      <span
-        aria-hidden="true"
-        className={className}
-        dangerouslySetInnerHTML={{ __html: originalWordmark }}
-      />
-    );
-  }
+  const { name, logoUrl } = useBrand();
   return (
     <span aria-hidden="true" className={className}>
       {logoUrl ? (
         <img
           src={logoUrl}
           alt=""
-          className="h-full! w-full! object-contain object-left"
+          className="h-full w-full object-contain object-left"
         />
       ) : (
         <>
@@ -59,7 +43,5 @@ export function AcademyLogo({
 
 /** The square icon where only one fits: the tab and the loading screen. */
 export function useAcademyIcon(): string {
-  const { logoUrl, originalBrand } = useBrand();
-  if (originalBrand) return originalMark;
-  return logoUrl ?? "/static/neutral-icon-192.png";
+  return useBrand().logoUrl ?? "/static/app-icon-192.png";
 }

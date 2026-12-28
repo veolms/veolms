@@ -13,7 +13,7 @@ import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { useEffect, useState, type ComponentType } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { AcademyLogo } from "../components/AcademyLogo";
-import { academySupportEmail, useBrand } from "../store/academyBrand";
+import { useBrand } from "../store/academyBrand";
 import { useEmbedMode } from "../shell/embedMode";
 import type { LegalDocument } from "./legalDocument";
 import { leaveLegalPages } from "./legalReturn";
@@ -55,7 +55,7 @@ const PRINT_COLORS = [
   "print:[--selected:#eef2ff] print:[--hover:transparent]",
 ].join(" ");
 
-// The document's own markup (from the ProCodrr website) carries no classes:
+// The document's own markup carries no classes:
 // its sections, lists, tables and links are styled from here.
 const PROSE = [
   "text-base leading-[1.75] text-(--text-secondary)",
@@ -326,7 +326,7 @@ export function LegalPageLayout({
   const current = useCurrentSection(page.sections);
   const onContactPage = page.path === "/contact";
   const brand = useBrand();
-  const supportEmail = academySupportEmail(brand);
+  const { supportEmail } = brand;
   // In the VS Code panel the page is the document alone.
   const embedded = useEmbedMode();
 
@@ -436,10 +436,7 @@ export function LegalPageLayout({
       {!embedded && (
         <footer className="border-t border-(--border) bg-(--surface) pr-(--app-inset-right) pl-(--app-inset-left)">
           <div className="mx-auto flex w-full max-w-340 flex-col-reverse gap-2.5 px-5 pt-5 pb-[max(2rem,var(--app-inset-bottom))] text-[13px] text-(--muted) sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-8 sm:pb-[max(1.25rem,var(--app-inset-bottom))]">
-            <span>
-              © 2026 {brand.originalBrand ? "ProCodrr Labs LLP" : brand.name}.
-              All rights reserved.
-            </span>
+            <span>© 2026 {brand.name}. All rights reserved.</span>
             <span className="flex flex-wrap gap-x-5 gap-y-2">
               {LEGAL_PAGES.map((link) => (
                 <Link

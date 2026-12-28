@@ -1050,7 +1050,7 @@ const serverConfigSchema = z.object({
   /** A random string we choose and also enter in the Meta app's webhook setup. */
   WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
   /** The approved authentication template for verification codes. */
-  WHATSAPP_OTP_TEMPLATE_NAME: z.string().default("procodrr_verification_code"),
+  WHATSAPP_OTP_TEMPLATE_NAME: z.string().default("verification_code"),
   WHATSAPP_OTP_TEMPLATE_LANGUAGE: z.string().default("en"),
   /** The Meta app's ID, to upload template examples; read from Meta if unset. */
   WHATSAPP_APP_ID: z.string().optional(),

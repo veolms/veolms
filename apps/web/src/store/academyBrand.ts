@@ -10,12 +10,8 @@ const BUILD_BRAND: PublicAcademyBrand = (import.meta.env
   .VEO_ACADEMY_BRAND as PublicAcademyBrand | null) ?? {
   name: "Academy",
   logoUrl: null,
-  originalBrand: false,
   supportEmail: null,
 };
-
-/** The one address the original academy's pages always showed. */
-const ORIGINAL_SUPPORT_EMAIL = "contact@procodrr.com";
 
 let brand = BUILD_BRAND;
 const listeners = new Set<() => void>();
@@ -30,10 +26,6 @@ export const academyBrand = () => brand;
 
 /** For text built when it is used: toasts, titles, messages. */
 export const academyName = () => brand.name;
-
-export const academySupportEmail = (current: PublicAcademyBrand) =>
-  current.supportEmail ??
-  (current.originalBrand ? ORIGINAL_SUPPORT_EMAIL : null);
 
 function subscribe(listener: () => void) {
   listeners.add(listener);

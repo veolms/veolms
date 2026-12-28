@@ -1,4 +1,4 @@
-import { academySupportEmail, useBrand } from "../store/academyBrand";
+import { useBrand } from "../store/academyBrand";
 import { useEffect, useRef, useState } from "react";
 import { ChatTeardropDotsIcon as ChatTeardropDots } from "@phosphor-icons/react/ChatTeardropDots";
 import { ChatTeardropTextIcon as ChatTeardropText } from "@phosphor-icons/react/ChatTeardropText";
@@ -39,7 +39,7 @@ const tabsConfig: readonly {
 ];
 
 export function ReviewsPage({ onNavigatePage, setNotice }: ReviewsPageProps) {
-  const supportEmail = academySupportEmail(useBrand());
+  const { supportEmail } = useBrand();
   const {
     courseMeta,
     ratingSummary,

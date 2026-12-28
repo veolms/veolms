@@ -1,7 +1,6 @@
-import { privacyDocument } from "../../legal/documents/privacy";
 import { createLegalRoute } from "../../legal/legalRoute";
 
-const route = createLegalRoute(privacyDocument);
+const route = createLegalRoute("/privacy");
 
 export const meta = route.meta;
 

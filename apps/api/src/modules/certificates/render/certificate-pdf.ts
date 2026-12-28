@@ -23,7 +23,7 @@ import {
 
 /**
  * Draws a course certificate as one vector A4-landscape PDF page with
- * pdfkit: the built-in ProCodrr design (builtin-design.ts) with the
+ * pdfkit: the built-in design (builtin-design.ts) with the
  * certificate's details, or an uploaded sheet with the details placed by
  * its layout (name, course line, date, code, verify QR code and address).
  *
@@ -42,8 +42,9 @@ export const CERTIFICATE_TEMPLATE = {
   key: "procodrr-classic",
   // 2: the navy design (26 Nov 2026); 3: the owner's clean background (27 Nov);
   // 4: the QR code opens /verify/<code> (27 Nov); 5: the QR code and the
-  // verify block are clickable links (27 Nov).
-  version: 5,
+  // verify block are clickable links (27 Nov); 6: the academy's own
+  // signature, badge and name only (28 Dec).
+  version: 6,
 } as const;
 
 export interface CertificateRenderInput {
@@ -88,18 +89,12 @@ interface LoadedTemplate {
   glyphs: Map<FontFile, fontkit.Font>;
   /** The built-in design's background: artwork only, no text. */
   sheet: Buffer;
-  /** The default badge: on the default background (JPEG), and transparent. */
-  badgeTile: CertificateImage;
-  badge: CertificateImage;
-  /** Anurag Singh's signature: on the default background, and transparent. */
-  signatureTile: CertificateImage;
-  signature: CertificateImage;
 }
 
 /**
  * Images uploaded in Platform > Certificates (PNG or JPEG bytes). The
  * signature is printed on every design that places one; the badge and the
- * background replace the built-in design's.
+ * background are the built-in design's.
  */
 export interface CertificateUploads {
   signature?: Uint8Array | null;
@@ -118,22 +113,6 @@ function templateFile(...parts: string[]): string {
   );
 }
 
-/**
- * A template image with its size. The default badge and signature come as
- * JPEG tiles, each laid on the piece of the default background behind it,
- * so no transparency has to be embedded (a transparent PNG made each PDF
- * about 400 KB larger), and as transparent PNGs for uploaded backgrounds.
- */
-function templateImage(file: string): CertificateImage {
-  const data = fs.readFileSync(templateFile("assets", file));
-  const size = imageSize(
-    data,
-    file.endsWith(".png") ? "image/png" : "image/jpeg",
-  );
-  if (!size) throw new Error(`Certificate asset ${file} cannot be read.`);
-  return { data, ...size };
-}
-
 /** Reads the template's files once per process (or worker thread). */
 function loadTemplate(): LoadedTemplate {
   if (loaded) return loaded;
@@ -148,10 +127,6 @@ function loadTemplate(): LoadedTemplate {
     fonts,
     glyphs,
     sheet: fs.readFileSync(templateFile("assets", "navy-sheet.jpg")),
-    badgeTile: templateImage("badge-procodrr.jpg"),
-    badge: templateImage("badge-procodrr.png"),
-    signatureTile: templateImage("signature-anurag.jpg"),
-    signature: templateImage("signature-anurag.png"),
   };
   return loaded;
 }
@@ -220,10 +195,7 @@ const LAYOUT_FONTS: Record<CertificateFont, FontFile> = {
 export type CertificateRenderDesign =
   | {
       kind: "builtin";
-      /**
-       * The academy named where the signature goes. Absent, the built-in
-       * signature and badge are drawn (the academy they were made for).
-       */
+      /** The academy, named under the signature; none on an upload's check. */
       academyName?: string;
     }
   | {
@@ -579,12 +551,8 @@ export async function renderCertificatePdf(
         doc,
         {
           sheet: template.sheet,
-          badgeTile: template.badgeTile,
-          badge: template.badge,
-          signatureTile: template.signatureTile,
-          signature: template.signature,
           covers: (font, text) => fontCovers(template, font as FontFile, text),
-          academyName: design.academyName,
+          academyName: design.academyName ?? "",
         },
         input,
         {
