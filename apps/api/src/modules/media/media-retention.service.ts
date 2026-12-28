@@ -59,12 +59,41 @@ export function createMediaRetentionService({
       videoIds,
     );
 
-    const objects: MediaStorageObject[] = media.map((asset) => ({
-      mediaId: asset.id,
-      storageKey: asset.storage_key,
-      deleteMode: "object",
-    }));
+    const objects: MediaStorageObject[] = [];
     for (const asset of media) {
+      // Where a picture's resized copies, or a video's thumbnail, are kept.
+      const root =
+        asset.type === "image" && asset.storage_key.startsWith("protected/")
+          ? "protected"
+          : "public";
+      const folder = `${root}/thumbnails/${asset.id}/`;
+      // The whole folder only when it is this asset's alone: a picture must
+      // be in it, and no kept asset may point into it.
+      const isOwnFolder =
+        (asset.type === "video" ||
+          (asset.type === "image" && asset.storage_key.startsWith(folder))) &&
+        !(await mediaRepo.hasOtherMediaUnder(
+          databaseExecutor,
+          folder,
+          mediaIds,
+        ));
+      // shortcut: a size being resized while the folder is deleted can still
+      // be saved after it; list the folder again later if that ever shows up.
+      if (isOwnFolder) {
+        objects.push({
+          mediaId: asset.id,
+          storageKey: folder,
+          deleteMode: "prefix",
+        });
+      }
+      // A picture's original goes with its folder.
+      if (!(isOwnFolder && asset.type === "image")) {
+        objects.push({
+          mediaId: asset.id,
+          storageKey: asset.storage_key,
+          deleteMode: "object",
+        });
+      }
       if (asset.veo_media_video_id) {
         objects.push({
           mediaId: asset.id,
