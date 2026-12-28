@@ -738,7 +738,7 @@ export function createStripView(deps: StripDeps) {
         const viewColumn = tab!.group.viewColumn;
         // Saved first, as in toCode.
         await deps.saveFiles(lab.folder);
-        await tabGroups.close(tab!);
+        await tabGroups.close([tab!]);
         await vscode.commands.executeCommand(
           "vscode.diff",
           original,
