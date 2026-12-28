@@ -5,6 +5,7 @@ import {
   defaultShakaRuntimeLoader,
   isChunkStreamedSource,
   registerShakaNetworkingFilters,
+  reportDownloadFailure,
   resolveShakaLoadMimeType,
   resolveShakaRuntime,
   shakaDrmServers,
@@ -391,19 +392,21 @@ export async function waitForEarlyShakaPreloadSession(): Promise<EarlyShakaPrelo
   return current;
 }
 
-function startPreload(
+async function startPreload(
   player: ShakaPlayerLike,
   source: VideoSource,
 ): Promise<ShakaPreloadManagerLike | null> {
   if (typeof player.preload !== "function") {
-    return Promise.resolve(null);
+    return null;
   }
 
-  return player.preload(
+  const manager = await player.preload(
     source.src,
     source.startTime ?? 0,
     resolveShakaLoadMimeType(source) ?? null,
   );
+  manager?.addEventListener?.("downloadfailed", reportDownloadFailure);
+  return manager;
 }
 
 /** A `veo:` performance mark; diagnostic only. */
