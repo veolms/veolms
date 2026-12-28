@@ -522,7 +522,10 @@ export function createRunCheck(deps: RunCheckDeps) {
     folder: string,
     ids: string[],
   ): Promise<void> {
-    if (busy) return deps.terminal.show(); // a whole run is under way: that is where it shows
+    const labKey = `${lab.site}|${lab.assignmentId}`;
+    // A whole run of this lab is under way: that is where it shows.
+    if (busy && owners.get(labKey) === busy) return deps.terminal.show();
+    busy?.abort();
     some?.abort();
     const mine = (some = new AbortController());
     const halt = (...lines: string[]) => {
@@ -532,12 +535,13 @@ export function createRunCheck(deps: RunCheckDeps) {
       deps.terminal.show();
     };
     try {
+      const author = await deps.api.account(lab.site);
       await deps.saveFiles(folder);
       let suite;
       try {
         // The saved checks: a press on one check answers at once, without the site.
         suite =
-          (await deps.suites.read(`${lab.site}|${lab.assignmentId}`)) ??
+          (await deps.suites.read(labKey)) ??
           (await loadSuite(
             { api: deps.api, store: deps.suites },
             lab.site,
@@ -576,6 +580,8 @@ export function createRunCheck(deps: RunCheckDeps) {
         },
         { node, harness: deps.harness, signal: mine.signal },
       );
+      // Another learner signed in meanwhile: these are not theirs.
+      if ((await deps.api.account(lab.site)) !== author) return;
       if (mine.signal.aborted) return;
       const listed = [...files, ...suite.readOnlyFiles].map((f) => f.path);
       const entryLine = entryLineOf(suite, files, lab.entry);
@@ -657,13 +663,20 @@ export function createRunCheck(deps: RunCheckDeps) {
         emit(labKey, { phase: "running", done: 0, total: 0 });
       });
       if (signal.aborted) return;
+      // Stop does not wait for a slow site.
+      const halted = new Promise<never>((_, no) =>
+        signal.addEventListener("abort", () => no(new Error("Stopped"))),
+      );
       let suite;
       try {
-        suite = await loadSuite(
-          { api: deps.api, store: deps.suites },
-          lab.site,
-          lab.assignmentId,
-        );
+        suite = await Promise.race([
+          loadSuite(
+            { api: deps.api, store: deps.suites },
+            lab.site,
+            lab.assignmentId,
+          ),
+          halted,
+        ]);
       } catch (error) {
         if (signal.aborted) return;
         const { message } = error as Error;

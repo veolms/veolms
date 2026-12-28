@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -38,6 +38,89 @@ describe("tryCode", () => {
       "index.mjs",
     );
     assert.equal((await tryCode(at, "later(21)")).value, "42");
+  });
+
+  it("a loop without braces, a sum over two lines and a remark run as they are typed", async () => {
+    const at = await lab(
+      "exports.add = (a, b) => a + b; exports.say = (n) => { console.log(n); return n; };",
+    );
+    const r = await tryCode(at, "for (const n of [1, 2, 3])\n  say(n)");
+    assert.equal(r.printed, "1\n2\n3");
+    for (const [typed, value] of [
+      ["add(2, 3)\n- add(1, 1)", "3"],
+      ["add(2, 3) // adds them; returns", "5"],
+      ["add(2, 3) // ok; 7", "5"],
+      ["add(2, 3);\n[4, 5].length", "2"],
+    ] as const)
+      assert.equal((await tryCode(at, typed)).value, value, typed);
+  });
+
+  it("an exported variable that changes is read as it is now", async () => {
+    const at = await lab(
+      "export let count = 0;\nexport function inc() { count++; }",
+      "index.mjs",
+    );
+    assert.equal((await tryCode(at, "inc();\ninc();\ncount")).value, "2");
+  });
+
+  it("letters that are printed in pieces stay whole", async () => {
+    const at = await lab(
+      `exports.f = async () => {
+        for (const byte of Buffer.from("नमस्ते 😀 café")) {
+          process.stdout.write(Buffer.from([byte]));
+          await new Promise((r) => setTimeout(r, 2));
+        }
+      };`,
+    );
+    assert.equal((await tryCode(at, "f()")).printed, "नमस्ते 😀 café");
+  });
+
+  it("a long value keeps its layout, and long output says it was cut", async () => {
+    const at = await lab(
+      "exports.f = () => { console.log('x'.repeat(30000)); return Array.from({ length: 3000 }, (_, id) => ({ id })); };",
+    );
+    const r = await tryCode(at, "f()");
+    assert.match(r.value!, /\n/);
+    assert.match(r.value!, /"id": 2999/);
+    assert.match(r.printed!, /^\(Only the end is shown/);
+  });
+
+  it("code that takes over the output still gives its value", async () => {
+    const at = await lab(
+      "exports.f = () => { process.stdout.write = () => true; return 5; };",
+    );
+    assert.equal((await tryCode(at, "f()")).value, "5");
+  });
+
+  it("a program that ended is not waited for because of one it started", async () => {
+    const at = await lab(
+      `require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit" });
+      throw new Error("no good");`,
+    );
+    const r = await tryCommand(at, "node index.js");
+    assert.doesNotMatch(r.words, /did not finish/);
+    assert.match(r.value!, /no good/);
+  });
+
+  it("an error names its file with the folder; a file nobody needs does no harm", async () => {
+    const at = await lab('exports.f = () => require("./routes").go();');
+    await mkdir(join(at.folder, "routes"));
+    await mkdir(join(at.folder, "chart.js"));
+    await writeFile(join(at.folder, "old.mjs"), "export const = 1;");
+    await writeFile(
+      join(at.folder, "routes", "index.js"),
+      "\nexports.go = () => a;",
+    );
+    const r = await tryCode(at, "f()");
+    assert.match(r.value!, /a is not defined\n\nroutes\/index\.js, line 2$/);
+  });
+
+  it("a mistake in an ES module is said once, without the computer's own path", async () => {
+    const at = await lab("import 'node:path';\nconst = 1;", "index.mjs");
+    const r = await tryCode(at, "1");
+    assert.match(r.value!, /^SyntaxError: (?!SyntaxError)/);
+    assert.ok(!r.value!.includes(at.folder));
+    assert.match(r.value!, /index\.mjs, line 2$/);
   });
 
   it("finds the function of a script that exports nothing", async () => {

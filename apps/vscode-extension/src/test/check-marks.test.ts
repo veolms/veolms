@@ -126,6 +126,20 @@ describe("the list before and between runs", () => {
     }
   });
 
+  it("back from another lab, an edit still makes the marks old, and old ones are listed as old", () => {
+    const { calls, marks, finished } = setup();
+    const other = { ...lab, folder: join("other") };
+    finished([{ id: "a" }, { id: "b" }]);
+    marks.listed(other);
+    marks.listed(lab);
+    assert.ok(calls.items.at(-1)!.every((i) => !i.old));
+    marks.edited(file);
+    assert.deepEqual(calls.outdated, [["a", "b"]]);
+    marks.listed(other);
+    marks.listed(lab);
+    assert.ok(calls.items.at(-1)!.every((i) => i.old));
+  });
+
   it("another learner finds nothing of the last one's", () => {
     const { calls, marks, finished } = setup();
     finished([{ id: "a" }]);

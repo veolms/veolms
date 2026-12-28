@@ -815,6 +815,42 @@ describe("lab page: presses", () => {
     assert.equal(p.$("#result").scrolledIntoView, 0);
   });
 
+  it("the same answer to a second Send is brought into view and said again", () => {
+    const p = page();
+    p.draw();
+    p.click('[data-tab="server"]');
+    const refused = {
+      request: { ...request, reply: ["Start the address with /"] },
+    };
+    for (let i = 0; i < 2; i++) {
+      p.click("#send");
+      p.draw(refused);
+      assert.equal(p.$("#result").scrolledIntoView, 1);
+    }
+    p.draw(refused);
+    assert.equal(p.$("#result").scrolledIntoView, 0);
+  });
+
+  it("a server on the wrong port is the result of Send, not a line below the view", () => {
+    const p = page();
+    p.draw();
+    p.click('[data-tab="server"]');
+    p.draw({
+      request: { ...request, running: true, note: "Not on the port." },
+    });
+    assert.equal(p.$("#result").scrolledIntoView, 1);
+    assert.match(p.said(), /Not on the port\./);
+  });
+
+  it("a long print keeps its place when the page is drawn again", () => {
+    const p = page();
+    const done = { state: { ...finished(1), printed: "many lines" } };
+    p.draw(done as never);
+    p.$(".printed").scrollTop = 500;
+    p.draw({ ...done, busy: true } as never);
+    assert.equal(p.$(".printed").scrollTop, 500);
+  });
+
   it("a failure with nothing under its heading is brought into view too", () => {
     const p = page();
     p.draw();

@@ -367,6 +367,29 @@ describe("only the checks that were picked", () => {
     assert.ok(t.calls.includes("hide"));
   });
 
+  it("runs in this lab though another lab is still being checked", async () => {
+    const t = setup({ results: [[], [result("a", true)]] });
+    const rc = createRunCheck(t.deps);
+    const other = rc.run({ ...lab("function"), assignmentId: "z" }, "/z");
+    await new Promise((r) => setTimeout(r, 20));
+    await rc.runSome(lab("function"), "/f", ["a"]);
+    assert.equal(t.some.length, 1);
+    await other;
+  });
+
+  it("shows nothing when another learner signed in meanwhile", async () => {
+    const t = setup();
+    let who = "acct-A";
+    (t.deps as any).api.account = async () => who;
+    const { runChecks } = t.deps as any;
+    (t.deps as any).runChecks = (...args: unknown[]) => {
+      who = "acct-B";
+      return runChecks(...args);
+    };
+    await createRunCheck(t.deps).runSome(lab("function"), "/f", ["a"]);
+    assert.equal(t.some.length + t.written.length, 0);
+  });
+
   it("does nothing while the whole lab is being checked", async () => {
     const t = setup({ results: [[], [result("a", true)]] });
     const rc = createRunCheck(t.deps);
@@ -1750,6 +1773,19 @@ describe("one account at a time", () => {
     release();
     await running;
     assert.equal(seen.at(-1)!.phase, "stopped");
+  });
+
+  it("Stop does not wait for a slow site", async () => {
+    const t = setup();
+    (t.deps as any).suites.read = () => new Promise(() => {}); // never answers
+    const rc = createRunCheck(t.deps);
+    const seen = states(rc);
+    const running = rc.run(lab("function"), "/f");
+    await settle();
+    assert.equal(seen.at(-1)!.phase, "running");
+    rc.halt();
+    await running;
+    assert.equal(seen.at(-1)!.phase, "idle");
   });
 
   it("a run whose account changed while its checks were loading never starts its display", async () => {

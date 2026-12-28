@@ -1044,9 +1044,10 @@ test("a", () => { expect(twice(2)).toBe(4); });`,
     assert.ok(lists.length > before);
   });
 
-  it("a lab whose checks are not here empties the list, then gets them", async () => {
+  it("a lab whose checks are not here empties the list, then gets them, at the latest after a sign-in", async () => {
     const lists: string[][] = [];
     let here = false;
+    let down = true;
     const suite = {
       title: "Sum",
       statement: "Add.",
@@ -1055,17 +1056,21 @@ test("a", () => { expect(twice(2)).toBe(4); });`,
       settings: { showHiddenInputs: false },
       hints: [],
     };
-    await panel([], "node", {
+    const t = await panel([], "node", {
       suites: {
         read: async () => (here ? suite : undefined),
         readState: async () => undefined,
       },
-      fetchSuite: async () => (here = true),
+      fetchSuite: async () => (here = !down),
       listed: (l: { checks: { id: string }[] }) =>
         void lists.push(l.checks.map((c) => c.id)),
     });
+    await settle();
+    assert.ok(lists.length && lists.every((l) => !l.length));
+    // The site could not be asked then: signing in asks again.
+    down = false;
+    t.strip.accountChanged();
     for (let i = 0; i < 50 && !lists.at(-1)?.length; i++) await settle();
-    assert.deepEqual(lists[0], []);
     assert.deepEqual(lists.at(-1), ["a"]);
   });
 

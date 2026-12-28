@@ -27,7 +27,7 @@ const one=s=>app.querySelector(s);
 const all=s=>[...app.querySelectorAll(s)];
 const BOXES=["askText","path","body","code"];
 // The button that is to have the keyboard back once it can be pressed again.
-let waiting=null,drag=null;
+let waiting=null,drag=null,sent=false;
 const keep=()=>all("[data-pane]").forEach(p=>{if(!p.hidden)now.scroll[p.dataset.pane]=p.scrollTop});
 function split(){
 const sash=one("[data-sash]");if(!sash)return;
@@ -78,6 +78,8 @@ const want=at?keyOf(at):has?waiting:null;
 const drawn=same&&!!one("#stack"),asking=!!q("askText");
 // These scroll by themselves, and are made anew too.
 const scrolled=same?["stack","askPage","askText","body","code","reply"].map(i=>q(i)).filter(Boolean).map(el=>[el.id,el.scrollTop,el.id==="reply"?el.textContent:"",el.style.height]):[];
+// These have no name of their own: the one with the same words is the same one.
+const lists=same?all(".out").filter(el=>!el.id&&el.scrollTop).map(el=>[el.textContent,el.scrollTop]):[];
 if(same)keep();else save({lab,tab:"task",open:[],scroll:{},run:"",say:"",reply:""});
 app.innerHTML=html;
 // A box dragged taller stays so; set before anything is scrolled by its size.
@@ -102,9 +104,13 @@ if(drawn&&!onLab&&q("askText")&&document.hasFocus())q("askText").focus();
 if(asking&&!q("askText")&&has)focus(onLab?'[data-type="ask"]':'[data-type="askOpen"]');
 // A reply that has just arrived starts at its top.
 scrolled.forEach(([i,top,text])=>{const el=q(i);if(el&&(i!=="reply"||el.textContent===text))el.scrollTop=top});
+lists.forEach(([text,top])=>{const el=all(".out").find(o=>!o.id&&o.textContent===text);if(el)el.scrollTop=top});
 if(same){
 if(say!==now.say)said.textContent=say;
-if(reply!==now.reply){said.textContent=reply;const r=q("result");if(reply&&r)r.scrollIntoView({block:"nearest"})}
+// The same answer again is an answer too, once it is in.
+const fresh=sent&&reply&&!q("send").disabled;
+if(reply!==now.reply||fresh){said.textContent=reply;const r=q("result");if(reply&&r)r.scrollIntoView({block:"nearest"})}
+if(fresh)sent=false;
 }
 save(onLab?{run,say,reply}:{});
 }
@@ -120,7 +126,7 @@ const b=q("send");if(!b||b.disabled)return;
 const i=input();i.path=i.path.trim();
 // A pasted full address stays as typed, so it is refused and not sent as a path.
 if(!i.path.startsWith("/")&&!/^[^/?]*:/.test(i.path))i.path="/"+i.path;
-post({type:"send",input:i});
+sent=true;post({type:"send",input:i});
 };
 const heights=()=>[q("top").getBoundingClientRect().height,q("low").getBoundingClientRect().height];
 function resize(by,from){

@@ -5,13 +5,14 @@
  * thing typed is the value, as in a console.
  */
 
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { extname, join } from "node:path";
+import { relative } from "node:path";
 import { inspect, isDeepStrictEqual } from "node:util";
 
-import { compileModule, needsCompile } from "@veolms/code-checker/compile";
+import { loadCompiler, needsCompile } from "@veolms/code-checker/compile";
 
+import { shapeOf } from "./try-example.ts";
 import type { Said } from "./try-run.ts";
 
 export type Asked = {
@@ -29,44 +30,39 @@ type Loaded = NodeJS.Module & { veoTry?: unknown };
 
 const SOURCES = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"];
 
-/** The lab's own source files. */
-function filesOf(folder: string): string[] {
-  return readdirSync(folder, { withFileTypes: true }).flatMap((f) => {
-    if (f.name === "node_modules" || f.name.startsWith(".")) return [];
-    const path = join(folder, f.name);
-    if (f.isDirectory()) return filesOf(path);
-    return SOURCES.includes(extname(f.name)) ? [path] : [];
-  });
-}
+// Learner code may replace these.
+const { stdout, stderr } = process;
+const out = stdout.write.bind(stdout);
+const err = stderr.write.bind(stderr);
+const post = process.send!.bind(process);
+const hangUp = process.disconnect.bind(process);
 
-/** The entry's exports by name, and the named function also when it is not exported. */
-async function load(asked: Asked): Promise<{
+/** What the typed code can use, by name. */
+type Loads = {
   all: Record<string, unknown>;
+  /** Names of an ES module whose value may change: read each time, as an import is. */
+  live: object;
   require: NodeJS.Require;
-}> {
+};
+
+async function load(asked: Asked, folder: string): Promise<Loads> {
   const { name } = asked;
   const require = createRequire(asked.entry);
-  // Spelled as require spells them: it follows links.
+  // Spelled as require spells it: it follows links.
   const entry = realpathSync(asked.entry);
-  const folder = realpathSync(asked.folder);
-  // The compiler is slow to start and require cannot wait: files that need it go first.
-  const compiled = new Map<string, string | Error>();
-  for (const file of filesOf(folder)) {
-    const source = readFileSync(file, "utf8");
-    if (needsCompile(file, source))
-      compiled.set(
-        file,
-        await compileModule(file, source).catch((error: Error) => error),
-      );
-  }
+  // Fetched first: require cannot wait.
+  const compile = await loadCompiler();
   const named = name
     ? `\n;try{module.veoTry=typeof ${name}!=="undefined"?${name}:undefined}catch{}`
     : "";
   for (const ext of SOURCES)
     require.extensions[ext] = (module, file) => {
-      const code = compiled.get(file) ?? readFileSync(file, "utf8");
-      // A mistake in a file counts once that file is used.
-      if (code instanceof Error) throw code;
+      const source = readFileSync(file, "utf8");
+      const own = relative(folder, file).replaceAll("\\", "/");
+      const code =
+        !own.includes("node_modules/") && needsCompile(own, source)
+          ? compile(own, source)
+          : source;
       (
         module as unknown as { _compile(code: string, file: string): void }
       )._compile(file === entry ? code + named : code, file);
@@ -80,16 +76,24 @@ async function load(asked: Asked): Promise<{
   if (typeof own === "function") all[name || own.name] = own;
   const found = (require.cache[entry] as Loaded | undefined)?.veoTry;
   if (name && found !== undefined) all[name] = found;
-  return { all, require };
+  delete all.require;
+  const live = Object.create(null) as object;
+  if (exported?.__esModule)
+    for (const key of Object.keys(exported))
+      if (key in all && typeof all[key] !== "function") {
+        delete all[key];
+        Object.defineProperty(live, key, { get: () => exported[key] });
+      }
+  return { all, live, require };
 }
 
 const Async = (async () => {}).constructor as new (
   ...parts: string[]
 ) => (...values: unknown[]) => Promise<unknown>;
 
-const parses = (...parts: string[]): boolean => {
+const parses = (make: () => unknown): boolean => {
   try {
-    return !!new Async(...parts);
+    return !!make();
   } catch {
     return false;
   }
@@ -98,14 +102,32 @@ const parses = (...parts: string[]): boolean => {
 /** The typed code as a function; throws when it is not code. */
 function typedCode(text: string, names: string[]) {
   const make = (body: string) =>
-    new Async("require", ...names, `return (async () => {${body}\n})()`);
-  const code = text.trim().replace(/[;\s]+$/, "");
+    new Async(
+      "require",
+      "live",
+      ...names,
+      `with (live) { return (async () => {${body}\n})(); }`,
+    );
   const whole = make(text);
+  const code = text.trim().replace(/[;\s]+$/, "");
+  // Without what is inside strings and remarks.
+  const shape = shapeOf(code);
   // The shortest end that is a whole value is the value.
-  const cuts = [0, ...[...code.matchAll(/[\n;]/g)].map((m) => m.index + 1)];
+  const cuts = [0, ...[...shape.matchAll(/[\n;]/g)].map((m) => m.index + 1)];
   for (const cut of cuts.reverse()) {
+    const head = code.slice(0, cut);
+    const tail = code.slice(cut);
+    // A line that starts with one of these goes on from the line before it.
+    const goesOn =
+      shape[cut - 1] === "\n" &&
+      /^[-+([/`]/.test(
+        code.slice(cut + /^\s*/.exec(shape.slice(cut))![0].length),
+      ) &&
+      !/[;}]\s*$/.test(shape.slice(0, cut));
+    // What is left before it must be whole too: not `for (...)` without its body.
+    if (goesOn || !parses(() => make(head))) continue;
     try {
-      return make(`${code.slice(0, cut)}\nreturn (${code.slice(cut)}\n)`);
+      return make(`${head}\nreturn (${tail}\n)`);
     } catch {
       // Not a value from here on.
     }
@@ -119,20 +141,25 @@ function saidOf(error: unknown, folder: string): string {
     problem?: { file: string; line?: number };
   };
   if (typeof e?.message !== "string") return `Thrown: ${inspect(error)}`;
-  const line = String(e.stack)
+  const at = (file: string, line: string | number) =>
+    `\n\n${file.replaceAll("\\", "/")}, line ${line}`;
+  // It names its kind itself.
+  if (e.problem)
+    return (
+      e.message + (e.problem.line ? at(e.problem.file, e.problem.line) : "")
+    );
+  const places = String(e.stack)
     .split("\n")
-    .find((l) => l.includes(folder) && /:\d+/.test(l));
-  const [, file, at] =
-    /([^\\/]+?):(\d+)/.exec(
-      line?.slice(line.indexOf(folder) + folder.length) ?? "",
-    ) ?? [];
-  const where = file
-    ? { file, line: at }
-    : e.problem?.line
-      ? { file: e.problem.file.slice(folder.length + 1), line: e.problem.line }
-      : undefined;
-  const name = e.problem ? "SyntaxError" : (e.name ?? "Error");
-  return `${name}: ${e.message}${where ? `\n\n${where.file}, line ${where.line}` : ""}`;
+    .filter((l) => l.includes(folder))
+    .flatMap((l) => {
+      const place = /^[\\/](.+?):(\d+)/.exec(
+        l.slice(l.indexOf(folder) + folder.length),
+      );
+      return place ? [place] : [];
+    });
+  const place =
+    places.find(([, file]) => !file!.includes("node_modules")) ?? places[0];
+  return `${e.name ?? "Error"}: ${e.message}${place ? at(place[1]!, place[2]!) : ""}`;
 }
 
 let answered = false;
@@ -140,11 +167,7 @@ let answered = false;
 function answer(said: Said): void {
   if (answered) return;
   answered = true;
-  process.stdout.write("", () =>
-    process.stderr.write("", () =>
-      process.send!(said, () => process.disconnect()),
-    ),
-  );
+  out("", () => err("", () => post(said, () => hangUp())));
 }
 
 // Not once: listening is what keeps this open until the answer is out.
@@ -152,16 +175,16 @@ process.on("message", async (asked: Asked) => {
   const folder = realpathSync(asked.folder);
   const fail = (error: unknown) => {
     const said = saidOf(error, folder);
-    if (answered) console.error(said);
+    if (answered) err(`${said}\n`);
     else answer({ error: said });
   };
   process.on("uncaughtException", fail);
   process.on("unhandledRejection", fail);
   try {
-    const { all, require } = await load(asked);
+    const { all, live, require } = await load(asked, folder);
     // An export called "delete" cannot be typed as a name.
     const names = Object.keys(all).filter(
-      (k) => k !== "require" && /^[\w$]+$/.test(k) && parses(k, ""),
+      (k) => /^[\w$]+$/.test(k) && parses(() => new Async(k, "")),
     );
     let run;
     try {
@@ -170,7 +193,7 @@ process.on("message", async (asked: Asked) => {
       const { name, message } = error as Error;
       return answer({ typed: true, error: `${name}: ${message}` });
     }
-    const value = await run(require, ...names.map((k) => all[k]));
+    const value = await run(require, live, ...names.map((k) => all[k]));
     let json: string | undefined;
     try {
       const text = JSON.stringify(value);

@@ -474,7 +474,12 @@ function tryPane(r: NonNullable<LabModel["request"]>): string {
 
 /** The learner's own web server: Send starts it by itself, so there is no Start button. */
 function serverPane(r: NonNullable<LabModel["request"]>): string {
-  const [first = ""] = r.reply ?? [];
+  // It runs, but not where we can reach it: that is what came of Send.
+  const reply =
+    r.running && r.note && !r.busy && !r.reply?.length
+      ? [r.note]
+      : (r.reply ?? []);
+  const [first = ""] = reply;
   const said = /^\d{3} /.test(first)
     ? `Your server replied ${first.split(" · ")[0]}`
     : first;
@@ -485,7 +490,7 @@ function serverPane(r: NonNullable<LabModel["request"]>): string {
       `${svg("send", 20)}<span>${r.busy ? "Waiting for your server…" : "Send"}</span>`,
     ) +
       (r.running ? press('data-type="serverStop"', "btn", "Stop server") : ""),
-  )}${r.note ? `<p class="note">${esc(r.note)}</p>` : ""}${replyPart(r.reply ?? [])}</div>`;
+  )}${r.note && reply[0] !== r.note ? `<p class="note">${esc(r.note)}</p>` : ""}${replyPart(reply)}</div>`;
 }
 
 /** The task box: a tab for each pane, and the panes. */

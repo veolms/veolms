@@ -25,7 +25,7 @@ export type TryKind =
   | { kind: "program"; example: string };
 
 /** The code with the insides of strings, comments and patterns blanked, so only its shape is left; every place keeps its number. */
-const shapeOf = (code: string): string =>
+export const shapeOf = (code: string): string =>
   code.replace(
     /\/\/[^\n]*|\/\*[^]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[^])*`|(?<=[(,=:[!&|?{};\n]\s*)\/(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/[a-z]*/g,
     (part) => (/^\/[/*]/.test(part) ? " " : "_").repeat(part.length),

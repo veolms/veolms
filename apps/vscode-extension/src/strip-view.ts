@@ -832,16 +832,18 @@ export function createStripView(deps: StripDeps) {
     current = { ...found, labKey };
     void list();
     await render();
-    // A lab opened from the Explorer may not have its checks here yet.
-    if (
-      moved &&
-      !(await deps.suites.read(labKey)) &&
-      (await deps.fetchSuite(site, assignmentId)) &&
-      current?.labKey === labKey
-    ) {
-      void list();
-      await render();
-    }
+    if (moved) await getSuite();
+  }
+
+  /** A lab opened from the Explorer may not have its checks here yet. */
+  async function getSuite(): Promise<void> {
+    const cur = current;
+    if (!cur || (await deps.suites.read(cur.labKey))) return;
+    const { site, assignmentId } = cur.state;
+    if (!(await deps.fetchSuite(site, assignmentId))) return;
+    if (current?.labKey !== cur.labKey) return;
+    void list();
+    await render();
   }
 
   /** The file on screen, if it is one of a lab's. */
@@ -962,6 +964,7 @@ export function createStripView(deps: StripDeps) {
       askedFor = undefined;
       void list();
       void render();
+      void getSuite();
     },
     /** The quiz page, until `endQuiz`; `send` gets what the learner pressed. */
     showQuiz(

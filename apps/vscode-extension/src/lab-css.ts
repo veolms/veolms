@@ -174,7 +174,7 @@ body.vscode-high-contrast .tabs [aria-pressed=true]{border-bottom:3px solid #fff
 /* The way back takes the place of the answer's button: below it nothing may move. */
 @media(max-width:519px){.swap>.acts{flex-wrap:nowrap}.swap>.acts>.btn{flex:1;padding-inline:8px}}
 @media(max-width:460px){.swap{min-height:160px}}
-@media(max-width:310px){.swap{min-height:185px}}
+@media(max-width:310px){.swap{min-height:185px}.tabs button{padding-inline:2px}}
 /* A narrow panel: one column. */
 @media(max-width:419px){.head{gap:8px;padding:10px 8px}.head h1{font-size:17px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}.tabs{padding:0 2px;gap:0}.tabs button{padding-inline:5px}#stack{padding:0 6px 6px}.tip{margin:0 6px 8px}.scroll{padding:12px}.checks.two{grid-template-columns:minmax(0,1fr)}.diff{grid-template-columns:minmax(0,1fr);gap:4px}.run{flex-wrap:wrap}.run>.big,.run>.alldone{flex-basis:100%}.run>.btn{flex:1}}
 /* Narrow and short: Run and Hint share one row, so both stay in sight. */

@@ -14,6 +14,8 @@ export interface MarkItem {
   file: string;
   /** 0-based. */
   line: number;
+  /** Its mark is for older code. */
+  old?: boolean;
 }
 
 export interface Outcome {
@@ -63,13 +65,19 @@ function noteText(r: CheckResult, row: CheckRow): string {
 export function createCheckMarks(port: MarksPort) {
   /** What the list holds now. */
   let shown: { lab: string; folder: string; entryFile: string } | undefined;
-  /** The checks with a mark for the code as it is. */
-  const marked = new Set<string>();
+  /** The checks of each lab that have a mark, and whether it is for older code. */
+  const marks = new Map<string, Map<string, { old: boolean }>>();
   /** How often each lab's code was changed in this window. */
   const edits = new Map<string, number>();
-  const outdate = () => {
-    if (marked.size) port.outdated([...marked]);
-    marked.clear();
+  const marksOf = (folder: string) => {
+    const found = marks.get(folder) ?? new Map<string, { old: boolean }>();
+    marks.set(folder, found);
+    return found;
+  };
+  const outdate = (folder: string) => {
+    const fresh = [...marksOf(folder)].filter(([, mark]) => !mark.old);
+    for (const [, mark] of fresh) mark.old = true;
+    if (fresh.length) port.outdated(fresh.map(([check]) => check));
   };
   const nameOf = (folder: string, ids: string[]) =>
     [folder, ...ids.toSorted()].join("\n");
@@ -88,9 +96,14 @@ export function createCheckMarks(port: MarksPort) {
       if (shown?.lab === name) return;
       const file = join(folder, lab.entry);
       shown = { lab: name, folder, entryFile: file };
-      marked.clear();
       port.items(
-        lab.checks.map((c) => ({ id: c.id, label: c.name, file, line: 0 })),
+        lab.checks.map(({ id, name }) => ({
+          id,
+          label: name,
+          file,
+          line: 0,
+          ...(marksOf(folder).get(id)?.old && { old: true }),
+        })),
         folder,
       );
     },
@@ -98,13 +111,13 @@ export function createCheckMarks(port: MarksPort) {
     edited(file: string): void {
       if (!shown || !folderOf(file, [shown.folder])) return;
       edits.set(shown.folder, (edits.get(shown.folder) ?? 0) + 1);
-      outdate();
+      outdate(shown.folder);
     },
     edits: (folder: string): number => edits.get(folder) ?? 0,
     /** Another learner signed in: nothing of the last one's stays. */
     clear(): void {
       shown = undefined;
-      marked.clear();
+      marks.clear();
       port.clear();
     },
     /** The entry file of the lab that owns the items, for the Testing view's run button. */
@@ -144,14 +157,14 @@ export function createCheckMarks(port: MarksPort) {
           folder: run.folder,
           entryFile: join(run.folder, run.entry),
         };
-        marked.clear();
+        marks.delete(run.folder);
         port.items(items, run.folder);
       }
       port.finish(outcomes);
-      for (const o of outcomes) marked.add(o.id);
+      for (const o of outcomes) marksOf(run.folder).set(o.id, { old: false });
       // Typed on while the checks ran: these are for the code as it was.
       if (run.edits !== undefined && run.edits !== (edits.get(run.folder) ?? 0))
-        outdate();
+        outdate(run.folder);
     },
   };
 }

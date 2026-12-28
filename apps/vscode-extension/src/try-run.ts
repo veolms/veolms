@@ -38,6 +38,8 @@ interface Place {
 }
 
 const KEPT = 20_000;
+/** The longest value: the page shows its start and says so. */
+const VALUE = 1_000_000;
 /** How long code may go on after it has answered. */
 const AFTER_MS = 1500;
 const COLOURS = /\u001b\[[0-9;]*m/g;
@@ -71,11 +73,17 @@ function start(
       detached: process.platform !== "win32",
     });
     let printed = "";
-    const onOut = (b: Buffer) =>
-      void (printed = (printed + b.toString()).slice(-KEPT));
-    child.stdout?.on("data", onOut);
-    child.stderr?.on("data", onOut);
+    let cut = false;
+    const onOut = (s: string) => {
+      printed += s;
+      cut ||= printed.length > KEPT;
+      printed = printed.slice(-KEPT);
+    };
+    // As text: a letter may come in two pieces.
+    child.stdout?.setEncoding("utf8").on("data", onOut);
+    child.stderr?.setEncoding("utf8").on("data", onOut);
     let settled = false;
+    let closed = false;
     let said: Said | undefined;
     const done = (how: {
       code?: number | null;
@@ -85,9 +93,21 @@ function start(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (child.exitCode === null) killTree(child);
+      // Not closed: it goes on, or a program it started does.
+      if (!closed) {
+        killTree(child);
+        // One that cut itself loose must not keep us listening.
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      }
       const text = printed.replace(COLOURS, "").trimEnd();
-      resolve({ printed: plainCrash(text), said, ...how });
+      resolve({
+        printed: cut
+          ? `(Only the end is shown: it printed more than ${KEPT} characters.)\n${plainCrash(text)}`
+          : plainCrash(text),
+        said,
+        ...how,
+      });
     };
     let timer = setTimeout(() => done({ late: true }), at.timeoutMs ?? 5000);
     child.once("message", (m) => {
@@ -96,7 +116,15 @@ function start(
       clearTimeout(timer);
       timer = setTimeout(() => done({}), AFTER_MS);
     });
-    child.once("close", (code) => done({ code }));
+    child.once("exit", (code) => {
+      // A program it started may hold the output open.
+      clearTimeout(timer);
+      timer = setTimeout(() => done({ code }), 500);
+    });
+    child.once("close", (code) => {
+      closed = true;
+      done({ code });
+    });
     child.once("error", () => done({ broken: true }));
     if (ask) child.send(ask, () => {});
   });
@@ -120,7 +148,7 @@ export async function tryCode(
     folder: at.folder,
     name,
     text,
-    kept: KEPT,
+    kept: VALUE,
   } satisfies Asked);
   const also = printed ? { printed } : {};
   if (broken) return BROKEN;
