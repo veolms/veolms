@@ -1,10 +1,16 @@
-import type { LEGAL_PAGE_LIMITS, LegalPageContent } from "@veolms/contracts";
+import type {
+  LEGAL_PAGE_LIMITS,
+  LegalPageContent,
+  LegalPageSlug,
+} from "@veolms/contracts";
 import { useMemo } from "react";
 import { useRouteLoaderData } from "react-router";
 import type { AcademyStaticPageData } from "../routes/academyStaticPageData";
 import { legalDocumentFromPage } from "./legalMarkdown";
 import { LegalPageLayout } from "./LegalPageLayout";
 import { LEGAL_PAGES, type LegalPagePath } from "./legalPages";
+import { useDocumentTitle } from "../routing/useDocumentTitle";
+import { usePublicLegalPage } from "../services/legal-pages";
 import { academyName, useBrand } from "../store/academyBrand";
 
 /** The contract's limit, by type only: these public pages do not load zod. */
@@ -50,6 +56,8 @@ interface MetaMatch {
  * prerendered page and its head carry it.
  */
 export function createLegalRoute(path: LegalPagePath) {
+  const slug = path.slice(1) as LegalPageSlug;
+
   function meta({ matches }: { matches: readonly (MetaMatch | undefined)[] }) {
     const data = matches.find((match) => match?.id === "root")?.loaderData as
       AcademyStaticPageData | null | undefined;
@@ -64,9 +72,25 @@ export function createLegalRoute(path: LegalPagePath) {
     const data = useRouteLoaderData("root") as
       AcademyStaticPageData | null | undefined;
     const { name } = useBrand();
+    // The root data holds the text of the page opened first only, so a page
+    // reached by a link asks for its own.
+    const built = data?.legalPage?.slug === slug ? data.legalPage : null;
+    const query = usePublicLegalPage(slug, { enabled: !built });
+    const saved = built ?? query.data?.page;
+    const { isPending, isError } = query;
+    const page = useMemo(() => {
+      if (saved) return saved;
+      const page = unpublishedPage(path, name);
+      if (isError) {
+        page.markdown =
+          "This page could not be loaded. Check your connection and reload it.";
+      } else if (isPending) page.markdown = "Loading…";
+      return page;
+    }, [saved, name, isError, isPending]);
+    useDocumentTitle(page.title);
     const document = useMemo(
-      () => legalDocumentFromPage({ path }, pageContent(path, data, name)),
-      [data, name],
+      () => legalDocumentFromPage({ path }, page),
+      [page],
     );
     return <LegalPageLayout document={document} />;
   }

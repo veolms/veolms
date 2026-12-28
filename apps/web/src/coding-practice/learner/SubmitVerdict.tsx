@@ -1,6 +1,6 @@
 import { useBrand } from "../../store/academyBrand";
 import type { ReactNode } from "react";
-import { checkingText, differentText } from "./serverCheck";
+import { checkingText, couldNotCheckText, differentText } from "./serverCheck";
 import type { SubmitOutcome } from "./useSubmitWithRetry";
 
 /** The lab's word on a submit: what the server recorded, never the local run. */
@@ -71,6 +71,8 @@ export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
     );
   }
   return (
-    <p className="px-4 pt-3 text-sm text-(--code-fail)">{outcome.message}</p>
+    <p className="px-4 pt-3 text-sm text-(--code-fail)">
+      {outcome.message ?? couldNotCheckText()}
+    </p>
   );
 }

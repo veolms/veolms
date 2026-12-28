@@ -3,6 +3,7 @@ import type { CertificateDesign } from "@veolms/contracts";
 
 import { drawPdfFirstPage } from "../../chat/PdfFirstPage";
 import { certificateDesignsService } from "../../services/certificates";
+import { certificatesKeys } from "../../services/certificates/certificates.keys";
 
 /** Wide enough to place details precisely, small enough to draw quickly. */
 const SHEET_WIDTH_PX = 1400;
@@ -28,8 +29,7 @@ export function useDesignImage(
   const sample = withDetails || design.kind === "builtin";
   return useQuery({
     queryKey: [
-      "certificates",
-      "design-image",
+      ...certificatesKeys.designImages(),
       design.id,
       design.updatedAt ?? "builtin",
       sample,

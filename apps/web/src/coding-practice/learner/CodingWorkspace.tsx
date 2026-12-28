@@ -1264,7 +1264,9 @@ function OutcomeBar({
       role="alert"
       className={`${base} bg-[color-mix(in_srgb,var(--code-fail)_9%,transparent)]`}
     >
-      <span className="text-(--text)">{outcome.message}</span>
+      <span className="text-(--text)">
+        {outcome.message ?? couldNotCheckText()}
+      </span>
     </div>
   );
 }

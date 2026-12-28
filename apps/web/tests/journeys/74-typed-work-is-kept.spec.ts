@@ -314,6 +314,50 @@ test("a legal page's built-in text follows the academy's name until it is typed 
   await expect(description).toHaveValue(before);
 });
 
+test("a legal page opened by a link shows its own text, and says so when it cannot be loaded", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const slugs = ["terms", "privacy"];
+  const address = (slug: string) => `${API_URL}/platform/legal-pages/${slug}`;
+  for (const slug of slugs) {
+    const saved = await page.request.put(address(slug), {
+      headers: { origin: WEB_URL },
+      data: {
+        title: `Our ${slug}`,
+        description: "Ours",
+        heading: `Our ${slug}`,
+        effective: "",
+        markdown: `The saved ${slug}`,
+      },
+    });
+    expect(saved.ok(), await saved.text()).toBe(true);
+  }
+  const open = (name: string) =>
+    page.getByRole("link", { name }).first().click();
+
+  await page.goto("/terms");
+  await expect(page.getByText("The saved terms")).toBeVisible();
+  await open("Privacy Policy");
+  await expect(page.getByText("The saved privacy")).toBeVisible();
+  await expect(page).toHaveTitle("Our privacy");
+  await open("About Us");
+  await expect(
+    page.getByText(/has not published this page yet/u),
+  ).toBeVisible();
+
+  await page.route(/\/legal-pages\/contact$/u, (route) => route.abort());
+  await open("Contact Us");
+  await expect(page.getByText(/could not be loaded/u)).toBeVisible();
+  // The rest of the site still works.
+  await open("Terms of Service");
+  await expect(page.getByText("The saved terms")).toBeVisible();
+
+  for (const slug of slugs)
+    await page.request.delete(address(slug), { headers: { origin: WEB_URL } });
+});
+
 test("legal page text typed while a save runs is kept, and a reset replaces it", async ({
   page,
   academy,

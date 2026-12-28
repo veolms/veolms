@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useBrand } from "../store/academyBrand";
 
 /**
  * Keeps the tab title on `title`. A route's `meta` export titles the page
@@ -7,9 +8,11 @@ import { useEffect } from "react";
  * `undefined` leaves the title to the route's `meta`.
  */
 export function useDocumentTitle(title: string | undefined): void {
+  // A rename runs `meta` again, which puts its own title back: follow it.
+  const { name } = useBrand();
   useEffect(() => {
     if (title !== undefined && document.title !== title) {
       document.title = title;
     }
-  }, [title]);
+  }, [title, name]);
 }

@@ -2,11 +2,16 @@ import type {
   LegalPageChangeResponse,
   LegalPageSlug,
   LegalPagesResponse,
+  PublicLegalPageResponse,
   SaveLegalPageRequest,
 } from "@veolms/contracts";
 import { api } from "../../lib/api-client";
 
 export const legalPagesService = {
+  /** One page as visitors read it; `page` is null while none is saved. */
+  getPublicPage(slug: LegalPageSlug): Promise<PublicLegalPageResponse> {
+    return api.get<PublicLegalPageResponse>(`/legal-pages/${slug}`);
+  },
   /** Every legal page with saved text (administrators only). */
   listPages(): Promise<LegalPagesResponse> {
     return api.get<LegalPagesResponse>("/platform/legal-pages");

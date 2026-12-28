@@ -6,6 +6,7 @@ export const certificatesKeys = {
   public: (code: string) =>
     [...certificatesKeys.all, "public", code.toUpperCase()] as const,
   designs: () => [...certificatesKeys.all, "designs"] as const,
+  designImages: () => [...certificatesKeys.all, "design-image"] as const,
   settings: () => [...certificatesKeys.all, "settings"] as const,
   candidates: (courseId: string, q: string) =>
     [...certificatesKeys.all, "candidates", courseId, q] as const,

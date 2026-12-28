@@ -4,6 +4,7 @@ import type {
   UpdateAcademyBrandRequest,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
+import { certificatesKeys } from "../certificates/certificates.keys";
 import { platformKeys } from "../platform/platform.keys";
 import { academyKeys } from "./academy.keys";
 import { academyService } from "./academy.service";
@@ -57,6 +58,10 @@ export function useUpdateAcademyBrand() {
         // What every page shows follows at once.
         void queryClient.invalidateQueries({
           queryKey: platformKeys.publicSettings(),
+        });
+        // The built-in certificate's picture has the name printed on it.
+        void queryClient.invalidateQueries({
+          queryKey: certificatesKeys.designImages(),
         });
       },
     },
