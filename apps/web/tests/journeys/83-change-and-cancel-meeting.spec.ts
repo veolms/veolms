@@ -175,6 +175,10 @@ test("Cancel asks before changes to a meeting are lost, and a save locks the for
   // Nothing changed: nothing to ask.
   await cancel.click();
   await openChange(page);
+  // Escape closes this window, and the meeting stays open.
+  await page.keyboard.press("Escape");
+  await expect(changeWindow(page)).toBeHidden();
+  await openChange(page);
 
   await name.fill("Asks first, renamed");
   await cancel.click();

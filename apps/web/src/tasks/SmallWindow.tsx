@@ -1,5 +1,6 @@
 import type { Icon } from "@phosphor-icons/react";
 import {
+  useRef,
   useState,
   type ReactElement,
   type ReactNode,
@@ -45,6 +46,7 @@ export function SmallWindow({
 }) {
   const phone = useSidePanelVariant() === "phone";
   const [own, setOwn] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const open = openProp ?? own;
   // A trigger marked `aria-disabled` rests: it does not open the window.
   const resting = Boolean(
@@ -58,6 +60,7 @@ export function SmallWindow({
   const body = (
     // A press or a key in here is not one on the row behind.
     <div
+      ref={bodyRef}
       className="flex min-h-0 flex-col gap-3.5 overflow-y-auto overscroll-contain p-4"
       onClick={(event) => event.stopPropagation()}
     >
@@ -111,7 +114,13 @@ export function SmallWindow({
         const at =
           event instanceof FocusEvent ? event.relatedTarget : event.target;
         const over = at instanceof Element ? at.closest("[role=dialog]") : null;
-        if (!next && anchor?.current && over && !over.contains(anchor.current))
+        if (
+          !next &&
+          anchor?.current &&
+          over &&
+          !over.contains(anchor.current) &&
+          !over.contains(bodyRef.current)
+        )
           return;
         setOpen(next);
       }}
