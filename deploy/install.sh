@@ -103,12 +103,15 @@ elif [ -z "$DOMAIN" ]; then
     generated=1
     ok "Generated academy URL: https://$DOMAIN"
   else
-    DOMAIN="localhost"
-    warn "No public IP address found, so the address is https://localhost (this computer only)."
-    warn "For a real address, run this again with: --domain learn.example.com"
+    fail "Could not detect this server's public IP address." \
+      "Run this on a VPS with a public IP, or pass: --domain learn.example.com"
   fi
 fi
 [ -n "$DOMAIN" ] || fail "A domain is required."
+if [ ! -f .env ] && [ -z "$NAME" ] && [ -z "$YES" ] && [ -t 0 ]; then
+  printf '    Academy name (you can change it later) [VeoLMS]\n    > '
+  read -r NAME || NAME=""
+fi
 NAME="${NAME:-${ACADEMY_NAME:-VeoLMS}}"
 # These would break the quoted line in .env. The setup page takes any name.
 NAME="$(printf '%s' "$NAME" | tr -d '"$`\\')"
@@ -267,23 +270,28 @@ show_pull_progress() {
 # 3. Start ------------------------------------------------------------------
 if [ -n "$VEOLMS_IMAGE" ]; then
   step "Downloading and starting VeoLMS (first time: 3–6 minutes)"
-  # Docker's own per-layer output is hundreds of lines. Show one progress line:
-  # percent, megabytes and time left. The total comes from the image's layer
-  # sizes in the registry; if they can't be read, it falls back to dots.
-  pull_log="$(mktemp)"; sizes="$(mktemp)"
-  layer_sizes "$VEOLMS_IMAGE" > "$sizes" 2>/dev/null || true
-  docker compose --progress plain --env-file .env pull >"$pull_log" 2>&1 &
-  pull_pid=$!
-  show_pull_progress "$pull_pid" "$pull_log" "$sizes"
-  if wait "$pull_pid"; then
-    ok "Downloaded"
+  if [ -f .pulled-image ] && [ "$(cat .pulled-image 2>/dev/null || true)" = "$VEOLMS_IMAGE" ] && docker image inspect "$VEOLMS_IMAGE" >/dev/null 2>&1; then
+    ok "Image already downloaded"
   else
-    # Offline, or a test image that only exists on this server.
-    docker image inspect "$VEOLMS_IMAGE" >/dev/null 2>&1 \
-      || { tail -n 5 "$pull_log"; fail "Could not download $VEOLMS_IMAGE." "Check this server can reach the internet, then run this again."; }
-    warn "Could not download a newer image; using the copy already on this server."
+    # Docker's own per-layer output is hundreds of lines. Show one progress line:
+    # percent, megabytes and time left. The total comes from the image's layer
+    # sizes in the registry; if they can't be read, it falls back to dots.
+    pull_log="$(mktemp)"; sizes="$(mktemp)"
+    layer_sizes "$VEOLMS_IMAGE" > "$sizes" 2>/dev/null || true
+    docker compose --progress plain --env-file .env pull >"$pull_log" 2>&1 &
+    pull_pid=$!
+    show_pull_progress "$pull_pid" "$pull_log" "$sizes"
+    if wait "$pull_pid"; then
+      printf '%s\n' "$VEOLMS_IMAGE" > .pulled-image
+      ok "Downloaded"
+    else
+      # Offline, or a test image that only exists on this server.
+      docker image inspect "$VEOLMS_IMAGE" >/dev/null 2>&1 \
+        || { tail -n 5 "$pull_log"; fail "Could not download $VEOLMS_IMAGE." "Check this server can reach the internet, then run this again."; }
+      warn "Could not download a newer image; using the copy already on this server."
+    fi
+    rm -f "$pull_log" "$sizes"
   fi
-  rm -f "$pull_log" "$sizes"
 else
   step "Building and starting VeoLMS (first time: 5–10 minutes)"
   docker compose --env-file .env build
@@ -311,13 +319,25 @@ site_url="https://$DOMAIN$port_suffix"
 
 # "true" once the owner exists and setup is locked; anything else means not known.
 setup_done=$(docker compose --env-file .env exec -T api node -e "fetch('http://127.0.0.1:4000/v1/auth/setup/status').then(async r=>console.log((await r.json()).data.setupCompleted))" </dev/null 2>/dev/null || true)
+setup_url="$site_url/setup#key=$setup_token"
+open_browser() {
+  local target="$1"
+  if command -v xdg-open >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    xdg-open "$target" >/dev/null 2>&1 || true
+  elif command -v open >/dev/null 2>&1; then
+    open "$target" >/dev/null 2>&1 || true
+  elif command -v cmd.exe >/dev/null 2>&1; then
+    cmd.exe /c start "" "$target" >/dev/null 2>&1 || true
+  fi
+}
 setup_link() {
   printf '  Open this link in your browser to finish setting up your academy:\n\n'
-  printf '    %s%s/setup#key=%s%s\n\n' "$bold" "$site_url" "$setup_token" "$reset"
+  printf '    %s%s%s\n\n' "$bold" "$setup_url" "$reset"
 }
 
 if [ "$setup_done" = "true" ]; then
   printf '\n%s%s  Your academy is running at %s%s\n\n' "$green" "$bold" "$site_url" "$reset"
+  open_browser "$site_url"
 elif [ -n "$ADMIN_EMAIL" ]; then
   result=$(docker compose --env-file .env exec -T \
     -e ADMIN_NAME="$ADMIN_NAME" -e ADMIN_EMAIL="$ADMIN_EMAIL" -e ADMIN_PHONE="$ADMIN_PHONE" -e ACADEMY_NAME="$NAME" \
@@ -326,14 +346,17 @@ elif [ -n "$ADMIN_EMAIL" ]; then
   if [ "$result" = "OK" ]; then
     printf '\n%s%s  Your academy is ready at %s%s\n' "$green" "$bold" "$site_url" "$reset"
     printf '  Your sign-in code: ./veolms login %s\n\n' "$ADMIN_EMAIL"
+    open_browser "$site_url"
   else
     warn "Could not create the owner account: ${result:-no answer from the API}"
     setup_link
+    open_browser "$setup_url"
   fi
 else
   printf '\n%s%s  Congratulations! Your VeoLMS academy is ready.%s\n' "$green" "$bold" "$reset"
   printf '  Thank you for choosing VeoLMS. Everything is up and running.\n\n'
   setup_link
+  open_browser "$setup_url"
 fi
 [ -n "$generated" ] && printf '  Use your own domain any time: ./veolms domain learn.example.com\n'
 printf '  Everyday commands: cd %s && ./veolms help\n\n' "$PWD"

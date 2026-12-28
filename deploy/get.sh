@@ -107,26 +107,31 @@ main() {
   step "Downloading VeoLMS ($VERSION)"
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  download "$KIT_URL" "$work/kit.tar.gz" || fail "Could not download the VeoLMS deploy kit." "From: $KIT_URL"
-  download "$KIT_URL.sha256" "$work/kit.sha256" || fail "Could not download the kit's checksum." "From: $KIT_URL.sha256"
-  expected="$(awk '{print $1; exit}' "$work/kit.sha256")"
-  if command -v sha256sum >/dev/null 2>&1; then
-    actual="$(sha256sum "$work/kit.tar.gz" | awk '{print $1}')"
+  if [ -f "$DIR/.kit-version" ] && [ "$(cat "$DIR/.kit-version" 2>/dev/null || true)" = "$VERSION" ] && [ -f "$DIR/install.sh" ] && [ -f "$DIR/compose.yaml" ]; then
+    ok "Kit ($VERSION) already downloaded in $DIR"
   else
-    actual="$(shasum -a 256 "$work/kit.tar.gz" | awk '{print $1}')"
-  fi
-  [ -n "$expected" ] && [ "$expected" = "$actual" ] || fail "The download is damaged (checksum does not match)." \
-    "Run the command again. If it keeps failing, tell us: https://github.com/$REPO/issues"
-  mkdir -p "$work/kit"
-  tar -xzf "$work/kit.tar.gz" -C "$work/kit"
-  [ -f "$work/kit/install.sh" ] && [ -f "$work/kit/compose.yaml" ] || fail "The kit is missing files." "From: $KIT_URL"
-  ok "Kit downloaded and checked"
+    download "$KIT_URL" "$work/kit.tar.gz" || fail "Could not download the VeoLMS deploy kit." "From: $KIT_URL"
+    download "$KIT_URL.sha256" "$work/kit.sha256" || fail "Could not download the kit's checksum." "From: $KIT_URL.sha256"
+    expected="$(awk '{print $1; exit}' "$work/kit.sha256")"
+    if command -v sha256sum >/dev/null 2>&1; then
+      actual="$(sha256sum "$work/kit.tar.gz" | awk '{print $1}')"
+    else
+      actual="$(shasum -a 256 "$work/kit.tar.gz" | awk '{print $1}')"
+    fi
+    [ -n "$expected" ] && [ "$expected" = "$actual" ] || fail "The download is damaged (checksum does not match)." \
+      "Run the command again. If it keeps failing, tell us: https://github.com/$REPO/issues"
+    mkdir -p "$work/kit"
+    tar -xzf "$work/kit.tar.gz" -C "$work/kit"
+    [ -f "$work/kit/install.sh" ] && [ -f "$work/kit/compose.yaml" ] || fail "The kit is missing files." "From: $KIT_URL"
+    ok "Kit downloaded and checked"
 
-  # New files replace old ones; your .env, backups and data are never touched.
-  $SUDO mkdir -p "$DIR"
-  $SUDO cp -R "$work/kit/." "$DIR/"
-  $SUDO chmod +x "$DIR/install.sh" "$DIR/veolms" "$DIR/get.sh" "$DIR/helper.sh" 2>/dev/null || true
-  ok "Installed in $DIR"
+    # New files replace old ones; your .env, backups and data are never touched.
+    $SUDO mkdir -p "$DIR"
+    $SUDO cp -R "$work/kit/." "$DIR/"
+    $SUDO chmod +x "$DIR/install.sh" "$DIR/veolms" "$DIR/get.sh" "$DIR/helper.sh" 2>/dev/null || true
+    printf '%s\n' "$VERSION" | $SUDO tee "$DIR/.kit-version" >/dev/null
+    ok "Installed in $DIR"
+  fi
 
   cd "$DIR"
   # The menu reads the terminal, also under curl | sh.
@@ -137,7 +142,10 @@ main() {
   case "$MODE" in
     auto|ai|manual) ;;
     "")
-      if [ -n "$YES" ] || [ "$TTY" = none ]; then
+      if [ -f "$DIR/.env" ]; then
+        ok "Resuming previous setup in $DIR"
+        MODE=auto
+      elif [ -n "$YES" ] || [ "$TTY" = none ]; then
         MODE=auto
       else
         say ""
