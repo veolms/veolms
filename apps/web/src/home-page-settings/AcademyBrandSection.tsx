@@ -14,7 +14,7 @@ import { SettingsSection, TextField } from "./homePageSettingsControls";
 import { LogoUploadField } from "./LogoUploadField";
 
 /**
- * The academy's name and logo: what its emails (the sign-in code, account
+ * The academy's name and logo: what its website and emails (the sign-in code, account
  * notices) show at the top, and what its invoices print. The General tab of
  * the Platform page.
  */
@@ -29,7 +29,7 @@ export function AcademyBrandSection({
     <SettingsSection
       id="academy-brand-heading"
       title="Academy name and logo"
-      description="Shown at the top of the emails your academy sends, such as sign-in codes, and on its invoices."
+      description="Shown on your website, at the top of the emails your academy sends, and on its invoices."
     >
       {brandQuery.isLoading ? (
         <p className="text-sm text-(--muted)">Loading…</p>
@@ -126,7 +126,7 @@ function AcademyNameForm({
         }}
         maxLength={255}
         required
-        hint="Used in email subjects and wherever the logo cannot load."
+        hint="Used in page titles, messages and emails, and in place of the logo when there is none."
       />
 
       {problem && isDirty ? (

@@ -84,7 +84,7 @@ const PlatformTabContent = memo(function PlatformTabContent({
           <header className="settings-detail__header">
             <div>
               <h2>General</h2>
-              <p>Who your academy is, as its emails present it.</p>
+              <p>Who your academy is, on its website and in its emails.</p>
             </div>
           </header>
           <AcademyBrandSection setNotice={setNotice} />
