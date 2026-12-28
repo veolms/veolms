@@ -5,6 +5,7 @@
  */
 import type { Page } from "@playwright/test";
 
+import { WEB_URL } from "./support/ports";
 import { expect, test } from "./support/test";
 
 /** The sign-in window: the email step, then the code step. */
@@ -172,6 +173,26 @@ test("pressing Cancel on 'Sign out?' keeps the learner signed in", async ({
 
   await page.reload();
   await expect(profileButton(page, learner.displayName)).toBeVisible();
+});
+
+test("a link asking to return to the sign-out step does not sign the learner out", async ({
+  page,
+  academy,
+}) => {
+  const learner = await academy.signedInLearner("return_to_logout");
+
+  await page.goto("/login?returnTo=/logout");
+  await expect(page).toHaveURL(`${WEB_URL}/`);
+  await expect(profileButton(page, learner.displayName)).toBeVisible();
+
+  await page.goto("/courses?login=1&returnTo=/logout");
+  await expect(page).toHaveURL(`${WEB_URL}/courses`);
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(profileButton(page, learner.displayName)).toBeVisible();
+
+  // Signing out directly still ends the session.
+  await page.goto("/logout");
+  await expect(loginButton(page)).toBeVisible();
 });
 
 test("whoever must set up two-step sign-in and can't do it now can sign out", async ({

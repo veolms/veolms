@@ -68,7 +68,9 @@ function startFromHead(config: {
     if (localStorage.getItem(config.learnerViewKey) === "1") return;
     // The session is being made here.
     if (
-      /^\/(auth|login|register|logout|mfa-setup)(\/|$)/.test(location.pathname)
+      /^\/(auth|login|register|logout|mfa-setup|setup)(\/|$)/.test(
+        location.pathname,
+      )
     )
       return;
     const ask = (path: string) =>

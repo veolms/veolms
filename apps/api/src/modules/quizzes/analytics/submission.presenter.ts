@@ -48,7 +48,7 @@ interface SubmissionAnswer extends StoredGrade {
 const isClosed = (status: QuizAttemptStatus) => status !== "in_progress";
 
 /** Closed, but its written answers still wait for the AI: no score yet. */
-const isBeingChecked = (
+export const isBeingChecked = (
   attempt: Pick<SubmissionAttempt, "status" | "grading_next_at">,
 ) => attempt.status === "submitted" && Boolean(attempt.grading_next_at);
 

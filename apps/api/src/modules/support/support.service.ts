@@ -15,6 +15,7 @@ import {
   type SupportTicketListResponse,
   type SupportTicketStatus,
   type UpdateSupportTicketRequest,
+  type UpdateSupportTicketResponse,
 } from "@veolms/contracts";
 import {
   VEO_AGENT_USER_ID,
@@ -41,6 +42,7 @@ import {
 import { createStorageGuard } from "../storage/index.ts";
 import { veoAgentName } from "../veo-agent/veo-agent.profile.ts";
 import * as staffRepository from "./support-staff.repository.ts";
+import { markRepeatsRead, playerReportText } from "./support-repeats.ts";
 import { routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
 import {
@@ -50,6 +52,8 @@ import {
 } from "./support-staff.service.ts";
 import { iso, markdownToPlainText, snippetFrom } from "./support.text.ts";
 
+/** The list shows a message whole: up to 12 lines on a phone, then dots. */
+const ROW_TEXT_LENGTH = 1_000;
 const OBJECT_PREFIX = "protected/support-uploads";
 const DAILY_UPLOAD_BYTES = 500 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -97,6 +101,18 @@ function presentAttachment(row: {
     height: row.height,
     url: attachmentUrl(row.id),
   };
+}
+
+/** Several values of a filter or, from older pages, the single one. */
+function choice<Value>(
+  values: readonly Value[] | undefined,
+  mode: "include" | "exclude" | undefined,
+  single: Value | undefined,
+) {
+  if (values) return { values, exclude: mode === "exclude" };
+  return single === undefined
+    ? undefined
+    : { values: [single], exclude: false };
 }
 
 function encodeCursor(row: { id: string; created_at: Date }): string {
@@ -166,8 +182,11 @@ export function createSupportService({
 }: {
   database: Kysely<Database>;
   services: AppServices;
-  /** Called after the team finishes someone else's ticket. Must not throw. */
-  onTicketFinished?: (ticket: FinishedTicket) => Promise<void>;
+  /**
+   * Called after the team finishes someone else's ticket; answers whether
+   * its sender got a message. Must not throw.
+   */
+  onTicketFinished?: (ticket: FinishedTicket) => Promise<boolean | undefined>;
 }) {
   const outbox = createOutboxService();
   const staff = createSupportStaffService({ database });
@@ -433,6 +452,7 @@ export function createSupportService({
     viewerId: string,
     ticketId: string,
     asStaff = false,
+    opened = true,
   ): Promise<SupportTicketDetail> {
     const { ticket, isStaff } = await loadVisibleTicket(
       viewerId,
@@ -442,7 +462,11 @@ export function createSupportService({
     // Opening it is reading it. Cleared before the messages are read: a
     // reply that lands in between is then in this answer, or sets the flag
     // again, and is never marked read unseen.
-    if (isStaff ? ticket.staff_unread : ticket.user_unread) {
+    if (!opened) {
+      // Changed from the list: nobody has read it yet.
+    } else if (isStaff && playerReportText(ticket.content)) {
+      await markRepeatsRead(database, ticket);
+    } else if (isStaff ? ticket.staff_unread : ticket.user_unread) {
       await supportRepository.markRead(
         database,
         ticketId,
@@ -494,7 +518,7 @@ export function createSupportService({
       createdAt: iso(ticket.created_at),
       lastMessageAt: iso(ticket.last_message_at),
       resolvedAt: ticket.resolved_at ? iso(ticket.resolved_at) : null,
-      unread: false,
+      unread: !opened && (isStaff ? ticket.staff_unread : ticket.user_unread),
       replyCount: staffReplies.length,
       // What this viewer can open: a learner never counts internal notes' files.
       attachmentCount:
@@ -660,17 +684,24 @@ export function createSupportService({
     return await getTicket(viewerId, ticketId, asStaff);
   }
 
-  /** Status, assignee, priority or category, changed by staff and logged. */
+  /**
+   * Status, assignee, priority or category, changed by staff and logged.
+   * From the list too, so it does not count as reading the ticket.
+   */
   async function updateTicket(
     staffId: string,
     ticketId: string,
     body: UpdateSupportTicketRequest,
-  ): Promise<SupportTicketDetail> {
+  ): Promise<UpdateSupportTicketResponse> {
     const finished = await staff.updateTicket(staffId, ticketId, body);
-    if (finished && finished.userId !== staffId) {
-      await onTicketFinished?.(finished);
-    }
-    return await getTicket(staffId, ticketId, true);
+    const senderTold =
+      finished && finished.userId !== staffId
+        ? ((await onTicketFinished?.(finished)) ?? false)
+        : false;
+    return {
+      ...(await getTicket(staffId, ticketId, true, false)),
+      senderTold,
+    };
   }
 
   async function editMessage(
@@ -708,20 +739,23 @@ export function createSupportService({
   ): Promise<SupportAdminListResponse> {
     const limit = query.limit ?? 30;
     const sort = query.sort ?? "newest";
+    const assignee = choice(
+      query.assignees,
+      query.assigneeMode,
+      query.assignee,
+    );
     const filters = {
       kind: query.kind,
-      status: query.status,
-      category: query.category,
-      rating: query.rating,
+      status: choice(query.statuses, query.statusMode, query.status),
+      category: choice(query.categories, query.categoryMode, query.category),
+      rating: choice(query.ratings, query.ratingMode, query.rating),
       active: query.active,
-      assigneeId:
-        query.assignee === undefined
-          ? undefined
-          : query.assignee === "none"
-            ? null
-            : query.assignee === "me"
-              ? viewerId
-              : query.assignee,
+      assignee: assignee && {
+        ...assignee,
+        values: assignee.values.map((value) =>
+          value === "none" ? null : value === "me" ? viewerId : value,
+        ),
+      },
       search: query.search,
     };
     const [rows, totalCount] = await Promise.all([
@@ -743,7 +777,10 @@ export function createSupportService({
         rating: row.rating,
         status: row.status,
         title: row.title,
-        snippet: snippetFrom(row.plain_text, 280),
+        snippet: snippetFrom(
+          playerReportText(row.content) ?? row.plain_text,
+          ROW_TEXT_LENGTH,
+        ),
         pageLabel: row.page_label,
         contactAllowed: row.contact_allowed,
         createdAt: iso(row.created_at),
@@ -767,6 +804,7 @@ export function createSupportService({
             }
           : null,
         priority: row.priority,
+        repeats: row.members.length > 1 ? row.members : [],
       })),
       nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
       totalCount,

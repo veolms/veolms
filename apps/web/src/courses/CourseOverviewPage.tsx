@@ -58,6 +58,7 @@ import {
   setAppliedLinkCode,
   useKeptLinkOffer,
 } from "../campaign/linkOfferStore";
+import { CourseOfferBanner } from "../campaign/OfferBanner";
 import { readCheckoutLinkParams } from "./overview/checkoutLinkParams";
 import { formatPlainDescription } from "./overview/formatPlainDescription";
 import { useCourseWishlisted, useToggleWishlistCourse } from "../wishlist";
@@ -1394,7 +1395,7 @@ function CoursePurchaseSection({
     isPaymentBusy,
     location.search,
   ]);
-  // The link's card says whether this page has applied its coupon.
+  // The link's bar or card says whether this page has applied its coupon.
   useEffect(() => {
     if (!appliedCouponCode) return undefined;
     setAppliedLinkCode(appliedCouponCode);
@@ -2927,7 +2928,16 @@ function CourseOverviewContent({
       {previewIntent.pageLinks}
       {lessonRowsIntent.pageLinks}
       {/* 1. Title and course facts over the thumbnail */}
-      {isReadOnlyPreview ? null : hero}
+      {isReadOnlyPreview ? null : (
+        <>
+          <CourseOfferBanner
+            courseId={offer?.courseId ?? course.id}
+            managing={viewer === "known" ? managesCourse : null}
+            owned={isEnrolled}
+          />
+          {hero}
+        </>
+      )}
 
       <div
         className={`${overviewColumnClasses} ${
