@@ -23,7 +23,7 @@ import {
   whileRecordingFails,
 } from "./setup/flow-webhooks.ts";
 
-const { noteCourseCompletion } =
+const { fillCourseCompletions, noteCourseCompletion } =
   await import("../../src/modules/learning-progress/course-completions.ts");
 const { createNotificationIntents } =
   await import("../../src/modules/notifications/notifications.handlers.ts");
@@ -179,4 +179,43 @@ test("neither the certificate nor the completion stops the other", async () => {
   logged.mock.restore();
   assert.ok(issued > 0);
   assert.equal((await completions(other.userId)).length, 1);
+});
+
+test("the fill notes courses finished before, tells nobody, and until it is done nothing is sent", async () => {
+  const course = await makeCourse(2);
+  const before = await learnerIn(course, "before");
+  const half = await learnerIn(course, "half");
+  const during = await learnerIn(course, "during");
+  await finish(before.client, course, [0, 1]);
+  await finish(half.client, course, [0]);
+
+  await setFill({
+    starts_at: new Date(Date.now() + 60_000),
+    last_user_id: null,
+    finished_at: null,
+  });
+  assert.equal(await fillCourseCompletions(database), false, "not yet");
+  assert.deepEqual(await completions(before.userId), []);
+
+  await finish(during.client, course, [0, 1]);
+  await handleFinishedLessons(during.userId);
+  assert.equal((await completions(during.userId)).length, 1);
+  assert.deepEqual(await finished(during.userId), [], "saved without telling");
+
+  await setFill({ starts_at: new Date(), finished_at: null });
+  let batches = 0;
+  while (await fillCourseCompletions(database, 2)) batches += 1;
+  assert.ok(batches > 1);
+  assert.equal((await completions(before.userId)).length, 1);
+  assert.deepEqual(await completions(half.userId), []);
+  assert.deepEqual(await finished(before.userId), []);
+  const fill = await database
+    .selectFrom("course_completion_fill")
+    .selectAll()
+    .executeTakeFirstOrThrow();
+  assert.ok(fill.finished_at);
+
+  await finish(half.client, course, [1]);
+  await handleFinishedLessons(half.userId);
+  assert.equal((await finished(half.userId)).length, 1);
 });

@@ -71,7 +71,10 @@ import { createAuthContext } from "./modules/auth/shared/auth.context.ts";
 import { createAccessService } from "./modules/access/access.service.ts";
 import { createCourseService } from "./modules/courses/course/course.service.ts";
 import { createLearningActivityCredit } from "./modules/learning-progress/index.ts";
-import { noteCourseCompletion } from "./modules/learning-progress/course-completions.ts";
+import {
+  noteCourseCompletion,
+  startCourseCompletionFill,
+} from "./modules/learning-progress/course-completions.ts";
 import type { RoutePluginOptions } from "./lib/route-plugin.ts";
 import { getYoutubeImportTools } from "./modules/media/youtube-import/youtube-import.tools.ts";
 import { getHeroVideoReadyWatch } from "./modules/home/home-hero-video-ready.ts";
@@ -281,6 +284,11 @@ export function registerBackgroundJobs(
     logger: app.log,
   });
 
+  const stopCourseCompletionFill = startCourseCompletionFill({
+    database,
+    logger: app.log,
+  });
+
   app.addHook("onClose", async () => {
     stopFollowingStorage();
     heroVideoReadyWatch.stop();
@@ -304,6 +312,7 @@ export function registerBackgroundJobs(
     await stopQuestionJobsWorker();
     await stopWrittenGradingWorker();
     await codeCheckWorker.stop();
+    await stopCourseCompletionFill();
     stopHeartbeat?.();
   });
 
