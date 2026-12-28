@@ -16,13 +16,16 @@ export async function finishUpdate(
 ): Promise<void> {
   const known = await vscode.commands.getCommands(true);
   if (known.includes(`${id("room")}.focus`)) {
-    // The small view "Increase Current View Size" is pressed on (see lab-width.ts). It shows nothing.
-    subscriptions.push(
-      vscode.window.registerTreeDataProvider<vscode.TreeItem>(id("room"), {
-        getChildren: () => [],
-        getTreeItem: (item) => item,
-      }),
-    );
+    // The small views "Increase Current View Size" is pressed on (see lab-width.ts). They show nothing.
+    for (const view of ["room", "listRoom"])
+      // 0.2.0 has no listRoom: until the window reloads, its labs list can be left too narrow.
+      if (known.includes(`${id(view)}.focus`))
+        subscriptions.push(
+          vscode.window.registerTreeDataProvider<vscode.TreeItem>(id(view), {
+            getChildren: () => [],
+            getTreeItem: (item) => item,
+          }),
+        );
     return;
   }
   const text = `${FLAVOUR.displayName} was updated. Reload this window once to see your labs.`;

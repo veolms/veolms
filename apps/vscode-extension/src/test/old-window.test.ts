@@ -89,8 +89,11 @@ describe("a window that still shows the version from before an update", () => {
   });
 
   it("says nothing in a window that knows this version", async () => {
-    await start(["veolms.courses.focus", "veolms.room.focus"]);
+    const known = ["veolms.courses.focus", "veolms.room.focus"];
+    await start([...known, "veolms.listRoom.focus"]);
     assert.deepEqual([asked, ran], [[], []]);
-    assert.deepEqual(Object.keys(trees), ["veolms.room"]);
+    assert.deepEqual(Object.keys(trees), ["veolms.room", "veolms.listRoom"]);
+    await start(known);
+    assert.deepEqual([asked, Object.keys(trees)], [[], ["veolms.room"]]);
   });
 });

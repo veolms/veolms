@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
-import { createLabWidth, createShowStrip, widenSteps } from "../lab-width.ts";
+import {
+  createLabWidth,
+  createShowStrip,
+  stepsBack,
+  widenSteps,
+} from "../lab-width.ts";
 
 const small = { width: 290, windowWidth: 1452 };
 
@@ -98,6 +104,99 @@ describe("widening the lab panel", () => {
     const again = setup(t.state);
     await again.width.widen(small);
     assert.deepEqual(again.ran, []);
+  });
+});
+
+describe("how narrow a bar can be left", () => {
+  it("counts the presses back to 260px for the list and 420px for the lab", () => {
+    assert.equal(stepsBack("labs", { width: 170, windowWidth: 1452 }), 2);
+    assert.equal(stepsBack("labs", { width: 260, windowWidth: 1452 }), 0);
+    assert.equal(stepsBack("lab", { width: 170, windowWidth: 1452 }), 5);
+    assert.equal(stepsBack("lab", { width: 419, windowWidth: 1452 }), 1);
+    assert.equal(stepsBack("lab", { width: 420, windowWidth: 1452 }), 0);
+  });
+
+  it("asks less of a small window and nothing of a very small one", () => {
+    assert.equal(stepsBack("lab", { width: 360, windowWidth: 1024 }), 0);
+    assert.equal(stepsBack("lab", { width: 170, windowWidth: 900 }), 3);
+    assert.equal(stepsBack("labs", { width: 190, windowWidth: 900 }), 0);
+    assert.equal(stepsBack("lab", { width: 170, windowWidth: 850 }), 0);
+  });
+
+  it("both widened bars leave the 220px VS Code keeps for the code, so neither shrinks the other", () => {
+    for (let windowWidth = 870; windowWidth <= 2600; windowWidth++) {
+      let left = windowWidth - 48; // the icons on the far left
+      for (const bar of ["labs", "lab"] as const) {
+        let widest = 0;
+        for (let width = 170; width < 430; width++) {
+          const steps = stepsBack(bar, { width, windowWidth });
+          if (steps) widest = Math.max(widest, width + 60 * steps);
+        }
+        left -= widest;
+      }
+      assert.ok(left >= 220, `${windowWidth}: ${left}`);
+    }
+  });
+
+  const wide = 1452;
+  const on = () => true;
+  const back = (view: string, shows: string, presses: number) => [
+    `setContext veolms.${shows} true`,
+    `veolms.${view}.focus`,
+    ...Array(presses).fill(SIZE),
+    `setContext veolms.${shows} false`,
+    "workbench.action.focusActiveEditorGroup",
+  ];
+
+  it("waits until the edge is let go, then widens that bar and gives the keyboard back", async () => {
+    const t = setup();
+    for (const width of [300, 240, 170])
+      t.width.keep("labs", { width, windowWidth: wide }, on);
+    assert.deepEqual(t.ran, []);
+    await sleep(300);
+    assert.deepEqual(t.ran, back("listRoom", "makingListRoom", 2));
+  });
+
+  it("two narrow bars are widened one after the other", async () => {
+    const t = setup();
+    t.width.keep("labs", { width: 170, windowWidth: wide }, on);
+    t.width.keep("lab", { width: 300, windowWidth: wide }, on);
+    await sleep(600);
+    assert.deepEqual(t.ran, [
+      ...back("listRoom", "makingListRoom", 2),
+      ...back("room", "makingRoom", 2),
+    ]);
+  });
+
+  it("a bar that was closed stays closed", async () => {
+    const t = setup();
+    t.width.keep("lab", { width: 170, windowWidth: wide }, () => false);
+    await sleep(300);
+    assert.deepEqual(t.ran, []);
+  });
+
+  it("asks once when nothing gets wider, and again after the next drag", async () => {
+    const t = setup();
+    const narrow = { width: 170, windowWidth: wide };
+    t.width.keep("labs", narrow, on);
+    await sleep(300);
+    const once = t.ran.length;
+    t.width.keep("labs", narrow, on);
+    await sleep(300);
+    assert.equal(t.ran.length, once);
+    t.width.keep("labs", { width: 290, windowWidth: wide }, on);
+    await sleep(300);
+    t.width.keep("labs", narrow, on);
+    await sleep(300);
+    assert.equal(t.ran.length, 2 * once);
+  });
+
+  it("a command that fails is written down, not thrown", async () => {
+    const t = setup(memento(), SIZE);
+    t.width.keep("labs", { width: 170, windowWidth: wide }, on);
+    await sleep(300);
+    assert.equal(t.logged.length, 1);
+    assert.equal(t.ran.at(-1), "setContext veolms.makingListRoom false");
   });
 });
 

@@ -855,6 +855,7 @@ async function start(
     bar: bar.courses,
     barComplete: bar.complete,
     withOwn: continuing.withOwn,
+    sized: (size, shown) => labWidth.keep("lab", size, shown),
     barShown: bar.visible,
     onVisibility: bar.onVisibility,
     cachedOutline: model.cachedOutline,
@@ -1159,6 +1160,7 @@ async function start(
         redraw: bar.redraw,
         clear: bar.clear,
       }),
+      sized: (size) => labWidth.keep("labs", size, bar.visible),
     }),
   );
   describe();

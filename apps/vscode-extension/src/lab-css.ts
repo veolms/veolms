@@ -171,12 +171,15 @@ body.vscode-high-contrast .tabs [aria-pressed=true]{border-bottom:3px solid #fff
 @media(min-width:480px){.diff.tall.two{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;align-items:stretch}.diff.two>:nth-last-child(6){grid-area:1/1/auto/span 2}.diff.two>:nth-last-child(5){grid-area:2/1/auto/span 2}.diff.two>:nth-last-child(4){grid-area:3/1}.diff.two>:nth-last-child(3){grid-area:4/1}.diff.two>:nth-last-child(2){grid-area:3/2}.diff.tall.two>dt{margin:0}.diff.two>:last-child{grid-area:4/2}.diff.two>dd>.out{height:100%}}
 /* Short windows: less air around things, so the task and the results both stay readable. */
 @media(max-height:760px){.head{padding:7px 14px}.head h1{font-size:19px}.tabs button{min-height:44px}.big,.btn.tall,.alldone{min-height:50px}.box{min-height:92px}.scroll{padding:12px 16px}h2.t{font-size:21px}.sash{height:8px}.card{padding:10px 14px 12px;gap:8px}.diff{gap:5px 12px}.diff .out{padding:4px 0}.btn{min-height:44px}}
+/* A long name goes on a second line. */
+@media(max-width:519px){.head h1{font-size:19px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}}
 /* The way back takes the place of the answer's button: below it nothing may move. */
 @media(max-width:519px){.swap>.acts{flex-wrap:nowrap}.swap>.acts>.btn{flex:1;padding-inline:8px}}
 @media(max-width:460px){.swap{min-height:160px}}
 @media(max-width:310px){.swap{min-height:185px}.tabs button{padding-inline:2px}}
+@media(max-width:280px){.tabs,.head{flex-wrap:wrap}.head>div{order:1;flex-basis:100%}.head nav{margin-left:auto}.big small{display:none}}
 /* A narrow panel: one column. */
-@media(max-width:419px){.head{gap:8px;padding:10px 8px}.head h1{font-size:17px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}.tabs{padding:0 2px;gap:0}.tabs button{padding-inline:5px}#stack{padding:0 6px 6px}.tip{margin:0 6px 8px}.scroll{padding:12px}.checks.two{grid-template-columns:minmax(0,1fr)}.diff{grid-template-columns:minmax(0,1fr);gap:4px}.run{flex-wrap:wrap}.run>.big,.run>.alldone{flex-basis:100%}.run>.btn{flex:1}}
+@media(max-width:419px){.head{gap:8px;padding:10px 8px}.head h1{font-size:17px}.tabs{padding:0 2px;gap:0}.tabs button{padding-inline:5px}#stack{padding:0 6px 6px}.tip{margin:0 6px 8px}.scroll{padding:12px}.checks.two{grid-template-columns:minmax(0,1fr)}.diff{grid-template-columns:minmax(0,1fr);gap:4px}.run{flex-wrap:wrap}.run>.big,.run>.alldone{flex-basis:100%}.run>.btn{flex:1}}
 /* Narrow and short: Run and Hint share one row, so both stay in sight. */
 @media(max-width:419px) and (max-height:600px){.run>#run.big{flex-basis:0}.run>#run.big small{display:none}}
 `;

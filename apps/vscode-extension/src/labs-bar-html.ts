@@ -4,6 +4,7 @@
  * approved drawing, in every VS Code theme.
  */
 
+import type { Size } from "./lab-width.ts";
 import type { BarCourse, BarLab, BarModel } from "./labs-list.ts";
 import { escapeHtml as esc, svg } from "./panel-chrome.ts";
 
@@ -44,6 +45,17 @@ export function parseBarMessage(
   }
   const plain = PLAIN.find((p) => p === type);
   return plain && { type: plain };
+}
+
+/** The page's own word on its width, sent as it loads and with every change. */
+export function parseBarSize(raw: unknown): Size | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { type, width, windowWidth } = raw as Record<string, unknown>;
+  return type === "size" &&
+    Number.isFinite(width) &&
+    Number.isFinite(windowWidth)
+    ? { width: width as number, windowWidth: windowWidth as number }
+    : undefined;
 }
 
 const labRow = (lab: BarLab) =>
@@ -142,12 +154,15 @@ small{font-size:14px;font-weight:600;color:var(--now);white-space:nowrap}
 .btn.white:hover{background:#fff}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* A narrow list: the count goes under the name, so words stay whole. */
-@media(max-width:250px){header{padding-left:14px}.list{padding-inline:4px}.row{flex-wrap:wrap;gap:2px 8px;padding-inline:10px}.row>span{flex-basis:calc(100% - 34px)}.row>small{flex-basis:100%;padding-left:30px}.course>small{padding-left:24px}.lec h3{padding-inline:10px}}
+@media(max-width:290px){header{padding-left:14px}.list{padding-inline:4px}.row{flex-wrap:wrap;gap:2px 8px;padding-inline:10px}.row>span{flex-basis:calc(100% - 34px)}.row>small{flex-basis:100%;padding-left:30px}.course>small{padding-left:24px}.lec h3{padding-inline:10px}}
 body.vscode-high-contrast button,body.vscode-high-contrast .say{border:1px solid #fff}
 `;
 
 // Every change is a new page, so it keeps its own place: scroll, keyboard, and which lab was "here".
 const SCRIPT = `const vs=acquireVsCodeApi();
+const size=()=>vs.postMessage({type:"size",width:innerWidth,windowWidth:outerWidth});
+addEventListener("resize",size);
+size();
 const kept=vs.getState()||{};
 const now=Object.assign({},kept);
 const save=o=>vs.setState(Object.assign(now,o));
