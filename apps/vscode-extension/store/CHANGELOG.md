@@ -1,5 +1,13 @@
 # What is new
 
+## 0.2.1
+
+- Results are laid out line by line, with the wrong line marked, on the right, in the terminal and in the note beside your code.
+- The answer opens on the right of your code. **Back to my code** closes it, and one button switches between side by side and one view.
+- **Try it** is only there for labs that are a web server. If your server stops, it says why.
+- In VS Code's Testing list, the play button on one check runs only that check. It does not count as a try.
+- **Ask the class** has its own page.
+
 ## 0.2.0
 
 - A new screen for labs. The task, the checks, your hints and your past tries are all on the right, with a big Run button.
