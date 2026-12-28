@@ -17,6 +17,8 @@ You need the permission **Manage webhooks** (`webhook.manage`). Administrators h
 2. In VeoLMS open **Platform → Webhooks → Add webhook**. Paste the address, choose what to tell it about, and save.
 3. Press **Send test**. The tool receives an example with a made-up student, so you can choose which detail goes where.
 
+![The list, and one webhook with its test and messages](images/webhooks/laptop-light.jpg)
+
 **Keep the address to yourself.** Most tools accept a message from anyone who knows it.
 
 The tools change their pages now and then. If a name below differs a little, look for the nearest one.
