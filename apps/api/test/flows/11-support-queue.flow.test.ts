@@ -372,13 +372,18 @@ test("a row shows the whole message, and changing it from there leaves it unread
 });
 
 /** What the player's "Report" button writes (videoProblemReport.ts). */
-function playerReport(second: number, lesson = "Event loop", code = "3016") {
+function playerReport(
+  second: number,
+  lesson = "Event loop",
+  code = "3016",
+  message = "The video got stuck.",
+) {
   return [
     "Video error reported by the learner from the player.",
     "",
     `Lesson: ${lesson}`,
     "Page: https://procodrr.test/learn/node/event-loop",
-    `Error: ${code} (media): The video got stuck.`,
+    `Error: ${code} (media): ${message}`,
     `Reported at: 2026-12-24T10:00:${String(second).padStart(2, "0")}.000Z`,
     "Requests in the last minutes: 4, failed: 0",
     "",
@@ -408,12 +413,16 @@ test("the player's repeated error is one row; what a person wrote never is", asy
   const newest = await send(playerReport(3));
   const otherLesson = await send(playerReport(4, "Streams"), "Streams");
   const otherError = await send(playerReport(5, "Event loop", "1001"));
+  // The same code, but another message.
+  const otherWords = await send(
+    playerReport(5, "Event loop", "3016", "The sound got stuck."),
+  );
   // The same page, but another lesson by the report's own words.
   const nextLesson = await send(playerReport(6, "Timers"));
   const written = await send("The video got stuck");
   const writtenAgain = await send("The video got stuck");
   const mine = [
-    ...[oldest, middle, newest, otherLesson, otherError],
+    ...[oldest, middle, newest, otherLesson, otherError, otherWords],
     ...[nextLesson, written, writtenAgain],
   ];
   const page = async (query: string) =>
@@ -429,7 +438,10 @@ test("the player's repeated error is one row; what a person wrote never is", asy
 
   assert.deepEqual(
     (await rows()).map((row) => row.id),
-    [writtenAgain, written, nextLesson, otherError, otherLesson, newest],
+    [
+      ...[writtenAgain, written, nextLesson, otherWords],
+      ...[otherError, otherLesson, newest],
+    ],
   );
   const folded = (await rows()).find((row) => row.id === newest)!;
   assert.deepEqual(

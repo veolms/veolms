@@ -25,7 +25,8 @@ export function playerReportText(content: string): string | null {
 }
 
 /**
- * Tickets with the same key are one row: the same error, student and lesson,
+ * Tickets with the same key are one row: the same error in the same words
+ * (the report's fifth line), student and lesson (its third),
  * and the same status, category, priority and helper, so that the row says
  * only what is true of each. Once anyone wrote in one (a reply, a note), it
  * is a row of its own. For a query with `support_tickets as t`.
@@ -42,7 +43,7 @@ export const repeatKey = sql<string>`case
     split_part(coalesce(t.page_path, ''), '?', 1),
     coalesce(t.page_label, ''),
     split_part(t.content, chr(10), 3),
-    substring(t.content from ${PLAYER_REPORT}::text),
+    split_part(t.content, chr(10), 5),
     t.status, t.category, t.priority, t.assignee_id
   )::text
   else t.id::text
