@@ -48,6 +48,15 @@ export function createMarksPort(
       for (const o of outcomes) {
         const item = controller.items.get(o.id);
         if (!item) continue;
+        // What VS Code's Test Results tab shows for this check.
+        run.appendOutput(
+          `${o.passed ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m"} ${item.label}\n${o.passed ? "" : `\n${o.text ?? ""}\n`}\n`.replace(
+            /\n/g,
+            "\r\n",
+          ),
+          undefined,
+          item,
+        );
         if (o.passed) run.passed(item);
         else {
           const message = new vscode.TestMessage(o.text ?? "");

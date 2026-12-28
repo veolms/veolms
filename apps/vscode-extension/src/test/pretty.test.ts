@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { changedLines, pretty, readFailure } from "../pretty.ts";
+import { changedLines, plainCrash, pretty, readFailure } from "../pretty.ts";
 
 describe("pretty", () => {
   it("puts each part of an object on its own line", () => {
@@ -107,5 +107,39 @@ describe("changedLines", () => {
       ),
       [false, false, false],
     );
+  });
+});
+
+describe("plainCrash", () => {
+  const stack =
+    "    at Server.<anonymous> (/my lab/index.js:6:46)\n    at Server.emit (node:events:514:28)\n\nNode.js v24.24.0";
+  it("a crash is the error and its line; what was printed before stays", () => {
+    for (const path of ["/my lab/index.js", "C:\\my lab\\index.js"])
+      assert.equal(
+        plainCrash(
+          `Starting\n${path}:6\n    return res.end(missing.name);\n                   ^\n\nReferenceError: missing is not defined\n${stack}`,
+        ),
+        "Starting\nReferenceError: missing is not defined\n\nindex.js, line 6:\nreturn res.end(missing.name);",
+      );
+  });
+  it("a mistake in the code's own spelling, with Windows line ends", () => {
+    assert.equal(
+      plainCrash(
+        "C:\\lab\\index.js:2\r\nconst = 1;\r\n      ^\r\n\r\nSyntaxError: Unexpected token '='\r\n    at wrapSafe (node:internal:1)\r\n\r\nNode.js v22",
+      ),
+      "SyntaxError: Unexpected token '='\n\nindex.js, line 2:\nconst = 1;",
+    );
+  });
+  it("a crash inside Node has no line of theirs", () => {
+    assert.equal(
+      plainCrash(
+        `node:events:487\n      throw er;\n      ^\n\nError: listen EADDRINUSE: address already in use :::4000\n${stack}`,
+      ),
+      "Error: listen EADDRINUSE: address already in use :::4000",
+    );
+  });
+  it("anything else is left as it was printed", () => {
+    for (const text of ["", "Hello\nworld", "a:1\nb\nc"])
+      assert.equal(plainCrash(text), text);
   });
 });

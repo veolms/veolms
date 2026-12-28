@@ -4,10 +4,11 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import type * as vscode from "vscode";
 
 import { runAsNode } from "@veolms/code-checker";
+import { plainCrash } from "./pretty.ts";
 
 export interface CheckTerminal {
   show(): void;
-  /** Settles when the program has ended, with the last of what it printed. */
+  /** Settles when the program has ended, with the last of what it printed (see plainCrash). */
   runProgram(args: RunArgs): Promise<string>;
   write(lines: string[]): void;
   clear(): void;
@@ -145,7 +146,7 @@ export function createPtyCore() {
             child = undefined;
             line = "";
           }
-          resolve(printed.replace(COLOURS, "").trim());
+          resolve(plainCrash(printed.replace(COLOURS, "").trim()));
         };
         c.on("close", done);
         c.on("error", done);

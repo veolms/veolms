@@ -276,7 +276,7 @@ describe("request session: Send starts the server by itself", () => {
     });
     await s.send("A", get);
     assert.deepEqual(s.view("A", true).reply, [
-      "Your server stopped in the middle of its reply.",
+      "Your server stopped while it was answering. It said:",
       "TypeError: boom",
     ]);
   });

@@ -141,7 +141,11 @@ export function createRequestSession(deps: {
       if (reply.length === 1) {
         await new Promise((r) => setTimeout(r, 300));
         const { ended } = deps.server.state();
-        if (ended) reply.push(ended);
+        if (ended)
+          return done([
+            "Your server stopped while it was answering. It said:",
+            ended,
+          ]);
       }
       done(reply);
     },

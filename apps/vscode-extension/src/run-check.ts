@@ -546,6 +546,8 @@ export function createRunCheck(deps: RunCheckDeps) {
       const { showHiddenInputs } = suite.settings;
       deps.terminal.begin?.(folder);
       deps.terminal.clear();
+      // VS Code's own Test Results tab opens with the results; without any, the reason is here.
+      if (!report.results.length) deps.terminal.show();
       deps.showing?.({ folder, files: listed });
       deps.terminal.write([
         ...(report.error && !report.results.length

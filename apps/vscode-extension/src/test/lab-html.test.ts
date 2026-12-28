@@ -319,7 +319,7 @@ describe("lab html: failed", () => {
         'Expected {"status":404,"body":"<b>"}, got {"status":404,"body":"Not foun"}.',
     };
     const out = low(html({ kind: "node", state: run(r) }));
-    assert.match(out, /<dl class="diff tall"><dt>Should be<\/dt>/);
+    assert.match(out, /<dl class="diff tall two"><dt>Should be<\/dt>/);
     assert.match(
       out,
       /<div class="ln">  <span class="key">&quot;status&quot;<\/span>: 404,<\/div><div class="ln x">  <span class="key">&quot;body&quot;<\/span>: &quot;&lt;b&gt;&quot;<\/div>/,

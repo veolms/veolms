@@ -33,7 +33,7 @@ function split(){
 const sash=one("[data-sash]");if(!sash)return;
 let share=now.share;
 if(share){q("top").style.flexGrow=share;q("low").style.flexGrow=1-share}
-else share=q("stack").className==="ran"&&now.tab==="task"?.36:.64;
+else share=now.tab==="server"?.8:q("stack").className==="ran"&&now.tab==="task"?.36:.64;
 sash.setAttribute("aria-valuenow",String(Math.round(share*100)));
 }
 function show(){

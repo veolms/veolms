@@ -476,7 +476,7 @@ function details(r: CheckRow, node: boolean): string {
   ].filter(([, value]) => value !== undefined);
   const tall = pairs.some(([, value]) => value!.includes("\n"));
   const table = pairs.length
-    ? `<dl class="diff${tall ? " tall" : ""}">${pairs.map(([word, value, tone, other]) => `<dt>${word}</dt><dd><div class="out${tone}">${valueLines(value!, other)}</div></dd>`).join("")}</dl>`
+    ? `<dl class="diff${tall ? (r.want === undefined ? " tall" : " tall two") : ""}">${pairs.map(([word, value, tone, other]) => `<dt>${word}</dt><dd><div class="out${tone}">${valueLines(value!, other)}</div></dd>`).join("")}</dl>`
     : "";
   // With an expected value the reason only says it again.
   return (

@@ -88,3 +88,17 @@ export function changedLines(
     .split("\n")
     .map((line) => ({ text: line, changed: !known.has(bare(line)) }));
 }
+
+/** Node's own words for a crash: the place, the line of code, a "^", the error and its stack. */
+const CRASH =
+  /^(.+):(\d+)\n(.*)\n\s*\^+\s*\n+([\s\S]*?\S)(?=\n\s+at |\n\nNode\.js|(?![\s\S]))[\s\S]*/m;
+
+/** What a program printed, with a crash told in short: the error, then where in the learner's code it was. */
+export const plainCrash = (printed: string): string =>
+  printed
+    .replace(/\r\n/g, "\n")
+    .replace(CRASH, (_, path: string, line: string, code: string, error) =>
+      path.startsWith("node:")
+        ? error
+        : `${error}\n\n${path.split(/[\\/]/).at(-1)}, line ${line}:\n${code.trim()}`,
+    );

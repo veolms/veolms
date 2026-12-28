@@ -47,6 +47,9 @@ code{font:500 14px var(--mono);color:var(--text);background:var(--quiet);border-
 #low{flex:.36 1 0}
 .ran:has([data-tab=task][aria-pressed=true]) #top{flex-grow:.36}
 .ran:has([data-tab=task][aria-pressed=true]) #low{flex-grow:.64}
+/* Try it needs its boxes and the reply in sight at once. */
+:has([data-tab=server][aria-pressed=true])>#top{flex-grow:.8}
+:has([data-tab=server][aria-pressed=true])>#low{flex-grow:.2}
 .sash{flex:none;height:12px;cursor:row-resize;touch-action:none}
 .sash:hover,.sash:focus-visible{background:#6b6b73;outline:0}
 .run{flex:none;display:flex;gap:10px;margin-bottom:12px}
@@ -153,6 +156,8 @@ textarea.i{resize:vertical}
 body.vscode-high-contrast :is(button,.box,.card,.out,.tip,.i){border:1px solid #fff}
 body.vscode-high-contrast .tabs [aria-pressed=true]{border-bottom:3px solid #fff}
 
+/* Room for both: what it should be on the left, what you got on the right. */
+@media(min-width:480px){.diff.tall.two{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;align-items:stretch}.two>:nth-last-child(6){grid-area:1/1/auto/span 2}.two>:nth-last-child(5){grid-area:2/1/auto/span 2}.two>:nth-last-child(4){grid-area:3/1}.two>:nth-last-child(3){grid-area:4/1}.two>:nth-last-child(2){grid-area:3/2}.diff.tall.two>dt{margin:0}.two>:last-child{grid-area:4/2}.two>dd>.out{height:100%}}
 /* Short windows: less air around things, so the task and the results both stay readable. */
 @media(max-height:760px){.head{padding:7px 14px}.head h1{font-size:19px}.tabs button{min-height:44px}.big,.btn.tall,.alldone{min-height:50px}.box{min-height:92px}.scroll{padding:12px 16px}h2.t{font-size:21px}.sash{height:8px}.card{padding:10px 14px 12px;gap:8px}.diff{gap:5px 12px}.diff .out{padding:4px 0}.btn{min-height:44px}}
 /* A narrow panel: one column. */

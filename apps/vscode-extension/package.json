@@ -25,7 +25,8 @@
   },
   "contributes": {
     "configurationDefaults": {
-      "diffEditor.useInlineViewWhenSpaceIsLimited": false
+      "diffEditor.useInlineViewWhenSpaceIsLimited": false,
+      "diffEditor.wordWrap": "on"
     },
     "icons": {
       "veolms-logo": {
