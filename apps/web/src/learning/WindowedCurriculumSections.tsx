@@ -239,7 +239,10 @@ export function WindowedCurriculumSections({
     index < rows.length ? sizes[index]!.start - scrollMargin : total;
 
   const drawn = new Set<number>(near);
-  const direction = virtualizer.scrollDirection;
+  // The learner's scroll alone: the list's own move to the current lesson,
+  // made as it is built, must not have it build more.
+  const scrolledRef = useRef(false);
+  const direction = scrolledRef.current ? virtualizer.scrollDirection : null;
   if (direction && near.length > 0) {
     const step = direction === "forward" ? 1 : -1;
     const edge = near[step > 0 ? near.length - 1 : 0]!;
@@ -406,10 +409,20 @@ export function WindowedCurriculumSections({
       });
     };
     scrollport.addEventListener("keydown", jumpToEdge);
+    const noteScroll = () => {
+      scrolledRef.current = true;
+    };
+    const userScrolls = ["wheel", "touchmove", "keydown"] as const;
+    for (const type of userScrolls) {
+      scrollport.addEventListener(type, noteScroll, { passive: true });
+    }
     return () => {
       observer?.disconnect();
       list.removeEventListener("focusin", noteFocus);
       scrollport.removeEventListener("keydown", jumpToEdge);
+      for (const type of userScrolls) {
+        scrollport.removeEventListener(type, noteScroll);
+      }
       window.cancelAnimationFrame(frame);
     };
   }, []);
