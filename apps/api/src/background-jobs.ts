@@ -75,6 +75,8 @@ import {
   noteCourseCompletion,
   startCourseCompletionFill,
 } from "./modules/learning-progress/course-completions.ts";
+import { webhookAddressCheck } from "./modules/outgoing-webhooks/webhook-address.ts";
+import { createWebhookWorker } from "./modules/outgoing-webhooks/webhook-worker.ts";
 import type { RoutePluginOptions } from "./lib/route-plugin.ts";
 import { getYoutubeImportTools } from "./modules/media/youtube-import/youtube-import.tools.ts";
 import { getHeroVideoReadyWatch } from "./modules/home/home-hero-video-ready.ts";
@@ -289,7 +291,24 @@ export function registerBackgroundJobs(
     logger: app.log,
   });
 
+  const webhookWorker = createWebhookWorker({
+    database,
+    logger: app.log,
+    addressCheck: webhookAddressCheck(
+      config.OUTGOING_WEBHOOKS_ALLOW_PRIVATE_NETWORK,
+    ),
+    intervalSeconds: config.OUTGOING_WEBHOOKS_INTERVAL_SECONDS,
+  });
+  if (
+    config.OUTGOING_WEBHOOKS_ENABLED &&
+    config.OUTGOING_WEBHOOKS_INTERVAL_SECONDS > 0
+  ) {
+    webhookWorker.start();
+  }
+
   app.addHook("onClose", async () => {
+    // Asked first: it needs its few seconds while the others stop.
+    const webhooksStopped = webhookWorker.stop();
     stopFollowingStorage();
     heroVideoReadyWatch.stop();
     await paymentEventQueue.stop?.();
@@ -313,6 +332,7 @@ export function registerBackgroundJobs(
     await stopWrittenGradingWorker();
     await codeCheckWorker.stop();
     await stopCourseCompletionFill();
+    await webhooksStopped;
     stopHeartbeat?.();
   });
 
