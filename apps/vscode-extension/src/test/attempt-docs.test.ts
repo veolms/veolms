@@ -243,15 +243,13 @@ describe("attempt docs", () => {
       { attemptId: "a1", suiteHash: "h", status: "confirmed" },
     );
     await s.docs.compare(lab, 1);
-    assert.equal(s.diffs[0]![2], "server.js (attempt 1 ↔ now)");
+    assert.equal(s.diffs[0]![2], "server.js (try 1 ↔ now)");
     assert.equal(s.diffs[0]![0].scheme, "procodrr-attempt");
     assert.match(s.diffs[0]![0].path, /\/1\/server\.js$/);
     assert.equal(s.diffs[0]![1], join("/lab", "server.js"));
     assert.deepEqual(s.picks(), ["util.js"]);
-    assert.equal(s.diffs[1]![2], "util.js (attempt 1 ↔ now)");
-    assert.ok(
-      s.lines.some((l) => l.includes("5 of 8 checks passed (attempt 1)")),
-    );
+    assert.equal(s.diffs[1]![2], "util.js (try 1 ↔ now)");
+    assert.ok(s.lines.some((l) => l.includes("5 of 8 checks passed (try 1)")));
     // A fail the server agreed with is a fail, not "confirmed".
     assert.ok(!s.lines.some((l) => l.includes("Confirmed by")));
   });

@@ -760,8 +760,16 @@ async function start(
   };
   const answerDocs = createAnswerDocs({
     scheme: `${FLAVOUR.name}-answer`,
-    openDiff: (answer, file, title) =>
-      openDiff(vscode.Uri.file(file), vscode.Uri.from(answer), title),
+    openDiff: async (answer, file, title) => {
+      await openDiff(vscode.Uri.file(file), vscode.Uri.from(answer), title);
+      // VS Code puts the cursor in the right side; theirs is the left. In one view there is no left to go to.
+      if (
+        vscode.workspace.getConfiguration("diffEditor").get("renderSideBySide")
+      )
+        await vscode.commands.executeCommand(
+          "workbench.action.compareEditor.focusSecondarySide",
+        );
+    },
     pickFile: async (paths) =>
       vscode.window.showQuickPick(paths, {
         title: "Compare another file with the answer",
@@ -832,7 +840,7 @@ async function start(
       openDiff(vscode.Uri.from(old), vscode.Uri.file(file), title),
     pickFile: async (paths) =>
       vscode.window.showQuickPick(paths, {
-        title: "Compare another file with attempt",
+        title: "Compare another file with your old try",
       }),
   });
   const strip = createStripView({

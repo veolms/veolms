@@ -11,7 +11,7 @@ import type { Api } from "./api.ts";
 import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
 import type { Account, Attempts } from "./attempts.ts";
-import { checkRow, checkRows } from "./check-rows.ts";
+import { checkRow, checkRows, firstFailing } from "./check-rows.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { columnOf } from "./focus-mode.ts";
 import { growSteps, isReading, STEP } from "./quiz-fit.ts";
@@ -393,9 +393,7 @@ export function createStripView(deps: StripDeps) {
         }
       : undefined;
     const failing =
-      runState.phase === "finished"
-        ? runState.report.results.find((r) => !r.passed)
-        : undefined;
+      runState.phase === "finished" ? firstFailing(runState) : undefined;
     const entry = me ? asks.view(cur.labKey, me) : undefined;
     const tip = deps.tips.for({
       in: "lab",
@@ -587,10 +585,7 @@ export function createStripView(deps: StripDeps) {
       requests.draft(current.labKey, m.input, m.open);
     } else if (m.type === "ask") {
       const cur = current;
-      const result =
-        run?.phase === "finished"
-          ? run.report.results.find((r) => !r.passed)
-          : undefined;
+      const result = run?.phase === "finished" ? firstFailing(run) : undefined;
       const account = await deps.api.account(cur.state.site);
       if (!result || !account || !cur.state.lessonId) return;
       // The lab's files may not be readable: the post still opens, and says why its code is missing.
@@ -838,9 +833,9 @@ export function createStripView(deps: StripDeps) {
       n: a.n,
     }));
     const picked = await vscode.window.showQuickPick(items, {
-      title: "Your attempts",
+      title: "Your tries",
       ...(!items.length && {
-        placeHolder: "No attempts yet. Press Run.",
+        placeHolder: "No tries yet. Press Run.",
       }),
     });
     const lab = await labFor(cur);

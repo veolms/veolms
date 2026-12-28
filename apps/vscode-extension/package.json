@@ -247,7 +247,7 @@
       },
       {
         "command": "veolms.attempts",
-        "title": "Your attempts",
+        "title": "Your tries",
         "category": "VeoLMS",
         "icon": "$(history)"
       },

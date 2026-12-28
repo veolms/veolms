@@ -95,6 +95,10 @@ export function resultsShown(
   return status === "different" ? (server?.results ?? []) : own;
 }
 
+/** The failing check that is open on the lab screen. */
+export const firstFailing = (s: Extract<RunState, { phase: "finished" }>) =>
+  resultsShown(s.status, s.report.results, s.server).find((r) => !r.passed);
+
 export function checkRows(
   s: Extract<RunState, { phase: "finished" }>,
 ): CheckRow[] {

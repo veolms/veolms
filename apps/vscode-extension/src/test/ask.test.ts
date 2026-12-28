@@ -45,7 +45,7 @@ describe("askPost", () => {
     assert.equal(title, "Help with Add two numbers: adds two numbers");
     assert.match(
       content,
-      /^Why 4\?\n\nMy check \*\*adds two numbers\*\* fails \(attempt 2\)\./,
+      /^Why 4\?\n\nMy check \*\*adds two numbers\*\* fails \(try 2\)\./,
     );
     assert.match(content, /It uses:\n```js\nadd\(2, 3\)\n```/);
     assert.match(content, /Should be:\n```js\n5\n```/);
@@ -296,6 +296,20 @@ describe("createAskSession", () => {
     await p;
     const v = t.session.view("lab", "A");
     assert.deepEqual([v?.closed, v?.posted], [false, { threadId: "th1" }]);
+  });
+  it("opened again while it is on its way, the page shows, and nothing is sent twice", async () => {
+    let release!: (v: unknown) => void;
+    const t = make(["A"], () => new Promise((r) => (release = r)));
+    write(t);
+    const p = t.session.post("lab", "A", at);
+    await new Promise((r) => setImmediate(r));
+    t.session.close("lab");
+    t.session.begin("lab", "A", about());
+    const v = t.session.view("lab", "A");
+    assert.deepEqual([v?.closed, v?.busy, v?.text], [false, true, Q]);
+    release({ id: "th1" });
+    await p;
+    assert.equal(t.sent(), 1);
   });
 });
 

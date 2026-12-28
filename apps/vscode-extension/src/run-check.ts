@@ -183,7 +183,14 @@ export function createRunCheck(deps: RunCheckDeps) {
   // The lab whose result the status bar shows.
   let barLab: string | undefined;
   // Ctrl+C in our terminal stops the run in progress.
-  deps.terminal.onInterrupt?.(() => current?.abort());
+  /** The whole run whose checks are still going; it is over before its result is sent. */
+  let busy: AbortController | undefined;
+  /** A run of picked checks only (see runSome). */
+  let some: AbortController | undefined;
+  deps.terminal.onInterrupt?.(() => {
+    current?.abort();
+    some?.abort();
+  });
   // Made but not yet sealed (no key yet): kept in memory only, never written unsealed.
   const unsealed = new Map<
     string,
@@ -507,28 +514,45 @@ export function createRunCheck(deps: RunCheckDeps) {
     folder: string,
     ids: string[],
   ): Promise<void> {
-    if (current) return; // a whole run is under way, and it has these checks in it
-    const mine = (current = new AbortController());
+    if (busy) return deps.terminal.show(); // a whole run is under way: that is where it shows
+    some?.abort();
+    const mine = (some = new AbortController());
+    const halt = (...lines: string[]) => {
+      if (mine.signal.aborted) return;
+      deps.terminal.clear();
+      deps.terminal.write(lines);
+      deps.terminal.show();
+    };
     try {
       await deps.saveFiles(folder);
-      const suite = await loadSuite(
-        { api: deps.api, store: deps.suites },
-        lab.site,
-        lab.assignmentId,
-      );
+      let suite;
+      try {
+        suite = await loadSuite(
+          { api: deps.api, store: deps.suites },
+          lab.site,
+          lab.assignmentId,
+        );
+      } catch (error) {
+        return halt((error as Error).message);
+      }
       const picked = <T extends { id: string }>(all: T[]) =>
         all.filter((t) => ids.includes(t.id));
       const tests =
         suite.tests.format === "cases"
           ? { ...suite.tests, cases: picked(suite.tests.cases) }
           : { ...suite.tests, tests: picked(suite.tests.tests) };
-      // None of them is in the lab any more (it was changed): the whole lab, then.
-      if (!("cases" in tests ? tests.cases : tests.tests).length) {
-        current = undefined;
-        return await run(lab, folder);
-      }
+      if (!("cases" in tests ? tests.cases : tests.tests).length)
+        return halt(
+          "The checks of this lab have changed. Press Run to see the new ones.",
+        );
       const files = await deps.readFiles(folder, lab);
-      const node = await deps.nodePath();
+      let node;
+      try {
+        node = await deps.nodePath();
+      } catch (error) {
+        const { message, link } = error as RunStopped;
+        return halt(message, ...(link ? [`${link.label}: ${link.url}`] : []));
+      }
       if (mine.signal.aborted) return;
       if (suite.kind === "node") deps.beforeProgram?.();
       const report = await check(
@@ -569,13 +593,14 @@ export function createRunCheck(deps: RunCheckDeps) {
         results: report.results,
       });
     } finally {
-      if (current === mine) current = undefined;
+      if (some === mine) some = undefined;
     }
   }
 
   async function run(lab: LabState, folder: string): Promise<void> {
     current?.abort();
-    const mine = (current = new AbortController());
+    some?.abort();
+    const mine = (busy = current = new AbortController());
     const { signal } = mine;
     const labKey = `${lab.site}|${lab.assignmentId}`;
     owners.set(labKey, mine);
@@ -690,6 +715,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           },
         },
       );
+      if (busy === mine) busy = undefined;
       // A newer run took over: this one leaves no attempt and no text.
       if (signal.aborted) return;
       if (report.error && report.results.length === 0) {
@@ -800,6 +826,7 @@ export function createRunCheck(deps: RunCheckDeps) {
       });
     } finally {
       making.delete(madeId);
+      if (busy === mine) busy = undefined;
       const newest = current === mine;
       if (newest) current = undefined;
       if (owners.get(labKey) === mine) {

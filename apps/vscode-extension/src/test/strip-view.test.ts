@@ -302,7 +302,7 @@ describe("the attempts button", () => {
   it("with no attempts, says how to make one", async () => {
     const t = await panel();
     await t.strip.pickAttempt();
-    assert.equal(picking?.placeHolder, "No attempts yet. Press Run.");
+    assert.equal(picking?.placeHolder, "No tries yet. Press Run.");
   });
 
   it("with attempts, has no such words", async () => {
@@ -639,6 +639,22 @@ describe("Next after a pass", () => {
     t.press({ type: "continue" });
     await settle();
     assert.deepEqual(t.opened(), []);
+  });
+
+  it("offers to ask about the check the server failed, though it passed here", async () => {
+    const t = await panel([], "function", { bar, outline });
+    await t.pass();
+    assert.doesNotMatch(t.drawn(), /Ask the class/);
+    const results = [
+      { id: "t", name: "adds", hidden: false, passed: false, ms: 1 },
+    ];
+    t.finish({
+      ...run(true),
+      status: "different",
+      server: { passed: 0, total: 1, results },
+    });
+    await settle();
+    assert.match(t.drawn(), /Ask the class/);
   });
 
   it("opens nothing when the server disagreed with the pass while it looked", async () => {

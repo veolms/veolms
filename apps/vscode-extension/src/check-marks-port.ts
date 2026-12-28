@@ -17,12 +17,8 @@ export function createMarksPort(
   controller.createRunProfile(
     "Run",
     vscode.TestRunProfileKind.Run,
-    ({ include }) =>
-      runCheck(
-        include && include.length < controller.items.size
-          ? include.map((item) => item.id)
-          : undefined,
-      ),
+    // No list means the button above it: the whole lab.
+    ({ include }) => runCheck(include?.map((item) => item.id)),
     true,
   );
   return {

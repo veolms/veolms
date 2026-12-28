@@ -570,8 +570,17 @@ export function createLabs(deps: LabsDeps) {
 
   let inLabCheck = 0;
   /** The Run with Node button shows for a runnable file inside a known folder; Check my answer for any file of a lab. */
+  /** The file the learner is on. Beside the answer or an old try it is their own, whichever side the cursor is in. */
+  function fileInView(): vscode.Uri | undefined {
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    const own =
+      tab instanceof vscode.TabInputTextDiff
+        ? [tab.original, tab.modified].find((uri) => uri.scheme === "file")
+        : undefined;
+    return own ?? vscode.window.activeTextEditor?.document.uri;
+  }
   function updateRunnable(): void {
-    const file = vscode.window.activeTextEditor?.document.uri;
+    const file = fileInView();
     const on =
       file?.scheme === "file" &&
       isRunnable(file.fsPath) &&
@@ -590,8 +599,10 @@ export function createLabs(deps: LabsDeps) {
         );
     });
   }
-  const editorListener =
-    vscode.window.onDidChangeActiveTextEditor(updateRunnable);
+  const editorListener = vscode.Disposable.from(
+    vscode.window.onDidChangeActiveTextEditor(updateRunnable),
+    vscode.window.tabGroups.onDidChangeTabs(updateRunnable),
+  );
 
   async function runFile(uri?: vscode.Uri): Promise<void> {
     const file = (uri ?? vscode.window.activeTextEditor?.document.uri)?.fsPath;
@@ -608,7 +619,7 @@ export function createLabs(deps: LabsDeps) {
   /** The arguments given; from the editor's title button (a file address or nothing), the active file's lab. */
   async function labArgsFor(arg?: LabArgs | vscode.Uri) {
     if (arg && "assignmentId" in arg) return arg;
-    const file = (arg ?? vscode.window.activeTextEditor?.document.uri)?.fsPath;
+    const file = (arg ?? fileInView())?.fsPath;
     const state = file ? await labOfFile(file) : undefined;
     if (!state || state.lessonId === null)
       return void showError(

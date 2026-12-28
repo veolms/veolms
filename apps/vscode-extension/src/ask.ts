@@ -47,7 +47,7 @@ export function askPost(
   const row = checkRow(result, about.showHiddenInputs);
   let content = [
     question,
-    `My check **${result.name}** fails (attempt ${about.attempt}).`,
+    `My check **${result.name}** fails (try ${about.attempt}).`,
     ...(result.hidden && !about.showHiddenInputs
       ? ["It is a hidden check."]
       : [
@@ -166,7 +166,11 @@ export function createAskSession(deps: {
     /** Words of the same account that were not sent yet are kept; the check and the code are today's. */
     begin(labKey: string, account: string, about: AskAbout, error?: string) {
       const old = entries.get(key(labKey, account));
-      if (old?.busy) return;
+      // Still on its way: the page opens again as it was left.
+      if (old?.busy) {
+        old.closed = false;
+        return deps.changed();
+      }
       set(labKey, {
         account,
         about,

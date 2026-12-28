@@ -27,7 +27,7 @@ const run = (results: object[], showHiddenInputs = false) => {
 describe("formatChecklist", () => {
   it("heading and passing row", () => {
     const lines = run([{ name: "a" }, { name: "b", passed: false }]);
-    assert.equal(strip(lines[0]!), "1 of 2 checks passed (attempt 7)");
+    assert.equal(strip(lines[0]!), "1 of 2 checks passed (try 7)");
     assert.match(strip(lines[1]!), /^✓ a\s+3 ms$/);
   });
   it("heading is green only when all pass", () => {
@@ -153,7 +153,7 @@ describe("verdictLines", () => {
       ["Confirmed by ProCodrr"],
     );
     assert.deepEqual(verdictLines({ ...base, status: "not-checked" }), [
-      "ProCodrr could not check this attempt. Press Run again.",
+      "ProCodrr could not check this try. Press Run again.",
     ]);
     assert.deepEqual(verdictLines({ ...base, status: "local" }), []);
   });
@@ -192,7 +192,7 @@ describe("verdictLines", () => {
   it("a disagreement lists the server's checklist, and the Node line only when the majors differ", () => {
     const lines = verdictLines({ ...base, status: "different", server });
     assert.equal(lines[0], "ProCodrr got a different result");
-    assert.equal(strip(lines[1]!), "1 of 2 checks passed (attempt 7)");
+    assert.equal(strip(lines[1]!), "1 of 2 checks passed (try 7)");
     assert.ok(lines.some((l) => strip(l).includes("nope")));
     assert.ok(!lines.some((l) => l.startsWith("Your Node")));
     const other = verdictLines({

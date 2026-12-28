@@ -390,7 +390,7 @@ describe("lab html: failed", () => {
       low(html({ state: run(report(2, 5), { status }), ...over }));
     assert.match(said("waiting"), /Waiting to send\./);
     assert.match(said("checking"), /ProCodrr is checking…|is checking…/);
-    assert.match(said("not-checked"), /could not check this attempt/);
+    assert.match(said("not-checked"), /could not check this try/);
     assert.match(
       said("not-checked", { signedOut: true, displayName: "VeoLMS" }),
       /Sign in to VeoLMS to have this checked there\./,
@@ -494,7 +494,7 @@ describe("lab html: passed", () => {
     assert.equal(line("not-checked"), undefined);
     assert.match(
       html({ state: passedRun("not-checked") }),
-      /5 of 5 checks passed[^]*could not check this attempt/,
+      /5 of 5 checks passed[^]*could not check this try/,
     );
     assert.equal(
       /<p class="sec">([^<]*)<\/p>/.exec(
@@ -972,7 +972,7 @@ describe("lab html: odd text stays text", () => {
     for (const [status, words] of [
       ["waiting", /It is sent to .+ when you are back online\./],
       ["checking", /is checking/],
-      ["not-checked", /could not check this attempt/],
+      ["not-checked", /could not check this try/],
       ["different", /got a different result/],
     ] as const)
       assert.match(low(html({ attempts: [attempt(status, 2, 2)] })), words);
@@ -1023,11 +1023,11 @@ describe("lab html: a try in the list", () => {
   it("counts what the server counted once it has answered", () => {
     assert.equal(
       attemptItem(row("waiting"), now).label,
-      "Attempt 3: 5 of 8 passed",
+      "Try 3: 5 of 8 passed",
     );
     assert.equal(
       attemptItem({ ...row("confirmed"), server: server(2, 2) }, now).label,
-      "Attempt 3: 2 of 2 passed",
+      "Try 3: 2 of 2 passed",
     );
   });
 });

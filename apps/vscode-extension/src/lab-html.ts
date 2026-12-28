@@ -154,7 +154,7 @@ export function attemptItem(
       ? "saved"
       : STATUS_WORD[a.status];
   return {
-    label: `Attempt ${a.n}: ${passed} of ${total} passed`,
+    label: `Try ${a.n}: ${passed} of ${total} passed`,
     description: [ago(a.at, now), word].filter(Boolean).join(", "),
   };
 }
@@ -245,7 +245,7 @@ function compareBar(c: NonNullable<LabModel["compare"]>): string {
       ? "Your code is on the left. The answer is on the right."
       : "Your old try is on the left. Your code now is on the right."
     : answer
-      ? "Red lines are yours. Green lines are the answer's."
+      ? "Red lines are yours. Green lines are the answer's. Go back to your code to change it."
       : "Red lines are from your old try. Green lines are your code now.";
   return `<div class="tip seeing"><p><b>${answer ? "You are looking at the answer" : "You are looking at an old try"}</b><span>${esc(where)}</span></p>${acts(press('data-type="back"', "btn white", "Back to my code") + press('data-type="sides"', "btn", c.sides ? "Show in one view" : "Show side by side"))}</div>`;
 }

@@ -90,7 +90,7 @@ describe("lab commands in the manifest", () => {
       assert.equal(entry.when, `view == ${prefix}.strip && !${prefix}.paused`);
       assert.equal(entry.group, "navigation");
       const cmd = m.contributes.commands.find((c: any) => c.command === name);
-      assert.equal(cmd.title, "Your attempts");
+      assert.equal(cmd.title, "Your tries");
       assert.equal(cmd.icon, "$(history)");
       const [palette] = inMenu(m, "commandPalette", name);
       assert.equal(palette.when, `${prefix}.inLab && !${prefix}.paused`);

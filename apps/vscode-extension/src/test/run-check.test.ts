@@ -12,7 +12,7 @@ import { ApiError, WrongAccountError } from "../api.ts";
 import { mayMove, type Attempt } from "../attempts.ts";
 import type { LabState } from "../lab-state.ts";
 import { NOT_DOWNLOADED, type LabSuite } from "../lab-suite.ts";
-import { checkNode, nodeStopped, showLab } from "../lab-run.ts";
+import { checkNode, nodeStopped, RunStopped, showLab } from "../lab-run.ts";
 import { createOutbox } from "../outbox.ts";
 import { createLazyTerminal } from "../lazy-terminal.ts";
 import { createRunCheck, uuidv7, type RunState } from "../run-check.ts";
@@ -331,6 +331,49 @@ describe("only the checks that were picked", () => {
     assert.equal(t.runs[0]!.signal!.aborted, false);
     await rc.run(lab("function"), "/f"); // ends the first one
     await whole;
+  });
+
+  it("works while the last whole run is still being sent", async () => {
+    const t = setup({ results: [[result("a", false)], [result("a", true)]] });
+    let arrive!: () => void;
+    const sent = new Promise<void>((r) => (arrive = r));
+    const { attempts } = t.deps as any;
+    const { add } = attempts;
+    attempts.add = async (...args: unknown[]) => {
+      const made = await add(...args);
+      await sent;
+      return made;
+    };
+    const rc = createRunCheck(t.deps);
+    const whole = rc.run(lab("function"), "/f");
+    await new Promise((r) => setTimeout(r, 20));
+    await rc.runSome(lab("function"), "/f", ["a"]);
+    assert.equal(t.some.length, 1);
+    arrive();
+    await whole;
+    assert.equal(t.attemptsAdded.length, 1);
+  });
+
+  it("says why when it cannot run, with the way on", async () => {
+    const t = setup();
+    (t.deps as any).nodePath = async () => {
+      throw new RunStopped("Install Node.js first.", {
+        label: "Get Node.js",
+        url: "https://nodejs.org",
+      });
+    };
+    await createRunCheck(t.deps).runSome(lab("function"), "/f", ["a"]);
+    assert.match(
+      t.written.join("\n"),
+      /Install Node\.js first\.[^]*Get Node\.js: https:\/\/nodejs\.org/,
+    );
+  });
+
+  it("a check the lab no longer has makes no try: it says to press Run", async () => {
+    const t = setup();
+    await createRunCheck(t.deps).runSome(lab("function"), "/f", ["gone"]);
+    assert.match(t.written.join("\n"), /have changed\. Press Run/);
+    assert.equal(t.runs.length + t.attemptsAdded.length, 0);
   });
 });
 
@@ -1095,9 +1138,7 @@ describe("the server's verdict", () => {
     const id = t.attemptsAdded[0]!.attemptId!;
     await rc.answer(keyOf(ID), id, answerOf(id, { status: "error" }));
     assert.ok(
-      t.written.includes(
-        "ProCodrr could not check this attempt. Press Run again.",
-      ),
+      t.written.includes("ProCodrr could not check this try. Press Run again."),
     );
   });
 

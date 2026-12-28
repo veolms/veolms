@@ -83,7 +83,7 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
         deps.openDiff(
           { scheme: deps.scheme, path: pathOf(lab.labKey, n, file, owner) },
           join(lab.folder, file),
-          `${basename(file)} (attempt ${n} ↔ now)`,
+          `${basename(file)} (try ${n} ↔ now)`,
         );
       await diff(lab.entry);
       deps.terminal.clear();

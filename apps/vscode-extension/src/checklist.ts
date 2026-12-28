@@ -39,7 +39,7 @@ export function formatChecklist(input: {
 }): string[] {
   const { results } = input.report;
   const passed = results.filter((r) => r.passed).length;
-  const head = `${passed} of ${results.length} ${results.length === 1 ? "check" : "checks"} passed${input.attempt === undefined ? "" : ` (attempt ${input.attempt})`}`;
+  const head = `${passed} of ${results.length} ${results.length === 1 ? "check" : "checks"} passed${input.attempt === undefined ? "" : ` (try ${input.attempt})`}`;
   const lines = [passed === results.length ? green(head) : white(head)];
   let linked = false;
   for (const r of results) {
@@ -146,7 +146,7 @@ export function verdictLines(input: {
       return lines;
     }
     case "not-checked":
-      return [`${name} could not check this attempt. Press Run again.`];
+      return [`${name} could not check this try. Press Run again.`];
     case "local":
       return [];
   }
