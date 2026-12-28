@@ -3,7 +3,7 @@
 When something happens in your academy, such as a new student or a payment, VeoLMS can tell another tool about it.
 That tool then does the rest: adds a row to a sheet, sends a WhatsApp message, puts the student on your email list.
 
-You need the permission **Webhooks** (`webhook.manage`). Administrators have it.
+You need the permission **Manage webhooks** (`webhook.manage`). Administrators have it.
 
 - [Set it up](#set-it-up): [Zapier](#zapier), [Pabbly Connect](#pabbly-connect), [Make](#make), [n8n](#n8n)
 - [What is sent](#what-is-sent)
@@ -115,6 +115,9 @@ Every message is JSON with the same outside; `data` depends on the event.
 | Payment         | `payment.completed`  | An order is paid, also one that costs nothing                                             | `order`, `payment`                          |
 | Course finished | `course.completed`   | A student finishes every lesson of a course. Once ever for a student and a course         | `course`, `completedAt`                     |
 | Certificate     | `certificate.issued` | A student gets a certificate                                                              | `course`, `certificate`                     |
+
+**For a reward, use Certificate, not Course finished.** Progress is reported by the student's browser, so "finished" is
+their word; a certificate follows your own rules. A certificate may also come first, when it needs less than 100%.
 
 Extending access that still runs, or buying a course again that is still open, sends no `enrollment.created`. Refunds
 and quizzes send nothing yet.
@@ -293,7 +296,7 @@ yours. If the old one leaked, press **Stop the old one**.
 | Size of a message       | 256 KB                                                |
 | Time to answer          | 15 seconds                                            |
 | Tests and resends       | 10 a minute for one person                            |
-| Address                 | `https` on port 443, on the public internet           |
+| Address                 | `https` on port 443 or 8443, on the public internet   |
 
 ## Running your own server
 

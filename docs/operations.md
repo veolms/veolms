@@ -114,6 +114,10 @@ gateway sends to us.
 4. Nothing is sent at all: `OUTGOING_WEBHOOKS_INTERVAL_SECONDS` is 0 in every
    process, or the log has `job: "outgoing-webhooks"` errors.
 
+Receivers see the address of this server, as they do for link previews. If it
+must stay hidden (behind Cloudflare, say), an outgoing proxy would be needed;
+there is no setting for one yet.
+
 To stop all sending at once set `OUTGOING_WEBHOOKS_ENABLED=false` and restart;
 what waits goes out when it is on again, what happens meanwhile does not.
 `recordingErrors` counts events this process could not save; the sale or

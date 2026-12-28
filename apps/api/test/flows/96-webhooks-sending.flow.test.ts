@@ -9,7 +9,11 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
-import { signedInAdmin, startFlowApp } from "./setup/flow-app.ts";
+import {
+  signedInAdmin,
+  signedUpLearner,
+  startFlowApp,
+} from "./setup/flow-app.ts";
 import {
   addEndpoint,
   clearWebhooks,
@@ -136,6 +140,30 @@ test("a failed message is tried again with the same id and text, 8 times in all"
   assert.equal((await attempts()).length, 8);
   await receiver.close();
   await other.close();
+});
+
+test("a name changed after the first try: the next one says the same", async () => {
+  const receiver = await startReceiver((_, response) =>
+    response.writeHead(500).end(),
+  );
+  await addEndpoint(database, {
+    address: receiver.url,
+    eventTypes: ["user.registered"],
+  });
+  const learner = await signedUpLearner(flow, "renamed");
+  await makeWorker().runUntilIdle();
+  await database
+    .updateTable("users")
+    .set({ display_name: "Someone Else" })
+    .where("id", "=", learner.userId)
+    .execute();
+  await passTime(database, 120);
+  await makeWorker().runUntilIdle();
+  const [first, second] = receiver.received;
+  assert.ok(first!.body.includes(learner.userId));
+  assert.equal(second!.body, first!.body);
+  assert.ok(!second!.body.includes("Someone Else"));
+  await receiver.close();
 });
 
 test("the next try waits as long as the receiver asks", async () => {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
@@ -27,6 +28,26 @@ for (const type of WEBHOOK_EVENT_TYPES) {
     assert.ok(WEBHOOK_EVENT_LABELS[type].name);
   });
 }
+
+test("the messages in the guide are real ones", () => {
+  const guide = readFileSync(
+    new URL("../../../../../docs/webhooks.md", import.meta.url),
+    "utf8",
+  );
+  const [message, parts] = [...guide.matchAll(/```json\n(.*?)```/gsu)].map(
+    ([, json]) => JSON.parse(json!),
+  );
+  webhookMessageSchema.parse(message);
+  const { source, ...others } = parts;
+  const known = Object.assign(
+    {},
+    ...Object.values(webhookExampleData("https://academy.example")),
+  );
+  assert.equal(source, examples["user.registered"].source);
+  for (const [name, part] of Object.entries(others)) {
+    assert.deepEqual(part, known[name], name);
+  }
+});
 
 test("a field left out, or one nobody promised, is refused", () => {
   const { email: _email, ...user } = examples["user.registered"].user;
