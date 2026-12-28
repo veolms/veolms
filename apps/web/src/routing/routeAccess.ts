@@ -365,7 +365,9 @@ export function sanitizeReturnTo(
       return null;
     }
     const path = normalizeAppPath(url.pathname);
-    if (isAuthFlowPath(path)) {
+    // The sign-out step is refused too: a link returning to it would end the
+    // person's session without a tap.
+    if (isAuthFlowPath(path) || path === "/logout") {
       return null;
     }
     return `${url.pathname}${url.search}`;
