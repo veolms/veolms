@@ -98,6 +98,11 @@ jobs:
         name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # Chrome itself is on the machine; Playwright films failing tests with this.
+      - name: Install the video recorder
+        working-directory: apps/web
+        run: pnpm exec playwright install ffmpeg
+
       - name: Run the browser tests
         working-directory: apps/web
         env:
