@@ -140,7 +140,7 @@ export function LiveStatusFilter({
       triggerClassName={
         compact
           ? "relative w-11! min-w-0! shrink-0 justify-center! gap-0! px-0! [&>span]:sr-only [&>svg:not(:first-child)]:hidden"
-          : "w-37 shrink-0 text-sm! font-medium! @min-[860px]:w-43.5 [&>svg:last-child]:hidden"
+          : "w-43.5 shrink-0 text-sm! font-medium! [&>svg:last-child]:hidden"
       }
     />
   );
