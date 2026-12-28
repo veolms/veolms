@@ -671,7 +671,7 @@ function results(m: LabModel): string {
   if (newest) {
     // After a reload only the counts are left: they must not read as a confirmed pass.
     const { passed, total } = newest.server ?? newest;
-    return `<div class="col">${score(passed, total)}${said(m, newest.status, newest.total > 0 && newest.passed === newest.total)}</div>`;
+    return `<div class="col">${score(passed, total)}${said(m, newest.status, newest.total > 0 && newest.passed === newest.total)}${passed < total ? `<p class="note">This is from last time. Press Run to check your code again.</p>` : ""}</div>`;
   }
   const n = m.checks.length;
   return n

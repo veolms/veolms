@@ -539,6 +539,7 @@ describe("lab html: after a reload", () => {
     const out = low(html({ attempts: [attempt("waiting")] }));
     assert.match(out, /2 of 5 checks passed/);
     assert.match(out, /Waiting to send\./);
+    assert.match(out, /This is from last time\. Press Run/);
     assert.doesNotMatch(out, /to pass|class="chk|Lab passed|code printed/);
     // The server's count once it has answered; a restored copy on top is not a try.
     const answered = low(
