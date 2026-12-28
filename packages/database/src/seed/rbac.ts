@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { permissions, type Permission } from "@veolms/contracts";
 import type { Database } from "../schema/index.ts";
 
@@ -931,15 +931,19 @@ export async function seedRolesAndPermissions(
 export async function seedMissingRolesAndPermissions(
   database: Kysely<Database>,
 ): Promise<boolean> {
-  const present = await database
-    .selectFrom("permissions")
-    .select("id")
-    .where("permission_key", "=", "course.read")
-    .executeTakeFirst();
-  if (present) return false;
-  // All or nothing: half a seed would pass the check above next time.
-  await database
-    .transaction()
-    .execute((transaction) => seedRolesAndPermissions(transaction));
-  return true;
+  // All or nothing: half a seed would pass the check below next time.
+  return await database.transaction().execute(async (transaction) => {
+    // Two updates at once: the second waits here, then finds nothing missing.
+    await sql`select pg_advisory_xact_lock(hashtext('veolms-rbac-seed'))`.execute(
+      transaction,
+    );
+    const present = await transaction
+      .selectFrom("permissions")
+      .select("id")
+      .where("permission_key", "=", "course.read")
+      .executeTakeFirst();
+    if (present) return false;
+    await seedRolesAndPermissions(transaction);
+    return true;
+  });
 }

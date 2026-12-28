@@ -73,7 +73,12 @@ try {
         .sort();
     assert.equal((await adminKeys()).includes("course.read"), false);
 
-    assert.equal(await seedMissingRolesAndPermissions(database), true);
+    // Two updates started together: only one of them adds anything.
+    const runs = await Promise.all([
+      seedMissingRolesAndPermissions(database),
+      seedMissingRolesAndPermissions(database),
+    ]);
+    assert.deepEqual(runs.sort(), [false, true]);
     assert.deepEqual(await adminKeys(), [...permissions].sort());
 
     // What an academy changed on a role stays changed on the next update.
