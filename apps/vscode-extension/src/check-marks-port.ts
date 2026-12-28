@@ -86,7 +86,8 @@ export function createMarksPort(
       for (const o of outcomes) {
         const item = controller.items.get(itemId(o.id));
         if (!item) continue;
-        item.description = undefined;
+        // Empty, not undefined: VS Code would keep the old words.
+        item.description = "";
         // What VS Code's Test Results tab shows for this check.
         run.appendOutput(
           `${o.passed ? "\x1b[32m✓\x1b[0m" : "\x1b[31m✗\x1b[0m"} ${item.label}\n${o.passed ? "" : `\n${o.text ?? ""}\n`}\n`.replace(
@@ -107,8 +108,7 @@ export function createMarksPort(
     },
     outdated(ids) {
       const items = ids.flatMap((i) => controller.items.get(itemId(i)) ?? []);
-      for (const item of items)
-        item.description = "Code changed. Run it again.";
+      for (const item of items) item.description = "old result";
       controller.invalidateTestResults(items);
     },
     clear() {

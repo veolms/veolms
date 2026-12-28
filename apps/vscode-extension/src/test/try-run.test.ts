@@ -114,9 +114,11 @@ describe("tryCode", () => {
 
   it("a loop that never ends is stopped", async () => {
     const at = await lab("exports.f = () => { for (;;); };", "index.js", 1500);
-    const r = await tryCode(at, "f()");
-    assert.equal(r.ok, false);
-    assert.match(r.words, /did not finish/);
+    for (const typed of ["f()", "for (;;);"]) {
+      const r = await tryCode(at, typed);
+      assert.equal(r.ok, false);
+      assert.match(r.words, /did not finish/);
+    }
   });
 });
 

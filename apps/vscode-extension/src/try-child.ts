@@ -100,7 +100,7 @@ function typedCode(text: string, names: string[]) {
   const make = (body: string) =>
     new Async("require", ...names, `return (async () => {${body}\n})()`);
   const code = text.trim().replace(/[;\s]+$/, "");
-  const whole = make(code);
+  const whole = make(text);
   // The shortest end that is a whole value is the value.
   const cuts = [0, ...[...code.matchAll(/[\n;]/g)].map((m) => m.index + 1)];
   for (const cut of cuts.reverse()) {
