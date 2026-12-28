@@ -59,7 +59,7 @@ export function healthOf(
   if (webhook.restingUntil) {
     const minutes = minutesUntil(webhook.restingUntil, now);
     return {
-      words: `Not answering. Resting, ${
+      words: `Messages do not arrive. Resting, ${
         minutes > 0 ? `next try in ${minutes} min` : "trying again now"
       }.${waiting}`,
       tone: "warn",
@@ -147,9 +147,8 @@ const took = (milliseconds: number) =>
 /** What came of one try, and what to do about it. */
 export function attemptWords(
   { failure, responseStatus, durationMs }: WebhookAttempt,
-  host: string,
+  tool: string,
 ): string {
-  const tool = toolOf(host);
   switch (failure) {
     case null:
       return `${tool} answered ${responseStatus} in ${took(durationMs)}.`;
@@ -168,6 +167,6 @@ export function attemptWords(
     case "certificate":
       return "The address has no valid security certificate.";
     case "connection":
-      return `Could not connect to ${tool}.`;
+      return "Could not connect to the address.";
   }
 }

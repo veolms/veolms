@@ -32,13 +32,14 @@ function readable(message: string): string {
   }
 }
 
-function Try({ attempt, host }: { attempt: WebhookAttempt; host: string }) {
+/** Not the tool's name: the address may have been another one then. */
+function Try({ attempt }: { attempt: WebhookAttempt }) {
   return (
     <li className="grid gap-1.5 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] py-3 last:border-b-0">
       <div className="flex items-start justify-between gap-3">
         <StatusLine
           status={{
-            words: attemptWords(attempt, host),
+            words: attemptWords(attempt, "The tool"),
             tone: attempt.failure === null ? "good" : "bad",
           }}
         />
@@ -56,13 +57,7 @@ function Try({ attempt, host }: { attempt: WebhookAttempt; host: string }) {
   );
 }
 
-function MessageDetails({
-  delivery,
-  webhook,
-}: {
-  delivery: WebhookDelivery;
-  webhook: WebhookEndpointSummary;
-}) {
+function MessageDetails({ delivery }: { delivery: WebhookDelivery }) {
   // The newest first, as the list has it.
   const tries = [...delivery.attempts].reverse();
   return (
@@ -81,7 +76,7 @@ function MessageDetails({
           <h3 className={headingClass}>Tries</h3>
           <ul className="m-0 list-none p-0">
             {tries.map((attempt) => (
-              <Try key={attempt.id} attempt={attempt} host={webhook.host} />
+              <Try key={attempt.id} attempt={attempt} />
             ))}
           </ul>
         </section>
@@ -126,7 +121,7 @@ export function WebhookMessage({
           All messages
         </button>
         {delivery ? (
-          <MessageDetails delivery={delivery} webhook={webhook} />
+          <MessageDetails delivery={delivery} />
         ) : query.isPending ? (
           <CenteredLoadingSpinner
             label="Loading the message"

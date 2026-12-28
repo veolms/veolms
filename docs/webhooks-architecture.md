@@ -16,7 +16,8 @@ Worker in every API process, about every 5 s
    4. save     only while the lease token is still ours
 ```
 
-Code: `apps/api/src/modules/outgoing-webhooks/`. The database clock decides every time that is compared.
+Code: `apps/api/src/modules/outgoing-webhooks/`. The database clock decides what is due and which claims still stand; the times of resting and holding are written with
+the process clock, where a few seconds do not matter.
 
 ## What was changed, and why
 

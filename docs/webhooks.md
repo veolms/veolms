@@ -119,7 +119,8 @@ Every message is JSON with the same outside; `data` depends on the event.
 **For a reward, use Certificate, not Course finished.** Progress is reported by the student's browser, so "finished" is
 their word; a certificate follows your own rules. A certificate may also come first, when it needs less than 100%.
 
-Extending access that still runs, or buying a course again that is still open, sends no `enrollment.created`. Refunds
+Extending access that still runs, or buying a course that is still open to them, sends no `enrollment.created`. That
+includes buying the whole course when only some sections were open: use `payment.completed` for buyers. Refunds
 and quizzes send nothing yet.
 
 <details>
@@ -309,7 +310,7 @@ Nothing has to be installed: the API processes send the messages.
 | `OUTGOING_WEBHOOKS_ALLOW_PRIVATE_NETWORK` | `false` | `true`: addresses on a private network, `http` and other ports are allowed, for an n8n of your own. Then whoever manages webhooks can reach your private network. Cloud metadata stays shut |
 
 Addresses and secrets are stored encrypted with `MFA_ENCRYPTION_KEY`; `encryption-key:rotate` changes them too. If the
-key is lost, those webhooks stop and must be added again.
+key is lost, those webhooks stop. To repair one, paste its address again, make a new secret and turn it on.
 
 What to do when messages pile up: [operations.md](operations.md#outgoing-webhooks). How it is built:
 [webhooks-architecture.md](webhooks-architecture.md).

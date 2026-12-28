@@ -16,7 +16,7 @@ import { getApiError } from "../../lib/api-error";
 import { useTestWebhook } from "../../services/webhooks";
 import { ThemedSelect } from "../../ThemedSelect";
 import { StatusLine } from "./StatusLine";
-import { attemptWords } from "./webhookWords";
+import { attemptWords, toolOf } from "./webhookWords";
 
 /** Sends an example message now and says what came of it. */
 export function WebhookTest({ webhook }: { webhook: WebhookEndpointSummary }) {
@@ -66,7 +66,7 @@ export function WebhookTest({ webhook }: { webhook: WebhookEndpointSummary }) {
         ) : attempt ? (
           <StatusLine
             status={{
-              words: attemptWords(attempt, webhook.host),
+              words: attemptWords(attempt, toolOf(webhook.host)),
               tone: attempt.failure === null ? "good" : "bad",
             }}
           />
