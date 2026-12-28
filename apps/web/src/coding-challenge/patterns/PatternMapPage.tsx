@@ -8,6 +8,7 @@ import { useDocumentTitle } from "../../routing/useDocumentTitle";
 import { productName } from "../../routing/routeDescriptors";
 import { useChallengePatterns } from "../../services/coding-challenge";
 import { useExtensionPageBack } from "../../shell/extensionPageOutlet";
+import { bringIntoView } from "../shared/bringIntoView";
 import { ChallengeState } from "../shared/ChallengeState";
 import { FOUND_TONES } from "../shared/tones";
 import { PatternPanel } from "./PatternPanel";
@@ -73,14 +74,8 @@ function PatternMap({ data }: { data: ChallengePatternsResponse }) {
   const pick = (key: string) => {
     setPicked(key);
     // Under the grid on narrower screens: bring its start into view.
-    if (window.matchMedia("(max-width: 1399px)").matches) {
-      panel.current?.scrollIntoView({
-        block: "nearest",
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
-      });
-    }
+    if (window.matchMedia("(max-width: 1399px)").matches && panel.current)
+      bringIntoView(panel.current, "nearest");
   };
 
   return (

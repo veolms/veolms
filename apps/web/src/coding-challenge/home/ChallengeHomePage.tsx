@@ -21,6 +21,7 @@ import { CODE_TONES } from "../../coding-practice/shared/ui";
 import { getApiError } from "../../lib/api-error";
 import { formatDay } from "../../progress/progressDates";
 import { productName } from "../../routing/routeDescriptors";
+import { scrollApplicationTo } from "../../shell/applicationScroll";
 import { useDocumentTitle } from "../../routing/useDocumentTitle";
 import {
   useChallengeBasics,
@@ -110,13 +111,12 @@ function Home({
   const shown = chosen ?? stageOfRow(model, openRow) ?? model.current;
   const [sheet, setSheet] = useState(false);
   const [reveal, setReveal] = useState<Reveal | null>(null);
-  const top = useRef<HTMLDivElement>(null);
   const shownView = useRef(location.pathname);
 
   // What was opened starts at its top; a row's own stage shows beside it.
   useEffect(() => {
     if (shownView.current !== location.pathname)
-      top.current?.scrollIntoView({ block: "start" });
+      scrollApplicationTo({ top: 0, behavior: "auto" });
     shownView.current = location.pathname;
     if (openRow) setChosen(stageOfRow(model, openRow) ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on another view only
@@ -196,7 +196,6 @@ function Home({
 
   return (
     <>
-      <div ref={top} />
       {middle}
       <ListFrame sheetOpen={sheet} onSheetClose={() => setSheet(false)}>
         {(sheetFrame) => (

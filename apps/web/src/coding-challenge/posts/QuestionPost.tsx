@@ -23,6 +23,7 @@ import {
   useUpdateThread,
   type LearningThreadEntity,
 } from "../../services/learning-interactions";
+import { bringIntoView } from "../shared/bringIntoView";
 import { QuestionReplyBox } from "./QuestionReplyBox";
 
 /** A post a link led to. */
@@ -100,12 +101,7 @@ export function QuestionPost({
   useEffect(() => {
     setPulsed(false);
     if (!isLinked || linkedReplyId) return;
-    itemRef.current?.scrollIntoView({
-      block: "center",
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "auto"
-        : "smooth",
-    });
+    if (itemRef.current) bringIntoView(itemRef.current, "center");
     itemRef.current?.querySelector("article")?.focus({ preventScroll: true });
   }, [isLinked, linkedReplyId]);
 
