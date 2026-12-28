@@ -38,6 +38,15 @@ export type WebhookFacts = {
     };
   };
   "course.completed": Record<string, never>;
+  "certificate.issued": {
+    certificate: {
+      id: string;
+      code: string;
+      verifyUrl: string;
+      issuedOn: string;
+      nameOnCertificate: string;
+    };
+  };
 };
 
 export interface NewWebhookEvent<Type extends keyof WebhookFacts> {
