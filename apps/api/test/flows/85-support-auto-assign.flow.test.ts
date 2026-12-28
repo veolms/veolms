@@ -161,17 +161,13 @@ await test("a ticket from the Support page goes to the person set for its catego
   assert.equal(await assigneeOf(own.id), helper.userId);
 });
 
-await test("with no route it goes to someone on the support team", async () => {
+await test("with no route it stays unassigned", async () => {
   const cleared = await admin.put("/v1/support/admin/routes/video", {
     userIds: [],
   });
   assert.deepEqual(cleared.body.data, { routes: [] });
   const ticket = await report(learner.client);
-  const assignee = await assigneeOf(ticket.id);
-  const team = await admin.get<{ members: Array<{ id: string }> }>(
-    "/v1/support/admin/team",
-  );
-  assert.ok(team.body.data!.members.some((member) => member.id === assignee));
+  assert.equal(await assigneeOf(ticket.id), null);
 });
 
 await test("resolving writes to the sender once each time, and their reply reopens", async () => {
@@ -201,6 +197,27 @@ await test("resolving writes to the sender once each time, and their reply reope
   );
   assert.equal(answered.status, 201, JSON.stringify(answered.body.error));
   assert.equal((await agentNews(learner.client)).length, 2);
+});
+
+await test("Undo says whether the sender was told, and writes nothing more", async () => {
+  const before = (await agentNews(learner.client)).length;
+  const ticket = await report(learner.client);
+  const change = async (body: object) => {
+    const response = await admin.patch<{ status: string; senderTold: boolean }>(
+      `/v1/support/tickets/${ticket.id}`,
+      body,
+    );
+    assert.equal(response.status, 200, JSON.stringify(response.body.error));
+    return response.body.data!;
+  };
+  assert.equal((await change({ priority: "high" })).senderTold, false);
+  assert.equal((await change({ status: "resolved" })).senderTold, true);
+  assert.equal((await agentNews(learner.client)).length, before + 1);
+
+  const undone = await change({ status: "open", undo: true });
+  assert.equal(undone.status, "open");
+  assert.equal(undone.senderTold, false);
+  assert.equal((await agentNews(learner.client)).length, before + 1);
 });
 
 await test("planned feedback is told, unless they asked not to be contacted", async () => {
@@ -239,6 +256,37 @@ await test("finishing your own ticket, or taking it back, writes nothing", async
   await service.withdrawTicket(learner.userId, ticket.id);
   assert.deepEqual(told, []);
   assert.equal((await agentNews(learner.client)).length, before);
+});
+
+await test("with nobody set for its category a ticket stays unassigned, and the whole team hears of it", async () => {
+  await admin.put("/v1/support/admin/routes/payment", { userIds: [] });
+  const ticket = await report(learner.client, {
+    category: "payment",
+    content: "I was charged twice",
+  });
+  assert.equal(await assigneeOf(ticket.id), null);
+  const assigned = await flow.database
+    .selectFrom("support_events")
+    .select("id")
+    .where("ticket_id", "=", ticket.id)
+    .where("type", "=", "assigned")
+    .execute();
+  assert.equal(assigned.length, 0);
+  const events = await flow.database
+    .selectFrom("outbox_events")
+    .select(["event_type", "payload"])
+    .where("event_type", "in", ["support.assigned", "support.ticket_created"])
+    .execute();
+  const about = events.filter(
+    (event) => (event.payload as { ticketId: string }).ticketId === ticket.id,
+  );
+  assert.deepEqual(
+    about.map((event) => event.event_type),
+    ["support.ticket_created"],
+  );
+  const told = (about[0]!.payload as { recipientUserIds: string[] })
+    .recipientUserIds;
+  assert.ok(told.includes(helper.userId), "everyone on the team is told");
 });
 
 await flow.close();

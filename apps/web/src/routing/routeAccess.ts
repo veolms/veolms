@@ -16,6 +16,7 @@ import {
 
 export const APP_HOME_PATH = "/";
 export const LOGIN_PATH = "/login";
+export const SETUP_PATH = "/setup";
 export const MFA_CHALLENGE_PATH = "/mfa-setup?mfa=required";
 
 // Temporary product flag: keep lessons accessible while the login flow is disabled.
@@ -24,6 +25,7 @@ export const ALLOW_GUEST_LEARNING = true;
 
 const AUTH_FLOW_PATHS = new Set([
   LOGIN_PATH,
+  SETUP_PATH,
   "/register",
   "/mfa-setup",
   "/auth/callback",
@@ -63,6 +65,7 @@ const RESERVED_PROFILE_PATHS = new Set([
   "/invite",
   "/logout",
   LOGIN_PATH,
+  SETUP_PATH,
   "/register",
   "/mfa-setup",
   "/auth",
@@ -197,6 +200,18 @@ export function isLearningPath(pathname: string): boolean {
   }
 
   return /^\/courses\/[^/]+(?:\/[^/]+)?$/.test(path);
+}
+
+/**
+ * Whether the address is on its way to a lesson's player. A course's own
+ * page and the course lists live under `/courses/` too, and are not.
+ */
+export function opensLessonPlayer(pathname: string): boolean {
+  return (
+    isLearningPath(pathname) &&
+    !isCoursesPublicPath(pathname) &&
+    !/^\/courses\/[^/]+\/overview$/.test(normalizeAppPath(pathname))
+  );
 }
 
 /**
@@ -350,7 +365,9 @@ export function sanitizeReturnTo(
       return null;
     }
     const path = normalizeAppPath(url.pathname);
-    if (isAuthFlowPath(path)) {
+    // The sign-out step is refused too: a link returning to it would end the
+    // person's session without a tap.
+    if (isAuthFlowPath(path) || path === "/logout") {
       return null;
     }
     return `${url.pathname}${url.search}`;

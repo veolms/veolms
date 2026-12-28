@@ -42,10 +42,14 @@ let writtenAbove: {
   url: string;
 } | null = null;
 
-const getHistoryIndex = () => {
+export const getHistoryIndex = () => {
   const { idx } = (window.history.state ?? {}) as { idx?: unknown };
   return typeof idx === "number" ? idx : -1;
 };
+
+/** The entry is an item opened from its list, so the list is the one before. */
+export const onItemStep = () =>
+  getItemStep(window.history.state)?.index === getHistoryIndex();
 
 interface ItemStep {
   /** The item's position; a mark copied to another entry does not count. */
@@ -259,7 +263,13 @@ const handlePopState = (event: PopStateEvent) => {
         leavingEntryId,
         leavingLayer,
       ];
-      if (topmostLayer.dismiss() !== false) activeLayers.delete(topmostEntryId);
+      if (topmostLayer.dismiss() === false) {
+        // Back may have landed on a lower layer's entry, or on a closed
+        // one's: the layer that stays takes its own again either way.
+        scheduleActiveLayerRestoration();
+        return;
+      }
+      activeLayers.delete(topmostEntryId);
     }
   }
 

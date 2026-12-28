@@ -107,10 +107,16 @@ suggestion of a code.
 - `veo_offer` (signed cookie) names the code the API gave out, so applying it
   does not use up the 30 tries a minute that a shared mobile address has.
 
+On the page of a course the coupon is for, the offer stands in the bar a live
+class has at the top of a page, with what that course gets ("₹550 off"). It says
+"applied" once the coupon is on the price. The floating card is left for a
+message without a coupon, a coupon that does not work, and staff. The bar never
+says when the coupon ends.
+
 A link to the courses page (`/courses`) is one link for every course:
 
-- The offer stands in the bar a live class has at the top of a page, with the
-  link's own title, message and effect, instead of on a floating card. The
+- The offer stands in the same bar, with the link's own title, message and
+  effect. The
   confetti bursts from the left and right of the courses. Closed, the bar stays
   away for that visit; the prices stay. Staff managing courses get the card.
 - Each course the coupon covers shows its price with the coupon, how much that

@@ -7,6 +7,8 @@ interface Choice<Id extends string> {
   id: Id;
   label: string;
   leading?: ReactNode;
+  /** At the row's right end: how many there are. */
+  trailing?: ReactNode;
 }
 
 /**
@@ -26,6 +28,7 @@ export function StudentChoiceFilter<Id extends string>({
   defaultValue,
   onChange,
   triggerClassName,
+  closeOnPick = false,
 }: {
   /** Names the filter for assistive tech. */
   name: string;
@@ -40,6 +43,8 @@ export function StudentChoiceFilter<Id extends string>({
   defaultValue: Id;
   onChange: (value: Id, reverse: boolean) => void;
   triggerClassName?: string;
+  /** One press chooses and closes the menu: no Reset or Done. */
+  closeOnPick?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState({ value, reverse: Boolean(reverse) });
@@ -114,7 +119,12 @@ export function StudentChoiceFilter<Id extends string>({
               type="radio"
               name={id}
               checked={draft.value === option.id}
-              onChange={() => setDraft({ ...draft, value: option.id })}
+              onChange={() => {
+                setDraft({ ...draft, value: option.id });
+                if (!closeOnPick) return;
+                if (option.id !== value) onChange(option.id, draft.reverse);
+                setOpen(false);
+              }}
               className="sr-only"
             />
             <CheckboxIndicator checked={draft.value === option.id} />
@@ -122,11 +132,17 @@ export function StudentChoiceFilter<Id extends string>({
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-(--text)">
               {option.label}
             </span>
+            {option.trailing !== undefined ? (
+              <span className="text-xs text-(--muted)">{option.trailing}</span>
+            ) : null}
           </label>
         ))}
       </div>
 
-      <div className="flex items-center gap-2 border-t border-(--border) px-4 py-3">
+      <div
+        hidden={closeOnPick}
+        className="flex items-center gap-2 border-t border-(--border) px-4 py-3 [[hidden]]:hidden"
+      >
         <span className="mr-auto text-xs text-(--muted)">
           1 of {options.length} selected
         </span>

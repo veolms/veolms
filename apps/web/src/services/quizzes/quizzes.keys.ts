@@ -1,6 +1,9 @@
 export const quizKeys = {
   all: ["quizzes"] as const,
   mine: () => [...quizKeys.all, "mine"] as const,
+  /** The staff Quizzes page's list; one quiz of it under `{ quizId }`. */
+  staff: (filters?: object) =>
+    [...quizKeys.all, "staff", ...(filters ? [filters] : [])] as const,
   details: () => [...quizKeys.all, "detail"] as const,
   detail: (id: string) => [...quizKeys.details(), id] as const,
   assignments: () => [...quizKeys.all, "assignments"] as const,

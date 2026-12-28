@@ -53,7 +53,7 @@ test("staff delete a quiz a learner has taken, and the learner's lesson loses it
 
   // Staff open the quiz and press Delete quiz: the warning counts the learner.
   const staff = await openSecondBrowser(browser, await academy.adminSession());
-  await staff.page.goto(`/quizzes/${quizId}`);
+  await staff.page.goto(`/quizzes/${quizId}?tab=edit`);
   await staff.page
     .getByRole("button", { name: "Delete quiz" })
     .click({ timeout: 90_000 });

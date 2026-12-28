@@ -444,8 +444,10 @@ const installProgress = defineTool({
     let next = "";
     if (link) {
       next = context.showSetupLink(link)
-        ? "\nThe one-time setup link was shown to the creator directly (you only see a hidden copy). Tell them to open it to create the first administrator account."
-        : `\nThe one-time setup link (give it to the creator exactly; it works once, for creating the first administrator): ${link}`;
+        ? "\nThe one-time setup link was shown to the creator directly (you only see a hidden copy). Tell them to open it to finish setting up the academy in their browser."
+        : `\nThe one-time setup link (give it to the creator exactly; they finish setting up the academy in their browser with it): ${link}`;
+    } else {
+      next = "\nNo setup link was printed, so do not promise the creator one.";
     }
     return `Finished successfully. End of the log:\n${recent}${next}`;
   },

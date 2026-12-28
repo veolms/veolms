@@ -463,6 +463,25 @@ export function MiniPlayerControls({
           className="pointer-events-none group-hover/mini-player:[&_[role=slider]]:pointer-events-auto [:where([data-learning-mini-player-controls-ready]):has(:focus-visible)_&]:[&_[role=slider]]:pointer-events-auto [:where([data-learning-mini-player-controls-ready]):has([data-tapped-open=true])_&]:[&_[role=slider]]:pointer-events-auto [&_[data-timeline-buffered-range]]:rounded-none [&_[data-timeline-progress]]:rounded-none [&_[data-timeline-track]]:bottom-0 [&_[data-timeline-track]]:top-auto [&_[data-timeline-track]]:h-0.5 [&_[data-timeline-track]]:translate-y-0 [&_[data-timeline-track]]:rounded-none [&_[data-timeline-thumb]]:!hidden"
         />
       </div>
+
+      {/* While the window grows back into the full player it takes no press,
+          yet the video plays on until the lesson page arrives. This layer
+          keeps it pausable for all of that wait: it draws nothing and a press
+          plays or pauses. `visible` and `pointer-events-auto` opt it out of
+          the window's hiding. Not drawn over a failure or the end screen,
+          which return above with their own buttons. */}
+      <button
+        type="button"
+        aria-label={paused ? "Play lesson" : "Pause lesson"}
+        data-learning-mini-player-gesture-ignore=""
+        onClick={(event) => {
+          event.stopPropagation();
+          // The second click of a double-click on Expand lands here.
+          if (event.detail > 1) return;
+          void controller.togglePlayback();
+        }}
+        className="pointer-events-auto absolute inset-0 z-60 hidden cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white [[data-learning-player-expand-wait]_&]:visible! [[data-learning-player-expand-wait]_&]:block"
+      />
     </div>
   );
 }

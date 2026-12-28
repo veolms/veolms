@@ -9,13 +9,8 @@ import {
   perUser,
   requireChatEnabled,
 } from "../shared/chat.http.ts";
-import {
-  fetchLinkPreview,
-  type LinkPreviewData,
-} from "./link-preview.fetch.ts";
-
-const CACHE_TTL_MS = 60 * 60 * 1000;
-const CACHE_MAX_ENTRIES = 500;
+import { createPreviewCache } from "./link-preview.cache.ts";
+import { fetchLinkPreview } from "./link-preview.fetch.ts";
 
 const linkPreviewQuerySchema = z.object({
   url: z.string().url().max(2048),
@@ -33,30 +28,7 @@ const linkPreviewResponseSchema = z.object({
   preview: linkPreviewDataSchema.nullable(),
 });
 
-interface CacheEntry {
-  value: LinkPreviewData | null;
-  expiresAt: number;
-}
-
-const previewCache = new Map<string, CacheEntry>();
-
-function readCache(url: string): LinkPreviewData | null | undefined {
-  const entry = previewCache.get(url);
-  if (!entry) return undefined;
-  if (entry.expiresAt <= Date.now()) {
-    previewCache.delete(url);
-    return undefined;
-  }
-  return entry.value;
-}
-
-function writeCache(url: string, value: LinkPreviewData | null): void {
-  if (previewCache.size >= CACHE_MAX_ENTRIES) {
-    const oldest = previewCache.keys().next().value;
-    if (oldest !== undefined) previewCache.delete(oldest);
-  }
-  previewCache.set(url, { value, expiresAt: Date.now() + CACHE_TTL_MS });
-}
+const readPreview = createPreviewCache(fetchLinkPreview);
 
 const linkPreviewRoutes: RoutePlugin = async (app, options) => {
   const { signedIn } = createPermissionPreHandlers(options.database);
@@ -81,13 +53,7 @@ const linkPreviewRoutes: RoutePlugin = async (app, options) => {
     },
     async (request, reply) => {
       const { url } = request.query as z.infer<typeof linkPreviewQuerySchema>;
-      const cached = readCache(url);
-      if (cached !== undefined) {
-        return reply.send({ preview: cached });
-      }
-      const preview = await fetchLinkPreview(url);
-      writeCache(url, preview);
-      return reply.send({ preview });
+      return reply.send({ preview: await readPreview(url) });
     },
   );
 };

@@ -1,10 +1,11 @@
-import { useCallback } from "react";
-import { useNavigate, type To } from "react-router";
+import { useCallback, useLayoutEffect, useRef } from "react";
+import { useLocation, useNavigate, type To } from "react-router";
 
 import { withKeepScroll } from "../shell/applicationScroll";
 import {
   afterItemClosed,
   closeItemStep,
+  getHistoryIndex,
   itemStepState,
 } from "./useBackDismiss";
 
@@ -15,6 +16,12 @@ import {
  */
 export function useItemNavigate() {
   const navigate = useNavigate();
+  const location = useLocation();
+  /** The history entry of the page now on the screen. */
+  const drawn = useRef({ key: "", index: -1 });
+  useLayoutEffect(() => {
+    drawn.current = { key: location.key, index: getHistoryIndex() };
+  }, [location]);
   return useCallback(
     (
       to: To,
@@ -37,8 +44,15 @@ export function useItemNavigate() {
         void navigate(to, {
           state: withKeepScroll(itemStepState(move.own ?? [])),
         });
-      // Pressed while the last one closes: by then none is open.
-      afterItemClosed((waited) => (move.open && !waited ? replace : push)());
+      // Pressed while the last one closes, or after Back and before the page
+      // has redrawn: none is open by then, whatever the page still shows.
+      // A sheet's own entry has the page's key, so it is not counted as Back.
+      const wentBack =
+        window.history.state?.key !== drawn.current.key &&
+        getHistoryIndex() < drawn.current.index;
+      afterItemClosed((waited) =>
+        (move.open && !waited && !wentBack ? replace : push)(),
+      );
     },
     [navigate],
   );

@@ -132,13 +132,16 @@ export function MessageAttachments({
           )}
         </div>
       ) : null}
-      {others.map((attachment) =>
+      {others.map((attachment, index) =>
         attachment.kind === "audio" ? (
           <VoiceMessage
-            key={attachment.id}
+            // Not the id: the server gives the file another one once sent,
+            // and the player must stay.
+            key={`audio-${index}`}
             src={chatService.fileUrl(attachment)}
             durationMs={attachment.durationMs}
             waveform={attachment.waveform}
+            transcript={attachment.transcript}
             outgoing={outgoing}
             readBlob={() => chatService.readFileBlob(attachment)}
           />

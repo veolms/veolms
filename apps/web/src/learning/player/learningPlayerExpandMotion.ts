@@ -748,6 +748,9 @@ export function startLearningPlayerExpand(
   }
   miniHost.style.transformOrigin = "top left";
   miniHost.style.pointerEvents = "none";
+  // Marks the window for exactly as long as it takes no press, which can
+  // outlast the mark above (see the mini window's play and pause layer).
+  miniHost.dataset.learningPlayerExpandWait = "";
   // Whatever fades under the video fades over the page, not over the
   // window's black backing, and the mini window's shadow stays behind.
   miniHost.style.backgroundColor = "transparent";
@@ -852,6 +855,7 @@ export function startLearningPlayerExpand(
     if (released) return;
     released = true;
     delete miniHost.dataset.learningPlayerRestorePhase;
+    delete miniHost.dataset.learningPlayerExpandWait;
     windowRun.animation?.cancel();
     for (const track of tracks) track.animation?.cancel();
     cancelAnimations(chromeFades);

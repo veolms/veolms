@@ -1526,4 +1526,22 @@ await test("read receipts per chat: staff can turn them off in one chat, learner
   assert.ok((view.peerReadSeq ?? 0) >= sent.seq);
 });
 
+await test("many short recordings in a minute never use up the recording sign", async () => {
+  const { room } = ok<{ room: Room }>(
+    await admin.post("/v1/chat/direct", { userId: a.userId }),
+    201,
+  );
+  // 30 voice messages of a second or two: each says "recording", then
+  // "stopped". All within the minute the limit counts.
+  for (let i = 0; i < 30; i += 1) {
+    for (const activity of ["recording", "stopped"]) {
+      ok(
+        await admin.post(
+          `/v1/chat/rooms/${room.id}/typing?activity=${activity}`,
+        ),
+      );
+    }
+  }
+});
+
 await flow.close();

@@ -221,6 +221,10 @@ test("an old copy waiting for a choice does not stop signing out, unsaved work d
   await page.goto(`/workshops/${id}/edit`);
   const saveMyCopy = page.getByRole("button", { name: "Save my copy" });
   await expect(saveMyCopy).toBeVisible();
+  // The description editor arrives after the form. Going offline while it is
+  // on its way fails the screen, which reloads once the connection is back.
+  // It sits in the closed "More options", so it is there but not on show.
+  await expect(page.getByLabel("Workshop description")).toBeAttached();
 
   // It is not being saved, whatever the connection does.
   await page.context().setOffline(true);

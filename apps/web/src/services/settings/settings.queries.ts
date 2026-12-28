@@ -1,5 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { SettingsResponse } from "@veolms/contracts";
+import type {
+  SettingsResponse,
+  SettingsRevisionDetailResponse,
+  SettingsRevisionListResponse,
+} from "@veolms/contracts";
 
 import type { ApiError } from "../../lib/api-error";
 import { authStore, useAuthStore } from "../../store/auth.store";
@@ -57,5 +61,37 @@ export function useSettings(enabled = true) {
       return response;
     },
     enabled: enabled && Boolean(accountId),
+  });
+}
+
+export function useSettingsRevisions(enabled = true) {
+  const accountId = useSettingsAccountId();
+  return useQuery<SettingsRevisionListResponse, ApiError>({
+    queryKey: settingsKeys.revisions(accountId),
+    queryFn: async () => {
+      if (!accountId) throw new Error("No account is signed in.");
+      assertCurrentAccount(accountId);
+      const response = await settingsService.listRevisions(accountId);
+      assertCurrentAccount(accountId);
+      return response;
+    },
+    enabled: enabled && Boolean(accountId),
+  });
+}
+
+export function useSettingsRevision(revisionId: string | null, enabled = true) {
+  const accountId = useSettingsAccountId();
+  return useQuery<SettingsRevisionDetailResponse, ApiError>({
+    queryKey: settingsKeys.revision(accountId, revisionId ?? ""),
+    queryFn: async () => {
+      if (!accountId || !revisionId) {
+        throw new Error("No revision is selected.");
+      }
+      assertCurrentAccount(accountId);
+      const response = await settingsService.getRevision(accountId, revisionId);
+      assertCurrentAccount(accountId);
+      return response;
+    },
+    enabled: enabled && Boolean(accountId) && Boolean(revisionId),
   });
 }

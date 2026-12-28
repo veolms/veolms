@@ -43,7 +43,7 @@ module.exports = {
       // old process anyway, so it is well above the API's start-up time.
       listen_timeout: 60_000,
       // Time an old process gets to finish its requests and jobs before
-      // SIGKILL. startApiServer gives itself 10 s.
+      // SIGKILL. startApiServer gives itself 14 s.
       kill_timeout: 15_000,
     },
   ],

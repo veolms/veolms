@@ -109,8 +109,9 @@ export function getDiscussionAttachmentDisposition(
     /['()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  const isInlineMedia =
-    mimeType.startsWith("image/") || mimeType.startsWith("video/");
+  const isInlineMedia = ["image/", "video/", "audio/"].some((type) =>
+    mimeType.startsWith(type),
+  );
   const dispositionType = isInlineMedia ? "inline" : "attachment";
   return `${dispositionType}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
 }
@@ -190,6 +191,8 @@ export interface UploadStoreLocation {
   objectPrefix: string;
   /** Local folder used when object storage is not configured. */
   diskDirectory: string;
+  /** Types this store takes besides the discussion ones. */
+  alsoAccepts?: (mimeType: string) => boolean;
 }
 
 /**
@@ -203,7 +206,9 @@ export function createDiscussionUploadStore(
     diskDirectory: UPLOAD_DIRECTORY,
   },
 ): DiscussionUploadStore {
-  const s3 = shouldUseObjectStorage() ? objectStorage : null;
+  // Asked on each use: storage can be connected while the API runs. Each
+  // operation asks once, so it never mixes bucket and disk.
+  const currentS3 = () => (shouldUseObjectStorage() ? objectStorage : null);
   const storageKey = (fileName: string) =>
     `${location.objectPrefix}/${fileName}`;
   const diskPath = (fileName: string) => join(location.diskDirectory, fileName);
@@ -218,9 +223,6 @@ export function createDiscussionUploadStore(
     try {
       await writer(filePath);
       const fileStats = await stat(filePath);
-      if (s3) {
-        await s3.uploadFile(storageKey(fileName), filePath, mimeType);
-      }
       return { fileName, mimeType, size: fileStats.size };
     } catch (error) {
       // "The name is taken" means the file at this path is another upload's
@@ -240,10 +242,14 @@ export function createDiscussionUploadStore(
         throw new Error("UNSUPPORTED_DISCUSSION_UPLOAD_TYPE");
       }
 
-      if (!isSupportedDiscussionUploadMimeType(mimeType)) {
+      if (
+        !isSupportedDiscussionUploadMimeType(mimeType) &&
+        !location.alsoAccepts?.(mimeType)
+      ) {
         throw new Error("UNSUPPORTED_DISCUSSION_UPLOAD_TYPE");
       }
 
+      const s3 = currentS3();
       if (s3) {
         const key = storageKey(fileName);
         try {
@@ -267,6 +273,7 @@ export function createDiscussionUploadStore(
     async get(fileName, range) {
       if (!isSafeDiscussionUploadFileName(fileName)) return null;
 
+      const s3 = currentS3();
       if (s3) {
         const object = await s3.getObject(storageKey(fileName));
         if (object) {
@@ -294,6 +301,7 @@ export function createDiscussionUploadStore(
 
     async remove(fileName) {
       if (!isSafeDiscussionUploadFileName(fileName)) return;
+      const s3 = currentS3();
       await unlink(diskPath(fileName)).catch(() => undefined);
       if (s3) {
         await s3.deleteObject(storageKey(fileName)).catch(() => undefined);
@@ -304,6 +312,7 @@ export function createDiscussionUploadStore(
       if (!isSafeDiscussionUploadFileName(fileName)) {
         throw new Error("UNSUPPORTED_DISCUSSION_UPLOAD_TYPE");
       }
+      const s3 = currentS3();
       await unlink(diskPath(fileName)).catch((error: unknown) => {
         const code = (error as { code?: unknown } | null)?.code;
         if (code !== "ENOENT") throw error;

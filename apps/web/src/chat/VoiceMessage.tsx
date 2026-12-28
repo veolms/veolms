@@ -5,6 +5,7 @@ import {
   clearActiveVoice,
   setActiveVoice,
   setActiveVoiceVisible,
+  setActiveVoiceWhere,
 } from "./voicePlayback";
 
 import { whenNear } from "../lib/whenNear";
@@ -17,6 +18,7 @@ import {
   type VoiceSpeed,
 } from "../store/chatPrefs.store";
 import { formatDuration } from "./chatFormat";
+import { ReadMore, useFoldedText } from "./FoldedText";
 import { resolveMediaLength } from "./chatMedia";
 import {
   createSeekGesture,
@@ -136,12 +138,15 @@ export function VoiceMessage({
   src,
   durationMs,
   waveform,
+  transcript,
   outgoing,
   readBlob,
 }: {
   src: string;
   durationMs: number | null;
   waveform: number[] | null;
+  /** What was said, shown under the player as WhatsApp does. */
+  transcript?: string | null;
   outgoing: boolean;
   /** The file's bytes, to work out a waveform when none was stored. */
   readBlob?: () => Promise<Blob>;
@@ -170,9 +175,16 @@ export function VoiceMessage({
     };
   }, [blank, near, readBlob, src]);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  // A message sent from this tab keeps playing this browser's copy: taking
+  // the server's address would start it over. Let go of when the copy fails
+  // (it is revoked a while after sending).
+  const [localSrc, setLocalSrc] = useState(() =>
+    src.startsWith("blob:") ? src : null,
+  );
+  const source = localSrc ?? src;
   // A CDN link that stopped working is read through the API instead.
   const [fallback, setFallback] = useState<{ for: string; url: string }>();
-  const audioSrc = fallback?.for === src ? fallback.url : src;
+  const audioSrc = fallback?.for === source ? fallback.url : source;
   // A file no browser can open (two recordings shuffled together, 1–2 Dec
   // 2026): said so, rather than a play button that silently does nothing,
   // and skipped when the one above ends.
@@ -310,10 +322,23 @@ export function VoiceMessage({
     );
   }
 
-  // The CDN link failed while a play was asked for: the API's address
-  // plays, without another tap.
+  // Played while it was still on its way: the row has its number now, so
+  // the chat's bar can lead back to it.
   useEffect(() => {
-    if (fallback?.for === src && wantRef.current) start(wantRef.current);
+    const audio = audioRef.current;
+    const row = rootRef.current?.closest<HTMLElement>('[id^="chat-message-"]');
+    const seq = Number(row?.id.slice("chat-message-".length));
+    const roomId =
+      row?.closest<HTMLElement>("[data-chat-thread]")?.dataset.chatThread;
+    if (audio && roomId && seq > 0) {
+      setActiveVoiceWhere(audio, { roomId, seq });
+    }
+  }, [src]);
+
+  // The address failed while a play was asked for: the next one (the API's,
+  // or the server's after this browser's copy) plays, without another tap.
+  useEffect(() => {
+    if (wantRef.current) start(wantRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- on the new address only
   }, [audioSrc]);
 
@@ -358,159 +383,183 @@ export function VoiceMessage({
   // WhatsApp: the length until played, then the time played so far.
   const shownSeconds = isPlaying || elapsed > 0 ? elapsed : duration;
 
+  // Always the same two places, so the player is not remounted (and does not
+  // stop) when the words arrive.
   return (
-    <div
-      ref={rootRef}
-      data-voice-message=""
-      className="flex w-64 max-w-full min-w-0 items-center gap-2.5 py-1"
-    >
-      <audio
-        ref={audioRef}
-        src={audioSrc}
-        preload={near ? "metadata" : "none"}
-        onError={() => {
-          const url =
-            fallback?.for === src ? null : chatService.fileFallbackUrl(src);
-          if (url) {
-            setFallback({ for: src, url });
-            return;
-          }
-          // Neither address could be opened: nobody can play this file.
-          const wanted = wantRef.current;
-          wantRef.current = null;
-          setFailedSrc(src);
-          setIsPlaying(false);
-          if (wanted === "auto" && rootRef.current) {
-            playNextVoiceMessage(rootRef.current);
-          }
-        }}
-      />
-      <button
-        type="button"
-        onClick={toggle}
-        disabled={unplayable}
-        aria-label={
-          unplayable
-            ? "Voice message can't be played"
-            : isPlaying
-              ? "Pause voice message"
-              : "Play voice message"
-        }
-        className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--text-secondary) hover:text-(--text) disabled:cursor-default disabled:opacity-40"
+    <>
+      <div
+        ref={rootRef}
+        data-voice-message=""
+        className="flex w-64 max-w-full min-w-0 items-center gap-2.5 py-1"
       >
-        {isPlaying ? (
-          <Pause size={22} weight="fill" />
-        ) : (
-          <Play size={22} weight="fill" />
-        )}
-      </button>
-      <div className="min-w-0 flex-1">
-        <div
-          role="slider"
-          tabIndex={0}
-          aria-label="Seek"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(progress * 100)}
-          onPointerDown={(event) => {
-            if (event.pointerType === "mouse" && event.button !== 0) return;
-            seekGestureRef.current = {
-              state: createSeekGesture(
-                event.pointerId,
-                event.pointerType,
-                event.clientX,
-                event.clientY,
-              ),
-              box: event.currentTarget.getBoundingClientRect(),
-            };
-          }}
-          onPointerMove={(event) => {
-            const active = seekGestureRef.current;
-            if (!active || active.state.pointerId !== event.pointerId) return;
-            const decision = stepSeekGesture(
-              active.state,
-              event.clientX,
-              event.clientY,
-            );
-            active.state.mode = decision.nextMode;
-            if (decision.shouldCapture) {
-              active.box = event.currentTarget.getBoundingClientRect();
-              try {
-                event.currentTarget.setPointerCapture(event.pointerId);
-              } catch {
-                // Pointer may already be released or cancelled by scroll.
-              }
+        <audio
+          ref={audioRef}
+          src={audioSrc}
+          preload={near ? "metadata" : "none"}
+          onError={() => {
+            if (localSrc && localSrc !== src) {
+              setLocalSrc(null);
+              return;
             }
-            if (decision.shouldSeek) {
-              seekAtClientX(event.clientX, active.box);
+            const url =
+              fallback?.for === source
+                ? null
+                : chatService.fileFallbackUrl(source);
+            if (url) {
+              setFallback({ for: source, url });
+              return;
+            }
+            // Neither address could be opened: nobody can play this file.
+            const wanted = wantRef.current;
+            wantRef.current = null;
+            setFailedSrc(src);
+            setIsPlaying(false);
+            if (wanted === "auto" && rootRef.current) {
+              playNextVoiceMessage(rootRef.current);
             }
           }}
-          onPointerUp={(event) => {
-            const active = seekGestureRef.current;
-            if (!active || active.state.pointerId !== event.pointerId) return;
-            seekGestureRef.current = null;
-            try {
-              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                event.currentTarget.releasePointerCapture(event.pointerId);
-              }
-            } catch {
-              // Ignore if capture was never acquired or already released.
-            }
-            if (
-              shouldSeekOnPointerUp(active.state, {
-                isPlaying,
-                hasProgress: progress > 0,
-              })
-            ) {
-              seekAtClientX(event.clientX, active.box);
-            }
-          }}
-          onPointerCancel={(event) => {
-            if (seekGestureRef.current?.state.pointerId === event.pointerId) {
-              seekGestureRef.current = null;
-            }
-          }}
-          onKeyDown={(event) => {
-            const audio = audioRef.current;
-            const length = audio ? lengthOf(audio) : 0;
-            if (!audio || !length) return;
-            if (event.key === "ArrowRight")
-              audio.currentTime = Math.min(length, audio.currentTime + 5);
-            if (event.key === "ArrowLeft")
-              audio.currentTime = Math.max(0, audio.currentTime - 5);
-          }}
-          className="flex h-7 cursor-pointer touch-pan-y touch-pinch-zoom items-center justify-between gap-[2px] overflow-hidden"
-        >
-          {bars.map((bar, index) => (
-            <span
-              key={index}
-              className={cn(
-                // Shrinks to fit: never wider than the bubble.
-                "max-w-[3px] min-w-[1.5px] flex-1 rounded-full transition-colors",
-                index / bars.length < progress
-                  ? outgoing
-                    ? "bg-(--accent-ink)"
-                    : "bg-(--accent)"
-                  : "bg-[color-mix(in_srgb,var(--text)_28%,transparent)]",
-              )}
-              style={{ height: `${Math.max(12, bar)}%` }}
-            />
-          ))}
-        </div>
-        <div className="mt-0.5 text-[0.7rem] text-(--muted) tabular-nums">
-          {unplayable ? "Can’t be played" : formatDuration(shownSeconds * 1000)}
-        </div>
-      </div>
-      {isPlaying || progress > 0 ? (
+        />
         <button
           type="button"
-          onClick={nextSpeed}
-          aria-label={`Playback speed ${speed}×`}
-          className="shrink-0 cursor-pointer rounded-full border-0 bg-[color-mix(in_srgb,var(--text)_14%,transparent)] px-2 py-0.5 text-[0.72rem] font-bold text-(--text)"
+          onClick={toggle}
+          disabled={unplayable}
+          aria-label={
+            unplayable
+              ? "Voice message can't be played"
+              : isPlaying
+                ? "Pause voice message"
+                : "Play voice message"
+          }
+          className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--text-secondary) hover:text-(--text) disabled:cursor-default disabled:opacity-40"
         >
-          {speed}×
+          {isPlaying ? (
+            <Pause size={22} weight="fill" />
+          ) : (
+            <Play size={22} weight="fill" />
+          )}
         </button>
-      ) : null}
+        <div className="min-w-0 flex-1">
+          <div
+            role="slider"
+            tabIndex={0}
+            aria-label="Seek"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress * 100)}
+            onPointerDown={(event) => {
+              if (event.pointerType === "mouse" && event.button !== 0) return;
+              seekGestureRef.current = {
+                state: createSeekGesture(
+                  event.pointerId,
+                  event.pointerType,
+                  event.clientX,
+                  event.clientY,
+                ),
+                box: event.currentTarget.getBoundingClientRect(),
+              };
+            }}
+            onPointerMove={(event) => {
+              const active = seekGestureRef.current;
+              if (!active || active.state.pointerId !== event.pointerId) return;
+              const decision = stepSeekGesture(
+                active.state,
+                event.clientX,
+                event.clientY,
+              );
+              active.state.mode = decision.nextMode;
+              if (decision.shouldCapture) {
+                active.box = event.currentTarget.getBoundingClientRect();
+                try {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                } catch {
+                  // Pointer may already be released or cancelled by scroll.
+                }
+              }
+              if (decision.shouldSeek) {
+                seekAtClientX(event.clientX, active.box);
+              }
+            }}
+            onPointerUp={(event) => {
+              const active = seekGestureRef.current;
+              if (!active || active.state.pointerId !== event.pointerId) return;
+              seekGestureRef.current = null;
+              try {
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+                }
+              } catch {
+                // Ignore if capture was never acquired or already released.
+              }
+              if (
+                shouldSeekOnPointerUp(active.state, {
+                  isPlaying,
+                  hasProgress: progress > 0,
+                })
+              ) {
+                seekAtClientX(event.clientX, active.box);
+              }
+            }}
+            onPointerCancel={(event) => {
+              if (seekGestureRef.current?.state.pointerId === event.pointerId) {
+                seekGestureRef.current = null;
+              }
+            }}
+            onKeyDown={(event) => {
+              const audio = audioRef.current;
+              const length = audio ? lengthOf(audio) : 0;
+              if (!audio || !length) return;
+              if (event.key === "ArrowRight")
+                audio.currentTime = Math.min(length, audio.currentTime + 5);
+              if (event.key === "ArrowLeft")
+                audio.currentTime = Math.max(0, audio.currentTime - 5);
+            }}
+            className="flex h-7 cursor-pointer touch-pan-y touch-pinch-zoom items-center justify-between gap-[2px] overflow-hidden"
+          >
+            {bars.map((bar, index) => (
+              <span
+                key={index}
+                className={cn(
+                  // Shrinks to fit: never wider than the bubble.
+                  "max-w-[3px] min-w-[1.5px] flex-1 rounded-full transition-colors",
+                  index / bars.length < progress
+                    ? outgoing
+                      ? "bg-(--accent-ink)"
+                      : "bg-(--accent)"
+                    : "bg-[color-mix(in_srgb,var(--text)_28%,transparent)]",
+                )}
+                style={{ height: `${Math.max(12, bar)}%` }}
+              />
+            ))}
+          </div>
+          <div className="mt-0.5 text-[0.7rem] text-(--muted) tabular-nums">
+            {unplayable
+              ? "Can’t be played"
+              : formatDuration(shownSeconds * 1000)}
+          </div>
+        </div>
+        {isPlaying || progress > 0 ? (
+          <button
+            type="button"
+            onClick={nextSpeed}
+            aria-label={`Playback speed ${speed}×`}
+            className="shrink-0 cursor-pointer rounded-full border-0 bg-[color-mix(in_srgb,var(--text)_14%,transparent)] px-2 py-0.5 text-[0.72rem] font-bold text-(--text)"
+          >
+            {speed}×
+          </button>
+        ) : null}
+      </div>
+      {transcript ? <VoiceTranscript text={transcript} /> : null}
+    </>
+  );
+}
+
+/** What was said: plain text, as the bubble's own words are written. */
+function VoiceTranscript({ text }: { text: string }) {
+  const { shown, collapsed, expand } = useFoldedText(text);
+  return (
+    <div className="w-64 max-w-full pb-1 break-words whitespace-pre-wrap">
+      {shown}
+      {collapsed ? <ReadMore onClick={expand} /> : null}
     </div>
   );
 }
