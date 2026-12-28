@@ -41,7 +41,10 @@ Code: `apps/api/src/modules/outgoing-webhooks/`. The database clock decides ever
   when the upsert got its lock, so of two purchases at one moment the second sees the first.
   `old.xmin = pg_current_xact_id()` tells a row this transaction already changed.
 - **One connection.** All database work of a process's worker goes through one queue, so ten messages that finish
-  together save one after another and never take a second connection.
+  together save one after another and never take a second connection. Before each piece of work it lets requests of
+  this process that wait for a connection go first, for up to 2 seconds. A load check asked for this: with a backlog the
+  worker's many short transactions made sign-ups wait. For the same reason it looks for more to send 250 ms after an
+  answer, for all that came in meanwhile, and not after each one.
 - **Tries are counted when the result is saved.** A process killed in between leaves the lease to run out, and the
   message goes again with the same id. No try is lost by a deploy.
 - **The rate, the number running, resting and holding live on the webhook's row**, locked for each claim and each
