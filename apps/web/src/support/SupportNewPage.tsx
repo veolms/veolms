@@ -30,7 +30,7 @@ import {
 import { supportFieldLabelClasses, supportPageClasses } from "./supportLayout";
 import { readTechnicalDetails } from "./technicalDetails";
 import { useKeptSupportForm } from "./useKeptSupportForm";
-import { useSupportDraft } from "./useSupportDraft";
+import { readKeptWords, useSupportDraft } from "./useSupportDraft";
 
 const NO_COURSE = "none";
 
@@ -81,15 +81,18 @@ function SupportForm({ keepAs }: { keepAs: string }) {
   // report is about, so its category is set and its link always goes.
   const reportingPost =
     kind === "problem" && params.get("category") === "post" && Boolean(origin);
-  const { choices, choose, forget } = useKeptSupportForm(`${keepAs}:choices`, {
-    about: origin?.path ?? null,
-    category: reportingPost
-      ? "post"
-      : params.get("category") === "payment"
-        ? "payment"
-        : null,
-    courseId: origin?.courseId ?? null,
-  });
+  const { choices, choose, forgetLater } = useKeptSupportForm(
+    `${keepAs}:choices`,
+    {
+      about: origin?.path ?? null,
+      category: reportingPost
+        ? "post"
+        : params.get("category") === "payment"
+          ? "payment"
+          : null,
+      courseId: origin?.courseId ?? null,
+    },
+  );
   const {
     problemCategory,
     feedbackCategory,
@@ -115,7 +118,8 @@ function SupportForm({ keepAs }: { keepAs: string }) {
     !missingText &&
     !draft.uploading &&
     !draft.failed &&
-    !create.isPending;
+    !create.isPending &&
+    !draft.sending;
 
   const switchKind = (next: SupportTicketKind) => {
     const nextParams = new URLSearchParams(params);
@@ -167,10 +171,12 @@ function SupportForm({ keepAs }: { keepAs: string }) {
       attachmentIds: draft.attachmentIds,
     });
     void draft.clearOnceSent(request);
+    const forget = forgetLater();
     request
       .then(
         (created) => {
-          forget();
+          // A newer report begun meanwhile keeps its choices.
+          if (!readKeptWords(keepAs)) forget();
           setSent(created);
         },
         // Said beside the button (`create.error`).

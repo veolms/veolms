@@ -10,7 +10,7 @@ import { editorCursorClasses } from "./SupportMessageEditing";
 import { clearMutedClasses } from "./supportQueueCatalog";
 
 const footClasses =
-  "shrink-0 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5 pt-2 pb-4 max-sm:px-4 max-[780px]:pb-[calc(0.75rem+var(--app-inset-bottom))]";
+  "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5 pt-2 pb-4 max-sm:px-4 max-[780px]:pb-[calc(0.75rem+var(--app-inset-bottom))]";
 
 /**
  * Where the team answers the student or leaves a note for itself, at the
@@ -25,8 +25,17 @@ export function StaffReplyBox({
   /** False for staff who may read reports but not answer them. */
   canReply: boolean;
 }) {
-  const { draft, post, mode, setMode, note, canSend, closingStatus, send } =
-    useSupportReply(ticket);
+  const {
+    draft,
+    post,
+    mode,
+    setMode,
+    note,
+    sending,
+    canSend,
+    closingStatus,
+    send,
+  } = useSupportReply(ticket);
   const phone = useSidePanelVariant() === "phone";
   const [writing, setWriting] = useState(false);
   const firstName = ticket.requester.name.split(" ")[0] || "the student";
@@ -34,7 +43,7 @@ export function StaffReplyBox({
   if (!canReply) {
     return (
       <p
-        className={`${footClasses} m-0 pt-3 text-sm text-(--muted) max-sm:pt-3`}
+        className={`${footClasses} m-0 shrink-0 pt-3 text-sm text-(--muted) max-sm:pt-3`}
       >
         You can read reports and feedback, but your role does not include
         answering them.
@@ -48,7 +57,7 @@ export function StaffReplyBox({
       setWriting(true);
     };
     return (
-      <div className={`${footClasses} flex gap-2 pt-2.5`}>
+      <div className={`${footClasses} flex shrink-0 gap-2 pt-2.5`}>
         <button
           type="button"
           onClick={() => write("reply")}
@@ -69,7 +78,11 @@ export function StaffReplyBox({
   }
 
   return (
-    <section aria-label="Answer" className={footClasses}>
+    // With many files it is taller than a phone's panel: then it scrolls.
+    <section
+      aria-label="Answer"
+      className={`${footClasses} min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain`}
+    >
       <div className="mb-2 flex items-center gap-2">
         <div
           role="tablist"
@@ -147,7 +160,7 @@ export function StaffReplyBox({
               onClick={() => send(false)}
               className="inline-flex h-9.5 shrink-0 items-center rounded-lg bg-(--accent) px-4 text-sm! font-semibold! text-(--on-accent) transition-[background-color,opacity] hover:bg-(--accent-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 max-[780px]:h-11"
             >
-              {post.isPending ? "Sending…" : note ? "Add note" : "Send"}
+              {sending ? "Sending…" : note ? "Add note" : "Send"}
             </button>
           </>
         }

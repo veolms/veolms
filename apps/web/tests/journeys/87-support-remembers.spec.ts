@@ -777,6 +777,29 @@ test("a refused team note never comes back as a reply, and a reply not as a note
     await comeBack();
     await expect(note).toContainText(`${SECRET} and more`);
   });
+  await test.step("open again, with Reply chosen once more", async () => {
+    await send("Add note");
+    await write(note, " again");
+    await leave();
+    await comeBack();
+    await tab("Reply");
+    await expect(reply).toContainText(`${SECRET} and more again`);
+    await refuse();
+    await expect(note).toContainText(`${SECRET} and more again`);
+    await page.reload();
+    await expect(note).toContainText(`${SECRET} and more again`);
+  });
+  await test.step("the same, closed again before the answer", async () => {
+    await send("Add note");
+    await write(note, " today");
+    await leave();
+    await comeBack();
+    await tab("Reply");
+    await leave();
+    await refuse();
+    await comeBack();
+    await expect(note).toContainText(`${SECRET} and more again today`);
+  });
   await test.step("reloaded with Reply chosen, before any answer", async () => {
     await send("Add note");
     await tab("Reply");
@@ -866,7 +889,12 @@ test("words added to a team note that is then sent stay a team note", async ({
     await leave();
     await comeBack();
     await expect(note).toContainText("and more and the last");
+    // What is still on its way cannot be sent a second time from here.
+    await expect(
+      panel.getByRole("button", { name: "Sending…" }),
+    ).toBeDisabled();
     await accept();
+    await expect(panel.getByRole("button", { name: "Add note" })).toBeEnabled();
     await expect(note).not.toContainText("and more");
     await expect(note).toContainText("and the last");
   });
@@ -911,6 +939,21 @@ test("a reply written in place of a team note that is then sent stays a reply", 
     await accept();
     await comeBack();
     await expect(panel.getByText(`${SECRET} too`)).toBeVisible();
+    await expect(reply).toContainText("Dear learner");
+    await expect(answer).toBeEnabled();
+  });
+  await test.step("open again before the note has gone out", async () => {
+    await tab("Team note");
+    await note.click();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.type(`${SECRET} later`);
+    await send("Add note");
+    await writeInstead();
+    await leave();
+    await comeBack();
+    // To be safe a note, until the note itself is known to be sent.
+    await expect(note).toContainText("Dear learner");
+    await accept();
     await expect(reply).toContainText("Dear learner");
     await expect(answer).toBeEnabled();
   });
@@ -970,6 +1013,49 @@ test("a learner's unfinished report keeps what was chosen and written", async ({
     await expect(words).not.toContainText("I paid two times");
     await expect(technical).toBeChecked();
   });
+});
+
+test("a report sent after leaving the form keeps what a newer one chose", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("newer");
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route(/\/v1\/support\/tickets$/u, async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await page.goto("/support/new?type=problem");
+  const words = page.locator("form").getByRole("textbox").first();
+  const kind = (name: RegExp) => page.getByRole("radio", { name });
+  await kind(/Payment or billing/u).click();
+  await words.click();
+  await page.keyboard.type("I paid two times");
+  const asked = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && /\/support\/tickets$/u.test(request.url()),
+  );
+  await page.getByRole("button", { name: "Submit" }).click();
+  await asked;
+  await page.getByRole("tab", { name: "Your reports" }).click();
+  await expect(page).toHaveURL(/\/support\/?$/u);
+  await page.getByRole("tab", { name: "Report a problem" }).click();
+  await kind(/Video or playback/u).click();
+  await words.click();
+  await page.keyboard.type("The video is black");
+  const sent = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/support\/tickets$/u.test(response.url()),
+  );
+  letGo();
+  await (await sent).finished();
+  await expect(page.getByRole("button", { name: "Submit" })).toBeEnabled();
+  await page.reload();
+  await expect(kind(/Video or playback/u)).toBeChecked();
+  await expect(words).toContainText("The video is black");
+  await expect(words).not.toContainText("I paid two times");
 });
 
 test("a learner's unfinished feedback keeps its rating and type", async ({

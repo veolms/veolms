@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { isStorageErrorCode, type StorageErrorCode } from "@veolms/contracts";
 import { SUPPORT_ATTACHMENTS_PER_MESSAGE } from "@veolms/contracts/support";
 
@@ -67,8 +73,13 @@ const refusedMessages = new Map<string, KeptMessage[]>();
 interface OpenBox {
   /** Takes a message that has just been refused. */
   takeRefused: () => unknown;
-  /** Lets go of what was sent from the box before it, opened with `aside`. */
-  dropSent: (aside: string, message: KeptMessage) => void;
+  /**
+   * Lets go of what was sent from the box before it, opened with `aside`,
+   * whose words are of the kind `as` now that it is sent.
+   */
+  dropSent: (aside: string, message: KeptMessage, as?: string) => void;
+  /** A team note was refused: words that hold it stay a note. */
+  keepNote: (holdsNote: (words: string) => boolean) => void;
 }
 const openBoxes = new Map<string, OpenBox>();
 /** The kind of message last chosen, also while nothing is written. */
@@ -99,8 +110,16 @@ holdPageReloadWhile(() => {
 const withoutSent = (now: string, sent: string) =>
   now.startsWith(sent) ? now.slice(sent.length).trimStart() : now;
 
-/** Messages on their way: their box opened again does not offer them twice. */
+/**
+ * Messages on their way: their box opened again does not offer them twice,
+ * and sends nothing more until the answer is there.
+ */
 const sendingWords = new Map<string, string>();
+const sendingListeners = new Set<() => void>();
+function subscribeSending(listener: () => void) {
+  sendingListeners.add(listener);
+  return () => void sendingListeners.delete(listener);
+}
 
 interface KeptWords {
   markdown: string;
@@ -177,6 +196,21 @@ export function useSupportDraft(
       setModeNow(next);
     },
     [keepAs],
+  );
+  /** Whether the person chose the kind of message in this box. */
+  const choseRef = useRef(false);
+  const chooseMode = useCallback(
+    (next: string | undefined) => {
+      choseRef.current = true;
+      setMode(next);
+    },
+    [setMode],
+  );
+  /** Also one sent from this box before it was closed and opened again. */
+  const sending = useSyncExternalStore(
+    subscribeSending,
+    () => keepAs !== undefined && sendingWords.has(keepAs),
+    () => false,
   );
   const [draft, setDraft] = useState<DiscussionDraft>(() =>
     createDiscussionDraft(kept?.markdown || initialMarkdown),
@@ -435,12 +469,23 @@ export function useSupportDraft(
     goneRef.current = false;
     const box: OpenBox = {
       takeRefused,
-      dropSent: (aside, message) => {
+      dropSent: (aside, message, as) => {
         const now = latestDraft.current.markdown;
+        // Opened as a note to be safe, and nothing done here since.
+        if (now === aside && !choseRef.current && as !== latestMode.current) {
+          latestMode.current = as;
+          setMode(as);
+        }
         // Begun anew here, the words only look like those put aside.
         if (now.startsWith(aside))
           replaceWords(withoutSent(now, message.markdown));
         dropFiles(message.attachments);
+      },
+      keepNote: (holdsNote) => {
+        if (!holdsNote(latestDraft.current.markdown)) return;
+        latestMode.current = "note";
+        setMode("note");
+        saveWords();
       },
     };
     if (keepAs) {
@@ -456,7 +501,16 @@ export function useSupportDraft(
       else if (sentRef.current && isAsSent()) keptDrafts.delete(keepAs);
       else putAside();
     };
-  }, [keepAs, putAside, isAsSent, takeRefused, replaceWords, dropFiles]);
+  }, [
+    keepAs,
+    putAside,
+    isAsSent,
+    takeRefused,
+    replaceWords,
+    dropFiles,
+    saveWords,
+    setMode,
+  ]);
 
   /**
    * Empties the box once the message is sent, also after the box has gone.
@@ -479,11 +533,15 @@ export function useSupportDraft(
       const release = holdPageReload();
       void request.then(release, release);
       sentRef.current = message;
+      const tellSending = () =>
+        sendingListeners.forEach((listener) => listener());
       if (keepAs) sendingWords.set(keepAs, sent);
+      tellSending();
       const settle = () => {
         sentRef.current = null;
         if (keepAs && sendingWords.get(keepAs) === sent)
           sendingWords.delete(keepAs);
+        tellSending();
       };
       /** Words that stay in the open box take the tab along with them. */
       const keepKind = (as: string | undefined) => {
@@ -529,7 +587,7 @@ export function useSupportDraft(
             if (words?.markdown === own)
               writeKept(keepAs, rest.trim() ? { markdown: rest, as } : null);
           }
-          if (own !== sent && !initialMarkdown) box?.dropSent(own, message);
+          if (own !== sent && !initialMarkdown) box?.dropSent(own, message, as);
           if (aside)
             keptDrafts.set(keepAs, {
               ...aside,
@@ -546,7 +604,22 @@ export function useSupportDraft(
           const changed = !isAsSent();
           keepKind(kind());
           settle();
-          if (!goneRef.current || !keepAs || changed) return false;
+          if (!goneRef.current || !keepAs) return false;
+          if (changed) {
+            if (message.as !== "note" || !sent.trim()) return false;
+            // Whichever kind was chosen since, wherever the words are now.
+            const own = latestDraft.current.markdown;
+            const holdsNote = (now: string) =>
+              now.includes(sent) ||
+              (Boolean(own.trim()) && now.startsWith(own));
+            const aside = keptDrafts.get(keepAs);
+            if (aside && holdsNote(aside.markdown)) aside.as = "note";
+            const words = readKept(keepAs, isKeptWords);
+            if (words && holdsNote(words.markdown))
+              writeKept(keepAs, { ...words, as: "note" });
+            openBoxes.get(keepAs)?.keepNote(holdsNote);
+            return false;
+          }
           const words = readKept(keepAs, isKeptWords);
           const newer = words !== null && words.markdown !== sent;
           // An edit begun anew replaces the one that was refused.
@@ -581,7 +654,8 @@ export function useSupportDraft(
     draft,
     setDraft,
     mode,
-    setMode,
+    setMode: chooseMode,
+    sending,
     resetToken,
     restoreToken,
     attachments,

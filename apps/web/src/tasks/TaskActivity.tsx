@@ -293,7 +293,11 @@ export function CommentBox({ taskId }: { taskId: string }) {
   // On a phone the box waits as one line, unless something is written in it.
   const [opened, setOpened] = useState(false);
   const canSend =
-    draft.hasText && !draft.uploading && !draft.failed && !add.isPending;
+    draft.hasText &&
+    !draft.uploading &&
+    !draft.failed &&
+    !add.isPending &&
+    !draft.sending;
   const send = () => {
     if (!canSend) return;
     // A promise: `onSuccess` is not called once the panel moved on.

@@ -18,8 +18,9 @@ export function useSupportReply(ticket: SupportTicketDetail) {
   const post = usePostSupportMessage(ticket.id, ticket.viewerIsStaff);
   const setMode: (next: ReplyMode) => void = draft.setMode;
   const note = ticket.viewerIsStaff && mode === "note";
+  const sending = post.isPending || draft.sending;
   const canSend =
-    draft.hasText && !draft.uploading && !draft.failed && !post.isPending;
+    draft.hasText && !draft.uploading && !draft.failed && !sending;
   // Replying can close it in the same step: a report is resolved, feedback
   // is marked reviewed.
   const closingStatus =
@@ -43,5 +44,15 @@ export function useSupportReply(ticket: SupportTicketDetail) {
       }),
     );
   };
-  return { draft, post, mode, setMode, note, canSend, closingStatus, send };
+  return {
+    draft,
+    post,
+    mode,
+    setMode,
+    note,
+    sending,
+    canSend,
+    closingStatus,
+    send,
+  };
 }

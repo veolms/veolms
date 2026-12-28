@@ -182,8 +182,17 @@ export function SupportReplyBox({
   /** False for staff who may read reports but not answer them. */
   canReply?: boolean;
 }) {
-  const { draft, post, mode, setMode, note, canSend, closingStatus, send } =
-    useSupportReply(ticket);
+  const {
+    draft,
+    post,
+    mode,
+    setMode,
+    note,
+    sending,
+    canSend,
+    closingStatus,
+    send,
+  } = useSupportReply(ticket);
   const staff = ticket.viewerIsStaff;
   const studentFirstName = ticket.requester.name.split(" ")[0] || "The student";
 
@@ -274,7 +283,7 @@ export function SupportReplyBox({
               onClick={() => send(false)}
             >
               <PaperPlaneRight size={17} weight="fill" aria-hidden="true" />
-              {post.isPending ? "Sending…" : note ? "Add note" : "Send"}
+              {sending ? "Sending…" : note ? "Add note" : "Send"}
             </button>
           </>
         }

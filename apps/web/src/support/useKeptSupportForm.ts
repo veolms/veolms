@@ -76,10 +76,17 @@ export function useKeptSupportForm(
     setChanged(true);
     setChoices((current) => ({ ...current, ...next }));
   }, []);
-  /** Sent: nothing of it is offered again. */
-  const forget = useCallback(() => {
-    writeKept(key, null);
-    setChanged(false);
+  /**
+   * To be called when the form is sent; what it answers forgets these choices
+   * once the server has it, unless others were made meanwhile.
+   */
+  const forgetLater = useCallback(() => {
+    const sent = readKept(key, isKeptForm);
+    return () => {
+      if (readKept(key, isKeptForm) !== sent) return;
+      writeKept(key, null);
+      setChanged(false);
+    };
   }, [key]);
-  return { choices, choose, forget };
+  return { choices, choose, forgetLater };
 }
