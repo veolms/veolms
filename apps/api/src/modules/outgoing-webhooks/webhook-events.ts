@@ -16,6 +16,16 @@ export type WebhookFacts = {
   "user.registered": {
     source: "self_signup" | "google" | "github" | "added_by_staff";
   };
+  "enrollment.created": {
+    enrollmentId: string;
+    kind: "new" | "reactivated";
+    source: string;
+    startsAt: string;
+    endsAt: string | null;
+    orderId: string | null;
+    /** The sections it is limited to; null for the whole course. */
+    sectionIds: string[] | null;
+  };
 };
 
 export interface NewWebhookEvent<Type extends keyof WebhookFacts> {
@@ -74,6 +84,7 @@ export async function recordWebhookEvents<Type extends keyof WebhookFacts>(
     await sql`release savepoint webhook_event`.execute(transaction);
   } catch (error) {
     await sql`rollback to savepoint webhook_event`.execute(transaction);
+    await sql`release savepoint webhook_event`.execute(transaction);
     recordingErrors += events.length;
     // Not the error itself: a database error quotes the row.
     console.error("Webhook events were not recorded", {
