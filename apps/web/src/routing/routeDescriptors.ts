@@ -869,6 +869,7 @@ const canonicalPathsByRouteId = {
   "platform-ai": "/platform/ai",
   "platform-certificates": "/platform/certificates",
   "platform-legal": "/platform/legal",
+  "platform-webhooks": "/platform/webhooks",
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
   marketing: "/marketing",
