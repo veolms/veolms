@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 
 import { withKeepScroll } from "../shell/applicationScroll";
 
@@ -424,6 +424,80 @@ export function closeItemStep(showList: () => void): void {
   close(5);
 }
 
+export type BackLayer = ReturnType<typeof createBackLayer>;
+
+// Differs from one load of the page to the next: an entry left in the history
+// by an earlier load must never pass for a layer of this one.
+const loadId = Math.random().toString(36).slice(2, 8);
+let layerCount = 0;
+
+/**
+ * One transient surface's place on the Back stack, without React: `open` adds
+ * a same-URL history entry, and Browser or Android Back then calls `onDismiss`
+ * for the topmost one before normal route history is allowed to continue.
+ */
+export function createBackLayer(onDismiss: () => unknown) {
+  let entryId: string | null = null;
+  return {
+    open() {
+      if (entryId !== null || typeof window === "undefined") return;
+      entryId = `${loadId}-${++layerCount}`;
+      registerBackDismissLayer(entryId, { dismiss: () => onDismiss() });
+    },
+    close() {
+      const id = entryId;
+      entryId = null;
+      if (id !== null) unregisterBackDismissLayer(id);
+    },
+    /** Open, and no other layer over it. */
+    isTop() {
+      return entryId !== null && getTopmostActiveLayer()?.[0] === entryId;
+    },
+    /** Dismisses, and runs `afterDismiss` once the step back has ended. */
+    dismissThen(afterDismiss: () => void) {
+      const leaving = entryId;
+      if (typeof window === "undefined" || leaving === null) {
+        onDismiss();
+        afterDismiss();
+        return;
+      }
+
+      entryId = null;
+      activeLayers.delete(leaving);
+      onDismiss();
+
+      if (getOverlayHistoryEntryId(window.history.state) !== leaving) {
+        afterDismiss();
+        return;
+      }
+
+      let completed = false;
+      let fallbackTimer = 0;
+      const finish = () => {
+        if (completed) return;
+        completed = true;
+        window.removeEventListener("popstate", onPopState);
+        window.clearTimeout(fallbackTimer);
+        window.setTimeout(afterDismiss, 0);
+      };
+      // Back can land on another layer's entry that is no longer open (a layer
+      // that closed while this one was above it). The history listener steps
+      // over that entry with one more Back, and that Back would cancel a route
+      // change `afterDismiss` had started meanwhile (seen in Firefox: the
+      // drawer closed and Settings never opened). So wait for that step too.
+      const onPopState = (event: PopStateEvent) => {
+        const landed = getOverlayHistoryEntryId(event.state);
+        if (landed !== null && !activeLayers.has(landed)) return;
+        finish();
+      };
+
+      window.addEventListener("popstate", onPopState);
+      window.history.back();
+      fallbackTimer = window.setTimeout(finish, 1000);
+    },
+  };
+}
+
 /**
  * Adds a same-URL history layer while a transient surface is open. Browser or
  * Android Back therefore dismisses the topmost drawer, dialog, menu, listbox,
@@ -434,12 +508,14 @@ export function useBackDismiss({
   open,
   onDismiss,
 }: UseBackDismissOptions) {
-  const reactId = useId();
-  const sequenceRef = useRef(0);
-  const entryIdRef = useRef<string | null>(null);
+  const layerRef = useRef<BackLayer | null>(null);
   const deferredUnmountFrameRef = useRef<number | null>(null);
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
+  const layer = useCallback(
+    () => (layerRef.current ??= createBackLayer(() => onDismissRef.current())),
+    [],
+  );
 
   useLayoutEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -450,85 +526,30 @@ export function useBackDismiss({
     }
 
     if (!enabled || !open) {
-      const entryId = entryIdRef.current;
-      entryIdRef.current = null;
-      if (entryId !== null) unregisterBackDismissLayer(entryId);
+      layer().close();
       return undefined;
     }
 
-    if (entryIdRef.current === null) {
-      const entryId = `${reactId}-${++sequenceRef.current}`;
-      entryIdRef.current = entryId;
-      registerBackDismissLayer(entryId, {
-        dismiss: () => onDismissRef.current(),
-      });
-    }
+    layer().open();
 
     return () => {
-      const entryId = entryIdRef.current;
-      if (entryId === null) return;
-
       // Deferring unmount cleanup lets React Strict Mode immediately remount
       // the same open layer without adding a duplicate history entry.
       deferredUnmountFrameRef.current = window.requestAnimationFrame(() => {
         deferredUnmountFrameRef.current = null;
-        if (entryIdRef.current !== entryId) return;
-        entryIdRef.current = null;
-        unregisterBackDismissLayer(entryId);
+        layer().close();
       });
     };
-  }, [enabled, open, reactId]);
+  }, [enabled, open, layer]);
 
-  return useCallback((afterDismiss: () => void) => {
-    if (typeof window === "undefined") {
-      onDismissRef.current();
-      afterDismiss();
-      return;
-    }
-
-    const entryId = entryIdRef.current;
-    if (entryId === null) {
-      onDismissRef.current();
-      afterDismiss();
-      return;
-    }
-
-    if (deferredUnmountFrameRef.current !== null) {
-      window.cancelAnimationFrame(deferredUnmountFrameRef.current);
-      deferredUnmountFrameRef.current = null;
-    }
-
-    entryIdRef.current = null;
-    activeLayers.delete(entryId);
-    onDismissRef.current();
-
-    if (getOverlayHistoryEntryId(window.history.state) !== entryId) {
-      afterDismiss();
-      return;
-    }
-
-    let completed = false;
-    let fallbackTimer = 0;
-    const finish = () => {
-      if (completed) return;
-      completed = true;
-      window.removeEventListener("popstate", onPopState);
-      window.clearTimeout(fallbackTimer);
-      window.setTimeout(afterDismiss, 0);
-    };
-    // Back can land on another layer's entry that is no longer open (a layer
-    // that closed while this one was above it). The history listener steps
-    // over that entry with one more Back, and that Back would cancel a route
-    // change `afterDismiss` had started meanwhile (seen in Firefox: the
-    // drawer closed and Settings never opened). So wait for that step too.
-    const onPopState = (event: PopStateEvent) => {
-      const entryId = getOverlayHistoryEntryId(event.state);
-      if (entryId !== null && !activeLayers.has(entryId)) return;
-      finish();
-    };
-
-    window.addEventListener("popstate", onPopState);
-    window.history.back();
-    fallbackTimer = window.setTimeout(finish, 1000);
-  }, []);
+  return useCallback(
+    (afterDismiss: () => void) => {
+      if (deferredUnmountFrameRef.current !== null) {
+        window.cancelAnimationFrame(deferredUnmountFrameRef.current);
+        deferredUnmountFrameRef.current = null;
+      }
+      layer().dismissThen(afterDismiss);
+    },
+    [layer],
+  );
 }
