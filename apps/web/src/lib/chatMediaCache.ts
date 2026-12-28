@@ -456,6 +456,15 @@ function countBytes(
 }
 
 /**
+ * Read before a file is fetched and handed to `keepChatMedia`, which then
+ * keeps nothing if the cache was emptied in between (a sign-out, Clear).
+ */
+export function chatMediaGeneration(): number {
+  openChannel();
+  return generation;
+}
+
+/**
  * Keeps a file: a blob already read (a photo), or a response read straight
  * into the cache without passing through the page's memory (a video).
  * Answers whether it was kept.
@@ -465,9 +474,9 @@ export async function keepChatMedia(
   uploadId: string,
   body: Blob | Response,
   type: string,
+  since = chatMediaGeneration(),
 ): Promise<boolean> {
   if (!available()) return false;
-  openChannel();
   const key = chatMediaKey(kind, uploadId);
   if (writing.has(key)) return false;
   const limit = await chatMediaItemLimit();
@@ -475,11 +484,14 @@ export async function keepChatMedia(
     body instanceof Blob
       ? body.size
       : Number(body.headers.get("content-length")) || 0;
-  if (declared > limit || !(await hasRoomFor(declared))) {
+  if (
+    declared > limit ||
+    !(await hasRoomFor(declared)) ||
+    since !== generation
+  ) {
     if (!(body instanceof Blob)) void body.body?.cancel().catch(() => {});
     return false;
   }
-  const started = generation;
   writing.add(key);
   const release = holdChatMedia(key);
   const counted = { bytes: body instanceof Blob ? body.size : 0 };
@@ -496,9 +508,11 @@ export async function keepChatMedia(
       cacheAddress(key),
       new Response(content, { headers: { "content-type": type } }),
     );
-    // Emptied meanwhile (signed out, Clear): the write went to the cache
-    // that was deleted, and nothing is listed.
-    if (started !== generation) return false;
+    // Emptied meanwhile (signed out, Clear): nothing is listed or left.
+    if (since !== generation) {
+      await cache.delete(cacheAddress(key));
+      return false;
+    }
     if (counted.bytes === 0) {
       await cache.delete(cacheAddress(key));
       return false;

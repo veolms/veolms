@@ -40,7 +40,7 @@ export function SupportHomePage() {
             <button
               type="button"
               onClick={() => void tickets.refetch()}
-              className="font-semibold text-(--accent) hover:underline"
+              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Try again
             </button>
@@ -53,7 +53,7 @@ export function SupportHomePage() {
             <ChatsCircle
               size={40}
               weight="duotone"
-              className="text-(--accent)"
+              className="text-(--accent-ink,var(--accent))"
               aria-hidden="true"
             />
             <p className="m-0 font-semibold text-(--text)">Nothing sent yet</p>
@@ -89,7 +89,7 @@ export function SupportHomePage() {
         Prefer email? Write to{" "}
         <a
           href={`mailto:${LEGAL_SUPPORT_EMAIL}`}
-          className="font-semibold text-(--text-secondary) hover:text-(--accent)"
+          className="font-semibold text-(--text-secondary) hover:text-(--accent-ink,var(--accent))"
         >
           {LEGAL_SUPPORT_EMAIL}
         </a>

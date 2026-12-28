@@ -106,9 +106,7 @@ function getOptionChoices(
  * Font family, Font color, Font size, Background color, Background opacity,
  * Window color, Window opacity, Character edge style, Font opacity, and Reset.
  */
-export function CaptionOptionsMenu({
-  onBack,
-}: CaptionOptionsMenuProps) {
+export function CaptionOptionsMenu({ onBack }: CaptionOptionsMenuProps) {
   const { back: BackIcon, disclosure: DisclosureIcon } = usePlayerTheme().icons;
   const style = useCaptionStyle();
   const [activeKey, setActiveKey] = useState<CaptionOptionKey | null>(null);

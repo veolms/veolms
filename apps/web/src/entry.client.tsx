@@ -4,8 +4,10 @@ import { hydrateRoot } from "react-dom/client";
 import { HydratedRouter } from "react-router/dom";
 import { prepareDocumentForHydration } from "./bootstrap/documentHydration";
 import { clearOversizedCookies } from "./bootstrap/oversizedCookies";
+import { seedCustomThemeFromBootstrap } from "./custom-themes/customThemeBootstrap";
 import "./shell/embedMode";
 import { markAppStarted } from "./bootstrap/bootWatchdog";
+import { handAddressDownFromLayers } from "./navigation/useBackDismiss";
 import {
   loginDialogBody,
   preloadPrerenderedBodies,
@@ -19,6 +21,13 @@ markAppStarted();
 // Before the first API call: an overgrown cookie jar made every call fail
 // (see bootstrap/oversizedCookies.ts).
 clearOversizedCookies();
+
+// Before the router listens to Back (see navigation/useBackDismiss.ts).
+handAddressDownFromLayers();
+
+// The head painted the account's custom theme before React started; seed the
+// store with that validated handoff before hydration so the shell sees it.
+seedCustomThemeFromBootstrap();
 
 const hydrateApplication = () => {
   // Extensions such as Dark Mode mutate the SSR document at document_start

@@ -29,6 +29,11 @@ import type {
   DiscussionEntryKind,
   DiscussionVisibility,
 } from "./discussion-editor/types";
+import { useKeptReplyEdit } from "./useKeptReplyEdit";
+import {
+  isKeepingEntryCentered,
+  keepEntryCentered,
+} from "./discussion/keepEntryCentered";
 import {
   createDiscussionDraft,
   createEmptyDiscussionDraft,
@@ -252,6 +257,8 @@ export interface LinkedCommentHighlight {
   /** A reply in the comment that the link points at, if any. */
   replyId: string | null;
   viaEmail: boolean;
+  /** Whether the visitor has scrolled, tapped or typed since the link. */
+  hasVisitorActed: () => boolean;
   /** Takes the highlights off the comment and the reply. */
   onClear: () => void;
 }
@@ -538,6 +545,7 @@ export const CommentCard = React.memo(function CommentCard({
     wantedRepliesMissing,
   ]);
   const scrolledToLinkedReplyRef = useRef<string | null>(null);
+  const hasVisitorActed = linkedHighlight?.hasVisitorActed;
   useEffect(() => {
     if (
       !linkedReplyId ||
@@ -546,12 +554,24 @@ export const CommentCard = React.memo(function CommentCard({
     ) {
       return undefined;
     }
+    let late: ReturnType<typeof keepEntryCentered> | undefined;
     const frame = window.requestAnimationFrame(() => {
       const target = document.getElementById(
         `discussion-entry-${linkedReplyId}`,
       );
       if (!target) return;
       scrolledToLinkedReplyRef.current = linkedReplyId;
+      // A reply that arrives late leaves a page the visitor has moved.
+      if (hasVisitorActed?.()) return;
+      // On a phone opened by a link, `keepEntryCentered` places it under
+      // the video; this would be a second, different scroll. A reply that
+      // arrives after it has stopped looking gets its own.
+      if (document.querySelector("[data-learning-player-held]")) {
+        if (!isKeepingEntryCentered()) {
+          late = keepEntryCentered(target.id, 8);
+        }
+        return;
+      }
       target.scrollIntoView({
         block: "center",
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -559,8 +579,11 @@ export const CommentCard = React.memo(function CommentCard({
           : "smooth",
       });
     });
-    return () => window.cancelAnimationFrame(frame);
-  }, [linkedReplyFound, linkedReplyId]);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      late?.stop();
+    };
+  }, [hasVisitorActed, linkedReplyFound, linkedReplyId]);
 
   useEffect(() => {
     if (!isBackendMode) {
@@ -603,6 +626,7 @@ export const CommentCard = React.memo(function CommentCard({
   const handleEditReply = async (
     replyId: string | number,
     draft: DiscussionDraft,
+    onRefused?: () => void,
   ): Promise<boolean> => {
     if (isBackendEntity) {
       const reply = effectiveReplies.find(
@@ -629,7 +653,10 @@ export const CommentCard = React.memo(function CommentCard({
             },
           },
         });
-        void request.catch(() => onEditFailure());
+        void request.catch(() => {
+          onRefused?.();
+          onEditFailure();
+        });
         return true;
       } catch {
         return false;
@@ -1130,7 +1157,7 @@ export const CommentCard = React.memo(function CommentCard({
                         toggleReplies();
                       }}
                       aria-expanded={repliesOpen}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1.5 font-medium text-(--accent-ink,var(--accent)) transition-colors hover:text-(--accent) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1.5 font-medium text-(--accent-ink,var(--accent)) transition-colors hover:text-(--accent-ink,var(--accent)) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
                     >
                       View {replyCount} {replyCount === 1 ? "reply" : "replies"}
                       <CaretDown
@@ -1272,6 +1299,11 @@ export const CommentCard = React.memo(function CommentCard({
                     isQuestion={isQuestion}
                     canParticipate={canParticipate}
                     onParticipationRequired={onParticipationRequired}
+                    isAccepted={
+                      Boolean(comment.acceptedAnswerId) &&
+                      comment.acceptedAnswerId ===
+                        String(getServerEntityId(reply) ?? reply.id)
+                    }
                     canAcceptAnswer={canAcceptAnswer}
                     onToggleAccept={(replyId, accepted) =>
                       onToggleAcceptReply?.(
@@ -1387,6 +1419,7 @@ interface ReplyCardProps {
   /** See CommentCard's: liking asks a visitor to log in or get access. */
   onParticipationRequired?: () => void;
   canAcceptAnswer?: boolean;
+  isAccepted?: boolean;
   onToggleAccept?: (
     replyId: string | number,
     accepted: boolean,
@@ -1396,6 +1429,7 @@ interface ReplyCardProps {
   onEdit: (
     replyId: string | number,
     draft: DiscussionDraft,
+    onRefused?: () => void,
   ) => Promise<boolean> | void;
   onDelete: (replyId: string | number) => Promise<boolean> | void;
   onLike: (
@@ -1429,6 +1463,7 @@ function ReplyCard({
   canParticipate = true,
   onParticipationRequired,
   canAcceptAnswer = false,
+  isAccepted = false,
   onToggleAccept,
   onReply,
   onEdit,
@@ -1450,10 +1485,16 @@ function ReplyCard({
     onError: (error) =>
       onCopyTextNotice?.(error.message || "That change could not be saved."),
   });
-  const [editing, setEditing] = useState(false);
-  const [editDraft, setEditDraft] = useState<DiscussionDraft>(
-    reply.content ?? createDiscussionDraft(reply.text),
-  );
+  const {
+    editing,
+    editDraft,
+    editUnsaved,
+    editorRound,
+    editorFocus,
+    setEditText,
+    typeEdit,
+    putEditBack,
+  } = useKeptReplyEdit(reply);
   const [editError, setEditError] = useState("");
   const [localLiked, setLocalLiked] = useState<boolean | null>(null);
   const [localReaction, setLocalReaction] = useState<
@@ -1497,9 +1538,13 @@ function ReplyCard({
   const saveEdit = async () => {
     if (!hasDiscussionDraftContent(editDraft)) return;
     setEditError("");
-    const result = await onEdit(reply.id, editDraft);
+    const submitted = editDraft.markdown || editDraft.plainText.trim();
+    const result = await onEdit(reply.id, editDraft, () => {
+      putEditBack(submitted);
+      setEditError("Failed to update reply. Please try again.");
+    });
     if (result !== false) {
-      setEditing(false);
+      setEditText(null);
     } else {
       setEditError("Failed to update reply. Please try again.");
     }
@@ -1553,6 +1598,7 @@ function ReplyCard({
                       {reply.isOwn ? " (You)" : null}
                     </ProfileLink>
                   </h3>
+                  {isAccepted ? <AcceptedAnswerBadge /> : null}
                   {reply.badge && (
                     <span className="rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-400">
                       {reply.badge}
@@ -1587,6 +1633,9 @@ function ReplyCard({
                 <CommentActionMenu
                   name={reply.name}
                   kind="reply"
+                  canAcceptAnswer={canAcceptAnswer}
+                  isAccepted={isAccepted}
+                  onToggleAccept={() => onToggleAccept?.(reply.id, !isAccepted)}
                   textToCopy={reply.content?.markdown ?? reply.text}
                   onCopyTextNotice={onCopyTextNotice}
                   isOwn={Boolean(reply.isOwn)}
@@ -1594,12 +1643,12 @@ function ReplyCard({
                     canParticipate &&
                     (!isBackendMode || Boolean(getServerEntityId(reply)))
                   }
-                  onEdit={() => {
-                    setEditDraft(
-                      reply.content ?? createDiscussionDraft(reply.text),
-                    );
-                    setEditing(true);
-                  }}
+                  onEdit={() =>
+                    setEditText(
+                      (current) =>
+                        current ?? reply.content?.markdown ?? reply.text,
+                    )
+                  }
                   onShare={() =>
                     shareDiscussionEntry(reply.id, reply.name, reply.text, {
                       parentThreadId,
@@ -1618,25 +1667,23 @@ function ReplyCard({
               </div>
 
               {editing && canParticipate ? (
-                <div>
+                <div data-unsaved-writing={editUnsaved || undefined}>
                   <InlineEditForm
-                    documentId={`reply-edit-${reply.id}`}
+                    documentId={`reply-edit-${reply.id}-${editorRound}`}
+                    autoFocus={editorFocus}
                     label={`Edit reply by ${reply.name}`}
                     value={editDraft}
                     courseId={courseId}
                     mentionsEnabled={true}
-                    onChange={setEditDraft}
+                    onChange={(value) => typeEdit(value.markdown)}
                     onCancel={() => {
-                      setEditDraft(
-                        reply.content ?? createDiscussionDraft(reply.text),
-                      );
-                      setEditing(false);
+                      setEditText(null);
                       setEditError("");
                     }}
                     onSave={saveEdit}
                   />
                   {editError && (
-                    <p role="alert" className="mt-1 text-xs text-red-500">
+                    <p role="alert" className="mt-1 text-xs text-(--danger)">
                       {editError}
                     </p>
                   )}
@@ -1762,6 +1809,7 @@ interface InlineEditFormProps {
   value: DiscussionDraft;
   courseId?: string;
   mentionsEnabled?: boolean;
+  autoFocus?: boolean;
   onChange: (value: DiscussionDraft) => void;
   onCancel: () => void;
   onSave: () => void;
@@ -1773,12 +1821,19 @@ export function InlineEditForm({
   value,
   courseId,
   mentionsEnabled = true,
+  autoFocus = true,
   onChange,
   onCancel,
   onSave,
 }: InlineEditFormProps) {
+  const formRef = useRef<HTMLDivElement>(null);
+  // The last reply's form opens below the edge, behind the reply box.
+  useEffect(() => {
+    formRef.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
     <div
+      ref={formRef}
       className="mt-2 max-w-2xl"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -1793,7 +1848,7 @@ export function InlineEditForm({
           documentId={documentId}
           label={label}
           placeholderText="Write a reply…"
-          autoFocus
+          autoFocus={autoFocus}
           className="min-h-18 max-h-56"
           courseId={courseId}
           mentionsEnabled={mentionsEnabled}
@@ -2125,6 +2180,16 @@ export function CommentActionMenu({
         </>
       )}
     </CourseActionMenu>
+  );
+}
+
+/** On the reply that answered the question. */
+export function AcceptedAnswerBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-md bg-[color-mix(in_srgb,var(--status-live)_14%,transparent)] px-1.5 py-0.5 text-[11px] font-semibold text-(--status-live)">
+      <CheckCircle size={13} weight="fill" aria-hidden="true" />
+      Accepted answer
+    </span>
   );
 }
 

@@ -100,7 +100,7 @@ export function DiscussionTextSizeMenuItem() {
             event.stopPropagation();
             setScale(1);
           }}
-          className="mx-3 mb-1.5 rounded px-1 text-xs font-semibold text-(--accent) hover:underline"
+          className="mx-3 mb-1.5 rounded px-1 text-xs font-semibold text-(--accent-ink,var(--accent)) hover:underline"
         >
           Reset to 100%
         </button>

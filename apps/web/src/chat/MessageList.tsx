@@ -1,3 +1,4 @@
+import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
 import { AtIcon as At } from "@phosphor-icons/react/At";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
@@ -19,8 +20,11 @@ import type { ChatThread, OutgoingMessage } from "../services/chat";
 import { StorageFullNotice } from "../storage/StorageFullNotice";
 import { useHasMouse } from "./useHasMouse";
 import { dayLabel, sameDay } from "./chatFormat";
+import { LOST_PHOTO } from "./ChatImage";
+import { DAY_PILL } from "./chatTheme";
 import { useFloatingDayChip } from "./useFloatingDayChip";
-import { FailedMark, MessageBubble, type BubbleContext } from "./MessageBubble";
+import { FailedMark } from "./BubbleMeta";
+import { MessageBubble, type BubbleContext } from "./MessageBubble";
 import type { MessageAction } from "./MessageMenu";
 import type { ViewableMedia } from "./MessageAttachments";
 
@@ -39,14 +43,6 @@ export interface MessageFocus {
 /** A scroll this soon after the reader's touch, wheel or key is theirs. */
 const READER_SCROLL_MS = 3_000;
 
-/**
- * WhatsApp Web's date pill (measured 2 Dec 2026, dark): 12px semibold in
- * sentence case, 4px by 12px, 6px corners, text at 60%, on a colour half
- * way between the chat and an incoming bubble (white by day), with a
- * hairline shadow. The same pill stands between days and floats at the top.
- */
-const DAY_PILL =
-  "rounded-md bg-[color-mix(in_srgb,var(--chat-in)_50%,var(--chat-bg))] px-3 py-1 text-[0.75rem] leading-4 font-semibold text-[color-mix(in_srgb,var(--text)_60%,transparent)] shadow-[0_0_1px_1px_rgb(0_0_0/0.06),0_1px_0_rgb(0_0_0/0.05)] [:root[data-theme=light]_&]:bg-(--chat-in)";
 /**
  * Where each chat was left this visit: the message at the top of the view
  * and how far down it sat, or the bottom. Coming back to the chat (from a
@@ -156,6 +152,15 @@ function flash(row: HTMLElement) {
 }
 const RUN_GAP_MS = 5 * 60_000;
 
+/**
+ * One row from sending to sent: a sent message keeps the id the app gave it.
+ * A row that changed its key was drawn anew, and a menu open on it was gone.
+ */
+const rowKey = (message: ChatMessage) =>
+  message.clientId
+    ? `c${message.sender?.id}:${message.clientId}`
+    : `m${message.seq}`;
+
 /** A message on its way, drawn as a bubble (clock tick, local previews). */
 function asMessage(
   outgoing: OutgoingMessage,
@@ -163,6 +168,7 @@ function asMessage(
 ): ChatMessage {
   return {
     id: outgoing.clientId,
+    clientId: outgoing.clientId,
     roomId: outgoing.roomId,
     seq: 0,
     eventSeq: 0,
@@ -186,7 +192,12 @@ function asMessage(
       height: file.height ?? null,
       durationMs: file.durationMs ?? null,
       waveform: file.waveform ?? null,
-      url: file.previewUrl ?? "blob:pending",
+      transcript: null,
+      url:
+        file.previewUrl ??
+        (file.kind === "image" && outgoing.status === "failed"
+          ? LOST_PHOTO
+          : "blob:pending"),
     })),
     pinned: false,
     createdAt: outgoing.createdAt,
@@ -212,9 +223,12 @@ export function MessageList({
   onRetry,
   onDiscard,
   typing = [],
+  recording = false,
 }: {
   /** Who is typing now: a bubble of moving dots under the last message. */
   typing?: readonly string[];
+  /** Those people are recording a voice message: a microphone, not dots. */
+  recording?: boolean;
   /** The chat shown, for where it was left (see `leftAt`). */
   roomId: string;
   thread: ChatThread;
@@ -251,6 +265,9 @@ export function MessageList({
       liveRef.current.onJumpTo(seq, from),
     onFollow: (path: string) => void liveRef.current.navigate(path),
     onToggleSelect: (seq: number) => liveRef.current.ctx.onToggleSelect?.(seq),
+    onDoubleTap: (
+      ...args: Parameters<NonNullable<BubbleContext["onDoubleTap"]>>
+    ) => liveRef.current.ctx.onDoubleTap?.(...args),
     onOpenPerson: (
       ...args: Parameters<NonNullable<BubbleContext["onOpenPerson"]>>
     ) => liveRef.current.ctx.onOpenPerson?.(...args),
@@ -263,6 +280,7 @@ export function MessageList({
   const bubbleCtx: BubbleContext = {
     ...ctx,
     onToggleSelect: ctx.onToggleSelect && calls.onToggleSelect,
+    onDoubleTap: ctx.onDoubleTap && calls.onDoubleTap,
     onOpenPerson: ctx.onOpenPerson && calls.onOpenPerson,
     knownPerson: ctx.knownPerson && calls.knownPerson,
     onAssistantError: ctx.onAssistantError && calls.onAssistantError,
@@ -455,6 +473,17 @@ export function MessageList({
       readIfInView();
     });
     observer.observe(content);
+    // The message box growing (files waiting in it, a reply) takes height
+    // from the list: the last message stays in view over it.
+    let lastBoxHeight = box.clientHeight;
+    const boxObserver = new ResizeObserver(() => {
+      const height = box.clientHeight;
+      if (Math.abs(height - lastBoxHeight) < 1) return;
+      lastBoxHeight = height;
+      if (initialisedRef.current && atBottomRef.current)
+        box.scrollTop = box.scrollHeight;
+    });
+    boxObserver.observe(box);
     // The reader taking over ends the hold at the divider or a message.
     const release = () => {
       readerScrolledAtRef.current = Date.now();
@@ -470,6 +499,7 @@ export function MessageList({
     document.addEventListener("visibilitychange", onShown);
     return () => {
       observer.disconnect();
+      boxObserver.disconnect();
       document.removeEventListener("visibilitychange", onShown);
       box.removeEventListener("wheel", release);
       box.removeEventListener("touchmove", release);
@@ -676,8 +706,13 @@ export function MessageList({
   rows.forEach((message, index) => {
     const previous = rows[index - 1];
     if (!previous || !sameDay(previous.createdAt, message.createdAt)) {
+      // By its date, not its first message: sending that one, or loading
+      // earlier ones of the day, must not draw the whole day anew. (A wrong
+      // device clock can open one date twice.)
+      const date = new Date(message.createdAt).toDateString();
+      const again = days.filter((day) => day.key.startsWith(date)).length;
       days.push({
-        key: message.seq > 0 ? `d${message.seq}` : `dp${message.id}`,
+        key: again ? `${date} ${again}` : date,
         label: dayLabel(message.createdAt),
         start: index,
       });
@@ -693,7 +728,7 @@ export function MessageList({
         // (it drifted right while scrolling on phones).
         className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain py-3 [scrollbar-gutter:stable] [overscroll-behavior-x:none]"
         role="log"
-        data-chat-thread=""
+        data-chat-thread={roomId}
         aria-live="polite"
         aria-relevant="additions"
         aria-label="Messages"
@@ -767,11 +802,7 @@ export function MessageList({
                           ?.outgoing
                       : undefined;
                   return (
-                    <Fragment
-                      key={
-                        message.seq > 0 ? `m${message.seq}` : `p${message.id}`
-                      }
-                    >
+                    <Fragment key={rowKey(message)}>
                       {showUnread ? (
                         <div
                           data-unread-divider
@@ -808,22 +839,18 @@ export function MessageList({
           ))}
           {typing.length > 0 ? (
             <div className="mt-2.5 flex px-2 sm:px-3" aria-live="polite">
+              {/* The leaf of a received message (MessageBubble). */}
               <div
-                className="relative rounded-lg rounded-tl-none bg-(--chat-in) px-3 py-2.5 shadow-[0_1px_0.5px_rgb(0_0_0/0.13)]"
+                className="rounded-[20px] rounded-tl-[6px] bg-(--chat-in) px-3.5 py-3"
                 role="status"
                 aria-label={
                   ctx.isGroup
-                    ? `${typing.slice(0, 2).join(", ")} typing`
-                    : "Typing"
+                    ? `${typing.slice(0, 2).join(", ")} ${recording ? "recording audio" : "typing"}`
+                    : recording
+                      ? "Recording audio"
+                      : "Typing"
                 }
               >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 8 13"
-                  className="absolute top-0 -left-2 h-3.25 w-2 -scale-x-100 fill-(--chat-in)"
-                >
-                  <path d="M0 0h8L1.5 9.5C1 10.3 0 10 0 9z" />
-                </svg>
                 {ctx.isGroup ? (
                   <span className="mb-1 block max-w-48 truncate text-[0.72rem] font-semibold text-(--accent-ink)">
                     {typing.length === 1
@@ -831,11 +858,17 @@ export function MessageList({
                       : `${typing.slice(0, 2).join(", ")}${typing.length > 2 ? " +" + (typing.length - 2) : ""}`}
                   </span>
                 ) : null}
-                <span className="chat-typing-dots" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
+                {recording ? (
+                  <span className="chat-recording-mic" aria-hidden="true">
+                    <Microphone size={20} weight="fill" />
+                  </span>
+                ) : (
+                  <span className="chat-typing-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                )}
               </div>
             </div>
           ) : null}

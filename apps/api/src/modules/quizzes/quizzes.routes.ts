@@ -15,6 +15,7 @@ import {
   quizAnswerSyncResponseSchema,
   quizCoursePricingSchema,
   quizDeleteResponseSchema,
+  quizHistoryQuerySchema,
   quizHistoryResponseSchema,
   quizPricingPreviewResponseSchema,
   quizResultSchema,
@@ -28,6 +29,8 @@ import {
   restoreResultSchema,
   setQuizCoursePricingRequestSchema,
   setQuizStatusRequestSchema,
+  staffQuizListQuerySchema,
+  staffQuizListSchema,
   studentQuizReportSchema,
   updateQuizAssignmentRequestSchema,
   updateQuizQuestionRequestSchema,
@@ -47,6 +50,7 @@ import { createAuthoringService } from "./authoring/authoring.service.ts";
 import { createAssignmentService } from "./assignments/assignment.service.ts";
 import { createAttemptService } from "./attempts/attempt.service.ts";
 import { createAnalyticsService } from "./analytics/analytics.service.ts";
+import { createOverviewService } from "./analytics/overview.service.ts";
 import { createQuizController } from "./quizzes.controller.ts";
 
 const idParam = (name: string) => z.object({ [name]: z.uuid() });
@@ -84,6 +88,7 @@ const quizRoutes: RoutePlugin = async (app, options) => {
     assignments: createAssignmentService(shared),
     attempts: createAttemptService(shared),
     analytics: createAnalyticsService(shared),
+    overview: createOverviewService(shared),
     pricingService,
   });
   // Quiz ids are not course ids, so these check the permission
@@ -92,7 +97,11 @@ const quizRoutes: RoutePlugin = async (app, options) => {
     options.database,
   );
   const can = (permission: Permission) => requires(permission, "platform");
-  const learner = auth.mfaVerified;
+  // The extension's token takes quizzes too.
+  const learner = [
+    auth.middleware.authenticate,
+    auth.middleware.requireUserOrEditor,
+  ];
   const errors = {
     400: errorResponse("Invalid request"),
     401: errorResponse("Authentication required"),
@@ -129,6 +138,22 @@ const quizRoutes: RoutePlugin = async (app, options) => {
       preHandler: can("quiz.create"),
     },
     controller.createWithQuestions,
+  );
+  app.get(
+    "/quizzes/overview",
+    {
+      schema: {
+        operationId: "listStaffQuizzes",
+        tags: ["Quizzes"],
+        querystring: staffQuizListQuerySchema,
+        response: {
+          200: jsonResponse("Quizzes with results", staffQuizListSchema),
+          ...errors,
+        },
+      },
+      preHandler: can("quiz.read"),
+    },
+    controller.overview,
   );
   app.get(
     "/quizzes/mine",
@@ -469,6 +494,7 @@ const quizRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "listMyQuizHistory",
         tags: ["Quizzes"],
+        querystring: quizHistoryQuerySchema,
         response: {
           200: jsonResponse("Quiz history", quizHistoryResponseSchema),
           ...errors,

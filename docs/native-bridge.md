@@ -11,9 +11,12 @@ app's package; missing in older builds), `firebase.getInstallationId()`,
 `notifications.closeChatNotification()`, the `notificationOpened`
 event, native Google sign-in (`auth.*` and the `googleSignInFinished`
 event, see [below](#native-google-sign-in)), the system bar colours
-(`systemBars.*`, see [below](#system-bar-colours)) and haptic feedback
-(`haptics.perform()`, see [below](#haptic-feedback)). Other names in the code below (`media`, theme events) are examples
-of the shape; check `native-bridge-contracts.d.ts` for what exists.
+(`systemBars.*`, see [below](#system-bar-colours)), what the phone's media
+controls show (`media.setNowPlaying()`, see
+[below](#lesson-picture-in-the-phones-media-controls)) and haptic feedback
+(`haptics.perform()`, see [below](#haptic-feedback)). Other names in the code
+below (theme events, other `media` functions) are examples of the shape;
+check `native-bridge-contracts.d.ts` for what exists.
 
 This guide is the **project's rules**: which API to use for which job, where
 the code goes, and what to watch out for. The SDK's own docs explain every
@@ -109,6 +112,7 @@ connection. Do not add another provider anywhere.
 | A native value for **logic**: build a request, send analytics    | `await nativeBridge.ns.fn()` in a handler, effect or service                     |
 | A native **action** (vibrate, share, open a screen) from a click | `await nativeBridge.ns.fn()` in the handler                                      |
 | Haptic feedback for a gesture                                    | `useHaptics()` (`haptics.ts`), never `nativeBridge.haptics` directly             |
+| Name the playing lesson in the phone's media controls            | `useNowPlaying()` (`nowPlaying.ts`), never `nativeBridge.media` directly         |
 | An action whose pending / error state the UI shows               | `useMutation({ mutationFn: () => nativeBridge.ns.fn(), networkMode: "always" })` |
 | An **event** the native app sends                                | `useBridgeEvent(name, handler)` (SDK), wrapped in a named hook here              |
 | UI shown only **inside the app**                                 | the answer being non-`null`, or `useNativeBridge().state === "ready"`            |
@@ -270,6 +274,7 @@ native-bridge/
 │                                  setNativeChatOnScreen(), closeNativeChatNotification()
 ├── googleSignIn.ts                useNativeGoogleSignIn(), tellNativeSignedOut()
 ├── systemBars.ts                  useSystemBarsSupported(), setNativeSystemBarColors()
+├── nowPlaying.ts                  useNowPlaying()
 ├── haptics.ts                     useHaptics()
 ├── useNativeThemeChange.ts        (example) one event
 ├── examples.tsx                   examples only, never imported
@@ -463,6 +468,30 @@ mounted once in `Root`, over `systemBars.ts`).
   reveal starts) as soon as the circle has uncovered its edge.
 - **Format:** opaque `#rrggbb`; `null` for a bar gives the app's default. The
   app picks the icon colour. A failure is only logged.
+
+## Lesson picture in the phone's media controls
+
+While a lesson plays on in the background, the phone's media controls (lock
+screen, notifications) show its title, the course's title and a picture
+(`nowPlaying.ts`, `useNowPlaying(info)`).
+
+- **Decided by `$has("media:setNowPlaying")`.** With it only the bridge is
+  called; without it (a browser, an older app, the bridge still connecting)
+  the page's `navigator.mediaSession` is set where there is one.
+- **The web chooses the picture** (`getCourseCoverArtUrl`): the course's cover
+  art, a 1280 x 1280 WebP; else its thumbnail, 16:9, which the phone crops;
+  else none, and the app shows its own icon. A protected thumbnail, whose
+  address runs out, is not sent.
+- **The address is absolute** and opens signed out. The app refuses one that
+  is not `https` (debug builds also take `http`) and clears what it showed.
+- **It belongs to the player, not the lesson page:** the lesson plays on in
+  the mini player after its page closes. It is cleared when the player closes
+  or its lesson cannot play (locked, a reading, a video that failed for
+  good), and left alone between two lessons. The editor's preview player
+  names nothing.
+- **Send `null` only when nothing plays here.** The app hides its media
+  controls on `null` when the page's video has nothing loaded.
+- A failure is only logged.
 
 ## Haptic feedback
 

@@ -3,6 +3,7 @@ import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 
 import { cn } from "../../lib/utils";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
+import { isInTopModalLayer } from "../layers/useModalLayer";
 import { markDrawerOpen } from "./drawerPresence";
 import { speedUpSwipeClose } from "./drawerSwipeClose";
 
@@ -22,6 +23,10 @@ const POPUP_LOCAL_PROPERTIES = [
   "--stack-shrink",
   "--stack-peek-offset",
   "--stack-height",
+  // Base UI writes these on the popup, and only the popup reads them.
+  "--drawer-height",
+  "--drawer-frontmost-height",
+  "--nested-drawers",
 ];
 /**
  * Base UI's own, as its DrawerPopup registers them when the first drawer
@@ -70,6 +75,15 @@ if (typeof CSS !== "undefined" && "registerProperty" in CSS) {
     }
   }
 }
+
+/**
+ * A slower, softer slide for a sheet (`glide` on DrawerContent): half a
+ * second on the curve of an iOS sheet, the same for opening, closing and
+ * settling after a drag, with the backdrop fading along with it.
+ */
+const GLIDE_POPUP =
+  "duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] data-ending-style:duration-500 data-ending-style:data-swiping:duration-500";
+const GLIDE_OVERLAY = "duration-500 data-ending-style:duration-500";
 
 type DrawerContextProps = {
   hasSnapPoints: boolean;
@@ -175,9 +189,15 @@ function Drawer({
     null,
   );
 
+  // The owner cancelled the last close: it asks something first.
+  const closeRefusedRef = React.useRef(false);
   const dismissThen = useBackDismiss({
     open,
-    onDismiss: () => drawerActionsRef.current?.close(),
+    onDismiss: () => {
+      closeRefusedRef.current = false;
+      drawerActionsRef.current?.close();
+      return !closeRefusedRef.current;
+    },
   });
   React.useImperativeHandle(dismissThenRef, () => dismissThen, [dismissThen]);
 
@@ -200,15 +220,30 @@ function Drawer({
     NonNullable<DrawerPrimitive.Root.Props["onOpenChange"]>
   >(
     (nextOpen, eventDetails) => {
+      // A pop-up or menu over the sheet has the focus: its Escape, not the sheet's.
+      const { target } = eventDetails.event;
+      if (
+        eventDetails.reason === "escape-key" &&
+        (isInTopModalLayer(target) ||
+          (target instanceof Element && target.closest("[role=menu]")))
+      ) {
+        eventDetails.cancel();
+        eventDetails.allowPropagation();
+        return;
+      }
       if (openProp === undefined) setUncontrolledOpen(nextOpen);
       const swipeClose = !nextOpen && eventDetails.reason === "swipe";
       if (swipeClose) speedUpSwipeClose(eventDetails.event);
       if (swipeClose && openProp !== undefined) {
         setSwipeDismissed(true);
-        deferUntilAfterFirstFrame(() => onOpenChange?.(nextOpen, eventDetails));
+        deferUntilAfterFirstFrame(() => {
+          onOpenChange?.(nextOpen, eventDetails);
+          if (eventDetails.isCanceled) setSwipeDismissed(false);
+        });
         return;
       }
       onOpenChange?.(nextOpen, eventDetails);
+      closeRefusedRef.current = eventDetails.isCanceled;
     },
     [deferUntilAfterFirstFrame, onOpenChange, openProp],
   );
@@ -327,6 +362,8 @@ type DrawerContentProps = DrawerPrimitive.Popup.Props & {
    * (useMountWhenSettled), not with the page.
    */
   keepMounted?: boolean;
+  /** The slower, softer slide (see GLIDE_POPUP). */
+  glide?: boolean;
   viewportClassName?: string;
   viewportStyle?: React.CSSProperties;
   floatingContent?: React.ReactNode;
@@ -346,6 +383,7 @@ function DrawerContent({
   viewportStyle,
   floatingContent,
   keepMounted = false,
+  glide = false,
   ...props
 }: DrawerContentProps) {
   const {
@@ -361,7 +399,10 @@ function DrawerContent({
   return (
     <DrawerPortal data-slot="drawer-portal" keepMounted={keepMounted}>
       {modal === true && (
-        <DrawerOverlay data-snap-points={hasSnapPoints ? "" : undefined} />
+        <DrawerOverlay
+          data-snap-points={hasSnapPoints ? "" : undefined}
+          className={glide ? GLIDE_OVERLAY : undefined}
+        />
       )}
       <DrawerPrimitive.Viewport
         data-slot="drawer-viewport"
@@ -376,6 +417,7 @@ function DrawerContent({
         <DrawerPrimitive.Popup
           data-slot="drawer-popup"
           data-swipe-axis={swipeAxis}
+          data-glide={glide ? "" : undefined}
           data-snap-points={hasSnapPoints ? "" : undefined}
           className={cn(
             // Base.
@@ -389,7 +431,7 @@ function DrawerContent({
             // Stack.
             "[--bleed:3rem] [--peek:1rem] [--stack-height:var(--drawer-frontmost-height,var(--drawer-height,0px))] [--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))] [--stack-progress:clamp(0,var(--drawer-swipe-progress),1)] [--stack-scale-base:max(0,calc(1-(var(--nested-drawers)*var(--stack-step))))] [--stack-scale:clamp(0,calc(var(--stack-scale-base)+(var(--stack-step)*var(--stack-progress))),1)] [--stack-shrink:calc(1-var(--stack-scale))] [--stack-step:0.05]",
             // Transitions.
-            "data-ending-style:transform-(--closed-transform) data-ending-style:opacity-[0.9999] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*160ms)] data-nested-drawer-swiping:duration-0 data-ending-style:data-nested-drawer-swiping:duration-[calc(var(--drawer-swipe-strength)*160ms)] data-starting-style:transform-(--closed-transform) data-swiping:duration-0 data-ending-style:data-swiping:duration-[calc(var(--drawer-swipe-strength)*160ms)]",
+            "data-ending-style:transform-(--closed-transform) data-ending-style:opacity-[0.9999] data-ending-style:transition-[transform,opacity,filter] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*160ms)] data-nested-drawer-swiping:duration-0 data-ending-style:data-nested-drawer-swiping:duration-[calc(var(--drawer-swipe-strength)*160ms)] data-starting-style:transform-(--closed-transform) data-swiping:duration-0 data-ending-style:data-swiping:duration-[calc(var(--drawer-swipe-strength)*160ms)]",
             // Axis: y. Full width: its content keeps clear of the cutout on
             // an iPhone held sideways (0 elsewhere). A transparent side
             // border its background paints under, so each sheet keeps its
@@ -407,6 +449,7 @@ function DrawerContent({
             "data-[swipe-direction=left]:left-0 data-[swipe-direction=left]:origin-left data-[swipe-direction=left]:[--closed-transform:translate3d(calc(-100%-var(--drawer-inset,0px)-2px),0,0)] data-[swipe-direction=left]:[--translate-x:calc(var(--drawer-swipe-movement-x)+var(--stack-peek-offset)+(var(--stack-shrink)*100%))]",
             // Direction: right.
             "data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:origin-right data-[swipe-direction=right]:[--closed-transform:translate3d(calc(100%+var(--drawer-inset,0px)+2px),0,0)] data-[swipe-direction=right]:[--translate-x:calc(var(--drawer-swipe-movement-x)-var(--stack-peek-offset)-(var(--stack-shrink)*100%))]",
+            glide && GLIDE_POPUP,
             className,
           )}
           {...props}
@@ -414,10 +457,12 @@ function DrawerContent({
           {showSwipeHandle && (
             <DrawerSwipeHandle className={swipeHandleClassName} />
           )}
+          {/* No `group-data-swiping` class here: such a rule restyles the whole
+              sheet at every touch and release. */}
           <DrawerPrimitive.Content
             data-slot="drawer-content"
             className={cn(
-              "flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain rounded-[inherit] transition-opacity duration-120 ease-[cubic-bezier(0.45,1.005,0,1.005)] select-text group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100 group-data-swiping/drawer-popup:select-none",
+              "flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain rounded-[inherit] transition-opacity duration-120 ease-[cubic-bezier(0.45,1.005,0,1.005)] select-text group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100",
             )}
           >
             {children}

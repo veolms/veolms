@@ -29,6 +29,7 @@ import {
 import { createAuthService, createSessionService } from "../../auth/index.ts";
 import { config } from "../../../config.ts";
 import { settledChecksSince } from "../../coding-practice/check/settled-checks.ts";
+import { emailEventWriter } from "../../marketing/email-events.ts";
 import { createNotificationStreamHub } from "../notification-stream.ts";
 import { createNotificationController } from "../notifications.controller.ts";
 import { createNotificationService } from "../notifications.service.ts";
@@ -70,8 +71,10 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
   app.addHook("onClose", async () => {
     await hub.stop();
   });
+  const marketingEvents = emailEventWriter(app, options.database);
   const controller = createNotificationController({
     service,
+    recordEmailEvent: (event) => marketingEvents.save(event),
     stream: {
       hub,
       enabled: config.NOTIFICATION_STREAM_ENABLED,
@@ -462,8 +465,14 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
         summary: "Turn off the emails an unsubscribe link names",
         description:
           "One-click unsubscribe: the body, if any, is ignored. A browser " +
-          "(Accept: text/html) is sent back to the page's confirmation.",
+          "(Accept: text/html) is sent back to the page's confirmation. " +
+          "`?m=` names the marketing email the link came from, and `?r=` the " +
+          "exact copy sent to this person, for its report.",
         params: emailUnsubscribeParamsSchema,
+        querystring: z.object({
+          m: z.uuid().optional(),
+          r: z.uuid().optional(),
+        }),
         response: {
           200: jsonResponse(
             "Emails of that group are turned off for the person the link names",

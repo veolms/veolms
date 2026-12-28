@@ -8,6 +8,7 @@ import { BellRingingIcon as BellRinging } from "@phosphor-icons/react/BellRingin
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { ChatCircleDotsIcon as ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
+import { MegaphoneIcon as Megaphone } from "@phosphor-icons/react/Megaphone";
 import { MoonStarsIcon as MoonStars } from "@phosphor-icons/react/MoonStars";
 import { ReceiptIcon as Receipt } from "@phosphor-icons/react/Receipt";
 import { TrophyIcon as Trophy } from "@phosphor-icons/react/Trophy";
@@ -25,8 +26,10 @@ import {
 import { SettingRow, SettingsToggle } from "./SettingsControls";
 import { ChatChannelRow } from "./ChatChannelRow";
 import { CalendarInvitesRow } from "./CalendarInvitesRow";
+import { WhatsAppOffersRow } from "./WhatsAppOffersRow";
 import DailyQuietHoursCard from "./DailyQuietHoursCard";
 import { useQuietHoursSettings } from "./useQuietHoursSettings";
+import { LoadError } from "../components/LoadError";
 
 // The type names come from the list the API sends from, so a toggle here
 // always controls notifications that actually exist.
@@ -36,6 +39,8 @@ const discussionTypes = OPTIONAL_NOTIFICATION_GROUPS.discussions;
 const reminderTypes = OPTIONAL_NOTIFICATION_GROUPS.reminders;
 const achievementTypes = OPTIONAL_NOTIFICATION_GROUPS.achievements;
 const purchaseTypes = OPTIONAL_NOTIFICATION_GROUPS.purchases;
+// The academy's own emails (offers, launches): email only.
+const marketingTypes = OPTIONAL_NOTIFICATION_GROUPS.marketing;
 const channels = ["in_app", "email"] as const;
 
 function preferenceKey(type: string, channel: NotificationChannel): string {
@@ -133,6 +138,143 @@ export function NotificationSettings({
                     : "Saved automatically"}
         </span>
       </header>
+      {query.isError && !query.data ? (
+        <LoadError
+          compact
+          subject="your notification settings"
+          retrying={query.isFetching}
+          onRetry={() => void query.refetch()}
+        />
+      ) : null}
+
+      <section className="settings-section" aria-labelledby="delivery-heading">
+        <header className="settings-section__heading">
+          <BellRinging size={20} weight="duotone" />
+          <div>
+            <h3 id="delivery-heading">Delivery</h3>
+            <p>Choose where optional updates should reach you.</p>
+          </div>
+        </header>
+        <div className="settings-row-list">
+          <SettingRow
+            icon={Bell}
+            label="In-app notifications"
+            note="Show activity and reminders in the notification center."
+          >
+            <SettingsToggle
+              checked={isChannelEnabled("in_app")}
+              onChange={(enabled) =>
+                save(optionalNotificationTypes, ["in_app"], enabled)
+              }
+              label="In-app notifications"
+              disabled={!isAuthenticated || !query.data || update.isPending}
+            />
+          </SettingRow>
+          <SettingRow
+            icon={BellRinging}
+            label="Email notifications"
+            note="Receive optional updates at your verified email address."
+          >
+            <SettingsToggle
+              checked={isChannelEnabled("email")}
+              onChange={(enabled) =>
+                save(optionalNotificationTypes, ["email"], enabled)
+              }
+              label="Email notifications"
+              disabled={!isAuthenticated || !query.data || update.isPending}
+            />
+          </SettingRow>
+          {isAuthenticated ? <ChatChannelRow /> : null}
+          {isAuthenticated ? <CalendarInvitesRow /> : null}
+          {isAuthenticated ? <WhatsAppOffersRow /> : null}
+        </div>
+      </section>
+
+      <section className="settings-section" aria-labelledby="activity-heading">
+        <header className="settings-section__heading">
+          <ChatCircleDots size={20} weight="duotone" />
+          <div>
+            <h3 id="activity-heading">Course activity</h3>
+            <p>
+              Fine-tune updates from the courses and communities you follow.
+            </p>
+          </div>
+        </header>
+        <div className="settings-row-list">
+          <SettingRow
+            icon={BookOpen}
+            label="Course updates"
+            note="Published courses and media processing updates."
+          >
+            <SettingsToggle
+              checked={isGroupEnabled(courseUpdateTypes)}
+              onChange={(enabled) => save(courseUpdateTypes, channels, enabled)}
+              label="Course updates"
+              disabled={!isAuthenticated || !query.data || update.isPending}
+            />
+          </SettingRow>
+          <SettingRow
+            icon={ChatCircleDots}
+            label="Discussion replies"
+            note="Replies, mentions, accepted answers, and outcomes of your reports."
+          >
+            <SettingsToggle
+              checked={isGroupEnabled(discussionTypes)}
+              onChange={(enabled) => save(discussionTypes, channels, enabled)}
+              label="Discussion replies"
+              disabled={!isAuthenticated || !query.data || update.isPending}
+            />
+          </SettingRow>
+          <SettingRow
+            icon={BellRinging}
+            label="Learning reminders"
+            note="Prompts to make time for your next lesson, and newly assigned quizzes."
+          >
+            <SettingsToggle
+              checked={isGroupEnabled(reminderTypes)}
+              onChange={(enabled) => save(reminderTypes, channels, enabled)}
+              label="Learning reminders"
+              disabled={!isAuthenticated || !query.data || update.isPending}
+            />
+          </SettingRow>
+          <SettingRow
+            icon={Trophy}
+            label="Milestones & achievements"
+            note="Quiz results, daily goals, streaks, and certificates."
+          >
+            <SettingsToggle
+              checked={isGroupEnabled(achievementTypes)}
+              onChange={(enabled) => save(achievementTypes, channels, enabled)}
+              label="Milestones and achievements"
+              disabled={!isAuthenticated || !query.data || update.isPending}
+            />
+          </SettingRow>
+          <SettingRow
+            icon={Receipt}
+            label="Purchases & refunds"
+            note="Payment confirmations, failed payments, and refunds. Invoices stay in your order history."
+          >
+            <SettingsToggle
+              checked={isGroupEnabled(purchaseTypes)}
+              onChange={(enabled) => save(purchaseTypes, channels, enabled)}
+              label="Purchases and refunds"
+              disabled={!isAuthenticated || !query.data || update.isPending}
+            />
+          </SettingRow>
+          <SettingRow
+            icon={Megaphone}
+            label="Offers and announcements"
+            note="Emails from the academy about new courses, workshops and offers. Receipts and sign-in codes always arrive."
+          >
+            <SettingsToggle
+              checked={marketingTypes.every((type) => isEnabled(type, "email"))}
+              onChange={(enabled) => save(marketingTypes, ["email"], enabled)}
+              label="Offers and announcements"
+              disabled={!isAuthenticated || query.isPending || update.isPending}
+            />
+          </SettingRow>
+        </div>
+      </section>
       <section className="settings-section" aria-labelledby="quiet-heading">
         <header className="settings-section__heading">
           <MoonStars size={20} weight="duotone" />
@@ -168,7 +310,6 @@ export function NotificationSettings({
           saveError={quietHours.saveError}
           loading={quietHours.isLoading}
           loadError={quietHours.isError}
-          onRetryLoad={quietHours.retry}
           disabled={quietHoursDisabled}
           onScheduleChange={quietHours.setSchedule}
           onSetOverride={quietHours.setOverride}
@@ -180,122 +321,6 @@ export function NotificationSettings({
           onRefreshState={quietHours.refresh}
           onValidationChange={setQuietHoursInvalid}
         />
-      </section>
-
-      <section className="settings-section" aria-labelledby="delivery-heading">
-        <header className="settings-section__heading">
-          <BellRinging size={20} weight="duotone" />
-          <div>
-            <h3 id="delivery-heading">Delivery</h3>
-            <p>Choose where optional updates should reach you.</p>
-          </div>
-        </header>
-        <div className="settings-row-list">
-          <SettingRow
-            icon={Bell}
-            label="In-app notifications"
-            note="Show activity and reminders in the notification center."
-          >
-            <SettingsToggle
-              checked={isChannelEnabled("in_app")}
-              onChange={(enabled) =>
-                save(optionalNotificationTypes, ["in_app"], enabled)
-              }
-              label="In-app notifications"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
-            />
-          </SettingRow>
-          <SettingRow
-            icon={BellRinging}
-            label="Email notifications"
-            note="Receive optional updates at your verified email address."
-          >
-            <SettingsToggle
-              checked={isChannelEnabled("email")}
-              onChange={(enabled) =>
-                save(optionalNotificationTypes, ["email"], enabled)
-              }
-              label="Email notifications"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
-            />
-          </SettingRow>
-          {isAuthenticated ? <ChatChannelRow /> : null}
-          {isAuthenticated ? <CalendarInvitesRow /> : null}
-        </div>
-      </section>
-
-      <section className="settings-section" aria-labelledby="activity-heading">
-        <header className="settings-section__heading">
-          <ChatCircleDots size={20} weight="duotone" />
-          <div>
-            <h3 id="activity-heading">Course activity</h3>
-            <p>
-              Fine-tune updates from the courses and communities you follow.
-            </p>
-          </div>
-        </header>
-        <div className="settings-row-list">
-          <SettingRow
-            icon={BookOpen}
-            label="Course updates"
-            note="Published courses and media processing updates."
-          >
-            <SettingsToggle
-              checked={isGroupEnabled(courseUpdateTypes)}
-              onChange={(enabled) => save(courseUpdateTypes, channels, enabled)}
-              label="Course updates"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
-            />
-          </SettingRow>
-          <SettingRow
-            icon={ChatCircleDots}
-            label="Discussion replies"
-            note="Replies, mentions, accepted answers, and outcomes of your reports."
-          >
-            <SettingsToggle
-              checked={isGroupEnabled(discussionTypes)}
-              onChange={(enabled) => save(discussionTypes, channels, enabled)}
-              label="Discussion replies"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
-            />
-          </SettingRow>
-          <SettingRow
-            icon={BellRinging}
-            label="Learning reminders"
-            note="Prompts to make time for your next lesson, and newly assigned quizzes."
-          >
-            <SettingsToggle
-              checked={isGroupEnabled(reminderTypes)}
-              onChange={(enabled) => save(reminderTypes, channels, enabled)}
-              label="Learning reminders"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
-            />
-          </SettingRow>
-          <SettingRow
-            icon={Trophy}
-            label="Milestones & achievements"
-            note="Quiz results, daily goals, streaks, and certificates."
-          >
-            <SettingsToggle
-              checked={isGroupEnabled(achievementTypes)}
-              onChange={(enabled) => save(achievementTypes, channels, enabled)}
-              label="Milestones and achievements"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
-            />
-          </SettingRow>
-          <SettingRow
-            icon={Receipt}
-            label="Purchases & refunds"
-            note="Payment confirmations, failed payments, and refunds. Invoices stay in your order history."
-          >
-            <SettingsToggle
-              checked={isGroupEnabled(purchaseTypes)}
-              onChange={(enabled) => save(purchaseTypes, channels, enabled)}
-              label="Purchases and refunds"
-              disabled={!isAuthenticated || query.isPending || update.isPending}
-            />
-          </SettingRow>
-        </div>
       </section>
     </div>
   );

@@ -175,7 +175,7 @@ export function legalDocumentFromPage(
             key={alias}
             id={alias}
             aria-hidden="true"
-            className="block scroll-mt-6"
+            className="block scroll-mt-[max(1.5rem,var(--app-inset-top))]"
           />
         ))}
         <section id={section.id}>

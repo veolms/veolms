@@ -117,10 +117,19 @@ export function createChatPushSource({
   const access = createChatAccess(repository);
   const views = createRoomViews({ repository, access });
 
-  async function resolveMessagePush(
-    payload: unknown,
+  /** In a group over the size limit only @mentions are pushed. */
+  async function pushesMentionsOnly(room: { id: string; kind: string }) {
+    return (
+      room.kind !== "direct" &&
+      (await repository.countActiveMembers(database, room.id)) > groupMaxMembers
+    );
+  }
+
+  /** With `onlyUserId`, asks about that person alone. */
+  async function resolvePush(
+    event: ChatMessageSentEvent,
+    onlyUserId?: string,
   ): Promise<ChatMessagePush | null> {
-    const event = chatMessageSentEventSchema.parse(payload);
     const room = await repository.findRoom(database, event.roomId);
     if (!room || room.status === "archived") return null;
     if (room.kind === "direct" && room.direct_status === "declined") {
@@ -151,10 +160,8 @@ export function createChatPushSource({
           roomId: room.id,
           seq: event.seq,
           senderId: event.senderId,
-          mentionsOnly:
-            room.kind !== "direct" &&
-            (await repository.countActiveMembers(database, room.id)) >
-              groupMaxMembers,
+          mentionsOnly: await pushesMentionsOnly(room),
+          onlyUserId,
         });
     // Member rows outlive access (a refund, an ended grant, a ban): only
     // those the chat would still let in hear about it.
@@ -216,5 +223,40 @@ export function createChatPushSource({
     };
   }
 
-  return { resolveMessagePush };
+  async function pickHeldPush({
+    userId,
+    roomId,
+    pushes,
+  }: Parameters<ChatPushSource["pickHeldPush"]>[0]): ReturnType<
+    ChatPushSource["pickHeldPush"]
+  > {
+    const room = await repository.findRoom(database, roomId);
+    if (!room) return null;
+    const picked = await repository.newestHeldPush(database, {
+      userId,
+      roomId,
+      pushes,
+      mentionsOnly: await pushesMentionsOnly(room),
+    });
+    if (!picked) return null;
+    // Built as if it were sent now: today's text, reaction and unread count,
+    // and nothing if this person may no longer hear it.
+    const message = await resolvePush(
+      {
+        roomId,
+        messageId: picked.message_id,
+        seq: Number(picked.seq),
+        senderId: picked.sender_id,
+        ...(picked.emoji ? { reaction: { emoji: picked.emoji } } : {}),
+      },
+      userId,
+    );
+    return message && { deliveryId: picked.delivery_id, message };
+  }
+
+  return {
+    resolveMessagePush: (payload) =>
+      resolvePush(chatMessageSentEventSchema.parse(payload)),
+    pickHeldPush,
+  };
 }

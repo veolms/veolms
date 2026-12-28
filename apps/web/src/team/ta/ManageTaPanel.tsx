@@ -11,7 +11,6 @@ import { PlayCircleIcon as PlayCircle } from "@phosphor-icons/react/PlayCircle";
 import { SignInIcon as SignIn } from "@phosphor-icons/react/SignIn";
 import { TimerIcon as Timer } from "@phosphor-icons/react/Timer";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import type {
   TaAccount,
@@ -19,10 +18,11 @@ import type {
   TaAdminSignInResponse,
 } from "@veolms/contracts";
 import { useDeferredValue, useEffect, useState, type ReactNode } from "react";
+import { LoadError } from "../../components/LoadError";
 import { Button } from "../../components/Button";
 import { filterChipClassName } from "../../components/FilterChips";
 import { InfiniteListEnd } from "../../components/InfiniteListEnd";
-import { SlideOverFrame } from "../../components/SlideOverPanel";
+import { SidePanelHeader } from "../../components/SidePanel";
 import { TimeAgo } from "../../components/TimeAgo";
 import { copyTextToClipboard } from "../../lib/clipboard";
 import {
@@ -46,6 +46,7 @@ import {
   StatusChip,
 } from "../TeamBits";
 import { useTeamAccess } from "../useTeamAccess";
+import { askFirst } from "../../shell/askFirst";
 
 // The theme border is see-through on panels; this faint line shows in both themes.
 const line = "border-[color-mix(in_srgb,var(--text)_9%,transparent)]";
@@ -57,6 +58,7 @@ type Tab = "account" | "activity";
 /**
  * A TA account, as admins look after it: which learner gets its sign-in
  * codes, its roles and badge, suspending or removing it, and what it did.
+ * Drawn in the `SidePanel` of the page it was opened from.
  */
 export function ManageTaPanel({
   userId,
@@ -88,19 +90,17 @@ export function ManageTaPanel({
           roles: account.roles,
           title: account.title,
         }}
-        onClose={() => setEditingRoles(false)}
+        onSaved={() => setEditingRoles(false)}
+        onCancel={() => setEditingRoles(false)}
         setNotice={setNotice}
       />
     );
   }
 
   return (
-    <SlideOverFrame
-      label="TA account"
-      onClose={onClose}
-      className="max-w-[560px]"
-    >
-      <div className={`shrink-0 border-b px-6 pt-6 pb-4 ${line}`}>
+    <>
+      <SidePanelHeader title="TA account" />
+      <div className={`shrink-0 border-b px-5 pt-5 pb-4 ${line}`}>
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             {account ? (
@@ -110,25 +110,19 @@ export function ManageTaPanel({
                 avatarUrl={account.avatarUrl}
               />
             ) : (
-              <span className="size-10 shrink-0 animate-pulse rounded-full bg-(--hover)" />
+              <span
+                className={`size-10 shrink-0 rounded-full bg-(--hover) ${query.isError ? "" : "animate-pulse"}`}
+              />
             )}
             <div className="min-w-0">
               <h2 className="truncate text-xl font-bold text-(--text)">
                 {account?.displayName ?? "TA account"}
               </h2>
               <p className="truncate text-xs text-(--muted)">
-                {account?.email ?? "Loading…"}
+                {account?.email ?? (query.isError ? "Not loaded" : "Loading…")}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
-          >
-            <X size={18} weight="bold" />
-          </button>
         </div>
         <div role="tablist" aria-label="TA account" className="mt-4 flex gap-2">
           {(
@@ -151,11 +145,13 @@ export function ManageTaPanel({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-        {query.isError ? (
-          <p role="alert" className="text-sm text-rose-500">
-            {query.error.message || "This TA account could not be loaded."}
-          </p>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+        {query.isError && !query.data ? (
+          <LoadError
+            subject="this TA account"
+            error={query.error}
+            onRetry={() => void query.refetch()}
+          />
         ) : !account ? (
           <div className="flex flex-col gap-3" aria-busy="true">
             {[0, 1, 2].map((index) => (
@@ -176,7 +172,7 @@ export function ManageTaPanel({
           <ActivityList userId={account.userId} />
         )}
       </div>
-    </SlideOverFrame>
+    </>
   );
 }
 
@@ -337,13 +333,23 @@ function AccountTab({
               ]}
               pending={update.isPending}
               onCancel={() => setRelinking(false)}
-              onPick={async (learner) => {
-                const ok = await run(
-                  { mainUserId: learner.userId },
-                  `Sign-in codes now go to ${learner.name}. The TA was signed out.`,
-                );
-                if (ok) setRelinking(false);
-              }}
+              onPick={(learner) =>
+                askFirst(
+                  {
+                    title: `Send sign-in codes to ${learner.name}?`,
+                    description:
+                      "They can then sign in as this TA. The TA is signed out now.",
+                    confirmLabel: "Link",
+                  },
+                  () =>
+                    void run(
+                      { mainUserId: learner.userId },
+                      `Sign-in codes now go to ${learner.name}. The TA was signed out.`,
+                    ).then((ok) => {
+                      if (ok) setRelinking(false);
+                    }),
+                )
+              }
             />
           ) : null}
         </SettingRow>
@@ -418,14 +424,24 @@ function AccountTab({
             <button
               type="button"
               disabled={update.isPending}
-              onClick={() =>
-                void run(
-                  { status: suspended ? "active" : "suspended" },
-                  suspended
-                    ? "The TA can sign in again."
-                    : "Suspended. The TA was signed out and can't sign in.",
-                )
-              }
+              onClick={() => {
+                if (suspended)
+                  void run({ status: "active" }, "The TA can sign in again.");
+                else
+                  askFirst(
+                    {
+                      title: `Suspend ${account.displayName}?`,
+                      description:
+                        "They are signed out now and can't sign in until you press Resume.",
+                      confirmLabel: "Suspend",
+                    },
+                    () =>
+                      void run(
+                        { status: "suspended" },
+                        "Suspended. The TA was signed out and can't sign in.",
+                      ),
+                  );
+              }}
               className={secondaryButtonClassName}
             >
               {suspended ? (
@@ -550,7 +566,7 @@ function AdminSignInCard({
       className="rounded-xl border border-(--accent)/25 bg-(--accent)/6 p-4"
     >
       <div className="flex items-start gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
           <SignIn size={18} weight="bold" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
@@ -563,7 +579,7 @@ function AdminSignInCard({
             </h3>
             {open ? (
               <span
-                className="inline-flex items-center gap-1 rounded-full bg-(--accent)/12 px-2 py-0.5 text-[11px] font-semibold text-(--accent) tabular-nums"
+                className="inline-flex items-center gap-1 rounded-full bg-(--accent)/12 px-2 py-0.5 text-[11px] font-semibold text-(--accent-ink,var(--accent)) tabular-nums"
                 aria-label={`${formatLeft(left)} left`}
               >
                 <Timer size={12} weight="bold" aria-hidden="true" />
@@ -616,7 +632,7 @@ function AdminSignInCard({
                 key={step}
                 className="flex items-start gap-2.5 text-xs leading-relaxed text-(--text-secondary)"
               >
-                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-(--accent)/12 text-[11px] font-bold text-(--accent)">
+                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-(--accent)/12 text-[11px] font-bold text-(--accent-ink,var(--accent))">
                   {index + 1}
                 </span>
                 <span className="pt-0.5">{step}</span>
@@ -669,7 +685,7 @@ function RelinkPicker({
 }: {
   excludeUserIds: readonly string[];
   pending: boolean;
-  onPick: (learner: PickedLearner) => void | Promise<void>;
+  onPick: (learner: PickedLearner) => void;
   onCancel: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -707,7 +723,7 @@ function RelinkPicker({
                 type="button"
                 disabled={pending}
                 onClick={() =>
-                  void onPick({
+                  onPick({
                     userId: user.userId,
                     name: user.name || user.username || user.email,
                   })
@@ -727,7 +743,7 @@ function RelinkPicker({
                     {user.email}
                   </span>
                 </span>
-                <span className="text-xs font-semibold text-(--accent)">
+                <span className="text-xs font-semibold text-(--accent-ink,var(--accent))">
                   Link
                 </span>
               </button>
@@ -831,11 +847,14 @@ function ActivityList({ userId }: { userId: string }) {
       </div>
     );
   }
-  if (activity.isError) {
+  if (!activity.data) {
     return (
-      <p role="alert" className="text-sm text-rose-500">
-        {activity.error.message || "Activity could not be loaded."}
-      </p>
+      <LoadError
+        compact
+        subject="the activity"
+        error={activity.error}
+        onRetry={() => void activity.refetch()}
+      />
     );
   }
   if (events.length === 0) {
@@ -885,6 +904,7 @@ function ActivityList({ userId }: { userId: string }) {
         hasNextPage={Boolean(activity.hasNextPage)}
         isFetchingNextPage={activity.isFetchingNextPage}
         fetchNextPage={activity.fetchNextPage}
+        isFetchNextPageError={activity.isFetchNextPageError}
         label="activity"
       />
     </>

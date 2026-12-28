@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import type { z } from "zod";
 
+import { decorationFor } from "../lab-results.ts";
 import { createTreeModel, hasLabs } from "../tree-model.ts";
 
 const SITE = "https://learn.example.com";
@@ -76,11 +77,8 @@ describe("lab rows", () => {
       views.map((v) => v.label),
       ["Double it", "Streams", "Page"],
     );
-    // One status mark per row, no per-kind icon: Streams is done, the others are not started.
-    assert.deepEqual(views[0]!.icon, {
-      id: "circle-large-outline",
-      color: "descriptionForeground",
-    });
+    // One status mark per row: Streams is done, the others are not started.
+    assert.deepEqual(views[0]!.icon, { id: "beaker", color: undefined });
     assert.deepEqual(views[1]!.icon, {
       id: "pass-filled",
       color: "testing.iconPassed",
@@ -93,26 +91,32 @@ describe("lab rows", () => {
       views[1]!.resourceUri,
       `veolms-lab:/${streams.assignmentId}?done=1`,
     );
-    assert.deepEqual(views[2]!.icon, {
-      id: "circle-large-outline",
-      color: "descriptionForeground",
-    });
+    assert.deepEqual(views[2]!.icon, { id: "beaker", color: undefined });
     assert.equal(views[2]!.description, "Online");
     assert.equal(views[2]!.resourceUri, undefined);
     assert.equal(model.describe(lessonNode).collapsible, "collapsed");
   });
 
-  it("a lab with a check result but no pass shows the filled mark", async () => {
+  it("a passed lab has one mark: its green icon, and no badge", async () => {
+    const { model } = setup([withLabs]);
+    const { lessonNode } = await dig(model);
+    const [, , passed] = await model.children(lessonNode);
+    const view = model.describe(passed!);
+    assert.equal(view.icon?.id, "pass-filled");
+    assert.equal(
+      decorationFor(view.resourceUri!, { get: () => undefined }),
+      undefined,
+    );
+  });
+
+  it("a lab with a check result but no pass shows the coloured beaker", async () => {
     const started = new Set<string>([double.assignmentId]);
     const { model } = setup([withLabs], (_site, a) => started.has(a));
     const { lessonNode } = await dig(model);
     const views = (await model.children(lessonNode))
       .slice(1)
       .map((k) => model.describe(k));
-    assert.deepEqual(views[0]!.icon, {
-      id: "circle-large-filled",
-      color: "focusBorder",
-    });
+    assert.deepEqual(views[0]!.icon, { id: "beaker", color: "focusBorder" });
     // Done wins over started.
     assert.equal(views[1]!.icon?.id, "pass-filled");
   });
@@ -128,7 +132,7 @@ describe("lab rows", () => {
     const views = (await model.children(lessonNode))
       .slice(1)
       .map((k) => model.describe(k));
-    assert.equal(views[0]!.icon?.id, "circle-large-filled");
+    assert.equal(views[0]!.icon?.color, "focusBorder");
     // Done labs and online labs are not looked up.
     assert.deepEqual(asked, [double.assignmentId]);
   });
@@ -238,12 +242,14 @@ describe("row menus", () => {
     assert.equal(model.describe(courseNode).contextValue, "course");
   });
 
-  it("keep the button through a refresh, until the outline says otherwise", async () => {
+  it("keep the button through one course's refresh, but not through a refresh of everything (the account may have changed)", async () => {
     const { model } = setup([lesson({ labs: [local] })]);
     const { courseNode } = await dig(model);
     model.refresh(course.id);
     assert.equal(model.describe(courseNode).contextValue, "course-labs");
+    assert.ok(model.describe(courseNode).description);
     model.refresh();
-    assert.equal(model.describe(courseNode).contextValue, "course-labs");
+    assert.notEqual(model.describe(courseNode).contextValue, "course-labs");
+    assert.equal(model.describe(courseNode).description, undefined);
   });
 });

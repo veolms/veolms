@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { orderFilterModeSchema } from "./commerce/order-filters.ts";
+
 /**
  * Support: "Report a problem" and "Send feedback" from Help and feedback,
  * the learner's own list at /support, and the admin queue.
@@ -162,6 +164,9 @@ export const supportPriorities = ["low", "medium", "high", "urgent"] as const;
 export const supportPrioritySchema = z.enum(supportPriorities);
 export type SupportPriority = z.infer<typeof supportPrioritySchema>;
 
+/** Most reports one row of the list can stand for. */
+export const SUPPORT_MAX_REPEATS = 500;
+
 /**
  * Staff change a report or feedback: its status, who works on it, its
  * priority or its category. At least one, any together.
@@ -173,6 +178,22 @@ export const updateSupportTicketRequestSchema = z
     assigneeId: z.uuid().nullable().optional(),
     priority: supportPrioritySchema.nullable().optional(),
     category: supportTicketCategorySchema.optional(),
+    /** The other reports of the same row (`repeats`), changed with this one. */
+    repeatIds: z.array(z.uuid()).max(SUPPORT_MAX_REPEATS).optional(),
+    /**
+     * What the list showed before this change. When one of these is no longer
+     * so, nothing changes (409): an old list never undoes newer work.
+     */
+    seen: z
+      .strictObject({
+        status: supportTicketStatusSchema.optional(),
+        assigneeId: z.uuid().nullable().optional(),
+        priority: supportPrioritySchema.nullable().optional(),
+        category: supportTicketCategorySchema.optional(),
+      })
+      .optional(),
+    /** Puts back what was just changed: nobody is told a second time. */
+    undo: z.literal(true).optional(),
   })
   .refine(
     (body) =>
@@ -182,6 +203,10 @@ export const updateSupportTicketRequestSchema = z
       body.category !== undefined,
     { message: "Nothing to change." },
   );
+/** The values of a report that the team changes. */
+export type SupportTicketValues = NonNullable<
+  z.infer<typeof updateSupportTicketRequestSchema>["seen"]
+>;
 export type UpdateSupportTicketRequest = z.infer<
   typeof updateSupportTicketRequestSchema
 >;
@@ -335,6 +360,14 @@ export const supportAdminTicketSummarySchema =
     snippet: z.string(),
     assignee: supportPersonSchema.nullable(),
     priority: supportPrioritySchema.nullable(),
+    /**
+     * The same error, sent again by the video player: every report this row
+     * stands for, the newest (this one) first. Empty for any other row; only
+     * a server older than the page leaves it out, minutes long in a release.
+     */
+    repeats: z
+      .array(z.strictObject({ id: z.uuid(), number: z.number().int() }))
+      .optional(),
   });
 export type SupportAdminTicketSummary = z.infer<
   typeof supportAdminTicketSummarySchema
@@ -357,6 +390,15 @@ export const supportTicketDetailSchema = supportTicketSummarySchema.extend({
 });
 export type SupportTicketDetail = z.infer<typeof supportTicketDetailSchema>;
 
+export const updateSupportTicketResponseSchema =
+  supportTicketDetailSchema.extend({
+    /** This change finished it, and its sender got a message saying so. */
+    senderTold: z.boolean(),
+  });
+export type UpdateSupportTicketResponse = z.infer<
+  typeof updateSupportTicketResponseSchema
+>;
+
 export const supportTicketListResponseSchema = z.strictObject({
   tickets: z.array(supportTicketSummarySchema),
 });
@@ -364,13 +406,42 @@ export type SupportTicketListResponse = z.infer<
   typeof supportTicketListResponseSchema
 >;
 
+/** Several values of one filter, separated by commas. */
+const commaList = <Item extends z.ZodType<unknown, string>>(item: Item) =>
+  z
+    .string()
+    .max(4_000)
+    .transform((value) =>
+      value
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(item).min(1));
+
+/** "me", "none" (unassigned) or a team member's id. */
+const supportAssigneeFilterSchema = z.union([z.enum(["me", "none"]), z.uuid()]);
+
 export const supportAdminListQuerySchema = z.object({
   kind: supportTicketKindSchema,
+  /**
+   * Several values at once: only what has one of them or, with the mode
+   * "exclude", everything else. The single fields below still work.
+   */
+  statuses: commaList(supportTicketStatusSchema).optional(),
+  statusMode: orderFilterModeSchema.optional(),
+  categories: commaList(supportTicketCategorySchema).optional(),
+  categoryMode: orderFilterModeSchema.optional(),
+  ratings: commaList(
+    z.enum(["1", "2", "3", "4", "5"]).transform(Number),
+  ).optional(),
+  ratingMode: orderFilterModeSchema.optional(),
+  assignees: commaList(supportAssigneeFilterSchema).optional(),
+  assigneeMode: orderFilterModeSchema.optional(),
   status: supportTicketStatusSchema.optional(),
   category: supportTicketCategorySchema.optional(),
   rating: z.coerce.number().int().min(1).max(5).optional(),
-  /** "me", "none" (unassigned) or a team member's id. */
-  assignee: z.union([z.enum(["me", "none"]), z.uuid()]).optional(),
+  assignee: supportAssigneeFilterSchema.optional(),
   /** Leave out what is done (resolved reports). */
   active: z.stringbool().optional(),
   search: z.string().trim().max(200).optional(),
@@ -379,10 +450,14 @@ export const supportAdminListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
 export type SupportAdminListQuery = z.infer<typeof supportAdminListQuerySchema>;
+export type SupportAdminListQueryInput = z.input<
+  typeof supportAdminListQuerySchema
+>;
 
 export const supportAdminListResponseSchema = z.strictObject({
   tickets: z.array(supportAdminTicketSummarySchema),
   nextCursor: z.string().nullable(),
+  /** Reports that match, each repeat counted. */
   totalCount: z.number().int().nonnegative(),
 });
 export type SupportAdminListResponse = z.infer<

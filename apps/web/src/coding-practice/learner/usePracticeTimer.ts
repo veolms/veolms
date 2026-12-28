@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readTimer, writeTimer, type DeviceTimer } from "./deviceStore";
+import { useDeviceKey } from "./useDeviceKey";
 
 /** While running, the counted time is saved this often (a crash loses less). */
 const CHECKPOINT_MS = 30_000;
@@ -99,8 +100,9 @@ export function usePracticeTimer(
     bestSolveSeconds,
   }: { solved: boolean; bestSolveSeconds: number | null },
 ) {
+  const key = useDeviceKey(assignmentId);
   const [state, setState] = useState<TimerState>(() =>
-    initial(readTimer(assignmentId), solved, bestSolveSeconds),
+    initial(readTimer(key), solved, bestSolveSeconds),
   );
   const [now, setNow] = useState(() => Date.now());
   // The latest state, for saving from page-hide and unmount handlers.
@@ -108,8 +110,8 @@ export function usePracticeTimer(
   latest.current = state;
 
   useEffect(() => {
-    writeTimer(assignmentId, toDevice(state, Date.now()));
-  }, [assignmentId, state]);
+    writeTimer(key, toDevice(state, Date.now()));
+  }, [key, state]);
 
   const running = state.since !== null;
   useEffect(() => {
@@ -130,8 +132,7 @@ export function usePracticeTimer(
   // Closing the page saves it too; it goes on from there when reopened.
   useEffect(() => {
     let hiddenAt: number | null = null;
-    const save = () =>
-      writeTimer(assignmentId, toDevice(latest.current, Date.now()));
+    const save = () => writeTimer(key, toDevice(latest.current, Date.now()));
     const onVisibility = () => {
       const at = Date.now();
       if (document.visibilityState === "hidden") {
@@ -157,7 +158,7 @@ export function usePracticeTimer(
       window.removeEventListener("pagehide", save);
       save();
     };
-  }, [assignmentId]);
+  }, [key]);
 
   const seconds = Math.max(0, Math.floor(counted(state, now)));
   const limit = limitMinutes ? limitMinutes * 60 : null;

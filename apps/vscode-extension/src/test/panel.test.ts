@@ -48,6 +48,7 @@ function setup(
   const infos: string[] = [];
   const toPage: unknown[] = [];
   const opened: unknown[][] = [];
+  const loaded: unknown[] = [];
   let created = 0;
   let onMessage: (message: unknown) => void = () => {};
   let onDispose: () => void = () => {};
@@ -81,8 +82,10 @@ function setup(
     runLab: async () => {},
     labResults: { get: () => undefined, onChange: () => () => {} },
     openLab: async () => {},
+    openNative: async () => {},
     openSite: () => {},
     showInfo: (message) => void infos.push(message),
+    loaded: (read) => void loaded.push(read),
   });
   const args = (over: Record<string, unknown> = {}) => ({
     site: SITE,
@@ -100,6 +103,8 @@ function setup(
     infos,
     toPage,
     opened,
+    loaded,
+    outline,
     created: () => created,
     message: (m: unknown) => onMessage(m),
     dispose: () => onDispose(),
@@ -165,6 +170,12 @@ describe("opening a lesson in the panel", () => {
       iframeSrc(t.shown[0]!.html),
       embedAddress(SITE, "code-1", "/learn/node-js/lecture-3?view=notes"),
     );
+  });
+
+  it("tells of the outline it read from the site, for Get started", async () => {
+    const t = setup();
+    await t.panel.open(t.args());
+    assert.deepEqual(t.loaded, [t.outline]);
   });
 
   it("opens the quiz page for a quiz", async () => {

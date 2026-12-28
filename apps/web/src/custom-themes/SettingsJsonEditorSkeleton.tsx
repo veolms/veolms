@@ -19,7 +19,7 @@ export function SettingsJsonEditorSkeleton({
         aria-busy="true"
         className="flex min-h-96 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-(--border-strong) bg-(--card-surface) shadow-(--card-shadow)"
       >
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-(--border) bg-(--surface-strong) px-3 py-2.5 sm:px-4">
+        <header className="flex min-w-0 flex-col gap-2.5 border-b border-(--border) bg-(--surface-strong) px-3 py-2.5 sm:flex-row sm:items-center sm:gap-x-4 sm:gap-y-2 sm:px-4">
           <div className="min-w-0 flex-1">
             <h2 className="m-0 flex items-center gap-2 text-[0.95rem] font-bold tracking-[-0.01em] text-(--text)">
               <span
@@ -35,12 +35,12 @@ export function SettingsJsonEditorSkeleton({
             </p>
           </div>
           <div
-            className="flex flex-wrap items-center gap-1.5"
+            className="grid w-full grid-cols-3 items-center gap-1.5 sm:flex sm:w-auto sm:flex-wrap"
             aria-hidden="true"
           >
-            <span className="h-8 w-20 rounded-lg bg-(--border) opacity-50" />
-            <span className="h-8 w-20 rounded-lg bg-(--border) opacity-50" />
-            <span className="h-8 w-16 rounded-lg bg-(--accent) opacity-40" />
+            <span className="h-8 w-full rounded-lg bg-(--border) opacity-50 sm:w-20" />
+            <span className="h-8 w-full rounded-lg bg-(--border) opacity-50 sm:w-20" />
+            <span className="h-8 w-full rounded-lg bg-(--accent) opacity-40 sm:w-16" />
           </div>
         </header>
         <div className="relative flex min-h-72 min-w-0 flex-1 flex-col bg-(--surface)">

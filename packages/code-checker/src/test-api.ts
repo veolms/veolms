@@ -532,8 +532,12 @@ export function createTestApi(ctx: ApiContext) {
 // The env this harness was started with (already without the API's secrets).
 const jobEnv = { ...process.env };
 
-const tail = (text: string) =>
-  text.trim() ? " " + text.trim().slice(-300) : "";
+/** The end of the output; a missing file or package is named first by Node, far above the end. */
+const tail = (text: string) => {
+  const missing = /Cannot find (?:module|package) '[^']+'/.exec(text)?.[0];
+  if (missing) return ` ${missing}`;
+  return text.trim() ? " " + text.trim().slice(-300) : "";
+};
 
 function freePort() {
   return new Promise<number>((resolve, reject) => {

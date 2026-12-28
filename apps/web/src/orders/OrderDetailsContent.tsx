@@ -1,15 +1,17 @@
 import type { ReactNode } from "react";
 import type { AdminOrder, OrderCourseOption } from "@veolms/contracts";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
-import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { GlobeIcon as Globe } from "@phosphor-icons/react/Globe";
 import { UserIcon as User } from "@phosphor-icons/react/User";
-import { XIcon as X } from "@phosphor-icons/react/X";
 import { CountryFlag } from "../auth/CountryFlag";
-import type { SidePanelVariant } from "../components/useSidePanelVariant";
+import {
+  SidePanelHeader,
+  sidePanelIconButtonClasses,
+  useSidePanel,
+} from "../components/SidePanel";
 import { ordersService } from "../services/orders";
 import { useCapabilities } from "../services/authorization";
 import { CourseThumb } from "./CourseThumb";
@@ -25,30 +27,17 @@ import {
   orderItemLabel,
 } from "./orderHelpers";
 
-const ghostIcon =
-  "grid size-9 shrink-0 place-items-center rounded-lg border border-(--border) text-(--text) transition-colors hover:bg-(--hover) disabled:pointer-events-none disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-(--accent)";
 const box = "rounded-2xl border border-(--border) bg-(--card-surface) p-4";
 const boxTitle =
   "m-0 mb-2.5 text-[0.6875rem] font-bold tracking-wider text-(--muted) uppercase";
-
-export interface OrderDetailsStep {
-  hasPrev: boolean;
-  hasNext: boolean;
-  onPrev: () => void;
-  onNext: () => void;
-}
 
 interface OrderDetailsContentProps {
   order: AdminOrder;
   courses: ReadonlyMap<string, OrderCourseOption>;
   /** "3 of 34"; left out for an order not in the list. */
   position: { index: number; total: number } | null;
-  variant: SidePanelVariant;
-  /** Shown as the bar's ✕; a phone sheet closes on its own. */
-  onClose?: () => void;
-  step: OrderDetailsStep;
   onRequestRefund: (order: AdminOrder) => void;
-  /** Leaves the Orders page; a covering panel is put away first. */
+  /** Leaves the Orders page. */
   onOpenPage: (path: string) => void;
   setNotice?: (message: string) => void;
 }
@@ -87,13 +76,17 @@ export function OrderDetailsContent({
   order,
   courses,
   position,
-  variant,
-  onClose,
-  step,
   onRequestRefund,
   onOpenPage,
   setNotice,
 }: OrderDetailsContentProps) {
+  const { variant, leave } = useSidePanel();
+  const openPage = (path: string) => leave(() => onOpenPage(path));
+  const requestRefund = () => {
+    // On a phone the refund dialog opens once the sheet has gone.
+    if (variant === "phone") leave(() => onRequestRefund(order));
+    else onRequestRefund(order);
+  };
   const student = order.admin.student;
   const studentName = student.name || student.username || "Student";
   const payment = order.admin.payment;
@@ -126,7 +119,7 @@ export function OrderDetailsContent({
         <button
           key="learner"
           type="button"
-          onClick={() => onOpenPage(studentPath)}
+          onClick={() => openPage(studentPath)}
           className="col-span-2 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-(--accent) text-sm font-bold text-(--on-accent) hover:opacity-90"
         >
           <User size={16} weight="bold" aria-hidden="true" />
@@ -140,7 +133,7 @@ export function OrderDetailsContent({
         <button
           key="refund"
           type="button"
-          onClick={() => onRequestRefund(order)}
+          onClick={requestRefund}
           className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-(--border) text-sm font-bold text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
         >
           <ArrowCounterClockwise size={15} weight="bold" aria-hidden="true" />
@@ -165,58 +158,31 @@ export function OrderDetailsContent({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-15 shrink-0 items-center gap-2 border-b border-(--border) px-3">
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close order"
-            title="Close (Esc)"
-            className={ghostIcon}
-          >
-            <X size={16} weight="bold" aria-hidden="true" />
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={step.onPrev}
-          disabled={!step.hasPrev}
-          aria-label="Previous order"
-          title="Previous (←)"
-          className={ghostIcon}
-        >
-          <CaretLeft size={14} weight="bold" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          onClick={step.onNext}
-          disabled={!step.hasNext}
-          aria-label="Next order"
-          title="Next (→)"
-          className={ghostIcon}
-        >
-          <CaretRight size={14} weight="bold" aria-hidden="true" />
-        </button>
-        {position && (
-          <span className="text-xs whitespace-nowrap text-(--muted) tabular-nums">
-            {position.index} of {position.total}
-          </span>
-        )}
-        <span className="ml-auto flex min-w-0 items-center gap-1">
-          <span className="truncate font-mono text-xs font-semibold text-(--text-secondary)">
-            {order.orderNumber}
-          </span>
-          <button
-            type="button"
-            onClick={() => copy(order.orderNumber, "order ID")}
-            aria-label="Copy order ID"
-            title="Copy order ID"
-            className="grid size-7 shrink-0 place-items-center rounded-md text-(--muted) hover:bg-(--hover) hover:text-(--text)"
-          >
-            <Copy size={14} aria-hidden="true" />
-          </button>
-        </span>
-      </div>
+      <SidePanelHeader
+        title={
+          position && (
+            <span className="tabular-nums">
+              {position.index} of {position.total}
+            </span>
+          )
+        }
+        actions={
+          <>
+            <span className="truncate font-mono text-xs font-semibold text-(--text-secondary)">
+              {order.orderNumber}
+            </span>
+            <button
+              type="button"
+              onClick={() => copy(order.orderNumber, "order ID")}
+              aria-label="Copy order ID"
+              title="Copy order ID"
+              className={sidePanelIconButtonClasses}
+            >
+              <Copy size={14} aria-hidden="true" />
+            </button>
+          </>
+        }
+      />
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <section className={box} aria-label="Summary">
@@ -247,7 +213,7 @@ export function OrderDetailsContent({
           {studentPath ? (
             <button
               type="button"
-              onClick={() => onOpenPage(studentPath)}
+              onClick={() => openPage(studentPath)}
               className="-m-1.5 flex w-[calc(100%+0.75rem)] items-center gap-3 rounded-lg p-1.5 text-left hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
             >
               <StudentAvatar
@@ -336,7 +302,7 @@ export function OrderDetailsContent({
                       <button
                         type="button"
                         onClick={() =>
-                          onOpenPage(`/courses/${encodeURIComponent(courseId)}`)
+                          openPage(`/courses/${encodeURIComponent(courseId)}`)
                         }
                         className="-m-1.5 flex w-[calc(100%+0.75rem)] items-center gap-3 rounded-lg p-1.5 text-left hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
                       >
@@ -421,7 +387,7 @@ export function OrderDetailsContent({
                       copy(payment.gatewayPaymentId!, "transaction ID")
                     }
                     title="Copy transaction ID"
-                    className="inline-flex max-w-full items-center gap-1 font-mono text-xs hover:text-(--accent)"
+                    className="inline-flex max-w-full items-center gap-1 font-mono text-xs hover:text-(--accent-ink,var(--accent))"
                   >
                     <span className="truncate">{payment.gatewayPaymentId}</span>
                     <Copy size={12} aria-hidden="true" className="shrink-0" />
@@ -449,9 +415,7 @@ export function OrderDetailsContent({
       </div>
 
       {footer.length > 0 && (
-        <div
-          className={`grid shrink-0 grid-cols-2 gap-2 border-t border-(--border) p-3 ${variant === "phone" ? "pb-[max(0.75rem,var(--app-inset-bottom))]" : ""}`}
-        >
+        <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-(--border) p-3">
           {footer}
         </div>
       )}

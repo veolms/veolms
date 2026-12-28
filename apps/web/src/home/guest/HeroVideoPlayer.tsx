@@ -10,6 +10,7 @@ import {
   type VideoPlayerHandle,
 } from "@veolms/video-player";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { showOriginalThumbnail } from "../../courses/courseMedia";
 import { LessonAmbientProjection } from "../../learning/player/LessonAmbientProjection";
 import {
   LessonCentralControls,
@@ -285,7 +286,14 @@ export default function HeroVideoPlayer({
   }, []);
 
   return (
-    <div ref={shellRef} className={card ? undefined : "size-full"}>
+    <div
+      ref={shellRef}
+      className={card ? undefined : "size-full"}
+      // The player draws the poster itself; an image's error does not bubble.
+      onErrorCapture={({ target }) => {
+        if (target instanceof HTMLImageElement) showOriginalThumbnail(target);
+      }}
+    >
       <VideoPlayer
         ref={setPlayerRef}
         source={source}

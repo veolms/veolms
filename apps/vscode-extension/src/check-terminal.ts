@@ -1,26 +1,34 @@
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 
 import type * as vscode from "vscode";
+
+import { runAsNode } from "@veolms/code-checker";
 
 export interface CheckTerminal {
   show(): void;
   runProgram(args: RunArgs): Promise<void>;
   write(lines: string[]): void;
   clear(): void;
+  /** Output for this lab's folder starts: a screen last used by another lab is cleared first. */
+  begin?(folder: string): void;
   /** Ctrl+C in the terminal: the run in progress should stop. */
   onInterrupt?(listener: () => void): void;
   dispose(): void;
   /** Called when the learner closes the terminal tab. */
   onClose?(listener: () => void): void;
-  /** For Task 6 to register with vscode.window.registerTerminalLinkProvider. */
+  /** What opens a clicked link; the lazy terminal (lazy-terminal.ts) finds the links and is what gets registered. */
   linkProvider(
-    folder: string,
-    files: () => string[],
-  ): vscode.TerminalLinkProvider<FileLink>;
+    current: () => TerminalLab | undefined,
+  ): Pick<vscode.TerminalLinkProvider<FileLink>, "handleTerminalLink">;
+  /** Whether this terminal is ours (a link provider sees every terminal). */
+  owns?(t: vscode.Terminal): boolean;
 }
 
-type FileLink = vscode.TerminalLink & { path: string; line: number };
+/** The lab whose checklist is on show: its folder and the files listed for it (relative). */
+export type TerminalLab = { folder: string; files: string[] };
+
+export type FileLink = vscode.TerminalLink & { path: string; line: number };
 
 interface RunArgs {
   node: string;
@@ -54,13 +62,25 @@ export function createPtyCore() {
   const interrupts: Array<() => void> = [];
   let child: ChildProcess | undefined;
   let line = ""; // typed since the last Enter, sent to the program on Enter
-  const emit = (s: string) => listeners.forEach((l) => l(s));
+  // VS Code drops what a pty says before it is opened, and a run no longer shows the terminal.
+  let held: string[] | undefined = [];
+  const emit = (s: string) =>
+    held ? void held.push(s) : listeners.forEach((l) => l(s));
   const killProgram = () => child && killTree(child);
   return {
     onData: (l: (s: string) => void) => void listeners.push(l),
+    opened() {
+      const early = held ?? [];
+      held = undefined;
+      early.forEach(emit);
+    },
     onInterrupt: (l: () => void) => void interrupts.push(l),
     write: (lines: string[]) => emit(lines.map((l) => `${l}\r\n`).join("")),
-    clear: () => emit("\u001b[2J\u001b[3J\u001b[H"),
+    clear() {
+      // Not opened yet: what is held would be wiped on arrival, so only the newest run is kept.
+      if (held) held = [];
+      emit("\u001b[2J\u001b[3J\u001b[H");
+    },
     handleInput(data: string) {
       // The pty is raw: we echo, edit the line and send it to the program on Enter.
       for (const ch of data) {
@@ -91,7 +111,12 @@ export function createPtyCore() {
       return new Promise((resolve) => {
         const c = spawn(a.node, [a.entry], {
           cwd: a.folder,
-          env: { ...process.env, PORT: String(a.port), HOST: "127.0.0.1" },
+          env: {
+            ...process.env,
+            ...runAsNode(a.node),
+            PORT: String(a.port),
+            HOST: "127.0.0.1",
+          },
           stdio: "pipe",
           detached: process.platform !== "win32",
         });
@@ -142,7 +167,29 @@ export function findLinks(text: string, files: string[]) {
   return out;
 }
 
-export function createCheckTerminal(name: string): CheckTerminal {
+/** Links for `name:line` in a terminal line: our terminal, a listed file, inside the lab's folder. */
+export function terminalLinks(
+  line: string,
+  ours: boolean,
+  current: TerminalLab | undefined,
+) {
+  if (!ours || !current) return [];
+  const inside = (name: string) => {
+    if (isAbsolute(name)) return false;
+    const r = relative(current.folder, join(current.folder, name));
+    return r !== "" && !r.startsWith("..") && !isAbsolute(r);
+  };
+  return findLinks(line, current.files.filter(inside)).map((l) => ({
+    ...l,
+    path: join(current.folder, l.path),
+  }));
+}
+
+export function createCheckTerminal(
+  name: string,
+  location?: vscode.TerminalOptions["location"],
+  iconPath?: vscode.Uri,
+): CheckTerminal {
   // Loaded here so the pure parts above run under plain node in tests.
   const vs = require("vscode") as typeof vscode;
   const core = createPtyCore();
@@ -150,9 +197,11 @@ export function createCheckTerminal(name: string): CheckTerminal {
   core.onData((s) => emitter.fire(s));
   const terminal = vs.window.createTerminal({
     name,
+    ...(location ? { location } : {}),
+    ...(iconPath ? { iconPath } : {}),
     pty: {
       onDidWrite: emitter.event,
-      open() {},
+      open: () => core.opened(),
       close: () => core.killProgram(),
       handleInput: core.handleInput,
     },
@@ -177,16 +226,10 @@ export function createCheckTerminal(name: string): CheckTerminal {
       terminal.dispose();
       emitter.dispose();
     },
-    linkProvider: (folder, files) => ({
-      provideTerminalLinks: (c) =>
-        findLinks(c.line, files()).map((l) => ({
-          ...l,
-          tooltip: "Open in editor",
-        })),
+    owns: (t) => t === terminal,
+    linkProvider: () => ({
       async handleTerminalLink(link) {
-        const doc = await vs.workspace.openTextDocument(
-          vs.Uri.file(join(folder, link.path)),
-        );
+        const doc = await vs.workspace.openTextDocument(vs.Uri.file(link.path));
         const at = new vs.Position(Math.max(0, link.line - 1), 0);
         await vs.window.showTextDocument(doc, {
           selection: new vs.Range(at, at),

@@ -15,6 +15,7 @@ import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
 import { TextBIcon as TextB } from "@phosphor-icons/react/TextB";
 import { TextItalicIcon as TextItalic } from "@phosphor-icons/react/TextItalic";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -88,6 +89,34 @@ export function CommentFormattingToolbar({
     setLinkUrl(formattingState.linkUrl);
     setLinkOpen(true);
   };
+
+  /** Shows the link box over the toolbar, and keeps it there on a scroll. */
+  const placeLinkBox = useCallback((box: HTMLDivElement | null) => {
+    const toolbar = box?.parentElement;
+    if (!box || !toolbar) return;
+    // Safari before 17 has no top layer: the box covers the toolbar instead,
+    // the one place there that nothing cuts off.
+    if (!("showPopover" in HTMLElement.prototype)) {
+      box.style.cssText = "position:absolute;inset:0;width:auto;z-index:1";
+      box.querySelector("input")?.focus({ preventScroll: true });
+      return;
+    }
+    box.showPopover();
+    const place = () => {
+      const bar = toolbar.getBoundingClientRect();
+      const above = bar.top - box.offsetHeight - 12;
+      box.style.left = `${Math.max(8, Math.min(bar.left, window.innerWidth - box.offsetWidth - 8))}px`;
+      box.style.top = `${above >= 8 ? above : bar.bottom + 12}px`;
+    };
+    place();
+    box.querySelector("input")?.focus({ preventScroll: true });
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", place);
+    };
+  }, []);
 
   const applyLink = () => {
     const href = normalizeLink(linkUrl);
@@ -180,16 +209,16 @@ export function CommentFormattingToolbar({
       onPointerCancel={cancelToolsSwipe}
     >
       {linkOpen && (
-        <form
+        // Not a form: Help and feedback is one already, and a form inside a
+        // form reloads the page, which loses the message.
+        <div
+          ref={placeLinkBox}
+          role="group"
+          // In the browser's top layer: the toolbar and the box it is in
+          // both cut off what reaches past them.
+          popover="manual"
           aria-label="Edit link"
-          className="absolute bottom-[calc(100%+0.75rem)] left-0 z-30 flex w-[min(22rem,calc(100vw-2rem))] items-center gap-1.5 rounded-xl bg-(--surface-elevated,var(--surface)) p-2 shadow-[0_16px_44px_rgba(0,0,0,0.34),0_0_0_1px_color-mix(in_srgb,var(--text)_12%,transparent)]"
-          onSubmit={(event) => {
-            event.preventDefault();
-            // Inside a form of its own (Help and feedback), the submit
-            // would otherwise send that form too.
-            event.stopPropagation();
-            applyLink();
-          }}
+          className="fixed inset-auto m-0 flex w-[min(22rem,calc(100vw-1rem))] border-0 items-center gap-1.5 rounded-xl bg-(--surface-elevated,var(--surface)) p-2 shadow-[0_16px_44px_rgba(0,0,0,0.34),0_0_0_1px_color-mix(in_srgb,var(--text)_12%,transparent)]"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
             event.preventDefault();
@@ -199,9 +228,14 @@ export function CommentFormattingToolbar({
           }}
         >
           <input
-            autoFocus
             type="text"
             inputMode="url"
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing)
+                return;
+              event.preventDefault();
+              applyLink();
+            }}
             aria-label="Link URL"
             value={linkUrl}
             placeholder="https://example.com"
@@ -218,12 +252,13 @@ export function CommentFormattingToolbar({
             </button>
           )}
           <button
-            type="submit"
+            type="button"
+            onClick={applyLink}
             className="h-9 rounded-lg bg-(--accent) px-3 text-xs font-semibold text-(--on-accent) transition-colors hover:bg-(--accent-hover) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
           >
             Apply
           </button>
-        </form>
+        </div>
       )}
 
       {leadingDivider ? (
@@ -243,7 +278,7 @@ export function CommentFormattingToolbar({
           title={toolsOpen ? "Hide formatting" : "Show formatting"}
           aria-expanded={toolsOpen}
           onClick={() => setToolsOpen((open) => !open)}
-          className="ml-0.5 grid size-8 shrink-0 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
+          className="relative tap-area ml-0.5 grid size-8 shrink-0 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
         >
           <CaretRight
             size={15}

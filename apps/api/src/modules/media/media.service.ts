@@ -24,6 +24,11 @@ import type {
 } from "@veolms/contracts";
 import { SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
 import { AppError } from "../../lib/errors.ts";
+import {
+  IMAGE_SIZE_HEAD_BYTES,
+  readImageSize,
+  type ImageSize,
+} from "../../lib/image-size.ts";
 import type { AppServices } from "../../services/index.ts";
 import { ADMIN_ROLE } from "../auth/index.ts";
 import {
@@ -49,6 +54,7 @@ import {
   parseVeoMediaPlayback,
   signVeoMediaPlaybackToken,
   type VeoMediaPlayback,
+  type VeoMediaVideo,
   veoMediaPlaybackOf,
   VeoMediaError,
   verifyVeoMediaWebhook,
@@ -74,6 +80,7 @@ import type {
   MediaConvertWebhookPayload,
   MediaConvertWebhookResponse,
 } from "./webhooks/mediaconvert-webhook.schema.ts";
+import { saveVeoMediaPoster } from "./veo-media-poster.ts";
 import type { VeoMediaWebhookPayload } from "./webhooks/veo-media-webhook.schema.ts";
 
 export interface MediaServiceOptions {
@@ -475,6 +482,21 @@ const VEO_MEDIA_ENCODING = new Set([
   "ready",
 ]);
 const VEO_MEDIA_PROGRESS_EVERY_MS = 3_000;
+/** How long a learner's page waits for the percentage before going without. */
+const VEO_MEDIA_PROGRESS_WAIT_MS = 2_000;
+
+/** A video is asked about once no event came for this long, … */
+const VEO_MEDIA_CHECK_AFTER_MS = 2 * 60_000;
+/** … for this long after its upload, … */
+const VEO_MEDIA_CHECK_FOR_MS = 7 * 24 * 60 * 60_000;
+/** … and at most this many in one pass. */
+const VEO_MEDIA_CHECK_BATCH = 50;
+
+/** The parts of a video, from an event or GET /videos/:id, that are applied. */
+type VeoMediaEventVideo = Pick<
+  VeoMediaVideo,
+  "id" | "duration" | "revision" | "folder" | "outputs"
+> & { error?: { code: string; message?: string | null } | null };
 
 /**
  * The job status a Veo Media event moves a job in `current` to; null for no
@@ -554,6 +576,9 @@ export interface VideoAssetForPlayback {
   storageKey: string | null;
   durationSeconds: number | string | null;
 }
+
+/** How far into a JPEG its size is looked for, behind its metadata. */
+const JPEG_SIZE_SEARCH_BYTES = 1024 * 1024;
 
 export function createMediaService({
   database,
@@ -1195,6 +1220,22 @@ export function createMediaService({
             if (error instanceof VeoMediaError && error.status === 404) return;
             throw veoMediaAppError(error);
           });
+      } else if (!media.upload_id) {
+        // Storage may hold the whole file although its answer was lost.
+        // Deleting a file that is not there succeeds.
+        await services.storage
+          .deleteObject(media.storage_key)
+          .catch((error: unknown) => {
+            logger?.error(
+              { err: error, mediaId, storageKey: media.storage_key },
+              "Failed to delete a cancelled upload; its row is kept",
+            );
+            throw new AppError(
+              503,
+              "STORAGE_UNAVAILABLE",
+              "The storage service could not delete the upload. Try again.",
+            );
+          });
       }
       await mediaRepo.deleteMediaAssets(database, [mediaId]);
     } else {
@@ -1238,6 +1279,42 @@ export function createMediaService({
       if (await hasAcademyPermission(database, userId, key)) return true;
     }
     return false;
+  }
+
+  /**
+   * The width and height of an uploaded PNG, JPEG or WebP, read from the
+   * file itself; null when the file is missing or is not such a picture.
+   */
+  async function readPictureSize(media: {
+    mime_type: string;
+    storage_key: string;
+  }): Promise<ImageSize | null> {
+    const type = baseMimeType(media.mime_type);
+    if (
+      type !== "image/png" &&
+      type !== "image/jpeg" &&
+      type !== "image/webp"
+    ) {
+      return null;
+    }
+    // The start is nearly always enough. A JPEG's size can stand behind more
+    // metadata than that, so one not found there is looked for further on.
+    for (const limit of [IMAGE_SIZE_HEAD_BYTES, JPEG_SIZE_SEARCH_BYTES]) {
+      const file = await services.storage.getObject(media.storage_key, {
+        range: `bytes=0-${limit - 1}`,
+      });
+      if (!file) return null;
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      for await (const chunk of file.body) {
+        chunks.push(Buffer.from(chunk));
+        bytes += chunk.length;
+        if (bytes >= limit) break;
+      }
+      const size = readImageSize(Buffer.concat(chunks), type);
+      if (size || type !== "image/jpeg" || bytes < limit) return size;
+    }
+    return null;
   }
 
   /**
@@ -1965,6 +2042,63 @@ export function createMediaService({
   }
 
   /**
+   * How far a job is: what is stored, or for a video Veo Media is encoding,
+   * its own percentage, asked for at most every few seconds and stored.
+   */
+  async function readVideoJobPercent(
+    videoId: string,
+    job: {
+      job_id: string | null;
+      job_status: string | null;
+      progress_percent: number | string | null;
+      veo_media_video_id: string | null;
+    },
+  ): Promise<number> {
+    const stored = Number(job.progress_percent ?? 0);
+    if (!veoMedia || !job.veo_media_video_id || !job.job_id) return stored;
+    if (!VEO_MEDIA_ENCODING.has(job.job_status ?? "")) {
+      veoMediaProgressAskedAt.delete(videoId);
+      return stored;
+    }
+    if (
+      Date.now() - (veoMediaProgressAskedAt.get(videoId) ?? 0) <
+      VEO_MEDIA_PROGRESS_EVERY_MS
+    ) {
+      return stored;
+    }
+    veoMediaProgressAskedAt.set(videoId, Date.now());
+    // Up to 99: only the ready webhook says every size is in.
+    const percent = await veoMedia.getProgress(job.veo_media_video_id).then(
+      ({ percent }) => Math.min(99, Math.floor(Number(percent))),
+      () => Number.NaN,
+    );
+    if (!(percent > stored)) return stored;
+    await mediaRepo.raiseVideoJobProgress(database, job.job_id, percent);
+    return percent;
+  }
+
+  /** The same for a learner's page, which a slow or failed read never holds up. */
+  async function readVideoJobPercentSoon(
+    videoId: string,
+    job: Parameters<typeof readVideoJobPercent>[1],
+  ): Promise<number> {
+    const stored = Number(job.progress_percent ?? 0);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        readVideoJobPercent(videoId, job),
+        new Promise<number>((resolve) => {
+          timer = setTimeout(resolve, VEO_MEDIA_PROGRESS_WAIT_MS, stored);
+        }),
+      ]);
+    } catch {
+      return stored;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * Fetches transcoding progress for a video asset.
    */
   async function getVideoJobProgress(
@@ -1997,31 +2131,7 @@ export function createMediaService({
     }
 
     const status = progress.job_status;
-    let progressPercent = Number(progress.progress_percent ?? 0);
-    const veoMediaVideoId = progress.veo_media_video_id;
-    if (veoMedia && veoMediaVideoId) {
-      if (!VEO_MEDIA_ENCODING.has(status)) {
-        veoMediaProgressAskedAt.delete(videoId);
-      } else if (
-        Date.now() - (veoMediaProgressAskedAt.get(videoId) ?? 0) >=
-        VEO_MEDIA_PROGRESS_EVERY_MS
-      ) {
-        veoMediaProgressAskedAt.set(videoId, Date.now());
-        // Up to 99: only the ready webhook says every size is in.
-        const percent = await veoMedia.getProgress(veoMediaVideoId).then(
-          ({ percent }) => Math.min(99, Math.floor(Number(percent))),
-          () => Number.NaN,
-        );
-        if (percent > progressPercent) {
-          await mediaRepo.raiseVideoJobProgress(
-            database,
-            progress.job_id,
-            percent,
-          );
-          progressPercent = percent;
-        }
-      }
-    }
+    const progressPercent = await readVideoJobPercent(videoId, progress);
 
     if (status === "completed" && progress.media_status !== "ready") {
       await mediaRepo.updateMediaAssetStatus(database, videoId, "ready");
@@ -2152,10 +2262,15 @@ export function createMediaService({
       // Told how far along it is, so the learner sees an estimate and not
       // just "check back later".
       const job = await mediaRepo.findVideoJobProgress(database, mediaId);
-      const percent = Math.max(
-        0,
-        Math.min(100, Math.floor(Number(job?.progress_percent ?? 0))),
-      );
+      const percent = job
+        ? Math.max(
+            0,
+            Math.min(
+              100,
+              Math.floor(await readVideoJobPercentSoon(mediaId, job)),
+            ),
+          )
+        : 0;
       throw new AppError(
         409,
         "MEDIA_NOT_READY",
@@ -2263,7 +2378,7 @@ export function createMediaService({
     if (media.type === "video") {
       try {
         thumbnailUrl = getDirectDelivery(
-          `public/thumbnails/${media.id}/original.webp`,
+          `public/thumbnails/${media.id}/1280.webp`,
         ).url;
       } catch {
         // Ignore
@@ -3429,7 +3544,7 @@ export function createMediaService({
     rawBody?: Buffer;
     body: VeoMediaWebhookPayload;
     logger?: FastifyBaseLogger;
-  }): Promise<{ success: boolean; status: string }> {
+  }): Promise<{ success: boolean; status: string; keyCheck?: string }> {
     const secret = services.config?.VEO_MEDIA_WEBHOOK_SECRET;
     const signature = headers["veolms-signature"];
     if (
@@ -3446,18 +3561,45 @@ export function createMediaService({
     }
 
     const video = body.data?.video;
-    const media = video
-      ? await mediaRepo.findMediaAssetByVeoMediaVideoId(database, video.id)
-      : undefined;
-    const job =
-      media && (await mediaRepo.findVideoJobStateByVideoId(database, media.id));
-    if (!video || !media || !job) {
+    const applied =
+      video && (await applyVeoMediaEvent(body.type, video, logger));
+    if (!applied) {
       logger?.info(
         { type: body.type, veoMediaVideoId: video?.id },
         "[veo-media-webhook] Ignoring an event for no video of ours",
       );
-      return { success: true, status: "ignored" };
+      const { VEO_MEDIA_API_KEY, STORAGE_ACCESS_KEY_ID } = services.config;
+      return {
+        success: true,
+        status: "ignored",
+        // Tells `pnpm connect:media` which video and storage keys this process
+        // runs with: the webhook secret can stay the same, so it proves nothing.
+        keyCheck: crypto
+          .createHmac("sha256", secret)
+          .update(`${VEO_MEDIA_API_KEY ?? ""}:${STORAGE_ACCESS_KEY_ID ?? ""}`)
+          .digest("hex"),
+      };
     }
+    return { success: true, status: applied.status };
+  }
+
+  /**
+   * Moves a lesson video's job and asset along for a Veo Media event, and
+   * returns the job's status and whether this changed it; null for a video
+   * that is not ours.
+   */
+  async function applyVeoMediaEvent(
+    type: string,
+    video: VeoMediaEventVideo,
+    logger?: FastifyBaseLogger,
+  ): Promise<{ status: string; moved: boolean } | null> {
+    const media = await mediaRepo.findMediaAssetByVeoMediaVideoId(
+      database,
+      video.id,
+    );
+    const job =
+      media && (await mediaRepo.findVideoJobStateByVideoId(database, media.id));
+    if (!media || !job) return null;
 
     const result = await database.transaction().execute(async (trx) => {
       const locked = await mediaRepo.lockVideoJobStateById(trx, job.id);
@@ -3466,20 +3608,24 @@ export function createMediaService({
       if (
         locked &&
         typeof video.revision === "number" &&
-        (body.type === "video.partially_ready" || body.type === "video.ready")
+        (type === "video.partially_ready" || type === "video.ready")
       ) {
         await saveVeoMediaPlayback(
           trx,
           media.id,
           veoMediaPlaybackOf({ ...video, revision: video.revision }) ?? {
             revision: video.revision,
-            final: body.type === "video.ready",
+            final: type === "video.ready",
           },
         );
       }
-      const next = locked && veoMediaJobStatus(locked.status, body.type);
+      const next = locked && veoMediaJobStatus(locked.status, type);
       if (!locked || !next) {
-        return { status: locked?.status ?? job.status, firstReady: false };
+        return {
+          status: locked?.status ?? job.status,
+          moved: false,
+          firstReady: false,
+        };
       }
       await mediaRepo.updateVideoJobStatus(trx, locked.id, {
         status: next,
@@ -3508,6 +3654,7 @@ export function createMediaService({
       }
       return {
         status: next,
+        moved: true,
         firstReady:
           (next === "ready" || next === "completed") &&
           locked.status !== "ready",
@@ -3540,7 +3687,69 @@ export function createMediaService({
         );
       }
     }
-    return { success: true, status: result.status };
+    if (
+      veoMedia &&
+      (type === "video.partially_ready" || type === "video.ready") &&
+      (result.status === "ready" || result.status === "completed")
+    ) {
+      // Not waited for: Veo Media counts an answer later than 10 s as failed.
+      // On both events, so the second one tries again what the first missed.
+      void saveVeoMediaPoster({
+        veoMedia,
+        storage: services.storage,
+        ffmpegPath: services.config.FFMPEG_PATH,
+        mediaId: media.id,
+        videoId: video.id,
+      }).catch((err: unknown) => {
+        logger?.warn(
+          { err, videoId: media.id },
+          "[veo-media-webhook] Failed to save the video's poster",
+        );
+      });
+    }
+    return { status: result.status, moved: result.moved };
+  }
+
+  /**
+   * Asks Veo Media about videos still waiting for an event, and applies what
+   * it says: an event is lost for good when this API stays unreachable for a
+   * day or its address changes. Returns how many videos moved on.
+   */
+  async function checkWaitingVeoMediaVideos({
+    logger,
+    signal,
+    now = new Date(),
+  }: {
+    logger?: FastifyBaseLogger;
+    signal?: AbortSignal;
+    now?: Date;
+  } = {}): Promise<number> {
+    if (!veoMedia) return 0;
+    const waiting = await mediaRepo.listWaitingVeoMediaVideos(database, {
+      quietSince: new Date(now.getTime() - VEO_MEDIA_CHECK_AFTER_MS),
+      createdAfter: new Date(now.getTime() - VEO_MEDIA_CHECK_FOR_MS),
+      limit: VEO_MEDIA_CHECK_BATCH,
+    });
+    let moved = 0;
+    for (const { videoId, jobStatus } of waiting) {
+      if (signal?.aborted) break;
+      try {
+        const { video } = await veoMedia.getVideo(videoId, signal);
+        const type = `video.${video.status}`;
+        if (!veoMediaJobStatus(jobStatus, type)) continue;
+        const applied = await applyVeoMediaEvent(type, video, logger);
+        if (applied?.moved) moved += 1;
+      } catch (error) {
+        if (signal?.aborted) break;
+        logger?.warn(
+          { err: error, veoMediaVideoId: videoId },
+          "Could not check a video at Veo Media",
+        );
+        // Not an answer about this video: Veo Media is down, so are the rest.
+        if (!(error instanceof VeoMediaError)) break;
+      }
+    }
+    return moved;
   }
 
   /**
@@ -3633,6 +3842,7 @@ export function createMediaService({
     cancelTranscodeJob,
     getMediaAsset,
     getMediaAssets,
+    readPictureSize,
     getImageVariantManifest,
     getMediaSource,
     getVideoJobProgress,
@@ -3646,6 +3856,7 @@ export function createMediaService({
     getImageVariantStream,
     handleMediaConvertWebhook,
     handleVeoMediaWebhook,
+    checkWaitingVeoMediaVideos,
   };
 }
 

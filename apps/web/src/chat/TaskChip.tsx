@@ -3,6 +3,8 @@ import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircl
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
+import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
+import { UserMinusIcon as UserMinus } from "@phosphor-icons/react/UserMinus";
 import type { ChatTask, ChatTaskStatus } from "@veolms/contracts";
 
 import {
@@ -13,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { cn } from "../lib/utils";
+import { useCapabilities } from "../services/authorization";
 import { ChatAvatar } from "./ChatAvatar";
 import {
   TASK_STATUSES,
@@ -29,19 +32,24 @@ export const STATUS_ICON = {
 
 /**
  * A task's chip on its message: its status, who has it and when it is due
- * (red once late). A tap opens the menu: move it, open it, forward it.
+ * (red once late). A tap opens the menu: move it, edit it, open it, forward
+ * it, or take it off whoever has it.
  */
 export function TaskChip({
   task,
   onStatus,
   onOpen,
   onForward,
+  onEdit,
+  onUnassign,
   className,
 }: {
   task: ChatTask;
   onStatus: (status: ChatTaskStatus) => void;
   onOpen: () => void;
   onForward: () => void;
+  onEdit: () => void;
+  onUnassign: () => void;
   className?: string | undefined;
 }) {
   const Icon = STATUS_ICON[task.status];
@@ -95,13 +103,31 @@ export function TaskChip({
           );
         })}
         <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={onEdit}>
+          <PencilSimple size={18} aria-hidden="true" /> Edit task
+        </DropdownMenuItem>
         <DropdownMenuItem dismissBeforeClick onClick={onOpen}>
           <ArrowSquareOut size={18} aria-hidden="true" /> Open task
         </DropdownMenuItem>
         <DropdownMenuItem onClick={onForward}>
           <ArrowBendUpRight size={18} aria-hidden="true" /> Forward task
         </DropdownMenuItem>
+        {task.assignee ? <UnassignItem onClick={onUnassign} /> : null}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * Only for task managers, as the server allows. Its own component, so that
+ * the permission is read when a menu opens and not by every chip in a chat.
+ */
+function UnassignItem({ onClick }: { onClick: () => void }) {
+  const capabilities = useCapabilities();
+  if (!capabilities.can("tasks.manage")) return null;
+  return (
+    <DropdownMenuItem onClick={onClick}>
+      <UserMinus size={18} aria-hidden="true" /> Unassign
+    </DropdownMenuItem>
   );
 }

@@ -75,9 +75,9 @@ export async function findMediaAssetSummaryById(
  * which makes it publicly deliverable.
  *
  * The asset's own type has to match the slot: only an image counts as a
- * thumbnail or banner and only a video as a trailer. Matching on the id alone meant
- * any asset that ended up in `thumbnail_media_id` — a paid lesson's source
- * file, a private document — was served to anonymous callers.
+ * thumbnail, banner or cover art and only a video as a trailer. Matching on
+ * the id alone meant any asset that ended up in `thumbnail_media_id` — a paid
+ * lesson's source file, a private document — was served to anonymous callers.
  */
 export async function isMediaAttachedToPublishedCourse(
   database: Kysely<Database>,
@@ -125,6 +125,10 @@ async function listCourseIdsShowingMedia(
         ]),
         eb.and([eb("c.trailer_media_id", "=", mediaId), assetOfType("video")]),
         eb.and([eb("c.banner_media_id", "=", mediaId), assetOfType("image")]),
+        eb.and([
+          eb("c.cover_art_media_id", "=", mediaId),
+          assetOfType("image"),
+        ]),
       ]);
     })
     .execute();
@@ -167,6 +171,27 @@ export async function deleteMediaAssets(
     .deleteFrom("media_assets")
     .where("id", "in", mediaIds)
     .execute();
+}
+
+/** Whether an asset other than these has its file, or a size of it, in this folder. */
+export async function hasOtherMediaUnder(
+  database: DatabaseExecutor,
+  folder: string,
+  excludedIds: string[],
+) {
+  const row = await database
+    .selectFrom("media_assets")
+    .select("id")
+    .where("id", "not in", excludedIds)
+    .where((eb) =>
+      eb.or([
+        eb("storage_key", "like", `${folder}%`),
+        eb(sql<string>`metadata::text`, "like", `%${folder}%`),
+      ]),
+    )
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
 }
 
 export async function insertMediaAsset(
@@ -216,6 +241,37 @@ export async function findMediaAssetByVeoMediaVideoId(
     .select(["id", "status", "storage_key", "duration_seconds"])
     .where("veo_media_video_id", "=", veoMediaVideoId)
     .executeTakeFirst();
+}
+
+/**
+ * Videos at Veo Media whose job is not finished and has not changed since
+ * `quietSince`. In random order, so ones that never finish cannot keep the
+ * others out of the batch.
+ */
+export async function listWaitingVeoMediaVideos(
+  database: Kysely<Database>,
+  options: { quietSince: Date; createdAfter: Date; limit: number },
+) {
+  return await database
+    .selectFrom("video_jobs")
+    .innerJoin("media_assets", "media_assets.id", "video_jobs.video_id")
+    .select([
+      "media_assets.veo_media_video_id as videoId",
+      "video_jobs.status as jobStatus",
+    ])
+    .where("media_assets.veo_media_video_id", "is not", null)
+    .where("video_jobs.status", "in", [
+      "queued",
+      "provisioning",
+      "processing",
+      "ready",
+    ])
+    .where("video_jobs.updated_at", "<", options.quietSince)
+    .where("video_jobs.created_at", ">", options.createdAfter)
+    .orderBy(sql`random()`)
+    .limit(options.limit)
+    .$narrowType<{ videoId: string }>()
+    .execute();
 }
 
 /** Where an asset's Veo Media video plays from, locked until the transaction ends. */
@@ -390,12 +446,17 @@ export async function insertVideoJob(
     .values({
       status: "queued",
       ...rest,
+      // The time left is worked out from here (processing-estimate.ts).
+      ...(rest.status === "processing" ? { started_at: new Date() } : {}),
       video_metadata: video_metadata
         ? JSON.stringify(video_metadata)
         : undefined,
     })
     .execute();
 }
+
+/** Keeps a job's first start, or makes it now. */
+const startedByNow = () => sql<Date>`coalesce(started_at, ${new Date()})`;
 
 export async function updateVideoJobStatus(
   database: Kysely<Database>,
@@ -411,6 +472,9 @@ export async function updateVideoJobStatus(
     .updateTable("video_jobs")
     .set({
       ...values,
+      ...(values.status === "processing" ? { started_at: startedByNow() } : {}),
+      // Queued again: its next run is timed from its own start.
+      ...(values.status === "queued" ? { started_at: null } : {}),
       updated_at: new Date(),
     })
     .where("id", "=", jobId)
@@ -431,6 +495,7 @@ export async function markVideoJobProcessing(
     .set({
       status: sql<VideoJobStatus>`case when status = 'ready' then 'ready' else 'processing' end`,
       progress_percent: progressPercent,
+      started_at: startedByNow(),
       error_message: null,
       updated_at: new Date(),
     })

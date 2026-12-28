@@ -26,9 +26,12 @@ export function getNavigationMatch(
     // this session, so their tab URLs are still the menu's destination rather
     // than a detail page that should inherit the previously selected section.
     // (Platform's tabs used to keep the section navigated from lit: arriving
-    // from Coupons left Coupons highlighted on the Platform page.)
+    // from Coupons left Coupons highlighted on the Platform page.) An open
+    // chat is Chats too, wherever it was opened from.
     const isMenuTab =
-      (itemPath === "/discussions" || itemPath === "/platform") &&
+      (itemPath === "/discussions" ||
+        itemPath === "/platform" ||
+        itemPath === "/chat") &&
       path.startsWith(`${itemPath}/`);
     const exact = path === itemPath || isMenuTab;
     const isChild =
@@ -70,6 +73,11 @@ export function resolveActiveRouteSection(input: {
    * the first one, Home, until the user arrived.
    */
   menuKnown?: boolean;
+  /**
+   * A plugin's page: it lights its own menu entry, or nothing. Neither the
+   * section navigated from nor the first entry stands in for it.
+   */
+  ownEntryOnly?: boolean;
 }): string | undefined {
   const {
     routeSection,
@@ -77,8 +85,10 @@ export function resolveActiveRouteSection(input: {
     navigationMatch,
     navigationItems,
     menuKnown = true,
+    ownEntryOnly = false,
   } = input;
   if (routeSection === NOT_FOUND_SECTION) return NOT_FOUND_SECTION;
+  if (ownEntryOnly) return navigationMatch?.label;
   if (originSection !== undefined) return originSection;
   return (
     navigationMatch?.label ??

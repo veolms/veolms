@@ -114,7 +114,7 @@ export function createHomeHeroVideoService({
           // The transcoder (or the import) captures this frame.
           poster: {
             url: storage.getCdnObjectUrl(
-              `public/thumbnails/${asset.id}/original.webp`,
+              `public/thumbnails/${asset.id}/1280.webp`,
             ),
           },
         };

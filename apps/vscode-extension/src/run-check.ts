@@ -1,4 +1,5 @@
 import { createServer } from "node:net";
+import { join } from "node:path";
 
 import {
   runChecks as realRunChecks,
@@ -22,15 +23,23 @@ import {
   type Attempts,
 } from "./attempts.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
+import type { TerminalLab } from "./check-terminal.ts";
 import { formatChecklist, verdictLines } from "./checklist.ts";
 import { FLAVOUR } from "./flavour.ts";
-import type { LabState } from "./lab-state.ts";
-import { loadSuite, type SuiteStore } from "./lab-suite.ts";
+import { isFor, type LabState } from "./lab-state.ts";
+import type { RunStopped } from "./lab-run.ts";
+import { loadSuite, pickKnown, type SuiteStore } from "./lab-suite.ts";
 import type { Outbox } from "./outbox.ts";
+import { functionLine } from "./jump-target.ts";
 
 export type RunState =
   | { phase: "idle" }
   | { phase: "running"; done: number; total: number }
+  | {
+      phase: "stopped";
+      message: string;
+      link?: { label: string; url: string };
+    }
   | {
       phase: "finished";
       attempt: Attempt;
@@ -41,7 +50,13 @@ export type RunState =
       /** Where the lab lives and what shows of hidden checks, for results shown beside the code. */
       folder: string;
       entry: string;
+      /** The lab's own files (editable and read-only), relative. */
+      files: string[];
+      /** 1-based line of the entry function (function labs). */
+      entryLine?: number;
       showHiddenInputs: boolean;
+      /** The learner's `node -v`, when known. */
+      localNode?: string;
     };
 
 /** The shape of vscode.Event, without importing vscode. */
@@ -69,11 +84,20 @@ export interface RunCheckDeps {
   nodeVersion?(node: string): Promise<string>;
   suites: SuiteStore;
   terminal: CheckTerminal;
+  /** A checklist is about to be written for this lab: its terminal links belong to it. */
+  showing?(lab: TerminalLab): void;
   harness: string;
   nodePath(): Promise<string>;
+  /** The lab a run is for comes into view. */
+  reveal(entryFile: string): Promise<void>;
   saveFiles(folder: string): Promise<void>;
   readFiles(folder: string, lab: LabState): Promise<CodingFile[]>;
-  statusBar: { text: string; show(): void; hide?(): void };
+  statusBar: {
+    text: string;
+    show(): void;
+    hide?(): void;
+    dropPage?(): void;
+  };
   /** Tells the course list how the lab did. */
   reportResult?(lab: LabState, passed: number, total: number): void;
   /** Takes back what the course list was told: the lab has no result to show. */
@@ -81,9 +105,11 @@ export interface RunCheckDeps {
   /** Replaceable in tests. */
   runChecks?: typeof realRunChecks;
   freePort?(): Promise<number>;
+  /** Just before a node lab's program starts: the learner's own server must not be running. */
+  beforeProgram?(): void;
 }
 
-const PROGRAM_MS = 1500;
+export const PROGRAM_MS = 1500;
 const POLL_MS = 10_000;
 const POLL_FOR_MS = 120_000;
 
@@ -96,7 +122,7 @@ const timersOf = {
   },
 };
 
-function freePort(): Promise<number> {
+export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();
     server.once("error", reject);
@@ -113,12 +139,19 @@ export function uuidv7(now = Date.now()): string {
   return `${ms.slice(0, 8)}-${ms.slice(8)}-7${crypto.randomUUID().slice(15)}`;
 }
 
-const failing = (n: number) => `✗ ${n} ${n === 1 ? "check" : "checks"} failing`;
+const failing = (n: number) =>
+  `$(error) ${n} ${n === 1 ? "check" : "checks"} failing`;
 
 export function createRunCheck(deps: RunCheckDeps) {
   const listeners = new Set<Parameters<StateEvent>[0]>();
   const emit = (labKey: string, state: RunState) =>
     listeners.forEach((l) => l({ labKey, state }));
+  // Labs showing why their run stopped: that too leaves with the account.
+  const stops = new Set<string>();
+  const stop = (labKey: string, message: string, link?: RunStopped["link"]) => {
+    stops.add(labKey);
+    emit(labKey, { phase: "stopped", message, ...(link && { link }) });
+  };
   const check = deps.runChecks ?? realRunChecks;
   let current: AbortController | undefined;
   // The newest run of each lab, so an older run never ends a newer run's state.
@@ -153,15 +186,17 @@ export function createRunCheck(deps: RunCheckDeps) {
   >();
   // Who was signed in to a site when its results were last made, so another account never sees them.
   const viewers = new Map<string, string | undefined>();
-  let nodeVersion: string | undefined;
-  /** Asked once per session; a failed `node -v` is not kept, so the next run asks again. */
+  const nodeVersions = new Map<string, string>();
+  /** Asked once per session for each Node.js used; a failed `node -v` is not kept, so the next run asks again. */
   const learnersNode = async (node: string) => {
-    if (nodeVersion !== undefined) return nodeVersion;
+    const known = nodeVersions.get(node);
+    if (known !== undefined) return known;
     try {
       const v = (
         await (deps.nodeVersion?.(node) ?? Promise.resolve(process.version))
       ).trim();
-      return (nodeVersion = v);
+      nodeVersions.set(node, v);
+      return v;
     } catch {
       return "";
     }
@@ -175,6 +210,7 @@ export function createRunCheck(deps: RunCheckDeps) {
   /** Seals what has a key now and queues it, then sends what is due. */
   async function flush(): Promise<void> {
     const queued: Array<[string, string, string]> = [];
+    let failed: unknown;
     for (const id of [...unsealed.keys()]) {
       // Read again, not from the list taken above: another flush may have queued it meanwhile.
       const u = unsealed.get(id);
@@ -183,14 +219,34 @@ export function createRunCheck(deps: RunCheckDeps) {
       try {
         const key = await deps.sealingKey(u.site);
         if (!key) continue;
-        await deps.outbox.add(
-          u.labKey,
-          u.site,
-          u.plain.assignmentId,
-          id,
-          sealAttempt(u.plain, key),
-          u.author,
-        );
+        // Another window may have sent it meanwhile: the history says so once the answer is recorded.
+        // A history that cannot be read is no reason to hold it back: it is sent as made.
+        const stored = (
+          await deps.attempts.list(u.labKey, u.author).catch(() => [])
+        ).find((a) => a.attemptId === id);
+        if (stored && stored.status !== "waiting") {
+          unsealed.delete(id);
+          // This window may still show the attempt as waiting: show what is stored, and wait for a verdict that is still to come.
+          if (await isCurrent(u.labKey, u.author)) {
+            show(u.labKey, stored);
+            if (stored.status === "checking") poll(u.labKey, id, u.author);
+          }
+          continue;
+        }
+        try {
+          await deps.outbox.add(
+            u.labKey,
+            u.site,
+            u.plain.assignmentId,
+            id,
+            sealAttempt(u.plain, key),
+            u.author,
+          );
+        } catch (error) {
+          // Not queued (another window is queuing it, or the disk said no): it stays here for the next flush, the others go on, and the first failure is thrown at the end.
+          failed ??= error;
+          continue;
+        }
         unsealed.delete(id);
         queued.push([u.labKey, id, u.author]);
       } finally {
@@ -215,6 +271,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           if (unanswered.has(id)) poll(labKey, id);
         }
       }
+    if (failed) throw failed;
   }
 
   /** Shows what is known of a lab's newest attempt: course list, status bar, terminal, strip. */
@@ -255,11 +312,15 @@ export function createRunCheck(deps: RunCheckDeps) {
           : bad > 0
             ? failing(bad)
             : status === "confirmed" && server
-              ? `✓ ${server.passed} of ${server.total}`
+              ? "$(pass-filled) Passed"
               : undefined,
       );
       if (entry.printed !== status) {
         entry.printed = status;
+        deps.showing?.({
+          folder: state.folder,
+          files: Object.keys(state.attempt.files),
+        });
         deps.terminal.write(
           verdictLines({
             status,
@@ -278,7 +339,8 @@ export function createRunCheck(deps: RunCheckDeps) {
   }
 
   /** What is stored of an attempt, shown: by the run in memory when it is that attempt's, else by the strip. */
-  function show(labKey: string, stored: Attempt): void {
+  /** True when it redrew the strip itself (no run of this attempt in memory). */
+  function show(labKey: string, stored: Attempt): boolean {
     if (stored.status !== "waiting" && stored.status !== "checking")
       unanswered.delete(stored.attemptId!);
     const entry = shown.get(labKey);
@@ -289,7 +351,10 @@ export function createRunCheck(deps: RunCheckDeps) {
         server: stored.server,
       };
       present(labKey);
-    } else deps.refreshStrip?.(labKey); // no run of this attempt in memory (after a reload)
+      return false;
+    }
+    deps.refreshStrip?.(labKey); // no run of this attempt in memory (after a reload)
+    return true;
   }
 
   /** The server's answer to an attempt: kept on disk, then shown from what the store kept. One mapping for every way it arrives. */
@@ -302,7 +367,7 @@ export function createRunCheck(deps: RunCheckDeps) {
   ): Promise<boolean> {
     const tests = (await deps.suites.read(labKey).catch(() => undefined))
       ?.tests;
-    const { status, server } = answerToStatus(response, tests);
+    const { status, server, state } = answerToStatus(response, tests);
     // A verdict already in is never taken back by a late "still checking": the store decides.
     const stored = await deps.attempts.setStatus(
       labKey,
@@ -311,18 +376,36 @@ export function createRunCheck(deps: RunCheckDeps) {
       server,
       author,
     );
+    // Kept under the attempt's author, never whoever is signed in by the time this runs.
+    if (state) {
+      // Every caller names the author; with none, whose counts these are is unknown, so none are kept.
+      if (author)
+        await deps.suites
+          .writeState(author, labKey, pickKnown(state))
+          .catch(() => {});
+    }
     // False: no record of that attempt (e.g. it was dropped), so nothing took the answer.
-    if (!stored) return false;
+    if (!stored) {
+      if (state && (await isCurrent(labKey, author)))
+        deps.refreshStrip?.(labKey);
+      return false;
+    }
     // Kept for its author; the screen and the asking are for whoever is signed in now.
     if (!(await isCurrent(labKey, author))) return true;
-    show(labKey, stored);
+    // The hints and the answer button follow the counts, so the strip redraws.
+    if (!show(labKey, stored) && state) deps.refreshStrip?.(labKey);
     if (stored.status === "checking") poll(labKey, attemptId);
     return true;
   }
 
-  const isChecking = async (labKey: string, attemptId: string) =>
-    (await deps.attempts.list(labKey)).find((a) => a.attemptId === attemptId)
-      ?.status === "checking";
+  const isChecking = async (
+    labKey: string,
+    attemptId: string,
+    owner?: string,
+  ) =>
+    (await deps.attempts.list(labKey, owner)).find(
+      (a) => a.attemptId === attemptId,
+    )?.status === "checking";
 
   // Attempts whose last ask failed: a live stream does not excuse them from being asked again.
   const unanswered = new Set<string>();
@@ -330,11 +413,13 @@ export function createRunCheck(deps: RunCheckDeps) {
   async function refreshAttempt(
     labKey: string,
     attemptId: string,
+    /** The account the attempt belongs to; left out: whoever is signed in. A request for another account's attempt is refused by the API, not sent as the next learner. */
+    owner?: string,
   ): Promise<void> {
     const at = labKey.indexOf("|");
     const site = labKey.slice(0, at);
     // Asked for with this account's token and filed under it, whoever signs in meanwhile.
-    const who = await deps.api.account(site);
+    const who = owner ?? (await deps.api.account(site));
     let response: SubmitCodingResponse;
     try {
       response = await deps.api.get(
@@ -346,12 +431,12 @@ export function createRunCheck(deps: RunCheckDeps) {
     } catch {
       // Remembered while the attempt is waiting or checking (the verdict can come by the stream
       // before the send's own answer); poll() forgets it when it stops.
-      const status = (await deps.attempts.list(labKey)).find(
+      const status = (await deps.attempts.list(labKey, owner)).find(
         (a) => a.attemptId === attemptId,
       )?.status;
       if (status === "checking") {
         unanswered.add(attemptId);
-        poll(labKey, attemptId);
+        poll(labKey, attemptId, owner);
       } else if (status === "waiting") unanswered.add(attemptId);
       else unanswered.delete(attemptId);
       return;
@@ -362,7 +447,7 @@ export function createRunCheck(deps: RunCheckDeps) {
 
   const polling = new Set<string>();
   /** Asks every 10 s for 2 min (not while a live stream of the site covers it); the attempt stays `checking` after that. */
-  function poll(labKey: string, attemptId: string): void {
+  function poll(labKey: string, attemptId: string, owner?: string): void {
     if (polling.has(attemptId)) return;
     polling.add(attemptId);
     let waited = 0;
@@ -377,8 +462,11 @@ export function createRunCheck(deps: RunCheckDeps) {
           !deps.streamLive?.(labKey.slice(0, labKey.indexOf("|"))) ||
           unanswered.has(attemptId)
         )
-          await refreshAttempt(labKey, attemptId);
-        if ((await isChecking(labKey, attemptId)) && waited < POLL_FOR_MS)
+          await refreshAttempt(labKey, attemptId, owner);
+        if (
+          (await isChecking(labKey, attemptId, owner)) &&
+          waited < POLL_FOR_MS
+        )
           timers.setTimeout(tick, POLL_MS);
         else done();
       })().catch(done);
@@ -401,6 +489,8 @@ export function createRunCheck(deps: RunCheckDeps) {
       // Who made it, fixed now: every write below goes to this account's log, and it is
       // only ever sent with this account's token, whoever signs in while the run goes on.
       const author = await deps.api.account(lab.site);
+      // Another account's folder is never run: its code would count as this one's attempt.
+      if (!isFor(lab, author)) return;
       // The run's own baseline, so a sign-in during the site's first run is noticed too.
       if (viewers.has(lab.site) && viewers.get(lab.site) !== author)
         forget(lab.site, author, labKey); // an earlier account's results are still on show
@@ -414,7 +504,8 @@ export function createRunCheck(deps: RunCheckDeps) {
         update();
         return true;
       };
-      deps.terminal.show();
+      // A lab that cannot be brought into view is still checked.
+      await deps.reveal(join(folder, lab.entry)).catch(() => {});
       await deps.saveFiles(folder);
       if (signal.aborted) return;
       let suite;
@@ -426,9 +517,11 @@ export function createRunCheck(deps: RunCheckDeps) {
         );
       } catch (error) {
         if (signal.aborted) return;
+        const { message } = error as Error;
         await display(() => {
           deps.terminal.clear();
-          say((error as Error).message);
+          say(message);
+          stop(labKey, message);
         });
         return;
       }
@@ -439,9 +532,11 @@ export function createRunCheck(deps: RunCheckDeps) {
         node = await deps.nodePath();
       } catch (error) {
         if (signal.aborted) return;
+        const { message, link } = error as RunStopped;
         await display(() => {
           deps.terminal.clear();
-          say((error as Error).message);
+          say(message);
+          stop(labKey, message, link);
         });
         return;
       }
@@ -452,6 +547,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           : suite.tests.tests.length;
       // A run that lost the screen meanwhile still runs and is saved, but starts no display.
       await display(() => {
+        deps.terminal.begin?.(folder);
         deps.terminal.clear();
         deps.statusBar.text = "Checking…";
         deps.statusBar.show();
@@ -460,7 +556,8 @@ export function createRunCheck(deps: RunCheckDeps) {
         emit(labKey, { phase: "running", done: 0, total });
       });
       if (signal.aborted) return;
-      if (suite.kind === "node")
+      if (suite.kind === "node") {
+        deps.beforeProgram?.();
         await deps.terminal.runProgram({
           node,
           folder,
@@ -469,6 +566,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           waitMs: PROGRAM_MS,
           signal,
         });
+      }
       if (signal.aborted) return;
       let done = 0;
       const report = await check(
@@ -494,9 +592,11 @@ export function createRunCheck(deps: RunCheckDeps) {
       if (signal.aborted) return;
       if (report.error && report.results.length === 0) {
         await display(() => {
-          deps.statusBar.text = "✗ Could not run the checks";
+          deps.statusBar.text = "$(error) Could not run the checks";
           keepBar = true;
           say(report.error!);
+          stop(labKey, report.error!);
+          finished = true; // the reason stays: it is not replaced by "idle"
         });
         return;
       }
@@ -513,16 +613,26 @@ export function createRunCheck(deps: RunCheckDeps) {
       );
       // A newer run took over while this one was being recorded: the attempt stays in the
       // history and is still sent, but the bar and the terminal are the newer run's.
+      const listed = [...files, ...suite.readOnlyFiles].map((f) => f.path);
+      const entryLine =
+        suite.kind === "function" && suite.entry.name
+          ? functionLine(
+              files.find((f) => f.path === lab.entry)?.content ?? "",
+              suite.entry.name,
+            )
+          : undefined;
       if (current === mine)
         await display(() => {
           // Until the server has answered, the bar says so; present() replaces it.
           setBar(`$(sync~spin) Checking on ${name}`);
+          deps.showing?.({ folder, files: listed });
           say(
             ...formatChecklist({
               attempt: attempt.n,
               report,
-              files: files.map((f) => f.path),
+              files: listed,
               showHiddenInputs: suite.settings.showHiddenInputs,
+              jump: { entry: lab.entry, entryLine },
             }),
           );
         });
@@ -582,7 +692,10 @@ export function createRunCheck(deps: RunCheckDeps) {
             server: stored?.server,
             folder,
             entry: lab.entry,
+            files: listed,
+            entryLine,
             showHiddenInputs: suite.settings.showHiddenInputs,
+            localNode,
           },
         });
         present(labKey, true);
@@ -600,6 +713,7 @@ export function createRunCheck(deps: RunCheckDeps) {
       // A run that ended with no result must not leave another lab's result on show.
       if (newest && !finished && !keepBar) {
         deps.statusBar.hide?.();
+        deps.statusBar.dropPage?.();
         barLab = undefined;
       }
     }
@@ -622,6 +736,11 @@ export function createRunCheck(deps: RunCheckDeps) {
         owners.delete(labKey);
         emit(labKey, { phase: "idle" });
       }
+    for (const labKey of [...stops])
+      if (mine(labKey)) {
+        stops.delete(labKey);
+        emit(labKey, { phase: "idle" });
+      }
     for (const [labKey, entry] of [...shown])
       if (mine(labKey)) {
         shown.delete(labKey);
@@ -635,6 +754,62 @@ export function createRunCheck(deps: RunCheckDeps) {
     }
   }
 
+  /** Waiting attempts of `author` in a lab that no run in this window is holding: no sealed copy is on its way. */
+  async function waitingLost(labKey: string, author: string) {
+    return (await deps.attempts.list(labKey, author)).filter(
+      (a) =>
+        a.attemptId &&
+        a.status === "waiting" &&
+        !unsealed.has(a.attemptId) &&
+        !making.has(a.attemptId) &&
+        !sealing.has(a.attemptId),
+    );
+  }
+
+  /**
+   * The labs where the account signed in to their site has an attempt still waiting or
+   * checking, from the store's index: found without the lab folder being open, and never
+   * another account's.
+   */
+  async function ownWaitingLabs() {
+    const own = new Map<string, string>();
+    for (const { labKey, account } of await deps.attempts.waiting())
+      if (
+        (await deps.api.account(labKey.slice(0, labKey.indexOf("|")))) ===
+        account
+      )
+        own.set(labKey, account);
+    return [...own].map(([labKey, author]) => ({ labKey, author }));
+  }
+
+  /**
+   * `work` for every lab the index names. One lab that fails (an unreadable log) never
+   * stops the labs after it; the first failure is thrown once all were tried, for the caller to log.
+   */
+  async function forEachOwnLab(
+    work: (labKey: string, author: string) => Promise<void>,
+    /** Gets each lab key once its work succeeded; a lab in it is skipped. */
+    done = new Set<string>(),
+  ): Promise<void> {
+    let failed: unknown;
+    for (const { labKey, author } of await ownWaitingLabs())
+      try {
+        if (done.has(labKey)) continue;
+        await work(labKey, author);
+        done.add(labKey);
+      } catch (error) {
+        failed ??= error;
+      }
+    if (failed) throw failed;
+  }
+
+  /** `rebuild` for every lab the index names, so nothing waits for its folder to be opened. */
+  const rebuildAll = () => forEachOwnLab((labKey) => rebuild(labKey));
+
+  /** `reask` for every lab the index names: an accepted attempt whose verdict was missed is found without its folder. */
+  const reaskAll = (done?: Set<string>) =>
+    forEachOwnLab((labKey, author) => reask(labKey, author), done);
+
   /**
    * After a reload: attempts of the signed-in account that are still waiting but have no
    * sealed copy anywhere (the site could not be reached and had no key when they were made)
@@ -646,16 +821,8 @@ export function createRunCheck(deps: RunCheckDeps) {
     const assignmentId = labKey.slice(labKey.indexOf("|") + 1);
     const author = await deps.api.account(site);
     if (!author) return;
-    for (const a of await deps.attempts.list(labKey, author)) {
-      const id = a.attemptId;
-      if (
-        !id ||
-        a.status !== "waiting" ||
-        unsealed.has(id) ||
-        making.has(id) ||
-        sealing.has(id)
-      )
-        continue;
+    for (const a of await waitingLost(labKey, author)) {
+      const id = a.attemptId!;
       // Claimed for the whole rebuild, so two recoveries never both queue it.
       making.add(id);
       try {
@@ -698,11 +865,12 @@ export function createRunCheck(deps: RunCheckDeps) {
   }
 
   /** Attempts still checking from before (a reloaded window, a dropped stream): ask once, then keep asking. */
-  async function reask(labKey: string): Promise<void> {
-    for (const a of await deps.attempts.list(labKey))
+  async function reask(labKey: string, owner?: string): Promise<void> {
+    for (const a of await deps.attempts.list(labKey, owner))
       if (a.status === "checking" && a.attemptId) {
-        await refreshAttempt(labKey, a.attemptId);
-        if (await isChecking(labKey, a.attemptId)) poll(labKey, a.attemptId);
+        await refreshAttempt(labKey, a.attemptId, owner);
+        if (await isChecking(labKey, a.attemptId, owner))
+          poll(labKey, a.attemptId, owner);
       }
   }
 
@@ -710,11 +878,18 @@ export function createRunCheck(deps: RunCheckDeps) {
     run,
     flush,
     rebuild,
+    rebuildAll,
     reask,
+    reaskAll,
     accountChanged,
-    /** Attempts still to be sent: sealed and queued, or waiting for a key. */
+    /** Attempts still to be sent: sealed and queued, or waiting for a key (also ones a reload lost the unsealed copy of). */
     async pending() {
-      return unsealed.size + (await deps.outbox.pending());
+      let lost = 0;
+      // A lab whose log cannot be read adds nothing here, and must not stop the timed retry of the rest.
+      for (const { labKey, author } of await ownWaitingLabs())
+        for (const a of await waitingLost(labKey, author).catch(() => []))
+          if (!(await deps.outbox.has(a.attemptId!))) lost++;
+      return unsealed.size + (await deps.outbox.pending()) + lost;
     },
     /** The learner moved to this lab: the status bar keeps only its own result. */
     showStatusFor(labKey: string) {

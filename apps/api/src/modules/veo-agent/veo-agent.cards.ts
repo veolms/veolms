@@ -34,6 +34,8 @@ export interface StoredTask {
   withFiles: boolean;
   /** Files on the message (they come along when it is the first item). */
   attachmentCount: number;
+  /** A voice message whose words these are, sent after the files. */
+  voiceSeq?: number;
 }
 
 export interface StoredTicket {
@@ -46,6 +48,8 @@ export interface StoredTicket {
   unsure: Array<"category" | "priority">;
   duplicate: VeoAgentDuplicate | null;
   attachmentCount: number;
+  /** A voice message whose words these are, sent after the files. */
+  voiceSeq?: number;
   /** Set after it is made: who took it and why (team members see it). */
   routing: { name: string; reason: string } | null;
 }
@@ -67,6 +71,8 @@ export interface StoredAsk {
     | "recipient"
     | "recipient_name"
     | "message_text";
+  /** A voice message whose words these are, sent after the files. */
+  voiceSeq?: number;
   /** A message still being put together. */
   message?: { to: TaskPerson | null; text: string };
   /** The item's words (the message, or this bullet of it). */
@@ -142,9 +148,15 @@ export function presentCard(
       title: draft.title,
       content: draft.content,
       attachmentCount: draft.attachmentCount,
-      unsure: draft.unsure.filter((one) => viewer.isTeam || one !== "priority"),
+      unsure: draft.unsure.filter(
+        (one) =>
+          one !== "priority" ||
+          (viewer.isTeam && draft.ticketKind === "problem"),
+      ),
       duplicate: draft.duplicate,
-      priority: viewer.isTeam ? draft.priority : null,
+      // Feedback has no priority.
+      priority:
+        viewer.isTeam && draft.ticketKind === "problem" ? draft.priority : null,
       routing: viewer.isTeam ? draft.routing : null,
     };
   }

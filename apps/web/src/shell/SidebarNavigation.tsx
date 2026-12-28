@@ -17,6 +17,7 @@ import {
   type NavigationItem,
 } from "./navigation";
 import { leavesClickToBrowser, navigationHref } from "./navigationLink";
+import { useMenuAddress } from "../routing/sectionReturn";
 import type { NavigationItemWithMetadata } from "./navigation";
 import type { SidebarPreferences } from "../settings/settingsPreferences";
 import { SIDEBAR_NAV_ITEM_SQUIRCLE_CLASS } from "./academyShellClasses";
@@ -86,6 +87,7 @@ export function SidebarNavigation({
   renderedSidebarWidth,
   sharesRoomBelow = false,
 }: SidebarNavigationProps) {
+  const menuAddress = useMenuAddress();
   const liveEventCount = useLiveEventCount();
   // The menu item a page was opened from is lit by the document's head
   // before the page runs (see routing/navigationOriginEarlyState.ts), by
@@ -170,7 +172,7 @@ export function SidebarNavigation({
                 click still goes through the app (closing what is open
                 first) without reloading. */}
             <a
-              href={navigationHref(getNavigationDestination(item))}
+              href={navigationHref(menuAddress(getNavigationDestination(item)))}
               data-control-radius-surface=""
               className={`${active ? "is-active " : ""}${item[2]?.adminHintOnly ? `${ADMIN_HINT_ONLY_ITEM_CLASS} ` : ""}${SIDEBAR_NAV_ITEM_SQUIRCLE_CLASS}`}
               style={

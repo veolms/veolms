@@ -25,6 +25,7 @@ const EMPTY: MediaEditState = {
 
 const states = new Map<string, MediaEditState>();
 const listeners = new Map<string, Set<() => void>>();
+const anyListeners = new Set<(localId: string) => void>();
 
 export const chatMediaEdits = {
   get(localId: string): MediaEditState {
@@ -33,6 +34,13 @@ export const chatMediaEdits = {
   set(localId: string, change: Partial<MediaEditState>) {
     states.set(localId, { ...chatMediaEdits.get(localId), ...change });
     for (const listener of listeners.get(localId) ?? []) listener();
+    if (change.image || change.video) {
+      for (const listener of anyListeners) listener(localId);
+    }
+  },
+  /** Told of every edit to any file (the drafts keep them on the device). */
+  onChange(listener: (localId: string) => void) {
+    anyListeners.add(listener);
   },
   /** The file was removed or sent. `keepPreview`: the bubble shows it now. */
   forget(localId: string, keepPreview = false) {

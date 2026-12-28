@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
   type Ref,
 } from "react";
+import { showOriginalThumbnail } from "../../courses/courseMedia";
 import { isSlowOrMeteredConnection } from "../../lib/scheduleWarmUp";
 import { homeService } from "../../services/home";
 import { heroLaptopDrawnSizeClasses } from "./HeroLaptopScreen";
@@ -250,6 +251,7 @@ function HeroVideoPoster({
           loading="lazy"
           decoding="async"
           className="size-full object-cover"
+          onError={(event) => showOriginalThumbnail(event.currentTarget)}
         />
       ) : null}
       {/* Pressed, it steps aside: the player's own loader shows while the

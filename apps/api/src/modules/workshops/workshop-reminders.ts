@@ -4,7 +4,8 @@
  * down for a while still sends the reminder a little late rather than
  * never, and narrow enough that a session created an hour before it starts
  * does not get a "tomorrow" reminder. The outbox dedupe key
- * `workshop.reminder:<sessionId>:<window>` sends each one once.
+ * `workshop.reminder:<sessionId>:<window>` sends each one once; a session
+ * moved after that gets it again, the new start time added to the key.
  */
 export type WorkshopReminderWindow = "day" | "hour" | "now";
 

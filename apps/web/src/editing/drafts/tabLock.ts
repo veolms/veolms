@@ -55,6 +55,23 @@ function hold(
   return { held, release };
 }
 
+/**
+ * Runs `work` while no other tab is in its own `work` under this name. A tab
+ * that goes away in the middle lets the next one in.
+ */
+export async function oneTabAtATime(
+  name: string,
+  work: () => Promise<void>,
+): Promise<void> {
+  const { held, release } = hold(name, false);
+  await held;
+  try {
+    await work();
+  } finally {
+    release();
+  }
+}
+
 let tabLockHeld: Promise<boolean> | null = null;
 
 /** Takes this tab's own lock (once). */

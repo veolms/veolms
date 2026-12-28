@@ -7,6 +7,10 @@ import {
   settingsService,
 } from "../services/settings";
 import { authStore } from "../store/auth.store";
+import {
+  getCustomThemeAccountGeneration,
+  isCustomThemeAccountCurrent,
+} from "./customThemeRuntime";
 import { forgetSavedSettingsDocument } from "./customThemeStorage";
 import { extractPaletteTokens } from "./paletteTokens";
 
@@ -32,9 +36,11 @@ function isCurrentAccount(accountId: string): boolean {
 function isCurrentOperation(
   accountId: string,
   intent: number | undefined,
+  accountGeneration: number,
 ): boolean {
   return (
     isCurrentAccount(accountId) &&
+    isCustomThemeAccountCurrent(accountId, accountGeneration) &&
     (intent === undefined || isSettingsWriteIntentCurrent(intent))
   );
 }
@@ -45,9 +51,10 @@ async function writePalette(
   paletteId: string,
   accountId: string,
   intent: number | undefined,
+  accountGeneration: number,
 ): Promise<SettingsRecord | null> {
   const tokens = await extractPaletteTokens(paletteId);
-  if (!isCurrentOperation(accountId, intent)) return null;
+  if (!isCurrentOperation(accountId, intent, accountGeneration)) return null;
   const settings: SettingsDocument = {
     ...record.settings,
     methods: {
@@ -69,24 +76,37 @@ export async function syncSettingsToPalette(
   accountId: string | null,
   paletteId: string,
   intent?: number,
+  accountGeneration: number = getCustomThemeAccountGeneration(),
 ): Promise<SettingsPaletteSyncResult> {
   if (!accountId) return { status: "skipped" };
-  if (!isCurrentOperation(accountId, intent)) return { status: "skipped" };
+  if (!isCurrentOperation(accountId, intent, accountGeneration)) {
+    return { status: "skipped" };
+  }
 
   try {
     const current = (await settingsService.get(accountId)).settings;
-    if (!isCurrentOperation(accountId, intent)) return { status: "skipped" };
+    if (!isCurrentOperation(accountId, intent, accountGeneration)) {
+      return { status: "skipped" };
+    }
     if (!current) {
       forgetSavedSettingsDocument(accountId);
       return { status: "missing" };
     }
-    const record = await writePalette(current, paletteId, accountId, intent);
-    if (!record || !isCurrentOperation(accountId, intent)) {
+    const record = await writePalette(
+      current,
+      paletteId,
+      accountId,
+      intent,
+      accountGeneration,
+    );
+    if (!record || !isCurrentOperation(accountId, intent, accountGeneration)) {
       return { status: "skipped" };
     }
     return { status: "saved", record };
   } catch (error) {
-    if (!isCurrentOperation(accountId, intent)) return { status: "skipped" };
+    if (!isCurrentOperation(accountId, intent, accountGeneration)) {
+      return { status: "skipped" };
+    }
     const apiError = getApiError(error);
     // A revision conflict means another save (for example an editor Apply)
     // happened after our read. The palette action is old intent now, so it is
@@ -105,10 +125,13 @@ export function queueSettingsPaletteSync(
   accountId: string,
   paletteId: string,
   intent: number = claimSettingsWriteIntent(),
+  accountGeneration: number = getCustomThemeAccountGeneration(),
 ): Promise<SettingsPaletteSyncResult> {
   const run = syncQueue
     .catch(() => undefined)
-    .then(() => syncSettingsToPalette(accountId, paletteId, intent));
+    .then(() =>
+      syncSettingsToPalette(accountId, paletteId, intent, accountGeneration),
+    );
   syncQueue = run;
   return run;
 }

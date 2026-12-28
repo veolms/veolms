@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { AnimatePresence, motion, type Variants } from "motion/react";
@@ -63,6 +63,7 @@ import {
   type QuizAttemptDraft,
 } from "./quizDraft";
 import { QuizEnrollmentCard } from "./QuizEnrollmentCard";
+import { holdPageReload } from "../lib/chunk-reload";
 
 /**
  * An error as a learner should read it. A request the server could not
@@ -89,6 +90,17 @@ function firstRefusedQuestionId(error: unknown) {
     { error?: { issues?: Array<{ path?: unknown }> } } | undefined;
   const path = details?.error?.issues?.[0]?.path;
   return typeof path === "string" ? path.replace(/^\/questions\//, "") : null;
+}
+
+/** Resolves when the browser is online again. */
+function backOnline() {
+  return new Promise<void>((resolve) => {
+    const unsubscribe = onlineManager.subscribe((online) => {
+      if (!online) return;
+      unsubscribe();
+      resolve();
+    });
+  });
 }
 
 /**
@@ -142,6 +154,8 @@ export function QuizAttemptPanel({
   onPassed,
   lessonBadge,
 }: QuizAttemptPanelProps) {
+  // Answers being chosen: the page is not reloaded under a quiz.
+  useEffect(() => holdPageReload(), []);
   const [attemptId, setAttemptId] = useState(activeAttemptId);
   const [result, setResult] = useState<QuizResult | null>(null);
   // A first attempt starts as the quiz opens. Once the student has attempted
@@ -332,6 +346,7 @@ export function QuizAttemptPanel({
   const autosyncIsRestoring = autosync.isRestoring;
   const flushAutosync = autosync.flush;
   const discardAutosync = autosync.discard;
+  const isAutosyncSaved = autosync.isSaved;
 
   useEffect(() => {
     if (
@@ -429,6 +444,13 @@ export function QuizAttemptPanel({
     void (async () => {
       try {
         await flushAutosync().catch(() => undefined);
+        // Offline, the submit would be held and then sent together with the
+        // held save, ahead of the newest answers. Wait for the connection,
+        // save, and only then hand in.
+        if (!navigator.onLine) {
+          await backOnline();
+          await flushAutosync().catch(() => undefined);
+        }
         const next = await submitAttempt({ attemptId: attempt.id });
         setResult(next);
         discardAutosync();
@@ -815,6 +837,12 @@ export function QuizAttemptPanel({
     try {
       try {
         await autosync.flush();
+        // A submit sent offline is held, and later goes out together with a
+        // save of anything changed meanwhile. So it waits here instead.
+        if (!navigator.onLine && isAutosyncSaved()) {
+          await backOnline();
+          await autosync.flush();
+        }
       } catch (error) {
         const code = getApiError(error).code;
         if (code === "ATTEMPT_NOT_ACTIVE" || code === "ATTEMPT_EXPIRED") {
@@ -825,6 +853,11 @@ export function QuizAttemptPanel({
         }
         // Handing in now would grade what was saved last. The draft stays,
         // so the learner can try again.
+        setSaveFailed(true);
+        return;
+      }
+      // Offline, `flush` returns without saving: nothing is handed in.
+      if (!isAutosyncSaved()) {
         setSaveFailed(true);
         return;
       }

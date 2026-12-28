@@ -113,6 +113,15 @@ export function randomShortPath(length = 6): string {
   return path;
 }
 
+// Only what the alphabet can spell (it has no i, l or o).
+const RUDE_WORDS =
+  /fuc|fuk|fck|cum|cunt|cnt|sex|s3x|ass|a55|azz|fag|fgt|ngr|kkk|rape|wank|twat|dck|sht/u;
+
+/** Whether a made-up path reads as something rude. */
+export function isRudePath(path: string): boolean {
+  return RUDE_WORDS.test(path);
+}
+
 /**
  * Why a destination is refused, or null when it is fine: https only, a real
  * host name, no user name or password in it, and not this site or its API
@@ -153,6 +162,19 @@ export function checkDestination(
 /** A destination given as a path: a page on this site. */
 export function isPageDestination(value: string): boolean {
   return value.trim().startsWith("/");
+}
+
+/**
+ * Browsers keep a 301 for good, so a later change or pause of a link to our
+ * own page would not reach them: only other sites get one.
+ */
+export function redirectStatusOf(link: {
+  destination: string;
+  redirect_status: number;
+}): 301 | 302 {
+  return link.redirect_status === 301 && !isPageDestination(link.destination)
+    ? 301
+    : 302;
 }
 
 /**
@@ -212,4 +234,37 @@ export function collectOwnHosts(urls: readonly (string | undefined)[]) {
     }
   }
   return hosts;
+}
+
+/**
+ * Link previews and crawlers are not visits. The website Worker's rule; keep
+ * the two the same (apps/web/cloudflare/short-links.js, PREVIEW_AGENT).
+ */
+const PREVIEW_AGENT =
+  /^whatsapp\/|facebookexternalhit|facebot|slack-imgproxy|skypeuripreview|bingpreview|veolms-linkpreview|(?<!cu)bot\b|crawler|spider/iu;
+
+export function isPreviewAgent(userAgent: string | undefined): boolean {
+  return PREVIEW_AGENT.test(userAgent ?? "");
+}
+
+/**
+ * Where a visit to a link is sent, as the website Worker does it: a page of
+ * this site gets the link's id (`vl`), and the visitor's own query is added
+ * after the destination's. A page of this site stays a path.
+ */
+export function visitLocation(
+  link: { id: string; destination: string },
+  visitorQuery: string,
+): string {
+  const ownPage = isPageDestination(link.destination);
+  const target = new URL(link.destination, "http://site.invalid");
+  if (ownPage && target.searchParams.getAll("vl").join() !== link.id) {
+    target.searchParams.set("vl", link.id);
+  }
+  for (const [key, value] of new URLSearchParams(visitorQuery)) {
+    if (!target.searchParams.has(key)) target.searchParams.append(key, value);
+  }
+  return ownPage
+    ? `${target.pathname}${target.search}${target.hash}`
+    : target.toString();
 }

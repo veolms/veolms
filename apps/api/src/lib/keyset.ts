@@ -21,7 +21,7 @@ import { sql, type RawBuilder } from "kysely";
  */
 export function exactCursorTimestamp(
   tables: readonly string[],
-  column: "created_at" | "updated_at",
+  column: "created_at" | "updated_at" | "expires_at",
   rowId: string,
   cursorValue: Date,
 ): RawBuilder<Date> {

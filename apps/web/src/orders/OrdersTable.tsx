@@ -78,7 +78,7 @@ function ExpandMiddleOrdersBar({
           size={18}
           weight="bold"
           aria-hidden="true"
-          className="text-(--accent)"
+          className="text-(--accent-ink,var(--accent))"
         />
         <span className="font-semibold text-(--text)">
           {formatNumber(remainingCount)}{" "}
@@ -110,7 +110,7 @@ function ExpandMiddleOrdersBar({
           type="button"
           disabled={isLoading}
           onClick={() => onLoadMore("all")}
-          className="inline-flex h-8 cursor-pointer items-center rounded-full border border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3.5 text-xs font-semibold text-(--accent) tabular-nums transition-colors hover:bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-wait disabled:opacity-55"
+          className="inline-flex h-8 cursor-pointer items-center rounded-full border border-[color-mix(in_srgb,var(--accent)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] px-3.5 text-xs font-semibold text-(--accent-ink,var(--accent)) tabular-nums transition-colors hover:bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-wait disabled:opacity-55"
         >
           {isLoading ? "Loading…" : "List all"}
         </button>
@@ -441,7 +441,7 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
           <a
             href={exportUrl}
             download
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-(--accent) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
           >
             <DownloadSimple size={15} weight="bold" aria-hidden="true" />
             Export CSV

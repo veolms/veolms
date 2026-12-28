@@ -29,9 +29,9 @@ export function useRefundOrder() {
       void queryClient.invalidateQueries({
         queryKey: orderKeys.detail(variables.orderId),
       });
-      // A refund can be issued from a student's page, whose course cards
-      // show whether the order is still refundable and access still held.
-      void queryClient.invalidateQueries({ queryKey: studentKeys.details() });
+      // A refund changes the student's course cards, and who counts as paid
+      // in the Students list and its numbers.
+      void queryClient.invalidateQueries({ queryKey: studentKeys.all });
     },
   });
 }
@@ -78,6 +78,7 @@ export function useReviewRefundRequest() {
       ordersService.reviewRefundRequest(requestId, payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: orderKeys.all });
+      void queryClient.invalidateQueries({ queryKey: studentKeys.all });
     },
   });
 }

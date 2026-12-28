@@ -1,5 +1,6 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePlayerController } from "../react/context";
+import { setLoaderVisible } from "../react/loaderVisibility";
 import { useAwaitingFirstFrame } from "../react/useAwaitingFirstFrame";
 import { usePlayerState } from "../react/usePlayerState";
 import { classNames } from "../utils/classNames";
@@ -22,7 +23,7 @@ export interface VideoLoadingSpinnerProps {
   className?: string;
 }
 
-const FIRST_FRAME_HIDE_TIMEOUT_MS = 800;
+const FIRST_FRAME_HIDE_TIMEOUT_MS = 400;
 
 export const VideoLoadingSpinner = memo(function VideoLoadingSpinner({
   className,
@@ -96,6 +97,9 @@ export function BufferingIndicator({
         // so, and a spinner turning over that message would say it is
         // still trying. (A play that was asked for before the failure
         // stays "in flight", which is what kept the spinner up.)
+        // A seek waits out the delay like any other pause, so a short one
+        // shows no loader; the play button is away for all of it when the
+        // place is not fetched yet (isLoaderUp), so the two never meet.
         waitingForMedia:
           snapshot.media.error === null &&
           !snapshot.ui.scrubbing &&
@@ -127,7 +131,11 @@ export function BufferingIndicator({
   // run when that effect reads these refs.
   useEffect(() => {
     visibleRef.current = visible;
-    if (playInFlight || firstFrameWait) {
+    // Held for the first picture only on a newly opened video, whose frame
+    // is not there yet. After a seek the new frame is already showing when
+    // the data arrives, and the play button comes back then (see
+    // LessonCentralControls), so the loader goes with it, not after it.
+    if (firstFrameWait) {
       holdForFirstFrameRef.current = true;
     }
   });
@@ -167,6 +175,15 @@ export function BufferingIndicator({
       window.clearTimeout(timeoutId);
     };
   }, [controller, delay, immediate, playbackHasBegun, waiting]);
+
+  // Told to the play button in the middle, which steps aside for it.
+  useLayoutEffect(() => {
+    setLoaderVisible(controller, visible);
+  }, [controller, visible]);
+  useLayoutEffect(
+    () => () => setLoaderVisible(controller, false),
+    [controller],
+  );
 
   const label = initialLoading ? "Loading video" : "Buffering video";
 

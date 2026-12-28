@@ -28,7 +28,10 @@ export function WorkshopSaveStatus({
   if (status === "pending" || status === "syncing") {
     content = (
       <>
-        <CircleNotch size={14} className="animate-spin text-(--accent)" />
+        <CircleNotch
+          size={14}
+          className="animate-spin text-(--accent-ink,var(--accent))"
+        />
         <span className="text-(--text-secondary)">Saving changes...</span>
       </>
     );

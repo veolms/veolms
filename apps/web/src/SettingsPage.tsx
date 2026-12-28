@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { useLocation } from "react-router";
+import { StatusBarBand } from "./components/StatusBarBand";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { LearningSettings } from "./settings/LearningSettings";
 import { SidebarSettings } from "./settings/SidebarSettings";
@@ -34,6 +35,7 @@ import {
 } from "./routing/tabSessionState";
 import type { SettingsTab } from "./routing/tabSessionState";
 import { isEditingShortcutTarget } from "./keyboardShortcuts";
+import { PanelSlotContext } from "./components/PanelSlot";
 import { SwipeableTabPanel } from "./navigation/SwipeableTabPanel";
 import { cn } from "./lib/utils";
 import { authStore, useAuthStore } from "./store/auth.store";
@@ -193,6 +195,7 @@ export function SettingsPage({
   const isConfirmedGuest = isAuthReady && !isAuthenticated;
   // Staff with link.manage also get Links. Added once the page has mounted,
   // so the first render matches the prerendered tab row.
+  const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const capabilities = useCapabilities({
@@ -353,7 +356,7 @@ export function SettingsPage({
 
       const transientSurfaceIsOpen = Array.from(
         document.querySelectorAll<HTMLElement>(
-          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-side-panel]',
         ),
       ).some((element) => {
         const style = getComputedStyle(element);
@@ -388,6 +391,7 @@ export function SettingsPage({
       )}
       aria-labelledby="settings-page-title"
     >
+      <StatusBarBand />
       {/* Only the section tabs stay pinned while the page scrolls; the
           heading above them scrolls away. The header therefore takes no
           box of its own (`contents`), which lets the tabs stick against the
@@ -489,12 +493,18 @@ export function SettingsPage({
           focusable={false}
         >
           {(panelTab) =>
-            panelTab === activeTab || preparedTabs.has(panelTab)
-              ? renderSettingsTab(panelTab)
-              : null
+            panelTab === activeTab || preparedTabs.has(panelTab) ? (
+              // A tab kept ready out of sight shows no panel.
+              <PanelSlotContext
+                value={panelTab === activeTab ? panelSlot : null}
+              >
+                {renderSettingsTab(panelTab)}
+              </PanelSlotContext>
+            ) : null
           }
         </SwipeableTabPanel>
       )}
+      <div ref={setPanelSlot} className="contents" />
     </div>
   );
 }

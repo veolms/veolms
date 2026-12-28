@@ -25,9 +25,13 @@ import { AccessToken } from "livekit-server-sdk";
 
 import { AppError } from "../../lib/errors.ts";
 import type { AuthorizationService } from "../authorization/authorization.service.ts";
-import type { WorkshopsService } from "../workshops/workshops.service.ts";
+import {
+  meetingCancelled,
+  type WorkshopsService,
+} from "../workshops/workshops.service.ts";
 import {
   liveIdentity,
+  liveUserId,
   liveRoomName,
   pickLiveNode,
   type LiveNode,
@@ -68,6 +72,11 @@ function isLiveSeat(participant: ParticipantInfo): boolean {
   if (participant.permission?.hidden) return false;
   if (participant.permission?.recorder) return false;
   return participant.permission?.canPublish === true;
+}
+
+/** Whose each participant is, one entry per device. */
+function peopleOf(participants: readonly { identity: string }[]): string[] {
+  return participants.map((participant) => liveUserId(participant.identity));
 }
 
 /** Nothing locked: learners on the call may use mic, camera and chat. */
@@ -162,7 +171,13 @@ function iso(value: Date | null): string | null {
 export function createLiveService(dependencies: {
   database: Kysely<Database>;
   nodes: ReturnType<typeof createLiveNodes>;
-  workshops: Pick<WorkshopsService, "liveAccess">;
+  workshops: Pick<
+    WorkshopsService,
+    | "liveAccess"
+    | "isCancelledMeeting"
+    | "requireMeetingGuest"
+    | "listCancelledMeetingRooms"
+  >;
   authorization: AuthorizationService;
   storage: S3StorageService;
   config: LiveServiceConfig;
@@ -257,6 +272,33 @@ export function createLiveService(dependencies: {
       log.warn({ err: error, room }, "live: could not list participants");
       return [];
     }
+  }
+
+  /**
+   * Every device this person has in the room (their plain id if none). The
+   * host acts on these, so a list that cannot be read is an error: guessing
+   * would miss their devices and could still look like it worked.
+   */
+  async function identitiesOf(
+    node: LiveNode,
+    room: string,
+    userId: string,
+  ): Promise<string[]> {
+    let participants: ParticipantInfo[];
+    try {
+      participants = await node.rooms.listParticipants(room);
+    } catch (error) {
+      log.warn({ err: error, room }, "live: could not list participants");
+      throw new AppError(
+        503,
+        "LIVE_SERVER_UNREACHABLE",
+        "The live server did not answer. Try again.",
+      );
+    }
+    const found = participants
+      .map((participant) => participant.identity)
+      .filter((identity) => liveUserId(identity) === userId);
+    return found.length > 0 ? found : [liveIdentity(userId)];
   }
 
   /**
@@ -355,10 +397,10 @@ export function createLiveService(dependencies: {
       roomRules(node, room),
       listParticipants(node, room),
     ]);
-    const person = people.find(
-      (participant) => participant.identity === liveIdentity(userId),
+    const devices = people.filter(
+      (participant) => liveUserId(participant.identity) === userId,
     );
-    if (person && roleIn(person) !== "participant") {
+    if (devices.some((device) => roleIn(device) !== "participant")) {
       throw new AppError(
         400,
         "LIVE_BLOCK_HOST",
@@ -379,7 +421,7 @@ export function createLiveService(dependencies: {
       return { micBlocked: [...list] };
     });
     let affected = 0;
-    if (person && isLiveSeat(person)) {
+    for (const person of devices.filter(isLiveSeat)) {
       await node.rooms
         .updateParticipant(room, person.identity, {
           permission: {
@@ -454,58 +496,80 @@ export function createLiveService(dependencies: {
     const hostUserId = by;
     const node = nodeOf(session);
     const onCall = seat === "live";
-    const [{ locks, micBlocked }, profile] = await Promise.all([
-      roomRules(node, session.live_room),
+    const room = session.live_room;
+    const [{ locks, micBlocked }, profile, identities] = await Promise.all([
+      roomRules(node, room),
       profileOf(targetUserId),
+      identitiesOf(node, room, targetUserId),
     ]);
-    try {
-      await node.rooms.updateParticipant(
-        session.live_room,
-        liveIdentity(targetUserId),
-        JSON.stringify({
-          role: "participant",
-          seat,
-          userId: targetUserId,
-          ...(profile.avatar ? { avatar: profile.avatar } : {}),
-        }),
-        {
-          canPublish: onCall,
-          canSubscribe: onCall,
-          canPublishData: true,
-          hidden: !onCall,
-          canPublishSources: sourcesFor(
-            "participant",
-            onCall,
-            locks,
-            micBlocked.has(targetUserId),
-          ),
-        },
-      );
+    // Every device is tried: one that fails must not leave the others moved
+    // with no record of it, and no stream to watch.
+    const results = await Promise.allSettled(
+      identities.map((identity) =>
+        node.rooms.updateParticipant(
+          room,
+          identity,
+          JSON.stringify({
+            role: "participant",
+            seat,
+            userId: targetUserId,
+            ...(profile.avatar ? { avatar: profile.avatar } : {}),
+          }),
+          {
+            canPublish: onCall,
+            canSubscribe: onCall,
+            canPublishData: true,
+            hidden: !onCall,
+            canPublishSources: sourcesFor(
+              "participant",
+              onCall,
+              locks,
+              micBlocked.has(targetUserId),
+            ),
+          },
+        ),
+      ),
+    );
+    const moved = identities.filter(
+      (_, at) => results[at]!.status === "fulfilled",
+    );
+    const failure = results.find((result) => result.status === "rejected");
+    if (moved.length > 0) {
       log.info(
         { sessionId, by: hostUserId, userId: targetUserId, seat },
         onCall ? "live: let onto the call" : "live: moved to watching",
       );
-    } catch (error) {
-      log.warn({ err: error, targetUserId }, "live: seat change failed");
+      // Stays already over get the decision too, so rejoining follows it
+      // whichever device joined last. A device that failed to move does not.
+      await database
+        .updateTable("live_attendance")
+        .set({ seat })
+        .where("session_id", "=", sessionId)
+        .where("user_id", "=", targetUserId)
+        .$if(failure !== undefined, (query) =>
+          query.where((eb) =>
+            eb.or([eb("left_at", "is not", null), eb("identity", "in", moved)]),
+          ),
+        )
+        .execute();
+      // Watching needs the class stream: start it if nothing runs.
+      if (!onCall && !session.live_record) {
+        void oneAtATime(session.id, () =>
+          ensureStream(session, node, { heal: true }),
+        ).catch((error: unknown) =>
+          log.warn({ err: error }, "live: stream check failed"),
+        );
+      }
+    }
+    if (failure) {
+      log.warn(
+        { err: failure.reason as unknown, targetUserId },
+        "live: seat change failed",
+      );
       throw new AppError(
         404,
         "LIVE_PARTICIPANT_NOT_FOUND",
         "That person is not in the class right now.",
-      );
-    }
-    await database
-      .updateTable("live_attendance")
-      .set({ seat })
-      .where("session_id", "=", sessionId)
-      .where("user_id", "=", targetUserId)
-      .where("left_at", "is", null)
-      .execute();
-    // Watching needs the class stream: start it if nothing runs.
-    if (!onCall && !session.live_record) {
-      void oneAtATime(session.id, () =>
-        ensureStream(session, node, { heal: true }),
-      ).catch((error: unknown) =>
-        log.warn({ err: error }, "live: stream check failed"),
       );
     }
   }
@@ -522,7 +586,16 @@ export function createLiveService(dependencies: {
     const onCall = (await listParticipants(node, session.live_room)).filter(
       isLiveSeat,
     );
-    const over = onCall.length - seatCapOf(session);
+    // One entry per person, with all their devices.
+    const devicesByUser = new Map<string, ParticipantInfo[]>();
+    for (const participant of onCall) {
+      const userId = liveUserId(participant.identity);
+      devicesByUser.set(userId, [
+        ...(devicesByUser.get(userId) ?? []),
+        participant,
+      ]);
+    }
+    const over = devicesByUser.size - seatCapOf(session);
     if (over <= 0) return 0;
     const live = (participant: ParticipantInfo, source: TrackSource) =>
       participant.tracks.some(
@@ -532,19 +605,24 @@ export function createLiveService(dependencies: {
       (live(participant, TrackSource.SCREEN_SHARE) ? 4 : 0) +
       (live(participant, TrackSource.CAMERA) ? 2 : 0) +
       (live(participant, TrackSource.MICROPHONE) ? 1 : 0);
-    const learners = onCall
-      .filter((participant) => roleIn(participant) === "participant")
+    const learners = [...devicesByUser]
+      .filter(([, devices]) =>
+        devices.every((device) => roleIn(device) === "participant"),
+      )
+      .map(([userId, devices]) => ({
+        userId,
+        busy: Math.max(...devices.map(busy)),
+        joinedAt: Math.min(...devices.map((device) => Number(device.joinedAt))),
+      }))
       .sort(
         (a, b) =>
-          busy(a) - busy(b) ||
-          Number(b.joinedAt) - Number(a.joinedAt) ||
-          a.identity.localeCompare(b.identity),
+          a.busy - b.busy ||
+          b.joinedAt - a.joinedAt ||
+          a.userId.localeCompare(b.userId),
       )
       .slice(0, over);
     const results = await Promise.allSettled(
-      learners.map((participant) =>
-        moveSeat(session, participant.identity, "viewer", by),
-      ),
+      learners.map(({ userId }) => moveSeat(session, userId, "viewer", by)),
     );
     const moved = results.filter(
       (result) => result.status === "fulfilled",
@@ -650,6 +728,7 @@ export function createLiveService(dependencies: {
     node: LiveNode,
     room: string,
     userId: string,
+    identity: string,
     role: LiveRole,
     seat: LiveSeat,
     locks: LiveLocks,
@@ -657,7 +736,7 @@ export function createLiveService(dependencies: {
   ): Promise<string> {
     const profile = await profileOf(userId);
     const token = new AccessToken(node.apiKey, node.apiSecret, {
-      identity: liveIdentity(userId),
+      identity,
       name: profile.name,
       ttl: config.tokenTtlSeconds,
       metadata: JSON.stringify({
@@ -682,19 +761,28 @@ export function createLiveService(dependencies: {
     return await token.toJwt();
   }
 
-  async function openAttendance(
+  async function closeAttendance(
     sessionId: string,
-    userId: string,
-    seat: LiveSeat,
-    role: LiveRole,
+    identity: string,
   ): Promise<void> {
+    // This device's earlier stay is over; the person's other devices stay.
     await database
       .updateTable("live_attendance")
       .set({ left_at: new Date() })
       .where("session_id", "=", sessionId)
-      .where("user_id", "=", userId)
+      .where("identity", "=", identity)
       .where("left_at", "is", null)
       .execute();
+  }
+
+  async function openAttendance(
+    sessionId: string,
+    userId: string,
+    identity: string,
+    seat: LiveSeat,
+    role: LiveRole,
+  ): Promise<void> {
+    await closeAttendance(sessionId, identity);
     await database
       .insertInto("live_attendance")
       .values({
@@ -702,7 +790,7 @@ export function createLiveService(dependencies: {
         user_id: userId,
         seat,
         role,
-        identity: liveIdentity(userId),
+        identity,
       })
       .execute();
   }
@@ -878,11 +966,15 @@ export function createLiveService(dependencies: {
         roomLocks(node, session.live_room),
       ]);
       locks = roomLocksNow;
-      for (const participant of participants) {
-        if (participant.permission?.recorder) continue;
-        if (isLiveSeat(participant)) liveSeatsUsed += 1;
-        else viewers += 1;
-      }
+      const onCall = new Set(peopleOf(participants.filter(isLiveSeat)));
+      liveSeatsUsed = onCall.size;
+      viewers = new Set(
+        peopleOf(
+          participants.filter(
+            (participant) => !participant.permission?.recorder,
+          ),
+        ).filter((userId) => !onCall.has(userId)),
+      ).size;
     }
     return {
       sessionId: session.id,
@@ -932,6 +1024,26 @@ export function createLiveService(dependencies: {
         "live: meeting settings",
       );
     }
+  }
+
+  /** Closes a cancelled meeting's room, whatever we last noted about it. */
+  async function closeRoom(sessionId: string): Promise<void> {
+    await finish(await reload(sessionId), { cancelled: true });
+  }
+
+  /**
+   * Refuses a join that was let in just before its meeting was cancelled,
+   * and closes the room it may have opened. Asked after the room is noted
+   * as live: then either this sees the cancellation, or the cancellation
+   * sees the room. Neither has to hold a lock while LiveKit answers.
+   */
+  async function stopIfCancelled(
+    workshopId: string,
+    sessionId: string,
+  ): Promise<void> {
+    if (!(await workshops.isCancelledMeeting(workshopId))) return;
+    await closeRoom(sessionId);
+    throw meetingCancelled();
   }
 
   /** Opens the session's room and its stream. Idempotent while live. */
@@ -986,6 +1098,7 @@ export function createLiveService(dependencies: {
       })
       .where("id", "=", sessionId)
       .execute();
+    await stopIfCancelled(workshopId, sessionId);
     const egressId = session.live_record
       ? await startStream(node, room, prefix, session.live_stream_mode)
       : null;
@@ -1032,7 +1145,7 @@ export function createLiveService(dependencies: {
       workshopId: string,
       sessionId: string,
       userId: string,
-      options: { peek?: boolean } = {},
+      options: { peek?: boolean; deviceId?: string } = {},
     ): Promise<LiveJoinResponse> {
       const startedAt = Date.now();
       const granted = await access(workshopId, sessionId, userId);
@@ -1105,22 +1218,21 @@ export function createLiveService(dependencies: {
           ? { locks: OPEN_LOCKS, micBlocked: new Set<string>() }
           : roomRules(node, session.live_room),
       ]);
-      const identity = liveIdentity(userId);
+      const identity = liveIdentity(userId, options.deviceId);
       // From here to holding the seat there is no await: joins arriving
       // together are counted one after another, each seeing the last.
+      // Seats are counted by person: a second device takes no extra one.
       const inRoom = new Set(
-        participants
-          .filter((participant) => isLiveSeat(participant))
-          .map((participant) => participant.identity),
+        peopleOf(participants.filter((participant) => isLiveSeat(participant))),
       );
-      inRoom.delete(identity);
-      const used = inRoom.size + heldBy(session.live_room, inRoom, identity);
+      inRoom.delete(userId);
+      const used = inRoom.size + heldBy(session.live_room, inRoom, userId);
       const seat: LiveSeat =
         role !== "participant" || hadSeat || used < seatCapOf(session)
           ? "live"
           : "viewer";
       if (!options.peek && seat === "live") {
-        holdSeat(session.live_room, identity);
+        holdSeat(session.live_room, userId);
       }
       // No replay kept: the first viewer starts the stream.
       if (!options.peek && seat === "viewer" && !session.live_record) {
@@ -1142,17 +1254,28 @@ export function createLiveService(dependencies: {
         };
       }
       const [, token] = await Promise.all([
-        openAttendance(sessionId, userId, seat, role),
+        openAttendance(sessionId, userId, identity, seat, role),
         tokenFor(
           node,
           session.live_room,
           userId,
+          identity,
           role,
           seat,
           rules.locks,
           rules.micBlocked.has(userId),
         ),
       ]);
+      if (meeting) await stopIfCancelled(workshopId, sessionId);
+      // Taken off the guest list while joining: no token either.
+      if (meeting && role === "participant") {
+        try {
+          await workshops.requireMeetingGuest(workshopId, userId);
+        } catch (error) {
+          await closeAttendance(sessionId, identity);
+          throw error;
+        }
+      }
       // One line per join: with a full class, the log shows who got a
       // seat, who was sent to watch, and how long joining took.
       log.info(
@@ -1334,9 +1457,13 @@ export function createLiveService(dependencies: {
         throw new AppError(409, "LIVE_NOT_RUNNING", "The class is not live.");
       }
       const node = nodeOf(session);
-      await node.rooms
-        .removeParticipant(session.live_room, liveIdentity(targetUserId))
-        .catch(() => undefined);
+      const room = session.live_room;
+      const identities = await identitiesOf(node, room, targetUserId);
+      await Promise.all(
+        identities.map((identity) =>
+          node.rooms.removeParticipant(room, identity).catch(() => undefined),
+        ),
+      );
       log.info(
         { sessionId, by: hostUserId, userId: targetUserId },
         "live: removed from the class",
@@ -1373,14 +1500,15 @@ export function createLiveService(dependencies: {
       }
       const source =
         request.action === "mute" ? TrackSource.MICROPHONE : TrackSource.CAMERA;
-      const self = liveIdentity(hostUserId);
-      const target = request.userId ? liveIdentity(request.userId) : null;
+      const target = request.userId ?? null;
       const people = (await listParticipants(node, room)).filter(
-        (participant) =>
-          participant.identity !== self &&
-          (target
-            ? participant.identity === target
-            : roleIn(participant) === "participant"),
+        (participant) => {
+          const userId = liveUserId(participant.identity);
+          return (
+            userId !== hostUserId &&
+            (target ? userId === target : roleIn(participant) === "participant")
+          );
+        },
       );
       if (target && people.length === 0) {
         throw new AppError(
@@ -1400,18 +1528,24 @@ export function createLiveService(dependencies: {
         ),
       );
       const failed = results.filter((result) => result.status === "rejected");
+      // How many people, not devices: the host is told "Muted 3 people".
+      const affected = new Set(
+        peopleOf(
+          tracks.filter((_, index) => results[index]?.status === "fulfilled"),
+        ),
+      ).size;
       log.info(
         {
           sessionId,
           by: hostUserId,
           action: request.action,
           userId: request.userId ?? "everyone",
-          affected: tracks.length - failed.length,
+          affected,
           failed: failed.length,
         },
         "live: host turned off devices",
       );
-      return { affected: tracks.length - failed.length };
+      return { affected };
     },
 
     /**
@@ -1455,7 +1589,7 @@ export function createLiveService(dependencies: {
                   "participant",
                   true,
                   locks,
-                  micBlocked.has(participant.identity),
+                  micBlocked.has(liveUserId(participant.identity)),
                 ),
               },
             }),
@@ -1523,9 +1657,9 @@ export function createLiveService(dependencies: {
         userId,
       );
       requireHost(role);
-      await finish(session);
       // A meeting ended for everyone is over: its time ends now, so Join
-      // can't open it again and every page shows it as ended.
+      // can't open it again and every page shows it as ended. Before the
+      // room closes, or a Join in between would open a new one.
       if (workshop.kind === "meeting") {
         const now = new Date();
         await database
@@ -1535,7 +1669,18 @@ export function createLiveService(dependencies: {
           .where("ends_at", ">", now)
           .execute();
       }
+      await finish(session);
       return await status(await reload(sessionId));
+    },
+
+    closeRoom,
+
+    /** Cancelled meetings whose room could not be closed at the time. */
+    async closeCancelledRooms(): Promise<void> {
+      if (nodes.list().length === 0) return;
+      for (const sessionId of await workshops.listCancelledMeetingRooms()) {
+        await closeRoom(sessionId);
+      }
     },
 
     /** LiveKit webhooks: attendance, peak, and rooms that closed by themselves. */
@@ -1618,6 +1763,10 @@ export function createLiveService(dependencies: {
             .where("id", "=", session.id)
             .execute();
         }
+        // LiveKit opens a room again for anyone who still holds a token.
+        if (await workshops.isCancelledMeeting(session.workshop_id)) {
+          await closeRoom(session.id);
+        }
       } else if (
         event.event === "egress_ended" &&
         session.live_state === "live" &&
@@ -1668,9 +1817,15 @@ export function createLiveService(dependencies: {
 
   async function finish(
     session: Session,
-    options: { roomGone?: boolean } = {},
+    options: {
+      roomGone?: boolean;
+      /** The room must really be gone: tried again until LiveKit says so. */
+      cancelled?: boolean;
+    } = {},
   ): Promise<void> {
-    if (session.live_state !== "live") return;
+    // A cancelled meeting's room is closed again even when noted as ended.
+    const reopened = options.cancelled && session.live_room;
+    if (session.live_state !== "live" && !reopened) return;
     const node = nodes.get(session.live_node);
     if (node && session.live_egress_id) {
       await node.egress
@@ -1680,16 +1835,39 @@ export function createLiveService(dependencies: {
         );
     }
     if (node && session.live_room && !options.roomGone) {
-      await node.rooms
-        .deleteRoom(session.live_room)
-        .catch((error: unknown) =>
-          log.warn({ err: error }, "live: closing the room failed"),
-        );
+      const closed = await node.rooms.deleteRoom(session.live_room).then(
+        () => true,
+        (error: unknown) => {
+          // Everyone had left already.
+          if ((error as { status?: number }).status === 404) return true;
+          log.warn(
+            { err: error, sessionId: session.id },
+            "live: closing the room failed",
+          );
+          return false;
+        },
+      );
+      // Noted as "live" (again, if an old token reopened it), so the next
+      // Cancel or the reminder worker closes it.
+      // An ordinary class is over for its teacher all the same.
+      if (!closed && options.cancelled) {
+        await database
+          .updateTable("workshop_sessions")
+          .set({ live_state: "live", updated_at: new Date() })
+          .where("id", "=", session.id)
+          .where("live_state", "!=", "live")
+          .execute();
+        return;
+      }
     }
     const now = new Date();
     await database
       .updateTable("workshop_sessions")
-      .set({ live_state: "ended", live_ended_at: now, updated_at: now })
+      .set({
+        live_state: "ended",
+        live_ended_at: session.live_ended_at ?? now,
+        updated_at: now,
+      })
       .where("id", "=", session.id)
       .execute();
     await database

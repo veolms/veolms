@@ -23,6 +23,7 @@ import { colorMixFallbackPlugin } from "./scripts/colorMixFallbackPlugin.ts";
 import { containerUnitFallbackPlugin } from "./scripts/containerUnitFallbackPlugin.ts";
 import { unusedIconWeightPlugin } from "./scripts/unusedIconWeightPlugin.ts";
 import { fasterPreloadHelperPlugin } from "./scripts/fasterPreloadHelperPlugin.ts";
+import { playerBuildMarkPlugin } from "./scripts/playerBuildMarkPlugin.ts";
 import { editorSiteInfoPlugin } from "./scripts/editorSiteInfoPlugin.ts";
 import { legacyStylesheetsDevPlugin } from "./scripts/legacyStylesheetsDevPlugin.ts";
 
@@ -714,8 +715,12 @@ function editorAssetCachePlugin(): Plugin {
     const facade = (item.facadeModuleId ?? "").replaceAll("\\", "/");
     // The dynamic entries of the editor route: the route, the editor and
     // Monaco. The rest of the editor's chunks are found by following their
-    // static imports (below), not by a name pattern.
-    return facade.includes("/src/custom-themes/");
+    // static imports (below), not by a name pattern. Monaco itself loads its
+    // JSON mode with import(), so that one is named here.
+    return (
+      facade.includes("/src/custom-themes/") ||
+      facade.endsWith("/languages/features/json/jsonMode.js")
+    );
   };
 
   return {
@@ -1112,6 +1117,7 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
       containerUnitFallbackPlugin(),
       unusedIconWeightPlugin(),
       fasterPreloadHelperPlugin(),
+      playerBuildMarkPlugin(),
       legacyStylesheetsDevPlugin(),
       reactRouter(),
     ],

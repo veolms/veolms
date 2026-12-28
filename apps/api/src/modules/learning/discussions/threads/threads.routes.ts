@@ -74,7 +74,11 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
     "/courses/:courseId/lessons/:lessonId/threads",
     {
       config: { rateLimit: perAccount(20, "1 minute") },
-      preHandler: permissions.requireAuthenticated,
+      // The extension's token asks a question on the lesson too.
+      preHandler: [
+        permissions.middleware.authenticate,
+        permissions.middleware.requireUserOrEditor,
+      ],
       schema: {
         operationId: "createLessonThread",
         tags: ["Learning Discussions"],

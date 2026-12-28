@@ -4,6 +4,7 @@ import {
 } from "@veolms/contracts";
 import { z } from "zod";
 
+import { readAnswer } from "./site-answer.ts";
 import { accountOf, type TokenStore } from "./tokens.ts";
 
 /** A call that did not give data. `status` is 0 when no answer came. */
@@ -11,12 +12,33 @@ export class ApiError extends Error {
   readonly status: number;
   /** The API's own error code (`error.code` of its answer), when the answer had one. */
   readonly code?: string;
+  /** The API's own words for a refusal (`error.message`), when it sent some. */
+  readonly serverMessage?: string;
 
-  constructor(status: number, message: string, code?: string) {
+  constructor(
+    status: number,
+    message: string,
+    code?: string,
+    serverMessage?: string,
+  ) {
     super(message);
     this.status = status;
     this.code = code;
+    this.serverMessage = serverMessage;
   }
+}
+
+/** What the learner can do about a call that failed, as a sentence. */
+export function wayOut(error: unknown): string {
+  const status = error instanceof ApiError ? error.status : 0;
+  if (status === 0) return "Check your connection, then try again.";
+  // The site answered, in a shape made after this version.
+  if (status < 300) return "Update the extension, then try again.";
+  if (status === 401) return "Sign in again, then try again.";
+  if (status === 403) return "Your account cannot open this.";
+  if (status === 404) return "It is no longer on the website.";
+  if (status === 429) return "Wait a minute, then try again.";
+  return "The website had a problem. Try again in a few minutes.";
 }
 
 /** The site is signed in as someone else than the call was made for: nothing was sent. */
@@ -127,15 +149,16 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     response: Response,
     schema: S,
   ): Promise<z.infer<S>> {
-    const parsed = z
-      .object({ success: z.literal(true), data: schema })
-      .safeParse(await response.json().catch(() => undefined));
-    if (!parsed.success)
+    const answer = readAnswer(
+      z.object({ success: z.literal(true), data: schema }),
+      await response.json().catch(() => undefined),
+    );
+    if (!answer)
       throw new ApiError(
         response.status,
-        `${site} sent an answer this extension does not understand.`,
+        `${site} sent an answer this version of the extension does not understand. Update the extension, then try again.`,
       );
-    return (parsed.data as { data: z.infer<S> }).data;
+    return (answer as { data: z.infer<S> }).data;
   }
 
   async function read<S extends z.ZodType>(
@@ -145,12 +168,14 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
   ): Promise<z.infer<S>> {
     if (!response.ok) {
       const body: unknown = await response.json().catch(() => undefined);
-      const code = (body as { error?: { code?: unknown } } | undefined)?.error
-        ?.code;
+      const error = (
+        body as { error?: { code?: unknown; message?: unknown } } | undefined
+      )?.error;
       throw new ApiError(
         response.status,
         `${site} answered ${response.status}.`,
-        typeof code === "string" ? code : undefined,
+        typeof error?.code === "string" ? error.code : undefined,
+        typeof error?.message === "string" ? error.message : undefined,
       );
     }
     return unwrap(site, response, schema);
@@ -171,14 +196,22 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     path: string,
     body: unknown,
     schema: S,
+    /** Send only if the site is signed in as this account. */
+    account?: string,
   ): Promise<z.infer<S>> {
     return read(
       site,
-      await authed(site, path, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
+      await authed(
+        site,
+        path,
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        },
+        undefined,
+        account,
+      ),
       schema,
     );
   }

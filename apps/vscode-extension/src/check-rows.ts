@@ -1,0 +1,79 @@
+import type { CheckResult } from "@veolms/code-checker";
+
+import type { Attempt } from "./attempts.ts";
+import { jumpTarget } from "./jump-target.ts";
+import type { RunState } from "./run-check.ts";
+
+/** One check as the Lab panel lists it. */
+export interface CheckRow {
+  name: string;
+  passed: boolean;
+  reason?: string;
+  at?: { file: string; line: number };
+}
+
+const HIDDEN = "This check is hidden, so its details are not shown.";
+const REASON_MAX = 200;
+
+/**
+ * "Expected 5, got 0." says it all: the error's own name in front only scares a beginner.
+ * A file, package or command the check cannot find says why: Run may have worked with it a moment ago.
+ */
+export function plainWords(message: string): string {
+  // What a check expected is never rewritten, whatever words are in it.
+  if (/^(AssertionError: )?Expected\b/.test(message))
+    return message.replace(/^AssertionError: /, "");
+  if (
+    /spawn node ENOENT|\bnode: (command )?not found|'node' is not recognized/.test(
+      message,
+    )
+  )
+    return "This code starts the node command, which needs Node.js on your computer. Install it from nodejs.org, then close and reopen VS Code.";
+  const missing = /Cannot find (?:module|package) '([^']+)'/.exec(message)?.[1];
+  if (missing) {
+    // Imported files are named by their full path in the checker's own folder.
+    const full = /^(?:[a-z]:)?[\\/]/i.test(missing);
+    const name = full ? missing.split(/[\\/]/).at(-1) : missing;
+    return full || missing.startsWith(".")
+      ? `Cannot find '${name}'. Check its name. Checks see only this lab's own files, not files you add.`
+      : `Cannot find '${name}'. Checks see only this lab's own files, not npm packages.`;
+  }
+  return message;
+}
+
+/** Why it failed, as one short line. */
+function reason(r: CheckResult, showHiddenInputs: boolean): string | undefined {
+  if (r.hidden && !showHiddenInputs) return HIDDEN;
+  const said =
+    r.expected !== undefined
+      ? `Expected ${r.expected}, got ${r.actual ?? "nothing"}`
+      : plainWords(r.message ?? "");
+  const line = said.replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  if (!line) return undefined;
+  return line.length > REASON_MAX ? `${line.slice(0, REASON_MAX - 1)}…` : line;
+}
+
+/** The row of one result, without a place to jump to. */
+export function checkRow(r: CheckResult, showHiddenInputs: boolean): CheckRow {
+  const why = r.passed ? undefined : reason(r, showHiddenInputs);
+  return { name: r.name, passed: r.passed, ...(why && { reason: why }) };
+}
+
+/** The results a run or an attempt shows: the learner's own, except where the server disagreed. */
+export function resultsShown(
+  status: Attempt["status"],
+  own: CheckResult[],
+  server: Attempt["server"],
+): CheckResult[] {
+  // Only the learner's own carry expected, actual and line.
+  return status === "different" ? (server?.results ?? []) : own;
+}
+
+export function checkRows(
+  s: Extract<RunState, { phase: "finished" }>,
+): CheckRow[] {
+  return resultsShown(s.status, s.report.results, s.server).map((r) => {
+    const at = r.passed ? undefined : jumpTarget(r, s);
+    return { ...checkRow(r, s.showHiddenInputs), ...(at && { at }) };
+  });
+}

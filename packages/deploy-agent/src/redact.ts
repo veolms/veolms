@@ -17,7 +17,7 @@ const RULES: Array<[RegExp, string]> = [
   ],
   // "password": "…" in JSON.
   [
-    /("(?:[a-zA-Z_]*(?:password|secret|token|apiKey|api_key|privateKey)[a-zA-Z_]*)"\s*:\s*)"[^"]*"/gi,
+    /("(?:[a-zA-Z_]*(?:password|secret|token|apiKey|api_key|access_key|key_id|privateKey)[a-zA-Z_]*)"\s*:\s*)"[^"]*"/gi,
     '$1"[hidden]"',
   ],
   [/(\/setup#key=)[^\s"'<>]+/g, "$1[hidden]"],

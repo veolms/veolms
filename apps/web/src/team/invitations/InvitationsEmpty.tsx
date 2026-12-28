@@ -20,7 +20,7 @@ export function InvitationsEmpty({
 }) {
   return (
     <div className="flex flex-col items-center px-4 py-16 text-center">
-      <span className="flex size-13 items-center justify-center rounded-2xl bg-(--accent)/15 text-(--accent)">
+      <span className="flex size-13 items-center justify-center rounded-2xl bg-(--accent)/15 text-(--accent-ink,var(--accent))">
         <PaperPlaneTilt size={24} />
       </span>
       <h2 className="mt-5 text-xl font-bold text-(--text)">
@@ -37,7 +37,7 @@ export function InvitationsEmpty({
             key={step.title}
             className="rounded-xl border border-(--border) bg-(--card-surface) p-4 text-left"
           >
-            <span className="font-mono text-xs font-semibold text-(--accent)">
+            <span className="font-mono text-xs font-semibold text-(--accent-ink,var(--accent))">
               {String(index + 1).padStart(2, "0")}
             </span>
             <p className="mt-2 text-sm font-semibold text-(--text)">

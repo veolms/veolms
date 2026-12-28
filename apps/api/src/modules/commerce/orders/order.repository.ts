@@ -697,7 +697,14 @@ export async function listOrdersAwaitingPayment(
  */
 export async function countPendingOrdersUsingCoupon(
   database: Executor,
-  input: { couponId: string; userId?: string; now: Date },
+  input: {
+    couponId: string;
+    /** Only this buyer's orders. */
+    userId?: string;
+    /** Everyone's orders but this buyer's. */
+    exceptUserId?: string;
+    now: Date;
+  },
 ): Promise<number> {
   let query = database
     .selectFrom("orders")
@@ -708,6 +715,9 @@ export async function countPendingOrdersUsingCoupon(
 
   if (input.userId) {
     query = query.where("user_id", "=", input.userId);
+  }
+  if (input.exceptUserId) {
+    query = query.where("user_id", "<>", input.exceptUserId);
   }
   const row = await query.executeTakeFirst();
   return Number(row?.count ?? 0);

@@ -8,14 +8,11 @@ interface CourseHeroArtworkProps {
   thumbnail: string;
   thumbnailSrcSet?: Course["thumbnailSrcSet"];
   /**
-   * A wide (3:1) picture that, once the hero is wide, takes the place of the
-   * thumbnail and its blurred wash, in a frame of its own beside the text.
-   * Stacked, the thumbnail stays.
+   * A wide picture that, once the hero is wide, fills all of it in place of
+   * the thumbnail and its blurred wash. Stacked, the thumbnail stays.
    */
   banner?: string;
   bannerSrcSet?: Course["bannerSrcSet"];
-  /** Where the banner's frame sits from the hero's right edge (a Tailwind class). */
-  bannerInset?: string;
   /** Opens the course's preview. Without it there is no play button. */
   onPreview?: () => void;
   previewDisabled?: boolean;
@@ -56,8 +53,12 @@ const centerPlayClasses =
 const heroPictureSizes =
   "(min-width: 2200px) 600px, (min-width: 900px) 480px, 100vw";
 
-/** The banner's frame is at most this wide (31.5rem), so a variant of 2x is enough. */
-const heroBannerSizes = "504px";
+/**
+ * The banner is drawn at the hero's height in its own proportions: about
+ * three times that height wide for the recommended 3:1 (the hero is at most
+ * about 22rem tall).
+ */
+const heroBannerSizes = "(min-width: 2200px) 1100px, 900px";
 
 /**
  * The hero's picture layers, all made from the course thumbnail:
@@ -81,11 +82,10 @@ const heroBannerSizes = "504px";
  *    layer of its own, over the shade, which is solid there and hides the
  *    first grid; the first one is what shows faintly on the picture.
  *
- * With a banner, once wide, 1., 3. and 4. give way to the banner: a frame
- * of the banner's own 3:1 shape on the right, the picture filling it
- * (`object-cover`, so a file that is not 3:1 is cut at its sides or its top
- * and bottom, from the middle). Nothing lies over it: the title, the
- * facts and the buttons keep to the space beside and under it.
+ * With a banner, once wide, 1. and 3. give way to the banner: as tall as the
+ * hero, whole from top to bottom, against its right edge and fading to the
+ * left; the shade (4.) and the dot grids lie over it as they do over the
+ * thumbnail, so the text still reads.
  *
  * The parent is the `@container/hero` these layers size themselves against.
  */
@@ -95,7 +95,6 @@ export function CourseHeroArtwork({
   thumbnailSrcSet,
   banner,
   bannerSrcSet,
-  bannerInset = "right-5",
   onPreview,
   previewDisabled = false,
   previewLabel = "Preview course",
@@ -143,23 +142,23 @@ export function CourseHeroArtwork({
 
       {banner ? (
         // Loaded lazily: stacked (a phone) it is display:none and never
-        // fetched; wide it is the hero's picture, in a frame that is always
-        // 3:1 and always the same share of the hero. Above the dot grids,
-        // below the text and the buttons (z-10 and up).
-        <div
+        // fetched; wide it is the hero's picture. It is always as tall as
+        // the hero and keeps its own proportions, against the right edge:
+        // never cut at the top or bottom. A hero narrower than it cuts its
+        // left side, which dissolves into the ground under the text; on a
+        // wider one that ground carries on to its left.
+        <img
+          src={banner}
+          srcSet={getCourseThumbnailSrcSet({ thumbnailSrcSet: bannerSrcSet })}
+          sizes={heroBannerSizes}
+          alt=""
           aria-hidden="true"
-          className={`pointer-events-none absolute top-5 z-2 hidden aspect-3/1 w-[min(42cqi,31.5rem)] overflow-hidden rounded-xl border border-(--hero-ink)/12 shadow-[0_10px_30px_rgb(0_0_0/0.25)] @3xl/hero:block ${bannerInset}`}
-        >
-          <img
-            src={banner}
-            srcSet={getCourseThumbnailSrcSet({ thumbnailSrcSet: bannerSrcSet })}
-            sizes={heroBannerSizes}
-            alt=""
-            className="size-full object-cover"
-            loading="lazy"
-            decoding="async"
-          />
-        </div>
+          className={`pointer-events-none absolute top-0 right-0 hidden h-full w-auto max-w-none [mask-image:linear-gradient(to_right,transparent,rgb(0_0_0/0.35)_14%,black_32%)] @3xl/hero:block ${
+            footRoom ? "@3xl/hero:h-[calc(100%_-_1rem)]" : ""
+          }`}
+          loading="lazy"
+          decoding="async"
+        />
       ) : null}
 
       {thumbnail ? (
@@ -227,9 +226,7 @@ export function CourseHeroArtwork({
       />
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 hidden bg-linear-to-r from-(--hero-base) from-28% via-(--hero-base)/75 via-48% to-transparent to-68% ${
-          banner ? "" : "@3xl/hero:block"
-        }`}
+        className="pointer-events-none absolute inset-0 hidden bg-linear-to-r from-(--hero-base) from-28% via-(--hero-base)/75 via-48% to-transparent to-68% @3xl/hero:block"
       />
       <div
         aria-hidden="true"

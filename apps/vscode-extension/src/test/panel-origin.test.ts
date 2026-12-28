@@ -66,6 +66,7 @@ function open() {
     runLab: async () => {},
     labResults: { get: () => undefined, onChange: () => () => {} },
     openLab: async () => {},
+    openNative: async () => {},
     openSite: () => {},
     showInfo: () => {},
   });

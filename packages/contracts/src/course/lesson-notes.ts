@@ -747,10 +747,13 @@ export type LessonNoteDraftResponse = z.infer<
   typeof lessonNoteDraftResponseSchema
 >;
 
-/** Save the draft. A stale `expectedUpdatedAt` is refused with `NOTES_CHANGED`. */
+/**
+ * Save the draft. A stale `expectedUpdatedAt` is refused with `NOTES_CHANGED`;
+ * `null` says "there were no notes", and is refused once there are.
+ */
 export const saveLessonNoteRequestSchema = z.object({
   doc: lessonNoteDocSchema,
-  expectedUpdatedAt: z.iso.datetime().optional(),
+  expectedUpdatedAt: z.iso.datetime().nullable().optional(),
 });
 export type SaveLessonNoteRequest = z.infer<typeof saveLessonNoteRequestSchema>;
 

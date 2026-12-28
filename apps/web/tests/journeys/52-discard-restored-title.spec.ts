@@ -45,6 +45,11 @@ test("a restored lesson title that was clicked into and then discarded leaves th
   await page.getByRole("button", { name: "Edit lesson title" }).first().click();
   await expect(title).toHaveValue(RENAMED);
   await page.getByRole("button", { name: "Discard", exact: true }).click();
+  // It asks first: the kept words can't be brought back.
+  await page
+    .getByRole("dialog", { name: "Discard your unsaved changes?" })
+    .getByRole("button", { name: "Discard", exact: true })
+    .click();
   await expect(page.getByText(/Restored your unsaved changes/u)).toHaveCount(0);
   await expect(page.getByText(RENAMED)).toHaveCount(0);
   // The draft is deleted from storage, not only hidden.

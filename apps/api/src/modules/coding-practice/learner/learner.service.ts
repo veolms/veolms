@@ -1151,6 +1151,23 @@ export function createLearnerService(options: LearnerServiceOptions) {
     return await answerRow(assignment, done.id);
   }
 
+  /** The answer to an attempt id this learner already sent, or null when it is new. */
+  async function answerEarlierAttempt(
+    actor: CodingActor,
+    assignment: PublishedAssignment,
+    attemptId: string | undefined,
+  ): Promise<SubmitCodingResponse | null> {
+    if (!attemptId) return null;
+    const existing = await repo.findSubmissionByAttempt(database, {
+      userId: actor.id,
+      attemptId,
+    });
+    if (!existing) return null;
+    if (existing.assignment_id !== assignment.id)
+      throw CodingErrors.attemptConflict();
+    return await answerRow(assignment, existing.id);
+  }
+
   /** Records one submit from the website: the browser ran every test of the pinned version. */
   async function submit(
     actor: CodingActor,
@@ -1159,9 +1176,16 @@ export function createLearnerService(options: LearnerServiceOptions) {
   ): Promise<SubmitCodingResponse> {
     const assignment = await requireAssignment(assignmentId);
     await requireLessonAccess(actor, assignment);
+    // A retry of a submit whose answer was lost: answer the first one.
+    const earlier = await answerEarlierAttempt(
+      actor,
+      assignment,
+      payload.attemptId,
+    );
+    if (earlier) return earlier;
     return await recordChecked(actor, assignment, {
       source: "website",
-      attemptId: null,
+      attemptId: payload.attemptId ?? null,
       versionId: payload.versionId,
       suiteHash: payload.suiteHash,
       files: payload.files,
@@ -1203,15 +1227,12 @@ export function createLearnerService(options: LearnerServiceOptions) {
       plain.files.some((file) => file.content.includes("\u0000"))
     )
       throw CodingErrors.attemptBroken();
-    const existing = await repo.findSubmissionByAttempt(database, {
-      userId: actor.id,
-      attemptId: plain.attemptId,
-    });
-    if (existing) {
-      if (existing.assignment_id !== assignmentId)
-        throw CodingErrors.attemptConflict();
-      return await answerRow(assignment, existing.id);
-    }
+    const earlier = await answerEarlierAttempt(
+      actor,
+      assignment,
+      plain.attemptId,
+    );
+    if (earlier) return earlier;
     return await recordChecked(actor, assignment, {
       source: "editor",
       attemptId: plain.attemptId,

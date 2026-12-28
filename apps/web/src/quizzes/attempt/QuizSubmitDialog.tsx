@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { Button } from "../../components/Button";
+import { ModalOverlay } from "../../components/layers/ModalOverlay";
 import type { IncompleteQuestion } from "../quizDraft";
 import { QUIZ_PRIMARY_ACTION, QUIZ_SECONDARY_ACTION } from "./QuizStage";
 
@@ -43,28 +44,15 @@ export function QuizSubmitDialog({
   const mustChange = incomplete.find((item) => item.mustChange);
   const goToTarget = mustChange ?? firstIncomplete;
   const confirmRef = useRef<HTMLButtonElement>(null);
-  // The quiz re-renders every second while a timer runs, handing this a new
-  // `onCancel` each time. Read through a ref, the effect below runs once
-  // and does not pull focus back to the button on every tick.
-  const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
-
   useEffect(() => {
     confirmRef.current?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancelRef.current();
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
   }, []);
 
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-xs p-4 pt-[max(1rem,var(--app-inset-top))] pr-[max(1rem,var(--app-inset-right))] pb-[max(1rem,var(--app-inset-bottom))] pl-[max(1rem,var(--app-inset-left))]"
+    <ModalOverlay
+      className="bg-black/60 backdrop-blur-xs"
       role="presentation"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onCancel();
-      }}
+      onClose={onCancel}
     >
       <div
         role="dialog"
@@ -73,7 +61,7 @@ export function QuizSubmitDialog({
         aria-describedby={`submit-quiz-description${unchangedSinceLastTry ? " submit-quiz-unchanged" : ""}`}
         // Never taller than the screen: a long list of missing answers
         // scrolls inside, and the buttons stay in reach on a phone.
-        className="flex max-h-[calc(100dvh-max(1rem,var(--app-inset-top))-max(1rem,var(--app-inset-bottom)))] w-full max-w-md flex-col rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6"
+        className="flex max-h-full w-full max-w-md flex-col rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6"
       >
         <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">
           {firstIncomplete ? (
@@ -182,6 +170,6 @@ export function QuizSubmitDialog({
           )}
         </div>
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

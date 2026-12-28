@@ -17,6 +17,7 @@ under our address (rewrite). They are managed in Settings > Links.
 Why 302 is the default: browsers keep a 301 for good, so a 301 link that is
 later edited or paused still sends returning visitors to the old address.
 The form says so when 301 is picked.
+A link to a page of our own always answers 302: 301 is for other sites only.
 
 ## Where a link is answered
 
@@ -40,8 +41,20 @@ pages that have a built file never reach it. Before its app shell fallback:
    without it answers 403 and is not counted. Without it every report is
    counted, so anyone can raise a count: set the Worker secret first
    (`wrangler secret put LINKS_VISIT_KEY --name <worker>`), then the API's.
+   Link previews and crawlers (WhatsApp, Telegram, Slack and the like, by
+   their user agent) get the redirect but are not counted. Redirects are sent
+   with `cache-control: no-store`, so every opening reaches the Worker.
 4. Unknown paths fall through to the app as before (a profile at
    `/<username>`, or the not-found page).
+
+### Without the Worker (Docker)
+
+The Docker install has no Worker. Its web server (`deploy/Caddyfile`) asks the
+API `GET /v1/links/open/<path>` for an address that is no built file: a link
+answers with its redirect and is counted there, anything else opens the app.
+A rewrite link redirects to its destination instead of being proxied. The
+address answers 404 when `SHORT_LINKS_VISIT_KEY` is set, as the Worker then
+opens and counts links.
 
 ## Rewrite mode, and its limits
 
@@ -87,15 +100,61 @@ build at run time. Use a redirect for those.
   `static`, `_s`, `.well-known`, anything starting with `_` or `.`), an
   existing username (a profile lives at `/<username>`), and another link.
   Choosing a username equal to a link is refused too.
-- Left empty, a short free path is suggested.
+- Left empty, a free path of 5 random characters is chosen. One that reads as
+  something rude is never handed out.
 
 ## Destinations
 
-`https://` only, a real host, no credentials in the URL, and not this site or
-its API (that would loop).
+One of two:
+
+- another site: `https://` only, a real host, no credentials in the URL, and
+  not this site or its API (that would loop);
+- a page of this site, entered as its path, such as
+  `/courses/<slug>/overview`, with a query or #part if wanted. Its first
+  segment must be one of the app's, and it can only be a redirect.
+
+## Campaign links
+
+A link to a page of this site can also carry who it is for and what it gives
+(design: `docs/campaign-tracking.md`): a name, a channel, UTM tags, a coupon,
+a celebration, a title and a message.
+
+- A coupon, celebration, title or message is refused on another site's
+  address. Putting a coupon on a link, or changing it, needs the right to
+  manage that coupon; leaving it, or taking it off, needs nothing more.
+- On redirect, the destination gets the link's `utm_*` and `vl=<link id>`.
+  The Worker adds `vl` to every other link to a page of this site too, so
+  their visitors are counted as well.
+  Parameters the destination already has are left as written, and the
+  visitor's own are added after the link's.
+- With a channel set, tags left empty are filled in: `utm_source` is the
+  channel; `utm_medium` is `video` (YouTube), `message` (WhatsApp), `email`,
+  `organic` (search), `referral` (other) or `social`; `utm_campaign` comes
+  from the name, else the path.
+- A link to another site redirects exactly to its destination.
+- Each link shows its visitors, paid orders, free orders and sales since it
+  was made. The sales amount is only sent to people with `marketing.manage`.
 
 ## Who manages links
 
 The `link.manage` permission, given to admins and instructors (checked with
 the "platform" scope, so an instructor's role counts). Its migration gives it
 id 87: `feat/workshops` uses 85 and 86.
+
+## Short links to staff pages ("Copy short link")
+
+Not the links above, and never listed in Settings > Links. A button on a staff
+page (Coupons for now) copies `/s/<code>`: a five-character code for the page's
+address with its search and filters.
+
+- `POST /v1/short-links` `{ path }` makes the code; the same address gives the
+  same code. Only pages listed in
+  `apps/api/src/modules/page-links/page-links.service.ts` can be linked to, and
+  only by an account that may open that page (`coupon.read` for Coupons).
+- `GET /v1/short-links/:code` needs the same permission and returns the address
+  only. It does not ask whether the account may open the one coupon named in it:
+  the coupon's own API does. The address can hold typed search words, so it is
+  never logged.
+- `/s/:code` is a page of the app (`/s` is therefore taken from the links above):
+  signed out, it asks to sign in, then goes on and replaces its own history entry.
+- Table: `page_links`.

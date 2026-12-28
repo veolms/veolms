@@ -7,7 +7,7 @@ import {
 } from "@veolms/contracts";
 
 import { ApiError } from "./api.ts";
-import { FLAVOUR } from "./flavour.ts";
+import { readAnswer } from "./site-answer.ts";
 
 /** `unavailable`: the site has the live stream switched off (503); the tree is read again on Refresh. */
 export type LiveState =
@@ -164,11 +164,11 @@ export function createLive(deps: LiveDeps) {
           } catch {
             return;
           }
-          const parsed = editorLearningChangedEventSchema.safeParse(payload);
-          if (!parsed.success) return;
+          const changed = readAnswer(editorLearningChangedEventSchema, payload);
+          if (!changed) return;
           lastSync = deps.now();
           emit("live", site);
-          deps.onLearningChanged(parsed.data.courseId);
+          deps.onLearningChanged(changed.courseId);
         } else if (event.event === CODING_CHECKED_EVENT) {
           let payload: unknown;
           try {
@@ -176,11 +176,11 @@ export function createLive(deps: LiveDeps) {
           } catch {
             return;
           }
-          const parsed = codingCheckedEventSchema.safeParse(payload);
-          if (!parsed.success) return;
+          const checked = readAnswer(codingCheckedEventSchema, payload);
+          if (!checked) return;
           lastSync = deps.now();
           emit("live", site);
-          deps.onCodingChecked(parsed.data, site);
+          deps.onCodingChecked(checked, site);
         }
       }, onRetry);
       const reader = body.getReader();
@@ -295,40 +295,3 @@ function describeError(error: unknown): string {
 }
 
 export type Live = ReturnType<typeof createLive>;
-
-const clock = (ms: number) => new Date(ms).toLocaleTimeString();
-
-/** What the status bar shows for a status; undefined means hide it. */
-export function describeStatus(
-  { state, site, lastSync, reason }: LiveStatus,
-  formatTime: (ms: number) => string = clock,
-  name = FLAVOUR.displayName,
-): { text: string; tooltip: string } | undefined {
-  if (state === "off") return undefined;
-  const synced =
-    lastSync === undefined ? "" : ` Last sync ${formatTime(lastSync)}.`;
-  switch (state) {
-    case "live":
-      return {
-        text: `● ${name} live`,
-        tooltip: `Connected to ${site}.${synced} Click to open the ${name} view.`,
-      };
-    case "reconnecting":
-      return {
-        text: `● ${name} reconnecting…`,
-        tooltip: reason
-          ? `Connecting to ${site}…${synced} Last try failed: ${reason}. Click to open the ${name} view.`
-          : `Connecting to ${site}…${synced} Click to open the ${name} view.`,
-      };
-    case "signed-out":
-      return {
-        text: `● ${name} signed out`,
-        tooltip: `Signed out of ${site}. Click, then press Sign in.`,
-      };
-    case "unavailable":
-      return {
-        text: `● ${name} live updates off`,
-        tooltip: `${site} has live updates switched off.${synced} Press Refresh in the ${name} view to see new progress.`,
-      };
-  }
-}

@@ -58,6 +58,7 @@ const RESERVED_PROFILE_PATHS = new Set([
   "/tasks",
   "/coupons",
   "/workshops",
+  "/marketing",
   "/home-page",
   "/platform",
   "/team",
@@ -110,6 +111,8 @@ export function isCourseAuthorPath(pathname: string): boolean {
     normalized.startsWith("/analytics/") ||
     normalized === "/coupons" ||
     normalized.startsWith("/coupons/") ||
+    normalized === "/marketing" ||
+    normalized.startsWith("/marketing/") ||
     normalized === "/workshops/new" ||
     /^\/workshops\/[0-9a-f-]{36}\/edit$/.test(normalized) ||
     normalized === "/support-inbox" ||
@@ -200,6 +203,18 @@ export function isLearningPath(pathname: string): boolean {
 }
 
 /**
+ * Whether the address is on its way to a lesson's player. A course's own
+ * page and the course lists live under `/courses/` too, and are not.
+ */
+export function opensLessonPlayer(pathname: string): boolean {
+  return (
+    isLearningPath(pathname) &&
+    !isCoursesPublicPath(pathname) &&
+    !/^\/courses\/[^/]+\/overview$/.test(normalizeAppPath(pathname))
+  );
+}
+
+/**
  * A certificate's page, `/verify/<code>` (and the old `/certificate/<code>`,
  * which sends people on to it): anyone may check a
  * certificate, signed in or not (the QR code on each PDF opens it).
@@ -250,7 +265,9 @@ const LOGIN_PROMPT_PATH_ROOTS = [
   "/chat",
   "/practice",
   "/coupons",
+  "/s",
   "/home-page",
+  "/marketing",
   "/platform",
   "/team",
 ] as const;
