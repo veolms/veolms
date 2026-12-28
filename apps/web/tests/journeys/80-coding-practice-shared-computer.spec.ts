@@ -4,7 +4,8 @@
  *
  * What this device keeps of a question (the code, the opened hints, the
  * timer) belongs to the learner who made it: the next one to sign in starts
- * from the question's own code. Leaving stops the run, and a stopped run says
+ * from the question's own code. The timer leaves out a long time away from
+ * the tab. Leaving stops the run, and a stopped run says
  * nothing about the code: it is not recorded as a failed try.
  */
 import type { Page } from "@playwright/test";
@@ -146,6 +147,35 @@ test("the next learner on a shared computer gets none of the last one's work, an
     ).toBeVisible();
     await expect(hint).toHaveAttribute("aria-expanded", "true");
   });
+});
+
+test("ten minutes in another tab are not counted as time on the question", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("awaytab");
+  await academy.giveCourse(learner, course);
+  await page.clock.install();
+  await openQuestion(page, path);
+  await writeCode(page, "function double(n) {\n  return n + 1;\n}");
+  const timer = page.getByRole("button", { name: /^Timer .*Options$/u });
+  await expect(timer).toBeVisible();
+
+  const show = (state: "hidden" | "visible") =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => value,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  await show("hidden");
+  await page.clock.runFor("10:00");
+  await show("visible");
+  await page.clock.runFor(2_000);
+  await expect(timer).toHaveAccessibleName(/^Timer 0:/u);
 });
 
 test("code this browser kept without saying whose it was is shown to nobody", async ({
