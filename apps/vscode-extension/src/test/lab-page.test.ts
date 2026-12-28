@@ -628,6 +628,8 @@ describe("lab page: a draw keeps what the learner had", () => {
     p.draw({ state: finished(1) });
     p.click('[data-tab="help"]');
     p.draw({ state: finished(1), ask: asking });
+    p.draw({ state: running });
+    assert.equal(tab(p), "task");
     p.draw({ state: finished(2) });
     assert.equal(tab(p), "task");
     assert.notEqual(p.said(), "");
