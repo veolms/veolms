@@ -71,7 +71,8 @@ function LiveRow({
   const open = item.id === openId;
   useEffect(() => {
     if (open) onReveal(rowRef.current);
-  }, [open, onReveal]);
+    // `compact`: the panel narrows the list, and its rows get taller.
+  }, [open, compact, onReveal]);
 
   const state = liveStateOf(item, now);
   const over = state === "ended" || state === "cancelled";
