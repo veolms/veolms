@@ -12,15 +12,12 @@ import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { useEffect, useState, type ComponentType } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { procodrrLogoSvg } from "../shell/academyShellConstants";
+import { AcademyLogo } from "../components/AcademyLogo";
+import { academySupportEmail, useBrand } from "../store/academyBrand";
 import { useEmbedMode } from "../shell/embedMode";
 import type { LegalDocument } from "./legalDocument";
 import { leaveLegalPages } from "./legalReturn";
-import {
-  LEGAL_PAGES,
-  LEGAL_SUPPORT_EMAIL,
-  type LegalPagePath,
-} from "./legalPages";
+import { LEGAL_PAGES, type LegalPagePath } from "./legalPages";
 
 const PAGE_ICONS: Record<
   LegalPagePath,
@@ -102,14 +99,16 @@ function useCurrentSection(sections: LegalDocument["sections"]) {
 }
 
 function Logo() {
+  const { name } = useBrand();
   return (
     <span className="inline-flex items-center gap-2.5">
       <span
         className="inline-flex h-8 w-auto text-(--text) [&_svg]:h-full [&_svg]:w-auto"
         role="img"
-        aria-label="ProCodrr"
-        dangerouslySetInnerHTML={{ __html: procodrrLogoSvg }}
-      />
+        aria-label={name}
+      >
+        <AcademyLogo className="inline-flex h-8 items-center [&_.academy-name]:max-w-48 [&_img]:max-w-40" />
+      </span>
       <span className="text-base font-medium text-(--muted)">Legal</span>
     </span>
   );
@@ -124,12 +123,13 @@ function BackButton() {
   const navigate = useNavigate();
   const { key } = useLocation();
   const cameFromApp = key !== "default";
+  const { name } = useBrand();
   const className = `inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-(--border-strong,var(--border)) bg-(--surface) text-sm font-semibold text-(--text) no-underline transition-colors hover:bg-(--hover) sm:w-auto sm:pr-4 sm:pl-3 ${FOCUS_RING}`;
   const content = (
     <>
       <ArrowLeft className="size-4.5" weight="bold" />
       <span className="hidden sm:inline">
-        {cameFromApp ? "Back" : "Back to ProCodrr"}
+        {cameFromApp ? "Back" : `Back to ${name}`}
       </span>
     </>
   );
@@ -143,7 +143,7 @@ function BackButton() {
       {content}
     </button>
   ) : (
-    <Link to="/" aria-label="Back to ProCodrr" className={className}>
+    <Link to="/" aria-label={`Back to ${name}`} className={className}>
       {content}
     </Link>
   );
@@ -325,6 +325,8 @@ export function LegalPageLayout({
 }) {
   const current = useCurrentSection(page.sections);
   const onContactPage = page.path === "/contact";
+  const brand = useBrand();
+  const supportEmail = academySupportEmail(brand);
   // In the VS Code panel the page is the document alone.
   const embedded = useEmbedMode();
 
@@ -368,42 +370,44 @@ export function LegalPageLayout({
         <main className="min-w-0 max-w-180 flex-1">
           <LegalArticle document={page} />
 
-          <div className="mt-6 flex flex-wrap items-center gap-4 rounded-2xl border border-(--border) bg-(--surface) p-5 sm:p-6">
-            <div className="hidden size-11 shrink-0 items-center justify-center rounded-xl bg-(--accent-soft) sm:flex">
-              <ChatCircle className="size-5 text-(--accent-ink,var(--accent))" />
-            </div>
-            <div className="min-w-50 flex-1">
-              <div className="text-[15px] font-bold text-(--text) sm:text-base">
-                Have a question?
+          {supportEmail ? (
+            <div className="mt-6 flex flex-wrap items-center gap-4 rounded-2xl border border-(--border) bg-(--surface) p-5 sm:p-6">
+              <div className="hidden size-11 shrink-0 items-center justify-center rounded-xl bg-(--accent-soft) sm:flex">
+                <ChatCircle className="size-5 text-(--accent-ink,var(--accent))" />
               </div>
-              <div className="mt-1 text-[13px] leading-[1.55] text-(--muted) sm:text-sm">
-                Write to us at{" "}
+              <div className="min-w-50 flex-1">
+                <div className="text-[15px] font-bold text-(--text) sm:text-base">
+                  Have a question?
+                </div>
+                <div className="mt-1 text-[13px] leading-[1.55] text-(--muted) sm:text-sm">
+                  Write to us at{" "}
+                  <a
+                    href={`mailto:${supportEmail}`}
+                    className="font-semibold text-(--text-secondary) underline underline-offset-4 hover:text-(--text)"
+                  >
+                    {supportEmail}
+                  </a>{" "}
+                  and we&rsquo;ll get back to you.
+                </div>
+              </div>
+              {onContactPage ? (
                 <a
-                  href={`mailto:${LEGAL_SUPPORT_EMAIL}`}
-                  className="font-semibold text-(--text-secondary) underline underline-offset-4 hover:text-(--text)"
+                  href={`mailto:${supportEmail}`}
+                  className={`inline-flex h-11.5 w-full items-center justify-center rounded-xl bg-(--accent) px-5 text-sm font-bold text-(--on-accent) no-underline transition-colors hover:bg-(--accent-hover,var(--accent)) sm:h-11 sm:w-auto ${FOCUS_RING}`}
                 >
-                  {LEGAL_SUPPORT_EMAIL}
-                </a>{" "}
-                and we&rsquo;ll get back to you.
-              </div>
+                  Email us
+                </a>
+              ) : (
+                <Link
+                  replace
+                  to="/contact"
+                  className={`inline-flex h-11.5 w-full items-center justify-center rounded-xl bg-(--accent) px-5 text-sm font-bold text-(--on-accent) no-underline transition-colors hover:bg-(--accent-hover,var(--accent)) sm:h-11 sm:w-auto ${FOCUS_RING}`}
+                >
+                  Contact us
+                </Link>
+              )}
             </div>
-            {onContactPage ? (
-              <a
-                href={`mailto:${LEGAL_SUPPORT_EMAIL}`}
-                className={`inline-flex h-11.5 w-full items-center justify-center rounded-xl bg-(--accent) px-5 text-sm font-bold text-(--on-accent) no-underline transition-colors hover:bg-(--accent-hover,var(--accent)) sm:h-11 sm:w-auto ${FOCUS_RING}`}
-              >
-                Email us
-              </a>
-            ) : (
-              <Link
-                replace
-                to="/contact"
-                className={`inline-flex h-11.5 w-full items-center justify-center rounded-xl bg-(--accent) px-5 text-sm font-bold text-(--on-accent) no-underline transition-colors hover:bg-(--accent-hover,var(--accent)) sm:h-11 sm:w-auto ${FOCUS_RING}`}
-              >
-                Contact us
-              </Link>
-            )}
-          </div>
+          ) : null}
         </main>
 
         <aside
@@ -432,7 +436,10 @@ export function LegalPageLayout({
       {!embedded && (
         <footer className="border-t border-(--border) bg-(--surface) pr-(--app-inset-right) pl-(--app-inset-left)">
           <div className="mx-auto flex w-full max-w-340 flex-col-reverse gap-2.5 px-5 pt-5 pb-[max(2rem,var(--app-inset-bottom))] text-[13px] text-(--muted) sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-8 sm:pb-[max(1.25rem,var(--app-inset-bottom))]">
-            <span>© 2026 ProCodrr Labs LLP. All rights reserved.</span>
+            <span>
+              © 2026 {brand.originalBrand ? "ProCodrr Labs LLP" : brand.name}.
+              All rights reserved.
+            </span>
             <span className="flex flex-wrap gap-x-5 gap-y-2">
               {LEGAL_PAGES.map((link) => (
                 <Link

@@ -464,7 +464,7 @@ export function renderNotificationTemplate(
     case "auth.passkey_added":
       inApp = {
         title: "Passkey added",
-        body: `A new passkey was added to your ${config.ACADEMY_NAME} account.`,
+        body: `A new passkey was added to your ${brand.name} account.`,
       };
       break;
     case "auth.session_revoked":
@@ -476,7 +476,7 @@ export function renderNotificationTemplate(
     case "auth.account_deactivated":
       inApp = {
         title: "Account deactivated",
-        body: `Your ${config.ACADEMY_NAME} account has been deactivated and all active sessions were signed out. If you did not request this change, contact support immediately.`,
+        body: `Your ${brand.name} account has been deactivated and all active sessions were signed out. If you did not request this change, contact support immediately.`,
       };
       break;
     case "user.mentioned":

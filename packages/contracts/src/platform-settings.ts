@@ -171,6 +171,14 @@ export const publicPlatformSettingsResponseSchema = platformSettingsSchema
   .omit({ invoice: true })
   .extend({
     phoneCodes: z.enum(["whatsapp", "sms", "mixed"]).optional(),
+    academy: z
+      .strictObject({
+        name: z.string(),
+        logoUrl: z.string().nullable(),
+        originalBrand: z.boolean(),
+        supportEmail: z.string().nullable(),
+      })
+      .optional(),
   }) satisfies z.ZodType<PublicPlatformSettings>;
 export type PublicPlatformSettingsResponse = PublicPlatformSettings;
 

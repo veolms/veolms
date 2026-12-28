@@ -1,3 +1,4 @@
+import { academySupportEmail, useBrand } from "../store/academyBrand";
 import { useEffect, useRef, useState } from "react";
 import { ChatTeardropDotsIcon as ChatTeardropDots } from "@phosphor-icons/react/ChatTeardropDots";
 import { ChatTeardropTextIcon as ChatTeardropText } from "@phosphor-icons/react/ChatTeardropText";
@@ -38,6 +39,7 @@ const tabsConfig: readonly {
 ];
 
 export function ReviewsPage({ onNavigatePage, setNotice }: ReviewsPageProps) {
+  const supportEmail = academySupportEmail(useBrand());
   const {
     courseMeta,
     ratingSummary,
@@ -322,10 +324,12 @@ export function ReviewsPage({ onNavigatePage, setNotice }: ReviewsPageProps) {
               Have questions or feedback regarding this course&apos;s reviews?
               Our support team is here to help 24/7.
             </p>
-            <div className="mt-4 rounded-xl bg-(--card-surface-raised,var(--hover)) p-3.5 text-xs text-(--muted)">
-              <span>Support email: </span>
-              <strong className="text-(--text)">support@procodrr.com</strong>
-            </div>
+            {supportEmail ? (
+              <div className="mt-4 rounded-xl bg-(--card-surface-raised,var(--hover)) p-3.5 text-xs text-(--muted)">
+                <span>Support email: </span>
+                <strong className="text-(--text)">{supportEmail}</strong>
+              </div>
+            ) : null}
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"

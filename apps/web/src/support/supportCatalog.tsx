@@ -1,3 +1,4 @@
+import { academyName } from "../store/academyBrand";
 import { BookOpenTextIcon as BookOpenText } from "@phosphor-icons/react/BookOpenText";
 import { BugIcon as Bug } from "@phosphor-icons/react/Bug";
 import { ChatCircleDotsIcon as ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
@@ -89,7 +90,9 @@ export const SUPPORT_CATEGORIES: Record<
     short: "Idea",
     icon: Lightbulb,
     color: readableTone("#fbbf24"),
-    placeholder: "What would make ProCodrr better for you?",
+    get placeholder() {
+      return `What would make ${academyName()} better for you?`;
+    },
   },
   like: {
     label: "Something I like",

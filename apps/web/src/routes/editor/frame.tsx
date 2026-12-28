@@ -1,8 +1,8 @@
+import { academyName } from "../../store/academyBrand";
 import { EditorFramePage } from "../../editor/EditorFramePage";
-import { productName } from "../../routing/routeDescriptors";
 
 export function meta() {
-  return [{ title: productName }, { name: "robots", content: "noindex" }];
+  return [{ title: academyName() }, { name: "robots", content: "noindex" }];
 }
 
 export default function EditorFrameRoute() {

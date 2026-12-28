@@ -31,6 +31,7 @@ import { config } from "../../../config.ts";
 import { settledChecksSince } from "../../coding-practice/check/settled-checks.ts";
 import { emailEventWriter } from "../../marketing/email-events.ts";
 import { createNotificationStreamHub } from "../notification-stream.ts";
+import { loadEmailBrand } from "../notification-email-brand.ts";
 import { createNotificationController } from "../notifications.controller.ts";
 import { createNotificationService } from "../notifications.service.ts";
 import { isPushConfigured } from "../push/push-pipeline.ts";
@@ -75,6 +76,8 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
   const controller = createNotificationController({
     service,
     recordEmailEvent: (event) => marketingEvents.save(event),
+    academyName: async () =>
+      (await loadEmailBrand(options.database))?.name ?? config.ACADEMY_NAME,
     stream: {
       hub,
       enabled: config.NOTIFICATION_STREAM_ENABLED,

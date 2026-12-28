@@ -2,8 +2,6 @@
  * The legal and company pages, as the logo menu and the pages' own
  * navigation list them. Their words are in `documents/`.
  */
-export const LEGAL_SUPPORT_EMAIL = "contact@procodrr.com";
-
 export interface LegalPageLink {
   path: string;
   /** The page's name in menus and the side navigation. */
@@ -40,7 +38,7 @@ export const LEGAL_PAGES = [
   },
   {
     path: "/about",
-    title: "About ProCodrr",
+    title: "About Us",
     label: "About",
     group: "company",
   },

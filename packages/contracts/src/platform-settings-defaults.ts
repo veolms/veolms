@@ -65,7 +65,7 @@ export const DEFAULT_INVOICE_GST_RATE_PERCENT = 18;
  * academy's name.
  */
 export interface PlatformInvoiceSettings {
-  /** The seller's legal name, e.g. "PROCODRR LABS LLP". */
+  /** The seller's legal name, e.g. "ACME LEARNING LLP". */
   companyName: string;
   /** The registered address, as it should read on the invoice. */
   address: string;
@@ -126,7 +126,18 @@ export type PublicPlatformSettings = Omit<PlatformSettings, "invoice"> & {
    * by SMS, other countries on WhatsApp). Absent from older servers.
    */
   phoneCodes?: "whatsapp" | "sms" | "mixed";
+  /** The academy as its pages present it. Absent from older servers. */
+  academy?: PublicAcademyBrand;
 };
+
+export interface PublicAcademyBrand {
+  name: string;
+  logoUrl: string | null;
+  /** Keeps the built-in wordmark, certificate art and legal texts. */
+  originalBrand: boolean;
+  /** The email printed on invoices (Platform > Invoice), if any. */
+  supportEmail: string | null;
+}
 
 export const DEFAULT_PLATFORM_INVOICE_SETTINGS: PlatformInvoiceSettings = {
   companyName: "",

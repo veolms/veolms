@@ -1,11 +1,11 @@
-import { productName } from "../routing/routeDescriptors";
+import { academyName } from "../store/academyBrand";
 
 export function downloadBackupCodesTxt(
   codes: string[],
-  filename = `${productName.toLowerCase()}-backup-codes.txt`,
+  filename = `${academyName().toLowerCase()}-backup-codes.txt`,
 ): void {
   const content = [
-    `${productName} - Two-Factor Authentication Backup Codes`,
+    `${academyName()} - Two-Factor Authentication Backup Codes`,
     "============================================================",
     "Keep these backup codes in a safe place. Each code can be used once",
     "if you ever lose access to your primary authenticator device.",

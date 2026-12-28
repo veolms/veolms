@@ -5,7 +5,8 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from "react";
 import { SidebarToggleIcon } from "./SidebarToggleIcon";
-import { procodrrLogoSvg } from "./academyShellConstants";
+import { AcademyLogo } from "../components/AcademyLogo";
+import { useBrand } from "../store/academyBrand";
 import {
   SIDEBAR_BRAND_CLASS,
   SIDEBAR_COLLAPSE_BUTTON_CLASS,
@@ -73,6 +74,7 @@ export function SidebarBrand({
   sidebarPresentedAsOverlay,
   sidebarDraggedToCollapsedWidth,
 }: SidebarBrandProps) {
+  const { name } = useBrand();
   // prettier-ignore
   return (
     <div
@@ -86,7 +88,7 @@ export function SidebarBrand({
         href="/"
         className="courses-logo-clip outline-offset-2 focus-visible:outline-2 focus-visible:outline-(--accent) [-webkit-touch-callout:none]"
         data-sidebar-resize-reader=""
-        aria-label="ProCodrr"
+        aria-label={name}
         title="Home. Click, then hold to float the sidebar"
         draggable={false}
         // Out of the collapsed rail the logo is not seen, so Tab skips it.
@@ -105,8 +107,9 @@ export function SidebarBrand({
           // A finger held on the logo floats the sidebar, not a link menu.
           if (sidebarLogoGesture.isSecondPressHolding) event.preventDefault();
         }}
-        dangerouslySetInnerHTML={{ __html: procodrrLogoSvg }}
-      />
+      >
+        <AcademyLogo withInitial />
+      </a>
       <button
         key={sidebarControlKey}
         type="button"

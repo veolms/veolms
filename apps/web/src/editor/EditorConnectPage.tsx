@@ -1,10 +1,10 @@
+import { academyName } from "../store/academyBrand";
 import { editorSignInStateSchema } from "@veolms/contracts";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
-import { productName } from "../routing/routeDescriptors";
 import { buildLoginPath } from "../routing/routeAccess";
 import { useCurrentUser } from "../services/auth";
 import { useStartEditorSignIn } from "../services/editor";
@@ -91,7 +91,7 @@ export function EditorConnectPage() {
 
   return (
     <EditorCard
-      title={`Connect ${cameFrom?.name ?? EDITORS.map(({ name }) => name).join(" or ")} to ${productName}?`}
+      title={`Connect ${cameFrom?.name ?? EDITORS.map(({ name }) => name).join(" or ")} to ${academyName()}?`}
       note={`The ${extensionName} extension will be signed in as you and can open your courses in the editor. It is signed out by "Sign out all other devices" on the website and by Sign out inside the extension.`}
     >
       <div className="flex flex-wrap justify-center gap-3">

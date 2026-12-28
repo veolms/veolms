@@ -238,7 +238,7 @@ self.addEventListener("push", (event) => {
   if (!message || message.v !== 1 || typeof message.title !== "string") {
     // Browsers require something to be shown for every push.
     event.waitUntil(
-      self.registration.showNotification("ProCodrr", {
+      self.registration.showNotification("New message", {
         body: "You have a new message.",
         tag: "chat",
         icon: ICON,

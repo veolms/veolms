@@ -51,10 +51,12 @@ export function createNotificationController({
   service,
   stream,
   recordEmailEvent,
+  academyName = async () => config.ACADEMY_NAME,
 }: {
   service: NotificationService;
   /** For counting a marketing email's unsubscribes; absent, they are not counted. */
   recordEmailEvent?: (event: EmailEvent) => Promise<void>;
+  academyName?: () => Promise<string>;
   stream: {
     hub: NotificationStreamHub;
     enabled: boolean;
@@ -159,7 +161,7 @@ export function createNotificationController({
       .header("Cache-Control", "no-store")
       .header("X-Robots-Tag", "noindex");
     return renderUnsubscribePage({
-      academyName: config.ACADEMY_NAME,
+      academyName: await academyName(),
       state: claims ? (request.query.done === "1" ? "done" : "ask") : "invalid",
       ...(claims ? { groupLabel: unsubscribeGroupLabel(claims.group) } : {}),
       settingsUrl: claims && "address" in claims ? null : settingsUrl(),

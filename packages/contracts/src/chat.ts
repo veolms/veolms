@@ -1054,7 +1054,7 @@ export const chatSettingsSchema = z.object({
   speechToTextEnabled: z.boolean(),
   /** Speak to text minutes each staff member may use in 24 hours. */
   speechMinutesPerDay: z.number().int(),
-  /** Names and words the speech service should spell right (ProCodrr, Claude…). */
+  /** Names and words the speech service should spell right (product and people names). */
   speechKeyterms: z.array(z.string()),
 });
 export type ChatSettings = z.infer<typeof chatSettingsSchema>;

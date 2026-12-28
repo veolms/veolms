@@ -1,3 +1,4 @@
+import { useBrand } from "../../store/academyBrand";
 import { LearnerPhoneBackdrop } from "../learner/LearnerPhoneBackdrop";
 import {
   heroQuoteClasses,
@@ -219,6 +220,7 @@ export function GuestHomeHero({
   /** The same video for the narrow form, drawn in a card of its own. */
   introVideo?: ReactNode;
 }) {
+  const brandName = useBrand().name;
   const [firstSentence, restOfQuote] = splitFirstSentence(
     hero?.description ? unquoted(hero.description) : "",
   );
@@ -342,7 +344,7 @@ export function GuestHomeHero({
                 // longest line.
                 <figcaption className="mt-1.5 flex items-center justify-end gap-2.5 text-[0.8125rem] leading-4 text-slate-400 [:root[data-theme=light]_&]:text-slate-600">
                   <span aria-hidden="true" className="h-px w-6 bg-current/60" />
-                  ProCodrr
+                  {brandName}
                 </figcaption>
               ) : null}
             </figure>

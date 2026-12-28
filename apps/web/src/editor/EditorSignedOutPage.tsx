@@ -1,4 +1,4 @@
-import { productName } from "../routing/routeDescriptors";
+import { academyName } from "../store/academyBrand";
 import { EditorCard } from "./EditorCard";
 import { editorExtensionFor } from "./editorLink";
 
@@ -12,7 +12,7 @@ export function EditorSignedOutPage() {
   return (
     <EditorCard
       title="You are signed out"
-      note={`You are signed out of ${productName} in the editor. Please sign in again from the ${extensionName} panel in your editor.`}
+      note={`You are signed out of ${academyName()} in the editor. Please sign in again from the ${extensionName} panel in your editor.`}
     />
   );
 }

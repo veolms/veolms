@@ -11,7 +11,7 @@ import { teamMemberRoleSchema } from "./team.ts";
  */
 
 export const TA_DISPLAY_NAME_MAX_LENGTH = 80;
-/** Longest name an admin can give the notices chat ("ProCodrr"). */
+/** Longest name an admin can give the notices chat (shown as its name). */
 export const NOTICES_SENDER_NAME_MAX_LENGTH = 40;
 
 export const taAccountStatusSchema = z.enum(["active", "suspended"]);

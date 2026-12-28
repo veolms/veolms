@@ -383,7 +383,8 @@ function LegalPageDraftForm({
             {draft.title || "Page title"}
           </p>
           <p className="truncate text-xs text-(--muted)">
-            procodrr.com{builtIn.path}
+            {window.location.host}
+            {builtIn.path}
           </p>
           <p className="mt-1 line-clamp-2 text-[13px] text-(--text-secondary)">
             {draft.description}

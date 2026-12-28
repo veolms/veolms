@@ -19,6 +19,7 @@ import { cacheTags, createCache, invalidateCache } from "@veolms/api-core";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { config } from "../../config.ts";
+import { getAcademyRow } from "../auth/index.ts";
 import { httpError } from "../../lib/errors.ts";
 import { systemClock, type Clock } from "../../lib/clock.ts";
 import {
@@ -442,10 +443,35 @@ export function createPlatformSettingsService({
     return toResponse(saved);
   }
 
+  /**
+   * The academy as its pages present it. Left out when it cannot be read, so
+   * the page keeps what it was built with and the settings still arrive.
+   */
+  async function readAcademy(invoiceEmail: string) {
+    try {
+      const academy = await getAcademyRow(database);
+      return {
+        academy: {
+          name: academy?.name.trim() || config.ACADEMY_NAME,
+          logoUrl: academy?.logo_url ?? null,
+          originalBrand: academy?.original_brand ?? false,
+          supportEmail: invoiceEmail.trim() || null,
+        },
+      };
+    } catch {
+      return {};
+    }
+  }
+
   return {
     getSettings: async () => toResponse(await readSettings()),
-    getPublicSettings: async () =>
-      toPublicSettings((await readSettings()).settings),
+    getPublicSettings: async () => {
+      const { settings } = await readSettings();
+      return {
+        ...toPublicSettings(settings),
+        ...(await readAcademy(settings.invoice.email)),
+      };
+    },
     getInvoiceSettings: async () => (await readSettings()).settings.invoice,
     updateSettings,
     setInvoiceLogo: async (logoUrl, updatedBy) =>

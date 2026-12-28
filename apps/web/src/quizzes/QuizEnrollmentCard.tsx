@@ -1,3 +1,4 @@
+import { academyName } from "../store/academyBrand";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle } from "@phosphor-icons/react/CheckCircle";
@@ -7,7 +8,6 @@ import { Lock } from "@phosphor-icons/react/Lock";
 import { Tag } from "@phosphor-icons/react/Tag";
 import { Button } from "../components/Button";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
-import { productName } from "../routing/routeDescriptors";
 import { useCurrentUser } from "../services/auth";
 import { readCheckoutStartError } from "../services/payments/checkoutError";
 import { openGatewayCheckout } from "../services/payments/gateways/gatewayCheckout";
@@ -279,7 +279,7 @@ export function QuizEnrollmentCard({
       await openGatewayCheckout(
         {
           gateway: order.gateway,
-          name: productName,
+          name: academyName(),
           description: `Quiz Access - ${quizTitle || "Assessment"}`,
           prefill: {
             name: user?.displayName || user?.username || "",

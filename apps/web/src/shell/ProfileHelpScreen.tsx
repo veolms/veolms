@@ -1,3 +1,4 @@
+import { academyName } from "../store/academyBrand";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
@@ -27,7 +28,11 @@ function withOrigin(path: string): string {
   }
   const from = `${window.location.pathname}${window.location.search}`;
   if (from.startsWith("/support")) return path;
-  const label = document.title.replace(/\s*[·|-]\s*ProCodrr\s*$/u, "").trim();
+  const suffix = academyName();
+  const label = document.title
+    .replace(suffix, "")
+    .replace(/\s*[·|-]\s*$/u, "")
+    .trim();
   const params = new URLSearchParams({ from });
   if (label) params.set("fromLabel", label);
   return `${path}&${params.toString()}`;
@@ -80,7 +85,9 @@ const HELP_GROUPS: readonly (readonly HelpLink[])[] = [
   ],
   [
     {
-      title: "About ProCodrr",
+      get title() {
+        return `About ${academyName()}`;
+      },
       href: "/about",
       icon: Info,
       iconClassName:

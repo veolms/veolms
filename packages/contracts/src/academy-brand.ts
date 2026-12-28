@@ -5,11 +5,11 @@ import { z } from "zod";
  * during setup and changed later by an administrator.
  */
 export const academyBrandResponseSchema = z.object({
-  name: z.string().max(255).meta({ example: "ProCodrr" }),
+  name: z.string().max(255).meta({ example: "Sunrise Academy" }),
   logoUrl: z
     .string()
     .nullable()
-    .meta({ example: "https://www.procodrr.dev/static/email-logo.png" }),
+    .meta({ example: "https://learn.example.com/static/email-logo.png" }),
 });
 
 /** Changes the academy's name. The logo is uploaded or removed on its own. */

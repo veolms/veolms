@@ -1,3 +1,4 @@
+import { academyName } from "../../store/academyBrand";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { useChatPrefs } from "../../store/chatPrefs.store";
@@ -21,8 +22,8 @@ export const CHAT_NOTIFICATIONS_BLOCKED_HELP =
  * Brave ships with its push service off: notifications then reach only an
  * open tab until the learner turns it on.
  */
-export const BRAVE_PUSH_HELP =
-  "Brave holds back notifications while ProCodrr is closed. To get them, open brave://settings/privacy, turn on “Use Google services for push messaging”, restart Brave, then turn notifications on here again. Until then they show while a ProCodrr tab is open.";
+export const BRAVE_PUSH_HELP = () =>
+  `Brave holds back notifications while ${academyName()} is closed. To get them, open brave://settings/privacy, turn on “Use Google services for push messaging”, restart Brave, then turn notifications on here again. Until then they show while a ${academyName()} tab is open.`;
 
 function readPermission(): ChatNotificationPermission {
   return typeof Notification === "undefined"
@@ -70,17 +71,17 @@ export function useChatNotifications(userId: string | null | undefined) {
 
   const status =
     support === "in-app"
-      ? "The ProCodrr app sends your notifications."
+      ? `The ${academyName()} app sends your notifications.`
       : support === "install-first"
-        ? "On iPhone and iPad, add ProCodrr to your Home Screen first (Share, then Add to Home Screen), and turn notifications on there."
+        ? `On iPhone and iPad, add ${academyName()} to your Home Screen first (Share, then Add to Home Screen), and turn notifications on there.`
         : permission === "unsupported"
           ? "This browser can’t show notifications."
           : permission === "denied"
             ? CHAT_NOTIFICATIONS_BLOCKED_HELP
             : pushing
-              ? "On. New messages show up even when ProCodrr isn’t open."
+              ? `On. New messages show up even when ${academyName()} isn’t open.`
               : on
-                ? "On while a ProCodrr tab is open."
+                ? `On while a ${academyName()} tab is open.`
                 : "Private messages, group messages and @mentions, as they arrive.";
 
   /** Turns them on or off; returns what to tell the visitor, if anything. */
@@ -97,9 +98,9 @@ export function useChatNotifications(userId: string | null | undefined) {
       setPermission(readPermission());
       if (result.ok) return "Chat notifications are on";
       if (result.reason === "denied") return CHAT_NOTIFICATIONS_BLOCKED_HELP;
-      if (result.reason === "brave-push-off") return BRAVE_PUSH_HELP;
+      if (result.reason === "brave-push-off") return BRAVE_PUSH_HELP();
       if (result.reason === "off" || result.reason === "failed") {
-        return "Notifications will show while a ProCodrr tab is open.";
+        return `Notifications will show while a ${academyName()} tab is open.`;
       }
       return null;
     } finally {

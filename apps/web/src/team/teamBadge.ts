@@ -1,14 +1,17 @@
+import { academyName } from "../store/academyBrand";
 /**
  * The badge beside a team member's name in chat, discussions and profile.
  * Their own title ("Lead Engineer", "Mentor") wins; without one, the role's
- * default. Staff without a title are "ProCodrr Team", never "Staff".
+ * default. Staff without a title are "<academy> Team", never "Staff".
  */
-export const TEAM_DEFAULT_BADGE = "ProCodrr Team";
+export const teamDefaultBadge = () => `${academyName()} Team`;
 
 const ROLE_BADGE: Record<string, string> = {
   admin: "Admin",
   instructor: "Instructor",
-  staff: TEAM_DEFAULT_BADGE,
+  get staff() {
+    return teamDefaultBadge();
+  },
   helper: "Helper",
 };
 

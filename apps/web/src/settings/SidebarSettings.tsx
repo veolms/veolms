@@ -255,7 +255,7 @@ export function SidebarSettings({
           <SettingRow
             icon={SidebarSimple}
             label="Show logo when collapsed"
-            note="Keep the ProCodrr P visible in the compact rail"
+            note="Keep the academy's logo visible in the compact rail"
           >
             <SettingsToggle
               checked={showCollapsedLogo}

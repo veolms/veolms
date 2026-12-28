@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CHECKING_TEXT, DIFFERENT_TEXT } from "./serverCheck";
+import { checkingText, differentText } from "./serverCheck";
 import type { SubmitOutcome } from "./useSubmitWithRetry";
 
 /** The lab's word on a submit: what the server recorded, never the local run. */
@@ -28,7 +28,7 @@ export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
   }
   if (outcome.kind === "checking")
     return heading(
-      CHECKING_TEXT,
+      checkingText(),
       null,
       `${outcome.passedCount} / ${outcome.totalCount} passed`,
     );
@@ -42,7 +42,7 @@ export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
           `${passedCount} / ${totalCount} passed`,
         )}
         <p className="px-4 pt-1 text-sm text-(--text-secondary)">
-          {DIFFERENT_TEXT}
+          {differentText()}
         </p>
       </>
     );

@@ -133,7 +133,8 @@ export interface HomePageSettings {
 
 export const DEFAULT_HOME_PAGE_SETTINGS: HomePageSettings = {
   hero: {
-    eyebrow: "Welcome to ProCodrr",
+    // The API adds "to <the academy's name>" until an admin saves the page.
+    eyebrow: "Welcome",
     headline: "Learn In Depth.",
     highlightedHeadline: "Build With Confidence.",
     description:

@@ -2,6 +2,7 @@
 // schema into this module's chunk, which loads in the startup path of every
 // page. username-rules is dependency-free and stays in lockstep with
 // publicProfileUsernameParamsSchema.
+import { academyBrand, academyName } from "../store/academyBrand";
 import { isValidPublicProfileUsername } from "@veolms/contracts/username-rules";
 import { getDemoCourseTitle } from "../learning/courseMetadata";
 import type { AcademyStaticPageData } from "../routes/academyStaticPageData";
@@ -21,8 +22,6 @@ import {
 } from "../courses/courseEditorRouting";
 import { getCatalogueRouteIdFromPath } from "../courses/catalogueRoutes";
 import { getShellPageContribution } from "../lib/web-contributions";
-
-export const productName = "ProCodrr";
 
 export type ShellPage =
   | "home"
@@ -117,7 +116,8 @@ const notFoundRouteDescriptor = {
 } as const;
 
 /** The tab title of the not-found screen, for a page that finds out late. */
-export const notFoundDocumentTitle = `${notFoundRouteDescriptor.title} · ${productName}`;
+export const notFoundDocumentTitle = () =>
+  `${notFoundRouteDescriptor.title} · ${academyName()}`;
 
 export const routeDescriptors = {
   // The home page at "/" is what web filters and search engines read to
@@ -125,23 +125,32 @@ export const routeDescriptors = {
   "root-courses": {
     kind: "shell",
     page: "home",
-    title: "Online Programming Courses",
-    description:
-      "Learn programming online with video courses in JavaScript, TypeScript, Node.js, Next.js and more. Practical lessons, projects and progress tracking on ProCodrr.",
+    get title() {
+      return academyBrand().originalBrand
+        ? "Online Programming Courses"
+        : "Online Courses";
+    },
+    get description() {
+      return academyBrand().originalBrand
+        ? `Learn programming online with video courses in JavaScript, TypeScript, Node.js, Next.js and more. Practical lessons, projects and progress tracking on ${academyName()}.`
+        : `Online video courses from ${academyName()}, with lesson discussions and progress tracking.`;
+    },
   },
   home: {
     kind: "shell",
     page: "home",
     title: "Home",
-    description:
-      "Continue learning and review recent student activity in ProCodrr.",
+    get description() {
+      return `Continue learning and review recent student activity in ${academyName()}.`;
+    },
   },
   "home-alias": {
     kind: "shell",
     page: "home",
     title: "Home",
-    description:
-      "Continue learning and review recent student activity in ProCodrr.",
+    get description() {
+      return `Continue learning and review recent student activity in ${academyName()}.`;
+    },
   },
   // The team's home: the dashboard, for admins and instructors. "/" is the
   // guest's and the learner's; it sends a team member in the creator view
@@ -150,58 +159,76 @@ export const routeDescriptors = {
     kind: "shell",
     page: "home",
     title: "Dashboard",
-    description: "Your ProCodrr dashboard.",
+    get description() {
+      return `Your ${academyName()} dashboard.`;
+    },
   },
   courses: {
     kind: "shell",
     page: "courses",
     title: "Courses",
-    description: "Browse available courses and continue learning in ProCodrr.",
+    get description() {
+      return `Browse available courses and continue learning in ${academyName()}.`;
+    },
   },
   "courses-enrolled": {
     kind: "shell",
     page: "courses",
     title: "Courses",
-    description: "Browse available courses and continue learning in ProCodrr.",
+    get description() {
+      return `Browse available courses and continue learning in ${academyName()}.`;
+    },
   },
   "courses-not-enrolled": {
     kind: "shell",
     page: "courses",
     title: "Courses",
-    description: "Browse available courses and continue learning in ProCodrr.",
+    get description() {
+      return `Browse available courses and continue learning in ${academyName()}.`;
+    },
   },
   "courses-free": {
     kind: "shell",
     page: "courses",
     title: "Courses",
-    description: "Browse available courses and continue learning in ProCodrr.",
+    get description() {
+      return `Browse available courses and continue learning in ${academyName()}.`;
+    },
   },
   "courses-wishlist": {
     kind: "shell",
     page: "courses",
     title: "Courses",
-    description: "Browse available courses and continue learning in ProCodrr.",
+    get description() {
+      return `Browse available courses and continue learning in ${academyName()}.`;
+    },
   },
   "course-create": {
     kind: "shell",
     page: "course-create",
     section: "Create Course",
     title: "Create Course",
-    description: "Create and publish a new ProCodrr course.",
+    get description() {
+      return `Create and publish a new ${academyName()} course.`;
+    },
   },
   "course-create-tab": {
     kind: "shell",
     page: "course-create",
     section: "Create Course",
     title: "Create Course",
-    description: "Create and publish a new ProCodrr course.",
+    get description() {
+      return `Create and publish a new ${academyName()} course.`;
+    },
   },
   "course-edit": {
     kind: "shell",
     page: "course-create",
     section: "Edit course",
     title: "Edit course",
-    description: "Edit and publish a ProCodrr course.",
+    get description() {
+      return `Edit and publish a ${academyName()} course.`;
+    },
   },
   // One lesson on its own full page; it renders its own route.
   "course-lesson-edit": {
@@ -218,7 +245,9 @@ export const routeDescriptors = {
     page: "courses",
     section: "Courses",
     title: "Courses",
-    description: "Browse available courses and continue learning in ProCodrr.",
+    get description() {
+      return `Browse available courses and continue learning in ${academyName()}.`;
+    },
   },
   students: {
     kind: "shell",
@@ -540,7 +569,9 @@ export const routeDescriptors = {
     kind: "shell",
     page: "extension",
     title: "Report a problem or send feedback",
-    description: "Tell the ProCodrr team what went wrong, or what you think.",
+    get description() {
+      return `Tell the ${academyName()} team what went wrong, or what you think.`;
+    },
   },
   "support-ticket": {
     kind: "shell",
@@ -1335,7 +1366,7 @@ export const getAuthRouteMeta = (
   title: string,
   description: string,
 ): RouteMetadata => ({
-  title: `${title} · ${productName}`,
+  title: `${title} · ${academyName()}`,
   description,
 });
 
@@ -1432,8 +1463,8 @@ const getCourseOverviewDescription = (
 ): string =>
   shortDescription?.trim() ||
   (title
-    ? `Course overview for ${title} on ${productName}.`
-    : `Course overview on ${productName}.`);
+    ? `Course overview for ${title} on ${academyName()}.`
+    : `Course overview on ${academyName()}.`);
 
 const toAbsoluteUrl = (value: string, origin?: string): string | undefined => {
   try {
@@ -1519,24 +1550,24 @@ export const getRouteMeta = (
     const lesson = getRouteLesson(params, matches);
     if (title && lesson) {
       return {
-        title: [lesson.title, title, productName].join(" · "),
+        title: [lesson.title, title, academyName()].join(" · "),
         description:
           toMetaDescription(lesson.description) ??
-          `${lesson.title}, a lesson of ${title} on ${productName}.`,
+          `${lesson.title}, a lesson of ${title} on ${academyName()}.`,
       };
     }
     return {
-      title: `${title ?? "Course"} \u00B7 ${productName}`,
+      title: `${title ?? "Course"} \u00B7 ${academyName()}`,
       description: title
-        ? `Continue ${title} in the focused ${productName} learning workspace.`
-        : `Continue learning in the focused ${productName} learning workspace.`,
+        ? `Continue ${title} in the focused ${academyName()} learning workspace.`
+        : `Continue learning in the focused ${academyName()} learning workspace.`,
     };
   }
 
   if (effectiveRouteId === "course-overview") {
     const title = getRouteCourseTitle(params.courseSlug, matches);
     return {
-      title: `${title ?? "Course"} · ${productName}`,
+      title: `${title ?? "Course"} · ${academyName()}`,
       description: getCourseOverviewDescription(
         title,
         getRouteCourse(params.courseSlug, matches)?.shortDescription,
@@ -1552,7 +1583,7 @@ export const getRouteMeta = (
       ? matchedDescriptor
       : routeDescriptors.home;
   return {
-    title: `${descriptor.title} \u00B7 ${productName}`,
+    title: `${descriptor.title} \u00B7 ${academyName()}`,
     description: descriptor.description,
   };
 };
@@ -1585,7 +1616,7 @@ export const getCourseDocumentTitle = (
   }
   const lessonTitle =
     routeId === "learning" ? loaded.lessonTitle?.trim() : undefined;
-  return [lessonTitle, courseTitle, productName]
+  return [lessonTitle, courseTitle, academyName()]
     .filter(Boolean)
     .join(" \u00B7 ");
 };

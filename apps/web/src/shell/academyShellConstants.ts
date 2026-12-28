@@ -1,16 +1,9 @@
-import logoDarkSvg from "../assets/procodrr-logo-dark.svg?raw";
-
 /**
  * What a pointer or the keyboard is on when Settings or Discussions is about
  * to be opened (the menu's own items are buttons named for their page).
  */
 export const SETTINGS_ENTRY_SELECTOR =
   '[data-settings-quick-trigger], a[href="/settings"], a[href^="/settings/"], a[href="/discussions"], a[href^="/discussions/"], a[href^="/discussions?"], button[aria-label="Discussions"]';
-
-export const procodrrLogoSvg = logoDarkSvg.replace(
-  /fill="black"/g,
-  'fill="currentColor"',
-);
 
 export const SIDEBAR_COLLAPSED_WIDTH = 76;
 export const SIDEBAR_CONTENT_REVEAL_DISTANCE = 24;

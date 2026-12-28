@@ -1,9 +1,10 @@
+import { academyName } from "../store/academyBrand";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AuthProgress } from "../auth/AuthProgress";
 import { AuthBrandMark } from "../auth/AuthBrandPanel";
 import { AUTH_CARD_HEADING_ID } from "../auth/authFlow";
-import { getAuthRouteMeta, productName } from "../routing/routeDescriptors";
+import { getAuthRouteMeta } from "../routing/routeDescriptors";
 import { resolvePostAuthPath } from "../auth/postAuthNavigation";
 import {
   clearOauthHandoff,
@@ -18,7 +19,7 @@ export function meta() {
   return Object.entries(
     getAuthRouteMeta(
       "Authenticating",
-      `Completing authentication with ${productName}.`,
+      `Completing authentication with ${academyName()}.`,
     ),
   ).map(([name, content]) =>
     name === "title" ? { title: content } : { name, content },
@@ -121,7 +122,7 @@ export default function AuthCallbackRoute() {
         <AuthProgress
           detail="You can close this window if it stays open."
           finished
-          title="Continuing in ProCodrr"
+          title={`Continuing in ${academyName()}`}
         />
       </section>
     );

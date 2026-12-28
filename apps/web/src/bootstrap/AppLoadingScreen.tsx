@@ -1,10 +1,12 @@
-import procodrrLogoMark from "../assets/procodrr-logo-mark.svg";
+import { useAcademyIcon } from "../components/AcademyLogo";
+import { useBrand } from "../store/academyBrand";
 
 type AppLoadingScreenProps = {
   variant?: "page" | "embedded";
 };
 
 function LoadingStatus() {
+  const icon = useAcademyIcon();
   return (
     <div
       className="flex w-full max-w-64 flex-col items-center gap-4 text-center"
@@ -13,8 +15,8 @@ function LoadingStatus() {
     >
       <div className="grid size-14 place-items-center rounded-2xl bg-(--surface) shadow-(--surface-depth-shadow)">
         <img
-          className="h-8 w-auto"
-          src={procodrrLogoMark}
+          className="h-8 w-auto max-w-10 object-contain"
+          src={icon}
           alt=""
           width={115}
           height={136}
@@ -40,12 +42,13 @@ function LoadingStatus() {
 export function AppLoadingScreen({
   variant = "page",
 }: AppLoadingScreenProps = {}) {
+  const { name } = useBrand();
   if (variant === "embedded") {
     return (
       <div
         className="flex w-full min-h-60 flex-col items-center justify-center px-2 py-8 lg:min-h-70"
         data-app-loading
-        aria-label="Loading ProCodrr"
+        aria-label={`Loading ${name}`}
       >
         <LoadingStatus />
       </div>
@@ -56,7 +59,7 @@ export function AppLoadingScreen({
     <main
       className="fixed inset-0 z-50 grid min-h-dvh place-items-center overflow-hidden bg-(--canvas) px-6 text-(--text)"
       data-app-loading
-      aria-label="Loading ProCodrr"
+      aria-label={`Loading ${name}`}
     >
       <LoadingStatus />
     </main>

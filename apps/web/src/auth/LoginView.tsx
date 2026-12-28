@@ -1,3 +1,4 @@
+import { useBrand } from "../store/academyBrand";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { rememberCodeSignIn, useLastGoogleAccount } from "./lastGoogleAccount";
 import {
@@ -39,7 +40,6 @@ import {
   resolveAuthenticatedDestination,
   sanitizeReturnTo,
 } from "../routing/routeAccess";
-import { productName } from "../routing/routeDescriptors";
 import { useLogin, useRegister, useSendOtp } from "../services/auth";
 import { authStore } from "../store/auth.store";
 import { GoogleOneTap } from "./GoogleOneTap.tsx";
@@ -95,6 +95,7 @@ export function LoginView({
   /** Takes over from navigating away once the visitor is signed in. */
   onAuthenticated?: () => void;
 } = {}) {
+  const brandName = useBrand().name;
   const [flow, dispatch] = useReducer(authFlowReducer, initialAuthFlowState);
   const [identifierError, setIdentifierError] = useState<string | null>(null);
   // A failed Google sign-in (the button or One Tap): shown by the Google
@@ -625,7 +626,7 @@ export function LoginView({
           {brand}
           <LoginHeading
             title={
-              isReturningVisitor ? "Welcome back" : `Welcome to ${productName}`
+              isReturningVisitor ? "Welcome back" : `Welcome to ${brandName}`
             }
             subtitle={welcomeSubtitle}
           />

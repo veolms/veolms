@@ -1,9 +1,9 @@
+import { academyName } from "../../store/academyBrand";
 import { EditorSignedOutPage } from "../../editor/EditorSignedOutPage";
-import { productName } from "../../routing/routeDescriptors";
 
 export function meta() {
   return [
-    { title: `Signed out · ${productName}` },
+    { title: `Signed out · ${academyName()}` },
     { name: "robots", content: "noindex" },
   ];
 }

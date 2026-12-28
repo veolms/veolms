@@ -1,3 +1,4 @@
+import { academyName } from "../store/academyBrand";
 import {
   lazy,
   Suspense,
@@ -71,7 +72,6 @@ import {
 } from "../learning/lessonOpenIntent";
 import type { LessonIntentFor } from "./overview/CourseOverviewCurriculum";
 import type { NavigateTo } from "../routing/navigation";
-import { productName } from "../routing/routeDescriptors";
 import { authStore, useAuthStore } from "../store/auth.store";
 import { LOGIN_DIALOG_PARAM } from "../routing/routeAccess";
 import {
@@ -1070,7 +1070,7 @@ function CoursePurchaseSection({
       stopGatewayCheckoutRef.current = await openGatewayCheckout(
         {
           gateway: order.gateway,
-          name: productName,
+          name: academyName(),
           description:
             (voluntaryContributionAmount ?? 0) > baseNumericPrice ||
             (isFree && (voluntaryContributionAmount ?? 0) > 0)

@@ -1,3 +1,4 @@
+import { academyName } from "../store/academyBrand";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
@@ -108,7 +109,7 @@ function MessageItem({
           {fromTeam ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-(--accent)/14 px-2 py-0.5 text-[0.68rem] font-bold tracking-wide text-(--accent-ink,var(--accent)) uppercase">
               <SealCheck size={12} weight="fill" aria-hidden="true" />
-              ProCodrr team
+              {academyName()} team
             </span>
           ) : null}
           {message.internal ? (

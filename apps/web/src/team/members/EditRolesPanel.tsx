@@ -7,7 +7,7 @@ import {
   useSetTeamMemberTitle,
   useUpdateTeamInvitationRoles,
 } from "../../services/team";
-import { TEAM_DEFAULT_BADGE } from "../teamBadge";
+import { teamDefaultBadge } from "../teamBadge";
 import type { ToastMessage } from "../../ToastNotification";
 import { RolePicker } from "../RolePicker";
 import {
@@ -160,7 +160,7 @@ export function EditRolesPanel({
           <div className="mb-6">
             <FieldLabel
               htmlFor={`team-title-${member.userId}`}
-              hint={`Shown beside their name in chat, discussions and profile. Leave empty to show "${TEAM_DEFAULT_BADGE}".`}
+              hint={`Shown beside their name in chat, discussions and profile. Leave empty to show "${teamDefaultBadge()}".`}
             >
               Title
             </FieldLabel>

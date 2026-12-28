@@ -4,6 +4,7 @@ import type {
   UpdateAcademyBrandRequest,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
+import { platformKeys } from "../platform/platform.keys";
 import { academyKeys } from "./academy.keys";
 import { academyService } from "./academy.service";
 
@@ -24,6 +25,10 @@ export function useUploadAcademyLogo() {
     mutationFn: (file) => academyService.uploadLogo(file),
     onSuccess: (saved) => {
       queryClient.setQueryData(academyKeys.brand(), saved);
+      // What every page shows follows at once.
+      void queryClient.invalidateQueries({
+        queryKey: platformKeys.publicSettings(),
+      });
     },
   });
 }
@@ -34,6 +39,10 @@ export function useRemoveAcademyLogo() {
     mutationFn: () => academyService.removeLogo(),
     onSuccess: (saved) => {
       queryClient.setQueryData(academyKeys.brand(), saved);
+      // What every page shows follows at once.
+      void queryClient.invalidateQueries({
+        queryKey: platformKeys.publicSettings(),
+      });
     },
   });
 }
@@ -45,6 +54,10 @@ export function useUpdateAcademyBrand() {
       mutationFn: (brand) => academyService.updateBrand(brand),
       onSuccess: (saved) => {
         queryClient.setQueryData(academyKeys.brand(), saved);
+        // What every page shows follows at once.
+        void queryClient.invalidateQueries({
+          queryKey: platformKeys.publicSettings(),
+        });
       },
     },
   );

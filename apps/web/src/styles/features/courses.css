@@ -1718,3 +1718,12 @@
   border-color: #94a3b8;
   color: #f8fafc;
 }
+
+/* A collapsed rail has room for an academy name's first letter only. */
+.courses-app--collapsed .academy-name {
+  display: none;
+}
+
+.courses-app--collapsed .academy-initial {
+  display: block;
+}

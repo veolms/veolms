@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
 
 import {
@@ -14,6 +15,8 @@ import {
   type UpdateCertificateDesignRequest,
 } from "@veolms/contracts";
 import type { Database, Json } from "@veolms/database";
+import { config } from "../../config.ts";
+import { getAcademyRow } from "../auth/index.ts";
 import type { S3StorageService } from "@veolms/storage";
 import type { FastifyBaseLogger } from "fastify";
 import { sql, type Kysely } from "kysely";
@@ -126,7 +129,7 @@ export function createCertificateDesignsService({
   function builtin(isActive: boolean): CertificateDesign {
     return {
       id: BUILTIN_CERTIFICATE_DESIGN_ID,
-      name: "ProCodrr (built in)",
+      name: "Built in",
       kind: "builtin",
       contentType: null,
       fileSize: null,
@@ -160,6 +163,17 @@ export function createCertificateDesignsService({
       );
     }
     return row;
+  }
+
+  /** The built-in design, as this academy may print it. */
+  async function builtinDesign() {
+    const academy = await getAcademyRow(database);
+    return {
+      kind: "builtin" as const,
+      ...(academy?.original_brand
+        ? {}
+        : { academyName: academy?.name.trim() || config.ACADEMY_NAME }),
+    };
   }
 
   /** An address the browser uploads the sheet to, directly. */
@@ -381,7 +395,7 @@ export function createCertificateDesignsService({
     if (id === BUILTIN_CERTIFICATE_DESIGN_ID) {
       return renderPool.render(
         SAMPLE_CERTIFICATE,
-        { kind: "builtin" },
+        await builtinDesign(),
         await uploads(),
       );
     }
@@ -404,12 +418,17 @@ export function createCertificateDesignsService({
   }> {
     const row = await repository.findActiveDesign(database);
     if (!row) {
+      const design = await builtinDesign();
+      // A renamed academy is drawn again, not served from a cache.
+      const named = design.academyName
+        ? `.${createHash("sha1").update(design.academyName).digest("hex").slice(0, 8)}`
+        : "";
       return {
         id: null,
         // The template version, so downloads cached before a new built-in
         // design are drawn again.
-        version: `${BUILTIN_CERTIFICATE_DESIGN_ID}.${CERTIFICATE_TEMPLATE.version}`,
-        design: { kind: "builtin" },
+        version: `${BUILTIN_CERTIFICATE_DESIGN_ID}.${CERTIFICATE_TEMPLATE.version}${named}`,
+        design,
       };
     }
     return {

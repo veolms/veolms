@@ -36,11 +36,7 @@ import {
 import { PracticeMarkdown } from "../shared/PracticeMarkdown";
 import { readOpenedHints, writeOpenedHints } from "./deviceStore";
 import { useDeviceKey } from "./useDeviceKey";
-import {
-  CHECKING_TEXT,
-  COULD_NOT_CHECK_TEXT,
-  DIFFERENT_TEXT,
-} from "./serverCheck";
+import { checkingText, couldNotCheckText, differentText } from "./serverCheck";
 import { clock } from "./usePracticeTimer";
 
 export type ProblemTab = "problem" | "editorial" | "submissions" | "result";
@@ -300,9 +296,9 @@ function rowVerdict(
   row: Pick<CodingSubmissionSummary, "status" | "passed" | "totalCount">,
 ) {
   if (row.status === "checking")
-    return { text: CHECKING_TEXT, className: "text-(--text)" };
+    return { text: checkingText(), className: "text-(--text)" };
   if (row.status === "error")
-    return { text: COULD_NOT_CHECK_TEXT, className: "text-(--text)" };
+    return { text: couldNotCheckText(), className: "text-(--text)" };
   if (!row.passed)
     return { text: "Wrong Answer", className: "text-(--code-fail)" };
   return {
@@ -542,14 +538,14 @@ function ResultPanel({ result }: { result: SubmitResult | null }) {
         ) : null}
         {state === "error" ? (
           <p className="text-sm font-semibold text-(--text)">
-            {COULD_NOT_CHECK_TEXT}
+            {couldNotCheckText()}
           </p>
         ) : state === "sending" ? null : (
           <h3
             className={`text-xl font-bold ${state === "checking" ? "text-(--text)" : result.passed ? "text-(--code-pass)" : "text-(--code-fail)"}`}
           >
             {state === "checking"
-              ? CHECKING_TEXT
+              ? checkingText()
               : done
                 ? "Done"
                 : result.passed
@@ -567,7 +563,7 @@ function ResultPanel({ result }: { result: SubmitResult | null }) {
         ) : null}
       </div>
       {state === "different" ? (
-        <p className="text-sm text-(--text-secondary)">{DIFFERENT_TEXT}</p>
+        <p className="text-sm text-(--text-secondary)">{differentText()}</p>
       ) : null}
       <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
         {!done ? (

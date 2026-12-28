@@ -1,12 +1,12 @@
+import { academyName } from "../../store/academyBrand";
 import type { CodingTestResult } from "@veolms/contracts";
 import type { RunReport } from "../runner/runner";
 
-// The web's page titles spell the academy's name out the same way (root.tsx).
-const ACADEMY = "ProCodrr";
-
-export const CHECKING_TEXT = `Checking your code on ${ACADEMY}…`;
-export const DIFFERENT_TEXT = `${ACADEMY} got a different result. The failing tests below are from ${ACADEMY}.`;
-export const COULD_NOT_CHECK_TEXT = `${ACADEMY} could not check this submit. Submit again.`;
+export const checkingText = () => `Checking your code on ${academyName()}…`;
+export const differentText = () =>
+  `${academyName()} got a different result. The failing tests below are from ${academyName()}.`;
+export const couldNotCheckText = () =>
+  `${academyName()} could not check this submit. Submit again.`;
 
 /** A run that passed here, with the tests the server failed shown as failed. */
 export function withServerResults(

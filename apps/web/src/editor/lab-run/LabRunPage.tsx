@@ -1,3 +1,4 @@
+import { academyName } from "../../store/academyBrand";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useNativeBridge } from "@veolms/react-webview-bridge";
@@ -22,7 +23,6 @@ import { DiscussionMarkdown } from "../../learning/discussion-editor/DiscussionM
 import { createDiscussionDraft } from "../../learning/discussion-editor/types";
 import { getApiError } from "../../lib/api-error";
 import { editor } from "../../native-bridge/editor";
-import { productName } from "../../routing/routeDescriptors";
 import { useCurrentUser } from "../../services/auth";
 import {
   serverChecksLab,
@@ -31,7 +31,8 @@ import {
 import { EditorCard } from "../EditorCard";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-const OPEN_FROM_EDITOR = `Open this page from the ${productName} view in your editor.`;
+const openFromEditor = () =>
+  `Open this page from the ${academyName()} view in your editor.`;
 const HAIRLINE = "border-[color-mix(in_srgb,var(--text)_9%,transparent)]";
 
 /**
@@ -51,7 +52,7 @@ export function LabRunPage() {
     return (
       <EditorCard
         title="This page needs a lab"
-        note={`Open a lab from the editor's ${productName} view.`}
+        note={`Open a lab from the editor's ${academyName()} view.`}
       />
     );
   if (practice.isPending)
@@ -140,7 +141,7 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       const read = await editor.readLabFiles(assignmentId);
       if (leftRef.current) return;
       if (!read) {
-        setCheckNote(OPEN_FROM_EDITOR);
+        setCheckNote(openFromEditor());
         return;
       }
       setIgnoredEdits(read.ignoredEdits);
@@ -243,7 +244,7 @@ function LabRun({ lesson }: { lesson: CodingLesson }) {
       </div>
       {outsideEditor ? (
         <p className="px-4 pt-3 text-sm text-(--text-secondary) sm:px-5">
-          {OPEN_FROM_EDITOR}
+          {openFromEditor()}
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-2 px-4 pt-3 sm:px-5">

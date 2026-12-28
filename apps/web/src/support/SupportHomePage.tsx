@@ -1,3 +1,4 @@
+import { academySupportEmail, useBrand } from "../store/academyBrand";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
 import type { SupportTicketSummary } from "@veolms/contracts/support";
@@ -5,7 +6,6 @@ import { Link } from "react-router";
 
 import { ElevatedCard } from "../components/ElevatedCard";
 import { TimeAgo } from "../components/TimeAgo";
-import { LEGAL_SUPPORT_EMAIL } from "../legal/legalPages";
 import { useMySupportTickets } from "../services/support";
 import {
   CategoryBadge,
@@ -20,6 +20,7 @@ import { SupportPageHeader } from "./SupportTabs";
 /** /support, the "Your reports" tab: what the learner sent, and the replies. */
 export function SupportHomePage() {
   const tickets = useMySupportTickets();
+  const supportEmail = academySupportEmail(useBrand());
 
   return (
     <main className={supportPageClasses} aria-labelledby="support-title">
@@ -85,15 +86,17 @@ export function SupportHomePage() {
         )}
       </section>
 
-      <p className="m-0 text-center text-xs text-(--muted)">
-        Prefer email? Write to{" "}
-        <a
-          href={`mailto:${LEGAL_SUPPORT_EMAIL}`}
-          className="font-semibold text-(--text-secondary) hover:text-(--accent-ink,var(--accent))"
-        >
-          {LEGAL_SUPPORT_EMAIL}
-        </a>
-      </p>
+      {supportEmail ? (
+        <p className="m-0 text-center text-xs text-(--muted)">
+          Prefer email? Write to{" "}
+          <a
+            href={`mailto:${supportEmail}`}
+            className="font-semibold text-(--text-secondary) hover:text-(--accent-ink,var(--accent))"
+          >
+            {supportEmail}
+          </a>
+        </p>
+      ) : null}
     </main>
   );
 }

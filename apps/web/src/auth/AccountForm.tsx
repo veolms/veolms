@@ -1,3 +1,4 @@
+import { useBrand } from "../store/academyBrand";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import {
@@ -6,7 +7,6 @@ import {
   registerRequestSchema,
 } from "@veolms/contracts";
 import { Icon } from "../icons/Icon.tsx";
-import { productName } from "../routing/routeDescriptors.ts";
 import { AuthBrandMark } from "./AuthBrandPanel.tsx";
 import { AUTH_CARD_HEADING_ID, maskIdentifier } from "./authFlow.ts";
 import type { AuthIdentifier } from "./authFlow.ts";
@@ -58,6 +58,7 @@ export function AccountForm({
   onSubmit,
   status,
 }: AccountFormProps) {
+  const brandName = useBrand().name;
   const phoneWords = usePhoneCodeWords();
   const creating = status === "creating";
   const [invalidReason, setInvalidReason] = useState<string | null>(null);
@@ -94,7 +95,7 @@ export function AccountForm({
     <div className="auth-account-form">
       <AuthBrandMark />
       <h1 className="auth-card__heading" id={AUTH_CARD_HEADING_ID}>
-        Welcome to {productName} <span aria-hidden="true">👋</span>
+        Welcome to {brandName} <span aria-hidden="true">👋</span>
       </h1>
       <p className="auth-card__subheading">
         Let&apos;s finish setting up your account

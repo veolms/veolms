@@ -24,7 +24,9 @@ import {
 } from "@veolms/database";
 import type { Kysely } from "kysely";
 
+import { config } from "../../config.ts";
 import { httpError } from "../../lib/errors.ts";
+import { getAcademyRow } from "../auth/index.ts";
 import { isCursorUuid } from "../../lib/keyset.ts";
 import { createOutboxService } from "../../events/outbox.service.ts";
 import type { AppServices } from "../../services/index.ts";
@@ -501,6 +503,9 @@ export function createSupportService({
         !message.deleted_at,
     );
 
+    const academy = await getAcademyRow(database);
+    const staffName = `${academy?.name.trim() || config.ACADEMY_NAME} team`;
+
     return {
       id: ticket.id,
       number: Number(ticket.number),
@@ -546,9 +551,7 @@ export function createSupportService({
           id: message.author_id,
           name:
             message.author_name ??
-            (message.author_role === "staff"
-              ? "ProCodrr team"
-              : "Deleted user"),
+            (message.author_role === "staff" ? staffName : "Deleted user"),
           username: message.author_username,
           avatarUrl: displayAvatarUrl(message.author_avatar),
         },

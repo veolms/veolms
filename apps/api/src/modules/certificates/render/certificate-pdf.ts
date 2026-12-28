@@ -218,7 +218,14 @@ const LAYOUT_FONTS: Record<CertificateFont, FontFile> = {
  * uploaded (its file's bytes, page size in points and layout).
  */
 export type CertificateRenderDesign =
-  | { kind: "builtin" }
+  | {
+      kind: "builtin";
+      /**
+       * The academy named where the signature goes. Absent, the built-in
+       * signature and badge are drawn (the academy they were made for).
+       */
+      academyName?: string;
+    }
   | {
       kind: "upload";
       contentType: CertificateDesignContentType;
@@ -577,6 +584,7 @@ export async function renderCertificatePdf(
           signatureTile: template.signatureTile,
           signature: template.signature,
           covers: (font, text) => fontCovers(template, font as FontFile, text),
+          academyName: design.academyName,
         },
         input,
         {

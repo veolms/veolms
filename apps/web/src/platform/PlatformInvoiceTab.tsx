@@ -171,7 +171,7 @@ function InvoiceForm({
           label="Company name"
           {...text("companyName")}
           maxLength={120}
-          placeholder="PROCODRR LABS LLP"
+          placeholder="Your company's legal name"
           hint="The seller's legal name. Leave empty to use the academy's name."
         />
         <TextField

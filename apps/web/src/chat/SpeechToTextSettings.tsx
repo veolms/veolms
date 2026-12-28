@@ -1,3 +1,4 @@
+import { academyName } from "../store/academyBrand";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import {
@@ -28,7 +29,7 @@ function minutesLabel(minutes: number) {
 /**
  * Settings › Speak to text (chat managers): on or off for the team, the
  * minutes each person may use a day, and the names the speech service
- * should always spell right (ProCodrr, BITS Pilani…).
+ * should always spell right (names of people, places, products…).
  */
 export function SpeechToTextSettings({
   onToast,
@@ -76,7 +77,7 @@ export function SpeechToTextSettings({
   const terms = data.speechKeyterms;
   const full = terms.length >= CHAT_SPEECH_KEYTERMS_MAX;
   const addTerms = () => {
-    // Several at once, separated by commas: "ProCodrr, BITS Pilani".
+    // Several at once, separated by commas.
     const added = draft
       .split(",")
       .map((term) => term.trim())
@@ -179,7 +180,7 @@ export function SpeechToTextSettings({
             aria-describedby={`${ids}-term-note`}
             onChange={(event) => setDraft(event.target.value)}
             placeholder={
-              full ? "The list is full" : "e.g. ProCodrr, BITS Pilani"
+              full ? "The list is full" : `e.g. ${academyName()}, BITS Pilani`
             }
             className="h-11 min-w-0 flex-1 rounded-xl border border-solid border-(--chat-line) bg-(--chat-panel) px-3 text-[0.95rem] text-(--text) outline-none focus:border-(--accent) disabled:opacity-60"
           />

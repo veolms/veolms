@@ -17,6 +17,7 @@ import {
   useUploadCertificateImage,
 } from "../../services/certificates";
 import { askFirst } from "../../shell/askFirst";
+import { useBrand } from "../../store/academyBrand";
 
 const IMAGE_TYPES = ["image/png", "image/jpeg"];
 
@@ -48,6 +49,16 @@ const COPY: Record<
 };
 
 const ICONS = { signature: Signature, badge: Seal, background: ImageGlyph };
+
+/** Without the original academy's art, there is nothing built in to show. */
+const NO_BUILT_IN_ART = {
+  signature: {
+    none: "No signature",
+    removed: "Certificates print your academy's name there again.",
+  },
+  badge: { none: "No badge", removed: "Certificates print no badge again." },
+  background: {},
+};
 
 /** Width and height of a picked image, read in the browser before uploading. */
 function imageSize(file: File): Promise<{ width: number; height: number }> {
@@ -83,7 +94,10 @@ export function CertificateImageRow({
   setNotice?: (message: string) => void;
 }) {
   const rules = CERTIFICATE_IMAGE_RULES[kind];
-  const copy = COPY[kind];
+  const { originalBrand } = useBrand();
+  const copy = originalBrand
+    ? COPY[kind]
+    : { ...COPY[kind], ...NO_BUILT_IN_ART[kind] };
   const Icon = ICONS[kind];
   const saved = settings[kind];
   const picture = useCertificateImage(kind, saved?.updatedAt ?? null);

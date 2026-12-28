@@ -16,6 +16,7 @@ import type { Kysely } from "kysely";
 
 import { config } from "../../../config.ts";
 import { AppError } from "../../../lib/errors.ts";
+import { getAcademyRow } from "../setup/academy-cache.ts";
 import {
   BACKUP_CODE_COUNT,
   BACKUP_CODE_LENGTH,
@@ -120,10 +121,15 @@ export function createMfaService({
     return backupCodes;
   }
 
+  /** The name authenticator apps and passkey prompts show. */
+  async function academyName(): Promise<string> {
+    return (await getAcademyRow(database))?.name.trim() || config.ACADEMY_NAME;
+  }
+
   async function setupTotp(user: AuthenticatedMfaUser) {
     assertTwoFactorAvailable(user);
     const label = user.email || user.username || user.phoneNo || "user";
-    return generateTotpSecret(label, config.ACADEMY_NAME);
+    return generateTotpSecret(label, await academyName());
   }
 
   async function disableTotp(
@@ -387,7 +393,7 @@ export function createMfaService({
     const rpId = resolveRpIdForOrigin(requestOrigin);
     const existing = await mfaRepository.listUserPasskeys(database, user.id);
     const options = await generateRegistrationOptions({
-      rpName: config.ACADEMY_NAME,
+      rpName: await academyName(),
       rpID: rpId,
       userID: Uint8Array.from(Buffer.from(user.id)),
       userName: user.email || user.username || user.phoneNo || "user",

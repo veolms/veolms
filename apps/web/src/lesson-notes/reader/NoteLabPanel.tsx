@@ -31,9 +31,9 @@ import {
 } from "../../coding-practice/learner/useCodingDraft";
 import { usePracticeTimer } from "../../coding-practice/learner/usePracticeTimer";
 import {
-  CHECKING_TEXT,
-  COULD_NOT_CHECK_TEXT,
-  DIFFERENT_TEXT,
+  checkingText,
+  couldNotCheckText,
+  differentText,
   withServerResults,
 } from "../../coding-practice/learner/serverCheck";
 import { serverChecksLab } from "../../services/coding-practice";
@@ -110,7 +110,7 @@ export function NoteLabPanel({
       // Counts are placeholders until the server has checked.
       if (status === "checking" || status === "error") {
         setAnnouncement(
-          status === "checking" ? CHECKING_TEXT : COULD_NOT_CHECK_TEXT,
+          status === "checking" ? checkingText() : couldNotCheckText(),
         );
       } else if (response.passed) {
         // Solved (the server's word, also for a submit sent again later).
@@ -123,7 +123,7 @@ export function NoteLabPanel({
       } else {
         setAnnouncement(
           agreed === false
-            ? DIFFERENT_TEXT
+            ? differentText()
             : `${response.passedCount} of ${response.totalCount} tests passed.`,
         );
       }

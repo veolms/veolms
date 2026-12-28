@@ -1,3 +1,4 @@
+import { academyName } from "../../store/academyBrand";
 import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
@@ -50,7 +51,9 @@ const PAGES = {
   },
   feedback: {
     title: "Feedback",
-    description: "What learners think of ProCodrr.",
+    get description() {
+      return `What learners think of ${academyName()}.`;
+    },
     icon: Smiley,
     search: "Search feedback",
     list: "Feedback",

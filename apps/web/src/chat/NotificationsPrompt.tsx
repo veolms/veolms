@@ -1,3 +1,4 @@
+import { academyName } from "../store/academyBrand";
 import { BellRingingIcon as BellRinging } from "@phosphor-icons/react/BellRinging";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useState } from "react";
@@ -64,15 +65,15 @@ export function NotificationsPrompt({
     const result = await webPush.enableWebPush(userId);
     setPermission(Notification.permission);
     if (result.ok) {
-      onToast("Notifications are on, even with ProCodrr closed");
+      onToast(`Notifications are on, even with ${academyName()} closed`);
     } else if (result.reason === "denied") {
       onToast(
         "Notifications are blocked for this site. Allow them in the browser’s site settings.",
       );
     } else if (result.reason === "brave-push-off") {
-      onToast(BRAVE_PUSH_HELP);
+      onToast(BRAVE_PUSH_HELP());
     } else if (result.reason === "off" || result.reason === "failed") {
-      onToast("Notifications will show while a ProCodrr tab is open.");
+      onToast(`Notifications will show while a ${academyName()} tab is open.`);
     }
   }
 

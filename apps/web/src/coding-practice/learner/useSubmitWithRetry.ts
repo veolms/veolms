@@ -18,7 +18,7 @@ import {
   sameSubmit,
   writePendingSubmit,
 } from "./deviceStore";
-import { COULD_NOT_CHECK_TEXT } from "./serverCheck";
+import { couldNotCheckText } from "./serverCheck";
 
 export type SubmitOutcome =
   | { kind: "passed"; response: SubmitCodingResponse }
@@ -100,7 +100,7 @@ export function useSubmitWithRetry(
         setWatching(null);
         setOutcome(
           status === "error"
-            ? { kind: "error", message: COULD_NOT_CHECK_TEXT }
+            ? { kind: "error", message: couldNotCheckText() }
             : {
                 kind: response.passed
                   ? "passed"
@@ -178,7 +178,7 @@ export function useSubmitWithRetry(
       return;
     if (!isFinalRefusal(getApiError(attemptRead.error).status)) return;
     if (watching.run === run.current)
-      setOutcome({ kind: "error", message: COULD_NOT_CHECK_TEXT });
+      setOutcome({ kind: "error", message: couldNotCheckText() });
     setWatching(null);
   }, [watching, attemptRead.error, attemptRead.data]);
 

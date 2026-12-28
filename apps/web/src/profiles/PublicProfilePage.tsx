@@ -1,3 +1,4 @@
+import { academyName } from "../store/academyBrand";
 import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
@@ -18,7 +19,6 @@ import { ProfileNavigationContext } from "./ProfileLink";
 import {
   NOT_FOUND_SECTION,
   notFoundDocumentTitle,
-  productName,
   routeDescriptors,
 } from "../routing/routeDescriptors";
 import { useDocumentTitle } from "../routing/useDocumentTitle";
@@ -155,8 +155,8 @@ export function PublicProfilePage({
   // here, so going on to a member who does exist titles the tab again.
   useDocumentTitle(
     view === "not-found"
-      ? notFoundDocumentTitle
-      : `${routeDescriptors["public-profile"].title} · ${productName}`,
+      ? notFoundDocumentTitle()
+      : `${routeDescriptors["public-profile"].title} · ${academyName()}`,
   );
 
   if (view === "not-found") {

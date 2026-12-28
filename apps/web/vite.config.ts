@@ -1,3 +1,4 @@
+import type { PublicAcademyBrand } from "@veolms/contracts/platform-settings-defaults";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
@@ -963,13 +964,69 @@ function bundleReportPlugin(): Plugin {
   };
 }
 
+/** Rewrites the built site's non-page files for the academy. */
+function applyAcademyBrand(outDir: string, brand: PublicAcademyBrand | null) {
+  const file = (name: string) => path.join(outDir, name);
+  const name = brand?.name ?? "Academy";
+
+  const manifest = file("manifest.webmanifest");
+  if (fs.existsSync(manifest)) {
+    const data = JSON.parse(fs.readFileSync(manifest, "utf8"));
+    fs.writeFileSync(
+      manifest,
+      `${JSON.stringify({ ...data, name, short_name: name }, null, 2)}\n`,
+    );
+  }
+
+  const llms = file("llms.txt");
+  if (fs.existsSync(llms)) {
+    fs.writeFileSync(
+      llms,
+      fs.readFileSync(llms, "utf8").replace(/\bAcademy\b/gu, () => name),
+    );
+  }
+
+  // The app icons in the repo are the original academy's own art.
+  if (brand?.originalBrand) return;
+  for (const [icon, neutral] of [
+    ["app-icon-192.png", "neutral-icon-192.png"],
+    ["app-icon-512.png", "neutral-icon-512.png"],
+    ["app-icon-maskable-512.png", "neutral-icon-512.png"],
+  ]) {
+    const source = file(`static/${neutral}`);
+    if (fs.existsSync(source)) fs.copyFileSync(source, file(`static/${icon}`));
+  }
+}
+
 /**
- * The academy's default look (Platform > Appearance) as the build API has
- * it, written into every page's head so that a first visit opens in it.
+ * The files that are not pages name the academy too: the install manifest,
+ * llms.txt and, for every academy but the one they were drawn for, the icons.
+ */
+function academyStaticFilesPlugin(brand: PublicAcademyBrand | null): Plugin {
+  return {
+    name: "academy-static-files",
+    apply: "build",
+    closeBundle() {
+      if (this.environment.name !== "client") return;
+      const out = path.resolve(
+        this.environment.config.root,
+        this.environment.config.build.outDir,
+      );
+      applyAcademyBrand(out, brand);
+    },
+  };
+}
+
+/**
+ * The academy's name, logo and default look (Platform > Appearance) as the
+ * build API has them, written into every page's head so that a first visit opens in it.
  * Later changes reach visitors through the API; when the API cannot answer
  * in time the build keeps the built-in default rather than failing.
  */
-async function fetchPlatformAppearance(apiUrl: string): Promise<unknown> {
+async function fetchPublicSettings(apiUrl: string): Promise<{
+  appearance?: unknown;
+  academy?: PublicAcademyBrand;
+} | null> {
   const base = apiUrl.replace(/\/+$/u, "").replace(/\/api\/v1$/u, "/v1");
   const url = `${base.endsWith("/v1") ? base : `${base}/v1`}/platform/public-settings`;
   try {
@@ -981,12 +1038,31 @@ async function fetchPlatformAppearance(apiUrl: string): Promise<unknown> {
     const body: unknown = await response.json();
     const payload =
       body && typeof body === "object" && "data" in body ? body.data : body;
-    return payload && typeof payload === "object" && "appearance" in payload
-      ? payload.appearance
-      : null;
+    return payload && typeof payload === "object" ? payload : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The mug in the home page's desk pictures carries the original academy's
+ * name; every other academy gets the same pictures with a plain mug.
+ */
+function plainHeroPicturesPlugin(brand: PublicAcademyBrand | null): Plugin {
+  return {
+    name: "plain-hero-pictures",
+    enforce: "pre",
+    async resolveId(source, importer, options) {
+      if (brand?.originalBrand || !/\/guest-hero-[\w-]+\.webp$/u.test(source)) {
+        return null;
+      }
+      return await this.resolve(
+        source.replace("/home/guest-hero-", "/home/plain/guest-hero-"),
+        importer,
+        { ...options, skipSelf: true },
+      );
+    },
+  };
 }
 
 export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
@@ -1004,10 +1080,10 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
     );
   }
 
+  const publicSettings = await fetchPublicSettings(config.STATIC_BUILD_API_URL);
+  const academyBrand = publicSettings?.academy ?? null;
   const platformAppearance =
-    command === "build"
-      ? await fetchPlatformAppearance(config.STATIC_BUILD_API_URL)
-      : null;
+    command === "build" ? (publicSettings?.appearance ?? null) : null;
 
   return {
     envDir: workspaceRoot,
@@ -1073,6 +1149,8 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
       // Checked where it is read (store/appearanceDefaults.ts).
       "import.meta.env.VEO_PLATFORM_APPEARANCE":
         JSON.stringify(platformAppearance),
+      // Checked against the public settings once the app runs.
+      "import.meta.env.VEO_ACADEMY_BRAND": JSON.stringify(academyBrand),
       // The API's own setting, handed to the login form so its countdown
       // ends when the API starts accepting another send.
       "import.meta.env.OTP_RESEND_COOLDOWN_SECONDS": JSON.stringify(
@@ -1089,6 +1167,8 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
       ),
     },
     plugins: [
+      academyStaticFilesPlugin(academyBrand),
+      plainHeroPicturesPlugin(academyBrand),
       earlyHlsPreloadPlugin(),
       routeChunkPreloadPlugin(),
       editorAssetCachePlugin(),

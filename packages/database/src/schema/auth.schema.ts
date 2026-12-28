@@ -39,6 +39,8 @@ export interface AcademyTable {
   name: string;
   logo_url: string | null;
   custom_domain: string | null;
+  /** Keeps the built-in wordmark, certificate art and legal texts. */
+  original_brand: Generated<boolean>;
   setup_completed: Generated<boolean>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;

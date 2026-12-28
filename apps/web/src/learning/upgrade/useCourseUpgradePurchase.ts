@@ -1,5 +1,5 @@
+import { academyName } from "../../store/academyBrand";
 import { useEffect, useRef, useState } from "react";
-import { productName } from "../../routing/routeDescriptors";
 import { useCurrentUser } from "../../services/auth";
 import {
   openGatewayCheckout,
@@ -140,7 +140,7 @@ export function useCourseUpgradePurchase({
       const stopGateway = await openGatewayCheckout(
         {
           gateway: order.gateway,
-          name: productName,
+          name: academyName(),
           description: courseTitle,
           prefill: {
             name: user?.displayName || user?.username,

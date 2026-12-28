@@ -73,9 +73,9 @@ import {
 import { serverChecksLab } from "../../services/coding-practice";
 import { runLab, submissionBody, submissionResults } from "./labRun";
 import {
-  CHECKING_TEXT,
-  COULD_NOT_CHECK_TEXT,
-  DIFFERENT_TEXT,
+  checkingText,
+  couldNotCheckText,
+  differentText,
   withServerResults,
 } from "./serverCheck";
 import { useKeyboardOpen } from "./useKeyboardOpen";
@@ -352,7 +352,7 @@ export function CodingWorkspace({
             : current,
         );
         setAnnouncement(
-          status === "checking" ? CHECKING_TEXT : COULD_NOT_CHECK_TEXT,
+          status === "checking" ? checkingText() : couldNotCheckText(),
         );
         return;
       }
@@ -391,7 +391,7 @@ export function CodingWorkspace({
       } else {
         setAnnouncement(
           different
-            ? DIFFERENT_TEXT
+            ? differentText()
             : `${response.passedCount} of ${response.totalCount} tests passed.`,
         );
       }
@@ -1199,7 +1199,7 @@ function OutcomeBar({
         role="status"
         className={`${base} bg-[color-mix(in_srgb,var(--text)_5%,transparent)]`}
       >
-        <span className="font-semibold text-(--text)">{CHECKING_TEXT}</span>
+        <span className="font-semibold text-(--text)">{checkingText()}</span>
       </div>
     );
   }
@@ -1214,7 +1214,7 @@ function OutcomeBar({
         </span>
         <span className="text-(--text-secondary)">
           {outcome.kind === "different"
-            ? DIFFERENT_TEXT
+            ? differentText()
             : "Fix the failing tests and submit again."}
         </span>
       </div>

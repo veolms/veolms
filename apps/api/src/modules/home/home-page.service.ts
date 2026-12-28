@@ -22,7 +22,9 @@ import {
 import { cacheTags, createCache } from "@veolms/api-core";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
+import { config } from "../../config.ts";
 import { httpError } from "../../lib/errors.ts";
+import { getAcademyRow } from "../auth/index.ts";
 import type { CourseService } from "../courses/course/course.service.ts";
 import type { ThreadsService } from "../learning/discussions/index.ts";
 import type { HeroVideoReadyWatch } from "./home-hero-video-ready.ts";
@@ -194,13 +196,28 @@ export function createHomePageService({
 
   async function readSettings(): Promise<StoredSettings> {
     try {
-      return toStored(await findHomePageSettings(database));
+      const row = await findHomePageSettings(database);
+      return row ? toStored(row) : await unsavedSettings();
     } catch (error) {
       // Until the settings migration has run there is nothing to read; the
       // public home page must keep working on the defaults.
       if (!isMissingHomePageSettingsTable(error)) throw error;
-      return toStored(null);
+      return await unsavedSettings();
     }
+  }
+
+  /** The defaults, welcoming visitors to this academy by name. */
+  async function unsavedSettings(): Promise<StoredSettings> {
+    const academy = await getAcademyRow(database);
+    const name = academy?.name.trim() || config.ACADEMY_NAME;
+    const { settings } = toStored(null);
+    return {
+      settings: {
+        ...settings,
+        hero: { ...settings.hero, eyebrow: `Welcome to ${name}`.slice(0, 60) },
+      },
+      updatedAt: null,
+    };
   }
 
   function toResponse(stored: StoredSettings): HomePageSettingsResponse {

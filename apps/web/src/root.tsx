@@ -24,7 +24,9 @@ import { registerSegmentCacheReclaimer } from "./learning/player/segmentCacheRec
 import { useTruncatedTextTitles } from "./shell/useTruncatedTextTitles";
 import { appBaseStylesheet } from "./appStylesheet";
 import manropeFontUrl from "./assets/fonts/manrope-core.woff2?url";
-import procodrrLogoMark from "./assets/procodrr-logo-mark.svg";
+import { useAcademyIcon } from "./components/AcademyLogo";
+import { academyName, rememberAcademyBrand } from "./store/academyBrand";
+import { usePublicPlatformSettings } from "./services/platform";
 import { getLearningPlayerBootstrapScript } from "./learning/learningPlayerPreferences";
 import { getPlayerThemeBootstrapScript } from "./learning/player/playerThemeEarlyState";
 import {
@@ -267,6 +269,7 @@ export function Layout({ children }: LayoutProps) {
   // back after the page had removed it: Home and Discussions then had no
   // space at their edges until a reload.
   const [initialLayoutDomState] = useState(getInitialLayoutDomState);
+  const academyIcon = useAcademyIcon();
 
   return (
     <html
@@ -349,7 +352,7 @@ export function Layout({ children }: LayoutProps) {
           />
         ) : null}
         {apiOrigin ? <link rel="preconnect" href={apiOrigin} /> : null}
-        <link rel="icon" type="image/svg+xml" href={procodrrLogoMark} />
+        <link rel="icon" href={academyIcon} />
         <link
           rel="preload"
           href={manropeFontUrl}
@@ -457,11 +460,11 @@ export function Layout({ children }: LayoutProps) {
 }
 
 export const meta = () => [
-  { title: "ProCodrr \u00B7 Learn, build, and keep moving" },
+  { title: `${academyName()} \u00B7 Learn, build, and keep moving` },
   {
     name: "description",
     content:
-      "Continue your courses, track learning progress, and explore practical developer education in ProCodrr.",
+      "Continue your courses, track learning progress, and explore practical learning at your academy.",
   },
 ];
 
@@ -523,6 +526,13 @@ function useNativePlatformLog() {
 function SessionInitializer({ children }: { children: ReactNode }) {
   useCurrentUser();
   return <>{children}</>;
+}
+
+/** Brings the built pages' academy name and logo up to the API's. */
+function AcademyBrandSync() {
+  const { data } = usePublicPlatformSettings();
+  useEffect(() => rememberAcademyBrand(data?.academy), [data]);
+  return null;
 }
 
 function HydrationMarker() {
@@ -662,6 +672,7 @@ export default function Root() {
   return (
     <QueryProvider>
       <HydrationMarker />
+      <AcademyBrandSync />
       <NewBuildOnPageChange />
       <SessionInitializer>
         <GlobalGoogleOneTap />

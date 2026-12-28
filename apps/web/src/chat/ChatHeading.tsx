@@ -1,17 +1,19 @@
+import { academyName } from "../store/academyBrand";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
 
 import { cn } from "../lib/utils";
-import { productName } from "../routing/routeDescriptors";
 import { useWhatsAppUnreadChats } from "../services/whatsapp-chats/whatsapp-chats.summary";
 import { loadWhatsAppChatPage } from "./whatsapp/loadWhatsAppChatPage";
 
 type Side = "chats" | "whatsapp";
 
 const TITLES: Record<Side, string> = {
-  chats: `${productName} Chats`,
+  get chats() {
+    return `${academyName()} Chats`;
+  },
   whatsapp: "WhatsApp Chats",
 };
 

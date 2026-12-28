@@ -41,6 +41,11 @@ export interface BuiltinDesignAssets {
   signature: CertificateImage;
   /** Whether `font` has every letter of `text` (names are checked). */
   covers: (font: string, text: string) => boolean;
+  /**
+   * Set for every academy but the one the signature and badge are of: they
+   * are then left out, and this name stands where the signer's does.
+   */
+  academyName?: string | undefined;
 }
 
 /** Images uploaded in Platform > Certificates; each replaces the default. */
@@ -209,7 +214,9 @@ export function drawBuiltinCertificate(
   }
 
   // The badge in the seal's place.
-  if (uploads.badge || ownBackground) {
+  if (assets.academyName !== undefined && !uploads.badge) {
+    // No badge but an uploaded one.
+  } else if (uploads.badge || ownBackground) {
     const badge = uploads.badge ?? assets.badge;
     doc.image(badge.data, BADGE_BOX.x, BADGE_BOX.y, {
       fit: [BADGE_BOX.w, BADGE_BOX.h],
@@ -304,7 +311,10 @@ function signature(
   uploads: BuiltinDesignUploads,
   ownBackground: boolean,
 ) {
-  if (uploads.signature || ownBackground) {
+  const { academyName } = assets;
+  if (academyName !== undefined && !uploads.signature) {
+    // No one's signature but an uploaded one.
+  } else if (uploads.signature || ownBackground) {
     const image = uploads.signature ?? assets.signature;
     doc.image(image.data, SIGNATURE_BOX.x, SIGNATURE_BOX.y, {
       fit: [SIGNATURE_BOX.w, SIGNATURE_BOX.h],
@@ -320,6 +330,12 @@ function signature(
   }
   goldRule(doc, 593, 782, 506, 1.2);
   doc.font(SANS_BOLD).fillColor("#FFFFFF");
+  if (academyName !== undefined) {
+    if (!assets.covers(SANS_BOLD, academyName)) doc.font(FALLBACK);
+    doc.fontSize(fit(doc, academyName, 14, 189));
+    text(doc, academyName, 688 - widthOf(doc, academyName) / 2, 527.3);
+    return;
+  }
   spaced(doc, "ANURAG SINGH", 688, 527.3, 10, 128.7, true);
   doc.font(SANS).fillColor("#C9CCE8");
   spaced(doc, "Founder & Instructor", 688, ROLE_BASELINE, 9.6, 135.5, true);

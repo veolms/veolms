@@ -1,6 +1,6 @@
-# ProCodrr
+# Academy
 
-> ProCodrr is an online learning platform for programming and web development. It offers video courses organised into sections and lectures, with lesson discussions, notes and progress tracking for enrolled learners.
+> Academy is an online learning platform. It offers video courses organised into sections and lectures, with lesson discussions, notes and progress tracking for enrolled learners.
 
 Course catalogue and course overview pages are public. Lesson playback, discussions and learner dashboards require an account.
 

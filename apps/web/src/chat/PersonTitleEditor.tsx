@@ -5,7 +5,7 @@ import { getApiError } from "../lib/api-error";
 import { useCapabilities } from "../services/authorization";
 import { useSetTeamMemberTitle } from "../services/team";
 import { useAuthStore } from "../store/auth.store";
-import { TEAM_DEFAULT_BADGE } from "../team/teamBadge";
+import { teamDefaultBadge } from "../team/teamBadge";
 
 /** Team roles a title can be given to (learners and helpers carry none). */
 const TITLED_ROLES = new Set(["admin", "instructor", "staff"]);
@@ -96,7 +96,7 @@ export function PersonTitleEditor({
             setDraft(null);
           }
         }}
-        placeholder={`e.g. Lead Engineer (empty: ${TEAM_DEFAULT_BADGE})`}
+        placeholder={`e.g. Lead Engineer (empty: ${teamDefaultBadge()})`}
         aria-label="Title"
         className="h-9 w-full min-w-0 rounded-lg border border-solid border-(--chat-line) bg-transparent px-3 text-[0.84rem] text-(--text) placeholder-(--muted) outline-none focus:border-(--accent)"
       />
