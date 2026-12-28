@@ -26,6 +26,15 @@ let activeLayerRestorationFrame: number | null = null;
 /** `beneathBackEntry` is stepping off the top entry; nothing closes. */
 let steppingBeneath = false;
 
+/**
+ * A step back that closing a layer asked for and that has not arrived yet:
+ * `history.back()` answers later, and an entry pushed meanwhile would be the
+ * one it takes away. Layers opened then are held and get theirs afterwards.
+ */
+let closingStepPending = false;
+let closingStepTimer = 0;
+const heldEntryIds = new Set<string>();
+
 const getOverlayHistoryEntryId = (state: unknown) => {
   if (typeof state !== "object" || state === null) return null;
 
@@ -182,6 +191,42 @@ export const handAddressDownFromLayers = () => {
   });
 };
 
+const pushLayerEntry = (entryId: string) => {
+  const currentState = window.history.state;
+  const historyState =
+    typeof currentState === "object" && currentState !== null
+      ? currentState
+      : {};
+  window.history.pushState(
+    layerHistoryState(historyState, entryId),
+    "",
+    window.location.href,
+  );
+  currentHistoryEntryId = entryId;
+};
+
+const addHeldEntries = () => {
+  // An old entry still to be skipped means one more step back: wait for it.
+  if (closingStepPending || staleEntryCleanupFrame !== null) return;
+  for (const entryId of heldEntryIds)
+    if (activeLayers.has(entryId)) pushLayerEntry(entryId);
+  heldEntryIds.clear();
+};
+
+const endClosingStep = () => {
+  closingStepPending = false;
+  window.clearTimeout(closingStepTimer);
+  addHeldEntries();
+};
+
+const stepBackOverEntry = () => {
+  closingStepPending = true;
+  window.clearTimeout(closingStepTimer);
+  // Should no `popstate` come, the held layers still get their entries.
+  closingStepTimer = window.setTimeout(endClosingStep, 1000);
+  window.history.back();
+};
+
 const scheduleStaleEntryCleanup = () => {
   if (staleEntryCleanupFrame !== null) return;
 
@@ -189,7 +234,8 @@ const scheduleStaleEntryCleanup = () => {
     staleEntryCleanupFrame = null;
     const entryId = getOverlayHistoryEntryId(window.history.state);
     currentHistoryEntryId = entryId;
-    if (entryId !== null && !activeLayers.has(entryId)) window.history.back();
+    if (entryId !== null && !activeLayers.has(entryId)) stepBackOverEntry();
+    else addHeldEntries();
   });
 };
 
@@ -231,19 +277,9 @@ export const scheduleActiveLayerRestoration = () => {
     const [entryId] = topmostLayer;
     const browserEntryId = getOverlayHistoryEntryId(window.history.state);
     currentHistoryEntryId = browserEntryId;
-    if (browserEntryId === entryId) return;
+    if (browserEntryId === entryId || heldEntryIds.has(entryId)) return;
 
-    const currentState = window.history.state;
-    const historyState =
-      typeof currentState === "object" && currentState !== null
-        ? currentState
-        : {};
-    window.history.pushState(
-      layerHistoryState(historyState, entryId),
-      "",
-      window.location.href,
-    );
-    currentHistoryEntryId = entryId;
+    pushLayerEntry(entryId);
   });
 };
 
@@ -280,6 +316,8 @@ const handlePopState = (event: PopStateEvent) => {
     scheduleStaleEntryCleanup();
   else if (nextEntryId === null && activeLayers.size > 0)
     scheduleActiveLayerRestoration();
+  // Last: a stale entry found above is one more step still to be taken.
+  endClosingStep();
 };
 
 const ensureHistoryListener = () => {
@@ -293,21 +331,13 @@ const registerBackDismissLayer = (entryId: string, layer: BackDismissLayer) => {
   ensureHistoryListener();
   activeLayers.set(entryId, layer);
 
-  const currentState = window.history.state;
-  const historyState =
-    typeof currentState === "object" && currentState !== null
-      ? currentState
-      : {};
-  window.history.pushState(
-    layerHistoryState(historyState, entryId),
-    "",
-    window.location.href,
-  );
-  currentHistoryEntryId = entryId;
+  if (closingStepPending) heldEntryIds.add(entryId);
+  else pushLayerEntry(entryId);
 };
 
 const unregisterBackDismissLayer = (entryId: string) => {
   if (!activeLayers.delete(entryId)) return;
+  heldEntryIds.delete(entryId);
 
   const browserEntryId = getOverlayHistoryEntryId(window.history.state);
   currentHistoryEntryId = browserEntryId;
@@ -318,7 +348,7 @@ const unregisterBackDismissLayer = (entryId: string) => {
       getOverlayHistoryEntryId(window.history.state) === entryId &&
       !activeLayers.has(entryId)
     )
-      window.history.back();
+      stepBackOverEntry();
   });
 };
 
@@ -464,7 +494,19 @@ export function createBackLayer(onDismiss: () => unknown) {
 
       entryId = null;
       activeLayers.delete(leaving);
+      // Held, it has no entry to step over: only the step under way has to
+      // end before `afterDismiss` may navigate.
+      const held = heldEntryIds.delete(leaving);
       onDismiss();
+
+      if (held && closingStepPending) {
+        window.addEventListener(
+          "popstate",
+          () => window.setTimeout(afterDismiss, 0),
+          { once: true },
+        );
+        return;
+      }
 
       if (getOverlayHistoryEntryId(window.history.state) !== leaving) {
         afterDismiss();
