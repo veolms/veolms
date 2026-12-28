@@ -6,6 +6,36 @@ const AXIS_DECISION_DISTANCE = 10;
 /** A gesture counts as vertical only when it is clearly steeper than this. */
 const VERTICAL_STEEPNESS = 1.5;
 
+/** Code or a table around `target` that is too wide for the thread. */
+function wideContentAt(target: EventTarget | null): Element | null {
+  const box =
+    target instanceof Element ? target.closest(".overflow-x-auto") : null;
+  return box && box.scrollWidth > box.clientWidth ? box : null;
+}
+
+/**
+ * Leaves a swipe that starts on wide code or a wide table to that box, which
+ * scrolls sideways itself: Swiper starts no swipe on an element with this
+ * class. Measured at each touch, so one that fits still swipes to the next
+ * thread.
+ */
+function yieldToWideContent(event: PointerEvent) {
+  if (!(event.target instanceof Element)) return;
+  event.target
+    .closest(".overflow-x-auto")
+    ?.classList.toggle(
+      "swiper-no-swiping",
+      wideContentAt(event.target) !== null,
+    );
+}
+
+/** Whether `box` has more to show when a finger has moved `dx` sideways. */
+function canScrollWith(box: Element, dx: number) {
+  return dx > 0
+    ? box.scrollLeft > 0
+    : Math.ceil(box.scrollLeft) < box.scrollWidth - box.clientWidth;
+}
+
 /**
  * Keeps the phone thread drawer still while threads are swiped sideways.
  *
@@ -20,6 +50,11 @@ const VERTICAL_STEEPNESS = 1.5;
  * anything else is kept from it for the rest of the touch. Swiper reads the
  * same touch moves on the document, so a move kept from the drawer is handed
  * to Swiper here directly.
+ *
+ * Wide code and tables in a thread keep their sideways swipes to themselves
+ * (see `yieldToWideContent`). One that starts where the box has nothing more
+ * to show does nothing: left to the browser it could go back a page, which
+ * closes the thread, whatever the box's overscroll-behavior.
  */
 export function useThreadSwipeAxisLock(swiper: SwiperInstance | null) {
   useEffect(() => {
@@ -32,13 +67,19 @@ export function useThreadSwipeAxisLock(swiper: SwiperInstance | null) {
       startX: number;
       startY: number;
       axis: "x" | "y" | null;
+      wideContent: Element | null;
     } | null = null;
 
     const handleTouchStart = (event: TouchEvent) => {
       const touch = event.touches[0];
       gesture =
         touch && event.touches.length === 1
-          ? { startX: touch.clientX, startY: touch.clientY, axis: null }
+          ? {
+              startX: touch.clientX,
+              startY: touch.clientY,
+              axis: null,
+              wideContent: wideContentAt(event.target),
+            }
           : null;
     };
 
@@ -54,6 +95,17 @@ export function useThreadSwipeAxisLock(swiper: SwiperInstance | null) {
       }
       if (gesture.axis === "y") return;
       event.stopPropagation();
+      if (gesture.wideContent) {
+        const dx = touch.clientX - gesture.startX;
+        if (
+          gesture.axis === "x" &&
+          event.cancelable &&
+          !canScrollWith(gesture.wideContent, dx)
+        ) {
+          event.preventDefault();
+        }
+        return;
+      }
       if (!swiper.destroyed) swiper.onTouchMove(event);
     };
 
@@ -61,6 +113,10 @@ export function useThreadSwipeAxisLock(swiper: SwiperInstance | null) {
       gesture = null;
     };
 
+    // Capture: before Swiper, which decides on the same event.
+    slidesElement.addEventListener("pointerdown", yieldToWideContent, {
+      capture: true,
+    });
     slidesElement.addEventListener("touchstart", handleTouchStart, {
       passive: true,
     });
@@ -72,6 +128,9 @@ export function useThreadSwipeAxisLock(swiper: SwiperInstance | null) {
     win.addEventListener("touchend", endGesture, { capture: true });
     win.addEventListener("touchcancel", endGesture, { capture: true });
     return () => {
+      slidesElement.removeEventListener("pointerdown", yieldToWideContent, {
+        capture: true,
+      });
       slidesElement.removeEventListener("touchstart", handleTouchStart);
       win.removeEventListener("touchmove", handleTouchMove, { capture: true });
       win.removeEventListener("touchend", endGesture, { capture: true });
