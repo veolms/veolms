@@ -26,6 +26,17 @@ export type WebhookFacts = {
     /** The sections it is limited to; null for the whole course. */
     sectionIds: string[] | null;
   };
+  "payment.completed": {
+    order: { id: string; number: string };
+    payment: {
+      id: string;
+      /** In the currency's smallest unit. */
+      amount: number;
+      currency: string;
+      provider: string;
+      items: { type: string; title: string }[];
+    };
+  };
 };
 
 export interface NewWebhookEvent<Type extends keyof WebhookFacts> {
@@ -95,4 +106,37 @@ export async function recordWebhookEvents<Type extends keyof WebhookFacts>(
       message: (error as Error).message,
     });
   }
+}
+
+/** A paid order; not money that is sent back because nothing was sold. */
+export async function recordPaymentCompleted(
+  transaction: DatabaseExecutor,
+  payment: {
+    id: string;
+    amount: number;
+    currency: string;
+    gateway_provider: string;
+  },
+  order: { id: string; order_number: string; user_id: string },
+  items: readonly { item_type: string; title_snapshot: string }[],
+): Promise<void> {
+  await recordWebhookEvents(transaction, "payment.completed", [
+    {
+      dedupeKey: `payment.completed:${payment.id}`,
+      userId: order.user_id,
+      facts: {
+        order: { id: order.id, number: order.order_number },
+        payment: {
+          id: payment.id,
+          amount: payment.amount,
+          currency: payment.currency,
+          provider: payment.gateway_provider,
+          items: items.map((item) => ({
+            type: item.item_type,
+            title: item.title_snapshot,
+          })),
+        },
+      },
+    },
+  ]);
 }
