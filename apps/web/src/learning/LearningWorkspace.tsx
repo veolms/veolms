@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useLessonPractice } from "../coding-practice/learner/useLessonPractice";
@@ -19,7 +20,9 @@ import type {
 } from "./player";
 import type { LearningMiniPlayerRequest } from "./player/learningMiniPlayerTypes";
 import { PrerenderedMobileCommentComposer } from "./Discussion";
-import { Drawer } from "@/components/ui/drawer";
+import { Sheet } from "@/components/sheet/Sheet";
+import { useSheet } from "@/components/sheet/useSheet";
+import type { CurriculumHandle } from "./Curriculum";
 import { LessonPlayerSlot } from "./workspace/LessonPlayerSlot";
 import { LessonContentPanel } from "./workspace/LessonContentPanel";
 import { CurriculumColumn } from "./workspace/CurriculumColumn";
@@ -210,12 +213,6 @@ export function LearningWorkspace({
     lessonDrawerSnapPoints,
     curriculumFocusRequest,
     setCurriculumFocusRequest,
-    lessonDrawerFocusRequest,
-    setLessonDrawerFocusRequest,
-    lessonDrawerTopRequest,
-    setLessonDrawerTopRequest,
-    lessonDrawerScrollTarget,
-    setLessonDrawerScrollTarget,
     curriculumWidth,
     setCurriculumWidth,
     curriculumCollapsed,
@@ -530,6 +527,8 @@ export function LearningWorkspace({
     nextLessonId,
   });
 
+  const lessonSheet = useSheet();
+  const lessonListRef = useRef<CurriculumHandle>(null);
   const {
     toggleTheaterMode,
     openLessonDrawer,
@@ -542,6 +541,8 @@ export function LearningWorkspace({
     lessonDrawerHeroControlProps,
     handleLessonDrawerTouchStartCapture,
   } = useLessonDrawerControls({
+    lessonSheet,
+    lessonListRef,
     lessonDrawer,
     setLessonDrawer,
     mobileLandscapeFullscreen,
@@ -560,9 +561,6 @@ export function LearningWorkspace({
     floatingLessonDrawerWidth,
     phoneLessonDrawer,
     setCurriculumFocusRequest,
-    setLessonDrawerFocusRequest,
-    setLessonDrawerTopRequest,
-    setLessonDrawerScrollTarget,
     curriculumCollapsed,
     setCurriculumCollapsed,
     setTheaterMode,
@@ -1034,17 +1032,18 @@ export function LearningWorkspace({
         disabled={curriculumCollapsed || theaterMode || lessonDrawer}
       />
 
-      <Drawer
+      <Sheet
+        sheet={lessonSheet}
         key={phoneLessonDrawer ? "phone-course-lessons" : "side-course-lessons"}
         open={lessonDrawer}
         onOpenChange={(open) => {
           if (!open) closeLessonDrawer();
         }}
         onOpenChangeComplete={(open) => {
-          if (!open) {
-            setLessonDrawerViewportBounds(null);
-            if (phoneLessonDrawer)
-              setLessonDrawerSnapPoint(lessonDrawerCollapsedSnapPoint);
+          // The bounds stay: a closed sheet put back in its default box
+          // would be measured again on the next opening.
+          if (!open && phoneLessonDrawer) {
+            setLessonDrawerSnapPoint(lessonDrawerCollapsedSnapPoint);
           }
         }}
         snapPoints={phoneLessonDrawer ? lessonDrawerSnapPoints : undefined}
@@ -1052,11 +1051,9 @@ export function LearningWorkspace({
         onSnapPointChange={
           phoneLessonDrawer ? setLessonDrawerSnapPoint : undefined
         }
-        snapToSequentialPoints={phoneLessonDrawer}
         showSwipeHandle={phoneLessonDrawer}
         swipeDirection={phoneLessonDrawer ? "down" : "right"}
         swipeHandleClassName="pointer-events-none absolute inset-x-0 top-0 z-30 pt-[3px] after:pointer-events-auto group-data-[swipe-axis=y]/drawer-popup:h-7 group-data-[swipe-direction=down]/drawer-popup:items-start after:bg-white/75 [:root[data-theme=light]_&]:after:bg-[color-mix(in_srgb,var(--text)_55%,transparent)]"
-        triggerId="learning-course-content-trigger"
       >
         <CourseLessonsDrawerContent
           lessonPractice={lessonPractice.marks}
@@ -1067,6 +1064,8 @@ export function LearningWorkspace({
           previousFocusRef={previousFocusRef}
           lessonTriggerRef={lessonTriggerRef}
           phoneLessonDrawer={phoneLessonDrawer}
+          courseContentDrawerViewport={courseContentDrawerViewport}
+          lessonListRef={lessonListRef}
           lessonDrawerCollapsedSnapPoint={lessonDrawerCollapsedSnapPoint}
           lessonDrawerViewportBounds={lessonDrawerViewportBounds}
           floatingLessonDrawerWidth={floatingLessonDrawerWidth}
@@ -1093,9 +1092,6 @@ export function LearningWorkspace({
           courseTitle={courseTitle}
           courseThumbnail={courseThumbnail}
           courseThumbnailSrcSet={courseThumbnailSrcSet}
-          lessonDrawerScrollTarget={lessonDrawerScrollTarget}
-          lessonDrawerFocusRequest={lessonDrawerFocusRequest}
-          lessonDrawerTopRequest={lessonDrawerTopRequest}
           coursePersistenceKey={coursePersistenceKey}
           curriculumLessonResources={curriculumLessonResources}
           courseSlug={courseSlug}
@@ -1109,7 +1105,7 @@ export function LearningWorkspace({
           setLessonDrawerSnapPoint={setLessonDrawerSnapPoint}
           lessonDrawerHeroControlProps={lessonDrawerHeroControlProps}
         />
-      </Drawer>
+      </Sheet>
       <FloatingScrollbar
         scrollportRef={lessonDrawerScrollportRef}
         rightEdgeRef={lessonDrawerSurfaceRef}
