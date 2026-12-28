@@ -226,6 +226,33 @@ test("a tab, a search, filters, an order and an open task survive a reload, Back
   });
 });
 
+test("going back to an order takes the server's places, not the ones it had before", async ({
+  page,
+  academy,
+}) => {
+  const label = `order${Date.now().toString(36)}`;
+  await academy.signInAsAdmin();
+  // The newer of two equal ones comes first by priority, too.
+  const first = await createTask(page, {
+    title: `First ${label}`,
+    priority: "low",
+  });
+  await createTask(page, { title: `Second ${label}`, priority: "medium" });
+  await page.goto(`/tasks?q=${label}`);
+  const titles = page.getByRole("button", { name: new RegExp(label, "u") });
+  await choose(page, sort, "Highest priority");
+  await expect(titles.first()).toHaveAccessibleName(`Second ${label}`);
+  await choose(page, sort, "Latest activity");
+
+  // Changed from somewhere else while another order is on the screen.
+  const changed = await page.request.patch(`${API}/tasks/${first}`, {
+    data: { priority: "urgent" },
+  });
+  expect(changed.ok(), await changed.text()).toBe(true);
+  await choose(page, sort, "Highest priority");
+  await expect(titles.first()).toHaveAccessibleName(`First ${label}`);
+});
+
 test("Back and, at once, another task: the next Back still stays in the app", async ({
   page,
   academy,

@@ -132,3 +132,37 @@ test("staff find a quiz, change its status, open a student and start a new one",
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`/quizzes\\?q=${label}$`, "u"));
 });
+
+test("another order moves the quizzes on the screen", async ({
+  page,
+  academy,
+}) => {
+  const label = `order${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  const questions = [
+    {
+      questionType: "single_choice",
+      prompt: "2 + 2 = ?",
+      points: 1,
+      options: [
+        { text: "4", isCorrect: true },
+        { text: "5", isCorrect: false },
+      ],
+    },
+  ];
+  // Newest first and by name give opposite orders.
+  await academy.createQuiz(course, 1, { title: `Alpha ${label}`, questions });
+  await academy.createQuiz(course, 2, { title: `Zulu ${label}`, questions });
+  await academy.signInAsAdmin();
+  await page.goto(`/quizzes?q=${label}`);
+  const rows = page
+    .getByRole("list", { name: "Quizzes list" })
+    .getByRole("button", { name: new RegExp(`^(Alpha|Zulu) ${label}$`, "u") });
+  await expect(rows.first()).toHaveAccessibleName(`Zulu ${label}`, {
+    timeout: 90_000,
+  });
+  await page.getByRole("button", { name: /^Order:/u }).click();
+  await page.getByRole("radiogroup").getByText("Name (A-Z)").click();
+  await expect(page).toHaveURL(/[?&]sort=name/u);
+  await expect(rows.first()).toHaveAccessibleName(`Alpha ${label}`);
+});

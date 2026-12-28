@@ -86,6 +86,7 @@ export function StaffQuizzesPage({
   const rows = useStableOrder(
     pages?.flatMap((page) => page.quizzes) ?? [],
     JSON.stringify(filter.params),
+    list.isPlaceholderData || list.isFetching,
   );
   const courses = new Map<string, QuizCourse>(
     latest?.courses.map((course) => [course.id, course]),
