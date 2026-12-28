@@ -4,7 +4,10 @@ import type { MarksPort } from "./check-marks.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 
 /** The real editor side of check-marks: a Testing view controller; VS Code draws the failure note itself. */
-export function createMarksPort(runCheck: () => void): MarksPort & {
+export function createMarksPort(
+  /** The checks that were picked; undefined for all of them. */
+  runCheck: (picked?: string[]) => void,
+): MarksPort & {
   dispose(): void;
 } {
   const controller = vscode.tests.createTestController(
@@ -14,7 +17,12 @@ export function createMarksPort(runCheck: () => void): MarksPort & {
   controller.createRunProfile(
     "Run",
     vscode.TestRunProfileKind.Run,
-    runCheck,
+    ({ include }) =>
+      runCheck(
+        include && include.length < controller.items.size
+          ? include.map((item) => item.id)
+          : undefined,
+      ),
     true,
   );
   return {

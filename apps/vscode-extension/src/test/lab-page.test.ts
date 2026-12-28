@@ -302,7 +302,7 @@ const request = {
   path: "/",
   body: "",
 };
-const asking = { canAsk: true, open: true, text: "My post" };
+const asking = { canAsk: true, open: true, text: "My post", code: true };
 const tries: LabModel["attempts"] = [
   {
     n: 1,
@@ -438,13 +438,12 @@ describe("lab page: a draw keeps what the learner had", () => {
 
   it("the text and the caret in the post box, the address and what to send", () => {
     for (const [selector, model] of [
-      ["#askText", { ask: asking }],
       ["#path", {}],
       ["#body", { request: { ...request, method: "POST" as const } }],
     ] as const) {
       const p = page();
       p.draw(model);
-      p.click(`[data-tab="${selector === "#askText" ? "help" : "server"}"]`);
+      p.click('[data-tab="server"]');
       p.type(selector, "half typed", 4);
       // A result arrives, drawn from what the extension had a moment ago.
       p.draw({ ...model, state: finished(1, 2, "checking") });
@@ -460,14 +459,13 @@ describe("lab page: a draw keeps what the learner had", () => {
   it("the scroll inside a box; a reply that just arrived starts at its top", () => {
     const p = page();
     const model = (said: string) => ({
-      ask: asking,
       request: {
         ...request,
         method: "POST" as const,
         reply: ["200 OK", said],
       },
     });
-    const boxes = ["#askText", "#body", "#reply"];
+    const boxes = ["#stack", "#body", "#reply"];
     const tops = () => boxes.map((box) => p.$(box).scrollTop);
     p.draw(model("hi"));
     for (const box of boxes) p.$(box).scrollTop = 50;
@@ -505,18 +503,16 @@ describe("lab page: a draw keeps what the learner had", () => {
   it("a box dragged taller stays so, and the panel stays scrolled", () => {
     const p = page();
     const model = {
-      ask: asking,
       request: { ...request, method: "POST" as const },
     };
-    const boxes = ["#askText", "#body"];
     p.draw(model);
-    for (const box of boxes) p.$(box).style.height = "300px";
+    p.$("#body").style.height = "300px";
     p.$("#stack").scrollTop = 30;
     p.draw(model);
-    for (const box of boxes) assert.equal(p.$(box).style.height, "300px", box);
+    assert.equal(p.$("#body").style.height, "300px");
     assert.equal(p.$("#stack").scrollTop, 30);
     p.draw(model, "B");
-    assert.equal(p.$("#askText").style.height, undefined);
+    assert.equal(p.$("#body").style.height, undefined);
     assert.equal(p.$("#stack").scrollTop, 0);
   });
 
@@ -601,9 +597,40 @@ describe("lab page: a draw keeps what the learner had", () => {
     p.click('[data-type="ask"]');
     p.draw({ ask: asking });
     assert.equal(p.doc.activeElement, p.$("#askText"));
-    p.click('[data-tab="help"]');
+    p.click('[data-type="askClose"]');
     p.draw({ ask: asking });
     assert.notEqual(p.doc.activeElement, p.$("#askText"));
+  });
+
+  it("the question keeps what is typed when it is drawn again, and the lab comes back where it was", () => {
+    const p = page();
+    const lab = {
+      state: finished(1),
+      ask: { canAsk: true, open: false, text: "" },
+    };
+    p.draw(lab);
+    p.click('[data-tab="help"]');
+    p.click('[data-type="ask"]');
+    p.draw({ ...lab, ask: asking });
+    p.type("#askText", "half typed", 4);
+    p.draw({ ...lab, ask: { ...asking, text: "half" } });
+    assert.equal(p.$("#askText").value, "half typed");
+    assert.equal(p.$("#askText").selectionStart, 4);
+    p.click('[data-type="askClose"]');
+    p.draw(lab);
+    assert.equal(tab(p), "help");
+    assert.equal(p.doc.activeElement, p.$('[data-type="ask"]'));
+    assert.equal(p.said(), ""); // the same result is not told twice
+  });
+
+  it("a run made while the question was open shows its results", () => {
+    const p = page();
+    p.draw({ state: finished(1) });
+    p.click('[data-tab="help"]');
+    p.draw({ state: finished(1), ask: asking });
+    p.draw({ state: finished(2) });
+    assert.equal(tab(p), "task");
+    assert.notEqual(p.said(), "");
   });
 });
 
@@ -643,7 +670,11 @@ describe("lab page: presses", () => {
 
   it("a button with a name is posted, with its number; a disabled one is not", () => {
     const p = page();
-    p.draw({ state: finished(1), viewing: 1 });
+    p.draw({
+      state: finished(1),
+      viewing: 1,
+      compare: { with: "try", sides: true },
+    });
     p.click('[data-type="jump"]');
     p.click('[data-type="restore"]');
     p.click('[data-type="back"]');
@@ -702,9 +733,9 @@ describe("lab page: presses", () => {
     p.draw();
     const label = () => p.$("#body").parentElement!;
     assert.equal(label().hidden, true);
-    p.type("#method", "POST");
+    p.click('[data-method="POST"]');
     assert.equal(label().hidden, false);
-    p.type("#method", "GET");
+    p.click('[data-method="GET"]');
     assert.equal(label().hidden, true);
     assert.deepEqual(p.posted()[0], {
       type: "draft",
@@ -714,12 +745,19 @@ describe("lab page: presses", () => {
 
   it("what is typed is posted as it is typed", () => {
     const p = page();
-    p.draw({ ask: asking });
+    p.draw();
     p.type("#path", "/users");
+    p.draw({
+      ask: { ...asking, row: { name: "x", passed: false }, files: ["a"] },
+    });
     p.type("#askText", "Why?");
+    const box = p.$("#askCode") as unknown as { checked: boolean };
+    box.checked = false;
+    p.doc.fire("input", { target: box });
     assert.deepEqual(p.posted(), [
       { type: "draft", input: { method: "GET", path: "/users", body: "" } },
       { type: "askText", text: "Why?" },
+      { type: "askCode", on: false },
     ]);
   });
 
@@ -871,7 +909,7 @@ describe("lab page: Ctrl+Enter", () => {
   });
 
   it("in the request boxes it sends, and does not reach VS Code", () => {
-    for (const selector of ["#method", "#path", "#body"]) {
+    for (const selector of ['[data-method="GET"]', "#path", "#body"]) {
       const p = page();
       p.draw();
       const stopped = p.key(p.$(selector), { key: "Enter", ctrlKey: true });
@@ -888,7 +926,7 @@ describe("lab page: Ctrl+Enter", () => {
     const p = page();
     p.draw();
     assert.deepEqual(p.key(p.$("#body"), { key: "Enter" }), []);
-    assert.deepEqual(p.key(p.$("#method"), { key: "Enter" }), []);
+    assert.deepEqual(p.key(p.$('[data-method="GET"]'), { key: "Enter" }), []);
     assert.deepEqual(p.posted(), []);
     p.key(p.$("#path"), { key: "Enter" });
     assert.equal(p.posted().length, 1);
@@ -1000,18 +1038,18 @@ describe("lab page: read out to screen readers", () => {
     assert.equal(p.said(), "Node.js is missing.");
   });
 
-  it('a reply is "Reply, status 200", again after the next Send', () => {
+  it('a reply is "Your server replied 200 OK", again after the next Send', () => {
     const p = page();
     p.draw();
     const reply = { request: { ...request, reply: ["200 OK · 1 ms", "hi"] } };
     p.draw(reply);
-    assert.equal(p.said(), "Reply, status 200");
+    assert.equal(p.said(), "Your server replied 200 OK");
     p.$("#say").textContent = "-";
     p.draw(reply);
     assert.equal(p.said(), "-");
     p.draw({ request: { ...request, busy: true, reply: [] } });
     p.draw(reply);
-    assert.equal(p.said(), "Reply, status 200");
+    assert.equal(p.said(), "Your server replied 200 OK");
   });
 
   it("opening a lab that already has a result says nothing", () => {
@@ -1038,14 +1076,14 @@ describe("lab page: messages from the page", () => {
       "run",
       "task",
       "back",
+      "sides",
       "answer",
-      "output",
       "link",
       "tipClose",
       "serverStop",
       "ask",
       "askSend",
-      "askDiscard",
+      "askClose",
       "askOpen",
     ])
       assert.deepEqual(parsed({ type }), { type });
@@ -1082,7 +1120,8 @@ describe("lab page: messages from the page", () => {
       { type: "jump", n: 0.5 },
       { type: "jump", n: "0" },
       { type: "askText", text: 5 },
-      { type: "askText", text: "x".repeat(30_001) },
+      { type: "askCode", on: "yes" },
+      { type: "askText", text: "x".repeat(5_001) },
       { type: "draft", input: 1 },
       { type: "size", width: "wide", windowWidth: 1 },
       { type: "size", width: 1 },

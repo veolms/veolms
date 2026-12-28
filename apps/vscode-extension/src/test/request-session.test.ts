@@ -235,14 +235,50 @@ describe("request session: Send starts the server by itself", () => {
     assert.equal(view.busy, false);
   });
 
-  it("a server that stops at once says where to look", async () => {
+  it("a server that stops at once shows what it said", async () => {
     const t = waiting();
     const p = t.s.send("A", get, t.lab);
     await t.tick();
-    t.up({ running: false });
+    t.up({ running: false, ended: "ReferenceError: x is not defined" });
     await p;
     assert.equal(t.sent.length, 0);
-    assert.match(t.s.view("A", true).reply?.[0] ?? "", /Look at the terminal/);
+    assert.deepEqual(t.s.view("A", true).reply, [
+      "Your server stopped before it could answer. It said:",
+      "ReferenceError: x is not defined",
+    ]);
+  });
+
+  it("code that ends without a word is told how to be a server", async () => {
+    const t = waiting();
+    const p = t.s.send("A", get, t.lab);
+    await t.tick();
+    t.up({ running: false, ended: "" });
+    await p;
+    const reply = t.s.view("A", true).reply!;
+    assert.equal(reply.length, 1);
+    assert.match(reply[0]!, /listen\(process\.env\.PORT\)/);
+  });
+
+  it("a server that breaks while answering shows what it said too", async () => {
+    let state: MyServerState = running;
+    const s = createRequestSession({
+      server: {
+        state: () => state,
+        start: async () => {},
+        stop: () => {},
+        stopOn: () => {},
+      },
+      send: async () => {
+        state = { running: false, labKey: "A", ended: "TypeError: boom" };
+        return ["Your server stopped in the middle of its reply."];
+      },
+      changed: () => {},
+    });
+    await s.send("A", get);
+    assert.deepEqual(s.view("A", true).reply, [
+      "Your server stopped in the middle of its reply.",
+      "TypeError: boom",
+    ]);
   });
 
   it("a second press while waiting does nothing", async () => {

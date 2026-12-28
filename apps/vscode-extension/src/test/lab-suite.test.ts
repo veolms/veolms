@@ -12,6 +12,7 @@ import {
   loadSuite,
   prefetchSuite,
   type SuiteStore,
+  isServerLab,
 } from "../lab-suite.ts";
 
 const SITE = "https://learn.example.com";
@@ -149,6 +150,20 @@ describe("loadSuite", () => {
       loadSuite({ api: apiReturning(lesson("v3", "web")), store }, SITE, ID),
       { message: "This lab runs on the website." },
     );
+  });
+});
+
+describe("isServerLab", () => {
+  const says = (source: string, format = "script") =>
+    isServerLab({ tests: { format, source, tests: [], cases: [] } } as never);
+  it("is a lab whose checks start the learner's code as a server", () => {
+    assert.equal(says("const s = await server();"), true);
+    assert.equal(says("const s = await server ({ env })"), true);
+  });
+  it("is not one that only hands over a function, or runs a program", () => {
+    assert.equal(says('const { handleRequest } = require("./index");'), false);
+    assert.equal(says("http.createServer(handler)"), false);
+    assert.equal(says("server()", "cases"), false);
   });
 });
 

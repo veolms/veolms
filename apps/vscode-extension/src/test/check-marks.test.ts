@@ -59,7 +59,36 @@ describe("createCheckMarks", () => {
     ]);
     const o = calls.finish[0]![0]!;
     assert.equal(o.passed, false);
-    assert.equal(o.text, "no");
+    assert.equal(o.text, "Should be 1, you got 2");
+    finished([{ id: "a", passed: false, message: "no" }]);
+    assert.equal(calls.finish[1]![0]!.text, "no");
+  });
+  it("a wrong object is laid out under a plain first line", () => {
+    const { calls, finished } = setup();
+    finished([{ id: "a", passed: false, message: 'Expected {"a":1}, got 2.' }]);
+    assert.equal(
+      calls.finish[0]![0]!.text,
+      'You got a different result.\n\nShould be:\n{\n  "a": 1\n}\n\nYou got:\n2',
+    );
+  });
+  it("some checks run by themselves leave the others in the list", () => {
+    const { calls, marks, finished } = setup();
+    finished([{ id: "a" }, { id: "b" }]);
+    marks.finished(
+      {
+        folder,
+        entry: "server.js",
+        files: ["server.js"],
+        showHiddenInputs: false,
+        results: [r({ id: "b" })] as never,
+      },
+      true,
+    );
+    assert.equal(calls.items.length, 1);
+    assert.deepEqual(
+      calls.finish[1]!.map((o) => o.id),
+      ["b"],
+    );
   });
   it("hidden failures stay plain unless hidden inputs are shown", () => {
     const hidden = {
@@ -76,7 +105,7 @@ describe("createCheckMarks", () => {
     assert.equal(a.calls.items[0]![0]!.label, "H");
     const b = setup();
     b.finished([hidden], true);
-    assert.equal(b.calls.finish[0]![0]!.text, "secret");
+    assert.equal(b.calls.finish[0]![0]!.text, "Should be 1, you got 2");
   });
   it("a check with no file points at the entry's first line", () => {
     const { calls, finished } = setup();

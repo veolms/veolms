@@ -43,6 +43,10 @@ export interface LabSuite {
   };
 }
 
+/** The lab's checks start the learner's code as a web server, so there is one to send requests to. */
+export const isServerLab = (suite: LabSuite): boolean =>
+  suite.tests.format === "script" && /\bserver\s*\(/.test(suite.tests.source);
+
 /** What the server last said about this learner and this lab. */
 export type KnownState = Pick<
   CodingLearnerState,

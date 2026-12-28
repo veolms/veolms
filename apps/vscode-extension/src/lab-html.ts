@@ -19,6 +19,7 @@ import type { AnswerState, HintRow } from "./lab-help.ts";
 import type { BarLab, labPlace } from "./labs-list.ts";
 import { isWin } from "./next-item.ts";
 import { escapeHtml as esc, svg } from "./panel-chrome.ts";
+import { changedLines } from "./pretty.ts";
 import type { RunState } from "./run-check.ts";
 import { taskHtml } from "./task-html.ts";
 
@@ -54,16 +55,20 @@ export type LabModel = {
     /** Why a click did nothing, e.g. "The answer opens when you pass." */
     note?: string;
   };
-  /** "Ask the class about this": the button, and the post the learner edits once opened. */
+  /** "Ask the class about this": the button, and the page the question is written on once opened. */
   ask?: {
     canAsk: boolean;
     open: boolean;
     text: string;
+    /** The failing check it is about, and the files that go along while `code` is on. */
+    row?: CheckRow;
+    files?: string[];
+    code?: boolean;
     busy?: boolean;
     error?: string;
     posted?: { threadId: string };
   };
-  /** "Try it", only for a Node lab: the learner's own server and what they typed. */
+  /** "Try it", only for a lab that is a web server: the learner's own server and what they typed. */
   request?: {
     running: boolean;
     listening?: boolean;
@@ -77,6 +82,8 @@ export type LabModel = {
     reply?: string[];
     busy?: boolean;
   };
+  /** The editor shows the learner's code beside the answer or an old try, side by side or in one view. */
+  compare?: { with: "answer" | "try"; sides: boolean };
   place?: ReturnType<typeof labPlace>;
   /** The left bar is on screen. */
   barShown: boolean;
@@ -180,7 +187,8 @@ function serverSays(
 }
 
 /** The most the post box takes: a little over what a question can hold. */
-export const ASK_LIMIT = 30_000;
+/** The longest question; the check and the code are added to it. */
+export const ASK_LIMIT = 5_000;
 
 const press = (attrs: string, cls: string, inner: string) =>
   `<button type="button" class="${cls}" ${attrs}>${inner}</button>`;
@@ -203,7 +211,11 @@ const score = (passed: number, total: number) =>
 const bits = (passed: number, total: number) =>
   `<div class="bits${total > 30 ? " many" : ""}" aria-hidden="true">${Array.from({ length: total }, (_, i) => (i < passed ? '<i class="y"></i>' : "<i></i>")).join("")}</div>`;
 
-const output = press('data-type="output"', "link", "See the output");
+/** What the learner's program printed, in its own words; nothing when it printed nothing. */
+const printedPart = (text?: string) =>
+  text
+    ? `<div><h3>What your code printed</h3><div class="out printed">${esc(text)}</div></div>`
+    : "";
 
 function head(m: LabModel): string {
   const other = (
@@ -224,6 +236,19 @@ const tip = (m: LabModel) =>
   m.tip
     ? `<div class="tip">${svg("bulb", 22, "now")}<p>${esc(m.tip.text)}</p>${iconButton('data-type="tipClose"', "Close this tip", svg("close", 18))}</div>`
     : "";
+
+/** What the editor is showing, how else to see it, and the way back to the code. */
+function compareBar(c: NonNullable<LabModel["compare"]>): string {
+  const answer = c.with === "answer";
+  const where = c.sides
+    ? answer
+      ? "Your code is on the left. The answer is on the right."
+      : "Your old try is on the left. Your code now is on the right."
+    : answer
+      ? "Red lines are yours. Green lines are the answer's."
+      : "Red lines are from your old try. Green lines are your code now.";
+  return `<div class="tip seeing"><p><b>${answer ? "You are looking at the answer" : "You are looking at an old try"}</b><span>${esc(where)}</span></p>${acts(press('data-type="back"', "btn white", "Back to my code") + press('data-type="sides"', "btn", c.sides ? "Show in one view" : "Show side by side"))}</div>`;
+}
 
 const lockedRow = (words: string) =>
   `<div class="locked">${svg("lock", 24)}<span>${esc(words)}</span></div>`;
@@ -248,27 +273,43 @@ function answerRow(m: LabModel): string {
   return a?.state === "locked" ? lockedRow(a.reason.replace(/\.$/, "")) : "";
 }
 
-/** "Ask the class": the button, the post being written, or the post once sent. */
-function askPart(a: LabModel["ask"]): string {
-  if (!a?.open)
-    return a?.canAsk
-      ? acts(
-          press(
-            'data-type="ask"',
-            "btn",
-            `${svg("chat", 22, "talk")}<span>Ask the class about this</span>`,
-          ),
-        )
-      : "";
+/** "Ask the class" on the Help tab; the question itself has a page of its own. */
+const askButton = (a: LabModel["ask"]) =>
+  a?.canAsk
+    ? acts(
+        press(
+          'data-type="ask"',
+          "btn",
+          `${svg("chat", 22, "talk")}<span>Ask the class about this</span>`,
+        ),
+      )
+    : "";
+
+/** The question to the class: one box to write in, and what goes along with it. */
+function askPage(m: LabModel, a: NonNullable<LabModel["ask"]>): string {
+  const back = press(
+    'data-type="askClose"',
+    "btn",
+    `${svg("left", 18)}<span>Back to the lab</span>`,
+  );
+  const page = (inner: string) =>
+    `<div class="scroll" id="askPage"><div class="col">${acts(back)}${inner}</div></div>`;
   if (a.posted)
-    return `<p>Posted on the lesson's discussion.</p>${acts(press('data-type="askOpen"', "btn", "Open it") + press('data-type="askDiscard"', "btn", "Done"))}`;
-  return `<label class="f" for="askText">Your post (you can edit it)</label><textarea class="i words" id="askText" maxlength="${ASK_LIMIT}"${a.busy ? " readonly" : ""}>${esc(a.text)}</textarea><p class="sec">Who sees it: Everyone in this course who opens the lesson's discussion.</p>${a.error ? `<p class="err" role="alert">${esc(a.error)}</p>` : ""}${acts(
-    press(
-      `data-type="askSend"${a.busy ? " disabled" : ""}`,
-      "btn white",
-      a.busy ? "Posting…" : "Post to the discussion",
-    ) + press('data-type="askDiscard"', "btn", "Cancel"),
-  )}`;
+    return page(
+      `<div class="won">${svg("pass", 34, "pass")}${title("Your question is posted")}</div><p class="sec">Answers come on this lesson's discussion on ${esc(nameOf(m))}.</p><div class="card"><p class="pre">${esc(a.text)}</p></div>${acts(press('data-type="askOpen"', "btn white", "See it on the website"))}`,
+    );
+  const code = a.files?.length
+    ? `<label class="tick"><input type="checkbox" id="askCode"${a.code ? " checked" : ""}${a.busy ? " disabled" : ""}><span><b>Add my code</b><small>${esc(a.files.join(", "))}</small></span></label>`
+    : "";
+  return page(
+    `<div class="won">${svg("chat", 34, "talk")}${title("Ask the class")}</div><p class="sec">Everyone in this course can read your question and answer it.</p><label class="f" for="askText">What do you want to ask?</label><textarea class="i words" id="askText" maxlength="${ASK_LIMIT}" placeholder="For example: I think my code is right, but this check still fails. What am I missing?"${a.busy ? " readonly" : ""}>${esc(a.text)}</textarea>${a.error ? `<p class="err" role="alert">${esc(a.error)}</p>` : ""}${acts(
+      press(
+        `data-type="askSend"${a.busy ? " disabled" : ""}`,
+        "btn white",
+        `${svg("send", 20)}<span>${a.busy ? "Posting…" : "Post to the class"}</span>`,
+      ),
+    )}${a.row ? `<h3>Added below your question</h3><div class="card"><div class="name">${svg("fail", 26, "fail")}<span>${esc(a.row.name)}</span></div>${details(a.row, m.kind === "node")}${code}</div>` : ""}`,
+  );
 }
 
 function helpPane(m: LabModel): string {
@@ -282,7 +323,7 @@ function helpPane(m: LabModel): string {
     .join("");
   // Without `help` the lab's checks are not read yet, so nothing is known about hints.
   const none = m.help ? "<p>This lab has no hints.</p>" : "";
-  return `<div class="col">${hints.length ? title("Stuck? Start with a hint") + list : none}${answerRow(m)}${askPart(m.ask)}</div>`;
+  return `<div class="col">${hints.length ? title("Stuck? Start with a hint") + list : none}${answerRow(m)}${askButton(m.ask)}</div>`;
 }
 
 /** One try: a press opens its checks and the way to see its code. */
@@ -310,17 +351,22 @@ function tryRow(m: LabModel, a: LabModel["attempts"][number]): string {
         })
         .join("");
   const open = m.viewing === a.n;
-  const ways = open
-    ? press(
-        `data-type="restore" data-n="${a.n}"`,
-        "btn white",
-        "Use this code again",
-      ) + press('data-type="back"', "btn", "Back to my code")
-    : press(
-        `data-type="compare" data-n="${a.n}"`,
-        "btn",
-        "Compare with my code",
-      );
+  const ways =
+    (open
+      ? press(
+          `data-type="restore" data-n="${a.n}"`,
+          "btn white",
+          "Use this code again",
+        )
+      : "") +
+    // The way back is in the bar above while the two are on screen.
+    (open && m.compare?.with === "try"
+      ? ""
+      : press(
+          `data-type="compare" data-n="${a.n}"`,
+          "btn",
+          "Compare with my code",
+        ));
   return `<div><button type="button" class="chk try" data-open="try-${a.n}" aria-expanded="${open}">${svg(mark, 24, mark)}<span><b>Try ${a.n}</b><small>${esc(words)}</small></span>${copy ? "" : `<em>${passed} of ${total} passed</em>`}${svg("right", 14, "caret")}</button><div class="more"${open ? "" : " hidden"}>${checks}${acts(ways)}</div></div>`;
 }
 
@@ -334,32 +380,37 @@ const triesPane = (m: LabModel) =>
 /** The reply box shows at most this many characters of what the learner's server said. */
 const REPLY_SHOWN = 2000;
 
-/** A reply under its status; a refusal or a failure is one plain line. */
+/** A reply under its status; a refusal or a failure is a plain line, with what the program said below it. */
 function replyPart(lines: string[]): string {
   const [first = "", ...rest] = lines;
-  const status = /^(\d{3}) /.exec(first)?.[1];
-  if (!status) return first ? `<p class="note">${esc(first)}</p>` : "";
   const text = rest.join("\n");
+  const [, code, name = "", ms = ""] =
+    /^(\d{3}) ?(.*?)(?: · (\d+ ms))?$/.exec(first) ?? [];
+  if (!code)
+    return first
+      ? `<div class="card"><div class="name">${svg("fail", 26, "fail")}<span>${esc(first)}</span></div>${text ? `<div class="out" id="reply">${esc(text)}</div>` : ""}</div>`
+      : "";
   const shown =
     text.length > REPLY_SHOWN
       ? `${text.slice(0, REPLY_SHOWN)}\n(Showing the first ${REPLY_SHOWN} characters.)`
       : text;
-  return `<div><h3>Reply, status ${status}</h3><div class="out" id="reply">${esc(shown || "(nothing)")}</div></div>`;
+  return `<div class="card"><h3>Your server replied</h3><p class="status"><b class="${Number(code) < 400 ? "pass" : "now"}">${esc(`${code} ${name}`)}</b><span>${ms}</span></p><div class="out" id="reply">${valueLines(shown || "(an empty reply)")}</div></div>`;
 }
 
 /** "Try it": Send starts the server by itself, so there is no Start button. */
 function serverPane(r: LabModel["request"]): string {
   if (!r) return "";
-  const option = (method: string) =>
-    `<option value="${method}"${r.method === method ? " selected" : ""}>${method}</option>`;
+  const method = (name: string, does: string) =>
+    `<button type="button" class="way" data-method="${name}" aria-pressed="${r.method === name}"><b>${name}</b><small>${does}</small></button>`;
   const [first = ""] = r.reply ?? [];
-  const status = /^(\d{3}) /.exec(first)?.[1];
-  const said = status ? `Reply, status ${status}` : first;
-  return `<div class="col" data-reply="${esc(said)}">${title("Try your server")}<p class="sec">Send it a request and see the reply. Your server starts by itself.</p><div class="address"><select class="i" id="method" aria-label="Method">${option("GET")}${option("POST")}</select><input class="i" id="path" aria-label="Address" value="${esc(r.path)}"></div><label class="f"${r.method === "POST" ? "" : " hidden"}>What to send<textarea class="i" id="body" rows="3">${esc(r.body)}</textarea></label>${acts(
+  const said = /^\d{3} /.test(first)
+    ? `Your server replied ${first.split(" · ")[0]}`
+    : first;
+  return `<div class="col" data-reply="${esc(said)}">${title("Try your server")}<p class="sec">Ask your server for something, like a browser does, and see what it sends back. This is only for you: it does not count as a try.</p><div class="ways" role="group" aria-label="Kind of request">${method("GET", "Ask for something")}${method("POST", "Send something")}</div><label class="f">Address on your server<input class="i" id="path" value="${esc(r.path)}" spellcheck="false" placeholder="/"></label><label class="f"${r.method === "POST" ? "" : " hidden"}>What to send with it<textarea class="i" id="body" rows="4" spellcheck="false" placeholder="{ &quot;name&quot;: &quot;Asha&quot; }">${esc(r.body)}</textarea></label>${acts(
     press(
       `id="send"${r.busy ? " disabled" : ""}`,
       "btn white",
-      `${svg("send", 20)}<span>${r.busy ? "Sending…" : "Send"}</span>`,
+      `${svg("send", 20)}<span>${r.busy ? "Waiting for your server…" : "Send"}</span>`,
     ) +
       (r.running ? press('data-type="serverStop"', "btn", "Stop server") : ""),
   )}${r.note ? `<p class="note">${esc(r.note)}</p>` : ""}${replyPart(r.reply ?? [])}</div>`;
@@ -371,7 +422,7 @@ function tabs(m: LabModel): string {
     ["task", "Task", taskHtml(m.task)],
     ["help", "Help", helpPane(m)],
     ["tries", "My tries", triesPane(m)],
-    ...(m.kind === "node"
+    ...(m.request
       ? [
           ["server", "Try it", serverPane(m.request)] as [
             string,
@@ -396,19 +447,36 @@ const lineButton = (r: CheckRow, i: number, entry: string) =>
       )
     : "";
 
+/** A laid-out value, a line each: names in their own colour, and a mark on the lines the other value does not have. */
+const valueLines = (value: string, other = value) =>
+  changedLines(value, other)
+    .map(({ text, changed }) => {
+      const [, indent = "", name, rest = ""] =
+        /^(\s*)("(?:[^"\\]|\\.)*")(: [^]*)$/.exec(text) ?? [];
+      const words = name
+        ? `${indent}<span class="key">${esc(name)}</span>${esc(rest)}`
+        : esc(text);
+      return `<div class="ln${changed ? " x" : ""}">${words}</div>`;
+    })
+    .join("");
+
 /** What was called, wanted and given; else the check's own message. */
 function details(r: CheckRow, node: boolean): string {
-  const [sent, want, got] = node
-    ? ["We sent", "Should reply", "You replied"]
-    : ["We called", "Should return", "You returned"];
+  // A script check looks at one value of many: "return" and "reply" would often be wrong.
+  const [want, gave] =
+    node || r.word
+      ? [r.word ?? "Should be", "You got"]
+      : ["Should return", "You returned"];
+  // A pass needs no "nothing": only a value that was wanted can be missing.
+  const got = r.got ?? (r.want === undefined ? undefined : "nothing");
   const pairs = [
-    [sent, r.sent, ""],
-    [want, r.want, " want"],
-    // A pass needs no "nothing": only a value that was wanted can be missing.
-    [got, r.got ?? (r.want === undefined ? undefined : "nothing"), " got"],
-  ].filter((p): p is string[] => p[1] !== undefined);
+    [node ? "We sent" : "We called", r.sent, "", r.sent],
+    [want, r.want, " want", got],
+    [gave, got, " got", r.want],
+  ].filter(([, value]) => value !== undefined);
+  const tall = pairs.some(([, value]) => value!.includes("\n"));
   const table = pairs.length
-    ? `<dl class="diff">${pairs.map(([word, value, tone]) => `<dt>${word}</dt><dd><div class="out${tone}">${esc(value!)}</div></dd>`).join("")}</dl>`
+    ? `<dl class="diff${tall ? " tall" : ""}">${pairs.map(([word, value, tone, other]) => `<dt>${word}</dt><dd><div class="out${tone}">${valueLines(value!, other)}</div></dd>`).join("")}</dl>`
     : "";
   // With an expected value the reason only says it again.
   return (
@@ -502,12 +570,12 @@ function finished(m: LabModel, s: Finished): string {
       ? `<div class="checks">${rows.map((r, i) => (i === skip ? "" : checkLine(r, i, m, s))).join("")}</div>`
       : "";
   if (passed(m))
-    return `<div class="col"><div class="won">${svg("pass", 46, "pass")}<div>${title("Lab passed")}<p class="sec">${esc(savedLine(m, s, count.total))}</p></div></div>${bits(count.total, count.total)}${list()}${output}</div>`;
+    return `<div class="col"><div class="won">${svg("pass", 46, "pass")}<div>${title("Lab passed")}<p class="sec">${esc(savedLine(m, s, count.total))}</p></div></div>${bits(count.total, count.total)}${list()}${printedPart(s.printed)}</div>`;
   const first = rows.findIndex((r) => !r.passed);
   const version =
     s.status === "different" &&
     versionLine(nameOf(m), s.localNode, s.server?.nodeVersion);
-  return `<div class="col">${score(count.passed, count.total)}${said(m, s.status, localPass(s))}${version ? `<p class="note">${esc(version)}</p>` : ""}${first < 0 ? "" : card(rows[first]!, first, m, s)}${list(first)}${output}</div>`;
+  return `<div class="col">${score(count.passed, count.total)}${said(m, s.status, localPass(s))}${version ? `<p class="note">${esc(version)}</p>` : ""}${first < 0 ? "" : card(rows[first]!, first, m, s)}${list(first)}${printedPart(s.printed)}</div>`;
 }
 
 function results(m: LabModel): string {
@@ -516,7 +584,7 @@ function results(m: LabModel): string {
   if (state.phase === "running")
     return `<div class="col">${title("Checking your code…")}${waiting(m.checks)}</div>`;
   if (state.phase === "stopped")
-    return `<div class="col"><p>${esc(state.message)}</p>${state.link ? press('data-type="link"', "link", esc(state.link.label)) : ""}${output}</div>`;
+    return `<div class="col"><p>${esc(state.message)}</p>${state.link ? press('data-type="link"', "link", esc(state.link.label)) : ""}</div>`;
   // A restored ("local") attempt is a copy, never a run.
   const newest = m.attempts.find((a) => a.status !== "local");
   if (newest) {
@@ -584,9 +652,11 @@ function runRow(m: LabModel): string {
 }
 
 export function labHtml(m: LabModel): string {
+  if (m.ask?.open)
+    return `${head(m)}${m.compare ? compareBar(m.compare) : ""}${askPage(m, m.ask)}`;
   // `ran` gives the results the bigger box.
   const { run, say } = news(m);
-  return `${head(m)}${tip(m)}<div id="stack"${m.state.phase === "idle" ? "" : ' class="ran"'}><section class="box" id="top">${tabs(m)}</section><div class="sash" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the task and the results" aria-valuemin="20" aria-valuemax="80" data-sash="split"></div><div class="run">${runRow(m)}</div>${m.help?.note ? `<p class="note why">${esc(m.help.note)}</p>` : ""}<section class="box" id="low" aria-label="Results"><div class="scroll" data-pane="results" data-run="${esc(run)}" data-say="${esc(say)}">${results(m)}</div></section></div>`;
+  return `${head(m)}${m.compare ? compareBar(m.compare) : tip(m)}<div id="stack"${m.state.phase === "idle" ? "" : ' class="ran"'}><section class="box" id="top">${tabs(m)}</section><div class="sash" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the task and the results" aria-valuemin="20" aria-valuemax="80" data-sash="split"></div><div class="run">${runRow(m)}</div>${m.help?.note ? `<p class="note why">${esc(m.help.note)}</p>` : ""}<section class="box" id="low" aria-label="Results"><div class="scroll" data-pane="results" data-run="${esc(run)}" data-say="${esc(say)}">${results(m)}</div></section></div>`;
 }
 
 export function emptyHtml(

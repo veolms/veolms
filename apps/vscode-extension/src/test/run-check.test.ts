@@ -106,6 +106,8 @@ function setup(
   const posts: Array<{ path: string; body: any }> = [];
   const programs: any[] = [];
   const runs: Array<{ signal?: AbortSignal }> = [];
+  const inputs: any[] = [];
+  const some: any[] = [];
   const interrupts: Array<() => void> = [];
   const gets: string[] = [];
   const timers: Array<() => void> = [];
@@ -230,6 +232,7 @@ function setup(
       runProgram: async (a: unknown) => {
         calls.push("program");
         programs.push(a);
+        return "Hello from my server";
       },
     } as never,
     harness: "/h/check-harness.js",
@@ -257,8 +260,10 @@ function setup(
     },
     clearResult: () => void cleared++,
     freePort: async () => 4567,
-    runChecks: async (_input: unknown, o: any) => {
+    someChecked: (run: unknown) => void some.push(run),
+    runChecks: async (input: unknown, o: any) => {
       calls.push("checks");
+      inputs.push(input);
       runs.push({ signal: o.signal });
       const rs = (opts.results ?? [[result("a", true)]])[runIndex++] ?? [];
       if (rs.length === 0 && opts.results)
@@ -280,6 +285,8 @@ function setup(
     posts,
     programs,
     runs,
+    inputs,
+    some,
     bar,
     interrupts,
     gets,
@@ -293,7 +300,56 @@ function setup(
   };
 }
 
+describe("only the checks that were picked", () => {
+  it("runs just those, and it is no try: nothing is kept, sent or counted", async () => {
+    const t = setup({ results: [[result("b", false)]] });
+    await createRunCheck(t.deps).runSome(lab("function"), "/f", ["b"]);
+    assert.deepEqual(
+      t.inputs.map((i) => i.tests.cases.map((c: { id: string }) => c.id)),
+      [["b"]],
+    );
+    assert.ok(t.calls.indexOf("save") < t.calls.indexOf("checks"));
+    assert.equal(t.attemptsAdded.length + t.queued.length + t.posts.length, 0);
+    assert.deepEqual(t.reports, []);
+    const said = t.written.join("\n");
+    assert.match(said, /0 of 1 checks? passed/);
+    assert.doesNotMatch(said, /attempt/);
+    assert.match(said, /Press Run to check the whole lab\./);
+    assert.deepEqual(
+      t.some.map((r) => r.results.map((x: CheckResult) => x.id)),
+      [["b"]],
+    );
+  });
+
+  it("does nothing while the whole lab is being checked", async () => {
+    const t = setup({ results: [[], [result("a", true)]] });
+    const rc = createRunCheck(t.deps);
+    const whole = rc.run(lab("function"), "/f");
+    await new Promise((r) => setTimeout(r, 20));
+    await rc.runSome(lab("function"), "/f", ["a"]);
+    assert.equal(t.runs.length, 1);
+    assert.equal(t.runs[0]!.signal!.aborted, false);
+    await rc.run(lab("function"), "/f"); // ends the first one
+    await whole;
+  });
+});
+
 describe("run & check", () => {
+  it("keeps what the learner's program printed, for a node lab", async () => {
+    for (const kind of ["node", "function"] as const) {
+      const t = setup({ kind });
+      const rc = createRunCheck(t.deps);
+      let last: RunState | undefined;
+      rc.onState((e: { state: RunState }) => (last = e.state));
+      await rc.run(lab(kind), "/f");
+      assert.equal(last?.phase, "finished");
+      assert.equal(
+        (last as { printed?: string }).printed,
+        kind === "node" ? "Hello from my server" : undefined,
+      );
+    }
+  });
+
   it("saves dirty lab files before running", async () => {
     const t = setup();
     await createRunCheck(t.deps).run(lab("function"), "/f");
@@ -1510,7 +1566,7 @@ describe("one account at a time", () => {
       t.queued.map((q) => q.author),
       ["acct-A"],
     );
-    assert.ok(!t.written.some((l) => l.includes("Attempt 1")));
+    assert.ok(!t.written.some((l) => l.includes("attempt 1")));
     assert.ok(!seen.some((s) => s.phase === "finished"));
     assert.deepEqual(t.reports, []);
   });
@@ -1534,7 +1590,7 @@ describe("one account at a time", () => {
     release();
     await running;
     assert.deepEqual(t.addedFor, ["acct-A"]); // kept for its author
-    assert.ok(!t.written.some((l) => l.includes("Attempt 1")));
+    assert.ok(!t.written.some((l) => l.includes("attempt 1")));
     assert.ok(!seen.some((s) => s.phase === "finished"));
     assert.equal(seen.at(-1)!.phase, "idle");
   });
@@ -1622,7 +1678,7 @@ describe("one account at a time", () => {
     assert.ok(t.calls.includes("hide"));
     assert.ok(!t.calls.includes("show"));
     assert.deepEqual(t.addedFor, ["acct-A"]); // the attempt is still its author's
-    assert.ok(!t.written.some((l) => l.includes("Attempt 1")));
+    assert.ok(!t.written.some((l) => l.includes("attempt 1")));
   });
 
   it("a revoked run does not print its set-up errors either", async () => {

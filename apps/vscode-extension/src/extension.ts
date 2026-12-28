@@ -432,13 +432,14 @@ async function start(
   }, checkLine.page);
   const pageSide = createPageSide(labResults, checkLine.page);
   const suites = createSuiteStore(storageRoot);
-  // The Testing view's play button does what Ctrl+Enter does, for the lab that owns the items.
-  const markPort = createMarksPort(() => {
+  // The Testing view's top play button does what Ctrl+Enter does, for the lab that owns the items; one check's runs that check.
+  const markPort = createMarksPort((picked) => {
     const entry = checkMarks.entryFile();
     if (entry)
       void vscode.commands.executeCommand(
         id("runCheck"),
         vscode.Uri.file(entry),
+        picked,
       );
   });
   const checkMarks = createCheckMarks(markPort);
@@ -545,6 +546,7 @@ async function start(
       nodePath: async () => "node",
       reveal: revealLab,
       beforeProgram: () => strip.beforeProgram(),
+      someChecked: (run) => checkMarks.finished(run, true),
       streamLive,
       refreshStrip: (labKey) => stripRef.refresh?.(labKey),
       statusBar: runBar,
@@ -749,22 +751,17 @@ async function start(
     syncLive();
   };
 
-  const openDiff = (
-    left: { scheme: string; path: string },
-    right: string,
+  const openDiff = async (
+    left: vscode.Uri,
+    right: vscode.Uri,
     title: string,
-  ) =>
-    Promise.resolve(
-      vscode.commands.executeCommand(
-        "vscode.diff",
-        vscode.Uri.from(left),
-        vscode.Uri.file(right),
-        title,
-      ),
-    ).then(() => undefined);
+  ) => {
+    await vscode.commands.executeCommand("vscode.diff", left, right, title);
+  };
   const answerDocs = createAnswerDocs({
     scheme: `${FLAVOUR.name}-answer`,
-    openDiff,
+    openDiff: (answer, file, title) =>
+      openDiff(vscode.Uri.file(file), vscode.Uri.from(answer), title),
     pickFile: async (paths) =>
       vscode.window.showQuickPick(paths, {
         title: "Compare another file with the answer",
@@ -779,7 +776,7 @@ async function start(
       .filter(
         (t) =>
           t.input instanceof vscode.TabInputTextDiff &&
-          t.input.original.scheme === answerDocs.scheme,
+          t.input.modified.scheme === answerDocs.scheme,
       );
     void vscode.window.tabGroups.close(tabs);
   };
@@ -831,7 +828,8 @@ async function start(
     saveFiles: (folder) => labs.saveDirty(folder),
     readFiles: readLabFiles,
     writeFile: writeInsideLab,
-    openDiff,
+    openDiff: (old, file, title) =>
+      openDiff(vscode.Uri.from(old), vscode.Uri.file(file), title),
     pickFile: async (paths) =>
       vscode.window.showQuickPick(paths, {
         title: "Compare another file with attempt",

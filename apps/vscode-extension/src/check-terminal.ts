@@ -7,7 +7,8 @@ import { runAsNode } from "@veolms/code-checker";
 
 export interface CheckTerminal {
   show(): void;
-  runProgram(args: RunArgs): Promise<void>;
+  /** Settles when the program has ended, with the last of what it printed. */
+  runProgram(args: RunArgs): Promise<string>;
   write(lines: string[]): void;
   clear(): void;
   /** Output for this lab's folder starts: a screen last used by another lab is cleared first. */
@@ -38,6 +39,10 @@ interface RunArgs {
   waitMs: number;
   signal: AbortSignal;
 }
+
+/** The most kept of what a program printed. */
+const PRINTED_MAX = 4000;
+const COLOURS = /\u001b\[[0-9;]*m/g;
 
 const crlf = (s: string) => s.replace(/\r?\n/g, "\r\n");
 
@@ -106,7 +111,8 @@ export function createPtyCore() {
         }
       }
     },
-    runProgram(a: RunArgs): Promise<void> {
+    runProgram(a: RunArgs): Promise<string> {
+      let printed = "";
       emit(`› node ${a.entry}   (started by ProCodrr, port ${a.port})\r\n`);
       return new Promise((resolve) => {
         const c = spawn(a.node, [a.entry], {
@@ -121,7 +127,10 @@ export function createPtyCore() {
           detached: process.platform !== "win32",
         });
         child = c;
-        const onOut = (b: Buffer) => emit(crlf(b.toString()));
+        const onOut = (b: Buffer) => {
+          printed = (printed + b.toString()).slice(-PRINTED_MAX);
+          emit(crlf(b.toString()));
+        };
         c.stdout?.on("data", onOut);
         c.stderr?.on("data", onOut);
         c.stdin?.on("error", () => {});
@@ -136,7 +145,7 @@ export function createPtyCore() {
             child = undefined;
             line = "";
           }
-          resolve();
+          resolve(printed.replace(COLOURS, "").trim());
         };
         c.on("close", done);
         c.on("error", done);

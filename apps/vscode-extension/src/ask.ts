@@ -2,13 +2,11 @@ import { learningThreadSchema, type CodingFile } from "@veolms/contracts";
 import type { CheckResult } from "@veolms/code-checker";
 
 import { ApiError, WrongAccountError, type Api } from "./api.ts";
+import { checkRow } from "./check-rows.ts";
 import { lessonSitePath } from "./panel.ts";
 
 const LIMIT = 20000;
 const CUT = "(The rest of the code was cut to fit.)";
-const CLOSING = "\n\nWhat am I missing?";
-/** The title when the learner wrote none: the first line is then just the start of the question. */
-const DEFAULT_TITLE = "Help with a lab check";
 const LANG: Record<string, string> = {
   js: "js",
   mjs: "js",
@@ -16,83 +14,73 @@ const LANG: Record<string, string> = {
   ts: "ts",
 };
 
-/** Keeps the start of a long text and says plainly that the rest was cut. */
-const clip = (text: string) =>
-  text.length > 1000 ? `${text.slice(0, 1000)} (cut)` : text;
-
-function fenced(file: CodingFile, content = file.content): string {
+function fence(content: string, lang: string): string {
   const longest = Math.max(
     0,
     ...(content.match(/`+/g) ?? []).map((run) => run.length),
   );
-  const fence = "`".repeat(Math.max(3, longest + 1));
-  const lang = LANG[file.path.split(".").pop()?.toLowerCase() ?? ""] ?? "";
-  return `**${file.path}**\n${fence}${lang}\n${content}\n${fence}`;
+  const ticks = "`".repeat(Math.max(3, longest + 1));
+  return `${ticks}${lang}\n${content}\n${ticks}`;
 }
+const fenced = (file: CodingFile, content = file.content) =>
+  `**${file.path}**\n${fence(content, LANG[file.path.split(".").pop()?.toLowerCase() ?? ""] ?? "")}`;
 
-/** The question the learner edits before sending. Nothing is sent from here. */
-export function askDraft(input: {
+/** The failing check a question is about, as it was when the learner opened it. */
+export interface AskAbout {
   labTitle: string;
   attempt: number;
   result: CheckResult;
   showHiddenInputs: boolean;
   files: CodingFile[];
-}): string {
-  const { result } = input;
-  const lines = [
-    `# Help with ${input.labTitle}: ${result.name}`
-      .replace(/\s+/g, " ")
-      .slice(0, 200),
-    "",
-    `My check **${result.name}** fails (attempt ${input.attempt}).`,
-  ];
-  if (result.hidden && !input.showHiddenInputs)
-    lines.push("", "It is a hidden check.");
-  else {
-    if (result.message) lines.push("", clip(result.message));
-    else {
-      if (result.expected !== undefined)
-        lines.push("", `Expected: ${clip(result.expected)}`);
-      if (result.actual !== undefined)
-        lines.push(`Got: ${clip(result.actual)}`);
-    }
-    if (result.call) lines.push("", `Call: ${clip(result.call)}`);
-  }
-  let out = lines.join("\n");
-  const limit = LIMIT - CLOSING.length;
-  for (const file of input.files) {
+}
+
+/** The post: the learner's own words first, then the failing check, then their code if they left it in. */
+export function askPost(
+  about: AskAbout,
+  text: string,
+  code: boolean,
+): { title: string; content: string } | { error: string } {
+  const question = text.trim();
+  if (!question) return { error: "Write your question first." };
+  const { result } = about;
+  // A hidden check gives its name only, as in the panel.
+  const row = checkRow(result, about.showHiddenInputs);
+  let content = [
+    question,
+    `My check **${result.name}** fails (attempt ${about.attempt}).`,
+    ...(result.hidden && !about.showHiddenInputs
+      ? ["It is a hidden check."]
+      : [
+          ...(row.sent ? [`It uses:\n${fence(row.sent, "js")}`] : []),
+          ...(row.want === undefined
+            ? row.reason
+              ? [row.reason]
+              : []
+            : [
+                `${row.word ?? "Should be"}:\n${fence(row.want, "js")}`,
+                `I got:\n${fence(row.got ?? "nothing", "js")}`,
+              ]),
+        ]),
+  ].join("\n\n");
+  for (const file of code ? about.files : []) {
     const block = `\n\n${fenced(file)}`;
-    if (out.length + block.length <= limit) {
-      out += block;
+    if (content.length + block.length <= LIMIT) {
+      content += block;
       continue;
     }
     // shortcut: a cut file keeps its start only, until its fence would need to grow past the budget.
     const room =
-      limit - out.length - `\n\n${fenced(file, "")}\n\n${CUT}`.length;
-    if (room > 0) out += `\n\n${fenced(file, file.content.slice(0, room))}`;
-    return `${out}\n\n${CUT}${CLOSING}`;
+      LIMIT - content.length - `\n\n${fenced(file, "")}\n\n${CUT}`.length;
+    if (room > 0) content += `\n\n${fenced(file, file.content.slice(0, room))}`;
+    content += `\n\n${CUT}`;
+    break;
   }
-  return `${out}${CLOSING}`;
-}
-
-export function readDraft(
-  text: string,
-): { title: string; content: string } | { error: string } {
-  const [first = "", ...rest] = text.split("\n");
-  // No "#" line: the whole text is the question, under a plain title.
-  const titled = first.startsWith("#");
-  const title = titled ? first.replace(/^#\s*/, "").trim() : DEFAULT_TITLE;
-  if (!title) return { error: "Write a title after the #." };
-  if (title.length > 255)
-    return { error: "Keep the title under 255 characters." };
-  const content = (titled ? rest.join("\n") : text).trim();
-  if (!content) return { error: "Write your question first." };
-  if (content.length > LIMIT)
-    return {
-      error:
-        "Your question is too long. Make it shorter than 20,000 characters.",
-    };
-  return { title, content };
+  return {
+    title: `Help with ${about.labTitle}: ${result.name}`
+      .replace(/\s+/g, " ")
+      .slice(0, 200),
+    content,
+  };
 }
 
 export async function postQuestion(
@@ -123,7 +111,7 @@ export async function postQuestion(
     result = {
       error:
         error.status === 0
-          ? "Sending needs the internet. Your draft is kept."
+          ? "Sending needs the internet. Your question is kept here."
           : (error.serverMessage ?? "Could not send your question. Try again."),
     };
   }
@@ -131,14 +119,20 @@ export async function postQuestion(
   return (await deps.api.account(at.site)) === at.account ? result : undefined;
 }
 
-export const SWITCHED = "You switched accounts. Your draft was not sent.";
+export const SWITCHED = "You switched accounts. Your question was not sent.";
 const SWITCHED_SENDING =
   "You switched accounts while sending. Look in the lesson's discussion before you send again.";
 
 export interface AskEntry {
   /** Who was signed in when the draft was made: the question goes out as them only. */
   account: string;
+  about: AskAbout;
+  /** The learner's own words. */
   text: string;
+  /** Their code goes along. */
+  code: boolean;
+  /** Back at the lab: the words wait until they ask again. */
+  closed?: boolean;
   error?: string;
   posted?: { threadId: string };
   busy?: boolean;
@@ -154,7 +148,7 @@ export function askThreadUrl(
   return `${site}${lessonSitePath(courseSlug, lessonSlug)}?thread=${encodeURIComponent(threadId)}&focus=comment`;
 }
 
-/** The strip's "Ask about this check": one draft per account and lab, edited in the strip, sent only on Post. */
+/** "Ask the class": one question per account and lab, written on its own page, sent only on Post. */
 export function createAskSession(deps: {
   api: Pick<Api, "post" | "account">;
   changed(): void;
@@ -169,19 +163,37 @@ export function createAskSession(deps: {
   return {
     view: (labKey: string, account: string) =>
       entries.get(key(labKey, account)),
-    /** An unposted draft of the same account is kept, never overwritten. */
-    begin(labKey: string, account: string, text: string, error?: string) {
+    /** Words of the same account that were not sent yet are kept; the check and the code are today's. */
+    begin(labKey: string, account: string, about: AskAbout, error?: string) {
       const old = entries.get(key(labKey, account));
-      if (old && !old.posted) return;
-      set(labKey, { account, text, ...(error ? { error } : {}) });
+      if (old?.busy) return;
+      set(labKey, {
+        account,
+        about,
+        text: old && !old.posted ? old.text : "",
+        code: old?.code ?? true,
+        ...(error && { error }),
+      });
     },
-    /** Typing: no redraw (the page is showing it). */
-    edit(labKey: string, account: string, text: string) {
+    /** Typing, or the "Add my code" box: no redraw (the page is showing it). */
+    edit(
+      labKey: string,
+      account: string,
+      change: Partial<Pick<AskEntry, "text" | "code">>,
+    ) {
       const e = entries.get(key(labKey, account));
-      if (e && !e.posted && !e.busy) e.text = text;
+      if (e && !e.posted && !e.busy) Object.assign(e, change);
     },
-    cancel(labKey: string, account: string) {
-      if (entries.delete(key(labKey, account))) deps.changed();
+    /** Back to the lab, whoever wrote there: unsent words are kept, a sent question is done with. */
+    close(labKey: string) {
+      let shown = false;
+      for (const [k, e] of entries) {
+        if (e.closed || k !== key(labKey, e.account)) continue;
+        shown = true;
+        if (e.posted) entries.delete(k);
+        else e.closed = true;
+      }
+      if (shown) deps.changed();
     },
     async post(
       labKey: string,
@@ -190,7 +202,7 @@ export function createAskSession(deps: {
     ) {
       const e = entries.get(key(labKey, account));
       if (!e || e.busy || e.posted) return;
-      const draft = readDraft(e.text);
+      const draft = askPost(e.about, e.text, e.code);
       if ("error" in draft) return set(labKey, { ...e, error: draft.error });
       // Busy before the first wait: a second press is ignored.
       const sending = { ...e, busy: true, error: undefined };
@@ -203,9 +215,8 @@ export function createAskSession(deps: {
         { ...at, account },
         draft,
       );
-      // Cancelled or replaced meanwhile: the late reply is not shown.
-      if (entries.get(key(labKey, account)) !== sending) return;
-      const done = { ...sending, busy: false };
+      // Closed meanwhile: how it went is shown all the same.
+      const done = { ...sending, busy: false, closed: false };
       set(
         labKey,
         !result

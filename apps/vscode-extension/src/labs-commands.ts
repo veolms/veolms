@@ -523,7 +523,7 @@ export function createLabs(deps: LabsDeps) {
       terminal.clear();
       const port = await freePort();
       if (signal.aborted) return;
-      return terminal.runProgram({
+      await terminal.runProgram({
         node: check.node,
         folder,
         entry: relative(folder, file),
@@ -531,6 +531,7 @@ export function createLabs(deps: LabsDeps) {
         waitMs: 86_400_000,
         signal,
       });
+      return;
     }
     if (!check.ok) {
       // The extension host's PATH can differ from the terminal's, so offer to run anyway.
@@ -641,8 +642,11 @@ export function createLabs(deps: LabsDeps) {
   });
   let currentEntry = "";
 
-  /** Run: a lab's arguments, or the active lab file. */
-  async function runCheck(arg?: LabArgs | vscode.Uri): Promise<void> {
+  /** Run: a lab's arguments, or the active lab file. `picked`: only these checks (VS Code's own buttons send other things there). */
+  async function runCheck(
+    arg?: LabArgs | vscode.Uri,
+    picked?: unknown,
+  ): Promise<void> {
     try {
       const args = await labArgsFor(arg);
       if (!args) return;
@@ -669,7 +673,9 @@ export function createLabs(deps: LabsDeps) {
       // The attempt counts for whoever is signed in, so the folder must be theirs.
       if (!isFor(state, await deps.who?.(state.site)))
         return showInfo("You switched accounts. Press the button again.");
-      await runCheckNow.run(state, lab.folder);
+      if (Array.isArray(picked))
+        await runCheckNow.runSome(state, lab.folder, picked);
+      else await runCheckNow.run(state, lab.folder);
     } catch (error) {
       if (error instanceof LabFilesError) showError(error.message);
       else fail(error);

@@ -19,6 +19,29 @@ let quizProvider: typeof provider;
 let resized: string[] = [];
 let ran: unknown[][] = [];
 let told: string[] = [];
+/** A tab with two files beside each other. */
+class Diff {
+  original: { scheme: string; fsPath: string };
+  modified: { scheme: string; fsPath: string };
+  constructor(original: Diff["original"], modified: Diff["modified"]) {
+    this.original = original;
+    this.modified = modified;
+  }
+}
+type Tab = { input: unknown };
+const group = {
+  viewColumn: 2,
+  tabs: [] as Tab[],
+  activeTab: undefined as Tab | undefined,
+};
+let tabsChanged: () => void = () => {};
+const closed: Tab[] = [];
+const settings: Record<string, unknown> = {};
+const show = (tab: Tab | undefined, ...others: Tab[]) => {
+  group.activeTab = tab;
+  group.tabs = [...others, ...(tab ? [tab] : [])];
+  tabsChanged();
+};
 (globalThis as { fakeVscode?: unknown }).fakeVscode = {
   commands: {
     executeCommand: async (c: string, ...args: unknown[]) => {
@@ -34,10 +57,29 @@ let told: string[] = [];
       fsPath: `${base.fsPath}/${name}`,
     }),
   },
-  workspace: { registerTextDocumentContentProvider: () => ({}) },
+  ConfigurationTarget: { Global: 1 },
+  TabInputTextDiff: Diff,
+  workspace: {
+    registerTextDocumentContentProvider: () => ({}),
+    onDidChangeConfiguration: () => ({}),
+    getConfiguration: () => ({
+      get: (name: string, fallback?: unknown) => settings[name] ?? fallback,
+      update: async (name: string, value: unknown) =>
+        void (settings[name] = value),
+    }),
+  },
   window: {
     activeTextEditor: { document: { uri: { scheme: "file", fsPath: file } } },
-    tabGroups: { all: [] },
+    tabGroups: {
+      all: [group],
+      activeTabGroup: group,
+      onDidChangeTabs: (f: typeof tabsChanged) => ((tabsChanged = f), {}),
+      onDidChangeTabGroups: () => ({}),
+      close: async (tabs: Tab[]) => {
+        closed.push(...tabs);
+        show(undefined, ...group.tabs.filter((t) => !tabs.includes(t)));
+      },
+    },
     showInformationMessage: async (words: string) => void told.push(words),
     onDidChangeActiveTextEditor: () => ({}),
     registerWebviewViewProvider: (name: string, p: typeof provider) => {
@@ -195,6 +237,7 @@ async function panel(
       done: async () => {},
     },
     log: (line: string) => void logged.push(line),
+    saveFiles: async () => {},
     ...over,
   } as unknown as StripDeps);
   strip.register();
@@ -753,6 +796,55 @@ describe("with no lab open", () => {
     t.press({ type: "continue" });
     await settle();
     assert.deepEqual(t.opened(), []);
+  });
+});
+
+describe("the answer beside the code", () => {
+  const own = resolve("lab", "helper.js");
+  const beside: Tab = {
+    input: new Diff(
+      { scheme: "file", fsPath: own },
+      { scheme: "answer", fsPath: "/x/helper.js" },
+    ),
+  };
+
+  it("has a bar while it is on screen, and Back closes it and opens that file", async () => {
+    gone = false;
+    const saved: string[] = [];
+    const t = await panel([], "function", {
+      saveFiles: async (folder: string) => void saved.push(folder),
+    });
+    assert.doesNotMatch(t.drawn(), /data-type="back"/);
+    const other: Tab = { input: { uri: { scheme: "file", fsPath: own } } };
+    show(beside, other);
+    await settle();
+    assert.match(t.drawn(), /You are looking at the answer/);
+    shownFiles.length = closed.length = 0;
+    t.press({ type: "back" });
+    await settle();
+    assert.deepEqual(saved, [resolve("lab")]); // or closing would ask about unsaved code
+    assert.deepEqual(closed, [beside]);
+    assert.deepEqual(shownFiles, [{ scheme: "file", fsPath: own }]);
+    assert.doesNotMatch(t.drawn(), /data-type="back"/);
+    gone = true;
+  });
+
+  it("switches between side by side and one view", async () => {
+    settings.useInlineViewWhenSpaceIsLimited = true;
+    const t = await panel();
+    show(beside);
+    await settle();
+    t.press({ type: "sides" });
+    await settle();
+    assert.equal(settings.renderSideBySide, false);
+    assert.match(t.drawn(), /Show side by side/);
+    t.press({ type: "sides" });
+    await settle();
+    assert.equal(settings.renderSideBySide, true);
+    // Else a small window would still show one view.
+    assert.equal(settings.useInlineViewWhenSpaceIsLimited, false);
+    assert.match(t.drawn(), /Show in one view/);
+    show(undefined);
   });
 });
 

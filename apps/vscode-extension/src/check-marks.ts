@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import type { CheckResult } from "@veolms/code-checker";
 
-import { plainWords } from "./check-rows.ts";
+import { checkRow, plainWords, type CheckRow } from "./check-rows.ts";
 import { jumpTarget } from "./jump-target.ts";
 
 export interface MarkItem {
@@ -41,12 +41,23 @@ export interface FinishedRun {
 
 const HIDDEN = "Hidden check failed.";
 
+/** The note beside the code: one line when the values are short, else each value laid out below it. */
+function noteText(r: CheckResult, row: CheckRow): string {
+  if (row.want === undefined) return plainWords(r.message ?? "Check failed.");
+  const word = row.word ?? "Should be";
+  const got = row.got ?? "nothing";
+  return `${row.want}${got}`.includes("\n")
+    ? `You got a different result.\n\n${word}:\n${row.want}\n\nYou got:\n${got}`
+    : `${word} ${row.want}, you got ${got}`;
+}
+
 export function createCheckMarks(port: MarksPort) {
   let entryFile: string | undefined;
   return {
     /** The entry file of the lab that owns the items, for the Testing view's run button. */
     entryFile: () => entryFile,
-    finished(run: FinishedRun): void {
+    /** `some`: only these checks were run, so the list keeps the others. */
+    finished(run: FinishedRun, some = false): void {
       entryFile = join(run.folder, run.entry);
       const items: MarkItem[] = [];
       const outcomes: Outcome[] = [];
@@ -61,7 +72,7 @@ export function createCheckMarks(port: MarksPort) {
           continue;
         }
         const plain = r.hidden && !run.showHiddenInputs;
-        const text = plain ? HIDDEN : plainWords(r.message ?? "Check failed.");
+        const text = plain ? HIDDEN : noteText(r, checkRow(r, true));
         outcomes.push({
           id: r.id,
           passed: false,
@@ -70,7 +81,7 @@ export function createCheckMarks(port: MarksPort) {
           line,
         });
       }
-      port.items(items);
+      if (!some) port.items(items);
       port.finish(outcomes);
     },
   };

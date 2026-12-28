@@ -5,13 +5,13 @@ import * as vscode from "vscode";
 
 import type { EditorOutline } from "@veolms/contracts";
 
-import { askDraft, askThreadUrl, createAskSession } from "./ask.ts";
+import { askThreadUrl, createAskSession } from "./ask.ts";
 import type { Api } from "./api.ts";
 
 import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
 import type { Account, Attempts } from "./attempts.ts";
-import { checkRows } from "./check-rows.ts";
+import { checkRow, checkRows } from "./check-rows.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { columnOf } from "./focus-mode.ts";
 import { growSteps, isReading, STEP } from "./quiz-fit.ts";
@@ -30,7 +30,7 @@ import { labShell, parseLabMessage } from "./lab-page.ts";
 import { LabFilesError } from "./lab-read.ts";
 import { codeStamp, folderOf } from "./lab-run.ts";
 import type { LabState } from "./lab-state.ts";
-import type { LabSuite, SuiteStore } from "./lab-suite.ts";
+import { isServerLab, type LabSuite, type SuiteStore } from "./lab-suite.ts";
 import { UNREAD_COURSE } from "./last-opened.ts";
 import { placeFile, sha256 } from "./local-fs.ts";
 import {
@@ -123,6 +123,8 @@ type Offer = {
   who?: string;
 };
 
+const diffSettings = () => vscode.workspace.getConfiguration("diffEditor");
+
 /** The Lab view on the right: task, Run, score, attempts. A quiz has its own view in the panel area. */
 export function createStripView(deps: StripDeps) {
   let view: vscode.WebviewView | undefined;
@@ -167,7 +169,7 @@ export function createStripView(deps: StripDeps) {
       replyLines(await sendRequest({ fetch }, port, input)),
     changed: () => void render(),
   });
-  // "Ask about this check": the draft of each lab, edited in the strip and sent only on Post.
+  // "Ask the class": the question of each lab, written on the panel and sent only on Post.
   const asks = createAskSession({
     api: deps.api,
     changed: () => void render(),
@@ -178,6 +180,21 @@ export function createStripView(deps: StripDeps) {
   // The quiz view owns the model while a quiz is open.
   let quiz:
     { model: QuizStripModel; send(m: QuizStripMessage): void } | undefined;
+
+  /** The compare a tab holds, if it is one of ours: with what, and the learner's own file in it. */
+  function compareIn(
+    tab: vscode.Tab | undefined,
+  ): { with: "answer" | "try"; file: string } | undefined {
+    if (!(tab?.input instanceof vscode.TabInputTextDiff)) return undefined;
+    const { original, modified } = tab.input;
+    if (modified.scheme === deps.answerDocs.scheme)
+      return { with: "answer", file: original.fsPath };
+    if (original.scheme === deps.docs.scheme)
+      return { with: "try", file: modified.fsPath };
+    return undefined;
+  }
+  const comparing = () =>
+    compareIn(vscode.window.tabGroups.activeTabGroup.activeTab);
 
   const labFor = async (
     cur:
@@ -393,19 +410,30 @@ export function createStripView(deps: StripDeps) {
     });
     tipShown = tip?.id;
     if (tip?.id === "wrong" || tip?.id === "hint") leaveOnRun.add(tip.id);
+    const beside = comparing();
     const model: Omit<LabModel, "next" | "allDone"> = {
       help,
+      compare: beside && {
+        with: beside.with,
+        sides: diffSettings().get("renderSideBySide", true),
+      },
       tip,
       ask: {
         canAsk: !!failing && !!cur.state.lessonId,
-        open: !!entry,
+        open: !!entry && !entry.closed,
         text: entry?.text ?? "",
+        row:
+          entry && checkRow(entry.about.result, entry.about.showHiddenInputs),
+        files: entry?.about.files.map((f) => f.path),
+        code: entry?.code,
         busy: entry?.busy,
         error: entry?.error,
         posted: entry?.posted,
       },
       request:
-        cur.state.kind === "node" ? requests.view(cur.labKey, true) : undefined,
+        suite && isServerLab(suite)
+          ? requests.view(cur.labKey, true)
+          : undefined,
       kind: cur.state.kind,
       title: suite?.title ?? "",
       task: suite?.statement ?? "",
@@ -513,6 +541,7 @@ export function createStripView(deps: StripDeps) {
         ?.attemptId ?? null;
     viewing = { n, who, attemptId };
     toTries ||= showTries;
+    asks.close(lab.labKey);
     await render();
     await deps.docs.compare(lab, n, who);
   }
@@ -571,23 +600,26 @@ export function createStripView(deps: StripDeps) {
         files = await deps.labFileContents(lab);
       } catch (error) {
         if (!(error instanceof LabFilesError)) throw error;
-        unreadable = `${error.message} The post has no code in it.`;
+        unreadable = `${error.message} Your question goes without it.`;
       }
       asks.begin(
         cur.labKey,
         account,
-        askDraft({
+        {
           labTitle: (await deps.suites.read(cur.labKey))?.title ?? "",
           attempt: run?.phase === "finished" ? run.attempt.n : 1,
           result,
           showHiddenInputs: lab.showHiddenInputs,
           files: files.map(({ path, content }) => ({ path, content })),
-        }),
+        },
         unreadable,
       );
     } else if (m.type === "askText") {
       const me = await deps.api.account(current.state.site);
-      if (me) asks.edit(current.labKey, me, m.text);
+      if (me) asks.edit(current.labKey, me, { text: m.text });
+    } else if (m.type === "askCode") {
+      const me = await deps.api.account(current.state.site);
+      if (me) asks.edit(current.labKey, me, { code: m.on });
     } else if (m.type === "askSend") {
       const me = await deps.api.account(current.state.site);
       if (me && current.state.lessonId)
@@ -596,9 +628,8 @@ export function createStripView(deps: StripDeps) {
           courseId: current.state.courseId,
           lessonId: current.state.lessonId,
         });
-    } else if (m.type === "askDiscard") {
-      const me = await deps.api.account(current.state.site);
-      if (me) asks.cancel(current.labKey, me);
+    } else if (m.type === "askClose") {
+      asks.close(current.labKey);
     } else if (m.type === "askOpen") {
       const me = await deps.api.account(current.state.site);
       const thread = me
@@ -683,8 +714,6 @@ export function createStripView(deps: StripDeps) {
       });
     } else if (m.type === "compare") {
       await lookAt(lab, m.n);
-    } else if (m.type === "output") {
-      await vscode.commands.executeCommand(id("showOutput"));
     } else if (m.type === "link") {
       // The address is the run's own, never one from the page.
       if (run?.phase === "stopped" && run.link) deps.openExternal(run.link.url);
@@ -698,6 +727,16 @@ export function createStripView(deps: StripDeps) {
         });
       await toCode(lab.labKey, lab);
     } else if (m.type === "back") await toCode(lab.labKey, lab);
+    else if (m.type === "sides") {
+      // The settings VS Code's own compare menu changes.
+      const sides = !diffSettings().get("renderSideBySide", true);
+      const set = (name: string, value: boolean) =>
+        diffSettings().update(name, value, vscode.ConfigurationTarget.Global);
+      await set("renderSideBySide", sides);
+      if (sides && diffSettings().get("useInlineViewWhenSpaceIsLimited"))
+        await set("useInlineViewWhenSpaceIsLimited", false);
+      await render();
+    }
   }
 
   /** Opens a file of the lab; one that is gone is said on the panel until it opens again. */
@@ -722,14 +761,23 @@ export function createStripView(deps: StripDeps) {
     }
   }
 
-  /** Out of an old try, to the lab's own file. */
+  /** Out of the answer or an old try, to the learner's own file. */
   async function toCode(
     labKey: string,
     lab: { folder: string; entry: string },
   ): Promise<void> {
     viewing = undefined;
+    const { tabGroups } = vscode.window;
+    const file = comparing()?.file ?? join(lab.folder, lab.entry);
+    // Saved first: closing a compare with unsaved code in it would ask what to do with it.
+    await deps.saveFiles(lab.folder);
+    await tabGroups.close(
+      tabGroups.all.flatMap((g) => g.tabs).filter((tab) => compareIn(tab)),
+    );
     await render();
-    await showFile(labKey, join(lab.folder, lab.entry));
+    await showFile(labKey, file, {
+      viewColumn: columnOf(file, tabGroups.all),
+    });
   }
 
   async function retarget(file: string): Promise<void> {
@@ -875,6 +923,7 @@ export function createStripView(deps: StripDeps) {
       const changed = deps.onCheckState(({ labKey, state }) => {
         runStates.set(labKey, state);
         if (state.phase === "running") {
+          asks.close(labKey); // the results come where the question was being written
           void deps.tips.done("run");
           for (const tip of leaveOnRun) void deps.tips.done(tip);
           leaveOnRun.clear();
@@ -889,6 +938,14 @@ export function createStripView(deps: StripDeps) {
             if (current?.labKey === labKey) void render();
           });
       });
+      // A compare came on screen or left it: the bar above the task follows.
+      let was = comparing()?.with;
+      const seen = () => {
+        const now = comparing()?.with;
+        if (now === was) return;
+        was = now;
+        void render();
+      };
       return vscode.Disposable.from(
         changed,
         deps.onVisibility(() => void render()),
@@ -912,6 +969,11 @@ export function createStripView(deps: StripDeps) {
             provideTextDocumentContent: (uri) => deps.answerDocs.text(uri.path),
           },
         ),
+        vscode.window.tabGroups.onDidChangeTabs(seen),
+        vscode.window.tabGroups.onDidChangeTabGroups(seen),
+        vscode.workspace.onDidChangeConfiguration((e) => {
+          if (e.affectsConfiguration("diffEditor")) void render();
+        }),
         vscode.window.onDidChangeActiveTextEditor((e) => {
           if (e?.document.uri.scheme === "file")
             void retarget(e.document.uri.fsPath);

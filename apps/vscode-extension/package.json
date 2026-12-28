@@ -24,6 +24,9 @@
     }
   },
   "contributes": {
+    "configurationDefaults": {
+      "diffEditor.useInlineViewWhenSpaceIsLimited": false
+    },
     "icons": {
       "veolms-logo": {
         "description": "VeoLMS logo",

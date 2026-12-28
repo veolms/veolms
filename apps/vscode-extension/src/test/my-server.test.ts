@@ -118,7 +118,7 @@ describe("my server", () => {
   });
   it("a server that exits by itself shows as stopped", async () => {
     const { ms, lab, cleanup, shown } = await setup(
-      `setTimeout(()=>process.exit(0), 300);`,
+      `console.log("bye"); setTimeout(()=>process.exit(0), 300);`,
     );
     try {
       let fired = 0;
@@ -127,6 +127,9 @@ describe("my server", () => {
       assert.ok(await until(() => !ms.state().running));
       assert.ok(fired > 0);
       assert.ok(shown() > 0); // why it ended is in the terminal
+      assert.equal(ms.state().ended, "bye"); // and on the page
+      ms.stop();
+      assert.equal(ms.state().ended, undefined);
     } finally {
       await cleanup();
     }
@@ -138,7 +141,7 @@ describe("my server", () => {
       assert.equal(ms.state().listening, false);
       assert.equal(
         ms.state().note,
-        "Your server must listen on process.env.PORT",
+        "Your code is running, but not on the port it was given. Use listen(process.env.PORT).",
       );
     } finally {
       await cleanup();

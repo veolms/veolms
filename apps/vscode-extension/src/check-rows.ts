@@ -2,6 +2,7 @@ import type { CheckResult } from "@veolms/code-checker";
 
 import type { Attempt } from "./attempts.ts";
 import { jumpTarget } from "./jump-target.ts";
+import { pretty, readFailure } from "./pretty.ts";
 import type { RunState } from "./run-check.ts";
 
 /** One check as the Lab panel lists it. */
@@ -14,6 +15,8 @@ export interface CheckRow {
   sent?: string;
   want?: string;
   got?: string;
+  /** How the two were compared, when the check's own sentence said it: "Should be". */
+  word?: string;
 }
 
 const HIDDEN = "This check is hidden, so its details are not shown.";
@@ -64,13 +67,21 @@ function reason(r: CheckResult, showHiddenInputs: boolean): string | undefined {
 export function checkRow(r: CheckResult, showHiddenInputs: boolean): CheckRow {
   const why = r.passed ? undefined : reason(r, showHiddenInputs);
   const show = !r.hidden || showHiddenInputs;
+  // A script check has no values of its own: they are in its sentence.
+  const said =
+    show && !r.passed && r.expected === undefined
+      ? readFailure(r.message ?? "")
+      : undefined;
+  const want = r.expected ?? said?.want;
+  const got = r.actual ?? said?.got;
   return {
     name: r.name,
     passed: r.passed,
     ...(why && { reason: why }),
     ...(show && r.call !== undefined && { sent: cut(r.call) }),
-    ...(show && r.expected !== undefined && { want: cut(r.expected) }),
-    ...(show && r.actual !== undefined && { got: cut(r.actual) }),
+    ...(show && want !== undefined && { want: cut(pretty(want)) }),
+    ...(show && got !== undefined && { got: cut(pretty(got)) }),
+    ...(said && { word: said.word }),
   };
 }
 

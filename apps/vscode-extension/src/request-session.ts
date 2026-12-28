@@ -5,6 +5,13 @@ import type { LabModel } from "./lab-html.ts";
 export const REFUSED =
   "Only a path on your own server can be sent, like /users, with a body under 20,000 characters.";
 
+const whyStopped = (printed = ""): string[] =>
+  printed
+    ? ["Your server stopped before it could answer. It said:", printed]
+    : [
+        "Your code ran to its end, so there is no server to answer. Start one with listen(process.env.PORT).",
+      ];
+
 /** The lab to start the server from; `code` is a stamp of its files as they are on disk. */
 type ServerLab = {
   folder: string;
@@ -121,20 +128,22 @@ export function createRequestSession(deps: {
           if (!(await up(labKey, lab))) {
             const st = deps.server.state();
             // Stopped by us, or with a note that says why: nothing to add.
-            return done(
-              since !== stops || st.note
-                ? []
-                : [
-                    "Your server stopped before it could answer. Look at the terminal for why.",
-                  ],
-            );
+            return done(since !== stops || st.note ? [] : whyStopped(st.ended));
           }
         } catch {
           return done(["Your server could not be started."]);
         }
       }
       const port = ready();
-      done(port === undefined ? [] : await deps.send(port, input));
+      if (port === undefined) return done([]);
+      const reply = await deps.send(port, input);
+      // One line is no reply. A crash ends the program a moment after it breaks off, and says why.
+      if (reply.length === 1) {
+        await new Promise((r) => setTimeout(r, 300));
+        const { ended } = deps.server.state();
+        if (ended) reply.push(ended);
+      }
+      done(reply);
     },
     check: () => {
       stopped();

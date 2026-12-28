@@ -98,6 +98,12 @@ const textOf = (markup: string) => markup.replace(/<[^>]*>/g, "").trim();
 /** The results box only. */
 const low = (out: string) => out.slice(out.indexOf('id="low"'));
 const hints = { hints: [{ n: 1, body: "Use +." }] };
+const idleRequest = {
+  running: false,
+  method: "GET" as const,
+  path: "/",
+  body: "",
+};
 
 describe("lab html: the header", () => {
   it("says where the lab is and shows the task whole", () => {
@@ -138,7 +144,7 @@ describe("lab html: the header", () => {
     assert.match(button(ends, 'data-type="next"'), /disabled/);
   });
 
-  it("has a tab for Task, Help, My tries, and Try it for a Node lab only", () => {
+  it("has a tab for Task, Help, My tries, and Try it for a server lab only", () => {
     const tabs = (out: string) =>
       [...out.matchAll(/data-tab="(\w+)" aria-pressed="(\w+)">([^<]*)</g)].map(
         (m) => `${m[1]} ${m[2]} ${m[3]}`,
@@ -149,9 +155,11 @@ describe("lab html: the header", () => {
       "tries false My tries",
     ]);
     assert.deepEqual(
-      tabs(html({ kind: "node" })).at(-1),
+      tabs(html({ kind: "node", request: idleRequest })).at(-1),
       "server false Try it",
     );
+    // A Node lab that only hands over a function has no server to send anything to.
+    assert.equal(tabs(html({ kind: "node" })).length, 3);
   });
 
   it("one tip at most, above the task, with its close button", () => {
@@ -210,7 +218,7 @@ describe("lab html: run", () => {
     assert.match(out, /<h2 class="t">Checking your code…<\/h2>/);
     assert.match(button(out, 'data-type="run"'), /disabled/);
     assert.equal(out.match(/class="chk wait"/g)?.length, 5);
-    assert.doesNotMatch(out, /data-type="output"/);
+    assert.doesNotMatch(out, /code printed/);
   });
 
   it("a stopped run shows its message, its link and Run", () => {
@@ -225,17 +233,15 @@ describe("lab html: run", () => {
     assert.match(out, /data-type="link">Download Node\.js</);
     assert.doesNotMatch(out, /nodejs\.org|checks passed|to pass/);
     assert.doesNotMatch(button(out, 'data-type="run"'), /disabled/);
-    assert.match(out, /data-type="output">See the output</);
   });
 
-  it('after any run offers "See the output", not before', () => {
-    for (const kind of ["function", "node"] as const) {
+  it("shows what the learner's code printed, as text, only when it printed something", () => {
+    for (const r of [report(2, 5), report(5, 5)]) {
       assert.match(
-        html({ kind, state: run() }),
-        /data-type="output">See the output</,
+        html({ state: run(r, { printed: "Hello <b>" }) }),
+        /What your code printed<\/h3><div class="out printed">Hello &lt;b&gt;</,
       );
-      assert.match(html({ kind, state: passedRun() }), /data-type="output"/);
-      assert.doesNotMatch(html({ kind }), /data-type="output"/);
+      assert.doesNotMatch(html({ state: run(r) }), /code printed/);
     }
   });
 });
@@ -253,7 +259,7 @@ describe("lab html: failed", () => {
     assert.match(card, /<span class="sr">Failed: <\/span>Check 3/);
     assert.match(
       card,
-      /We called<\/dt><dd><div class="out">add\(2, 1\)<\/div><\/dd><dt>Should return<\/dt><dd><div class="out want">3<\/div><\/dd><dt>You returned<\/dt><dd><div class="out got">0<\/div>/,
+      /We called<\/dt><dd><div class="out"><div class="ln">add\(2, 1\)<\/div><\/div><\/dd><dt>Should return<\/dt><dd><div class="out want"><div class="ln x">3<\/div><\/div><\/dd><dt>You returned<\/dt><dd><div class="out got"><div class="ln x">0<\/div>/,
     );
     assert.doesNotMatch(card, /Expected 3/);
     assert.match(card, /data-type="jump" data-n="2"[^]*Show line 8</);
@@ -295,10 +301,31 @@ describe("lab html: failed", () => {
     assert.match(html({ state: run(r) }), /Show line 7 of helper\.js</);
   });
 
-  it("a Node lab's words are sent and replied", () => {
+  it("a Node lab's words fit any value its checks look at", () => {
     const out = html({ kind: "node", state: run() });
-    assert.match(out, /We sent<\/dt>[^]*Should reply<\/dt>[^]*You replied</);
+    assert.match(out, /We sent<\/dt>[^]*Should be<\/dt>[^]*You got</);
     assert.doesNotMatch(out, /We called|You returned/);
+  });
+
+  it("a wrong reply is laid out line by line, with only the wrong line marked", () => {
+    const r = report(0, 1);
+    r.results[0] = {
+      id: "t",
+      name: "wrong path gives 404",
+      hidden: false,
+      passed: false,
+      ms: 1,
+      message:
+        'Expected {"status":404,"body":"<b>"}, got {"status":404,"body":"Not foun"}.',
+    };
+    const out = low(html({ kind: "node", state: run(r) }));
+    assert.match(out, /<dl class="diff tall"><dt>Should be<\/dt>/);
+    assert.match(
+      out,
+      /<div class="ln">  <span class="key">&quot;status&quot;<\/span>: 404,<\/div><div class="ln x">  <span class="key">&quot;body&quot;<\/span>: &quot;&lt;b&gt;&quot;<\/div>/,
+    );
+    assert.equal(out.match(/class="ln x"/g)?.length, 2);
+    assert.doesNotMatch(out, /Expected/);
   });
 
   it("a failure with only a message shows that message", () => {
@@ -325,7 +352,10 @@ describe("lab html: failed", () => {
   it("nothing given back says so", () => {
     const r = report(0, 1);
     delete r.results[0]!.actual;
-    assert.match(html({ state: run(r) }), /class="out got">nothing</);
+    assert.match(
+      html({ state: run(r) }),
+      /class="out got"><div class="ln x">nothing</,
+    );
   });
 
   it("a hidden check shows today's sentence and no values", () => {
@@ -347,7 +377,10 @@ describe("lab html: failed", () => {
     r.results[0]!.expected = `<script>alert(1)</script>\n${"x".repeat(50_000)}`;
     const out = html({ state: run(r) });
     assert.doesNotMatch(out, /<script/);
-    assert.match(out, /class="out want">&lt;script&gt;alert\(1\)/);
+    assert.match(
+      out,
+      /class="out want"><div class="ln x">&lt;script&gt;alert\(1\)/,
+    );
     assert.match(out, /x \(cut\)<\/div>/);
     assert.ok(!out.includes("x".repeat(2000)));
   });
@@ -488,10 +521,7 @@ describe("lab html: after a reload", () => {
     const out = low(html({ attempts: [attempt("waiting")] }));
     assert.match(out, /2 of 5 checks passed/);
     assert.match(out, /Waiting to send\./);
-    assert.doesNotMatch(
-      out,
-      /to pass|class="chk|Lab passed|data-type="output"/,
-    );
+    assert.doesNotMatch(out, /to pass|class="chk|Lab passed|code printed/);
     // The server's count once it has answered; a restored copy on top is not a try.
     const answered = low(
       html({
@@ -609,62 +639,84 @@ describe("lab html: Help", () => {
     assert.ok(out.indexOf("note why") < out.indexOf('id="low"'));
   });
 
-  const asking = (over: Partial<NonNullable<LabModel["ask"]>>) =>
-    help({}, { ask: { canAsk: true, open: false, text: "", ...over } });
-
   it('offers "Ask the class" only after a failing check', () => {
+    const asking = (canAsk: boolean) =>
+      help({}, { ask: { canAsk, open: false, text: "" } });
     assert.match(
-      button(asking({}), 'data-type="ask"'),
+      button(asking(true), 'data-type="ask"'),
       /<span>Ask the class about this<\/span>/,
     );
-    assert.doesNotMatch(asking({ canAsk: false }), /Ask the class|askText/);
+    assert.doesNotMatch(asking(false), /Ask the class/);
   });
+});
 
-  it("an open post keeps the draft, who sees it, Post and Cancel", () => {
-    const out = asking({ open: true, canAsk: false, text: "Why <this>?\nx" });
+describe("lab html: Ask the class", () => {
+  const asking = (over: Partial<NonNullable<LabModel["ask"]>> = {}) =>
+    html({
+      kind: "node",
+      ask: {
+        canAsk: true,
+        open: true,
+        text: "Why <this>?\nx",
+        row: { name: "GET <ok>", passed: false, want: "200", got: "404" },
+        files: ["index.js", "a&b.js"],
+        code: true,
+        ...over,
+      },
+    });
+
+  it("has the page to itself: the question first, then what goes along", () => {
+    const out = asking();
+    assert.doesNotMatch(out, /id="stack"|id="run"/);
+    assert.match(out, /Everyone in this course can read your question/);
     assert.match(
       out,
-      /<textarea[^>]*id="askText" maxlength="30000">Why &lt;this&gt;\?\nx<\/textarea>/,
-    );
-    assert.match(out, /Your post \(you can edit it\)/);
-    assert.match(
-      out,
-      /Everyone in this course who opens the lesson&#39;s discussion\.|Everyone in this course who opens the lesson's discussion\./,
+      /<textarea[^>]*id="askText" maxlength="5000"[^>]*>Why &lt;this&gt;\?\nx<\/textarea>/,
     );
     assert.equal(
       textOf(button(out, 'data-type="askSend"')),
-      "Post to the discussion",
+      "Post to the class",
     );
-    assert.equal(textOf(button(out, 'data-type="askDiscard"')), "Cancel");
-    assert.doesNotMatch(out, /readonly|role="alert"|data-type="ask"/);
+    assert.equal(
+      textOf(button(out, 'data-type="askClose"')),
+      "Back to the lab",
+    );
+    assert.ok(out.indexOf("askText") < out.indexOf("Added below"));
+    assert.match(out, /GET &lt;ok&gt;[^]*Should be[^]*200[^]*You got[^]*404/);
+    assert.match(out, /id="askCode" checked>[^]*index\.js, a&amp;b\.js/);
+    assert.doesNotMatch(out, /readonly|role="alert"|\*\*|```/);
+  });
+
+  it("the code can be left out, and is not offered when it could not be read", () => {
+    assert.match(asking({ code: false }), /id="askCode">/);
+    assert.doesNotMatch(asking({ files: [] }), /askCode/);
   });
 
   it("while posting it waits; an error, such as another account, is told", () => {
-    const busy = asking({ open: true, busy: true, text: "q" });
-    assert.match(busy, /<textarea[^>]* readonly>q</);
+    const busy = asking({ busy: true });
+    assert.match(busy, /<textarea[^>]* readonly>/);
     assert.match(button(busy, 'data-type="askSend"'), /disabled[^]*Posting…/);
-    const failed = asking({
-      open: true,
-      text: "q",
-      error: "You are signed in <as another>.",
-    });
+    const failed = asking({ error: "You are signed in <as another>." });
     assert.match(
       failed,
       /role="alert">You are signed in &lt;as another&gt;\.</,
     );
-    assert.match(failed, />q<\/textarea>/);
+    assert.match(failed, /x<\/textarea>/);
   });
 
-  it("once posted it offers to open it", () => {
-    const out = asking({
-      open: true,
-      text: "q",
-      posted: { threadId: "t" } as never,
-    });
-    assert.match(out, /Posted on the lesson/);
-    assert.equal(textOf(button(out, 'data-type="askOpen"')), "Open it");
-    assert.equal(textOf(button(out, 'data-type="askDiscard"')), "Done");
-    assert.doesNotMatch(out, /<textarea/);
+  it("once posted it shows the words, and where to see them", () => {
+    const out = asking({ posted: { threadId: "t" } });
+    assert.match(out, /Your question is posted/);
+    assert.match(out, /Why &lt;this&gt;\?/);
+    assert.equal(
+      textOf(button(out, 'data-type="askOpen"')),
+      "See it on the website",
+    );
+    assert.equal(
+      textOf(button(out, 'data-type="askClose"')),
+      "Back to the lab",
+    );
+    assert.doesNotMatch(out, /<textarea|askSend/);
   });
 });
 
@@ -732,17 +784,22 @@ describe("lab html: My tries", () => {
     assert.doesNotMatch(out, /restore|data-type="back"/);
   });
 
-  it("while comparing, that row is open with the two ways on", () => {
-    const out = tries({ viewing: 2 });
+  it("while comparing, that row is open, and the way back is above the task", () => {
+    const over = {
+      viewing: 2,
+      compare: { with: "try" as const, sides: true },
+    };
+    const out = tries(over);
     const looked = one(out, 2);
     assert.match(looked, /^data-open="try-2" aria-expanded="true">/);
     assert.equal(
       textOf(button(looked, 'data-type="restore" data-n="2"')),
       "Use this code again",
     );
-    assert.equal(textOf(button(looked, 'data-type="back"')), "Back to my code");
-    assert.doesNotMatch(looked, /data-type="compare"/);
+    assert.doesNotMatch(looked, /data-type="(compare|back)"/);
     assert.doesNotMatch(one(out, 3), /data-type="restore"/);
+    // Back at the code, the same row can show the two together again.
+    assert.match(one(tries({ viewing: 2 }), 2), /data-type="compare"/);
   });
 
   it("hidden checks of an old try show no values", () => {
@@ -761,6 +818,38 @@ describe("lab html: My tries", () => {
   });
 });
 
+describe("lab html: looking at the answer or an old try", () => {
+  const bar = (compare?: LabModel["compare"]) => {
+    const out = html({ compare, tip: { id: "run", text: "Press Run." } });
+    return out.slice(0, out.indexOf('id="stack"'));
+  };
+  it("always has a way back to the code, and the other view", () => {
+    for (const what of ["answer", "try"] as const) {
+      const sides = bar({ with: what, sides: true });
+      assert.equal(
+        textOf(button(sides, 'data-type="back"')),
+        "Back to my code",
+      );
+      assert.equal(
+        textOf(button(sides, 'data-type="sides"')),
+        "Show in one view",
+      );
+      assert.match(sides, /on the left\.[^]*on the right\./);
+      const one = bar({ with: what, sides: false });
+      assert.equal(
+        textOf(button(one, 'data-type="sides"')),
+        "Show side by side",
+      );
+      assert.match(one, /Red lines are[^]*Green lines are/);
+      // One thing at a time: the tip waits.
+      assert.doesNotMatch(sides, /tipClose/);
+    }
+  });
+  it("says nothing while the learner's own code is on screen", () => {
+    assert.doesNotMatch(bar(), /data-type="(back|sides)"/);
+  });
+});
+
 describe("lab html: Try it", () => {
   const server = (
     over: Partial<NonNullable<LabModel["request"]>> = {},
@@ -768,35 +857,28 @@ describe("lab html: Try it", () => {
     pane(
       html({
         kind: "node",
-        request: {
-          running: false,
-          method: "GET",
-          path: "/",
-          body: "",
-          ...over,
-        },
+        request: { ...idleRequest, ...over },
       }),
       "server",
     );
 
-  it("is for Node labs only", () => {
-    const request = {
-      running: false,
-      method: "GET" as const,
-      path: "/",
-      body: "",
-    };
-    assert.doesNotMatch(html({ request }), /data-pane="server"|id="path"/);
-  });
-
-  it("has method, address, what to send, and Send that needs no running server", () => {
+  it("has the two kinds of request, the address, what to send, and Send that needs no running server", () => {
     const out = server({ method: "POST", path: '/a"b', body: "<x>" });
-    assert.match(out, /<select[^>]*id="method" aria-label="Method">/);
-    assert.match(out, /<option value="POST" selected>/);
-    assert.match(out, /id="path" aria-label="Address" value="\/a&quot;b"/);
+    assert.match(
+      button(out, 'data-method="GET"'),
+      /aria-pressed="false"><b>GET<\/b><small>Ask for something</,
+    );
+    assert.match(
+      button(out, 'data-method="POST"'),
+      /aria-pressed="true"><b>POST<\/b><small>Send something</,
+    );
     assert.match(
       out,
-      /<label class="f">What to send<textarea[^>]*id="body"[^>]*>&lt;x&gt;<\/textarea>/,
+      /Address on your server<input[^>]*id="path" value="\/a&quot;b"/,
+    );
+    assert.match(
+      out,
+      /<label class="f">What to send with it<textarea[^>]*id="body"[^>]*>&lt;x&gt;<\/textarea>/,
     );
     const send = button(out, 'id="send"');
     assert.equal(textOf(send), "Send");
@@ -812,21 +894,26 @@ describe("lab html: Try it", () => {
     );
     assert.match(
       button(server({ busy: true }), 'id="send"'),
-      /disabled[^]*Sending…/,
+      /disabled[^]*Waiting for your server…/,
     );
   });
 
   it("shows the reply under its status, as text, cut", () => {
     const out = server({ reply: ["200 OK · 3 ms", "<h1>hi</h1>"] });
-    assert.match(out, /<h3>Reply, status 200<\/h3>/);
+    assert.match(out, /Your server replied<\/h3>/);
+    assert.match(out, /<b class="pass">200 OK<\/b><span>3 ms<\/span>/);
     assert.match(
       out,
-      /<div class="out" id="reply">&lt;h1&gt;hi&lt;\/h1&gt;<\/div>/,
+      /<div class="out" id="reply"><div class="ln">&lt;h1&gt;hi&lt;\/h1&gt;<\/div><\/div>/,
+    );
+    assert.match(
+      server({ reply: ["404 Not Found · 1 ms", "x"] }),
+      /<b class="now">404 Not Found</,
     );
     assert.doesNotMatch(out, /·/);
     assert.match(
       server({ reply: ["204 No Content · 1 ms", ""] }),
-      />\(nothing\)</,
+      />\(an empty reply\)</,
     );
     assert.match(
       server({ reply: ["200 OK · 1 ms", "y".repeat(5000)] }),
@@ -839,9 +926,19 @@ describe("lab html: Try it", () => {
       reply: ["No reply within 5 seconds."],
       note: "Your server must listen on process.env.PORT",
     });
-    assert.match(out, /<p class="note">No reply within 5 seconds\.<\/p>/);
+    assert.match(out, /<span>No reply within 5 seconds\.<\/span>/);
     assert.match(out, /Your server must listen on process\.env\.PORT/);
-    assert.doesNotMatch(out, /Reply, status/);
+    assert.doesNotMatch(out, /server replied|id="reply"/);
+  });
+
+  it("a server that stopped shows what it said, as text", () => {
+    const out = server({
+      reply: ["Your server stopped.", "ReferenceError: <x> is not defined"],
+    });
+    assert.match(
+      out,
+      /Your server stopped\.<\/span><\/div><div class="out" id="reply">ReferenceError: &lt;x&gt; is/,
+    );
   });
 });
 

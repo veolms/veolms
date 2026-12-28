@@ -36,7 +36,10 @@ code{font:500 14px var(--mono);color:var(--text);background:var(--quiet);border-
 .head nav{display:flex;gap:6px}
 .tip{flex:none;display:flex;align-items:center;gap:12px;margin:0 12px 10px;padding:6px 6px 6px 14px;border-radius:14px;background:var(--card);color:var(--sec)}
 .tip p{flex:1;min-width:0}
-.tip .btn{background:none}
+.tip .btn.icon{background:none}
+.seeing{flex-direction:column;align-items:stretch;gap:12px;padding:14px;border:1px solid var(--lab)}
+.seeing b,.seeing span{display:block}
+.seeing b{color:var(--text);font-size:17px}
 
 #stack{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;padding:0 12px 12px}
 .box{min-height:110px;background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
@@ -69,9 +72,15 @@ h2.t{font-size:25px;line-height:1.25;letter-spacing:-.02em}
 .name span,.card p,.more p{min-width:0;overflow-wrap:anywhere}
 .diff{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;align-items:center}
 .diff dt{font-size:15px;color:var(--muted)}
-.diff .out{padding:8px 14px;max-height:9em;overflow:auto}
-.want{color:#5fe0b0}
-.got{color:#ff8a8d}
+.diff .out{padding:8px 0;max-height:16em;overflow:auto}
+.diff.tall{grid-template-columns:minmax(0,1fr);gap:6px}
+.diff.tall dt:not(:first-child){margin-top:8px}
+.ln{padding:0 14px;min-height:1.6em}
+.key{color:#9ecbf0}
+.want .x,.want .x .key{color:#7eeac0}
+.want .x{background:#12382b}
+.got .x,.got .x .key{color:#ffb0b2}
+.got .x{background:#431c1f}
 .acts{display:flex;gap:10px;flex-wrap:wrap}
 .acts>.btn{max-width:100%;white-space:normal;text-align:center;padding-block:8px}
 .acts>.btn span{min-width:0;overflow-wrap:anywhere}
@@ -118,11 +127,26 @@ button.chk:hover{background:var(--card);color:#fff}
 .i{border:1px solid #6b6b73;border-radius:10px;background:#0d0d0f;color:var(--text);font:500 15px/1.5 var(--mono);padding:10px 14px;min-height:46px;min-width:0}
 textarea.i{resize:vertical}
 .i.words{font:500 16px/1.5 Manrope,"Segoe UI",sans-serif;min-height:120px;flex:none}
-.address{display:flex;gap:10px}
-.address select{width:104px}
-.address input{flex:1}
-[data-pane=server] h3{font-size:16px;margin-bottom:8px}
-#reply{max-height:14em;overflow:auto}
+.i::placeholder{color:#85858c}
+.ways{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.way{min-height:62px;padding:8px 14px;border-radius:10px;border:2px solid transparent;background:var(--quiet);text-align:left;line-height:1.35}
+.way b,.way small{display:block}
+.way small{font-size:14px;color:var(--sec)}
+.way:hover{background:#3a3a40}
+.way[aria-pressed=true]{background:var(--sel);border-color:#f4f4f5}
+[data-pane=server] h3,[data-pane=results] h3{font-size:16px}
+.printed{margin-top:8px;max-height:16em;overflow:auto}
+.status{display:flex;align-items:baseline;gap:12px;font-size:18px}
+.status span{font-size:14px;color:var(--muted)}
+#reply{max-height:20em;overflow:auto;padding:10px 0}
+#reply:not(:has(.ln)){padding:10px 14px}
+.i.words#askText{min-height:150px}
+#askPage{padding:4px 20px 28px}
+#askPage h3{font-size:16px;margin-top:10px}
+.tick{display:flex;align-items:center;gap:14px;min-height:44px;cursor:pointer}
+.tick input{flex:none;width:22px;height:22px;margin:0;accent-color:#f4f4f5}
+.tick b,.tick small{display:block;overflow-wrap:anywhere}
+.tick small{font-size:15px;color:var(--muted)}
 .lab-tone{color:var(--lab)}
 .talk{color:#f08bb4}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -130,7 +154,7 @@ body.vscode-high-contrast :is(button,.box,.card,.out,.tip,.i){border:1px solid #
 body.vscode-high-contrast .tabs [aria-pressed=true]{border-bottom:3px solid #fff}
 
 /* Short windows: less air around things, so the task and the results both stay readable. */
-@media(max-height:760px){.head{padding:7px 14px}.head h1{font-size:19px}.tabs button{min-height:44px}.big,.btn.tall,.alldone{min-height:50px}.box{min-height:92px}.scroll{padding:12px 16px}h2.t{font-size:21px}.sash{height:8px}.card{padding:10px 14px 12px;gap:8px}.diff{gap:5px 12px}.diff .out{padding:4px 12px}.btn{min-height:44px}}
+@media(max-height:760px){.head{padding:7px 14px}.head h1{font-size:19px}.tabs button{min-height:44px}.big,.btn.tall,.alldone{min-height:50px}.box{min-height:92px}.scroll{padding:12px 16px}h2.t{font-size:21px}.sash{height:8px}.card{padding:10px 14px 12px;gap:8px}.diff{gap:5px 12px}.diff .out{padding:4px 0}.btn{min-height:44px}}
 /* A narrow panel: one column. */
 @media(max-width:419px){.head{gap:8px;padding:10px 8px}.head h1{font-size:17px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}.tabs{padding:0 4px}#stack{padding:0 6px 6px}.tip{margin:0 6px 8px}.scroll{padding:12px}.checks.two{grid-template-columns:minmax(0,1fr)}.diff{grid-template-columns:minmax(0,1fr);gap:4px}.run{flex-wrap:wrap}.run>.big,.run>.alldone{flex-basis:100%}.run>.btn{flex:1}}
 /* Narrow and short: Run and Hint share one row, so both stay in sight. */

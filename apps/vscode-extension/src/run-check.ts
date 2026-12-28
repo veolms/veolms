@@ -22,13 +22,19 @@ import {
   type AttemptStatus,
   type Attempts,
 } from "./attempts.ts";
+import type { FinishedRun } from "./check-marks.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
 import type { TerminalLab } from "./check-terminal.ts";
 import { formatChecklist, verdictLines } from "./checklist.ts";
 import { FLAVOUR } from "./flavour.ts";
 import { isFor, type LabState } from "./lab-state.ts";
 import type { RunStopped } from "./lab-run.ts";
-import { loadSuite, pickKnown, type SuiteStore } from "./lab-suite.ts";
+import {
+  loadSuite,
+  pickKnown,
+  type LabSuite,
+  type SuiteStore,
+} from "./lab-suite.ts";
 import type { Outbox } from "./outbox.ts";
 import { functionLine } from "./jump-target.ts";
 
@@ -57,6 +63,8 @@ export type RunState =
       showHiddenInputs: boolean;
       /** The learner's `node -v`, when known. */
       localNode?: string;
+      /** What the learner's program printed when it was started before the checks. */
+      printed?: string;
     };
 
 /** The shape of vscode.Event, without importing vscode. */
@@ -102,6 +110,8 @@ export interface RunCheckDeps {
   reportResult?(lab: LabState, passed: number, total: number): void;
   /** Takes back what the course list was told: the lab has no result to show. */
   clearResult?(lab: LabState): void;
+  /** Only some of the lab's checks were run: their results, for the Testing list. */
+  someChecked?(run: FinishedRun): void;
   /** Replaceable in tests. */
   runChecks?: typeof realRunChecks;
   freePort?(): Promise<number>;
@@ -121,6 +131,15 @@ const timersOf = {
     return handle;
   },
 };
+
+/** 1-based line of the function a lab checks; undefined for a lab that checks more than one. */
+const entryLineOf = (suite: LabSuite, files: CodingFile[], entry: string) =>
+  suite.kind === "function" && suite.entry.name
+    ? functionLine(
+        files.find((f) => f.path === entry)?.content ?? "",
+        suite.entry.name,
+      )
+    : undefined;
 
 export function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -479,6 +498,79 @@ export function createRunCheck(deps: RunCheckDeps) {
     timers.setTimeout(tick, POLL_MS);
   }
 
+  /**
+   * The Testing list's play button on one check: that check only. It is no try: nothing is
+   * kept, sent or counted, and the lab page keeps the last whole run.
+   */
+  async function runSome(
+    lab: LabState,
+    folder: string,
+    ids: string[],
+  ): Promise<void> {
+    if (current) return; // a whole run is under way, and it has these checks in it
+    const mine = (current = new AbortController());
+    try {
+      await deps.saveFiles(folder);
+      const suite = await loadSuite(
+        { api: deps.api, store: deps.suites },
+        lab.site,
+        lab.assignmentId,
+      );
+      const picked = <T extends { id: string }>(all: T[]) =>
+        all.filter((t) => ids.includes(t.id));
+      const tests =
+        suite.tests.format === "cases"
+          ? { ...suite.tests, cases: picked(suite.tests.cases) }
+          : { ...suite.tests, tests: picked(suite.tests.tests) };
+      // None of them is in the lab any more (it was changed): the whole lab, then.
+      if (!("cases" in tests ? tests.cases : tests.tests).length) {
+        current = undefined;
+        return await run(lab, folder);
+      }
+      const files = await deps.readFiles(folder, lab);
+      const node = await deps.nodePath();
+      if (mine.signal.aborted) return;
+      if (suite.kind === "node") deps.beforeProgram?.();
+      const report = await check(
+        {
+          kind: suite.kind,
+          files: [...files, ...suite.readOnlyFiles, ...suite.supportFiles],
+          entry: suite.entry,
+          tests,
+        },
+        { node, harness: deps.harness, signal: mine.signal },
+      );
+      if (mine.signal.aborted) return;
+      const listed = [...files, ...suite.readOnlyFiles].map((f) => f.path);
+      const entryLine = entryLineOf(suite, files, lab.entry);
+      const { showHiddenInputs } = suite.settings;
+      deps.terminal.begin?.(folder);
+      deps.terminal.clear();
+      deps.showing?.({ folder, files: listed });
+      deps.terminal.write([
+        ...(report.error && !report.results.length
+          ? [report.error]
+          : formatChecklist({
+              report,
+              files: listed,
+              showHiddenInputs,
+              jump: { entry: lab.entry, entryLine },
+            })),
+        "Only what you picked was checked. Press Run to check the whole lab.",
+      ]);
+      deps.someChecked?.({
+        folder,
+        entry: lab.entry,
+        files: listed,
+        entryLine,
+        showHiddenInputs,
+        results: report.results,
+      });
+    } finally {
+      if (current === mine) current = undefined;
+    }
+  }
+
   async function run(lab: LabState, folder: string): Promise<void> {
     current?.abort();
     const mine = (current = new AbortController());
@@ -563,9 +655,10 @@ export function createRunCheck(deps: RunCheckDeps) {
         deps.terminal.clear();
       });
       if (signal.aborted) return;
+      let printed = "";
       if (suite.kind === "node") {
         deps.beforeProgram?.();
-        await deps.terminal.runProgram({
+        printed = await deps.terminal.runProgram({
           node,
           folder,
           entry: lab.entry,
@@ -621,13 +714,7 @@ export function createRunCheck(deps: RunCheckDeps) {
       // A newer run took over while this one was being recorded: the attempt stays in the
       // history and is still sent, but the bar and the terminal are the newer run's.
       const listed = [...files, ...suite.readOnlyFiles].map((f) => f.path);
-      const entryLine =
-        suite.kind === "function" && suite.entry.name
-          ? functionLine(
-              files.find((f) => f.path === lab.entry)?.content ?? "",
-              suite.entry.name,
-            )
-          : undefined;
+      const entryLine = entryLineOf(suite, files, lab.entry);
       if (current === mine)
         await display(() => {
           // Until the server has answered, the bar says so; present() replaces it.
@@ -703,6 +790,7 @@ export function createRunCheck(deps: RunCheckDeps) {
             entryLine,
             showHiddenInputs: suite.settings.showHiddenInputs,
             localNode,
+            ...(printed && { printed }),
           },
         });
         present(labKey, true);
@@ -884,6 +972,7 @@ export function createRunCheck(deps: RunCheckDeps) {
 
   return {
     run,
+    runSome,
     flush,
     rebuild,
     rebuildAll,

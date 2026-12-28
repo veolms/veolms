@@ -250,7 +250,7 @@ describe("attempt docs", () => {
     assert.deepEqual(s.picks(), ["util.js"]);
     assert.equal(s.diffs[1]![2], "util.js (attempt 1 ↔ now)");
     assert.ok(
-      s.lines.some((l) => l.includes("Attempt 1 · 5 of 8 checks passed")),
+      s.lines.some((l) => l.includes("5 of 8 checks passed (attempt 1)")),
     );
     // A fail the server agreed with is a fail, not "confirmed".
     assert.ok(!s.lines.some((l) => l.includes("Confirmed by")));
@@ -266,7 +266,7 @@ describe("attempt docs", () => {
     );
     await s.docs.compare(lab, 1);
     assert.ok(!s.log.includes("show"));
-    assert.ok(s.lines.length > 0); // still written, for "See the output"
+    assert.ok(s.lines.length > 0); // still written, for whoever opens the terminal
   });
 
   it("compare says confirmed for a confirmed pass", async () => {

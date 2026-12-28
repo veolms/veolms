@@ -8,6 +8,8 @@ export type MyServerState = {
   port?: number;
   listening?: boolean;
   note?: string;
+  /** It ended by itself: the last of what it printed. */
+  ended?: string;
 };
 
 type Deps = {
@@ -79,11 +81,11 @@ export function createMyServer(deps: Deps) {
           waitMs: 86_400_000,
           signal: mine.signal,
         })
-        .then(() => {
+        .then((ended) => {
           if (ac !== mine) return;
           ac = undefined;
           deps.terminal.show(); // it ended by itself: the reason is in there
-          set({ ...st, running: false });
+          set({ ...st, running: false, ended });
         });
       const listening = await waitListening(probe, port, () => ac === mine);
       if (ac !== mine) return;
@@ -93,7 +95,9 @@ export function createMyServer(deps: Deps) {
         listening,
         ...(listening
           ? {}
-          : { note: "Your server must listen on process.env.PORT" }),
+          : {
+              note: "Your code is running, but not on the port it was given. Use listen(process.env.PORT).",
+            }),
       });
     },
     stop: () => stop(),

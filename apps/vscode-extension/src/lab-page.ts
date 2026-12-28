@@ -53,6 +53,7 @@ if(el.id)return "#"+el.id;
 const d=el.dataset;
 if(d.type)return '[data-type="'+d.type+'"]'+(d.n?'[data-n="'+d.n+'"]':"");
 if(d.open)return '[data-open="'+d.open+'"]';
+if(d.method)return '[data-method="'+d.method+'"]';
 if(d.tab)return '[data-tab="'+d.tab+'"]'+(el.hasAttribute("aria-pressed")?"[aria-pressed]":"."+el.className.split(" ").join("."));
 if(d.sash)return "[data-sash]";
 // A box that scrolls by itself, or the pane it is in.
@@ -75,36 +76,39 @@ const typed=at&&BOXES.includes(at.id)?{id:at.id,value:at.value,from:at.selection
 const want=at?keyOf(at):has?waiting:null;
 const drawn=same&&!!one("#stack"),asking=!!q("askText");
 // These scroll by themselves, and are made anew too.
-const scrolled=same?["stack","askText","body","reply"].map(i=>q(i)).filter(Boolean).map(el=>[el.id,el.scrollTop,el.id==="reply"?el.textContent:"",el.style.height]):[];
+const scrolled=same?["stack","askPage","askText","body","reply"].map(i=>q(i)).filter(Boolean).map(el=>[el.id,el.scrollTop,el.id==="reply"?el.textContent:"",el.style.height]):[];
 if(same)keep();else save({lab,tab:"task",open:[],scroll:{},run:"",say:"",reply:""});
 app.innerHTML=html;
 // A box dragged taller stays so; set before anything is scrolled by its size.
 scrolled.forEach(([i,,,height])=>{const el=q(i);if(el&&height)el.style.height=height});
+// The question to the class has the page to itself: the lab's place is kept for when it is back.
+const onLab=!!one("#stack");
 const low=one("[data-run]"),server=one("[data-reply]");
 const run=low?low.dataset.run:"",say=low?low.dataset.say:"",reply=server?server.dataset.reply:"";
 if(same&&run&&run!==now.run){
 // A new run or result. A box being typed in is not taken away for it.
-if(!typed)now.tab="task";
+if(!typed||!q(typed.id))now.tab="task";
 now.scroll.results=0;
 now.open=now.open.filter(k=>k.startsWith("try-"));
 }
 if(tab)now.tab=tab;
 all("[data-open]").forEach(b=>{if(now.open.includes(b.dataset.open))open(b,true)});
-show();
+if(onLab)show();
 if(typed){const box=q(typed.id);if(box){box.value=typed.value;box.setSelectionRange(typed.from,typed.to)}}
 waiting=null;
 if(want)focus(want);
-if(drawn&&!asking&&q("askText")&&document.hasFocus())q("askText").focus();
+if(drawn&&!onLab&&q("askText")&&document.hasFocus())q("askText").focus();
+if(asking&&!q("askText")&&has)focus(onLab?'[data-type="ask"]':'[data-type="askOpen"]');
 // A reply that has just arrived starts at its top.
 scrolled.forEach(([i,top,text])=>{const el=q(i);if(el&&(i!=="reply"||el.textContent===text))el.scrollTop=top});
 if(same){
 if(say!==now.say)said.textContent=say;
 if(reply!==now.reply){said.textContent=reply;const r=q("reply");if(reply&&r)r.scrollIntoView({block:"nearest"})}
 }
-save({run,say,reply});
+save(onLab?{run,say,reply}:{});
 }
 const toTask=()=>{keep();now.tab="task";now.scroll.results=0;show();save({})};
-const input=()=>({method:q("method").value,path:q("path").value,body:q("body").value});
+const input=()=>({method:one('[data-method][aria-pressed="true"]').dataset.method,path:q("path").value,body:q("body").value});
 const send=()=>{
 const b=q("send");if(!b||b.disabled)return;
 const i=input();i.path=i.path.trim();
@@ -129,6 +133,11 @@ document.addEventListener("click",e=>{
 const b=e.target.closest("button");if(!b||b.disabled)return;
 const d=b.dataset;
 if(b.id==="send")send();
+else if(d.method){
+all("[data-method]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
+q("body").parentElement.hidden=d.method!=="POST";
+post({type:"draft",input:input()});
+}
 else if(d.tab){
 keep();now.tab=d.tab;
 const hint=!b.hasAttribute("aria-pressed");
@@ -147,10 +156,8 @@ const m={type:d.type};if(d.n)m.n=Number(d.n);post(m);
 document.addEventListener("input",e=>{
 const id=e.target.id;
 if(id==="askText")post({type:"askText",text:e.target.value});
-else if(id==="method"||id==="path"||id==="body"){
-if(id==="method")q("body").parentElement.hidden=e.target.value!=="POST";
-post({type:"draft",input:input()});
-}
+else if(id==="askCode")post({type:"askCode",on:e.target.checked});
+else if(id==="path"||id==="body")post({type:"draft",input:input()});
 });
 document.addEventListener("keydown",e=>{
 const t=e.target,mod=e.ctrlKey||e.metaKey;
@@ -159,7 +166,7 @@ if(e.key!=="Enter")return;
 // Ctrl+Enter in a box must not reach VS Code, where it would run the check.
 const stop=()=>{e.preventDefault();e.stopPropagation()};
 if(t.id==="askText"){if(mod){stop();if(!t.readOnly)post({type:"askSend"})}return}
-if(t.id==="path"||(mod&&(t.id==="body"||t.id==="method"))){stop();send();return}
+if(t.id==="path"||(mod&&(t.id==="body"||t.dataset.method))){stop();send();return}
 const r=q("run");
 if(!mod||!r||r.disabled)return;
 stop();if(!busy(r))return;
@@ -201,14 +208,14 @@ const PLAIN = [
   "run",
   "task",
   "back",
+  "sides",
   "answer",
-  "output",
   "link",
   "tipClose",
   "serverStop",
   "ask",
   "askSend",
-  "askDiscard",
+  "askClose",
   "askOpen",
 ] as const;
 
@@ -216,6 +223,8 @@ export type LabMessage =
   | { type: (typeof PLAIN)[number] }
   /** The post as typed, kept so a redraw does not lose it. */
   | { type: "askText"; text: string }
+  /** The "Add my code" box. */
+  | { type: "askCode"; on: boolean }
   /** "jump" names a row by its place in the list, the others a try by its number. */
   | { type: "jump" | "restore" | "compare"; n: number }
   /** "draft" is what is typed in the request boxes, kept so a redraw does not lose it. */
@@ -232,11 +241,12 @@ export function parseLabMessage(
   rows: number,
 ): LabMessage | undefined {
   if (typeof m !== "object" || m === null) return undefined;
-  const { type, n, input, open, text, width, windowWidth } = m as {
+  const { type, n, input, open, text, on, width, windowWidth } = m as {
     type?: unknown;
     width?: unknown;
     windowWidth?: unknown;
     text?: unknown;
+    on?: unknown;
     n?: unknown;
     input?: unknown;
     open?: unknown;
@@ -261,6 +271,8 @@ export function parseLabMessage(
     return Number.isFinite(width) && Number.isFinite(windowWidth)
       ? { type, width: width as number, windowWidth: windowWidth as number }
       : undefined;
+  if (type === "askCode")
+    return typeof on === "boolean" ? { type, on } : undefined;
   if (type === "askText")
     return typeof text === "string" && text.length <= ASK_LIMIT
       ? { type, text }
