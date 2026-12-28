@@ -262,7 +262,6 @@ export function LearningWorkspace({
     curriculumScreenSwipeConsumedUntilRef,
   } = useWorkspaceRefs({
     onMinimizeGestureChange,
-    lessonDrawer,
   });
   const {
     isCourseContentDrawerLayout,
@@ -893,8 +892,6 @@ export function LearningWorkspace({
         data-split-frame-sized=""
         data-learning-quiz-active={stageCoversPlayer ? "true" : undefined}
         className={`learning-workspace__main ${curriculumCollapsed ? "is-curriculum-collapsed" : ""}`}
-        inert={lessonDrawer ? true : undefined}
-        aria-hidden={lessonDrawer || undefined}
       >
         {/* On a phone the page itself stays put and this column is what
             scrolls: the video, title, description and comments go up
