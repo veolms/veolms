@@ -27,6 +27,7 @@ export type NotificationTemplateKey =
   | "support.reply_posted"
   | "support.ticket_created"
   | "whatsapp.message_received"
+  | "webhook.held"
   | "access.validity_extended"
   | "support.assigned"
   | "chat.mentioned"

@@ -7,10 +7,16 @@ import { publicEventId } from "./webhook-messages.ts";
 import { sendWebhookRequest, type WebhookAnswer } from "./webhook-request.ts";
 import { signatureHeaders } from "./webhook-signature.ts";
 
+export interface WebhookTarget {
+  url: URL;
+  /** The current one first. */
+  secrets: string[];
+}
+
 /** What sending to a webhook needs, or null when it cannot be decrypted. */
 export function openEndpoint(
   endpoint: WebhookEndpointRow,
-): { url: URL; secrets: string[] } | null {
+): WebhookTarget | null {
   const address = tryDecrypt(endpoint.address_encrypted);
   const secret = tryDecrypt(endpoint.secret_encrypted);
   if (address === null || secret === null) return null;
@@ -27,7 +33,7 @@ export function openEndpoint(
 
 /** Signs a message as of now and sends it. */
 export async function sendMessage(input: {
-  target: { url: URL; secrets: string[] };
+  target: WebhookTarget;
   eventId: string;
   type: WebhookEventType;
   body: string;

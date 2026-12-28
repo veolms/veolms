@@ -1,10 +1,24 @@
 import type { WebhookEventType } from "@veolms/contracts";
-import type { Database, DatabaseExecutor } from "@veolms/database";
-import { sql, type Kysely } from "kysely";
+import type {
+  Database,
+  DatabaseExecutor,
+  OutgoingWebhookEndpointTable,
+} from "@veolms/database";
+import { sql, type Kysely, type Transaction, type Updateable } from "kysely";
 
-import type { WebhookEndpointRow } from "./webhook-endpoints.repository.ts";
+import { createOutboxService } from "../../events/outbox.service.ts";
+import {
+  lockEndpoint,
+  NOT_FAILING,
+  type WebhookEndpointRow,
+} from "./webhook-endpoints.repository.ts";
 import type { WebhookAnswer } from "./webhook-request.ts";
-import { secondsUntilRetry } from "./webhook-schedule.ts";
+import {
+  hasFailedTooLong,
+  nextRest,
+  REST_AFTER_FAILURES,
+  secondsUntilRetry,
+} from "./webhook-schedule.ts";
 
 /**
  * The queue of messages. Every transaction here is short, and none is open
@@ -14,6 +28,8 @@ import { secondsUntilRetry } from "./webhook-schedule.ts";
  * Rows are always locked in the order webhook, then message.
  */
 
+/** "Gone": the receiver says nobody listens there any more. */
+const GONE = 410;
 const LEASE_SECONDS = 60;
 /** At once for one webhook, over all processes. */
 const RUNNING_PER_WEBHOOK = 5;
@@ -35,16 +51,20 @@ export interface ClaimedBatch {
   deliveries: ClaimedDelivery[];
 }
 
-const due = sql`(
-  exists (
-    select 1 from outgoing_webhook_deliveries d
-    where d.endpoint_id = e.id and d.status = 'waiting'
-      and d.next_try_at <= now()
-  ) or exists (
-    select 1 from outgoing_webhook_deliveries d
-    where d.endpoint_id = e.id and d.status = 'sending'
-      and d.lease_until <= now()
-  )
+const hasExpired = sql`exists (
+  select 1 from outgoing_webhook_deliveries d
+  where d.endpoint_id = e.id and d.status = 'sending'
+    and d.lease_until <= now()
+)`;
+const hasDue = sql`exists (
+  select 1 from outgoing_webhook_deliveries d
+  where d.endpoint_id = e.id and d.status = 'waiting'
+    and d.next_try_at <= now()
+)`;
+/** A resting webhook tries any of them, due or not. */
+const hasWaiting = sql`exists (
+  select 1 from outgoing_webhook_deliveries d
+  where d.endpoint_id = e.id and d.status = 'waiting'
 )`;
 
 /** Messages on their way whose claim still stands. */
@@ -74,8 +94,13 @@ export async function claimDeliveries(
             <= now() - make_interval(secs => ${RATE_SECONDS})
           or e.rate_window_count < ${RATE_LIMIT}
         )
-        and ${due}
-        and ${runningCount(sql.ref("e.id"))} < ${RUNNING_PER_WEBHOOK}
+        and case when e.rest_step = 0
+          then (${hasDue} or ${hasExpired})
+            and ${runningCount(sql.ref("e.id"))} < ${RUNNING_PER_WEBHOOK}
+          else e.resting_until <= now()
+            and (${hasWaiting} or ${hasExpired})
+            and ${runningCount(sql.ref("e.id"))} = 0
+          end
       order by e.claimed_at nulls first, e.id
       limit 1
       for update of e skip locked
@@ -107,13 +132,14 @@ export async function claimDeliveries(
       from outgoing_webhook_endpoints e where e.id = ${endpoint.id}
     `.execute(trx);
     const { running, in_window: inWindow } = limits!;
+    const isTrial = endpoint.rest_step > 0;
     const places = Math.min(
       free,
-      RUNNING_PER_WEBHOOK - running,
+      (isTrial ? 1 : RUNNING_PER_WEBHOOK) - running,
       RATE_LIMIT - inWindow,
     );
     const deliveries =
-      places > 0 ? await takeDue(trx, endpoint.id, places) : [];
+      places > 0 ? await take(trx, endpoint.id, places, isTrial) : [];
 
     await trx
       .updateTable("outgoing_webhook_endpoints")
@@ -128,17 +154,22 @@ export async function claimDeliveries(
   });
 }
 
-async function takeDue(
+/**
+ * The messages due longest. For a trial, whichever waits and was tried
+ * longest ago: one bad message must not keep a healthy receiver resting.
+ */
+async function take(
   transaction: DatabaseExecutor,
   endpointId: string,
   limit: number,
+  isTrial: boolean,
 ): Promise<ClaimedDelivery[]> {
   const { rows } = await sql<ClaimedDelivery>`
     with chosen as materialized (
       select id from outgoing_webhook_deliveries
       where endpoint_id = ${endpointId} and status = 'waiting'
-        and next_try_at <= now()
-      order by next_try_at
+        ${isTrial ? sql`` : sql`and next_try_at <= now()`}
+      order by ${isTrial ? sql`last_tried_at nulls first,` : sql``} next_try_at
       limit ${limit}
       for update skip locked
     )
@@ -197,8 +228,16 @@ export async function saveAnswer(
 
     await insertAttempt(trx, delivery.id, answer, sentContactDetails);
     const isDelivered = answer.failure === null;
-    const tries = isDelivered ? row.tries : row.tries + 1;
-    const wait = secondsUntilRetry(tries, answer.retryAfterSeconds);
+    // The receiver was unwell, not the message: that uses up no try.
+    const usesTry =
+      !isDelivered &&
+      answer.status !== GONE &&
+      endpoint.rest_step === 0 &&
+      endpoint.state !== "held";
+    const tries = row.tries + (usesTry ? 1 : 0);
+    const wait = usesTry
+      ? secondsUntilRetry(tries, answer.retryAfterSeconds)
+      : 0;
     // Deleted, or this event no longer chosen, while it was on its way.
     const isUnwanted =
       endpoint.deleted_at !== null ||
@@ -224,23 +263,98 @@ export async function saveAnswer(
       })
       .where("id", "=", delivery.id)
       .execute();
-    await trx
-      .updateTable("outgoing_webhook_endpoints")
-      .set(
-        isDelivered
-          ? {
-              last_success_at: sql<Date>`now()`,
-              failing_since: null,
-              failures_in_a_row: 0,
-            }
-          : {
-              failing_since: sql<Date>`coalesce(failing_since, now())`,
-              failures_in_a_row: sql<number>`failures_in_a_row + 1`,
-            },
-      )
-      .where("id", "=", endpointId)
-      .execute();
+    await saveHealth(trx, endpoint, answer);
     return true;
+  });
+}
+
+/** What the answer says about the webhook as a whole. */
+async function saveHealth(
+  transaction: Transaction<Database>,
+  endpoint: WebhookEndpointRow,
+  answer: WebhookAnswer,
+): Promise<void> {
+  const now = new Date();
+  const save = (changes: Updateable<OutgoingWebhookEndpointTable>) =>
+    transaction
+      .updateTable("outgoing_webhook_endpoints")
+      .set(changes)
+      .where("id", "=", endpoint.id)
+      .execute();
+  if (answer.failure === null) {
+    await save({ ...NOT_FAILING, last_success_at: now });
+    return;
+  }
+  const failures = endpoint.failures_in_a_row + 1;
+  const failingSince = endpoint.failing_since ?? now;
+  // Sent before the rest began, its failure is no news.
+  const isStillResting =
+    endpoint.resting_until !== null && endpoint.resting_until > now;
+  const rest =
+    !isStillResting && failures >= REST_AFTER_FAILURES
+      ? nextRest(endpoint.rest_step, answer.retryAfterSeconds)
+      : null;
+  await save({
+    failing_since: failingSince,
+    failures_in_a_row: failures,
+    ...(rest
+      ? {
+          rest_step: rest.step,
+          resting_until: new Date(now.getTime() + rest.seconds * 1000),
+        }
+      : {}),
+  });
+  if (answer.status === GONE) {
+    await hold(transaction, endpoint, "gone");
+  } else if (hasFailedTooLong(failingSince, failures, now)) {
+    await hold(transaction, endpoint, "failing");
+  }
+}
+
+/**
+ * Stops sending until someone turns it on again, and tells those who look
+ * after webhooks, once. It goes on collecting events meanwhile.
+ */
+async function hold(
+  transaction: Transaction<Database>,
+  endpoint: WebhookEndpointRow,
+  reason: NonNullable<WebhookEndpointRow["hold_reason"]>,
+): Promise<void> {
+  if (endpoint.state !== "on" || endpoint.deleted_at !== null) return;
+  const heldAt = new Date();
+  await transaction
+    .updateTable("outgoing_webhook_endpoints")
+    .set({ state: "held", hold_reason: reason, held_at: heldAt })
+    .where("id", "=", endpoint.id)
+    .execute();
+  await createOutboxService().publish(transaction, {
+    type: "webhook.held",
+    version: 1,
+    dedupeKey: `webhook.held:${endpoint.id}:${heldAt.toISOString()}`,
+    occurredAt: heldAt,
+    payload: {
+      webhookId: endpoint.id,
+      name: endpoint.name,
+      host: endpoint.host,
+      reason,
+    },
+  });
+}
+
+/** Holds a webhook whose address or secret this server cannot decrypt. */
+export async function holdUnreadable(
+  database: Kysely<Database>,
+  seen: WebhookEndpointRow,
+): Promise<void> {
+  await database.transaction().execute(async (trx) => {
+    const endpoint = await lockEndpoint(trx, seen.id);
+    // Replaced a moment ago: then it can be read again.
+    if (
+      endpoint?.address_encrypted === seen.address_encrypted &&
+      endpoint.secret_encrypted === seen.secret_encrypted
+    ) {
+      await hold(trx, endpoint, "secret_unreadable");
+    }
   });
 }
 

@@ -7,6 +7,14 @@ import { sql, type Kysely, type Selectable, type Updateable } from "kysely";
 
 export type WebhookEndpointRow = Selectable<OutgoingWebhookEndpointTable>;
 
+/** What an endpoint's row says once it is trusted again. */
+export const NOT_FAILING = {
+  failing_since: null,
+  failures_in_a_row: 0,
+  rest_step: 0,
+  resting_until: null,
+} as const;
+
 /** Counting stops here: the page then says "10,000+". */
 const COUNT_LIMIT = 10_000;
 

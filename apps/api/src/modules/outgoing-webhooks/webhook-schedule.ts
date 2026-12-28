@@ -1,4 +1,4 @@
-/** When a message that failed is tried again. */
+/** When a message that failed is tried again, and a failing webhook rests. */
 
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
@@ -27,4 +27,33 @@ export function secondsUntilRetry(
   const seconds = RETRY_SECONDS[failedTries - 1];
   if (seconds === undefined) return null;
   return Math.round(Math.max(seconds * (1 + random * 0.1), retryAfterSeconds));
+}
+
+/** Failures in a row after which a webhook rests. */
+export const REST_AFTER_FAILURES = 5;
+
+const REST_SECONDS = [MINUTE, 2 * MINUTE, 5 * MINUTE, 15 * MINUTE, 30 * MINUTE];
+
+/** The rest after `step` (0: it was not resting): a longer one each time. */
+export function nextRest(
+  step: number,
+  retryAfterSeconds = 0,
+): { step: number; seconds: number } {
+  const next = Math.min(step + 1, REST_SECONDS.length);
+  return {
+    step: next,
+    seconds: Math.max(REST_SECONDS[next - 1]!, retryAfterSeconds),
+  };
+}
+
+/** Held after 5 days without a success, and never on a handful of tries. */
+export function hasFailedTooLong(
+  failingSince: Date,
+  failuresInARow: number,
+  now = new Date(),
+): boolean {
+  return (
+    failuresInARow >= 10 &&
+    now.getTime() - failingSince.getTime() >= 5 * 24 * HOUR * 1000
+  );
 }

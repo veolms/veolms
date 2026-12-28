@@ -43,6 +43,7 @@ import {
   workshopUpdatedEventSchema,
   workshopAnnouncedEventSchema,
   emailUnsubscribedEventSchema,
+  webhookHeldEventSchema,
 } from "../../events/domain-event.schemas.ts";
 import type { Json } from "@veolms/database";
 
@@ -1021,6 +1022,27 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           ? `/students/${encodeURIComponent(event.username)}`
           : "/students",
       }));
+  },
+  "webhook.held": async (payload, dependencies) => {
+    const event = webhookHeldEventSchema.parse(payload);
+    const recipientUserIds =
+      (await dependencies.listPermissionHolderUserIds?.("webhook.manage")) ??
+      [];
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "webhook.held",
+      category: "system" as const,
+      templateKey: "webhook.held" as const,
+      templateData: {
+        name: event.name,
+        host: event.host,
+        reason: event.reason,
+      },
+      channels: commonChannels,
+      // Messages wait until somebody acts; not a preference.
+      mandatory: true,
+      deepLink: "/platform/webhooks",
+    }));
   },
   "learning.reminder": async (payload) => {
     const event = learningReminderEventSchema.parse(payload);

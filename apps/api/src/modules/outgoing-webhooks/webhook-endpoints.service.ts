@@ -45,14 +45,6 @@ export function tryDecrypt(encrypted: string | null): string | null {
   }
 }
 
-/** What an endpoint's row says once it is trusted again. */
-export const NOT_FAILING = {
-  failing_since: null,
-  failures_in_a_row: 0,
-  rest_step: 0,
-  resting_until: null,
-} as const;
-
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 
 function toSummary(
@@ -212,7 +204,7 @@ export function createWebhookEndpointsService({
               : { send_contact_details: input.sendContactDetails }),
             ...(input.eventTypes ? { event_types: input.eventTypes } : {}),
             // The failures were the old address's.
-            ...(isNewAddress ? { ...address, ...NOT_FAILING } : {}),
+            ...(isNewAddress ? { ...address, ...repository.NOT_FAILING } : {}),
           });
           if (input.eventTypes) {
             await repository.cancelWaiting(trx, id, input.eventTypes);
@@ -273,7 +265,7 @@ export function createWebhookEndpointsService({
           state: "on",
           hold_reason: null,
           held_at: null,
-          ...NOT_FAILING,
+          ...repository.NOT_FAILING,
         });
         if (waiting === "skip") {
           // In this order: an event being prepared right now is waited for,

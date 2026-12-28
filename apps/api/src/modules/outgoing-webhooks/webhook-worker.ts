@@ -8,11 +8,16 @@ import { prepareWebhookEvents } from "./webhook-prepare.ts";
 import {
   claimDeliveries,
   giveBack,
+  holdUnreadable,
   saveAnswer,
   type ClaimedDelivery,
 } from "./webhook-queue.repository.ts";
 import type { WebhookEndpointRow } from "./webhook-endpoints.repository.ts";
-import { openEndpoint, sendMessage } from "./webhook-send.ts";
+import {
+  openEndpoint,
+  sendMessage,
+  type WebhookTarget,
+} from "./webhook-send.ts";
 
 /** Messages on their way at once in this process. */
 const RUNNING_PER_PROCESS = 10;
@@ -53,10 +58,9 @@ export function createWebhookWorker({
 
   async function send(
     endpoint: WebhookEndpointRow,
+    target: WebhookTarget,
     delivery: ClaimedDelivery,
   ): Promise<void> {
-    const target = openEndpoint(endpoint);
-    if (!target) return;
     const withContacts = endpoint.send_contact_details;
     const answer = await sendMessage({
       target,
@@ -93,9 +97,17 @@ export function createWebhookWorker({
     if (isStopping || free <= 0) return false;
     const batch = await claimDeliveries(database, free);
     if (!batch) return false;
+    const target = openEndpoint(batch.endpoint);
+    if (!target) {
+      await holdUnreadable(database, batch.endpoint);
+      for (const delivery of batch.deliveries) {
+        await giveBack(database, delivery);
+      }
+      return true;
+    }
     const scope = captureBackgroundScope();
     for (const delivery of batch.deliveries) {
-      const sent = send(batch.endpoint, delivery)
+      const sent = send(batch.endpoint, target, delivery)
         .catch((error: unknown) =>
           // Its claim runs out, and it is sent again.
           logger.error(
