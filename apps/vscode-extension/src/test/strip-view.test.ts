@@ -211,6 +211,7 @@ async function panel(
       read: async () => ({
         title: "Sum",
         statement: "Add them.\n\n- one\n- **two**",
+        entry: { file: "index.js", name: "add" },
         tests: { format: "cases", cases: [] },
         settings: { showHiddenInputs: false },
         hints: [],
@@ -837,7 +838,7 @@ describe("the answer beside the code", () => {
     const other: Tab = { input: { uri: { scheme: "file", fsPath: own } } };
     show(beside, other);
     await settle();
-    assert.match(t.drawn(), /You are looking at the answer/);
+    assert.match(t.drawn(), /data-type="back"/);
     shownFiles.length = closed.length = 0;
     t.press({ type: "back" });
     await settle();
@@ -938,7 +939,11 @@ describe("My tries", () => {
 
 describe("Send", () => {
   /** A Node lab in a real folder, and a server that is down. */
-  async function sender(entry = "index.js") {
+  async function sender(
+    entry = "index.js",
+    source = "const s = await server();",
+    over: Partial<StripDeps> = {},
+  ) {
     const folder = await mkdtemp(join(tmpdir(), "send-"));
     await writeFile(join(folder, "index.js"), "", "utf8");
     const order: string[] = [];
@@ -967,6 +972,18 @@ describe("Send", () => {
         start: async (a: { entry: string }) =>
           void order.push(`started ${a.entry}`),
       },
+      suites: {
+        read: async () => ({
+          title: "Server",
+          statement: "Answer.",
+          entry: { file: "index.js" },
+          tests: { format: "script", source, tests: [] },
+          settings: { showHiddenInputs: false },
+          hints: [],
+        }),
+        readState: async () => undefined,
+      } as never,
+      ...over,
     });
     const send = async () => {
       t.press({ type: "send", input: { method: "GET", path: "/", body: "" } });
@@ -980,6 +997,35 @@ describe("Send", () => {
     const s = await sender();
     await s.send();
     assert.deepEqual(s.order, [`saved ${s.folder}`, "started index.js"]);
+  });
+
+  it("in a lab with no server saves, then runs the learner's own code", async () => {
+    let asked = 0;
+    const s = await sender(
+      "index.js",
+      `const { twice } = require("./index.js");
+test("a", () => { expect(twice(2)).toBe(4); });`,
+      {
+        nodeFor: async () => {
+          asked++;
+          return { ok: true, node: process.execPath } as never;
+        },
+      },
+    );
+    await writeFile(
+      join(s.folder, "index.js"),
+      "exports.twice = (n) => n * 2;",
+      "utf8",
+    );
+    assert.match(s.t.drawn(), /twice\(2\)/);
+    const input = { method: "GET", path: "/", body: "", text: "twice(21)" };
+    s.t.press({ type: "send", input });
+    for (let i = 0; i < 200 && !/Your code returned/.test(s.t.drawn()); i++)
+      await settle();
+    assert.match(s.t.drawn(), /Your code returned[^]*42/);
+    assert.equal(asked, 1);
+    assert.deepEqual(s.order, [`saved ${s.folder}`]);
+    await rm(s.folder, { recursive: true, force: true, maxRetries: 5 });
   });
 
   it("an entry file outside the lab's folder is refused with a note", async () => {

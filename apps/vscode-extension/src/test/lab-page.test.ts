@@ -53,6 +53,9 @@ class El {
     this.tag = tag;
   }
 
+  get tagName() {
+    return this.tag.toUpperCase();
+  }
   get id() {
     return this.attrs.get("id") ?? "";
   }
