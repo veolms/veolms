@@ -313,6 +313,37 @@ test("one receiver hangs, four are healthy: the four are not delayed", async () 
   await Promise.all([hanging, ...healthy].map((receiver) => receiver.close()));
 });
 
+test("requests that wait for a database connection go first, but not for ever", async () => {
+  const receiver = await startReceiver();
+  const endpoint = await addEndpoint(database, { address: receiver.url });
+  await noteSignUps(database, [endpoint]);
+  let isBusy = true;
+  const round = createWebhookWorker({
+    database,
+    logger,
+    addressCheck: webhookAddressCheck(true),
+    intervalSeconds: 5,
+    isBusy: () => isBusy,
+  }).runUntilIdle();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.deepEqual(await deliveries(), [], "nothing was touched meanwhile");
+  isBusy = false;
+  await round;
+  assert.equal(receiver.received.length, 1);
+
+  // Always busy: slower, and still sent.
+  await noteSignUps(database, [endpoint]);
+  await createWebhookWorker({
+    database,
+    logger,
+    addressCheck: webhookAddressCheck(true),
+    intervalSeconds: 5,
+    isBusy: () => true,
+  }).runUntilIdle();
+  assert.equal(receiver.received.length, 2);
+  await receiver.close();
+});
+
 test("no more than 50 in 10 seconds for one webhook", async () => {
   const receiver = await startReceiver();
   const endpoint = await addEndpoint(database, { address: receiver.url });

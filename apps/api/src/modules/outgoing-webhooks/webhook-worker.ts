@@ -1,5 +1,5 @@
 import { captureBackgroundScope, runBackgroundScopes } from "@veolms/api-core";
-import type { Database } from "@veolms/database";
+import { getDatabasePoolMetrics, type Database } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely } from "kysely";
 
@@ -24,12 +24,24 @@ import {
 const RUNNING_PER_PROCESS = 10;
 /** The process is killed 15 s after it is asked to stop; others stop too. */
 const STOP_AFTER_MS = 3_000;
+/** Answers come one by one: what they make room for is claimed together. */
+const REFILL_AFTER_MS = 250;
+/** How long one piece of work lets requests go first, and how often it looks. */
+const GIVE_WAY_MS = 2_000;
+const GIVE_WAY_LOOK_MS = 25;
 const CLEAN_UP_EVERY_MS = 3_600_000;
 
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Whether a request of this process waits for a database connection. */
+const isDatabaseBusy = () =>
+  getDatabasePoolMetrics().some((pool) => pool.waiting > 0);
+
 /**
- * Prepares and sends webhook messages, and deletes old ones. Every API process runs one, every
- * few seconds and safely side by side. It uses one database connection at a
- * time (`oneByOne`), and none while a receiver is being waited for.
+ * Prepares and sends webhook messages, and deletes old ones. Every API process
+ * runs one, every few seconds and safely side by side. It uses one database
+ * connection at a time (`oneByOne`), after the requests that wait for one, and
+ * none while a receiver is being waited for.
  */
 export function createWebhookWorker({
   database,
@@ -37,6 +49,7 @@ export function createWebhookWorker({
   addressCheck,
   intervalSeconds,
   sends = true,
+  isBusy = isDatabaseBusy,
 }: {
   database: Kysely<Database>;
   logger: FastifyBaseLogger;
@@ -44,10 +57,12 @@ export function createWebhookWorker({
   intervalSeconds: number;
   /** False: only old messages are deleted (OUTGOING_WEBHOOKS_ENABLED). */
   sends?: boolean;
+  isBusy?: () => boolean;
 }) {
   const sending = new Set<Promise<void>>();
-  /** Looking for more to send after a message is done. */
+  /** Looking for more to send after messages are done. */
   const refills = new Set<Promise<void>>();
+  let isRefillPlanned = false;
   const cutOff = new AbortController();
   let isStopping = false;
   let nextCleanUp = 0;
@@ -57,9 +72,17 @@ export function createWebhookWorker({
   let last: Promise<unknown> = Promise.resolve();
   /** Runs database work after all that was asked for before it. */
   function oneByOne<T>(work: () => Promise<T>): Promise<T> {
-    const result = last.then(work);
+    const result = last.then(giveWay).then(work);
     last = result.catch(() => undefined);
     return result;
+  }
+
+  /** Not for ever: under steady load messages still go out, only slower. */
+  async function giveWay(): Promise<void> {
+    const until = Date.now() + GIVE_WAY_MS;
+    while (!isStopping && isBusy() && Date.now() < until) {
+      await pause(GIVE_WAY_LOOK_MS);
+    }
   }
 
   async function send(
@@ -123,8 +146,13 @@ export function createWebhookWorker({
         )
         .finally(() => {
           sending.delete(sent);
-          if (isStopping) return;
-          const refill = Promise.resolve(scope.run(sendDue))
+          if (isStopping || isRefillPlanned) return;
+          isRefillPlanned = true;
+          const refill = pause(REFILL_AFTER_MS)
+            .then(() => {
+              isRefillPlanned = false;
+              return scope.run(sendDue);
+            })
             .catch(logFailure)
             .finally(() => refills.delete(refill));
           refills.add(refill);

@@ -41,9 +41,9 @@ export async function prepareWebhookEvents(
     // The webhooks first, then the events: the order every change to a
     // webhook takes them in. Held until the deliveries are in, so a type
     // removed or a webhook deleted meanwhile finds them and cancels them.
-    const endpoints = await trx
+    await trx
       .selectFrom("outgoing_webhook_endpoints")
-      .select(["id", "event_types"])
+      .select("id")
       .where("deleted_at", "is", null)
       .orderBy("id")
       .forShare()
@@ -81,7 +81,7 @@ export async function prepareWebhookEvents(
     }
     await savePrepared(trx, prepared);
     await saveFailed(trx, failed);
-    await insertDeliveries(trx, prepared, events, endpoints);
+    await insertDeliveries(trx, prepared);
     return events.length;
   });
 }
@@ -284,32 +284,22 @@ async function saveFailed(
   `.execute(database);
 }
 
+/** One for each webhook that wanted the event then and still does. */
 async function insertDeliveries(
   database: DatabaseExecutor,
   prepared: readonly { id: string }[],
-  events: readonly EventRow[],
-  endpoints: readonly { id: string; event_types: string[] }[],
 ): Promise<void> {
-  const ready = new Set(prepared.map((item) => item.id));
-  const rows = events
-    .filter((event) => ready.has(event.id))
-    .flatMap((event) =>
-      endpoints
-        .filter(
-          (endpoint) =>
-            event.endpoint_ids.includes(endpoint.id) &&
-            endpoint.event_types.includes(event.event_type),
-        )
-        .map((endpoint) => ({
-          event_id: event.id,
-          endpoint_id: endpoint.id,
-          event_type: event.event_type,
-        })),
-    );
-  if (rows.length === 0) return;
-  await database
-    .insertInto("outgoing_webhook_deliveries")
-    .values(rows)
-    .onConflict((oc) => oc.doNothing())
-    .execute();
+  if (prepared.length === 0) return;
+  await sql`
+    insert into outgoing_webhook_deliveries (event_id, endpoint_id, event_type)
+    select event.id, endpoint.id, event.event_type
+    from outgoing_webhook_events event
+    join outgoing_webhook_endpoints endpoint
+      on endpoint.id = any(event.endpoint_ids)
+      and event.event_type = any(endpoint.event_types)
+      and endpoint.deleted_at is null
+    where event.id = any(${prepared.map((item) => item.id)}::uuid[])
+    order by event.occurred_at
+    on conflict do nothing
+  `.execute(database);
 }
