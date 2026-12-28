@@ -19,6 +19,7 @@ import { httpError } from "../../lib/errors.ts";
 import { listPlatformPermissionHolders } from "../authorization/index.ts";
 import { displayAvatarUrl } from "../avatars/index.ts";
 import * as staffRepository from "./support-staff.repository.ts";
+import { areRepeats } from "./support-repeats.ts";
 import { supportRoutingRepository } from "./support-routing.ts";
 import { iso, markdownToPlainText } from "./support.text.ts";
 
@@ -144,9 +145,11 @@ export function createSupportStaffService({
   }
 
   /**
-   * Changes what was asked, in one step, and logs each change. Assigning
-   * someone else tells them by email and in the app. Returns the ticket
-   * when this change finished it.
+   * Changes what was asked, in one step, and logs each change. With the
+   * row's other reports (`repeatIds`), all of them change or none. With what
+   * the list showed (`seen`), only while that is still so. Assigning
+   * someone else tells them once, by email and in the app. Returns the
+   * ticket when this change finished it. An undo tells nobody.
    */
   async function updateTicket(
     staffId: string,
@@ -161,9 +164,42 @@ export function createSupportStaffService({
       );
     }
     const now = new Date();
+    // Always locked in the same order, so two changes cannot block each other.
+    const ids = [...new Set([ticketId, ...(body.repeatIds ?? [])])].sort();
     return await database.transaction().execute(async (trx) => {
-      const ticket = await staffRepository.lockTicket(trx, ticketId);
-      if (!ticket) throw notFound();
+      const tickets = [];
+      for (const id of ids) {
+        const ticket = await staffRepository.lockTicket(trx, id);
+        if (!ticket) throw notFound();
+        tickets.push(ticket);
+      }
+      // Someone took one of them, or wrote in it, since the row was drawn.
+      if (ids.length > 1 && !(await areRepeats(trx, ids))) {
+        throw httpError(
+          409,
+          "SUPPORT_REPEATS_CHANGED",
+          "These reports have just changed. Look at the list again.",
+        );
+      }
+      const ticket = tickets.find((item) => item.id === ticketId)!;
+      // Repeats have the same values: what is true of one is true of each.
+      const current = {
+        status: ticket.status,
+        assigneeId: ticket.assignee_id,
+        priority: ticket.priority,
+        category: ticket.category,
+      };
+      if (
+        Object.entries(body.seen ?? {}).some(
+          ([field, value]) => current[field as keyof typeof current] !== value,
+        )
+      ) {
+        throw httpError(
+          409,
+          "SUPPORT_TICKET_CHANGED",
+          "Someone else has just changed this. Look at the list again.",
+        );
+      }
       if (body.status && !supportStatusFitsKind(ticket.kind, body.status)) {
         throw httpError(
           400,
@@ -182,13 +218,7 @@ export function createSupportStaffService({
         );
       }
 
-      const log = (type: SupportEventType, data: Record<string, unknown>) =>
-        staffRepository.insertEvent(trx, {
-          ticketId,
-          actorId: staffId,
-          type,
-          data,
-        });
+      // Repeats have the same values, so what changes on one does on each.
       const statusChanged = body.status && body.status !== ticket.status;
       const categoryChanged =
         body.category && body.category !== ticket.category;
@@ -205,39 +235,51 @@ export function createSupportStaffService({
         return null;
       }
 
-      await staffRepository.updateTicketFields(trx, ticketId, {
-        ...(statusChanged
-          ? {
-              status: body.status,
-              resolvedAt: body.status === "resolved" ? now : null,
-            }
-          : {}),
-        ...(categoryChanged ? { category: body.category } : {}),
-        ...(priorityChanged ? { priority: body.priority ?? null } : {}),
-        ...(assigneeChanged
-          ? { assignee: { id: body.assigneeId ?? null, by: staffId, at: now } }
-          : {}),
-      });
-      if (assigneeChanged) {
-        await log(body.assigneeId ? "assigned" : "unassigned", {
-          assigneeId: body.assigneeId ?? ticket.assignee_id,
+      for (const id of ids) {
+        const log = (type: SupportEventType, data: Record<string, unknown>) =>
+          staffRepository.insertEvent(trx, {
+            ticketId: id,
+            actorId: staffId,
+            type,
+            data,
+          });
+        await staffRepository.updateTicketFields(trx, id, {
+          ...(statusChanged
+            ? {
+                status: body.status,
+                resolvedAt: body.status === "resolved" ? now : null,
+              }
+            : {}),
+          ...(categoryChanged ? { category: body.category } : {}),
+          ...(priorityChanged ? { priority: body.priority ?? null } : {}),
+          ...(assigneeChanged
+            ? {
+                assignee: { id: body.assigneeId ?? null, by: staffId, at: now },
+              }
+            : {}),
         });
+        if (assigneeChanged) {
+          await log(body.assigneeId ? "assigned" : "unassigned", {
+            assigneeId: body.assigneeId ?? ticket.assignee_id,
+          });
+        }
+        if (statusChanged) {
+          await log("status_changed", { from: ticket.status, to: body.status });
+        }
+        if (priorityChanged) {
+          await log("priority_changed", {
+            from: ticket.priority,
+            to: body.priority ?? null,
+          });
+        }
+        if (categoryChanged) {
+          await log("category_changed", {
+            from: ticket.category,
+            to: body.category,
+          });
+        }
       }
-      if (statusChanged) {
-        await log("status_changed", { from: ticket.status, to: body.status });
-      }
-      if (priorityChanged) {
-        await log("priority_changed", {
-          from: ticket.priority,
-          to: body.priority ?? null,
-        });
-      }
-      if (categoryChanged) {
-        await log("category_changed", {
-          from: ticket.category,
-          to: body.category,
-        });
-      }
+      if (body.undo) return null;
       // Taking it yourself needs no message.
       if (assigneeChanged && body.assigneeId && body.assigneeId !== staffId) {
         const [assigner] = await staffRepository.findPeople(trx, [staffId]);

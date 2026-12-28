@@ -47,6 +47,10 @@ export const getHistoryIndex = () => {
   return typeof idx === "number" ? idx : -1;
 };
 
+/** The entry is an item opened from its list, so the list is the one before. */
+export const onItemStep = () =>
+  getItemStep(window.history.state)?.index === getHistoryIndex();
+
 interface ItemStep {
   /** The item's position; a mark copied to another entry does not count. */
   index: number;

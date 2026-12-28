@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createCourseDeletionService } from "./course-deletion.service.ts";
+import { createMediaRetentionService } from "../../media/index.ts";
 import { VeoMediaError } from "../../../services/veo-media.ts";
 
 type Row = Record<string, unknown>;
 
 /**
- * Just enough of Kysely over in-memory tables: `=`, `!=` and `in` filters
+ * Just enough of Kysely over in-memory tables: `=`, `!=`, `in`, `not in` and
+ * prefix `like` filters
  * (callback filters pass everything), and transactions that roll back.
  */
 function fakeDatabase(tables: Record<string, Row[]>, failOn?: string) {
@@ -37,7 +39,11 @@ function fakeDatabase(tables: Record<string, Row[]>, failOn?: string) {
               ? row[key] !== value
               : op === "in"
                 ? (value as unknown[]).includes(row[key])
-                : true,
+                : op === "not in"
+                  ? !(value as unknown[]).includes(row[key])
+                  : op === "like"
+                    ? String(row[key]).startsWith(String(value).slice(0, -1))
+                    : true,
         );
       }
       return query;
@@ -203,4 +209,111 @@ void test("when Veo Media is down, its delete is kept and retried later", async 
   assert.equal(kept.length, 1);
   assert.equal(kept[0]!.status, "failed");
   assert.ok((kept[0]!.next_attempt_at as Date) > new Date());
+});
+
+/** Purges a course holding these assets and returns the files left in storage. */
+async function filesLeftAfterPurge(
+  assets: Row[],
+  files: string[],
+  otherLessons: Row[] = [],
+) {
+  const tables = courseInBin();
+  tables.media_assets = assets;
+  tables.course_lessons = [
+    ...assets.map((asset) => ({
+      id: `lesson-${String(asset.id)}`,
+      course_id: "c1",
+      content_media_id: asset.id,
+    })),
+    ...otherLessons,
+  ];
+  const { db } = fakeDatabase(tables);
+  const left = new Set(files);
+  await createCourseDeletionService({
+    database: db as never,
+    storage: {
+      deleteObject: async (key: string) => void left.delete(key),
+      deletePrefix: async (prefix: string) => {
+        for (const key of left) if (key.startsWith(prefix)) left.delete(key);
+      },
+    } as never,
+    veoMedia: null,
+  }).purgeDueCourses();
+  return [...left].sort();
+}
+
+const image = (id: string, storageKey: string): Row => ({
+  id,
+  type: "image",
+  storage_key: storageKey,
+});
+
+const sizesIn = (folder: string) =>
+  ["original.jpg", "160.webp", "1280.webp", "full.webp"].map(
+    (name) => `${folder}/${name}`,
+  );
+
+void test("a purged picture's resized copies go with it, a neighbour's stay", async () => {
+  for (const root of ["public", "protected"]) {
+    const neighbour = sizesIn(`${root}/thumbnails/p10`);
+    const left = await filesLeftAfterPurge(
+      [image("p1", `${root}/thumbnails/p1/original.jpg`)],
+      [...sizesIn(`${root}/thumbnails/p1`), ...neighbour],
+    );
+    assert.deepEqual(left, neighbour.sort());
+  }
+});
+
+void test("a picture another course uses keeps its whole folder", async () => {
+  const files = sizesIn("public/thumbnails/p1");
+  const left = await filesLeftAfterPurge(
+    [image("p1", "public/thumbnails/p1/original.jpg")],
+    files,
+    [{ id: "l2", course_id: "c2", content_media_id: "p1" }],
+  );
+  assert.deepEqual(left, files.sort());
+});
+
+void test("a picture outside its own folder loses only its own file", async () => {
+  const files = [
+    ...sizesIn("public/thumbnails/other"),
+    ...sizesIn("public/thumbnails/p1"),
+  ];
+  const left = await filesLeftAfterPurge(
+    [image("p1", "public/thumbnails/other/original.jpg")],
+    files,
+  );
+  assert.deepEqual(
+    left,
+    files
+      .filter((key) => key !== "public/thumbnails/other/original.jpg")
+      .sort(),
+  );
+});
+
+void test("a folder another asset's file is in is not deleted", async () => {
+  const files = sizesIn("public/thumbnails/p1");
+  const tables = [image("p1", "public/thumbnails/p1/original.jpg")];
+  const copy = image("p2", "public/thumbnails/p1/full.webp");
+  const { db } = fakeDatabase({ media_assets: [...tables, copy] });
+  const objects = await createMediaRetentionService({
+    database: db as never,
+  }).getStorageObjectsForMedia(["p1"]);
+  assert.deepEqual(objects, [
+    { mediaId: "p1", storageKey: files[0], deleteMode: "object" },
+  ]);
+});
+
+void test("a purged video's thumbnail folder goes with it", async () => {
+  const neighbour = "public/thumbnails/v2/original.webp";
+  const left = await filesLeftAfterPurge(
+    [{ id: "v1", type: "video", storage_key: "protected/media/u1/v1.mp4" }],
+    [
+      "protected/media/u1/v1.mp4",
+      "public/thumbnails/v1/original.webp",
+      "public/thumbnails/v1/240.webp",
+      neighbour,
+    ],
+  );
+  assert.deepEqual(left, [neighbour]);
 });

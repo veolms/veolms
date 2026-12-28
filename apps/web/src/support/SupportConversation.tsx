@@ -14,10 +14,9 @@ import { DiscussionAttachmentsList } from "../learning/discussion-attachments/Di
 import type { DiscussionAttachmentItem } from "../learning/discussion-attachments/types";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
 import { createDiscussionDraft } from "../learning/discussion-editor/types";
-import { supportFileUrl, usePostSupportMessage } from "../services/support";
+import { supportFileUrl } from "../services/support";
 import { SupportComposer } from "./SupportComposer";
-import { useAuthStore } from "../store/auth.store";
-import { useSupportDraft } from "./useSupportDraft";
+import { useSupportReply } from "./useSupportReply";
 
 export function toAttachmentItems(
   attachments: readonly SupportAttachment[],
@@ -45,10 +44,15 @@ export function SupportMessageBody({
   content,
   attachments,
   label,
+  className = "text-[0.92rem] leading-7 text-(--text-secondary) [overflow-wrap:anywhere]",
+  attachmentsClassName = "",
 }: {
   content: string;
   attachments: readonly SupportAttachment[];
   label: string;
+  /** The look of the text. */
+  className?: string;
+  attachmentsClassName?: string;
 }) {
   return (
     <>
@@ -56,12 +60,12 @@ export function SupportMessageBody({
         content={createDiscussionDraft(content)}
         preserveSoftBreaks
         label={label}
-        className="text-[0.92rem] leading-7 text-(--text-secondary) [overflow-wrap:anywhere]"
+        className={className}
       />
       {attachments.length > 0 ? (
         <DiscussionAttachmentsList
           attachments={toAttachmentItems(attachments)}
-          className="mt-3"
+          className={`mt-3 ${attachmentsClassName}`}
         />
       ) : null}
     </>
@@ -178,42 +182,19 @@ export function SupportReplyBox({
   /** False for staff who may read reports but not answer them. */
   canReply?: boolean;
 }) {
-  const viewerId = useAuthStore((state) => state.user?.id);
-  const keepAs = `${viewerId}:ticket:${ticket.id}`;
-  const draft = useSupportDraft("", undefined, keepAs);
-  const post = usePostSupportMessage(ticket.id, ticket.viewerIsStaff);
-  // Kept with the text: a private note put aside or refused must not come
-  // back as a reply to the student.
-  const mode = draft.mode === "note" ? "note" : "reply";
+  const {
+    draft,
+    post,
+    mode,
+    setMode,
+    note,
+    sending,
+    canSend,
+    closingStatus,
+    send,
+  } = useSupportReply(ticket);
   const staff = ticket.viewerIsStaff;
-  const note = staff && mode === "note";
-  const canSend =
-    draft.hasText && !draft.uploading && !draft.failed && !post.isPending;
-  // Replying can close it in the same step: a report is resolved, feedback
-  // is marked reviewed.
-  const closingStatus =
-    ticket.kind === "problem"
-      ? ticket.status !== "resolved"
-        ? ("resolved" as const)
-        : null
-      : ticket.status === "new"
-        ? ("reviewed" as const)
-        : null;
   const studentFirstName = ticket.requester.name.split(" ")[0] || "The student";
-
-  const send = (close = false) => {
-    if (!canSend) return;
-    // A promise, not `onSuccess`: that is not called once the panel moved
-    // on, and the sent message would wait here as if it were not sent.
-    draft.clearOnceSent(
-      post.mutateAsync({
-        content: draft.draft.markdown,
-        attachmentIds: draft.attachmentIds,
-        internal: note,
-        ...(close && closingStatus ? { status: closingStatus } : {}),
-      }),
-    );
-  };
 
   if (staff && !canReply) {
     return (
@@ -302,7 +283,7 @@ export function SupportReplyBox({
               onClick={() => send(false)}
             >
               <PaperPlaneRight size={17} weight="fill" aria-hidden="true" />
-              {post.isPending ? "Sending…" : note ? "Add note" : "Send"}
+              {sending ? "Sending…" : note ? "Add note" : "Send"}
             </button>
           </>
         }

@@ -13,12 +13,12 @@ export interface StatBox {
 
 /**
  * The numbers on top of a list (Students, Tasks). A phone has one box cut in
- * four; from 640px of the surrounding `@container`, four boxes (or three).
+ * four; from 640px of the surrounding `@container`, four boxes (or three, or two).
  */
 export function StatBoxes({ stats }: { stats: readonly StatBox[] }) {
   return (
     <dl
-      className={`m-0 mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @min-[640px]:gap-3 @min-[640px]:overflow-visible @min-[640px]:rounded-none @min-[640px]:bg-transparent ${stats.length === 4 ? "@min-[640px]:grid-cols-4" : "@min-[640px]:grid-cols-3"}`}
+      className={`m-0 mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-[color-mix(in_srgb,var(--text)_8%,transparent)] @min-[640px]:gap-3 @min-[640px]:overflow-visible @min-[640px]:rounded-none @min-[640px]:bg-transparent ${stats.length === 4 ? "@min-[640px]:grid-cols-4" : stats.length === 2 ? "@min-[640px]:grid-cols-2" : "@min-[640px]:grid-cols-3"}`}
     >
       {stats.map(
         ({ label, value, icon: StatIcon, weight = "fill", color }, index) => (
