@@ -313,10 +313,15 @@ const notificationHandlers: Record<string, NotificationHandler> = {
   },
   // Not a notification: a finished lesson may complete the share a course's
   // certificate asks for; the certificate is then issued, and its own
-  // event (certificate.generated) tells the learner.
+  // event (certificate.generated) tells the learner. It may also be the
+  // course's last. Neither stops the other, and what failed is tried again.
   "learning.lesson_completed": async (payload, dependencies) => {
     const event = learningLessonCompletedEventSchema.parse(payload);
-    await dependencies.autoIssueCertificate?.(event.userId, event.courseId);
+    const [issued] = await Promise.allSettled([
+      dependencies.autoIssueCertificate?.(event.userId, event.courseId),
+    ]);
+    await dependencies.noteCourseCompletion?.(event.userId, event.courseId);
+    if (issued.status === "rejected") throw issued.reason;
     return [];
   },
   "discussion.reply_created": async (payload) => {

@@ -37,6 +37,7 @@ export type WebhookFacts = {
       items: { type: string; title: string }[];
     };
   };
+  "course.completed": Record<string, never>;
 };
 
 export interface NewWebhookEvent<Type extends keyof WebhookFacts> {

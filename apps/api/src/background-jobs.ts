@@ -71,6 +71,7 @@ import { createAuthContext } from "./modules/auth/shared/auth.context.ts";
 import { createAccessService } from "./modules/access/access.service.ts";
 import { createCourseService } from "./modules/courses/course/course.service.ts";
 import { createLearningActivityCredit } from "./modules/learning-progress/index.ts";
+import { noteCourseCompletion } from "./modules/learning-progress/course-completions.ts";
 import type { RoutePluginOptions } from "./lib/route-plugin.ts";
 import { getYoutubeImportTools } from "./modules/media/youtube-import/youtube-import.tools.ts";
 import { getHeroVideoReadyWatch } from "./modules/home/home-hero-video-ready.ts";
@@ -1019,6 +1020,8 @@ function startInlineNotificationLoop(
         audience.listActiveUserIdsForCourse(courseId),
       // A finished lesson may complete a course's certificate share.
       autoIssueCertificate: certificateHooks.autoIssueCertificate,
+      noteCourseCompletion: (userId, courseId) =>
+        noteCourseCompletion(database, userId, courseId),
       quizNotificationsEnabled: async (courseId) =>
         (
           await database

@@ -133,6 +133,11 @@ export interface NotificationHandlerDependencies {
    * the certificates module.
    */
   autoIssueCertificate?(userId: string, courseId: string): Promise<void>;
+  /**
+   * Notes that a learner finished the whole course, if they now have. From
+   * the learning progress module.
+   */
+  noteCourseCompletion?(userId: string, courseId: string): Promise<void>;
   /** False keeps course-wide notifications off phones. */
   courseWidePush?: boolean;
   /** Everyone registered for a workshop, for its reminders. */
