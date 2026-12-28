@@ -8,7 +8,9 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { test } from "node:test";
 
+import type { CertificateAcademySettings } from "@veolms/contracts";
 import { grantPlatformRole } from "@veolms/database";
+import type { Kysely } from "kysely";
 import { PDFDocument, rgb } from "pdf-lib";
 
 import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
@@ -19,6 +21,9 @@ import {
 } from "./setup/flow-app.ts";
 import type { FlowClient } from "./setup/flow-app.ts";
 import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
+
+const { createCertificateDesignsService } =
+  await import("../../src/modules/certificates/certificate-designs.service.ts");
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -266,4 +271,111 @@ test("upload, place the details, preview, finalise, and certificates follow", as
   assert.equal(signed.status, 200);
   assert.notEqual(signed.headers.etag, again.headers.etag);
   ok(await admin.put("/v1/certificates/settings", { signerName: "" }));
+});
+
+await test("an academy from before the update keeps the old signature and badge until it has its own", async () => {
+  const { up: keepLegacyArt } =
+    await import("../../../../packages/database/migrations/20261228120000-certificate-legacy-art.ts");
+  const migrate = () =>
+    keepLegacyArt(flow.database as unknown as Kysely<unknown>);
+  const table = "certificate_academy_settings" as const;
+  const settings = () =>
+    admin
+      .get<CertificateAcademySettings>("/v1/certificates/settings")
+      .then((response) => ok(response));
+  const change = async (body: object) =>
+    ok(await admin.put("/v1/certificates/settings", body));
+  const image = (kind: string) =>
+    admin.get(`/v1/certificates/settings/${kind}/file`);
+  const designsService = createCertificateDesignsService({
+    database: flow.database,
+    storage: flow.storage as never,
+  });
+  const printed = async () => {
+    const { design, version } = await designsService.resolveActive();
+    assert.equal(design.kind, "builtin");
+    return {
+      ...(design as Extract<typeof design, { kind: "builtin" }>),
+      version,
+    };
+  };
+
+  // Set up after the migrations, as every new academy: none, and no way in.
+  await flow.database.deleteFrom(table).execute();
+  await change({ legacySignature: true, legacyBadge: true });
+  assert.equal((await settings()).legacySignature, null);
+  assert.equal((await printed()).legacySignature, false);
+  assert.equal((await image("signature")).status, 404);
+
+  // Already set up when the migration runs, with nothing saved...
+  await flow.database.deleteFrom(table).execute();
+  await flow.database
+    .updateTable("academy")
+    .set({ setup_completed: false })
+    .execute();
+  await migrate();
+  assert.equal(
+    await flow.database.selectFrom(table).selectAll().executeTakeFirst(),
+    undefined,
+    "an academy that is not set up yet is a new one",
+  );
+  await flow.database
+    .updateTable("academy")
+    .set({ setup_completed: true })
+    .execute();
+  await migrate();
+  const { thresholdPercent, autoIssue } = await settings();
+  assert.deepEqual([thresholdPercent, autoIssue], [95, true]);
+  // ...and with settings, which stay.
+  await flow.database.deleteFrom(table).execute();
+  await change({ thresholdPercent: 80, autoIssue: false });
+  await migrate();
+  const kept = await settings();
+  assert.deepEqual([kept.thresholdPercent, kept.autoIssue], [80, false]);
+
+  const old = await printed();
+  assert.deepEqual(
+    [old.legacySignature, old.legacyBadge, old.signerName, old.signerTitle],
+    [true, true, "Anurag Singh", "Founder & Instructor"],
+  );
+  assert.equal((await image("signature")).status, 200);
+
+  // A saved signer goes first, and never gets the old one's title.
+  await change({ signerName: "Asha Rao" });
+  const signed = await printed();
+  assert.deepEqual([signed.signerName, signed.signerTitle], ["Asha Rao", ""]);
+  await change({ signerName: "" });
+
+  // An uploaded signature never stands over the old signer's name; the badge
+  // is on its own.
+  const upload = (key: string | null) =>
+    flow.database
+      .updateTable(table)
+      .set({
+        signature_key: key,
+        signature_content_type: key ? "image/png" : null,
+      })
+      .execute();
+  await upload("protected/certificate-signatures/theirs.png");
+  const theirs = await printed();
+  assert.deepEqual(
+    [theirs.legacySignature, theirs.legacyBadge, theirs.signerName],
+    [false, true, ""],
+  );
+  assert.notEqual(theirs.version, old.version);
+  await upload(null);
+  assert.equal((await printed()).version, old.version);
+
+  // Turned off without an upload, and on again.
+  await change({ legacySignature: false, legacyBadge: false });
+  const off = await printed();
+  assert.deepEqual(
+    [off.legacySignature, off.legacyBadge, off.signerName, off.signerTitle],
+    [false, false, "", ""],
+  );
+  assert.equal((await image("badge")).status, 404);
+  await change({ legacySignature: true });
+  assert.equal((await printed()).signerName, "Anurag Singh");
+
+  await flow.database.deleteFrom(table).execute();
 });

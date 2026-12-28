@@ -19,6 +19,7 @@ import { AppError } from "../../lib/errors.ts";
 import * as repository from "./certificate-settings.repository.ts";
 import {
   inspectCertificateImage,
+  legacyImage,
   type CertificateUploads,
 } from "./render/certificate-pdf.ts";
 
@@ -89,6 +90,8 @@ export function createCertificateSettingsService({
       autoIssue: row?.auto_issue ?? true,
       signerName: row?.signer_name ?? "",
       signerTitle: row?.signer_title ?? "",
+      legacySignature: row?.legacy_signature ?? null,
+      legacyBadge: row?.legacy_badge ?? null,
       signature: image("signature"),
       badge: image("badge"),
       background: image("background"),
@@ -99,11 +102,16 @@ export function createCertificateSettingsService({
     userId: string,
     input: UpdateCertificateAcademySettingsRequest,
   ): Promise<CertificateAcademySettings> {
+    // Only an academy that has the built-in ones can turn them off or on.
+    const row = await repository.findAcademySettings(database);
     await repository.saveAcademySettings(database, {
       thresholdPercent: input.thresholdPercent,
       autoIssue: input.autoIssue,
       signerName: input.signerName,
       signerTitle: input.signerTitle,
+      legacySignature:
+        row?.legacy_signature == null ? undefined : input.legacySignature,
+      legacyBadge: row?.legacy_badge == null ? undefined : input.legacyBadge,
       updatedBy: userId,
     });
     return get();
@@ -215,18 +223,20 @@ export function createCertificateSettingsService({
   }
 
   /**
-   * An uploaded image's bytes; null when there is none. One retry; an
-   * image storage cannot give back is left off (logged) rather than
+   * The image printed now, uploaded or built in; null when there is none.
+   * One retry; an image storage cannot give back is left off (logged) rather than
    * failing the learner's download.
    */
   async function imageBytes(
     kind: CertificateImageKind,
-  ): Promise<Buffer | null> {
-    const saved = repository.imageOf(
-      await repository.findAcademySettings(database),
-      kind,
-    );
-    return saved ? await bytesOf(kind, saved.key) : null;
+  ): Promise<{ bytes: Buffer; contentType: string } | null> {
+    const row = await repository.findAcademySettings(database);
+    if (kind !== "background" && repository.printsLegacy(row, kind)) {
+      return { bytes: legacyImage(kind).data, contentType: "image/png" };
+    }
+    const saved = repository.imageOf(row, kind);
+    const bytes = saved ? await bytesOf(kind, saved.key) : null;
+    return saved && bytes ? { bytes, contentType: saved.contentType } : null;
   }
 
   /**

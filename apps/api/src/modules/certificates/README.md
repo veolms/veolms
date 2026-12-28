@@ -80,8 +80,13 @@ when the academy turns that off. Staff can also issue one by hand. Anyone can ch
     its line, issue date, QR code, "Verify Certificate", `<site>/verify`,
     the certificate ID). Ligatures are off so the text reads correctly when
     searched or copied;
-  - the badge and the signature are the academy's uploads; without them
-    neither is printed.
+  - the badge and the signature are the academy's uploads. Without them, an
+    academy that was set up before migration `20261228120000` keeps the old
+    built-in ones (`legacy_signature`, `legacy_badge`), with Anurag Singh's
+    name and title unless a signer is saved; each can be turned off. Any other
+    academy prints neither. On the default background the old ones are JPEG
+    tiles (`badge-procodrr.jpg`, `signature-anurag.jpg`), on an uploaded one
+    their transparent PNGs.
 - Platform > Certificates takes three images (`/certificates/settings/{signature,badge,background}`):
   - signature: PNG/JPEG, 300 px wide or more, 2 MB at most (white ink for
     the navy design); printed on the built-in design and on uploaded designs
@@ -89,7 +94,8 @@ when the academy turns that off. Staff can also issue one by hand. Anyone can ch
   - badge: 400 px wide or more, 5 MB at most; fitted into the seal's place;
   - background: 1600 px wide or more, 10 MB at most, landscape near A4's
     shape (1.3 to 1.55 wide per tall); it covers the page, artwork only.
-    Removing the background brings the design's own back. Each is checked by drawing a
+    Removing the background brings the design's own back, and removing the
+    others the old built-in ones, where the academy has them. Each is checked by drawing a
     certificate with it before it is saved.
 - `/verify` (web, public) is where the printed ID is typed; it opens
   `/verify/<code>`.

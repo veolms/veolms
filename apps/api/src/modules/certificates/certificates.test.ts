@@ -11,6 +11,7 @@ import {
 import { calendarDateIn, generateCertificateCode } from "./certificate-code.ts";
 import {
   canPrintName,
+  legacyImage,
   renderCertificatePdf,
 } from "./render/certificate-pdf.ts";
 
@@ -142,4 +143,28 @@ void test("a certificate is drawn as a PDF, the same each time", async () => {
   );
   assert.ok((await signedBy("W".repeat(60), "W".repeat(60))) > 50_000);
   assert.equal(await signedBy("Asha Rao", "学堂"), await signedBy("Asha Rao"));
+
+  // The old art changes the page only where it is asked for and not replaced.
+  const art = async (
+    legacy: { legacySignature?: boolean; legacyBadge?: boolean },
+    uploads = {},
+  ) =>
+    (
+      await renderCertificatePdf(
+        input,
+        { kind: "builtin", academyName: "Sunrise", ...legacy },
+        uploads,
+      )
+    ).length;
+  const none = await art({});
+  assert.ok((await art({ legacySignature: true })) > none);
+  assert.ok((await art({ legacyBadge: true })) > none);
+  const uploads = {
+    signature: legacyImage("signature").data,
+    badge: legacyImage("badge").data,
+  };
+  assert.equal(
+    await art({ legacySignature: true, legacyBadge: true }, uploads),
+    await art({}, uploads),
+  );
 });

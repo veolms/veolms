@@ -8,6 +8,8 @@ export interface CertificateAcademySettingsRow {
   auto_issue: boolean;
   signer_name: string | null;
   signer_title: string | null;
+  legacy_signature: boolean | null;
+  legacy_badge: boolean | null;
   signature_key: string | null;
   signature_content_type: ImageType | null;
   badge_key: string | null;
@@ -28,6 +30,8 @@ export async function findAcademySettings(
       "auto_issue",
       "signer_name",
       "signer_title",
+      "legacy_signature",
+      "legacy_badge",
       "signature_key",
       "signature_content_type",
       "badge_key",
@@ -50,6 +54,14 @@ export function imageOf(
   return key && contentType ? { key, contentType } : null;
 }
 
+/** Whether the old built-in signature or badge is printed: none is uploaded. */
+export function printsLegacy(
+  row: CertificateAcademySettingsRow | undefined,
+  kind: "signature" | "badge",
+): boolean {
+  return row?.[`legacy_${kind}`] === true && !row[`${kind}_key`];
+}
+
 /** Saves the given settings; the others keep their value (or default). */
 export async function saveAcademySettings(
   database: DatabaseExecutor,
@@ -58,6 +70,8 @@ export async function saveAcademySettings(
     autoIssue?: boolean | undefined;
     signerName?: string | undefined;
     signerTitle?: string | undefined;
+    legacySignature?: boolean | undefined;
+    legacyBadge?: boolean | undefined;
     image?: {
       kind: CertificateImageKind;
       value: { key: string; contentType: ImageType } | null;
@@ -76,6 +90,12 @@ export async function saveAcademySettings(
       : {}),
     ...(values.signerTitle !== undefined
       ? { signer_title: values.signerTitle || null }
+      : {}),
+    ...(values.legacySignature !== undefined
+      ? { legacy_signature: values.legacySignature }
+      : {}),
+    ...(values.legacyBadge !== undefined
+      ? { legacy_badge: values.legacyBadge }
       : {}),
     ...(image
       ? {

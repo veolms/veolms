@@ -71,6 +71,15 @@ await test("the first administrator is created on a new install, and setup then 
   }>("/v1/platform/public-settings");
   assert.equal(shown.body.data?.academy.name, "Installer Academy");
 
+  // Nor does its certificate carry anybody's signature or badge.
+  const certificate = await browser.get<{
+    legacySignature: boolean | null;
+    legacyBadge: boolean | null;
+  }>("/v1/certificates/settings");
+  assert.equal(certificate.status, 200);
+  assert.equal(certificate.body.data?.legacySignature, null);
+  assert.equal(certificate.body.data?.legacyBadge, null);
+
   const again = await flow
     .visitor()
     .post("/v1/auth/verify-token", { token: setupKey });

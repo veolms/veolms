@@ -43,7 +43,7 @@ export const CERTIFICATE_TEMPLATE = {
   // 2: the navy design (26 Nov 2026); 3: the owner's clean background (27 Nov);
   // 4: the QR code opens /verify/<code> (27 Nov); 5: the QR code and the
   // verify block are clickable links (27 Nov); 6: the academy's own
-  // signature, badge and name only (28 Dec).
+  // signature, badge and name (28 Dec).
   version: 6,
 } as const;
 
@@ -111,6 +111,35 @@ function templateFile(...parts: string[]): string {
       import.meta.url,
     ),
   );
+}
+
+/** A template image with its size. */
+function templateImage(file: string): CertificateImage {
+  const data = fs.readFileSync(templateFile("assets", file));
+  const size = imageSize(
+    data,
+    file.endsWith(".png") ? "image/png" : "image/jpeg",
+  );
+  if (!size) throw new Error(`Certificate asset ${file} cannot be read.`);
+  return { data, ...size };
+}
+
+const LEGACY_FILES = { signature: "signature-anurag", badge: "badge-procodrr" };
+const legacyImages = new Map<string, CertificateImage>();
+
+/** The old built-in signature or badge, read once and only where printed. */
+export function legacyImage(
+  kind: "signature" | "badge",
+  type: "png" | "jpg" = "png",
+): CertificateImage {
+  const file = `${LEGACY_FILES[kind]}.${type}`;
+  const image = legacyImages.get(file) ?? templateImage(file);
+  legacyImages.set(file, image);
+  return image;
+}
+
+function legacyArt(kind: "signature" | "badge") {
+  return { tile: legacyImage(kind, "jpg"), image: legacyImage(kind) };
 }
 
 /** Reads the template's files once per process (or worker thread). */
@@ -201,6 +230,9 @@ export type CertificateRenderDesign =
       signerName?: string;
       /** Printed under that name, when set. */
       signerTitle?: string;
+      /** Prints the old built-in signature or badge where none is uploaded. */
+      legacySignature?: boolean;
+      legacyBadge?: boolean;
     }
   | {
       kind: "upload";
@@ -559,6 +591,10 @@ export async function renderCertificatePdf(
           academyName: design.academyName ?? "",
           signerName: design.signerName ?? "",
           signerTitle: design.signerTitle ?? "",
+          legacySignature: design.legacySignature
+            ? legacyArt("signature")
+            : null,
+          legacyBadge: design.legacyBadge ? legacyArt("badge") : null,
         },
         input,
         {

@@ -23,7 +23,10 @@ import { sql, type Kysely } from "kysely";
 
 import { AppError } from "../../lib/errors.ts";
 import * as repository from "./certificate-designs.repository.ts";
-import { findAcademySettings } from "./certificate-settings.repository.ts";
+import {
+  findAcademySettings,
+  printsLegacy,
+} from "./certificate-settings.repository.ts";
 import {
   CERTIFICATE_TEMPLATE,
   SAMPLE_CERTIFICATE,
@@ -166,17 +169,27 @@ export function createCertificateDesignsService({
     return row;
   }
 
-  /** The built-in design, with its signer, or this academy's name for one. */
+  /**
+   * The built-in design, with its signer, or this academy's name for one.
+   * The old signature is Anurag Singh's: his name goes with it, and with no
+   * other.
+   */
   async function builtinDesign() {
     const [academy, settings] = await Promise.all([
       getAcademyRow(database),
       findAcademySettings(database),
     ]);
+    const legacySignature = printsLegacy(settings, "signature");
+    const signerName = settings?.signer_name ?? "";
+    const legacySigner = legacySignature && !signerName;
     return {
       kind: "builtin" as const,
       academyName: academy?.name.trim() || config.ACADEMY_NAME,
-      signerName: settings?.signer_name ?? "",
-      signerTitle: settings?.signer_title ?? "",
+      signerName: legacySigner ? "Anurag Singh" : signerName,
+      signerTitle:
+        settings?.signer_title ?? (legacySigner ? "Founder & Instructor" : ""),
+      legacySignature,
+      legacyBadge: printsLegacy(settings, "badge"),
     };
   }
 
@@ -423,12 +436,16 @@ export function createCertificateDesignsService({
     const row = await repository.findActiveDesign(database);
     if (!row) {
       const design = await builtinDesign();
-      // A renamed academy or signer is drawn again, not served from a cache.
+      // A renamed academy, a signer or other art is drawn again, not served from a cache.
       const named = createHash("sha1")
         .update(
-          [design.academyName, design.signerName, design.signerTitle].join(
-            "\n",
-          ),
+          [
+            design.academyName,
+            design.signerName,
+            design.signerTitle,
+            design.legacySignature,
+            design.legacyBadge,
+          ].join("\n"),
         )
         .digest("hex")
         .slice(0, 8);

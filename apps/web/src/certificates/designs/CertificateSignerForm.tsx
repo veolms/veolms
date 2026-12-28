@@ -27,6 +27,7 @@ export function CertificateSignerForm({
   const savedTitle = saved.signerTitle ?? "";
   const signerName = (name ?? savedName).trim();
   const signerTitle = (title ?? savedTitle).trim();
+  const printsBuiltIn = saved.legacySignature === true && !saved.signature;
   const isDirty = signerName !== savedName || signerTitle !== savedTitle;
   useUnsavedOnPage(isDirty || update.isPending);
 
@@ -60,7 +61,11 @@ export function CertificateSignerForm({
           value={name ?? savedName}
           onChange={setName}
           maxLength={CERTIFICATE_SIGNER_MAX_LENGTH}
-          hint="Printed under the signature. Leave empty for the academy's name."
+          hint={`Printed under the signature. Leave empty for ${
+            printsBuiltIn
+              ? "the built-in signature's own name and title"
+              : "the academy's name"
+          }.`}
         />
         <TextField
           id="certificate-signer-title"

@@ -52,15 +52,11 @@ export function createCertificateSettingsController({
       return await service.removeImage(request.user!.id, request.params.kind);
     },
 
-    /** An uploaded image itself, for the settings page to show. */
+    /** The image printed now, itself, for the settings page to show. */
     async imageFile(request: FastifyRequest<KindParams>, reply: FastifyReply) {
       const { kind } = request.params;
-      const [settings, bytes] = await Promise.all([
-        service.get(),
-        service.imageBytes(kind),
-      ]);
-      const saved = settings[kind];
-      if (!saved || !bytes) {
+      const image = await service.imageBytes(kind);
+      if (!image) {
         return reply.status(404).send({
           success: false,
           statusCode: 404,
@@ -68,12 +64,12 @@ export function createCertificateSettingsController({
         });
       }
       return reply
-        .header("Content-Type", saved.contentType)
-        .header("Content-Length", String(bytes.length))
+        .header("Content-Type", image.contentType)
+        .header("Content-Length", String(image.bytes.length))
         .header("Cache-Control", "private, max-age=300")
         .header("X-Content-Type-Options", "nosniff")
         .header("Content-Security-Policy", "default-src 'none'; sandbox")
-        .send(bytes);
+        .send(image.bytes);
     },
   };
 }

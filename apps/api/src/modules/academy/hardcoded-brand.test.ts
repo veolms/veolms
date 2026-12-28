@@ -26,6 +26,8 @@ const ALLOWED = [
   "apps/web/src/editor/editorLink.ts", // the published extension's name
   "apps/web/src/learning/courseMetadata.ts", // a demo course's title
   "apps/web/src/reviews/reviewsData.ts",
+  // Whose old signature an academy from before may still print.
+  "apps/api/src/modules/certificates/certificate-designs.service.ts",
 ];
 const COMMENT = /^\s*(\/\/|\/\*|\*|\{\/\*)/u;
 
@@ -49,7 +51,10 @@ test("no academy's name is written into what people see", () => {
         .split("\n")
         .forEach((line, index) => {
           // Capitalised is the brand; lower case is hosts and identifiers.
-          if (/ProCodrr|PROCODRR/u.test(line) && !COMMENT.test(line)) {
+          if (
+            /ProCodrr|PROCODRR|Anurag Singh/u.test(line) &&
+            !COMMENT.test(line)
+          ) {
             found.push(`${name}:${index + 1}`);
           }
         });

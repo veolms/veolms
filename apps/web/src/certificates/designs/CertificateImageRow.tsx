@@ -14,6 +14,7 @@ import { Button } from "../../components/Button";
 import {
   useCertificateImage,
   useRemoveCertificateImage,
+  useUpdateCertificateAcademySettings,
   useUploadCertificateImage,
 } from "../../services/certificates";
 import { askFirst } from "../../shell/askFirst";
@@ -86,7 +87,31 @@ export function CertificateImageRow({
   const copy = COPY[kind];
   const Icon = ICONS[kind];
   const saved = settings[kind];
-  const picture = useCertificateImage(kind, saved?.updatedAt ?? null);
+  // An academy from before has a built-in one: true, or false when turned off.
+  const builtIn =
+    kind === "signature"
+      ? settings.legacySignature
+      : kind === "badge"
+        ? settings.legacyBadge
+        : null;
+  const showsBuiltIn = !saved && builtIn === true;
+  const picture = useCertificateImage(
+    kind,
+    saved?.updatedAt ?? (showsBuiltIn ? "built-in" : null),
+  );
+  const update = useUpdateCertificateAcademySettings();
+  const setBuiltIn = (used: boolean) =>
+    update.mutate(
+      kind === "signature" ? { legacySignature: used } : { legacyBadge: used },
+      {
+        onSuccess: () =>
+          setNotice?.(
+            used
+              ? `Certificates print the built-in ${rules.label} again.`
+              : copy.removed,
+          ),
+      },
+    );
   const upload = useUploadCertificateImage(kind);
   const remove = useRemoveCertificateImage(kind);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -158,11 +183,11 @@ export function CertificateImageRow({
         <div
           className={`grid ${frame} max-w-full shrink-0 place-items-center overflow-hidden rounded-lg bg-[#0B1036] shadow-[0_0_0_1px_color-mix(in_srgb,var(--text)_12%,transparent)]`}
         >
-          {saved ? (
+          {saved || showsBuiltIn ? (
             picture.data ? (
               <img
                 src={picture.data}
-                alt={`The uploaded ${rules.label}`}
+                alt={`The ${saved ? "uploaded" : "built-in"} ${rules.label}`}
                 className={
                   kind === "background"
                     ? "size-full object-cover"
@@ -181,6 +206,11 @@ export function CertificateImageRow({
             </span>
           )}
         </div>
+        {showsBuiltIn ? (
+          <span className="text-[0.8rem] font-semibold text-(--muted)">
+            Built in
+          </span>
+        ) : null}
         <input
           ref={fileInput}
           type="file"
@@ -194,7 +224,7 @@ export function CertificateImageRow({
         />
         <div className="flex flex-wrap gap-2">
           <Button
-            variant={saved ? "quiet" : "primary"}
+            variant={saved || showsBuiltIn ? "quiet" : "primary"}
             className="h-9 rounded-lg px-3 text-sm"
             disabled={upload.isPending}
             onClick={() => fileInput.current?.click()}
@@ -204,7 +234,7 @@ export function CertificateImageRow({
               ? progress !== null && progress < 100
                 ? `Uploading… ${progress}%`
                 : "Checking…"
-              : saved
+              : saved || showsBuiltIn
                 ? "Replace"
                 : `Upload ${rules.label}`}
           </Button>
@@ -224,7 +254,12 @@ export function CertificateImageRow({
                   },
                   () =>
                     remove.mutate(undefined, {
-                      onSuccess: () => setNotice?.(copy.removed),
+                      onSuccess: () =>
+                        setNotice?.(
+                          builtIn
+                            ? `Certificates print the built-in ${rules.label} again.`
+                            : copy.removed,
+                        ),
                     }),
                 )
               }
@@ -232,12 +267,23 @@ export function CertificateImageRow({
               <Trash size={15} aria-hidden="true" />
               Remove
             </Button>
+          ) : typeof builtIn === "boolean" ? (
+            <Button
+              variant="quiet"
+              className="h-9 rounded-lg px-3 text-sm"
+              disabled={update.isPending || upload.isPending}
+              onClick={() => setBuiltIn(!builtIn)}
+            >
+              {builtIn
+                ? `Print no ${rules.label}`
+                : `Use the built-in ${rules.label}`}
+            </Button>
           ) : null}
         </div>
       </div>
-      {problem || remove.error ? (
+      {problem || remove.error || update.error ? (
         <p className="m-0 text-[0.82rem] text-rose-500" role="alert">
-          {problem ?? remove.error?.message}
+          {problem ?? (remove.error ?? update.error)?.message}
         </p>
       ) : null}
     </div>

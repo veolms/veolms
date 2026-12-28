@@ -76,7 +76,12 @@ export function useUpdateCertificateAcademySettings() {
     onSuccess: (settings, body) => {
       queryClient.setQueryData(key, settings);
       if (body.thresholdPercent !== undefined) refresh.threshold();
-      if (body.signerName !== undefined || body.signerTitle !== undefined)
+      if (
+        body.signerName !== undefined ||
+        body.signerTitle !== undefined ||
+        body.legacySignature !== undefined ||
+        body.legacyBadge !== undefined
+      )
         refresh.samples();
     },
   });

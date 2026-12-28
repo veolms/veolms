@@ -13,8 +13,10 @@
  *   /verify address, the certificate ID).
  *
  * The badge and the signature are the ones uploaded in Platform >
- * Certificates, left out until then; an uploaded background replaces the
- * default one.
+ * Certificates. Until then an academy from before 28 Dec 2026 keeps the old
+ * built-in ones (`legacy`), and any other has none. On the default background
+ * those are JPEG tiles laid on it (no transparency to embed, so the PDF stays
+ * small); on an uploaded one, which replaces it, transparent PNGs.
  */
 
 import QRCode from "qrcode";
@@ -36,6 +38,16 @@ export interface BuiltinDesignAssets {
   /** Who signs, and their title; empty for none. */
   signerName: string;
   signerTitle: string;
+  /** The old built-in images, where they are printed. */
+  legacySignature: LegacyImage | null;
+  legacyBadge: LegacyImage | null;
+}
+
+export interface LegacyImage {
+  /** Laid on the default background (JPEG). */
+  tile: CertificateImage;
+  /** On transparency, for uploaded backgrounds. */
+  image: CertificateImage;
 }
 
 /** Images uploaded in Platform > Certificates. */
@@ -74,7 +86,7 @@ const FALLBACK = "Arimo-400.ttf";
 const LEFT = 65;
 const COLUMN = 500;
 
-/** Where the badge goes. */
+/** Where the badge goes (the old badge's tile fills it exactly). */
 const BADGE_BOX = { x: 556.24, y: 58.64, w: 240.32, h: 300.3 };
 /** Where the signature goes: centred on x 690, its bottom on y 498. */
 const SIGNATURE_BOX = { x: 604, y: 446, w: 172, h: 52 };
@@ -202,17 +214,23 @@ export function drawBuiltinCertificate(
   }
 
   // The badge in the seal's place.
-  if (uploads.badge) {
-    doc.image(uploads.badge.data, BADGE_BOX.x, BADGE_BOX.y, {
+  const badge =
+    uploads.badge ?? (ownBackground ? assets.legacyBadge?.image : null);
+  if (badge) {
+    doc.image(badge.data, BADGE_BOX.x, BADGE_BOX.y, {
       fit: [BADGE_BOX.w, BADGE_BOX.h],
       align: "center",
       valign: "center",
+    });
+  } else if (assets.legacyBadge) {
+    doc.image(assets.legacyBadge.tile.data, BADGE_BOX.x, BADGE_BOX.y, {
+      width: BADGE_BOX.w,
     });
   }
 
   heading(doc);
   details(doc, assets, d);
-  signature(doc, assets, uploads);
+  signature(doc, assets, uploads, ownBackground !== null);
   footer(doc, d);
 }
 
@@ -305,7 +323,9 @@ function signerLine(
     0,
     Math.min(line.spacing ?? 0, (SIGNER_WIDTH - width) / Math.max(1, gaps)),
   );
-  text(doc, value, 688 - (width + spacing * gaps) / 2, line.baseline, spacing);
+  // Without the last gap: where these lines have always stood.
+  const drawn = width + spacing * (gaps - 1);
+  text(doc, value, 688 - drawn / 2, line.baseline, spacing);
 }
 
 /** The signature over its gold rule; the signer, or the academy's name. */
@@ -313,12 +333,21 @@ function signature(
   doc: Doc,
   assets: BuiltinDesignAssets,
   uploads: BuiltinDesignUploads,
+  ownBackground: boolean,
 ) {
-  if (uploads.signature) {
-    doc.image(uploads.signature.data, SIGNATURE_BOX.x, SIGNATURE_BOX.y, {
+  const image =
+    uploads.signature ?? (ownBackground ? assets.legacySignature?.image : null);
+  if (image) {
+    doc.image(image.data, SIGNATURE_BOX.x, SIGNATURE_BOX.y, {
       fit: [SIGNATURE_BOX.w, SIGNATURE_BOX.h],
       align: "center",
       valign: "bottom",
+    });
+  } else if (assets.legacySignature) {
+    const { tile } = assets.legacySignature;
+    const height = (SIGNATURE_BOX.w * tile.height) / tile.width;
+    doc.image(tile.data, SIGNATURE_BOX.x, 498 - height, {
+      width: SIGNATURE_BOX.w,
     });
   }
   goldRule(doc, 593, 782, 506, 1.2);
@@ -333,7 +362,7 @@ function signature(
     font: SANS,
     size: 9.6,
     baseline: ID_BASELINE,
-    spacing: 1.8,
+    spacing: 1.80055,
   });
 }
 

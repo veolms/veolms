@@ -93,6 +93,9 @@ export interface CertificateAcademySettingsTable {
   auto_issue: Generated<boolean>;
   signer_name: string | null;
   signer_title: string | null;
+  /** True prints the old built-in one, false is off, null has none. */
+  legacy_signature: boolean | null;
+  legacy_badge: boolean | null;
   signature_key: string | null;
   signature_content_type: "image/png" | "image/jpeg" | null;
   badge_key: string | null;

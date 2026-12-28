@@ -334,6 +334,12 @@ export const certificateAcademySettingsSchema = z.object({
   signerName: z.string().optional(),
   /** Printed under the signer's name; empty: no line. */
   signerTitle: z.string().optional(),
+  /**
+   * The built-in signature and badge of an academy from before 28 Dec 2026,
+   * printed while none is uploaded: false is turned off, null has none.
+   */
+  legacySignature: z.boolean().nullable().optional(),
+  legacyBadge: z.boolean().nullable().optional(),
   /** The uploaded signature printed on certificates, or none. */
   signature: certificateImageSchema.nullable(),
   /** The uploaded badge (in place of the built-in design's), or none. */
@@ -355,6 +361,9 @@ export const updateCertificateAcademySettingsRequestSchema = z.strictObject({
   autoIssue: z.boolean().optional(),
   signerName: z.string().trim().max(CERTIFICATE_SIGNER_MAX_LENGTH).optional(),
   signerTitle: z.string().trim().max(CERTIFICATE_SIGNER_MAX_LENGTH).optional(),
+  /** Changes nothing on an academy that has no built-in one. */
+  legacySignature: z.boolean().optional(),
+  legacyBadge: z.boolean().optional(),
 });
 export type UpdateCertificateAcademySettingsRequest = z.input<
   typeof updateCertificateAcademySettingsRequestSchema
