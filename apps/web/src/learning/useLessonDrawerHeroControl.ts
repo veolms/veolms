@@ -5,6 +5,7 @@ import type {
   PointerEvent as ReactPointerEvent,
   TouchEvent as ReactTouchEvent,
 } from "react";
+import { OPEN_MS } from "../components/sheet/sheetMotion";
 
 const GESTURE_ACTIVATION_DISTANCE = 10;
 const GESTURE_DIRECTION_RATIO = 1.15;
@@ -15,6 +16,8 @@ const WHEEL_GESTURE_GAP = 180;
 const WHEEL_ACTION_COOLDOWN = 320;
 const DRAWER_POPUP_SELECTOR = '[data-slot="drawer-popup"]';
 const DRAWER_SWIPE_MOVEMENT_Y = "--drawer-swipe-movement-y";
+/** As long, and with the same easing, as the sheet's own slide. */
+const SETTLE_TRANSITION = `translate ${OPEN_MS}ms cubic-bezier(0.22,1,0.36,1)`;
 
 const WHEEL_CONTROL_EXCLUSION_SELECTOR = [
   "input",
@@ -316,7 +319,18 @@ export function useLessonDrawerHeroControl({
       const popupElement = gesture.popupElement;
       if (!popupElement) return;
 
+      // At once: the sheet takes its next stop in the render that follows,
+      // and does not move one that is still being dragged.
+      if (!gesture.popupHadSwipingAttribute) {
+        popupElement.removeAttribute("data-swiping");
+      }
       window.requestAnimationFrame(() => {
+        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          popupElement.style.transition = SETTLE_TRANSITION;
+          window.setTimeout(() => {
+            popupElement.style.transition = "";
+          }, OPEN_MS + 60);
+        }
         if (gesture.popupPreviousMovementY) {
           popupElement.style.setProperty(
             DRAWER_SWIPE_MOVEMENT_Y,
@@ -324,9 +338,6 @@ export function useLessonDrawerHeroControl({
           );
         } else {
           popupElement.style.removeProperty(DRAWER_SWIPE_MOVEMENT_Y);
-        }
-        if (!gesture.popupHadSwipingAttribute) {
-          popupElement.removeAttribute("data-swiping");
         }
       });
     };
