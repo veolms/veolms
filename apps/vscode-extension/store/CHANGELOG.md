@@ -1,5 +1,12 @@
 # What is new
 
+## 0.2.2
+
+- **Send request** is back, and now every lab has a way to try your own code: send a request, call your function with your own values, or run your program with your own words. It never counts as a try.
+- Task instructions are easier to read. Routes and what they return are in a small table.
+- **Back to my code** is on the Help tab, where you opened the answer. Nothing moves when it appears.
+- The Testing list has the checks before your first run, starts at the press, and says so when a result is for older code.
+
 ## 0.2.1
 
 - Results are laid out line by line, with the wrong line marked, on the right, in the terminal and in the note beside your code.
