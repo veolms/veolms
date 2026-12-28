@@ -182,7 +182,6 @@ interface CurriculumProps {
   onClose?: () => void;
   onLessonSearchOpen?: () => void;
   focusRequest?: number;
-  topRequest?: number;
   persistenceKey: string;
   isLessonAvailable?: (lessonNumber: number) => boolean;
   /** Lessons the visitor cannot play yet; their cards show a lock. */
@@ -314,7 +313,6 @@ export const Curriculum = memo(function Curriculum({
   onClose,
   onLessonSearchOpen,
   focusRequest = 0,
-  topRequest = 0,
   persistenceKey,
   isLessonAvailable,
   lockedLessonNumbers,
@@ -415,7 +413,6 @@ export const Curriculum = memo(function Curriculum({
   const contextMenuPortalHostRef = useRef<HTMLElement | null>(null);
   const scrollControlRef = useRef<ElasticScrollerHandle>(null);
   const handledFocusRequestRef = useRef(0);
-  const handledTopRequestRef = useRef(0);
   const fallbackSection: CourseSection = {
     id: 0,
     title: "",
@@ -1085,9 +1082,8 @@ export const Curriculum = memo(function Curriculum({
       return;
 
     handledFocusRequestRef.current = focusRequest;
-    // A search left open would hide the lesson it is opened at (as the
-    // request for the top of the list, it is closed first). Until it is
-    // drawn again, revealAtTop looks for the lesson each frame.
+    // A search left open would hide the lesson it is opened at: it is
+    // closed first. Until the lesson is drawn again, revealAtTop looks for the lesson each frame.
     if (searchOpen) setSearchOpen(false);
     setExpanded((current) =>
       current.includes(currentSection.id)
@@ -1103,27 +1099,6 @@ export const Curriculum = memo(function Curriculum({
     setExpanded,
     setSearchOpen,
   ]);
-
-  useEffect(() => {
-    if (!topRequest || topRequest === handledTopRequestRef.current)
-      return undefined;
-
-    handledTopRequestRef.current = topRequest;
-    setSearchOpen(false);
-
-    let firstFrame: number;
-    let secondFrame: number | undefined;
-    firstFrame = window.requestAnimationFrame(() => {
-      secondFrame = window.requestAnimationFrame(() => {
-        scrollControlRef.current?.scrollToStart();
-      });
-    });
-
-    return () => {
-      window.cancelAnimationFrame(firstFrame);
-      if (secondFrame) window.cancelAnimationFrame(secondFrame);
-    };
-  }, [setSearchOpen, topRequest]);
 
   useEffect(() => {
     if (!hideHero) return undefined;
