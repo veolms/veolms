@@ -54,11 +54,14 @@ async function list(client: FlowClient, query = "") {
   assert.equal(response.status, 200, JSON.stringify(response.body));
   return response.body.data!;
 }
-const titles = (data: List) => data.quizzes.map((quiz) => quiz.title);
+// The whole suite shares one database: the word marks this file's own quizzes.
+const MARK = "Zq95 ";
+const titles = (data: List) =>
+  data.quizzes.map((quiz) => quiz.title.replace(MARK, ""));
 
 async function newQuiz(title: string) {
   const created = await admin.post<{ id: string }>("/v1/quizzes/complete", {
-    title,
+    title: MARK + title,
     questions: [
       {
         questionType: "single_choice",
@@ -125,9 +128,12 @@ const course = await createCourse(flow, {
 });
 const other = await createCourse(flow, {
   pricing: "free",
-  title: "Another course",
+  title: `${MARK}another course`,
   lessons: [{}],
 });
+
+// What other files left in the library, counted before this one adds its own.
+const before = await list(admin);
 
 const hard = await newQuiz("Alpha hard one");
 const easy = await newQuiz("Beta easy one");
@@ -142,7 +148,7 @@ await take(course, easyOn, true);
 
 await test("each quiz comes with its lesson and results, in one answer", async () => {
   const data = await list(admin);
-  assert.equal(data.total, 4);
+  assert.equal(data.total, before.total + 4);
   assert.equal(data.canSeeResults, true);
   const row = data.quizzes.find((quiz) => quiz.id === easy)!;
   assert.equal(row.lessons[0]!.courseId, course.id);
@@ -155,20 +161,20 @@ await test("each quiz comes with its lesson and results, in one answer", async (
   assert.deepEqual(data.quizzes.find((q) => q.id === loose)!.lessons, []);
   assert.equal(data.courses.find((c) => c.id === course.id)!.quizzes, 2);
   assert.deepEqual(data.statusCounts, {
-    draft: 1,
-    published: 3,
-    archived: 0,
+    draft: before.statusCounts.draft! + 1,
+    published: before.statusCounts.published! + 3,
+    archived: before.statusCounts.archived,
   });
-  assert.equal(data.summary.totalQuizzes, 4);
+  assert.equal(data.summary.totalQuizzes, before.summary.totalQuizzes + 4);
   assert.equal(data.summary.learners, null);
 });
 
 await test("search, filters and order run over the whole list, page by page", async () => {
-  assert.deepEqual(titles(await list(admin, "?search=beta")), [
+  assert.deepEqual(titles(await list(admin, "?search=zq95+beta")), [
     "Beta easy one",
   ]);
   // A course title finds its quizzes.
-  assert.equal((await list(admin, "?search=another+course")).total, 1);
+  assert.equal((await list(admin, "?search=zq95+another")).total, 1);
   const filtered = await list(admin, `?courseIds=${course.id}`);
   assert.equal(filtered.total, 2);
   assert.equal(filtered.summary.totalQuizzes, 2);
@@ -176,22 +182,29 @@ await test("search, filters and order run over the whole list, page by page", as
   assert.equal(filtered.summary.passRate, (2 / 3) * 100);
   assert.deepEqual(
     titles(
-      await list(admin, `?courseIds=${course.id}&courseMode=exclude&sort=name`),
+      await list(
+        admin,
+        `?courseIds=${course.id}&courseMode=exclude&search=zq95&sort=name`,
+      ),
     ),
     ["Delta elsewhere", "Gamma on no lesson"],
   );
-  assert.deepEqual(titles(await list(admin, "?statuses=draft")), [
+  assert.deepEqual(titles(await list(admin, "?search=zq95&statuses=draft")), [
     "Gamma on no lesson",
   ]);
   // Lowest pass rate first; quizzes without results after them all.
-  const byPass = await list(admin, "?sort=pass&limit=2");
+  const byPass = await list(admin, "?search=zq95&sort=pass&limit=2");
   assert.deepEqual(titles(byPass), ["Alpha hard one", "Beta easy one"]);
   assert.equal(byPass.total, 4);
   assert.equal(byPass.nextOffset, 2);
-  assert.equal((await list(admin, "?sort=pass&offset=2")).quizzes.length, 2);
-  assert.deepEqual(titles(await list(admin, "?sort=tried&limit=1")), [
-    "Beta easy one",
-  ]);
+  assert.equal(
+    (await list(admin, "?search=zq95&sort=pass&offset=2")).quizzes.length,
+    2,
+  );
+  assert.deepEqual(
+    titles(await list(admin, "?search=zq95&sort=tried&limit=1")),
+    ["Beta easy one"],
+  );
   // The open quiz is found whatever the filters say.
   assert.deepEqual(titles(await list(admin, `?quizId=${hard}&search=zzz`)), [
     "Alpha hard one",
