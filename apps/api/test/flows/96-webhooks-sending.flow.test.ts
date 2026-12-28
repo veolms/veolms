@@ -267,7 +267,11 @@ test("a late process saves after its claim ran out: nothing changes", async () =
   const endpoint = await addEndpoint(database);
   await noteSignUps(database, [endpoint]);
   await prepareWebhookEvents(database, logger);
-  const slow = (await claimDeliveries(database, 10))!.deliveries[0]!;
+  const { endpoint: claimed, deliveries: first } = (await claimDeliveries(
+    database,
+    10,
+  ))!;
+  const slow = first[0]!;
   await passTime(database, 61);
   const quick = (await claimDeliveries(database, 10))!.deliveries[0]!;
   assert.equal(quick.id, slow.id);
@@ -279,14 +283,14 @@ test("a late process saves after its claim ran out: nothing changes", async () =
   };
   const failed = { ...answer, status: 500, failure: "status" as const };
   const delivered = { ...answer, status: 200, failure: null };
-  assert.equal(await saveAnswer(database, endpoint, slow, failed, true), false);
+  assert.equal(await saveAnswer(database, claimed, slow, failed, true), false);
   assert.equal((await deliveries())[0]!.status, "sending");
   assert.deepEqual(await attempts(), []);
   assert.equal(
-    await saveAnswer(database, endpoint, quick, delivered, true),
+    await saveAnswer(database, claimed, quick, delivered, true),
     true,
   );
-  assert.equal(await saveAnswer(database, endpoint, slow, failed, true), false);
+  assert.equal(await saveAnswer(database, claimed, slow, failed, true), false);
   assert.equal((await deliveries())[0]!.status, "delivered");
 });
 
@@ -339,6 +343,33 @@ test("one receiver hangs, four are healthy: the four are not delayed", async () 
   assert.ok(hanging.received.length <= 5, "no more than 5 at once");
   await worker.stop();
   await Promise.all([hanging, ...healthy].map((receiver) => receiver.close()));
+});
+
+test("the old address says gone after a new one was set: the new one gets the message", async () => {
+  const fresh = await startReceiver();
+  const stale = await startReceiver();
+  const endpoint = await addEndpoint(database, { address: stale.url });
+  stale.answer = async (_, response) => {
+    const changed = await admin.patch(`/v1/webhook-endpoints/${endpoint}`, {
+      address: fresh.url,
+    });
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+    response.writeHead(410).end();
+  };
+  await noteSignUps(database, [endpoint]);
+  await makeWorker().runUntilIdle();
+  assert.equal(stale.received.length, 1);
+  assert.deepEqual(fresh.ids(), stale.ids());
+  const [message] = await deliveries();
+  assert.equal(message!.status, "delivered");
+  assert.equal(message!.tries, 0);
+  const row = await database
+    .selectFrom("outgoing_webhook_endpoints")
+    .select(["state", "failures_in_a_row"])
+    .where("id", "=", endpoint)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(row, { state: "on", failures_in_a_row: 0 });
+  await Promise.all([fresh.close(), stale.close()]);
 });
 
 test("requests that wait for a database connection go first, but not for ever", async () => {

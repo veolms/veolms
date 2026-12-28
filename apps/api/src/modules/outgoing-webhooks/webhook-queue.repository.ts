@@ -199,12 +199,14 @@ export async function giveBack(
 }
 
 /**
- * Saves what came of a try. False, changing nothing, when the claim ran out
+ * Saves what came of a try to `sentTo`, the webhook as it was claimed. An
+ * answer from an address changed since says nothing about the new one: the
+ * message goes there at once and the webhook's health stays. False, changing nothing, when the claim ran out
  * and the message is another's by now.
  */
 export async function saveAnswer(
   database: Kysely<Database>,
-  endpointId: string,
+  sentTo: Pick<WebhookEndpointRow, "id" | "address_encrypted">,
   delivery: Pick<ClaimedDelivery, "id" | "lease_token">,
   answer: WebhookAnswer,
   sentContactDetails: boolean,
@@ -213,9 +215,11 @@ export async function saveAnswer(
     const endpoint = await trx
       .selectFrom("outgoing_webhook_endpoints")
       .selectAll()
-      .where("id", "=", endpointId)
+      .where("id", "=", sentTo.id)
       .forUpdate()
       .executeTakeFirstOrThrow();
+    const isOldAddress =
+      endpoint.address_encrypted !== sentTo.address_encrypted;
     const row = await trx
       .selectFrom("outgoing_webhook_deliveries")
       .select(["tries", "event_type", "reason"])
@@ -231,6 +235,7 @@ export async function saveAnswer(
     // The receiver was unwell, not the message: that uses up no try.
     const usesTry =
       !isDelivered &&
+      !isOldAddress &&
       answer.status !== GONE &&
       endpoint.rest_step === 0 &&
       endpoint.state !== "held";
@@ -264,7 +269,7 @@ export async function saveAnswer(
       })
       .where("id", "=", delivery.id)
       .execute();
-    await saveHealth(trx, endpoint, answer);
+    if (!isOldAddress) await saveHealth(trx, endpoint, answer);
     return true;
   });
 }

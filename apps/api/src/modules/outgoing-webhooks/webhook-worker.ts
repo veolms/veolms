@@ -104,7 +104,7 @@ export function createWebhookWorker({
       return;
     }
     const isSaved = await oneByOne(() =>
-      saveAnswer(database, endpoint.id, delivery, answer, withContacts),
+      saveAnswer(database, endpoint, delivery, answer, withContacts),
     );
     logger.info(
       {
