@@ -5,10 +5,7 @@ import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { useQueryClient } from "@tanstack/react-query";
-import type {
-  RestoreQuizRequest,
-  StaffQuizRow as Quiz,
-} from "@veolms/contracts";
+import type { StaffQuizRow as Quiz } from "@veolms/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { fullId, shortId } from "../../components/addressIds";
@@ -26,7 +23,6 @@ import { useItemNavigate } from "../../navigation/useItemNavigate";
 import { useCapabilities } from "../../services/authorization/authorization.queries";
 import {
   quizKeys,
-  quizzesService,
   useDeleteQuiz,
   useRestoreQuiz,
   useSetQuizStatus,
@@ -115,7 +111,7 @@ export function StaffQuizzesPage({
 
   // An address can ask for the order by results from someone without them.
   const refused =
-    filter.sort === "pass" &&
+    (filter.sort === "pass" || filter.sort === "tried") &&
     list.isError &&
     getApiError(list.error).status === 403;
   const { setSort } = filter;
@@ -199,7 +195,9 @@ export function StaffQuizzesPage({
         onSuccess: () =>
           say(
             status === "published"
-              ? "Published. Learners can take it now."
+              ? quiz.lessons.some((lesson) => lesson.live)
+                ? "Published. Learners can take it now."
+                : "Published."
               : "Now a draft. Learners do not see it.",
             () =>
               setStatus.mutate(
@@ -216,35 +214,12 @@ export function StaffQuizzesPage({
   const restoreQuiz = useRestoreQuiz();
   const remove = async (quiz: Quiz) => {
     try {
-      // Read first: Undo puts it back on its lessons exactly as it was.
-      const assignments: RestoreQuizRequest["assignments"] = [];
-      for (const courseId of new Set(
-        quiz.lessons.map((lesson) => lesson.courseId),
-      ))
-        for (const item of await quizzesService.listCourseAssignments(courseId))
-          if (item.quizId === quiz.id)
-            assignments.push({
-              lessonId: item.lessonId,
-              quizVersionId: item.quizVersionId,
-              required: item.required,
-              passPercentage: item.passPercentage,
-              maxAttempts: item.maxAttempts,
-              timeLimitSeconds: item.timeLimitSeconds,
-              shuffleQuestions: item.shuffleQuestions,
-              shuffleOptions: item.shuffleOptions,
-              feedbackMode: item.feedbackMode,
-              availableFrom: item.availableFrom
-                ? new Date(item.availableFrom)
-                : null,
-              availableUntil: item.availableUntil
-                ? new Date(item.availableUntil)
-                : null,
-            });
       await deleteQuiz.mutateAsync(quiz.id);
       showQuiz(null);
       say("Quiz deleted.", () =>
         restoreQuiz.mutate(
-          { id: quiz.id, payload: { assignments } },
+          // The server puts it back on its lessons by the delete's own mark.
+          { id: quiz.id, payload: { assignments: [] } },
           { onError: sayError },
         ),
       );

@@ -28,6 +28,9 @@ export function QuizAnalytics({ data }: { data: AssignmentAnalytics }) {
     (key) => key !== "being_checked" || counts[key] > 0,
   );
   const rate = passRate(data);
+  // Scores from earlier attempts stay while a retake is open. An older
+  // server does not say how many there are.
+  const scored = data.scoredAttempts ?? (rate === null ? 0 : 1);
   const top = [
     [
       Users,
@@ -45,7 +48,7 @@ export function QuizAnalytics({ data }: { data: AssignmentAnalytics }) {
       Gauge,
       "text-blue-400",
       "Average",
-      rate === null ? "None" : percent(data.averageScore),
+      scored ? percent(data.averageScore) : "None",
     ],
     [
       CheckCircle,
@@ -106,7 +109,7 @@ export function QuizAnalytics({ data }: { data: AssignmentAnalytics }) {
             </li>
           ))}
         </ul>
-        {rate === null ? null : (
+        {scored ? (
           <div className={panelLineClasses}>
             <Pairs
               items={[
@@ -115,7 +118,7 @@ export function QuizAnalytics({ data }: { data: AssignmentAnalytics }) {
               ]}
             />
           </div>
-        )}
+        ) : null}
       </div>
     </>
   );

@@ -92,9 +92,6 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
   const courses = new Map<string, QuizCourse>(
     data?.courses.map((course) => [course.id, course]),
   );
-  const lesson =
-    quiz?.lessons.find((item) => item.assignmentId === place.lesson) ??
-    quiz?.lessons[0];
   // Null: not the caller's to see. Then there is no section about results.
   const seesResults = Boolean(data?.canSeeResults && quiz?.results);
   const section: QuizSection =
@@ -103,6 +100,13 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
       : seesResults && (place.tab === "analytics" || place.tab === "students")
         ? place.tab
         : "details";
+  // Results open on a lesson whose results the caller may read.
+  const lesson =
+    quiz?.lessons.find((item) => item.assignmentId === place.lesson) ??
+    (section === "analytics" || section === "students"
+      ? quiz?.lessons.find((item) => item.resultsVisible)
+      : undefined) ??
+    quiz?.lessons[0];
 
   const analytics = useQuizAnalytics(
     seesResults ? (lesson?.assignmentId ?? null) : null,
@@ -301,9 +305,10 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
                           className={on ? tone : ""}
                         />
                         {label}
-                        {id === "students" && quiz.results!.attempted ? (
+                        {id === "students" &&
+                        analytics.data?.assignedStudents ? (
                           <span className="grid h-5 min-w-6 place-items-center rounded-full bg-(--surface-strong) px-1.5 text-xs text-(--text-secondary)">
-                            {analytics.data?.assignedStudents ?? "…"}
+                            {analytics.data.assignedStudents}
                           </span>
                         ) : null}
                       </button>
@@ -356,7 +361,9 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
                   </Failed>
                 ) : !analytics.data ? (
                   <Loading />
-                ) : !analytics.data.attempted ? (
+                ) : !analytics.data.attempted &&
+                  (section === "analytics" ||
+                    !analytics.data.students.length) ? (
                   <Nothing>
                     {quiz.status === "published"
                       ? "Nobody has taken it yet."
@@ -464,7 +471,7 @@ function MoreMenu({
         icon={Trash}
         danger
         title="Delete this quiz?"
-        line={`${taken}${placed ? "It is taken off its lesson too." : "It is not on a lesson."}${inNote ? " A note shows it." : ""}`}
+        line={`${taken}${placed ? "It is taken off its lesson too. Anyone taking it now is stopped, and Undo does not bring that attempt back." : "It is not on a lesson."}${inNote ? " A note shows it." : ""}`}
         // Only what the window is measured from: the menu opens it.
         trigger={
           <button

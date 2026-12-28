@@ -1,3 +1,8 @@
+import {
+  EDITOR_RETURN_INDEX_KEY,
+  EDITOR_RETURN_STATE_KEY,
+} from "../courses/editorReturn";
+import { getHistoryIndex, onItemStep } from "../navigation/useBackDismiss";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
@@ -65,8 +70,16 @@ export function QuizAnalyticsPage({
         onWriteQuiz={(courseId, lessonId, quizTitle) =>
           void navigate(getLessonEditPath(courseId, lessonId, "quiz"), {
             replace: true,
-            // No title when an earlier quiz of the lesson is reopened.
-            state: quizTitle ? { quizTitle } : undefined,
+            state: {
+              // No title when an earlier quiz of the lesson is reopened.
+              ...(quizTitle ? { quizTitle } : {}),
+              // The editor's Back returns to the list as it was filtered:
+              // it lies right behind a form that was opened from it.
+              [EDITOR_RETURN_STATE_KEY]: `/quizzes${window.location.search}`,
+              [EDITOR_RETURN_INDEX_KEY]: onItemStep()
+                ? getHistoryIndex() - 1
+                : null,
+            },
           })
         }
       />

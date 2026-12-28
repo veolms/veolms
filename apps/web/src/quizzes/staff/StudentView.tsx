@@ -136,7 +136,8 @@ export function StudentView({
                   ],
                   [
                     "Best",
-                    report.data.completedQuizzes
+                    // A score stays while the latest attempt is a retake.
+                    report.data.quizzes.some((quiz) => quiz.bestScore !== null)
                       ? percent(report.data.bestScore)
                       : "None",
                   ],
@@ -149,7 +150,9 @@ export function StudentView({
                   <button
                     key={quiz.assignmentId}
                     type="button"
-                    onClick={() => onOtherQuiz(quiz.quizId, quiz.assignmentId)}
+                    onClick={() =>
+                      quiz.quizId && onOtherQuiz(quiz.quizId, quiz.assignmentId)
+                    }
                     className={`flex min-h-18 w-full cursor-pointer items-center gap-3 rounded-none border-0 bg-transparent px-3.5 py-2.5 text-left text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${index ? panelLineClasses : ""}`}
                   >
                     <CourseCover

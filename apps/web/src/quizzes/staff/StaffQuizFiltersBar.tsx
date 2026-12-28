@@ -141,7 +141,10 @@ function Controls({
         options={
           canSeeResults
             ? sortOptions
-            : sortOptions.filter((option) => option.id !== "pass")
+            : sortOptions.filter(
+                // Both of these are made of results.
+                (option) => option.id !== "pass" && option.id !== "tried",
+              )
         }
         value={filter.sort}
         defaultValue="recent"

@@ -234,9 +234,8 @@ export function CreateQuizPanel({
               role="status"
               className="m-0 text-[0.8125rem]/5 text-pretty wrap-anywhere text-(--text-secondary)"
             >
-              This lesson already has an unfinished quiz,{" "}
-              <b className="font-semibold text-(--text)">{earlier.title}</b>. It
-              opens, so no new title is needed.
+              This lesson already has an unfinished quiz, so no new title is
+              needed. The editor opens on your unfinished work.
             </p>
           ) : (
             field(

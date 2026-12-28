@@ -6,6 +6,18 @@
 import { API } from "./support/chatFiles";
 import { expect, test } from "./support/test";
 
+const oneQuestion = [
+  {
+    questionType: "single_choice" as const,
+    prompt: "2 + 2 = ?",
+    points: 1,
+    options: [
+      { text: "4", isCorrect: true },
+      { text: "5", isCorrect: false },
+    ],
+  },
+];
+
 test("staff find a quiz, change its status, open a student and start a new one", async ({
   page,
   academy,
@@ -129,7 +141,8 @@ test("staff find a quiz, change its status, open a student and start a new one",
     `Scope ${label}`,
     { timeout: 90_000 },
   );
-  await page.goBack();
+  // The editor's own Back returns to the list as it was filtered.
+  await page.getByRole("link", { name: "Back to Quizzes" }).click();
   await expect(page).toHaveURL(new RegExp(`/quizzes\\?q=${label}$`, "u"));
 });
 
@@ -139,20 +152,15 @@ test("another order moves the quizzes on the screen", async ({
 }) => {
   const label = `order${Date.now().toString(36)}`;
   const course = await academy.createCourse({ title: `Course ${label}` });
-  const questions = [
-    {
-      questionType: "single_choice",
-      prompt: "2 + 2 = ?",
-      points: 1,
-      options: [
-        { text: "4", isCorrect: true },
-        { text: "5", isCorrect: false },
-      ],
-    },
-  ];
   // Newest first and by name give opposite orders.
-  await academy.createQuiz(course, 1, { title: `Alpha ${label}`, questions });
-  await academy.createQuiz(course, 2, { title: `Zulu ${label}`, questions });
+  await academy.createQuiz(course, 1, {
+    title: `Alpha ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.createQuiz(course, 2, {
+    title: `Zulu ${label}`,
+    questions: oneQuestion,
+  });
   await academy.signInAsAdmin();
   await page.goto(`/quizzes?q=${label}`);
   const rows = page
@@ -165,4 +173,112 @@ test("another order moves the quizzes on the screen", async ({
   await page.getByRole("radiogroup").getByText("Name (A-Z)").click();
   await expect(page).toHaveURL(/[?&]sort=name/u);
   await expect(rows.first()).toHaveAccessibleName(`Alpha ${label}`);
+});
+
+test("enrolled learners are listed before anyone tries, and a retake keeps the best score", async ({
+  page,
+  academy,
+}) => {
+  const label = `take${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  const learner = await academy.createLearner(label);
+  await academy.giveCourse(learner, course);
+  const quiz = await academy.createQuiz(course, 1, {
+    title: `Sums ${label}`,
+    maxAttempts: 2,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(`/quizzes/${quiz.quizId}?tab=students`);
+  // Nobody has tried: the learner is there all the same.
+  await expect(page.locator("[data-student]")).toHaveCount(1, {
+    timeout: 90_000,
+  });
+
+  await page.context().clearCookies();
+  await academy.signInAs(learner);
+  const start = async () =>
+    (
+      (await (
+        await page.request.post(
+          `${API}/quiz-assignments/${quiz.assignmentId}/attempts`,
+          { data: {} },
+        )
+      ).json()) as {
+        data: {
+          id: string;
+          questions: {
+            id: string;
+            options: { id: string; text: string }[];
+          }[];
+        };
+      }
+    ).data;
+  const first = await start();
+  const question = first.questions[0]!;
+  await page.request.put(`${API}/quiz-attempts/${first.id}/answers`, {
+    data: {
+      answers: [
+        {
+          questionId: question.id,
+          responseValue: {
+            selectedOptionIds: [
+              question.options.find((option) => option.text === "4")!.id,
+            ],
+          },
+        },
+      ],
+    },
+  });
+  await page.request.post(`${API}/quiz-attempts/${first.id}/submit`, {
+    data: {},
+  });
+  // They start again, so their latest attempt has no result yet.
+  await start();
+
+  await page.context().clearCookies();
+  await academy.signInAsAdmin();
+  await page.goto(`/quizzes/${quiz.quizId}?tab=analytics`);
+  await expect(page.getByText("Highest")).toBeVisible({ timeout: 90_000 });
+  await page.getByRole("tab", { name: /Students/u }).click();
+  await page.locator("[data-student]").first().click();
+  await expect(page.getByText("Best", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Best", { exact: true }).locator(".."),
+  ).toContainText("100%");
+});
+
+test("a quiz is deleted and brought back also when its course links cannot be read", async ({
+  page,
+  academy,
+}) => {
+  const label = `gone${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  const quiz = await academy.createQuiz(course, 1, {
+    title: `Leaving ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  // As for a quiz's owner who does not run one of its courses.
+  await page.route(`**/courses/${course.id}/quiz-assignments*`, (route) =>
+    route.fulfill({ status: 403, json: { success: false } }),
+  );
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(`/quizzes/${quiz.quizId}`);
+  await page
+    .getByRole("button", { name: "More for this quiz" })
+    .click({ timeout: 90_000 });
+  await page.getByRole("menuitem", { name: "Delete quiz" }).click();
+  await expect(page.getByText("Undo does not bring")).toBeVisible();
+  await page.getByRole("button", { name: "Delete quiz" }).click();
+  const links = async () =>
+    (
+      (await (
+        await page.request.get(`${API}/quizzes/overview?quizId=${quiz.quizId}`)
+      ).json()) as { data: { quizzes: { lessons: unknown[] }[] } }
+    ).data.quizzes.map((row) => row.lessons.length);
+  await expect.poll(links).toEqual([]);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(links).toEqual([1]);
 });
