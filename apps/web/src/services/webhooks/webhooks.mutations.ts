@@ -1,10 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   CreateWebhookEndpointRequest,
+  ResendFailedWebhooksRequest,
+  ResendFailedWebhooksResult,
   TurnOnWebhookRequest,
   UpdateWebhookEndpointRequest,
+  WebhookDelivery,
   WebhookEndpoint,
   WebhookEndpointWithSecret,
+  WebhookEventType,
 } from "@veolms/contracts";
 
 import type { ApiError } from "../../lib/api-error";
@@ -86,6 +90,39 @@ export function useStopPreviousWebhookSecret() {
   const refresh = useRefresh();
   return useMutation<WebhookEndpoint, ApiError, string>({
     mutationFn: (id) => webhooksService.stopPreviousSecret(id),
+    onSuccess: refresh,
+  });
+}
+
+export function useTestWebhook() {
+  const refresh = useRefresh();
+  return useMutation<
+    WebhookDelivery,
+    ApiError,
+    { id: string; type: WebhookEventType }
+  >({
+    mutationFn: ({ id, type }) => webhooksService.test(id, type),
+    // Not waited for: the answer shows at once.
+    onSuccess: () => void refresh(),
+  });
+}
+
+export function useResendWebhookMessage() {
+  const refresh = useRefresh();
+  return useMutation<WebhookDelivery, ApiError, string>({
+    mutationFn: (id) => webhooksService.resend(id),
+    onSuccess: refresh,
+  });
+}
+
+export function useResendFailedWebhookMessages() {
+  const refresh = useRefresh();
+  return useMutation<
+    ResendFailedWebhooksResult,
+    ApiError,
+    { id: string; period: ResendFailedWebhooksRequest }
+  >({
+    mutationFn: ({ id, period }) => webhooksService.resendFailed(id, period),
     onSuccess: refresh,
   });
 }

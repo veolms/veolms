@@ -3,8 +3,8 @@ import type { KeyboardEvent } from "react";
 
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { SettingsToggle } from "../../settings/SettingsControls";
-import { WebhookHealthLine } from "./WebhookHealthLine";
-import { eventNames } from "./webhookWords";
+import { StatusLine } from "./StatusLine";
+import { eventNames, healthOf } from "./webhookWords";
 
 function WebhookRow({
   webhook,
@@ -46,7 +46,7 @@ function WebhookRow({
           <span className="truncate text-xs text-(--muted)">
             {webhook.host} · {eventNames(webhook.eventTypes)}
           </span>
-          <WebhookHealthLine webhook={webhook} className="text-xs" />
+          <StatusLine status={healthOf(webhook)} className="text-xs" />
         </div>
         <SettingsToggle
           checked={webhook.state === "on"}

@@ -26,6 +26,8 @@ import { WEBHOOKS_GUIDE_URL } from "./webhookWords";
 /** The address says which webhook is open (`?webhook=<id>`, or `new`). */
 const PARAM = "webhook";
 const NEW = "new";
+/** And which of its messages (`&message=<id>`). */
+const MESSAGE = "message";
 
 /**
  * Platform > Webhooks: tell Zapier, Pabbly Connect, Make, n8n or an own
@@ -44,6 +46,7 @@ export function PlatformWebhooksTab({
   const named = searchParams.get(PARAM);
   const opened = named && fullId(named);
   const isNew = opened === NEW;
+  const message = searchParams.get(MESSAGE);
   /** What is open now, for what finishes after it was asked for. */
   const openedRef = useRef(opened);
   useLayoutEffect(() => {
@@ -57,7 +60,8 @@ export function PlatformWebhooksTab({
   const power = useWebhookSwitch((message) => setNotice?.(message));
 
   // Over the page the panel has a Back entry: the address changes beneath it.
-  const close = () => beneathBackEntry(panel.close);
+  const putAway = () => panel.open(null, { [MESSAGE]: null });
+  const close = () => beneathBackEntry(putAway);
   const addButton = (
     <Button
       className="h-10 shrink-0 gap-1.5 rounded-[10px] px-4 text-sm font-semibold"
@@ -106,7 +110,7 @@ export function PlatformWebhooksTab({
             webhooks={webhooks}
             openId={panel.item?.id ?? null}
             busyId={power.pendingId}
-            onOpen={(webhook) => panel.open(webhook.id)}
+            onOpen={(webhook) => panel.open(webhook.id, { [MESSAGE]: null })}
             onSwitch={power.set}
           />
         ) : (
@@ -146,6 +150,7 @@ export function PlatformWebhooksTab({
       <InPanelSlot>
         <SidePanel
           {...panel.props}
+          onClose={putAway}
           itemId={isNew ? NEW : panel.props.itemId}
           step={isNew ? undefined : panel.props.step}
           noun="webhook"
@@ -185,6 +190,14 @@ export function PlatformWebhooksTab({
               }
               power={power}
               remove={remove}
+              messageId={message && fullId(message)}
+              onOpenMessage={(id) => {
+                const { id: webhookId } = panel.item!;
+                beneathBackEntry(() =>
+                  panel.open(webhookId, { [MESSAGE]: id }),
+                );
+              }}
+              setNotice={setNotice}
               onDeleted={(id) => {
                 if (openedRef.current === id) close();
               }}

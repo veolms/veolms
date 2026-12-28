@@ -1,7 +1,5 @@
-import type { WebhookEndpointSummary } from "@veolms/contracts";
-
 import { cn } from "../../lib/utils";
-import { healthOf, type WebhookHealth } from "./webhookWords";
+import type { WebhookHealth } from "./webhookWords";
 
 const DOTS: Readonly<Record<WebhookHealth["tone"], string>> = {
   good: "bg-emerald-500",
@@ -10,15 +8,14 @@ const DOTS: Readonly<Record<WebhookHealth["tone"], string>> = {
   bad: "bg-rose-500",
 };
 
-/** How a webhook is doing, in a line of plain words. */
-export function WebhookHealthLine({
-  webhook,
+/** How something is doing, in a line of plain words behind a coloured dot. */
+export function StatusLine({
+  status: { words, tone },
   className,
 }: {
-  webhook: WebhookEndpointSummary;
+  status: WebhookHealth;
   className?: string;
 }) {
-  const { words, tone } = healthOf(webhook);
   return (
     <span className={cn("flex items-start gap-2 text-sm", className)}>
       <span

@@ -16,8 +16,11 @@ import { NewWebhookSecret } from "./NewWebhookSecret";
 import type { useWebhookSwitch } from "./TurnOnWebhookModal";
 import { WebhookForDevelopers } from "./WebhookForDevelopers";
 import { WebhookForm } from "./WebhookForm";
-import { WebhookHealthLine } from "./WebhookHealthLine";
-import { eventNames, messagesWords } from "./webhookWords";
+import { StatusLine } from "./StatusLine";
+import { WebhookLog } from "./WebhookLog";
+import { WebhookMessage } from "./WebhookMessage";
+import { WebhookTest } from "./WebhookTest";
+import { eventNames, healthOf, messagesWords } from "./webhookWords";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -41,6 +44,9 @@ export function WebhookDetailsPanel({
   power,
   remove,
   onDeleted,
+  messageId,
+  onOpenMessage,
+  setNotice,
 }: {
   webhook: WebhookEndpointSummary;
   /** Made a moment ago: shown until it is put away. */
@@ -50,6 +56,10 @@ export function WebhookDetailsPanel({
   power: ReturnType<typeof useWebhookSwitch>;
   remove: ReturnType<typeof useDeleteWebhook>;
   onDeleted: (id: string) => void;
+  /** The message open in place of the details. */
+  messageId: string | null;
+  onOpenMessage: (id: string | null) => void;
+  setNotice?: (message: string) => void;
 }) {
   const query = useWebhook(summary.id);
   const [isEditing, setIsEditing] = useState(false);
@@ -58,6 +68,16 @@ export function WebhookDetailsPanel({
   const isOn = summary.state === "on";
   const { waitingCount } = summary;
 
+  if (messageId) {
+    return (
+      <WebhookMessage
+        key={messageId}
+        id={messageId}
+        webhook={summary}
+        onOpen={onOpenMessage}
+      />
+    );
+  }
   if (isEditing && query.data) {
     return (
       <>
@@ -81,10 +101,11 @@ export function WebhookDetailsPanel({
             onClose={() => onNewSecret(null)}
           />
         )}
-        <WebhookHealthLine webhook={summary} />
+        <StatusLine status={healthOf(summary)} />
 
         {query.data ? (
           <>
+            <WebhookTest webhook={summary} />
             <dl className="m-0 divide-y divide-[color-mix(in_srgb,var(--text)_8%,transparent)]">
               <Fact label="Sends to">
                 {query.data.address ? (
@@ -107,6 +128,11 @@ export function WebhookDetailsPanel({
               webhook={query.data}
               onNewSecret={onNewSecret}
               onError={setError}
+            />
+            <WebhookLog
+              webhook={summary}
+              onOpen={onOpenMessage}
+              setNotice={setNotice}
             />
           </>
         ) : query.isError ? (
