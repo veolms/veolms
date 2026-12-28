@@ -216,13 +216,14 @@ export function StaffQuizzesPage({
     try {
       await deleteQuiz.mutateAsync(quiz.id);
       showQuiz(null);
-      say("Quiz deleted.", () =>
+      // The server puts it back on its lessons by the delete's own mark.
+      // A refused restore keeps Undo beside the reason.
+      const undo = () =>
         restoreQuiz.mutate(
-          // The server puts it back on its lessons by the delete's own mark.
           { id: quiz.id, payload: { assignments: [] } },
-          { onError: sayError },
-        ),
-      );
+          { onError: (error) => say(getApiError(error).message, undo) },
+        );
+      say("Quiz deleted.", undo);
     } catch (error) {
       sayError(error);
     }

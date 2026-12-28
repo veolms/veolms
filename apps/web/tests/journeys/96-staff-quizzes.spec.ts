@@ -279,7 +279,17 @@ test("a quiz is deleted and brought back also when its course links cannot be re
       ).json()) as { data: { quizzes: { lessons: unknown[] }[] } }
     ).data.quizzes.map((row) => row.lessons.length);
   await expect.poll(links).toEqual([]);
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  // The first Undo is refused: it is still there to press again.
+  await page.route(
+    `**/quizzes/${quiz.quizId}/restore`,
+    (route) => route.fulfill({ status: 500, json: { success: false } }),
+    { times: 1 },
+  );
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const refused = page.waitForResponse("**/restore");
+  await undo.click();
+  await refused;
+  await undo.click();
   await expect.poll(links).toEqual([1]);
 });
 
