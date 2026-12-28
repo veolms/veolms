@@ -46,6 +46,12 @@ describe("parseRequestInput", () => {
       undefined,
     );
   });
+  it("keeps the code to try, up to its limit", () => {
+    const base = { method: "GET", path: "/", body: "" };
+    assert.equal(parseRequestInput({ ...base, text: "f(1)" })?.text, "f(1)");
+    for (const text of ["x".repeat(20_001), 5])
+      assert.equal(parseRequestInput({ ...base, text }), undefined);
+  });
   it("refuses bad shapes and sizes", () => {
     assert.equal(parseRequestInput(null), undefined);
     assert.equal(

@@ -2,6 +2,8 @@ export type RequestInput = {
   method: "GET" | "POST";
   path: string;
   body: string;
+  /** The code or the command to try, in a lab with no web server. */
+  text?: string;
 };
 
 export type Reply =
@@ -24,11 +26,14 @@ const MAX_TYPED = 1_000_000;
 /** What is in the boxes, as typed. The page is untrusted: shape and size only. */
 export function parseTyped(raw: unknown): RequestInput | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const { method, path, body } = raw as Record<string, unknown>;
+  const { method, path, body, text } = raw as Record<string, unknown>;
   if (method !== "GET" && method !== "POST") return undefined;
   if (typeof path !== "string" || path.length > MAX_TYPED) return undefined;
   if (typeof body !== "string" || body.length > MAX_TYPED) return undefined;
-  return { method, path, body };
+  if (text === undefined) return { method, path, body };
+  return typeof text === "string" && text.length <= MAX_TYPED
+    ? { method, path, body, text }
+    : undefined;
 }
 
 /** What can be sent (a GET sends no body). The host check is requestUrl's. */
@@ -37,6 +42,7 @@ export function parseRequestInput(raw: unknown): RequestInput | undefined {
   if (!input?.path.startsWith("/") || input.path.length > 2000)
     return undefined;
   if (input.method === "POST" && input.body.length > 20_000) return undefined;
+  if ((input.text?.length ?? 0) > 20_000) return undefined;
   return input;
 }
 

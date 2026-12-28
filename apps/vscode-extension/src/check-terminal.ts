@@ -47,7 +47,7 @@ const COLOURS = /\u001b\[[0-9;]*m/g;
 
 const crlf = (s: string) => s.replace(/\r?\n/g, "\r\n");
 
-function killTree(child: ChildProcess) {
+export function killTree(child: ChildProcess) {
   if (child.pid === undefined) return;
   if (process.platform === "win32")
     spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {

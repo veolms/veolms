@@ -99,7 +99,12 @@ export interface RunCheckDeps {
   /** The lab a run is for comes into view. */
   reveal(entryFile: string): Promise<void>;
   saveFiles(folder: string): Promise<void>;
-  readFiles(folder: string, lab: LabState): Promise<CodingFile[]>;
+  /** `here`: as they are on this computer, without asking the site for newer ones. */
+  readFiles(
+    folder: string,
+    lab: LabState,
+    here?: boolean,
+  ): Promise<CodingFile[]>;
   statusBar: {
     text: string;
     show(): void;
@@ -110,8 +115,8 @@ export interface RunCheckDeps {
   reportResult?(lab: LabState, passed: number, total: number): void;
   /** Takes back what the course list was told: the lab has no result to show. */
   clearResult?(lab: LabState): void;
-  /** Only some of the lab's checks were run: their results, for the Testing list. */
-  someChecked?(run: FinishedRun): void;
+  /** The checks have run: their results, for the Testing list. `some`: only the picked ones. */
+  checked?(run: FinishedRun, some: boolean): void;
   /** Replaceable in tests. */
   runChecks?: typeof realRunChecks;
   freePort?(): Promise<number>;
@@ -187,10 +192,11 @@ export function createRunCheck(deps: RunCheckDeps) {
   let busy: AbortController | undefined;
   /** A run of picked checks only (see runSome). */
   let some: AbortController | undefined;
-  deps.terminal.onInterrupt?.(() => {
+  const halt = () => {
     current?.abort();
     some?.abort();
-  });
+  };
+  deps.terminal.onInterrupt?.(halt);
   // Made but not yet sealed (no key yet): kept in memory only, never written unsealed.
   const unsealed = new Map<
     string,
@@ -527,11 +533,14 @@ export function createRunCheck(deps: RunCheckDeps) {
       await deps.saveFiles(folder);
       let suite;
       try {
-        suite = await loadSuite(
-          { api: deps.api, store: deps.suites },
-          lab.site,
-          lab.assignmentId,
-        );
+        // The saved checks: a press on one check answers at once, without the site.
+        suite =
+          (await deps.suites.read(`${lab.site}|${lab.assignmentId}`)) ??
+          (await loadSuite(
+            { api: deps.api, store: deps.suites },
+            lab.site,
+            lab.assignmentId,
+          ));
       } catch (error) {
         return halt((error as Error).message);
       }
@@ -545,7 +554,7 @@ export function createRunCheck(deps: RunCheckDeps) {
         return halt(
           "The checks of this lab have changed. Press Run to see the new ones.",
         );
-      const files = await deps.readFiles(folder, lab);
+      const files = await deps.readFiles(folder, lab, true);
       let node;
       try {
         node = await deps.nodePath();
@@ -568,6 +577,8 @@ export function createRunCheck(deps: RunCheckDeps) {
       const listed = [...files, ...suite.readOnlyFiles].map((f) => f.path);
       const entryLine = entryLineOf(suite, files, lab.entry);
       const { showHiddenInputs } = suite.settings;
+      // The bar speaks of the last whole run: "Passed" beside a check that fails now would be wrong.
+      if (!owners.size) setBar(undefined);
       deps.terminal.begin?.(folder);
       deps.terminal.clear();
       // VS Code's own Test Results tab opens with the results; without any, the reason is here.
@@ -584,14 +595,17 @@ export function createRunCheck(deps: RunCheckDeps) {
             })),
         "Only what you picked was checked. Press Run to check the whole lab.",
       ]);
-      deps.someChecked?.({
-        folder,
-        entry: lab.entry,
-        files: listed,
-        entryLine,
-        showHiddenInputs,
-        results: report.results,
-      });
+      deps.checked?.(
+        {
+          folder,
+          entry: lab.entry,
+          files: listed,
+          entryLine,
+          showHiddenInputs,
+          results: report.results,
+        },
+        true,
+      );
     } finally {
       if (some === mine) some = undefined;
     }
@@ -748,6 +762,18 @@ export function createRunCheck(deps: RunCheckDeps) {
           // Until the server has answered, the bar says so; present() replaces it.
           setBar(`$(sync~spin) Checking on ${name}`);
           deps.showing?.({ folder, files: listed });
+          // Now, not when the site has answered: the Testing list has no wait of its own.
+          deps.checked?.(
+            {
+              folder,
+              entry: lab.entry,
+              files: listed,
+              entryLine,
+              showHiddenInputs: suite.settings.showHiddenInputs,
+              results: report.results,
+            },
+            false,
+          );
           say(
             ...formatChecklist({
               attempt: attempt.n,
@@ -1002,6 +1028,8 @@ export function createRunCheck(deps: RunCheckDeps) {
   return {
     run,
     runSome,
+    /** Stops what is being checked now. */
+    halt,
     flush,
     rebuild,
     rebuildAll,

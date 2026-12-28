@@ -16,13 +16,27 @@ const PICTURE = /!\[[^\]]*\]\(|<img\b/i;
 /** The indent of a code block written without a fence. */
 const CODE_INDENT = /^( {4}|\t)/;
 
-/** One line's text: code spans, bold words, and a picture as its own words. */
-function inline(text: string): string {
+/** The words with each code span taken out, so that nothing inside one is read as a word or a comma. */
+function takeCode(text: string): { kept: string; code: string[] } {
   const code: string[] = [];
-  const kept = text.replace(
-    SPAN,
-    (_, _tick, inner: string) => `\0${code.push(inner) - 1}\0`,
-  );
+  const kept = text
+    .replace(SPAN, (_, _tick, inner: string) => `\0${code.push(inner) - 1}\0`)
+    // `GET` `/health` is one thing: a request.
+    .replace(/\0(\d+)\0 \0(\d+)\0/g, (both, a, b) => {
+      if (!/^(GET|POST|PUT|PATCH|DELETE)$/.test(code[a]!)) return both;
+      code[a] += ` ${code[b]}`;
+      return `\0${a}\0`;
+    });
+  return { kept, code };
+}
+
+/** One line's text: code spans, bold words, and a picture as its own words. */
+const inline = (text: string): string => {
+  const { kept, code } = takeCode(text);
+  return dress(kept, code);
+};
+
+function dress(kept: string, code: string[]): string {
   return (
     esc(kept)
       .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
@@ -33,6 +47,54 @@ function inline(text: string): string {
       )
       .replace(/\0(\d+)\0/g, (_, n) => `<code>${esc(code[Number(n)]!)}</code>`)
   );
+}
+
+/** "GET / returns A, POST /login returns B, and anything else returns C": a row for each. */
+function rows(text: string): string {
+  const { kept, code } = takeCode(text);
+  const [, lead = "", rest = ""] = /^(?:(.*?:)\s+)?(.*)$/s.exec(kept) ?? [];
+  const parts = rest
+    .replace(/\.$/, "")
+    .split(/,\s+(?:and\s+)?|\s+and\s+(?=anything else\b)/)
+    .map((part) =>
+      /^(\S.*?) (returns|gives|prints|becomes) (.*\0\d+\0.*)$/.exec(part),
+    );
+  if (parts.length < 3 || parts.some((p) => !p)) return "";
+  const first = (words: string) => words[0]!.toUpperCase() + words.slice(1);
+  // The one word all rows share stands above them once.
+  const verb = parts[0]![2]!;
+  const shared = parts.every((p) => p![2] === verb);
+  const head = shared
+    ? `<thead><tr><td></td><th scope="col">${first(verb)}</th></tr></thead>`
+    : "";
+  return `${lead && `<p>${dress(lead, code)}</p>`}<table class="cases">${head}<tbody>${parts.map((p) => `<tr><th scope="row">${dress(first(p![1]!), code)}</th><td>${shared ? "" : `${p![2]} `}${dress(p![3]!, code)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+const COUNT: Record<string, number> = { two: 2, three: 3, four: 4, five: 5 };
+
+/**
+ * A paragraph as its author's own lines: each says one thing. A line that stops
+ * in the middle of a sentence goes on with the next one. After "Fix two
+ * things." the two sentences that follow are a numbered list.
+ */
+function paragraph(lines: string[]): string {
+  const said: string[] = [];
+  for (const line of lines) {
+    const last = said.at(-1);
+    if (last !== undefined && !/[.:!?]$/.test(last))
+      said[said.length - 1] = `${last} ${line}`;
+    else said.push(line);
+  }
+  return said
+    .map((text, i) => {
+      const count = /\b(\w+) (?:things|rules)\.$/.exec(said[i - 1] ?? "")?.[1];
+      const { kept, code } = takeCode(text);
+      const steps = kept.split(/(?<=[.!?]) (?=[A-Z\0])/);
+      if (count && COUNT[count] === steps.length)
+        return `<ol>${steps.map((s) => `<li>${dress(s, code)}</li>`).join("")}</ol>`;
+      return rows(text) || `<p>${inline(text)}</p>`;
+    })
+    .join("");
 }
 
 const box = (lines: string[]) =>
@@ -51,7 +113,7 @@ export function taskHtml(statement: string): string {
   let more = false;
 
   const flush = () => {
-    if (para.length) out.push(`<p>${inline(para.join(" "))}</p>`);
+    if (para.length) out.push(paragraph(para));
     if (items.length) {
       const list = items.map((i) => `<li>${inline(i)}</li>`).join("");
       out.push(

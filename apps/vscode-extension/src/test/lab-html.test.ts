@@ -99,6 +99,7 @@ const textOf = (markup: string) => markup.replace(/<[^>]*>/g, "").trim();
 const low = (out: string) => out.slice(out.indexOf('id="low"'));
 const hints = { hints: [{ n: 1, body: "Use +." }] };
 const idleRequest = {
+  lab: { kind: "server" } as const,
   running: false,
   method: "GET" as const,
   path: "/",
@@ -144,7 +145,7 @@ describe("lab html: the header", () => {
     assert.match(button(ends, 'data-type="next"'), /disabled/);
   });
 
-  it("has a tab for Task, Help, My tries, and Try it for a server lab only", () => {
+  it("has a tab for Task, Help, My tries, and one to try the code, named for the lab", () => {
     const tabs = (out: string) =>
       [...out.matchAll(/data-tab="(\w+)" aria-pressed="(\w+)">([^<]*)</g)].map(
         (m) => `${m[1]} ${m[2]} ${m[3]}`,
@@ -156,10 +157,27 @@ describe("lab html: the header", () => {
     ]);
     assert.deepEqual(
       tabs(html({ kind: "node", request: idleRequest })).at(-1),
-      "server false Try it",
+      "server false Send request",
     );
-    // A Node lab that only hands over a function has no server to send anything to.
-    assert.equal(tabs(html({ kind: "node" })).length, 3);
+    for (const [lab, words] of [
+      [
+        {
+          kind: "request",
+          fn: "f",
+          key: "path",
+          method: "GET",
+          path: "/",
+          body: false,
+        },
+        "Send request",
+      ],
+      [{ kind: "call", example: "f()" }, "Try it"],
+      [{ kind: "program", example: "node index.js" }, "Try it"],
+    ] as const)
+      assert.equal(
+        tabs(html({ request: { ...idleRequest, lab } })).at(-1),
+        `server false ${words}`,
+      );
   });
 
   it("one tip at most, above the task, with its close button", () => {
@@ -784,7 +802,7 @@ describe("lab html: My tries", () => {
     assert.doesNotMatch(out, /restore|data-type="back"/);
   });
 
-  it("while comparing, that row is open, and the way back is above the task", () => {
+  it("while comparing, that row is open, with the way back in it", () => {
     const over = {
       viewing: 2,
       compare: { with: "try" as const, sides: true },
@@ -796,7 +814,9 @@ describe("lab html: My tries", () => {
       textOf(button(looked, 'data-type="restore" data-n="2"')),
       "Use this code again",
     );
-    assert.doesNotMatch(looked, /data-type="(compare|back)"/);
+    assert.doesNotMatch(looked, /data-type="compare"/);
+    assert.match(looked, /data-type="back"/);
+    assert.doesNotMatch(one(out, 3), /data-type="back"/);
     assert.doesNotMatch(one(out, 3), /data-type="restore"/);
     // Back at the code, the same row can show the two together again.
     assert.match(one(tries({ viewing: 2 }), 2), /data-type="compare"/);
@@ -819,38 +839,120 @@ describe("lab html: My tries", () => {
 });
 
 describe("lab html: looking at the answer or an old try", () => {
-  const bar = (compare?: LabModel["compare"]) => {
-    const out = html({ compare, tip: { id: "run", text: "Press Run." } });
-    return out.slice(0, out.indexOf('id="stack"'));
-  };
-  it("always has a way back to the code, and the other view", () => {
-    for (const what of ["answer", "try"] as const) {
-      const sides = bar({ with: what, sides: true });
-      assert.equal(
-        textOf(button(sides, 'data-type="back"')),
-        "Back to my code",
-      );
-      assert.equal(
-        textOf(button(sides, 'data-type="sides"')),
-        "Show in one view",
-      );
-      assert.match(sides, /on the left\.[^]*on the right\./);
-      const one = bar({ with: what, sides: false });
-      assert.equal(
-        textOf(button(one, 'data-type="sides"')),
-        "Show side by side",
-      );
-      assert.match(one, /Red lines are[^]*Green lines are/);
-      // One thing at a time: the tip waits.
-      assert.doesNotMatch(sides, /tipClose/);
-    }
+  const ready = { hints: [], answer: { state: "ready" as const } };
+  const help = (compare?: LabModel["compare"]) =>
+    pane(html({ compare, help: ready }), "help");
+
+  it("the answer's own place has the way back and the other view", () => {
+    const sides = help({ with: "answer", sides: true });
+    assert.equal(textOf(button(sides, 'data-type="back"')), "Back to my code");
+    assert.equal(
+      textOf(button(sides, 'data-type="sides"')),
+      "Show in one view",
+    );
+    assert.match(sides, /on the left\.[^]*on the right\./);
+    // It takes over from the button that opened it.
+    assert.doesNotMatch(sides, /data-type="answer"/);
+    const one = help({ with: "answer", sides: false });
+    assert.equal(textOf(button(one, 'data-type="sides"')), "Show side by side");
+    assert.match(one, /Red lines are[^]*Green lines are/);
+    assert.match(help(), /data-type="answer"/);
+    assert.doesNotMatch(help(), /data-type="(back|sides)"/);
   });
-  it("says nothing while the learner's own code is on screen", () => {
-    assert.doesNotMatch(bar(), /data-type="(back|sides)"/);
+
+  it("nothing above the tabs changes; the tab with the way back is marked", () => {
+    const top = (compare?: LabModel["compare"]) => {
+      const out = html({ compare, help: ready });
+      return out.slice(0, out.indexOf('class="tabs"'));
+    };
+    for (const what of ["answer", "try"] as const)
+      assert.equal(top({ with: what, sides: true }), top());
+    const marked = (what: "answer" | "try") =>
+      /data-tab="(\w+)"[^>]*class="marked"/.exec(
+        html({ compare: { with: what, sides: true }, help: ready }),
+      )?.[1];
+    assert.equal(marked("answer"), "help");
+    assert.equal(marked("try"), "tries");
+    assert.doesNotMatch(html(), /class="marked"/);
+  });
+
+  it("an old try left open by a reload still has a way back", () => {
+    const out = pane(html({ compare: { with: "try", sides: true } }), "tries");
+    assert.match(out, /data-type="back"/);
   });
 });
 
-describe("lab html: Try it", () => {
+describe("lab html: Try it without a web server", () => {
+  const tried = (over: Partial<NonNullable<LabModel["request"]>>) =>
+    pane(html({ request: { ...idleRequest, ...over } }), "server");
+  const call = { kind: "call", example: "f(1)" } as const;
+
+  it("a function's request has the two kinds and the address, and a body only when the lab sends one", () => {
+    const lab = {
+      kind: "request",
+      fn: "f",
+      key: "path",
+      method: "GET",
+      path: "/",
+      body: false,
+    } as const;
+    const out = tried({ lab, path: "/health" });
+    assert.match(out, /Address<input[^>]*id="path" value="\/health"/);
+    assert.match(out, /data-method="POST"/);
+    assert.doesNotMatch(out, /id="body"|Stop server/);
+    assert.match(tried({ lab: { ...lab, body: true } }), /id="body"/);
+    assert.equal(textOf(button(out, 'id="send"')), "Send");
+  });
+
+  it("code to run is a box with the example, a command is one line", () => {
+    const out = tried({ lab: call, text: 'f("<b>")' });
+    assert.match(
+      out,
+      /<textarea[^>]*id="code"[^>]*>f\(&quot;&lt;b&gt;&quot;\)<\/textarea>/,
+    );
+    assert.equal(textOf(button(out, 'id="send"')), "Try it");
+    assert.match(
+      tried({
+        lab: { kind: "program", example: "" },
+        text: 'node index.js "a"',
+      }),
+      /<input[^>]*id="code" value="node index\.js &quot;a&quot;"/,
+    );
+    assert.match(
+      button(tried({ lab: call, busy: true }), 'id="send"'),
+      /disabled[^]*Running…/,
+    );
+  });
+
+  it("shows what came back: the status by name, the value, what was printed, or the mistake", () => {
+    const good = tried({
+      lab: call,
+      result: {
+        ok: true,
+        words: "Your code returned",
+        status: 404,
+        value: '"<x>"',
+        printed: "hi",
+      },
+    });
+    assert.match(good, /<h3>Your code returned<\/h3>/);
+    assert.match(good, /<b class="now">404 Not Found<\/b>/);
+    assert.match(good, /id="reply">[^]*&lt;x&gt;/);
+    assert.match(good, /hi/);
+    const bad = tried({
+      lab: call,
+      result: {
+        ok: false,
+        words: "Your code stopped with an error",
+        value: "x",
+      },
+    });
+    assert.match(bad, /<svg[^]*Your code stopped with an error/);
+    assert.match(bad, /data-reply="Your code stopped with an error"/);
+  });
+});
+
+describe("lab html: Try it with a web server", () => {
   const server = (
     over: Partial<NonNullable<LabModel["request"]>> = {},
   ): string =>

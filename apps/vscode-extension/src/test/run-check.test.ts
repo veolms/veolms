@@ -108,6 +108,7 @@ function setup(
   const runs: Array<{ signal?: AbortSignal }> = [];
   const inputs: any[] = [];
   const some: any[] = [];
+  const whole: any[] = [];
   const interrupts: Array<() => void> = [];
   const gets: string[] = [];
   const timers: Array<() => void> = [];
@@ -260,7 +261,8 @@ function setup(
     },
     clearResult: () => void cleared++,
     freePort: async () => 4567,
-    someChecked: (run: unknown) => void some.push(run),
+    checked: (run: unknown, picked: boolean) =>
+      void (picked ? some : whole).push(run),
     runChecks: async (input: unknown, o: any) => {
       calls.push("checks");
       inputs.push(input);
@@ -287,6 +289,7 @@ function setup(
     runs,
     inputs,
     some,
+    whole,
     bar,
     interrupts,
     gets,
@@ -319,6 +322,31 @@ describe("only the checks that were picked", () => {
       t.some.map((r) => r.results.map((x: CheckResult) => x.id)),
       [["b"]],
     );
+  });
+
+  it("starts at once: the saved checks and the files here, nothing asked of the site", async () => {
+    const t = setup({ results: [[result("a", true)], [result("a", true)]] });
+    const rc = createRunCheck(t.deps);
+    await rc.runSome(lab("function"), "/f", ["a"]); // the first one saves the checks
+    const before = t.gets.length;
+    const here: unknown[] = [];
+    const { readFiles } = t.deps as any;
+    (t.deps as any).readFiles = (...args: unknown[]) => {
+      here.push(args[2]);
+      return readFiles(...args);
+    };
+    await rc.runSome(lab("function"), "/f", ["a"]);
+    assert.equal(t.gets.length, before);
+    assert.deepEqual(here, [true]);
+  });
+
+  it("takes the last whole run's word off the status bar", async () => {
+    const t = setup({ results: [[result("a", true)], [result("a", false)]] });
+    const rc = createRunCheck(t.deps);
+    await rc.run(lab("function"), "/f");
+    t.calls.length = 0;
+    await rc.runSome(lab("function"), "/f", ["a"]);
+    assert.ok(t.calls.includes("hide"));
   });
 
   it("does nothing while the whole lab is being checked", async () => {
@@ -391,6 +419,20 @@ describe("run & check", () => {
         kind === "node" ? "Hello from my server" : undefined,
       );
     }
+  });
+
+  it("the Testing list has the results before the site has answered", async () => {
+    const t = setup({ results: [[result("a", true)]] });
+    let listed = 0;
+    const { api } = t.deps as any;
+    const { post } = api;
+    api.post = async (...args: unknown[]) => {
+      listed = t.whole.length;
+      return post(...args);
+    };
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    assert.equal(t.whole.length, 1);
+    if (t.posts.length) assert.equal(listed, 1);
   });
 
   it("saves dirty lab files before running", async () => {

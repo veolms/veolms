@@ -25,7 +25,7 @@ const post=m=>vs.postMessage(m);
 const q=i=>document.getElementById(i);
 const one=s=>app.querySelector(s);
 const all=s=>[...app.querySelectorAll(s)];
-const BOXES=["askText","path","body"];
+const BOXES=["askText","path","body","code"];
 // The button that is to have the keyboard back once it can be pressed again.
 let waiting=null,drag=null;
 const keep=()=>all("[data-pane]").forEach(p=>{if(!p.hidden)now.scroll[p.dataset.pane]=p.scrollTop});
@@ -76,7 +76,7 @@ const typed=at&&BOXES.includes(at.id)?{id:at.id,value:at.value,from:at.selection
 const want=at?keyOf(at):has?waiting:null;
 const drawn=same&&!!one("#stack"),asking=!!q("askText");
 // These scroll by themselves, and are made anew too.
-const scrolled=same?["stack","askPage","askText","body","reply"].map(i=>q(i)).filter(Boolean).map(el=>[el.id,el.scrollTop,el.id==="reply"?el.textContent:"",el.style.height]):[];
+const scrolled=same?["stack","askPage","askText","body","code","reply"].map(i=>q(i)).filter(Boolean).map(el=>[el.id,el.scrollTop,el.id==="reply"?el.textContent:"",el.style.height]):[];
 if(same)keep();else save({lab,tab:"task",open:[],scroll:{},run:"",say:"",reply:""});
 app.innerHTML=html;
 // A box dragged taller stays so; set before anything is scrolled by its size.
@@ -108,7 +108,12 @@ if(reply!==now.reply){said.textContent=reply;const r=q("reply");if(reply&&r)r.sc
 save(onLab?{run,say,reply}:{});
 }
 const toTask=()=>{keep();now.tab="task";now.scroll.results=0;show();save({})};
-const input=()=>({method:one('[data-method][aria-pressed="true"]').dataset.method,path:q("path").value,body:q("body").value});
+// Which boxes there are depends on the lab.
+const input=()=>{
+const way=one('[data-method][aria-pressed="true"]'),code=q("code");
+const i={method:way?way.dataset.method:"GET",path:q("path")?q("path").value:"/",body:q("body")?q("body").value:""};
+return code?Object.assign(i,{text:code.value}):i;
+};
 const send=()=>{
 const b=q("send");if(!b||b.disabled)return;
 const i=input();i.path=i.path.trim();
@@ -135,7 +140,7 @@ const d=b.dataset;
 if(b.id==="send")send();
 else if(d.method){
 all("[data-method]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
-q("body").parentElement.hidden=d.method!=="POST";
+if(q("body"))q("body").parentElement.hidden=d.method!=="POST";
 post({type:"draft",input:input()});
 }
 else if(d.tab){
@@ -157,7 +162,7 @@ document.addEventListener("input",e=>{
 const id=e.target.id;
 if(id==="askText")post({type:"askText",text:e.target.value});
 else if(id==="askCode")post({type:"askCode",on:e.target.checked});
-else if(id==="path"||id==="body")post({type:"draft",input:input()});
+else if(id==="path"||id==="body"||id==="code")post({type:"draft",input:input()});
 });
 document.addEventListener("keydown",e=>{
 const t=e.target,mod=e.ctrlKey||e.metaKey;
@@ -166,7 +171,7 @@ if(e.key!=="Enter")return;
 // Ctrl+Enter in a box must not reach VS Code, where it would run the check.
 const stop=()=>{e.preventDefault();e.stopPropagation()};
 if(t.id==="askText"){if(mod){stop();if(!t.readOnly)post({type:"askSend"})}return}
-if(t.id==="path"||(mod&&(t.id==="body"||t.dataset.method))){stop();send();return}
+if(t.id==="path"||(t.id==="code"&&t.tagName==="INPUT")||(mod&&(t.id==="body"||t.id==="code"||t.dataset.method))){stop();send();return}
 const r=q("run");
 if(!mod||!r||r.disabled)return;
 stop();if(!busy(r))return;

@@ -1,5 +1,7 @@
 import { join } from "node:path";
 
+import { folderOf } from "./lab-run.ts";
+
 import type { CheckResult } from "@veolms/code-checker";
 
 import { checkRow, plainWords, type CheckRow } from "./check-rows.ts";
@@ -24,7 +26,8 @@ export interface Outcome {
 
 /** The editor side, so the logic runs without vscode: Testing view items and results. */
 export interface MarksPort {
-  items(items: MarkItem[]): void;
+  /** `blank`: with no marks, also where the same checks had some. */
+  items(items: MarkItem[], blank: boolean): void;
   finish(outcomes: Outcome[]): void;
 }
 
@@ -53,7 +56,43 @@ function noteText(r: CheckResult, row: CheckRow): string {
 
 export function createCheckMarks(port: MarksPort) {
   let entryFile: string | undefined;
+  /** What the list holds now. */
+  let shown: { lab: string; folder: string; items: MarkItem[] } | undefined;
+  /** Some check has a mark. */
+  let marked = false;
+  const nameOf = (folder: string, ids: string[]) =>
+    [folder, ...ids.toSorted()].join("\n");
   return {
+    /** A lab was opened: its checks are listed, not run yet. A list that is up already keeps its marks. */
+    listed(lab: {
+      folder: string;
+      entry: string;
+      checks: { id: string; name: string }[];
+    }): void {
+      const { folder } = lab;
+      const name = nameOf(
+        folder,
+        lab.checks.map((c) => c.id),
+      );
+      if (shown?.lab === name) return;
+      entryFile = join(folder, lab.entry);
+      const file = entryFile;
+      const items = lab.checks.map((c) => ({
+        id: c.id,
+        label: c.name,
+        file,
+        line: 0,
+      }));
+      shown = { lab: name, folder, items };
+      marked = false;
+      port.items(items, true);
+    },
+    /** The code changed: a mark for the code as it was would be read as one for the code as it is. */
+    edited(file: string): void {
+      if (!marked || !shown || !folderOf(file, [shown.folder])) return;
+      marked = false;
+      port.items(shown.items, true);
+    },
     /** The entry file of the lab that owns the items, for the Testing view's run button. */
     entryFile: () => entryFile,
     /** `some`: only these checks were run, so the list keeps the others. */
@@ -81,7 +120,18 @@ export function createCheckMarks(port: MarksPort) {
           line,
         });
       }
-      if (!some) port.items(items);
+      marked = true;
+      if (!some) {
+        shown = {
+          lab: nameOf(
+            run.folder,
+            items.map((i) => i.id),
+          ),
+          folder: run.folder,
+          items,
+        };
+        port.items(items, false);
+      }
       port.finish(outcomes);
     },
   };

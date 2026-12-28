@@ -1,9 +1,17 @@
 import type { MyServer } from "./my-server.ts";
 import { sendFor, type RequestInput } from "./request-box.ts";
 import type { LabModel } from "./lab-html.ts";
+import type { TryKind } from "./try-example.ts";
+import type { TryResult } from "./try-run.ts";
 
 export const REFUSED =
   "Only a path on your own server can be sent, like /users, with a body under 20,000 characters.";
+
+const TOO_LONG: TryResult = {
+  ok: false,
+  words: "That is too much to try at once",
+  note: "Keep it under 20,000 characters, and an address starts with /.",
+};
 
 const whyStopped = (printed = ""): string[] =>
   printed
@@ -23,6 +31,8 @@ type ServerLab = {
 type Entry = RequestInput & {
   open?: boolean;
   reply?: string[];
+  /** What a try with no web server gave. */
+  result?: TryResult;
   busy?: boolean;
 };
 
@@ -41,8 +51,14 @@ export function createRequestSession(deps: {
   let generation = 0;
   // After an account change the page on screen is the old account's: what it still sends (the typing debounce) is dropped until the box is drawn again.
   let stale = false;
-  const entry = (k: string): Entry =>
-    entries.get(k) ?? { method: "GET", path: "/", body: "" };
+  /** With nothing typed yet, the example the lab's checks give. */
+  const entry = (k: string, lab?: TryKind): Entry =>
+    entries.get(k) ?? {
+      method: lab?.kind === "request" ? lab.method : "GET",
+      path: lab?.kind === "request" ? lab.path : "/",
+      body: "",
+      ...(lab && "example" in lab && { text: lab.example }),
+    };
   const put = (k: string, e: Entry) => void entries.set(k, e);
   // Bumped by everything that stops the server: a send still waiting for it gives up.
   let stops = 0;
@@ -69,13 +85,15 @@ export function createRequestSession(deps: {
 
   return {
     /** What the strip draws for this lab (the server fields only when it is this lab's). */
-    view(labKey: string, node: boolean): NonNullable<LabModel["request"]> {
+    view(labKey: string, lab: TryKind): NonNullable<LabModel["request"]> {
       stale = false;
-      const e = entry(labKey);
+      const e = entry(labKey, lab);
+      if (lab.kind !== "server") return { ...e, lab, running: false };
       const st = deps.server.state();
-      const mine = node && st.running && st.labKey === labKey;
+      const mine = st.running && st.labKey === labKey;
       return {
         ...e,
+        lab,
         running: mine,
         ...(mine ? { listening: st.listening, port: st.port } : {}),
         note: st.note,
@@ -148,6 +166,30 @@ export function createRequestSession(deps: {
           ]);
       }
       done(reply);
+    },
+    /** A try in a lab with no web server; `run` saves the files and runs it. */
+    async tryIt(
+      labKey: string,
+      input: RequestInput | undefined,
+      run: (input: RequestInput) => Promise<TryResult>,
+    ) {
+      const e = entry(labKey);
+      if (e.busy) return;
+      if (!input) {
+        put(labKey, { ...e, result: TOO_LONG });
+        return deps.changed();
+      }
+      const mine = generation;
+      put(labKey, { ...e, ...input, result: undefined, busy: true });
+      deps.changed();
+      const result = await run(input).catch((error: Error): TryResult => ({
+        ok: false,
+        words: "Your code could not be started",
+        note: error.message,
+      }));
+      if (mine !== generation) return;
+      put(labKey, { ...entry(labKey), result, busy: false });
+      deps.changed();
     },
     check: () => {
       stopped();

@@ -17,6 +17,53 @@ describe("task html", () => {
     );
   });
 
+  it("each line of a paragraph that says one thing stands alone", () => {
+    assert.match(
+      taskHtml("First idea.\nSecond idea."),
+      /<p>First idea\.<\/p><p>Second idea\.<\/p>/,
+    );
+  });
+
+  it('"A returns X, B returns Y, and anything else returns Z" is a row for each', () => {
+    const out = taskHtml(
+      '`handle(req)` returns a response:\n`GET` `/` returns `{ status: 200, body: "Hi, you" }`, `POST` `/login` returns `200`,\nand anything else returns `404`.',
+    );
+    assert.match(
+      out,
+      /<p><code>handle\(req\)<\/code> returns a response:<\/p>/,
+    );
+    assert.deepEqual(
+      [...out.matchAll(/<th scope="row">(.*?)<\/th><td>(.*?)<\/td>/g)].map(
+        (m) => m.slice(1).join(" "),
+      ),
+      [
+        "<code>GET /</code> <code>{ status: 200, body: &quot;Hi, you&quot; }</code>",
+        "<code>POST /login</code> <code>200</code>",
+        "Anything else <code>404</code>",
+      ],
+    );
+    assert.match(out, /<th scope="col">Returns<\/th>/);
+    // Different words stay in their own rows.
+    assert.match(
+      taskHtml("`a` returns `1`, `b` prints `2`, and `c` gives `3`."),
+      /<td>prints <code>2<\/code><\/td>/,
+    );
+    // One that does not fit leaves the sentence as it was written.
+    assert.doesNotMatch(
+      taskHtml("`a` returns `1`, `b` is odd, and `c` returns `3`."),
+      /<table/,
+    );
+  });
+
+  it('"Fix two things." makes the two sentences after it a numbered list', () => {
+    assert.match(
+      taskHtml("It works. Fix two things.\nAn `a.b` gets 1. A `c` gets 2."),
+      /<ol><li>An <code>a\.b<\/code> gets 1\.<\/li><li>A <code>c<\/code> gets 2\.<\/li><\/ol>/,
+    );
+    // The count does not fit: nothing is guessed.
+    assert.doesNotMatch(taskHtml("Fix two things.\nOnly one here."), /<ol/);
+  });
+
   it("a list stays a list, numbered or not", () => {
     assert.match(
       taskHtml("Do this:\n- first\n  and more\n- second"),
@@ -112,7 +159,7 @@ describe("task html", () => {
     assert.doesNotMatch(taskHtml("```\n![x](y.png)\n| a |\n|---|\n```"), whole);
     const picture = taskHtml("Look:\n![The flow](https://x.dev/a.png)");
     assert.match(picture, whole);
-    assert.match(picture, /Look: The flow/);
+    assert.match(picture, /<p>Look:<\/p><p>The flow<\/p>/);
     assert.doesNotMatch(picture, /x\.dev/);
     assert.match(taskHtml('<img src="a.png">'), whole);
     const table = taskHtml("| a | b |\n|---|---|\n| 1 | 2 |");

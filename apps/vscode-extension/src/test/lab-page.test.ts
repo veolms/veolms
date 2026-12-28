@@ -295,6 +295,7 @@ const finished = (
   }) as LabModel["state"];
 const running = { phase: "running", done: 0, total: 5 } as const;
 const request = {
+  lab: { kind: "server" } as const,
   running: true,
   listening: true,
   port: 4000,
@@ -728,6 +729,43 @@ describe("lab page: presses", () => {
       });
       assert.deepEqual(parseLabMessage(sent, [], 0), { type: "refused" });
     }
+  });
+
+  it("Try it posts the code, by its button or Ctrl+Enter; Enter is a new line", () => {
+    const p = page();
+    const call = {
+      lab: { kind: "call", example: "f(1)" } as const,
+      running: false,
+      method: "GET" as const,
+      path: "/",
+      body: "",
+      text: "f(1)",
+    };
+    const sent = (text: string) => ({
+      type: "send",
+      input: { method: "GET", path: "/", body: "", text },
+    });
+    p.draw({ request: call });
+    p.click("#send");
+    p.type("#code", "f(2)");
+    p.key(p.$("#code"), { key: "Enter" });
+    p.key(p.$("#code"), { key: "Enter", ctrlKey: true });
+    assert.deepEqual(p.posted(), [
+      sent("f(1)"),
+      { ...sent("f(2)"), type: "draft" },
+      sent("f(2)"),
+    ]);
+    // A command is one line: Enter runs it.
+    const q = page();
+    q.draw({
+      request: {
+        ...call,
+        lab: { kind: "program", example: "node index.js" },
+        text: "node index.js",
+      },
+    });
+    q.key(q.$("#code"), { key: "Enter" });
+    assert.deepEqual(q.posted(), [sent("node index.js")]);
   });
 
   it("changing the method shows or hides what to send, and is kept", () => {

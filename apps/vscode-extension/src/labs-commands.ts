@@ -10,7 +10,11 @@ import { courseFolder, labLocations } from "./lab-layout.ts";
 import type { LastOpened } from "./last-opened.ts";
 import { reason, type createLabSetup } from "./lab-setup.ts";
 import { isFor, readLabState } from "./lab-state.ts";
-import { createLabReader, LabFilesError } from "./lab-read.ts";
+import {
+  createLabReader,
+  LabFilesError,
+  type LabReaderDeps,
+} from "./lab-read.ts";
 import { createLabSync } from "./lab-sync.ts";
 import { createActiveTime } from "./active-time.ts";
 import { createKnownLabFolders } from "./known-folders.ts";
@@ -643,11 +647,13 @@ export function createLabs(deps: LabsDeps) {
     saveFiles: (folder) => saveDirty(folder),
     // The site may be down: the files on disk run, and the attempt waits to be sent.
     // The folder is the one being run: found without asking who is signed in.
-    readFiles: async (folder, state) =>
+    readFiles: async (folder, state, here) =>
       (
-        await readerFor(async () => folder).read(state.assignmentId, {
-          allowOffline: true,
-        })
+        await readerFor(
+          async () => folder,
+          // What the site has is not asked for: as when it is down.
+          here ? async () => "offline" : undefined,
+        ).read(state.assignmentId, { allowOffline: true })
       ).files,
     nodePath: () => nodeAt(currentEntry),
   });
@@ -661,7 +667,11 @@ export function createLabs(deps: LabsDeps) {
     try {
       const args = await labArgsFor(arg);
       if (!args) return;
-      const lab = await prepareLab(args).catch(async (error) => {
+      const some = Array.isArray(picked) ? (picked as string[]) : undefined;
+      // One check is run on what is here already: nothing to fetch, so it starts at once.
+      const here = some && (await folderOfLab(args.site, args.assignmentId));
+      const ready = here ? Promise.resolve({ folder: here }) : prepareLab(args);
+      const lab = await ready.catch(async (error) => {
         // The course outline is not in memory and the site is down, or nobody is signed in (401):
         // a lab already on disk still runs (it is never sent signed out). A 403 or 404 stays a stop.
         const down =
@@ -684,8 +694,7 @@ export function createLabs(deps: LabsDeps) {
       // The attempt counts for whoever is signed in, so the folder must be theirs.
       if (!isFor(state, await deps.who?.(state.site)))
         return showInfo("You switched accounts. Press the button again.");
-      if (Array.isArray(picked))
-        await runCheckNow.runSome(state, lab.folder, picked);
+      if (some) await runCheckNow.runSome(state, lab.folder, some);
       else await runCheckNow.run(state, lab.folder);
     } catch (error) {
       if (error instanceof LabFilesError) showError(error.message);
@@ -787,10 +796,11 @@ export function createLabs(deps: LabsDeps) {
 
   const readerFor = (
     folderOf: (assignmentId: string) => Promise<string | undefined>,
+    check: LabReaderDeps["check"] = (folder, opts) => sync.check(folder, opts),
   ) =>
     createLabReader({
       folderOf,
-      check: (folder, opts) => sync.check(folder, opts),
+      check,
       saveDirty,
       flush: (folder) => sync.flush(folder),
     });
@@ -806,6 +816,8 @@ export function createLabs(deps: LabsDeps) {
     makeFolder,
     runFile,
     runCheck,
+    /** Stops the check that is running. */
+    haltCheck: runCheckNow.halt,
     onCheckState: runCheckNow.onState,
     /** Seals and sends the attempts that are waiting; first rebuilds any that a reload lost the sealed copy of, found by the store's index, not by opening folders. Never throws. */
     flushAttempts: async () => {

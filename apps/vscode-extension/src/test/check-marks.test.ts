@@ -18,9 +18,13 @@ function setup() {
   const calls = {
     items: [] as Parameters<MarksPort["items"]>[0][],
     finish: [] as Parameters<MarksPort["finish"]>[0][],
+    blank: [] as boolean[],
   };
   const port: MarksPort = {
-    items: (i) => void calls.items.push(i),
+    items: (i, blank) => {
+      calls.items.push(i);
+      calls.blank.push(blank);
+    },
     finish: (o) => void calls.finish.push(o),
   };
   const marks = createCheckMarks(port);
@@ -39,6 +43,60 @@ function setup() {
     });
   return { calls, marks, finished };
 }
+
+describe("the list before and between runs", () => {
+  const checks = [
+    { id: "a", name: "A" },
+    { id: "b", name: "B" },
+  ];
+  const lab = { folder, entry: "server.js", checks };
+
+  it("has the checks as soon as the lab is open, once", () => {
+    const { calls, marks } = setup();
+    marks.listed(lab);
+    marks.listed(lab);
+    assert.deepEqual(
+      calls.items.map((i) => i.map((x) => x.label)),
+      [["A", "B"]],
+    );
+    assert.equal(marks.entryFile(), join(folder, "server.js"));
+    marks.listed({ ...lab, folder: join("other") });
+    assert.equal(calls.items.length, 2);
+  });
+
+  it("an edit of the lab's code clears the marks, once; other files do not", () => {
+    const { calls, marks, finished } = setup();
+    marks.listed(lab);
+    marks.edited(join(folder, "server.js")); // nothing ran yet
+    assert.equal(calls.items.length, 1);
+    finished([{ id: "a" }, { id: "b" }]);
+    marks.edited(join("elsewhere", "x.js"));
+    assert.deepEqual(calls.blank, [true, false]);
+    marks.edited(join(folder, "server.js"));
+    marks.edited(join(folder, "server.js"));
+    assert.deepEqual(calls.blank, [true, false, true]);
+    // The same checks, listed again on a redraw, keep what they have.
+    marks.listed(lab);
+    assert.equal(calls.items.length, 3);
+  });
+
+  it("after one check ran alone, an edit clears that one too", () => {
+    const { calls, marks } = setup();
+    marks.listed(lab);
+    marks.finished(
+      {
+        folder,
+        entry: "server.js",
+        files: ["server.js"],
+        showHiddenInputs: false,
+        results: [r({ id: "b" })] as never,
+      },
+      true,
+    );
+    marks.edited(join(folder, "server.js"));
+    assert.deepEqual(calls.blank, [true, true]);
+  });
+});
 
 describe("createCheckMarks", () => {
   it("one item per check", () => {

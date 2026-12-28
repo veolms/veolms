@@ -6,6 +6,8 @@
  * open the neighbours.
  */
 
+import { STATUS_CODES } from "node:http";
+
 import type { Attempt, AttemptStatus } from "./attempts.ts";
 import {
   checkRow,
@@ -22,6 +24,8 @@ import { escapeHtml as esc, svg } from "./panel-chrome.ts";
 import { changedLines } from "./pretty.ts";
 import type { RunState } from "./run-check.ts";
 import { taskHtml } from "./task-html.ts";
+import type { TryKind } from "./try-example.ts";
+import type { TryResult } from "./try-run.ts";
 
 export type LabModel = {
   title: string;
@@ -68,8 +72,9 @@ export type LabModel = {
     error?: string;
     posted?: { threadId: string };
   };
-  /** "Try it", only for a lab that is a web server: the learner's own server and what they typed. */
+  /** "Try it": what the learner typed and what came back. The server's fields are for a lab that is one. */
   request?: {
+    lab: TryKind;
     running: boolean;
     listening?: boolean;
     port?: number;
@@ -80,6 +85,9 @@ export type LabModel = {
     open?: boolean;
     /** Plain lines of the server's reply: shown escaped and cut. */
     reply?: string[];
+    /** The code or the command to try, and what a try without a web server gave. */
+    text?: string;
+    result?: TryResult;
     busy?: boolean;
   };
   /** The editor shows the learner's code beside the answer or an old try, side by side or in one view. */
@@ -237,36 +245,39 @@ const tip = (m: LabModel) =>
     ? `<div class="tip">${svg("bulb", 22, "now")}<p>${esc(m.tip.text)}</p>${iconButton('data-type="tipClose"', "Close this tip", svg("close", 18))}</div>`
     : "";
 
-/** What the editor is showing, how else to see it, and the way back to the code. */
-function compareBar(c: NonNullable<LabModel["compare"]>): string {
+const lockedRow = (words: string) =>
+  `<div class="locked">${svg("lock", 24)}<span>${esc(words)}</span></div>`;
+
+const acts = (buttons: string) => `<div class="acts">${buttons}</div>`;
+
+/** What the editor shows beside the code: the way back, the other way to see it, and which side is which. */
+const besideCode = (c: NonNullable<LabModel["compare"]>, first = "") => {
   const answer = c.with === "answer";
   const where = c.sides
     ? answer
       ? "Your code is on the left. The answer is on the right."
       : "Your old try is on the left. Your code now is on the right."
     : answer
-      ? "Red lines are yours. Green lines are the answer's. Go back to your code to change it."
+      ? "Red lines are yours. Green lines are the answer's."
       : "Red lines are from your old try. Green lines are your code now.";
-  return `<div class="tip seeing"><p><b>${answer ? "You are looking at the answer" : "You are looking at an old try"}</b><span>${esc(where)}</span></p>${acts(press('data-type="back"', "btn white", "Back to my code") + press('data-type="sides"', "btn", c.sides ? "Show in one view" : "Show side by side"))}</div>`;
-}
-
-const lockedRow = (words: string) =>
-  `<div class="locked">${svg("lock", 24)}<span>${esc(words)}</span></div>`;
-
-const acts = (buttons: string) => `<div class="acts">${buttons}</div>`;
+  return `${acts(first + press('data-type="back"', first ? "btn" : "btn white", `${svg("left", 18)}<span>Back to my code</span>`) + press('data-type="sides"', "btn", c.sides ? "Show in one view" : "Show side by side"))}<p class="sec">${where}</p>`;
+};
 
 /** The answer, as its state has it today. After a pass only what can be pressed is shown. */
 function answerRow(m: LabModel): string {
   const a = m.help?.answer;
   const won = passed(m);
+  // The same place and size as the button it takes over from: nothing moves.
+  if (m.compare?.with === "answer")
+    return `<div class="card">${besideCode(m.compare)}</div>`;
   if (a?.state === "ready")
-    return acts(
+    return `<div class="card">${acts(
       press(
         'data-type="answer"',
         "btn",
         `${svg("eye", 22, "lab-tone")}<span>${won ? "Compare with the answer" : "See the answer beside your code"}</span>`,
       ),
-    );
+    )}<p class="sec">It opens beside your code. Your code stays as it is.</p></div>`;
   if (won) return "";
   if (a?.state === "offline")
     return lockedRow("See the answer (needs the internet)");
@@ -351,27 +362,34 @@ function tryRow(m: LabModel, a: LabModel["attempts"][number]): string {
         })
         .join("");
   const open = m.viewing === a.n;
+  const again = open
+    ? press(
+        `data-type="restore" data-n="${a.n}"`,
+        "btn white",
+        "Use this code again",
+      )
+    : "";
   const ways =
-    (open
-      ? press(
-          `data-type="restore" data-n="${a.n}"`,
-          "btn white",
-          "Use this code again",
-        )
-      : "") +
-    // The way back is in the bar above while the two are on screen.
-    (open && m.compare?.with === "try"
-      ? ""
-      : press(
-          `data-type="compare" data-n="${a.n}"`,
-          "btn",
-          "Compare with my code",
-        ));
-  return `<div><button type="button" class="chk try" data-open="try-${a.n}" aria-expanded="${open}">${svg(mark, 24, mark)}<span><b>Try ${a.n}</b><small>${esc(words)}</small></span>${copy ? "" : `<em>${passed} of ${total} passed</em>`}${svg("right", 14, "caret")}</button><div class="more"${open ? "" : " hidden"}>${checks}${acts(ways)}</div></div>`;
+    open && m.compare?.with === "try"
+      ? besideCode(m.compare, again)
+      : acts(
+          again +
+            press(
+              `data-type="compare" data-n="${a.n}"`,
+              "btn",
+              "Compare with my code",
+            ),
+        );
+  return `<div><button type="button" class="chk try" data-open="try-${a.n}" aria-expanded="${open}">${svg(mark, 24, mark)}<span><b>Try ${a.n}</b><small>${esc(words)}</small></span>${copy ? "" : `<em>${passed} of ${total} passed</em>`}${svg("right", 14, "caret")}</button><div class="more"${open ? "" : " hidden"}>${checks}${ways}</div></div>`;
 }
 
 const triesPane = (m: LabModel) =>
   `<div class="col">${title("My tries")}${
+    // Still open from before a reload: no row is known to be the one.
+    m.compare?.with === "try" && !m.attempts.some((a) => a.n === m.viewing)
+      ? `<div class="card">${besideCode(m.compare)}</div>`
+      : ""
+  }${
     m.attempts.length
       ? `<div class="checks">${m.attempts.map((a) => tryRow(m, a)).join("")}</div>`
       : '<p class="sec">No tries yet. Press Run, and each try is kept here.</p>'
@@ -397,16 +415,70 @@ function replyPart(lines: string[]): string {
   return `<div class="card"><h3>Your server replied</h3><p class="status"><b class="${Number(code) < 400 ? "pass" : "now"}">${esc(`${code} ${name}`)}</b><span>${ms}</span></p><div class="out" id="reply">${valueLines(shown || "(an empty reply)")}</div></div>`;
 }
 
-/** "Try it": Send starts the server by itself, so there is no Start button. */
-function serverPane(r: LabModel["request"]): string {
+/** What a try gave, in a lab with no web server. */
+function resultPart(r: TryResult | undefined): string {
   if (!r) return "";
+  const { value = "" } = r;
+  const shown =
+    value.length > REPLY_SHOWN
+      ? `${value.slice(0, REPLY_SHOWN)}\n(Showing the first ${REPLY_SHOWN} characters.)`
+      : value;
+  const status =
+    r.status === undefined
+      ? ""
+      : `<p class="status"><b class="${r.status < 400 ? "pass" : "now"}">${esc(`${r.status} ${STATUS_CODES[r.status] ?? ""}`.trim())}</b></p>`;
+  const words = r.ok
+    ? `<h3>${esc(r.words)}</h3>`
+    : `<div class="name">${svg("fail", 26, "fail")}<span>${esc(r.words)}</span></div>`;
+  return `<div class="card">${words}${status}${value ? `<div class="out" id="reply">${valueLines(shown)}</div>` : ""}${r.note ? `<p>${esc(r.note)}</p>` : ""}${printedPart(r.printed)}</div>`;
+}
+
+/** The kind of request, the address and, where one is sent, the body. */
+function requestBoxes(
+  r: NonNullable<LabModel["request"]>,
+  address: string,
+  body: boolean,
+): string {
   const method = (name: string, does: string) =>
     `<button type="button" class="way" data-method="${name}" aria-pressed="${r.method === name}"><b>${name}</b><small>${does}</small></button>`;
+  return `<div class="ways" role="group" aria-label="Kind of request">${method("GET", "Ask for something")}${method("POST", "Send something")}</div><label class="f">${address}<input class="i" id="path" value="${esc(r.path)}" spellcheck="false" placeholder="/"></label>${body ? `<label class="f"${r.method === "POST" ? "" : " hidden"}>What to send with it<textarea class="i" id="body" rows="4" spellcheck="false" placeholder="{ &quot;name&quot;: &quot;Asha&quot; }">${esc(r.body)}</textarea></label>` : ""}`;
+}
+
+const NO_TRY = "This is only for you: it does not count as a try.";
+
+/** The learner's own code with their own values: a request, a call or a command, as the lab needs. */
+function tryPane(r: NonNullable<LabModel["request"]>): string {
+  const { lab, text = "" } = r;
+  const go = (icon: "send" | "play", words: string) =>
+    acts(
+      press(
+        `id="send"${r.busy ? " disabled" : ""}`,
+        "btn white",
+        `${svg(icon, 20)}<span>${r.busy ? "Running…" : words}</span>`,
+      ),
+    );
+  // Tall enough for the example, without pushing the button off the screen.
+  const rows = Math.min(10, Math.max(3, text.split("\n").length));
+  const boxes =
+    lab.kind === "request"
+      ? `${title("Send a request")}<p class="sec">Send your function any request and see what it returns. ${NO_TRY}</p>${requestBoxes(r, "Address", lab.body)}${go("send", "Send")}`
+      : lab.kind === "program"
+        ? `${title("Try your program")}<p class="sec">Type the command as you would in a terminal, and see what your program prints. ${NO_TRY}</p><label class="f">Command<input class="i" id="code" value="${esc(text)}" spellcheck="false"></label>${go("play", "Try it")}`
+        : `${title("Try your code")}<p class="sec">Change the values to your own and see what your code returns. ${NO_TRY}</p><label class="f">Code to run<textarea class="i" id="code" rows="${rows}" spellcheck="false">${esc(text)}</textarea></label>${go("play", "Try it")}`;
+  const { result } = r;
+  const said = result
+    ? `${result.words}${result.ok ? ` ${(result.value ?? "").slice(0, 200)}` : ""}`
+    : "";
+  return `<div class="col" data-reply="${esc(said)}">${boxes}${resultPart(result)}</div>`;
+}
+
+/** The learner's own web server: Send starts it by itself, so there is no Start button. */
+function serverPane(r: NonNullable<LabModel["request"]>): string {
   const [first = ""] = r.reply ?? [];
   const said = /^\d{3} /.test(first)
     ? `Your server replied ${first.split(" · ")[0]}`
     : first;
-  return `<div class="col" data-reply="${esc(said)}">${title("Try your server")}<p class="sec">Ask your server for something, like a browser does, and see what it sends back. This is only for you: it does not count as a try.</p><div class="ways" role="group" aria-label="Kind of request">${method("GET", "Ask for something")}${method("POST", "Send something")}</div><label class="f">Address on your server<input class="i" id="path" value="${esc(r.path)}" spellcheck="false" placeholder="/"></label><label class="f"${r.method === "POST" ? "" : " hidden"}>What to send with it<textarea class="i" id="body" rows="4" spellcheck="false" placeholder="{ &quot;name&quot;: &quot;Asha&quot; }">${esc(r.body)}</textarea></label>${acts(
+  return `<div class="col" data-reply="${esc(said)}">${title("Send a request")}<p class="sec">Ask your server for something, like a browser does, and see what it sends back. ${NO_TRY}</p>${requestBoxes(r, "Address on your server", true)}${acts(
     press(
       `id="send"${r.busy ? " disabled" : ""}`,
       "btn white",
@@ -418,21 +490,25 @@ function serverPane(r: LabModel["request"]): string {
 
 /** The task box: a tab for each pane, and the panes. */
 function tabs(m: LabModel): string {
+  const r = m.request;
+  // The tab with the way back is marked while the editor shows more than the learner's code.
+  const marked = m.compare && (m.compare.with === "answer" ? "help" : "tries");
   const list: [string, string, string][] = [
     ["task", "Task", taskHtml(m.task)],
     ["help", "Help", helpPane(m)],
     ["tries", "My tries", triesPane(m)],
-    ...(m.request
-      ? [
-          ["server", "Try it", serverPane(m.request)] as [
-            string,
-            string,
-            string,
-          ],
-        ]
-      : []),
   ];
-  return `<div class="tabs">${list.map(([tab, words]) => `<button type="button" data-tab="${tab}" aria-pressed="${tab === "task"}">${words}</button>`).join("")}</div>${list.map(([tab, , pane]) => `<div class="scroll" data-pane="${tab}"${tab === "task" ? "" : " hidden"}>${pane}</div>`).join("")}`;
+  if (r)
+    list.push(
+      r.lab.kind === "server"
+        ? ["server", "Send request", serverPane(r)]
+        : [
+            "server",
+            r.lab.kind === "request" ? "Send request" : "Try it",
+            tryPane(r),
+          ],
+    );
+  return `<div class="tabs">${list.map(([tab, words]) => `<button type="button" data-tab="${tab}" aria-pressed="${tab === "task"}"${tab === marked ? ` class="marked" title="${m.compare!.with === "answer" ? "The answer is open beside your code" : "An old try is open beside your code"}"` : ""}>${words}</button>`).join("")}</div>${list.map(([tab, , pane]) => `<div class="scroll" data-pane="${tab}"${tab === "task" ? "" : " hidden"}>${pane}</div>`).join("")}`;
 }
 
 const waiting = (names: string[]) =>
@@ -652,11 +728,10 @@ function runRow(m: LabModel): string {
 }
 
 export function labHtml(m: LabModel): string {
-  if (m.ask?.open)
-    return `${head(m)}${m.compare ? compareBar(m.compare) : ""}${askPage(m, m.ask)}`;
+  if (m.ask?.open) return `${head(m)}${askPage(m, m.ask)}`;
   // `ran` gives the results the bigger box.
   const { run, say } = news(m);
-  return `${head(m)}${m.compare ? compareBar(m.compare) : tip(m)}<div id="stack"${m.state.phase === "idle" ? "" : ' class="ran"'}><section class="box" id="top">${tabs(m)}</section><div class="sash" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the task and the results" aria-valuemin="20" aria-valuemax="80" data-sash="split"></div><div class="run">${runRow(m)}</div>${m.help?.note ? `<p class="note why">${esc(m.help.note)}</p>` : ""}<section class="box" id="low" aria-label="Results"><div class="scroll" data-pane="results" data-run="${esc(run)}" data-say="${esc(say)}">${results(m)}</div></section></div>`;
+  return `${head(m)}${tip(m)}<div id="stack"${m.state.phase === "idle" ? "" : ' class="ran"'}><section class="box" id="top">${tabs(m)}</section><div class="sash" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the task and the results" aria-valuemin="20" aria-valuemax="80" data-sash="split"></div><div class="run">${runRow(m)}</div>${m.help?.note ? `<p class="note why">${esc(m.help.note)}</p>` : ""}<section class="box" id="low" aria-label="Results"><div class="scroll" data-pane="results" data-run="${esc(run)}" data-say="${esc(say)}">${results(m)}</div></section></div>`;
 }
 
 export function emptyHtml(

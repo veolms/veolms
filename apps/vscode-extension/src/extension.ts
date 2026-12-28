@@ -433,15 +433,15 @@ async function start(
   const pageSide = createPageSide(labResults, checkLine.page);
   const suites = createSuiteStore(storageRoot);
   // The Testing view's top play button does what Ctrl+Enter does, for the lab that owns the items; one check's runs that check.
-  const markPort = createMarksPort((picked) => {
-    const entry = checkMarks.entryFile();
-    if (entry)
-      void vscode.commands.executeCommand(
-        id("runCheck"),
-        vscode.Uri.file(entry),
-        picked,
-      );
-  });
+  const markPort = createMarksPort(
+    (picked) => {
+      const entry = checkMarks.entryFile();
+      return entry
+        ? labsRef.labs!.runCheck(vscode.Uri.file(entry), picked)
+        : Promise.resolve();
+    },
+    () => labsRef.labs?.haltCheck(),
+  );
   const checkMarks = createCheckMarks(markPort);
   const stripRef: {
     refresh?(labKey: string): void;
@@ -546,7 +546,7 @@ async function start(
       nodePath: async () => "node",
       reveal: revealLab,
       beforeProgram: () => strip.beforeProgram(),
-      someChecked: (run) => checkMarks.finished(run, true),
+      checked: (run, some) => checkMarks.finished(run, some),
       streamLive,
       refreshStrip: (labKey) => stripRef.refresh?.(labKey),
       statusBar: runBar,
@@ -868,6 +868,8 @@ async function start(
     labFileContents: (lab) => readLabFiles(lab),
     openExternal: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
     server,
+    nodeFor,
+    listed: (lab) => checkMarks.listed(lab),
     tips,
     outline: (site, courseId, fresh) => model.outline(site, courseId, fresh),
     log: (line) => output.appendLine(line),
@@ -1127,16 +1129,9 @@ async function start(
     { dispose: () => terminal.dispose() },
     { dispose: () => quizTerminal.dispose() },
     markPort,
-    labs.onCheckState((e) => {
-      if (e.state.phase === "finished")
-        checkMarks.finished({
-          folder: e.state.folder,
-          entry: e.state.entry,
-          files: e.state.files,
-          entryLine: e.state.entryLine,
-          showHiddenInputs: e.state.showHiddenInputs,
-          results: e.state.report.results,
-        });
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.contentChanges.length && e.document.uri.scheme === "file")
+        checkMarks.edited(e.document.uri.fsPath);
     }),
     vscode.commands.registerCommand(id("runFile"), labs.runFile),
     vscode.commands.registerCommand(id("reload"), () => panel.reload()),

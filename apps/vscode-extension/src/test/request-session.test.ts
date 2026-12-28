@@ -34,6 +34,7 @@ function setup(state: MyServerState = { running: false }) {
     release: () => release?.(),
   };
 }
+const web = { kind: "server" } as const;
 const get = { method: "GET", path: "/", body: "" } as const;
 const running = { running: true, labKey: "A", port: 4000, listening: true };
 
@@ -58,16 +59,16 @@ describe("request session: the learner's server is stopped when", () => {
     t.s.draft("A", { ...get, path: "/mine" });
     t.s.accountChanged();
     assert.ok(t.calls.includes("stop"));
-    assert.equal(t.s.view("A", false).path, "/");
-    assert.equal(t.s.view("A", false).reply, undefined);
+    assert.equal(t.s.view("A", web).path, "/");
+    assert.equal(t.s.view("A", web).reply, undefined);
   });
   it("typing from the old account's page that arrives after the switch is dropped, until the box is drawn again", () => {
     const t = setup();
     t.s.accountChanged();
     t.s.draft("A", { ...get, path: "/secret-of-a" }, true);
-    assert.equal(t.s.view("A", true).path, "/");
+    assert.equal(t.s.view("A", web).path, "/");
     t.s.draft("A", { ...get, path: "/mine" });
-    assert.equal(t.s.view("A", true).path, "/mine");
+    assert.equal(t.s.view("A", web).path, "/mine");
   });
   it("a reply that comes after an account change is dropped", async () => {
     const t = setup(running);
@@ -75,7 +76,7 @@ describe("request session: the learner's server is stopped when", () => {
     t.s.accountChanged();
     t.release();
     await p;
-    assert.equal(t.s.view("A", false).reply, undefined);
+    assert.equal(t.s.view("A", web).reply, undefined);
   });
 });
 
@@ -84,17 +85,17 @@ describe("request session: sending", () => {
     const t = setup(running);
     await Promise.all([t.s.send("B", get), Promise.resolve()]);
     assert.equal(t.sent.length, 0);
-    assert.match(t.s.view("B", false).reply?.[0] ?? "", /Start your server/);
+    assert.match(t.s.view("B", web).reply?.[0] ?? "", /Start your server/);
   });
   it("goes to the port the runner chose, and keeps the reply", async () => {
     const t = setup(running);
     const p = t.s.send("A", get);
-    assert.equal(t.s.view("A", true).busy, true);
+    assert.equal(t.s.view("A", web).busy, true);
     t.release();
     await p;
     assert.equal(t.sent[0]![0], 4000);
-    assert.deepEqual(t.s.view("A", true).reply, ["200 OK · 1 ms", "hi"]);
-    assert.equal(t.s.view("A", true).busy, false);
+    assert.deepEqual(t.s.view("A", web).reply, ["200 OK · 1 ms", "hi"]);
+    assert.equal(t.s.view("A", web).busy, false);
   });
   it("ignores a second send while one is in flight", async () => {
     const t = setup(running);
@@ -107,7 +108,7 @@ describe("request session: sending", () => {
   it("says why when the request is not one we can send", async () => {
     const t = setup(running);
     await t.s.send("A", undefined);
-    assert.deepEqual(t.s.view("A", true).reply, [REFUSED]);
+    assert.deepEqual(t.s.view("A", web).reply, [REFUSED]);
     assert.equal(t.sent.length, 0);
   });
 });
@@ -115,12 +116,12 @@ describe("request session: sending", () => {
 describe("request session: what was typed", () => {
   it("is kept per lab with its open state, and open follows the server by default", () => {
     const t = setup();
-    assert.equal(t.s.view("A", false).open, undefined);
+    assert.equal(t.s.view("A", web).open, undefined);
     t.s.draft("A", { ...get, path: "/x" }, true);
     t.s.draft("B", get, false);
-    assert.equal(t.s.view("A", false).path, "/x");
-    assert.equal(t.s.view("A", false).open, true);
-    assert.equal(t.s.view("B", false).open, false);
+    assert.equal(t.s.view("A", web).path, "/x");
+    assert.equal(t.s.view("A", web).open, true);
+    assert.equal(t.s.view("B", web).open, false);
   });
 });
 
@@ -178,12 +179,12 @@ describe("request session: Send starts the server by itself", () => {
     await t.tick();
     assert.deepEqual(t.calls, ["save", "start A"]);
     assert.equal(t.sent.length, 0);
-    assert.equal(t.s.view("A", true).busy, true);
+    assert.equal(t.s.view("A", web).busy, true);
     t.up(running);
     await p;
     assert.deepEqual(t.sent, [[4000, get]]);
-    assert.deepEqual(t.s.view("A", true).reply, ["200 OK · 1 ms", "hi"]);
-    assert.equal(t.s.view("A", true).busy, false);
+    assert.deepEqual(t.s.view("A", web).reply, ["200 OK · 1 ms", "hi"]);
+    assert.equal(t.s.view("A", web).busy, false);
   });
 
   it("a server that is up is not started again while the code is unchanged", async () => {
@@ -229,7 +230,7 @@ describe("request session: Send starts the server by itself", () => {
     });
     await p;
     assert.equal(t.sent.length, 0);
-    const view = t.s.view("A", true);
+    const view = t.s.view("A", web);
     assert.equal(view.note, "Your server must listen on process.env.PORT");
     assert.deepEqual(view.reply, []);
     assert.equal(view.busy, false);
@@ -242,7 +243,7 @@ describe("request session: Send starts the server by itself", () => {
     t.up({ running: false, ended: "ReferenceError: x is not defined" });
     await p;
     assert.equal(t.sent.length, 0);
-    assert.deepEqual(t.s.view("A", true).reply, [
+    assert.deepEqual(t.s.view("A", web).reply, [
       "Your server stopped before it could answer. It said:",
       "ReferenceError: x is not defined",
     ]);
@@ -254,7 +255,7 @@ describe("request session: Send starts the server by itself", () => {
     await t.tick();
     t.up({ running: false, ended: "" });
     await p;
-    const reply = t.s.view("A", true).reply!;
+    const reply = t.s.view("A", web).reply!;
     assert.equal(reply.length, 1);
     assert.match(reply[0]!, /listen\(process\.env\.PORT\)/);
   });
@@ -275,7 +276,7 @@ describe("request session: Send starts the server by itself", () => {
       changed: () => {},
     });
     await s.send("A", get);
-    assert.deepEqual(s.view("A", true).reply, [
+    assert.deepEqual(s.view("A", web).reply, [
       "Your server stopped while it was answering. It said:",
       "TypeError: boom",
     ]);
@@ -305,7 +306,7 @@ describe("request session: Send starts the server by itself", () => {
       t.up(running);
       await p;
       assert.equal(t.sent.length, 0);
-      assert.ok(!t.s.view("A", true).busy);
+      assert.ok(!t.s.view("A", web).busy);
     });
 
     it(`${what} while the files are saved starts nothing`, async () => {
@@ -326,8 +327,8 @@ describe("request session: Send starts the server by itself", () => {
         throw new Error("disk");
       },
     });
-    assert.match(t.s.view("A", true).reply?.[0] ?? "", /could not be started/);
-    assert.equal(t.s.view("A", true).busy, false);
+    assert.match(t.s.view("A", web).reply?.[0] ?? "", /could not be started/);
+    assert.equal(t.s.view("A", web).busy, false);
   });
 });
 
@@ -346,7 +347,7 @@ describe("request session: what the page sends never costs the typed text", () =
     const t = setup();
     from(t, "draft", { method: "POST", path: "/users", body: "Asha" });
     from(t, "draft", { method: "GET", path: "/users", body: "Asha" });
-    assert.equal(t.s.view("A", true).body, "Asha");
+    assert.equal(t.s.view("A", web).body, "Asha");
   });
 
   for (const [what, path, body] of [
@@ -360,8 +361,81 @@ describe("request session: what the page sends never costs the typed text", () =
       from(t, "draft", input);
       assert.equal(from(t, "send", input)?.type, "refused");
       await t.s.send("A", undefined);
-      const view = t.s.view("A", true);
+      const view = t.s.view("A", web);
       assert.deepEqual([view.path, view.body], [path, body]);
       assert.deepEqual(view.reply, [REFUSED]);
     });
+});
+
+describe("request session: a try with no web server", () => {
+  const call = {
+    kind: "call",
+    name: "greet",
+    example: 'greet("Asha")',
+  } as const;
+  const typed = { ...get, text: 'greet("Ravi")' };
+  const good = { ok: true, words: "Your code returned", value: "1" };
+
+  it("starts with the example, until something else is typed", () => {
+    const t = setup();
+    assert.equal(t.s.view("A", call).text, 'greet("Asha")');
+    t.s.draft("A", typed);
+    assert.equal(t.s.view("A", call).text, 'greet("Ravi")');
+    const asked = t.s.view("B", {
+      kind: "request",
+      fn: "handle",
+      key: "path",
+      method: "POST",
+      path: "/login",
+      body: false,
+    });
+    assert.deepEqual([asked.method, asked.path], ["POST", "/login"]);
+  });
+
+  it("runs what was typed once, starts no server, and keeps the result", async () => {
+    const t = setup();
+    const ran: unknown[] = [];
+    let finish!: () => void;
+    const p = t.s.tryIt("A", typed, async (input) => {
+      ran.push(input);
+      await new Promise<void>((r) => (finish = r));
+      return good;
+    });
+    assert.equal(t.s.view("A", call).busy, true);
+    await t.s.tryIt("A", typed, async () => assert.fail("a second press"));
+    finish();
+    await p;
+    assert.deepEqual(ran, [typed]);
+    assert.deepEqual(t.s.view("A", call).result, good);
+    assert.equal(t.s.view("A", call).busy, false);
+    assert.deepEqual(t.calls, ["changed", "changed"]);
+  });
+
+  it("a run that breaks says why; a refused one runs nothing", async () => {
+    const t = setup();
+    await t.s.tryIt("A", typed, async () => {
+      throw new Error("Install Node.js first.");
+    });
+    const { result } = t.s.view("A", call);
+    assert.deepEqual(
+      [result?.ok, result?.note],
+      [false, "Install Node.js first."],
+    );
+    await t.s.tryIt("A", undefined, async () => assert.fail("refused"));
+    assert.match(t.s.view("A", call).result!.words, /too much/);
+  });
+
+  it("a result that comes after an account change is dropped", async () => {
+    const t = setup();
+    let finish!: () => void;
+    const p = t.s.tryIt("A", typed, async () => {
+      await new Promise<void>((r) => (finish = r));
+      return good;
+    });
+    t.s.accountChanged();
+    finish();
+    await p;
+    assert.equal(t.s.view("A", call).result, undefined);
+    assert.equal(t.s.view("A", call).text, 'greet("Asha")');
+  });
 });

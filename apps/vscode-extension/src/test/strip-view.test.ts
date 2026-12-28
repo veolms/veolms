@@ -238,6 +238,7 @@ async function panel(
     },
     log: (line: string) => void logged.push(line),
     saveFiles: async () => {},
+    listed: () => {},
     ...over,
   } as unknown as StripDeps);
   strip.register();

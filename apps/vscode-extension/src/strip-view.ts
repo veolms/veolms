@@ -28,9 +28,9 @@ import {
 import { labLocations, META_DIR } from "./lab-layout.ts";
 import { labShell, parseLabMessage } from "./lab-page.ts";
 import { LabFilesError } from "./lab-read.ts";
-import { codeStamp, folderOf } from "./lab-run.ts";
+import { codeStamp, folderOf, type NodeCheck } from "./lab-run.ts";
 import type { LabState } from "./lab-state.ts";
-import { isServerLab, type LabSuite, type SuiteStore } from "./lab-suite.ts";
+import type { LabSuite, SuiteStore } from "./lab-suite.ts";
 import { UNREAD_COURSE } from "./last-opened.ts";
 import { placeFile, sha256 } from "./local-fs.ts";
 import {
@@ -53,6 +53,8 @@ import { replyLines, sendRequest } from "./request-box.ts";
 import { createRequestSession } from "./request-session.ts";
 import type { RunState, StateEvent } from "./run-check.ts";
 import type { TipId, Tips } from "./tips.ts";
+import { tryKind } from "./try-example.ts";
+import { runTry } from "./try-run.ts";
 
 export interface StripDeps {
   /** The extension's media folder: the page's font, and all it may load. */
@@ -106,6 +108,14 @@ export interface StripDeps {
   openExternal(url: string): void;
   /** The learner's own server, started from the "Send a request" box. */
   server: MyServer;
+  /** The lab in view and its checks, for the Testing list. */
+  listed(lab: {
+    folder: string;
+    entry: string;
+    checks: { id: string; name: string }[];
+  }): void;
+  /** What starts the learner's code for a try. */
+  nodeFor(file: string): Promise<NodeCheck>;
   tips: Tips;
   log(line: string): void;
 }
@@ -428,22 +438,14 @@ export function createStripView(deps: StripDeps) {
         error: entry?.error,
         posted: entry?.posted,
       },
-      request:
-        suite && isServerLab(suite)
-          ? requests.view(cur.labKey, true)
-          : undefined,
+      request: suite && requests.view(cur.labKey, tryKind(suite)),
       kind: cur.state.kind,
       title: suite?.title ?? "",
       task: suite?.statement ?? "",
       place: outline && labPlace(outline, cur.state.assignmentId),
       barShown: deps.barShown(),
       state: runState,
-      checks: !suite
-        ? []
-        : (suite.tests.format === "cases"
-            ? suite.tests.cases
-            : suite.tests.tests
-          ).map((t) => t.name),
+      checks: suite ? checksOf(suite).map((t) => t.name) : [],
       attempts,
       viewing: viewing?.n,
       showHiddenInputs: suite?.settings.showHiddenInputs,
@@ -645,11 +647,12 @@ export function createStripView(deps: StripDeps) {
         );
     } else if (m.type === "serverStop") {
       requests.stop();
-    } else if (m.type === "refused") {
-      await requests.send(current.labKey, undefined);
-    } else if (m.type === "send") {
+    } else if (m.type === "refused" || m.type === "send") {
       const { labKey, folder, state } = current;
-      if (state.kind !== "node") return;
+      const suite = await deps.suites.read(labKey);
+      if (!suite) return;
+      const kind = tryKind(suite);
+      const input = m.type === "send" ? m.input : undefined;
       // The entry comes from the server: it must lie inside the lab folder, as for Run.
       if (!folderOf(join(folder, state.entry), [folder])) {
         note.set(
@@ -659,7 +662,16 @@ export function createStripView(deps: StripDeps) {
         );
         return render();
       }
-      await requests.send(labKey, m.input, {
+      if (kind.kind !== "server")
+        return requests.tryIt(labKey, input, async (typed) => {
+          await deps.saveFiles(folder);
+          const node = await deps.nodeFor(join(folder, state.entry));
+          return node.ok
+            ? runTry({ ...node, folder, entry: state.entry }, kind, typed)
+            : { ok: false, words: node.message };
+        });
+      if (!input) return requests.send(labKey, undefined);
+      await requests.send(labKey, input, {
         folder,
         entry: state.entry,
         save: () => deps.saveFiles(folder),
@@ -803,7 +815,23 @@ export function createStripView(deps: StripDeps) {
       requests.retarget();
     }
     current = { ...found, labKey };
+    void list();
     await render();
+  }
+
+  const checksOf = (suite: LabSuite): { id: string; name: string }[] =>
+    suite.tests.format === "cases" ? suite.tests.cases : suite.tests.tests;
+
+  /** The Testing list has the lab's checks as soon as they are known, also with this panel closed. */
+  async function list(): Promise<void> {
+    const cur = current;
+    const suite = cur && (await deps.suites.read(cur.labKey));
+    if (!suite || current !== cur) return;
+    deps.listed({
+      folder: cur.folder,
+      entry: cur.state.entry,
+      checks: checksOf(suite).map(({ id, name }) => ({ id, name })),
+    });
   }
 
   async function resolve(v: vscode.WebviewView): Promise<void> {
@@ -928,7 +956,9 @@ export function createStripView(deps: StripDeps) {
     terminalClosed: () => requests.terminalClosed(),
     /** The lab's checks arrived: show them if that lab is the one on screen. */
     refresh(labKey: string): void {
-      if (current?.labKey === labKey) void render();
+      if (current?.labKey !== labKey) return;
+      void list();
+      void render();
     },
     /** Register everything with VS Code. */
     register(): vscode.Disposable {

@@ -5,8 +5,10 @@ import { FLAVOUR, id } from "./flavour.ts";
 
 /** The real editor side of check-marks: a Testing view controller; VS Code draws the failure note itself. */
 export function createMarksPort(
-  /** The checks that were picked; undefined for all of them. */
-  runCheck: (picked?: string[]) => void,
+  /** The checks that were picked; undefined for all of them. Settles when they have run, or could not. */
+  runCheck: (picked?: string[]) => Promise<unknown>,
+  /** The stop button of the Testing view. */
+  halt: () => void,
 ): MarksPort & {
   dispose(): void;
 } {
@@ -14,19 +16,49 @@ export function createMarksPort(
     id("checks"),
     `${FLAVOUR.displayName} checks`,
   );
+  // VS Code keeps a mark by the item's id, so a list without marks needs new ids.
+  let round = 0;
+  const itemId = (check: string) => `${round}:${check}`;
+  const checkId = (item: vscode.TestItem) => item.id.replace(/^\d+:/, "");
+  /** The run a press here started: open until its results are in. */
+  let open: vscode.TestRun | undefined;
+  const newRun = (request: vscode.TestRunRequest) =>
+    controller.createTestRun(request, undefined, false);
   controller.createRunProfile(
     "Run",
     vscode.TestRunProfileKind.Run,
-    // No list means the button above it: the whole lab.
-    ({ include }) => runCheck(include?.map((item) => item.id)),
+    async (request, stop) => {
+      // Up before anything else, so the press shows at once.
+      const run = newRun(request);
+      open?.end();
+      open = run;
+      const items: vscode.TestItem[] = [];
+      controller.items.forEach((item) => {
+        if (request.include?.includes(item) ?? true) items.push(item);
+      });
+      for (const item of items) run.started(item);
+      const stopped = stop.onCancellationRequested(halt);
+      try {
+        // No list means the button above it: the whole lab.
+        await runCheck(request.include && items.map(checkId));
+      } finally {
+        stopped.dispose();
+        // Nothing came of it: the lab's page or the terminal says why.
+        if (open === run) {
+          open = undefined;
+          run.end();
+        }
+      }
+    },
     true,
   );
   return {
-    items(items) {
+    items(items, blank) {
+      if (blank) round++;
       controller.items.replace(
         items.map((i) => {
           const item = controller.createTestItem(
-            i.id,
+            itemId(i.id),
             i.label,
             vscode.Uri.file(i.file),
           );
@@ -36,13 +68,10 @@ export function createMarksPort(
       );
     },
     finish(outcomes) {
-      const run = controller.createTestRun(
-        new vscode.TestRunRequest(),
-        undefined,
-        false,
-      );
+      const run = open ?? newRun(new vscode.TestRunRequest());
+      open = undefined;
       for (const o of outcomes) {
-        const item = controller.items.get(o.id);
+        const item = controller.items.get(itemId(o.id));
         if (!item) continue;
         // What VS Code's Test Results tab shows for this check.
         run.appendOutput(
