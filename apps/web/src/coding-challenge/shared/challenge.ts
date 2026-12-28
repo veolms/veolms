@@ -63,6 +63,14 @@ export const plural = (count: number, word: string) =>
 export const tries = (count: number) =>
   count === 1 ? "1 try" : `${count} tries`;
 
+/** "2 tries", then "1 more try": what is still missing. */
+export const triesLeft = (needed: number, made: number) => {
+  const left = needed - made;
+  return made > 0
+    ? `${left} more ${left === 1 ? "try" : "tries"}`
+    : tries(left);
+};
+
 /** What the middle of the home shows instead of the Climb, by address. */
 export type ChallengeView = "problem" | "video" | "pattern" | "quick-check";
 export const viewPath = (slug: string, view: ChallengeView, id?: string) =>

@@ -29,8 +29,7 @@ import { getApiError } from "../../lib/api-error";
 import { cn } from "../../lib/utils";
 import { useCodingSolution } from "../../services/coding-practice";
 import { clock } from "../home/challengeModel";
-import { tries } from "../shared/challenge";
-import { LessonVideo } from "../video/LessonVideo";
+import { triesLeft } from "../shared/challenge";
 
 const LessonText = lazy(() => import("./LessonText"));
 
@@ -263,23 +262,16 @@ function IdeaStep({
         <Button
           variant="helper"
           className="h-11! font-bold!"
-          aria-expanded={open}
+          // The clip opens over the whole screen: see IdeaClip.
+          aria-haspopup={clip ? "dialog" : undefined}
+          aria-expanded={clip ? undefined : open}
           onClick={onToggle}
         >
-          {open ? "Close" : clip ? "Watch" : "Read"}
+          {clip ? "Watch" : open ? "Close" : "Read"}
         </Button>
       }
     >
-      {!open ? null : clip ? (
-        <LessonVideo
-          courseSlug={idea.courseSlug}
-          lessonId={idea.lessonId}
-          title={idea.title}
-          clip={{ from: idea.from, to: idea.to }}
-          autoPlay
-          className="mt-3 overflow-hidden rounded-xl"
-        />
-      ) : (
+      {!open || clip ? null : (
         <div className={BOX}>
           <Suspense fallback={<LoadingSpinnerIcon size={20} />}>
             <LessonText
@@ -318,7 +310,6 @@ function HintStep({ lesson }: { lesson: CodingLesson }) {
     >
       <ol className="m-0 mt-2.5 grid list-none gap-2 p-0">
         {hints.map((hint, index) => {
-          const after = hint.unlockAfterFailedSubmits;
           return (
             <li key={hint.id}>
               {index < shown ? (
@@ -332,7 +323,11 @@ function HintStep({ lesson }: { lesson: CodingLesson }) {
                 </div>
               ) : !hintIsOpen(hint, lesson.state) ? (
                 <Closed>
-                  Hint {index + 1}, after {tries(after)}
+                  Hint {index + 1}, after{" "}
+                  {triesLeft(
+                    hint.unlockAfterFailedSubmits,
+                    lesson.state.failedAttempts,
+                  )}
                 </Closed>
               ) : index === shown ? (
                 <Button
@@ -369,7 +364,7 @@ function AnswerStep({
   onToggle: () => void;
 }) {
   const solution = useCodingSolution(lesson);
-  const { passed, solutionAvailable } = lesson.state;
+  const { passed, solutionAvailable, failedAttempts } = lesson.state;
   const { solutionPolicy, solutionAfterFailedSubmits } = lesson.assignment;
   if (!lesson.exercise.hasEditorial || solutionPolicy === "never") return null;
   const can = passed || solutionAvailable || Boolean(solution.data);
@@ -383,7 +378,11 @@ function AnswerStep({
           ? "Why it works, and the code."
           : ranked
             ? "You can still finish the day, but this problem then gives no ranking points."
-            : `Try it once first.${
+            : `${
+                can || failedAttempts > 0
+                  ? "Why it works, and the code."
+                  : "Try it yourself first."
+              }${
                 answerAt === null
                   ? ""
                   : ` The video also solves it at ${clock(answerAt)}.`
@@ -403,7 +402,7 @@ function AnswerStep({
           <Closed>
             {solutionPolicy === "after_pass"
               ? "Once solved"
-              : `After ${tries(solutionAfterFailedSubmits)}`}
+              : `After ${triesLeft(solutionAfterFailedSubmits, failedAttempts)}`}
           </Closed>
         )
       }

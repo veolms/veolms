@@ -3,7 +3,7 @@ import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-ic
 import { CodeIcon as Code } from "@phosphor-icons/react/Code";
 import { LockSimpleIcon as Lock } from "@phosphor-icons/react/LockSimple";
 import { TextAaIcon as TextAa } from "@phosphor-icons/react/TextAa";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button } from "../../components/Button";
 import {
   CodeEditor,
@@ -42,7 +42,7 @@ export function CodeSide({
   lesson: CodingLesson;
   /** The solved box is on show. */
   won: boolean;
-  /** Run and Submit. */
+  /** Run and Submit. They stand above the result, whose height never changes. */
   runs: ReactNode;
   onReload: () => void;
   /** The result, or a page's own results with their tabs. */
@@ -50,17 +50,11 @@ export function CodeSide({
 }) {
   const { layout, max, keyboardOpen, activeFile, outcome, phoneView } = work;
   const { editorRef } = work;
-  // Dragged on this question: its size stays, whatever is shown.
-  const [sized, setSized] = useState(false);
+  // Reached with Tab, which indents in here: say how to get out again.
+  const [wayOut, setWayOut] = useState(false);
+  const tabbedHere = useRef(false);
   const page =
     lesson.exercise.kind === "web" || lesson.exercise.kind === "react";
-  const idle =
-    !page &&
-    !sized &&
-    !won &&
-    !work.report &&
-    !work.running &&
-    work.resultsTab !== "testcase";
   const alone = max === "results";
 
   return (
@@ -73,7 +67,27 @@ export function CodeSide({
         )}
       >
         <CodeBar work={work} lesson={lesson} />
-        <div className="min-h-0 flex-1">
+        <div
+          className="relative min-h-0 flex-1"
+          onKeyDownCapture={(event) => {
+            if (event.key === "Tab") tabbedHere.current = true;
+          }}
+          onKeyUp={(event) => {
+            if (event.key !== "Tab") return;
+            // Only its release: the Tab was pressed before the editor.
+            if (!tabbedHere.current) setWayOut(true);
+            tabbedHere.current = false;
+          }}
+        >
+          <p
+            role="status"
+            className={cn(
+              "pointer-events-none absolute right-3 bottom-3 z-10 rounded-lg bg-(--surface) px-3 py-1.5 text-sm font-semibold text-(--text-secondary) shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--text)_12%,transparent)]",
+              !wayOut && "sr-only",
+            )}
+          >
+            {wayOut ? "Press Esc, then Tab, to leave the editor" : null}
+          </p>
           {activeFile ? (
             <CodeEditor
               key={activeFile.path}
@@ -87,7 +101,12 @@ export function CodeSide({
               label={`Code editor, ${activeFile.path}${activeFile.readOnly ? ", read-only" : ""}`}
               onRun={() => void work.run("visible")}
               onSubmit={() => void work.submit()}
-              onFocusChange={work.setEditorFocused}
+              onFocusChange={(focused) => {
+                work.setEditorFocused(focused);
+                if (focused) return;
+                setWayOut(false);
+                tabbedHere.current = false;
+              }}
               errorLine={work.errorLine}
               handleRef={(handle) => {
                 editorRef.current = handle;
@@ -108,18 +127,9 @@ export function CodeSide({
           max={layout.limits.resultsHeight[1]}
           label="Resize the code and the results"
           className={`-mb-1.5 ${NOT_ON_PHONE}`}
-          onPointerDown={(event) => {
-            setSized(true);
-            layout.startDrag("height")(event);
-          }}
-          onKeyDown={(event) => {
-            setSized(true);
-            layout.dividerKeys("height")(event);
-          }}
-          onReset={() => {
-            setSized(false);
-            layout.resetSize("height");
-          }}
+          onPointerDown={layout.startDrag("height")}
+          onKeyDown={layout.dividerKeys("height")}
+          onReset={() => layout.resetSize("height")}
         />
       )}
       <div
@@ -132,11 +142,7 @@ export function CodeSide({
             : "@max-[47.5rem]:hidden",
           alone
             ? "@min-[47.5rem]:flex-1"
-            : idle
-              ? "shrink-0 @min-[47.5rem]:max-h-(--results-h)"
-              : won && !sized
-                ? "shrink-0 @min-[47.5rem]:h-[max(61%,var(--results-h))]"
-                : "shrink-0 @min-[47.5rem]:h-(--results-h)",
+            : "shrink-0 @min-[47.5rem]:h-(--results-h)",
         )}
       >
         <ResultBar work={work} runs={runs} />

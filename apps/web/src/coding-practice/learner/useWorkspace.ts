@@ -53,12 +53,15 @@ export function useWorkspace({
   lesson,
   onPassed,
   screen = "practice",
+  firstPhoneView = "problem",
 }: {
   lesson: CodingLesson;
   /** The exercise was passed (or, without tests, marked done). */
   onPassed: () => void;
   /** The challenge's screen says everything about a run in one place. */
   screen?: WorkspaceScreen;
+  /** The part a phone opens with. */
+  firstPhoneView?: PhoneView;
 }) {
   const ids = useId();
   const { exercise } = lesson;
@@ -156,7 +159,7 @@ export function useWorkspace({
         ? "tests"
         : outputTab,
   );
-  const [phoneView, setPhoneView] = useState<PhoneView>("problem");
+  const [phoneView, setPhoneView] = useState<PhoneView>(firstPhoneView);
   const [report, setReport] = useState<RunReport | null>(null);
   // The latest run, for the server's answer to come back and lie over.
   const reportRef = useRef(report);

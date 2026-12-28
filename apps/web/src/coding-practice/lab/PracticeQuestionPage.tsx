@@ -154,6 +154,8 @@ export function PracticeQuestionPage() {
   else if (practice.data) heldPick.current = null;
   const pick =
     heldPick.current?.visit === visit ? heldPick.current.details : null;
+  const pickedHere = useRef<string | null>(null);
+  if (pick) pickedHere.current = visit;
   const homeSlug = challenge?.slug ?? door?.slug;
   const home = homeSlug ? challengePath(homeSlug) : null;
 
@@ -170,6 +172,18 @@ export function PracticeQuestionPage() {
   // Counted with the pop-ups over it: a lock on the body as well as theirs
   // on the root broke sticky headers.
   useLockPageScroll();
+  // Nor can the keyboard reach what this page covers: the menu, the page it
+  // was opened from and a small video.
+  useEffect(() => {
+    const covered = [
+      ...(document.querySelector(".courses-app")?.parentElement?.children ??
+        []),
+    ].filter((element) => !element.hasAttribute("inert"));
+    for (const element of covered) element.setAttribute("inert", "");
+    return () => {
+      for (const element of covered) element.removeAttribute("inert");
+    };
+  }, []);
 
   // Back steps back only onto the page the question was opened from; a
   // shared link, a new tab or an older lecture link opens that page (or the
@@ -320,6 +334,7 @@ export function PracticeQuestionPage() {
           key={`${visit}:${practice.data.exercise.versionId}`}
           question={solving}
           lesson={practice.data}
+          picked={pickedHere.current === visit}
           onReload={() => void practice.refetch()}
         />
       </Suspense>

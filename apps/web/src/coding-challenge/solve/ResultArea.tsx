@@ -2,7 +2,7 @@ import type { CodingLesson } from "@veolms/contracts";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { LockSimpleIcon as Lock } from "@phosphor-icons/react/LockSimple";
 import { SignpostIcon as Signpost } from "@phosphor-icons/react/Signpost";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { readOpenedHints } from "../../coding-practice/learner/deviceStore";
 import { useDeviceKey } from "../../coding-practice/learner/useDeviceKey";
@@ -25,7 +25,7 @@ import type { useWorkspace } from "../../coding-practice/learner/useWorkspace";
 import { FOCUS_RING, MONO } from "../../coding-practice/shared/ui";
 import type { TestRow } from "../../coding-practice/runner/runner";
 import { cn } from "../../lib/utils";
-import { plural, tries } from "../shared/challenge";
+import { plural, triesLeft } from "../shared/challenge";
 
 export type Work = ReturnType<typeof useWorkspace>;
 
@@ -162,13 +162,13 @@ function Idle({ work, lesson }: { work: Work; lesson: CodingLesson }) {
           <li
             key={example.id}
             className={cn(
-              "line-clamp-3 break-all",
+              "max-h-24 overflow-auto [scrollbar-width:thin]",
               tests.format === "cases"
                 ? `${MONO} text-[0.84375rem]`
                 : "text-[0.9375rem]",
             )}
           >
-            {example.text}
+            <Breaking text={example.text} />
           </li>
         ))}
       </ul>
@@ -206,6 +206,19 @@ function spaced(value: unknown, like?: unknown): string {
   }
   return JSON.stringify(value) ?? "undefined";
 }
+
+/** Lines break after commas and spaces only, never inside a value. */
+const Breaking = ({ text }: { text: string }) =>
+  text.split(/,(?=\S)/).map((piece, at) => (
+    <Fragment key={at}>
+      {at > 0 ? (
+        <>
+          ,<wbr />
+        </>
+      ) : null}
+      {piece}
+    </Fragment>
+  ));
 
 const callText = (name: string | null | undefined, args: unknown[]) =>
   `${name ?? "fn"}(${args.map((arg) => spaced(arg)).join(", ")})`;
@@ -298,11 +311,11 @@ function CaseBox({
             <dd
               className={cn(
                 MONO,
-                "m-0 max-h-36 overflow-y-auto text-[0.84375rem] leading-relaxed wrap-anywhere whitespace-pre-wrap",
+                "m-0 max-h-36 overflow-auto text-[0.84375rem] leading-relaxed whitespace-pre-wrap [scrollbar-width:thin]",
                 bad ? "text-(--code-fail)" : "text-(--text)",
               )}
             >
-              {value}
+              <Breaking text={value} />
             </dd>
           </div>
         ))}
@@ -459,7 +472,7 @@ function Nudge({
       />
       {hintIsOpen(hint, lesson.state)
         ? `Hint ${at + 1} is open`
-        : `Hint ${at + 1} opens after ${tries(hint.unlockAfterFailedSubmits)}`}
+        : `Hint ${at + 1} opens after ${triesLeft(hint.unlockAfterFailedSubmits, lesson.state.failedAttempts)}`}
       <CaretRight
         size={13}
         weight="bold"

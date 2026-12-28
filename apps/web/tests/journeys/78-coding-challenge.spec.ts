@@ -2,10 +2,12 @@
  * The coding challenge, as a learner goes through it. Staff set it up through
  * the API: a free course of two days that comes first, and a free course with
  * one problem a day for three days, published as a challenge. One learner
- * works through a day, misses the quick check and is sent to what to watch.
- * Another passes it, gets a problem wrong and then right, solves in order,
- * names a hidden pattern before the editor opens, is told what it was after
- * passing, and asks a question whose link staff can open.
+ * watches a day's video, which is the first course's own, works through the
+ * day, gets into and out of the editor with the keyboard, misses the quick
+ * check and is sent to what to watch. Another passes it, gets a problem wrong
+ * and then right, solves in order, names a hidden pattern (on a phone) before
+ * the editor opens, is told what it was after passing, and asks a question
+ * whose link staff can open.
  */
 import type { Page } from "@playwright/test";
 import type { ChallengeDefinitionInput } from "@veolms/contracts";
@@ -30,6 +32,7 @@ async function createLab(
   course: TestCourse,
   lesson: number,
   title: string,
+  hints: { id: string; body: string; unlockAfterFailedSubmits: number }[] = [],
 ): Promise<string> {
   const response = await fetch(`${CONTROL_URL}/note-labs`, {
     method: "POST",
@@ -41,6 +44,7 @@ async function createLab(
       starter: "function double(n) {\n  return 1;\n}\n",
       answer: RIGHT,
       entry: { file: "index.js", name: "double" },
+      hints,
     }),
   });
   if (!response.ok) throw new Error(`Lab setup: ${await response.text()}`);
@@ -133,7 +137,11 @@ async function createChallenge(academy: Academy) {
   const course = await academy.createCourse({ pricing: "free" });
   const labs: string[] = [];
   for (const [index, title] of TITLES.entries())
-    labs.push(await createLab(course, index, title));
+    labs.push(
+      await createLab(course, index, title, [
+        { id: "hint-1", body: "Add it twice.", unlockAfterFailedSubmits: 2 },
+      ]),
+    );
   const slug = `journey-${course.id.slice(0, 8)}`;
   const admin = await academy.adminSession();
   await publishChallenge(admin.session, course.id, {
@@ -228,10 +236,37 @@ test("a learner in the first days solves a day's question, misses the quick chec
   await academy.giveCourse(learner, course);
   await academy.giveCourse(learner, before);
 
-  await test.step("starts with the first day and solves its question", async () => {
+  await test.step("starts with the first day", async () => {
     await start(page, slug, home);
     await expectUpNext(page, "Day 1. Small steps");
     await page.getByRole("link", { name: "Start Day 1" }).click();
+  });
+
+  await test.step("watches the day's video, which the linked course keeps, and goes on to the next day's", async () => {
+    // The file asked for is the first course's own lesson video.
+    const played = (lesson: number) =>
+      expect
+        .poll(
+          async () =>
+            (await academy.videoFilesRequested(before, lesson)).some(
+              ({ file, status }) => file.endsWith(".m4s") && status === 200,
+            ),
+          { timeout: 60_000 },
+        )
+        .toBe(true);
+    await page
+      .getByRole("button", { name: "Play Day 1. Small steps" })
+      .click({ timeout: 60_000 });
+    await played(1);
+    await page.getByRole("button", { name: /^Next lesson/u }).click();
+    await expect(
+      page.getByRole("heading", { name: "Day 2. Small sums" }),
+    ).toBeVisible();
+    await played(2);
+    await page.goto(`/challenge/${slug}/video/${before.lessons[0]!.id}`);
+  });
+
+  await test.step("solves the day's question", async () => {
     await page
       .getByRole("link", { name: new RegExp(BASICS[0]!, "u") })
       .first()
@@ -248,6 +283,27 @@ test("a learner in the first days solves a day's question, misses the quick chec
       page.getByRole("heading", { name: BASICS[1]!, exact: true }),
     ).toBeVisible({ timeout: 60_000 });
     await expect(editorOf(page)).toBeVisible({ timeout: 60_000 });
+
+    // With the keyboard only: into the editor, told the way out, and out.
+    const wayOut = page.getByText("Press Esc, then Tab, to leave the editor");
+    await page.getByRole("button", { name: "Start the code again" }).focus();
+    await expect(wayOut).toHaveCount(0);
+    await page.keyboard.press("Tab");
+    await expect(editorOf(page)).toBeFocused();
+    await expect(wayOut).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Tab");
+    await expect(editorOf(page)).not.toBeFocused();
+    await expect(wayOut).toHaveCount(0);
+    // The menu behind this screen is out of its reach.
+    await page.getByRole("button", { name: "Leave this problem" }).focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(
+      page
+        .getByRole("complementary", { name: "Student navigation" })
+        .locator(":focus"),
+    ).toHaveCount(0);
+
     await page.context().setOffline(true);
     await submit(page, RIGHT);
     await expect(
@@ -329,6 +385,9 @@ test("a learner passes the quick check, solves problems in order, and finds a hi
     await startProblem.click();
     await expect(page).toHaveURL(new RegExp(`${lab(0)}$`, "u"));
     await fail(page);
+    await expect(
+      page.getByRole("button", { name: "Hint 1 opens after 1 more try" }),
+    ).toBeVisible();
     await solve(page);
     await goHome(1, TITLES[1]!);
   });
@@ -370,8 +429,13 @@ test("a learner passes the quick check, solves problems in order, and finds a hi
     await reason.fill("Too short.");
     await expect(lock).toBeDisabled();
     await reason.fill(why);
+    // A phone shows one part at a time: the pick leads to the code.
+    const window = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Pattern", exact: true }).click();
     await lock.click();
     await expect(editor).toBeVisible({ timeout: 60_000 });
+    await page.setViewportSize(window);
     await expect(page.getByText("The pattern was")).toHaveCount(0);
   });
 

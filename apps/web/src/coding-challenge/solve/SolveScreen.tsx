@@ -29,6 +29,7 @@ import {
 } from "../../services/coding-challenge";
 import { MinutesLeft } from "../shared/MinutesLeft";
 import { CodeSide } from "./CodeSide";
+import { IdeaClip } from "./IdeaClip";
 import { ProblemSide } from "./ProblemSide";
 import { ResultArea } from "./ResultArea";
 import { SolvedBox } from "./SolvedBox";
@@ -50,10 +51,13 @@ const VIEWS = [
 export function SolveScreen({
   question,
   lesson,
+  picked,
   onReload,
 }: {
   question: SolveQuestion;
   lesson: CodingLesson;
+  /** The pattern was just locked, which promised the editor. */
+  picked: boolean;
   onReload: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -65,7 +69,12 @@ export function SolveScreen({
     () => void invalidateQuestionPosts(queryClient, assignmentId),
     [queryClient, assignmentId],
   );
-  const work = useWorkspace({ lesson, onPassed, screen: "challenge" });
+  const work = useWorkspace({
+    lesson,
+    onPassed,
+    screen: "challenge",
+    firstPhoneView: picked ? "code" : "problem",
+  });
   const { submitResult, running, ran, layout, max, keyboardOpen, draft } = work;
   // In a quick check only a pass made during it counts.
   const asked = useQuickCheck(question.slug, {
@@ -353,6 +362,12 @@ export function SolveScreen({
           )}
           Run
         </button>
+      ) : null}
+      {solve.side.help === "idea" && solve.side.idea?.kind === "clip" ? (
+        <IdeaClip
+          idea={solve.side.idea}
+          onClose={() => solve.side.onHelp(null)}
+        />
       ) : null}
       {solve.list && solve.me ? (
         <SolveList
