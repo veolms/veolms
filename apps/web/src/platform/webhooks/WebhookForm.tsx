@@ -23,7 +23,8 @@ import { useCreateWebhook, useUpdateWebhook } from "../../services/webhooks";
 import { changedFields } from "../../settings/links/changedFields";
 import { linkInputClass } from "../../settings/links/linkStyles";
 import { SettingsToggle } from "../../settings/SettingsControls";
-import { hostOfAddress, toolOf, WEBHOOKS_GUIDE_URL } from "./webhookWords";
+import { WebhookToolSteps } from "./WebhookToolSteps";
+import { hostOfAddress, toolOf } from "./webhookWords";
 
 const fieldLabel = "mb-1.5 block text-xs font-semibold text-(--text-secondary)";
 const help = "mt-1.5 text-xs leading-5 text-(--muted)";
@@ -188,16 +189,9 @@ export function WebhookForm({
           </FieldError>
           <p id={`webhook-address-help-${idSuffix}`} className={help}>
             Zapier, Pabbly Connect, Make and n8n give you this address when you
-            start with a webhook there.{" "}
-            <a
-              href={WEBHOOKS_GUIDE_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-(--accent-ink,var(--accent))"
-            >
-              Show me how
-            </a>
+            start with a webhook there.
           </p>
+          <WebhookToolSteps />
         </div>
 
         <fieldset
