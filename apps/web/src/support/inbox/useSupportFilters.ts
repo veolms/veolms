@@ -14,6 +14,7 @@ import {
   writeSelection,
 } from "../../components/useAddressFilters";
 import type { SupportAdminFilters } from "../../services/support";
+import { useAuthStore } from "../../store/auth.store";
 import {
   FEEDBACK_CATEGORY_ORDER,
   FEEDBACK_STATUS_ORDER,
@@ -97,6 +98,15 @@ const FILTER_KEYS = [
 ] as const;
 const RATING_IDS = SUPPORT_RATINGS.map(({ value }) => String(value));
 
+/** The viewer's own id, as in a link from a colleague, is "Assigned to me". */
+function withMe(
+  { selected, mode }: MultiSelectValue,
+  viewerId: string | undefined,
+): MultiSelectValue {
+  const ids = selected.map((id) => (id === viewerId ? "me" : id));
+  return { selected: [...new Set(ids)], mode };
+}
+
 /** The team is loaded later than the address is read: any person's id counts. */
 const namedAssignees = (named: string) => [
   "me",
@@ -110,6 +120,7 @@ const namedAssignees = (named: string) => [
  */
 export function useSupportFilters(kind: SupportTicketKind) {
   const [values, setValues] = useAddressFilters(FILTER_KEYS);
+  const viewerId = useAuthStore((state) => state.user?.id);
   const problem = kind === "problem";
   // Feedback calls its categories types.
   const [categoryKey, exceptCategoryKey] = problem
@@ -125,10 +136,13 @@ export function useSupportFilters(kind: SupportTicketKind) {
         problem ? PROBLEM_STATUS_ORDER : FEEDBACK_STATUS_ORDER,
         defaultFilters(kind).status.selected,
       ),
-      assignee: readSelection(
-        at[ASSIGNEE],
-        at[EXCEPT_ASSIGNEE],
-        namedAssignees(at[ASSIGNEE]),
+      assignee: withMe(
+        readSelection(
+          at[ASSIGNEE],
+          at[EXCEPT_ASSIGNEE],
+          namedAssignees(at[ASSIGNEE]),
+        ),
+        viewerId,
       ),
       category: readSelection(
         at[categoryKey],
@@ -140,7 +154,7 @@ export function useSupportFilters(kind: SupportTicketKind) {
         : readSelection(at[RATING], at[EXCEPT_RATING], RATING_IDS),
       sort: at[SORT] === "-newest" ? "oldest" : "newest",
     };
-  }, [written, kind, problem, categoryKey, exceptCategoryKey]);
+  }, [written, kind, problem, categoryKey, exceptCategoryKey, viewerId]);
   const setFilters = useCallback(
     (next: SupportListFilters, more: { [SEARCH]?: string } = {}) => {
       const status = writeSelection(
