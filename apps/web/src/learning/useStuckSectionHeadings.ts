@@ -5,6 +5,12 @@ import {
   CURRICULUM_HELD_EVENT,
 } from "./curriculumEarlyScroll";
 
+/**
+ * Sent to the scrollport by a list that draws only the rows near the screen,
+ * when the sections in the page have changed.
+ */
+export const CURRICULUM_WINDOW_EVENT = "veolms:curriculum-window";
+
 const STICKY_BAR_SELECTOR = "[data-curriculum-sticky-bar]";
 const OPEN_SECTION_HEADING_SELECTOR =
   '.learning-curriculum__section[data-expanded="true"] > .learning-curriculum__section-toggle';
@@ -300,6 +306,11 @@ export function useStuckSectionHeadings(
     // the scroll already has the new values; transitions can wait a frame.
     const onScroll = () => update(true);
     scrollport.addEventListener("scroll", onScroll, { passive: true });
+    const onWindow = () => {
+      places = null;
+      update();
+    };
+    scrollport.addEventListener(CURRICULUM_WINDOW_EVENT, onWindow);
     scrollport.addEventListener("transitionend", schedule);
     scrollport.addEventListener("wheel", noteUserInput, { passive: true });
     scrollport.addEventListener("touchstart", noteUserInput, { passive: true });
@@ -329,6 +340,7 @@ export function useStuckSectionHeadings(
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
       scrollport.removeEventListener("scroll", onScroll);
+      scrollport.removeEventListener(CURRICULUM_WINDOW_EVENT, onWindow);
       scrollport.removeEventListener("transitionend", schedule);
       scrollport.removeEventListener("wheel", noteUserInput);
       scrollport.removeEventListener("touchstart", noteUserInput);
