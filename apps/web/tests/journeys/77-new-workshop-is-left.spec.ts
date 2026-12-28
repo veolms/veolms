@@ -44,7 +44,7 @@ test("leaving a new workshop while it is being saved does not bring you back", a
   ).toBeVisible();
   await expect(page.getByText("Draft", { exact: true }).first()).toBeVisible();
   await page.getByRole("searchbox", { name: "Search workshops" }).fill("zzzz");
-  await expect(page.getByText('Nothing matches "zzzz"')).toBeVisible();
+  await expect(page.getByText("Nothing found in Workshops")).toBeVisible();
 });
 
 test("a title typed for a new workshop is there after a reload, and nothing is made of it before Create draft", async ({
