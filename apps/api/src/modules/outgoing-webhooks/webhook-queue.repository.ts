@@ -218,7 +218,7 @@ export async function saveAnswer(
       .executeTakeFirstOrThrow();
     const row = await trx
       .selectFrom("outgoing_webhook_deliveries")
-      .select(["tries", "event_type"])
+      .select(["tries", "event_type", "reason"])
       .where("id", "=", delivery.id)
       .where("lease_token", "=", delivery.lease_token)
       .where("status", "=", "sending")
@@ -241,7 +241,8 @@ export async function saveAnswer(
     // Deleted, or this event no longer chosen, while it was on its way.
     const isUnwanted =
       endpoint.deleted_at !== null ||
-      !endpoint.event_types.includes(row.event_type);
+      (row.reason === "event" &&
+        !endpoint.event_types.includes(row.event_type));
     const status = isDelivered
       ? "delivered"
       : isUnwanted
