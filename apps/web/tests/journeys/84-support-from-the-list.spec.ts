@@ -296,7 +296,7 @@ test("one's own reports in a colleague's link stay chosen beside others", async 
   await expect(filter).toHaveAccessibleName(/2 assignees/u);
 });
 
-test("ten files on a phone leave the send button within reach", async ({
+test("a reply with ten files is sent from a phone", async ({
   page,
   academy,
 }) => {
@@ -308,6 +308,8 @@ test("ten files on a phone leave the send button within reach", async ({
   await expect(
     answer.getByRole("button", { name: "Attach files" }),
   ).toBeEnabled();
+  await answer.getByRole("textbox", { name: "Your reply" }).click();
+  await page.keyboard.type("All ten are here");
   await answer.locator('input[type="file"]').setInputFiles(
     Array.from({ length: 10 }, (_, index) => ({
       name: `clip-${index}.wav`,
@@ -318,10 +320,17 @@ test("ten files on a phone leave the send button within reach", async ({
   await expect(
     answer.getByRole("list", { name: "Files" }).getByRole("listitem"),
   ).toHaveCount(10);
-  // Scrolled as a person does: a hidden part cannot be scrolled to.
+  const send = answer.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toBeEnabled();
+  // A click of the test tool also scrolls where a person cannot, so the
+  // wheel and the mouse are used as a person would.
   await answer.getByRole("tab", { name: "Reply" }).hover();
   await page.mouse.wheel(0, 3000);
-  await expect(
-    answer.getByRole("button", { name: "Send", exact: true }),
-  ).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(500);
+  const place = (await send.boundingBox())!;
+  await page.mouse.click(place.x + place.width / 2, place.y + place.height / 2);
+  const message = page
+    .getByRole("listitem")
+    .filter({ hasText: "All ten are here" });
+  await expect(message.getByRole("button", { name: /^Play/u })).toHaveCount(10);
 });
