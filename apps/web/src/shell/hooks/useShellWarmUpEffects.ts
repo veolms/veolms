@@ -55,6 +55,9 @@ export function useShellWarmUpEffects({
       document.removeEventListener("pointerdown", onIntent, true);
     };
     function warm() {
+      // Offline, the Settings route's file cannot come, and the router
+      // reloads the whole page when a prefetch of it fails.
+      if (navigator.onLine === false) return;
       stop();
       setSettingsWarmed(true);
       void settingsPageBody.preload().catch(() => undefined);

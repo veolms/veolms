@@ -1,5 +1,6 @@
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
+import { ImageBrokenIcon as ImageBroken } from "@phosphor-icons/react/ImageBroken";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import type { ChatAttachment, ChatMessage } from "@veolms/contracts";
 
@@ -9,7 +10,12 @@ import { chatService } from "../services/chat";
 import { fileTone } from "../lib/fileTone";
 import { cn } from "../lib/utils";
 import { formatBytes, formatDuration } from "./chatFormat";
-import { ChatImage } from "./ChatImage";
+import {
+  ChatImage,
+  LOST_PHOTO,
+  retryChatPhoto,
+  useChatPhotoFailed,
+} from "./ChatImage";
 import { previewKind } from "./FilePreview";
 import { PdfFirstPage } from "./PdfFirstPage";
 import { VoiceMessage } from "./VoiceMessage";
@@ -107,9 +113,18 @@ export function MessageAttachments({
             <div className="grid w-72 max-w-full grid-cols-2 gap-1">
               {media.slice(0, 4).map((attachment, index) => (
                 <MediaTile
-                  key={attachment.id}
+                  // A photo keeps its tile when the message is sent (the
+                  // server gives the file another id).
+                  key={
+                    attachment.kind === "image"
+                      ? `photo-${index}`
+                      : attachment.id
+                  }
                   attachment={attachment}
                   more={index === 3 && media.length > 4 ? media.length - 4 : 0}
+                  // Three: the last has the second row to itself, as in
+                  // WhatsApp, not one box of two with nothing beside it.
+                  wide={media.length === 3 && index === 2}
                   onOpen={() => onOpenMedia(viewable, index)}
                 />
               ))}
@@ -117,13 +132,16 @@ export function MessageAttachments({
           )}
         </div>
       ) : null}
-      {others.map((attachment) =>
+      {others.map((attachment, index) =>
         attachment.kind === "audio" ? (
           <VoiceMessage
-            key={attachment.id}
+            // Not the id: the server gives the file another one once sent,
+            // and the player must stay.
+            key={`audio-${index}`}
             src={chatService.fileUrl(attachment)}
             durationMs={attachment.durationMs}
             waveform={attachment.waveform}
+            transcript={attachment.transcript}
             outgoing={outgoing}
             readBlob={() => chatService.readFileBlob(attachment)}
           />
@@ -143,11 +161,14 @@ function MediaTile({
   attachment,
   single = false,
   more = 0,
+  wide = false,
   onOpen,
 }: {
   attachment: ChatAttachment;
   single?: boolean;
   more?: number;
+  /** Across both columns of the grid, as high as the tiles above it. */
+  wide?: boolean;
   onOpen: () => void;
 }) {
   const ratio =
@@ -155,6 +176,8 @@ function MediaTile({
       ? Math.min(1.6, Math.max(0.6, attachment.height / attachment.width))
       : 0.75;
   const url = chatService.fileUrl(attachment);
+  // A photo that could not be loaded: a tap tries again instead of opening.
+  const failed = useChatPhotoFailed(url) && more === 0;
   // A sent video can be saved from the chat without opening it (a file
   // still uploading has nothing to save yet).
   const downloadable =
@@ -163,17 +186,23 @@ function MediaTile({
     <div
       className={cn(
         "relative",
-        single ? "w-72 max-w-full" : "aspect-square w-full",
+        single
+          ? "w-72 max-w-full"
+          : wide
+            ? "col-span-2 aspect-[2/1] w-full"
+            : "aspect-square w-full",
       )}
       style={single ? { aspectRatio: `1 / ${ratio}` } : undefined}
     >
       <button
         type="button"
-        onClick={onOpen}
+        onClick={failed ? () => retryChatPhoto(url) : onOpen}
         aria-label={
           attachment.kind === "video"
             ? `Play video ${attachment.name}`
-            : `Open photo ${attachment.name}`
+            : failed
+              ? `Photo ${attachment.name} couldn’t load. Try again`
+              : `Open photo ${attachment.name}`
         }
         className={`relative block size-full cursor-pointer overflow-hidden border-0 bg-(--chat-input) p-0 ${single ? "" : "rounded-[4px]"}`}
       >
@@ -184,6 +213,18 @@ function MediaTile({
             loading="lazy"
             decoding="async"
             className="size-full object-cover"
+            failure={
+              // A lost one has nothing to try again: the icon alone.
+              url === LOST_PHOTO ? undefined : (
+                <span
+                  data-photo-state="failed"
+                  className="flex size-full flex-col items-center justify-center gap-1 px-2 text-center text-[0.72rem] leading-snug text-(--muted)"
+                >
+                  <ImageBroken size={24} aria-hidden="true" />
+                  Couldn’t load. Tap to try again
+                </span>
+              )
+            }
           />
         ) : (
           <>

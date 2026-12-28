@@ -20,6 +20,7 @@ import {
   chatSendMessageRequestSchema,
   chatSendMessageResponseSchema,
   chatStarListResponseSchema,
+  chatTypingQuerySchema,
 } from "@veolms/contracts";
 
 import { errorResponse } from "../../../lib/errors.ts";
@@ -397,14 +398,18 @@ const messagesRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/chat/rooms/:roomId/typing",
     {
-      config: { rateLimit: perUser(30, "1 minute") },
+      // "typing…" and "recording audio…" go at most every 3 s (20 a minute;
+      // the screen drops the sign 5 s after the last one). Each voice message
+      // adds a start and a stop, and several short ones in a minute are usual.
+      config: { rateLimit: perUser(90, "1 minute") },
       preHandler: [...preHandler],
       schema: {
         operationId: "sendChatTyping",
         tags,
         summary:
-          '"typing…" in a private chat or team group (send at most every 3 s)',
+          '"typing…" or "recording audio…" in a private chat or team group (send at most every 3 s)',
         params: chatRoomParamsSchema,
+        querystring: chatTypingQuerySchema,
         response: {
           200: jsonResponse("Sent", chatOkResponseSchema),
           400: errorResponse("Not in course groups"),

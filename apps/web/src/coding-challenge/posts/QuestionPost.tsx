@@ -12,6 +12,7 @@ import {
   discussionCommentPath,
   reportPostPath,
 } from "../../learning/discussionLinks";
+import { watchVisitor } from "../../learning/discussion/keepEntryCentered";
 import { adaptLearningThreadToComment } from "../../learning/learning-threads.adapter";
 import { questionPostsKeys } from "../../services/coding-challenge";
 import {
@@ -89,6 +90,13 @@ export function QuestionPost({
   const itemRef = useRef<HTMLLIElement>(null);
   const isLinked = linked !== null;
   const linkedReplyId = linked?.replyId ?? null;
+  // A reply that loads late does not move a page the visitor has moved.
+  const visitor = useRef<ReturnType<typeof watchVisitor> | null>(null);
+  useEffect(() => {
+    if (!isLinked) return undefined;
+    visitor.current = watchVisitor();
+    return visitor.current.stop;
+  }, [isLinked, linkedReplyId]);
   useEffect(() => {
     setPulsed(false);
     if (!isLinked || linkedReplyId) return;
@@ -146,6 +154,7 @@ export function QuestionPost({
               ? {
                   replyId: linked.replyId,
                   viaEmail: false,
+                  hasVisitorActed: () => visitor.current?.hasActed() ?? false,
                   onClear: linked.onClear,
                 }
               : null

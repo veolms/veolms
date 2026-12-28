@@ -66,7 +66,7 @@ export function useSidePanelSwipe(step: SidePanelStep | undefined) {
         touch &&
         event.touches.length === 1 &&
         !target?.closest(
-          "[data-thread-reply-composer], pre, .cm-editor, [role=menu], input, textarea",
+          "[data-thread-reply-composer], pre, .cm-editor, [role=menu], [data-comment-like], input, textarea",
         )
           ? { x: touch.clientX, y: touch.clientY, axis: null, dx: 0 }
           : null;

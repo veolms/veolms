@@ -19,7 +19,7 @@ import {
   useWhatsAppTemplates,
 } from "../../../services/whatsapp-marketing";
 import { surfaceClass } from "../../../workshops/workshopHelpers";
-import { useAddressFilters } from "../../useAddressFilters";
+import { useAddressFilters } from "../../../components/useAddressFilters";
 import {
   WHATSAPP_NEW_TEMPLATE_PATH,
   formatCount,

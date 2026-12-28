@@ -5,6 +5,7 @@ import { runBackgroundScopes } from "@veolms/api-core";
 import { config } from "./config.ts";
 import type { AppServices } from "./services/index.ts";
 import { systemClock, type Clock } from "./lib/clock.ts";
+import { followSavedStorage } from "./modules/auth/setup/setup-storage.ts";
 import {
   createAuthService,
   createSessionService,
@@ -21,7 +22,10 @@ import { liveServiceFor } from "./modules/live/live.factory.ts";
 import { WorkshopReminderWorker } from "./modules/workshops/workshop-reminder.worker.ts";
 import { createWorkshopsService } from "./modules/workshops/workshops.service.ts";
 import { createMarketingSender } from "./modules/marketing/marketing-sender.ts";
-import { createMediaService } from "./modules/media/media.service.ts";
+import {
+  createMediaService,
+  type MediaService,
+} from "./modules/media/media.service.ts";
 import { createAuthorizationService } from "./modules/authorization/authorization.service.ts";
 import { createWorkshopInviteBuilder } from "./modules/workshops/workshop-invites.ts";
 import {
@@ -141,9 +145,12 @@ export function registerBackgroundJobs(
   });
   learningReminderWorker.start();
 
+  const mediaService = createMediaService({ database, services });
+  const stopVideoCheck = startVideoCheck(app, mediaService);
+
   const workshopsService = createWorkshopsService({
     database,
-    mediaService: createMediaService({ database, services }),
+    mediaService,
     authorization: createAuthorizationService(database),
     paymentGateways: services.paymentGateways,
   });
@@ -267,7 +274,14 @@ export function registerBackgroundJobs(
     );
   });
 
+  const stopFollowingStorage = followSavedStorage({
+    database,
+    storage: services.storage,
+    logger: app.log,
+  });
+
   app.addHook("onClose", async () => {
+    stopFollowingStorage();
     heroVideoReadyWatch.stop();
     await paymentEventQueue.stop?.();
     // Awaited so an in-flight reconciliation cycle finishes before the
@@ -277,11 +291,12 @@ export function registerBackgroundJobs(
     await workshopReminderWorker.stop();
     await stopNotificationLoop?.();
     await stopDiscussionUploadPurge?.();
-    await stopInvoicePdfJob?.();
+    await stopInvoicePdfJob();
     await stopChatRetention?.();
     await stopChatTaskReminders?.();
     await stopStorageRecount?.();
     await stopVisitCleanup();
+    await stopVideoCheck();
     await stopWhatsAppSweep?.();
     await stopWhatsAppCampaigns?.();
     await stopYoutubeImportWorker?.();
@@ -292,6 +307,45 @@ export function registerBackgroundJobs(
   });
 
   return paymentEventQueue;
+}
+
+const VIDEO_CHECK_INTERVAL_MS = 2 * 60_000;
+
+/** Lesson videos whose "ready" from Veo Media never arrived. */
+function startVideoCheck(
+  app: FastifyInstance,
+  mediaService: MediaService,
+): () => Promise<void> {
+  const stopping = new AbortController();
+  let activeCycle: Promise<void> | null = null;
+  const timer = setInterval(() => {
+    if (activeCycle) return;
+    activeCycle = mediaService
+      .checkWaitingVeoMediaVideos({ logger: app.log, signal: stopping.signal })
+      .then((moved) => {
+        if (moved > 0) {
+          app.log.info(
+            { job: "veo-media-check", moved },
+            "Videos updated without their Veo Media event",
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        app.log.error(
+          { err: error, job: "veo-media-check" },
+          "Checking videos at Veo Media failed",
+        );
+      })
+      .finally(() => {
+        activeCycle = null;
+      });
+  }, VIDEO_CHECK_INTERVAL_MS);
+  timer.unref();
+  return async () => {
+    stopping.abort();
+    clearInterval(timer);
+    await activeCycle;
+  };
 }
 
 const WHATSAPP_SWEEP_JOB = "whatsapp-webhook-sweep";
@@ -651,23 +705,27 @@ const INVOICE_PDF_RETRY_MAX_MS = 60 * 60 * 1000;
  * Each API instance runs its own timer. That is safe: an order made twice
  * at once is the same file written to the same place.
  *
- * Returns an async stop function that waits for a run under way, or null
- * when there is no object storage to keep invoices in.
+ * Without object storage a run does nothing; it can be connected later.
+ *
+ * Returns an async stop function that waits for a run under way.
  */
 function startInvoicePdfJob(
   app: FastifyInstance,
   database: Kysely<Database>,
   services: AppServices,
-): (() => Promise<void>) | null {
-  const storage = invoiceStorage(services.storage);
-  if (!storage) {
+): () => Promise<void> {
+  if (!invoiceStorage(services.storage)) {
     app.log.info(
       { job: INVOICE_PDF_JOB },
       "Invoice PDFs are not stored: no object storage credentials; each download makes the PDF instead",
     );
-    return null;
   }
-  const invoices = createInvoiceService({ database, storage });
+  const invoices = createInvoiceService({
+    database,
+    get storage() {
+      return invoiceStorage(services.storage);
+    },
+  });
   let stopped = false;
   let activeCycle: Promise<void> | null = null;
   // An order whose PDF failed waits before it is tried again, longer after
@@ -754,28 +812,13 @@ const HOUR_MS = 60 * 60 * 1000;
  * timer. That is safe: an upload's row is marked removed first, and only
  * while it is still unattached, so two instances cannot both take one.
  *
- * Returns an async stop function that waits for a run under way, or null
- * when the job was not started.
+ * Returns an async stop function that waits for a run under way.
  */
 function startDiscussionUploadPurge(
   app: FastifyInstance,
   database: Kysely<Database>,
   services: AppServices,
-): (() => Promise<void>) | null {
-  // As in the script: without storage credentials the upload store works on
-  // the local disk only, and a deployment would record uploads as removed
-  // while their files stayed in the bucket.
-  if (
-    config.NODE_ENV === "production" &&
-    !(config.STORAGE_ACCESS_KEY_ID && config.STORAGE_SECRET_ACCESS_KEY)
-  ) {
-    app.log.warn(
-      { job: DISCUSSION_UPLOAD_PURGE_JOB },
-      "Discussion upload purge not started: it needs the object storage credentials (STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY)",
-    );
-    return null;
-  }
-
+): () => Promise<void> {
   const attachments = createAttachmentsService(
     createAttachmentsRepository(),
     createDiscussionUploadStore(services.storage),
@@ -785,9 +828,26 @@ function startDiscussionUploadPurge(
   const retentionDays = config.DISCUSSION_UPLOAD_ORPHAN_RETENTION_DAYS;
   let stopped = false;
   let activeCycle: Promise<void> | null = null;
+  let warnedNoStorage = false;
 
   const runCycle = () => {
     if (stopped || activeCycle) return;
+    // As in the script: without storage credentials the upload store works on
+    // the local disk only, and a deployment would record uploads as removed
+    // while their files stayed in the bucket. Storage may be connected later.
+    if (
+      config.NODE_ENV === "production" &&
+      !(config.STORAGE_ACCESS_KEY_ID && config.STORAGE_SECRET_ACCESS_KEY)
+    ) {
+      if (!warnedNoStorage) {
+        app.log.warn(
+          { job: DISCUSSION_UPLOAD_PURGE_JOB },
+          "Discussion upload purge skipped: it needs the object storage credentials (STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY)",
+        );
+        warnedNoStorage = true;
+      }
+      return;
+    }
     const cycle = (async () => {
       try {
         const result = await attachments.purgeAbandonedUploads(database, {
@@ -921,7 +981,9 @@ function startInlineNotificationLoop(
     invoices: createInvoiceAttachmentResolver(
       createInvoiceService({
         database,
-        storage: invoiceStorage(services.storage),
+        get storage() {
+          return invoiceStorage(services.storage);
+        },
       }),
     ),
   });

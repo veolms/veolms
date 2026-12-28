@@ -8,6 +8,7 @@ import {
 import {
   discussionVisibilitySchema,
   learningThreadAttachmentSummarySchema,
+  writtenContentSchema,
 } from "./threads.ts";
 
 /**
@@ -92,7 +93,7 @@ export const createLearningNoteFieldsSchema = z.object({
   courseId: z.uuid(),
   lessonId: z.uuid(),
   title: z.string().max(255).optional(),
-  content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
+  content: writtenContentSchema(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
   /**
    * A note written in the notes editor.
    *
@@ -122,7 +123,7 @@ export type CreateLearningNoteRequest = z.infer<
 /** The fields of a note's change, without the at-most-one-body rule. */
 export const updateLearningNoteFieldsSchema = z.object({
   title: z.string().max(255).nullable().optional(),
-  content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
+  content: writtenContentSchema(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
   /**
    * Only for a note written in the notes editor.
    *

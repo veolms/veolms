@@ -153,11 +153,6 @@ export const QuizAnalyticsPage = lazy(() =>
     default: module.QuizAnalyticsPage,
   })),
 );
-export const QuizBuilderPage = lazy(() =>
-  import("../quizzes/QuizBuilderPage").then((module) => ({
-    default: module.QuizBuilderPage,
-  })),
-);
 export const QuizDirectAttemptPage = lazy(() =>
   import("../quizzes/QuizDirectAttemptPage").then((module) => ({
     default: module.QuizDirectAttemptPage,

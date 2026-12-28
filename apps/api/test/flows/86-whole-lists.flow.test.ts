@@ -193,14 +193,25 @@ const studentLists: [string, FlowClient, Record<string, string>][] = [
   ],
 ];
 for (const [name, client, filter] of studentLists) {
-  test(`the student numbers cover the whole list: ${name}`, async () => {
+  test(`the student numbers are of every student, whatever is asked: ${name}`, async () => {
+    const all = (
+      await everyPage<StudentListResponse>(client, "/v1/students", {
+        limit: "100",
+      })
+    ).flatMap((page) => page.students);
     const pages = await everyPage<StudentListResponse>(client, "/v1/students", {
       ...filter,
       limit: "10",
     });
     const rows = pages.flatMap((page) => page.students);
     assert.equal(pages[0].totalCount, rows.length);
-    assert.deepEqual(pages[0].totals, countedByHand(rows));
+    const {
+      learnersCount,
+      paidLearnersCount: _,
+      ...counted
+    } = pages[0].totals!;
+    assert.equal(learnersCount, all.length);
+    assert.deepEqual(counted, countedByHand(all));
     for (const later of pages.slice(1)) assert.equal(later.totals, undefined);
   });
 }
@@ -211,6 +222,7 @@ test("the student numbers above are of a list longer than one page", async () =>
   });
   assert.equal(page.students.length, 50);
   assert.equal(page.totalCount, 60);
+  assert.ok(page.totals!.learnersCount >= 60);
   assert.ok(
     page.totals!.totalEnrollmentsCount >
       countedByHand(page.students).totalEnrollmentsCount,
@@ -392,37 +404,52 @@ test("an instructor's coupon search and counts hold only their own coupons", asy
 });
 
 test("the average is over the same students as the progress it adds up", async () => {
-  // Two who have finished a course; only one matches the search at first.
+  // A teacher of their own: one learner who has finished, and a second who
+  // appears while the numbers are being read.
+  const teacher = await signedUpLearner(flow, "racedteacher");
+  await grantPlatformRole(db, {
+    userId: teacher.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const theirs = flow.visitor();
+  await theirs.signIn(teacher.learner.email);
   const search = `raced${process.pid}`;
   const course = await createCourse(flow, { lessons: [{}] });
+  await db
+    .updateTable("courses")
+    .set({ creator_id: teacher.userId })
+    .where("id", "=", course.id)
+    .execute();
   const [early, late] = [crypto.randomUUID(), crypto.randomUUID()];
   await db
     .insertInto("users")
     .values(
       [
-        { id: early, username: `${search}_early`, display_name: search },
-        { id: late, username: `later${process.pid}`, display_name: "Later" },
-      ].map((user) => ({ ...user, email: `${user.username}@flow.test` })),
+        { id: early, username: `${search}_early` },
+        { id: late, username: `later${process.pid}` },
+      ].map((user) => ({
+        ...user,
+        display_name: search,
+        email: `${user.username}@flow.test`,
+      })),
     )
     .execute();
-  await db
-    .insertInto("enrollments")
-    .values(
-      [early, late].map((userId) => ({
+  const finish = async (executor: typeof db, userId: string) => {
+    await executor
+      .insertInto("enrollments")
+      .values({
         id: crypto.randomUUID(),
         user_id: userId,
         course_id: course.id,
         order_id: null,
-        status: "active" as const,
-        source: "admin_grant" as const,
+        status: "active",
+        source: "admin_grant",
         access_expires_at: null,
-      })),
-    )
-    .execute();
-  await db
-    .insertInto("learning_progress")
-    .values(
-      [early, late].map((userId) => ({
+      })
+      .execute();
+    await executor
+      .insertInto("learning_progress")
+      .values({
         id: crypto.randomUUID(),
         user_id: userId,
         course_id: course.id,
@@ -430,25 +457,22 @@ test("the average is over the same students as the progress it adds up", async (
         progress_percent: 100,
         position_seconds: null,
         position_updated_at: null,
-      })),
-    )
-    .execute();
+      })
+      .execute();
+  };
+  await finish(db, early);
 
-  // The progress cannot be read until the second one matches too.
+  // The progress cannot be read until the second one is there too.
   let asked: Promise<StudentListResponse>;
   await db.transaction().execute(async (trx) => {
     await sql`lock table learning_progress in access exclusive mode`.execute(
       trx,
     );
-    asked = firstPage<StudentListResponse>(admin, "/v1/students", { search });
+    asked = firstPage<StudentListResponse>(theirs, "/v1/students", {});
     await new Promise((resolve) => setTimeout(resolve, 800));
-    await trx
-      .updateTable("users")
-      .set({ display_name: `${search} too` })
-      .where("id", "=", late)
-      .execute();
+    await finish(trx, late);
   });
   const page = await asked!;
   assert.equal(page.totals?.averageProgressPercent, 100);
-  assert.equal(page.totalCount, page.totals?.activeLearnersCount);
+  assert.equal(page.totals?.learnersCount, page.totals?.activeLearnersCount);
 });

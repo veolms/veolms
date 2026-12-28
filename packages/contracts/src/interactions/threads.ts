@@ -1,6 +1,16 @@
 import { z } from "zod";
 import { discussionReactionTypeSchema } from "./engagements.ts";
 
+/** One character a reader sees: not a space, nor an invisible one. */
+export const VISIBLE_CHARACTER = /[^\s\p{Cf}]/u;
+
+/**
+ * What someone writes in a comment, reply or note: at least one visible
+ * character. For requests only: blank ones saved before still have to load.
+ */
+export const writtenContentSchema = (maxLength: number) =>
+  z.string().max(maxLength).regex(VISIBLE_CHARACTER, "Write something first.");
+
 export const discussionEntryKindSchema = z.enum([
   "comment",
   "question",
@@ -194,7 +204,7 @@ export const createLearningThreadRequestSchema = z
     lessonId: z.uuid().optional(),
     kind: discussionEntryKindSchema.default("comment"),
     title: z.string().max(255).optional(),
-    content: z.string().min(1).max(20000),
+    content: writtenContentSchema(20000),
     timestampSeconds: z.number().int().nonnegative().nullable().optional(),
     visibility: discussionVisibilitySchema.default("public"),
     // Bounded: each id is looked up and attached.
@@ -219,7 +229,7 @@ export type CreateLearningThreadRequest = z.infer<
 
 export const updateLearningThreadRequestSchema = z.object({
   title: z.string().max(255).nullable().optional(),
-  content: z.string().min(1).max(20000).optional(),
+  content: writtenContentSchema(20000).optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   visibility: discussionVisibilitySchema.optional(),
 });

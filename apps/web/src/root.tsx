@@ -41,6 +41,7 @@ import {
   installChunkReloadHandler,
   isChunkLoadError,
   reloadOnceForNewBuild,
+  takeWaitingBuild,
 } from "./lib/chunk-reload";
 import { QueryProvider } from "./providers/query-provider";
 import { KeptSubmits } from "./coding-practice/learner/KeptSubmits";
@@ -60,6 +61,7 @@ import { getCutoutSideScript } from "./shell/cutoutSide";
 import { getLegacyBrowserSupportScript } from "./shell/legacyBrowserSupport";
 import { getIosViewportScaleScript } from "./shell/iosViewportScale";
 import { getNavigationOriginBootstrapScript } from "./routing/navigationOriginEarlyState";
+import { opensLessonPlayer } from "./routing/routeAccess";
 import { getLessonMenuSectionBootstrapScript } from "./shell/lessonMenuEarlyState";
 import { getCourseCardsEarlyStateBootstrapScript } from "./courses/courseCardEarlyState";
 import { getCoursePricesEarlyBootstrapScript } from "./courses/coursePricesEarlyState";
@@ -110,6 +112,7 @@ import { getLoginDialogSnapshotScript } from "./auth/loginDialogSnapshot";
 import { getOauthPopupHandoffScript } from "./auth/oauthPopup";
 import { AppLoadingScreen } from "./bootstrap/AppLoadingScreen";
 import { getAppearanceBootstrapScript } from "./store/appearanceDefaults";
+import { getCustomThemeBootstrapScript } from "./custom-themes/customThemeBootstrap";
 import {
   ACADEMY_THEME_VERSION,
   DEFAULT_ACADEMY_THEME,
@@ -148,6 +151,7 @@ const appearanceBootstrapScript = getAppearanceBootstrapScript({
   firstThemeId: DEFAULT_ACADEMY_THEME,
   themeVersion: ACADEMY_THEME_VERSION,
 });
+const customThemeBootstrapScript = getCustomThemeBootstrapScript();
 
 const DEFAULT_ROOT_ATTRIBUTES: Record<string, string> = {
   lang: "en",
@@ -181,6 +185,14 @@ const DEFAULT_ROOT_ATTRIBUTES: Record<string, string> = {
   "data-tab-navigation": "false",
 };
 
+// Marks a mounted page puts on the root and takes off as it closes. No head
+// script sets them, so the snapshot never takes them: after a crash on such a
+// page, the new Layout would otherwise write the mark back for good.
+const PAGE_OWNED_ATTRIBUTES = new Set([
+  "data-chat-page",
+  "data-course-wizard-active",
+]);
+
 type InitialLayoutDomState = {
   rootAttributes: Record<string, string>;
   rootStyle: Record<string, string>;
@@ -213,6 +225,7 @@ const getInitialLayoutDomState = (): InitialLayoutDomState => {
       }
       continue;
     }
+    if (PAGE_OWNED_ATTRIBUTES.has(attribute.name)) continue;
     rootAttributes[attribute.name === "class" ? "className" : attribute.name] =
       attribute.value;
   }
@@ -248,7 +261,13 @@ export function Layout({ children }: LayoutProps) {
   // The preference scripts run before hydration so they can prevent visual
   // flashes. Snapshot the already-mutated document into React's first render;
   // the server uses the deterministic defaults above.
-  const initialLayoutDomState = getInitialLayoutDomState();
+  //
+  // Once, never again. Pages mark the root while they are open (Chats takes
+  // the page's padding off with `data-chat-page`). Read again in the render
+  // that leaves such a page, the mark was still there, and React wrote it
+  // back after the page had removed it: Home and Discussions then had no
+  // space at their edges until a reload.
+  const [initialLayoutDomState] = useState(getInitialLayoutDomState);
 
   return (
     <html
@@ -360,6 +379,9 @@ export function Layout({ children }: LayoutProps) {
         />
         <script
           dangerouslySetInnerHTML={{ __html: appearanceBootstrapScript }}
+        />
+        <script
+          dangerouslySetInnerHTML={{ __html: customThemeBootstrapScript }}
         />
         <script
           dangerouslySetInnerHTML={{ __html: getReadingModeBootstrapScript() }}
@@ -615,6 +637,25 @@ export function ErrorBoundary() {
   );
 }
 
+/**
+ * A new build that waited (see chunk-reload.ts) is loaded right after a
+ * change of page, when nothing would be lost by it.
+ */
+function NewBuildOnPageChange() {
+  const { pathname } = useLocation();
+  const shownRef = useRef(pathname);
+  useEffect(() => {
+    if (shownRef.current === pathname) return undefined;
+    shownRef.current = pathname;
+    // Not on the way into a lesson: its video is not there yet to be seen.
+    if (opensLessonPlayer(pathname)) return undefined;
+    // After the new page has taken over (a lesson leaves for its mini player).
+    const timer = window.setTimeout(takeWaitingBuild, 0);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
+  return null;
+}
+
 export default function Root() {
   // Whatever the app cuts off with an ellipsis shows in full on hover.
   useTruncatedTextTitles();
@@ -622,6 +663,7 @@ export default function Root() {
   return (
     <QueryProvider>
       <HydrationMarker />
+      <NewBuildOnPageChange />
       <SessionInitializer>
         <GlobalGoogleOneTap />
         <AnalyticsPageViews />

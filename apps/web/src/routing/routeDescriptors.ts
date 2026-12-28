@@ -61,6 +61,8 @@ export type ShellPage =
 export interface ShellRouteDescriptor {
   kind: "shell";
   page: ShellPage;
+  /** A page a plugin registered. */
+  fromPlugin?: boolean;
   section?: string;
   settingsTab?: string;
   platformTab?: string;
@@ -552,6 +554,12 @@ export const routeDescriptors = {
     title: "Certificates",
     description: "The certificates you have earned.",
   },
+  "short-link": {
+    kind: "shell",
+    page: "extension",
+    title: "Short link",
+    description: "Opens the page a short link was made for.",
+  },
   "certificate-lookup": {
     kind: "shell",
     page: "extension",
@@ -749,7 +757,14 @@ export const routeDescriptors = {
     page: "extension",
     section: "Support",
     title: "Support",
-    description: "Problems reported by learners, and their feedback.",
+    description: "Problems reported by learners.",
+  },
+  "support-inbox-feedback": {
+    kind: "shell",
+    page: "extension",
+    section: "Feedback",
+    title: "Feedback",
+    description: "What learners think of the academy.",
   },
   tasks: {
     kind: "shell",
@@ -813,6 +828,7 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   "progress-learner": "/progress/:username",
   support: "/support",
   "support-inbox": "/support-inbox",
+  "support-inbox-feedback": "/support-inbox/feedback",
   tasks: "/tasks",
   chat: "/chat",
   practice: "/practice",
@@ -842,6 +858,7 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   Students: "/students",
   Progress: "/progress",
   Support: "/support-inbox",
+  Feedback: "/support-inbox/feedback",
   Tasks: "/tasks",
   Reviews: "/reviews",
   Discussions: "/discussions",
@@ -1204,9 +1221,9 @@ export const getEffectiveRouteId = (
   }
 
   if (routeId === "support-inbox") {
-    return /^\/support-inbox(?:\/feedback)?$/.test(normalizedPath)
-      ? routeId
-      : "home-fallback";
+    if (normalizedPath === "/support-inbox/feedback")
+      return "support-inbox-feedback";
+    return normalizedPath === "/support-inbox" ? routeId : "home-fallback";
   }
 
   if (routeId === "public-profile") {
@@ -1278,6 +1295,7 @@ export const getRouteDescriptor = (
     ? {
         kind: "shell",
         page: "extension",
+        fromPlugin: true,
         title: extensionPage.title,
         description: extensionPage.description,
       }

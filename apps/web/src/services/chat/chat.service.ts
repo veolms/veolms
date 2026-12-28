@@ -25,6 +25,7 @@ import type {
   ChatSpeechOutput,
   ChatSpeechResponse,
   ChatSpeechStatus,
+  ChatTypingActivity,
   ChatUploadKind,
   ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
@@ -409,8 +410,13 @@ export const chatService = {
       deliveredSeq?: number;
     }>,
   ) => api.post<{ ok: true }>("/chat/receipts", { receipts }),
-  typing: (roomId: string) =>
-    api.post<{ ok: true }>(`/chat/rooms/${roomId}/typing`),
+  typing: (roomId: string, activity?: ChatTypingActivity) =>
+    api.post<{ ok: true }>(
+      `/chat/rooms/${roomId}/typing${activity ? `?activity=${activity}` : ""}`,
+      undefined,
+      // Recording calls wait for each other: one that hangs is let go.
+      { timeout: 15_000 },
+    ),
   updateMyState: (
     roomId: string,
     patch: {

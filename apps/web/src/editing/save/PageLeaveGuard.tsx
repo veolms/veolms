@@ -53,7 +53,7 @@ export function PageLeaveGuard({
       }
       description={
         uploading
-          ? "A video is still uploading. If you leave, it stops. Open the lesson again and choose the same file to carry on from where it stopped. Other changes on this page stay on this computer."
+          ? "A video is still uploading. If you leave, it stops. Open the lesson again and choose the same file to finish it. Other changes on this page stay on this computer."
           : cannotKeep
             ? "You have unsaved changes, and this browser cannot keep them. Leave anyway?"
             : "You have unsaved changes. They stay on this computer, so you can come back to them. Leave anyway?"

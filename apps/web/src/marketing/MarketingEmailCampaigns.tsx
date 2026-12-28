@@ -26,7 +26,7 @@ import {
 import { MarketingOverviewCard } from "./MarketingOverviewCard";
 import { MarketingToolbar } from "./MarketingToolbar";
 import { EmptyState } from "./marketingUi";
-import { useAddressFilters } from "./useAddressFilters";
+import { useAddressFilters } from "../components/useAddressFilters";
 
 const itemOf = ({ stats, ...email }: MarketingEmailSummary): CampaignItem => ({
   id: email.id,

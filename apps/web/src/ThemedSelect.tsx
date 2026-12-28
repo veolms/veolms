@@ -365,11 +365,28 @@ export function ThemedSelect<Value extends string>({
     }
   }, [open, calculatePosition]);
 
+  // Safari before 17 has no popovers: the list is then a plain fixed box in
+  // the dialog.
+  const usesPopover =
+    dialogHost !== null && "showPopover" in HTMLElement.prototype;
   useLayoutEffect(() => {
     const content = contentRef.current;
-    if (!open || !dialogHost || !content?.isConnected) return;
-    if (!content.matches(":popover-open")) content.showPopover();
-  }, [dialogHost, open, position]);
+    if (!open || !dialogHost || !position || !content?.isConnected) return;
+    if (usesPopover) {
+      if (!content.matches(":popover-open")) content.showPopover();
+      return;
+    }
+    // A sheet moved by a transform moves a fixed box in it too: moved back.
+    // Measured without the opening animation, which moves it as well.
+    content.style.animation = "none";
+    content.style.translate = "none";
+    const { left, top, bottom } = content.getBoundingClientRect();
+    const y =
+      position.top === undefined
+        ? window.innerHeight - (position.bottom ?? 0) - bottom
+        : position.top - top;
+    content.style.translate = `${position.left - left}px ${y}px`;
+  }, [dialogHost, open, position, usesPopover]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -623,7 +640,7 @@ export function ThemedSelect<Value extends string>({
             role="listbox"
             aria-label={ariaLabel}
             data-side={position.side}
-            popover={dialogHost ? "manual" : undefined}
+            popover={usesPopover ? "manual" : undefined}
             className={joinClasses("themed-select__content", contentClassName)}
             onKeyDown={handleMenuKeyDown}
             style={

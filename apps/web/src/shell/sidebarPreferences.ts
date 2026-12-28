@@ -17,6 +17,7 @@ import type {
   SidebarMode,
   SidebarPreferences,
 } from "../settings/settingsPreferences";
+import type { CustomThemeBootstrapState } from "../custom-themes/customThemeBootstrap";
 import {
   COMPACT_NAVIGATION_QUERY,
   getResponsiveSidebarMode,
@@ -54,6 +55,8 @@ export interface VeoBootstrapState {
   /** See `getPlayerThemeBootstrapScript`. */
   playerTheme?: string;
   lessonListTheme?: string;
+  /** See `getCustomThemeBootstrapScript`. */
+  customTheme?: CustomThemeBootstrapState;
 }
 
 declare global {

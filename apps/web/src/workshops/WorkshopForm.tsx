@@ -23,6 +23,7 @@ import { ToggleSwitch } from "../components/ToggleSwitch";
 import { ThemedSelect } from "../ThemedSelect";
 import { QuizRichTextField } from "../quizzes/QuizRichTextField";
 import { getApiError, type ApiError } from "../lib/api-error";
+import { holdPageReload } from "../lib/chunk-reload";
 import {
   autosyncManager,
   readAutosyncDraftSync,
@@ -84,6 +85,9 @@ import {
 export interface WorkshopFormProps {
   /** The workshop to edit; "create" for a new one. */
   workshopId: string;
+  /** Kept by the page, in the address. */
+  editorTab: EditorTab;
+  onEditorTabChange: (tab: EditorTab) => void;
   /** The first save of a new workshop made it. The form stays as it is. */
   onCreated: (workshopId: string) => void;
   /** Deleted, or not found: the panel closes. */
@@ -120,7 +124,7 @@ function FieldLabel({
   );
 }
 
-type EditorTab = "details" | "recordings" | "attendance";
+export type EditorTab = "details" | "recordings" | "attendance";
 
 const EDITOR_TABS: readonly (readonly [EditorTab, string])[] = [
   ["details", "Setup"],
@@ -328,7 +332,8 @@ function buildPayload(form: FormState): CreateWorkshopRequest | string {
   }
   return {
     title,
-    ...(slug ? { slug } : {}),
+    // One made from the title is not sent: the server finds a free one.
+    ...(slug && form.slugTouched ? { slug } : {}),
     summary: form.summary.trim() || null,
     description: form.description.trim() || null,
     coverMediaId: form.cover.coverMediaId,
@@ -366,6 +371,8 @@ function moreOptionsProblem(form: FormState): boolean {
  */
 export function WorkshopForm({
   workshopId,
+  editorTab,
+  onEditorTabChange,
   onCreated,
   onDone,
   setNotice,
@@ -418,7 +425,6 @@ export function WorkshopForm({
   const publishMutation = usePublishWorkshop();
   const unpublishMutation = useUnpublishWorkshop();
   const cancelMutation = useCancelWorkshop();
-  const [editorTab, setEditorTab] = useState<EditorTab>("details");
   const [recordingsOpened, setRecordingsOpened] = useState(false);
   if (editorTab === "recordings" && !recordingsOpened)
     setRecordingsOpened(true);
@@ -803,6 +809,8 @@ export function WorkshopForm({
       waitingParts.hasCapacity !== undefined ||
       waitingParts.capacity !== undefined;
     setSavingWaiting(true);
+    // The form can be left while this goes on: a reload would cut it off.
+    const letGo = holdPageReload();
     await run(
       async () => {
         // What saves by itself first: a save on its way holds the old times.
@@ -854,6 +862,7 @@ export function WorkshopForm({
         ? `Saved. ${tells === 1 ? "1 learner is" : `${tells} learners are`} being told.`
         : "Saved. Learners see it now.",
     );
+    letGo();
     setSavingWaiting(false);
   };
 
@@ -928,7 +937,7 @@ export function WorkshopForm({
       />
       {header}
       {workshop ? (
-        <EditorTabs value={editorTab} onChange={setEditorTab} />
+        <EditorTabs value={editorTab} onChange={onEditorTabChange} />
       ) : null}
       <form
         onSubmit={(event) => {

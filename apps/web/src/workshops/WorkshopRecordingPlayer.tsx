@@ -59,7 +59,7 @@ export function WorkshopRecordingPlayer({
         if (
           isChunkLoadError(caught) &&
           navigator.onLine &&
-          reloadOnceForNewBuild()
+          reloadOnceForNewBuild({ ownPartMissing: true })
         ) {
           return;
         }

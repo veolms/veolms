@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { useNavigate } from "react-router";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import type { CouponListItem } from "@veolms/contracts";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
@@ -17,10 +17,11 @@ import { CouponFiltersBar } from "./CouponFiltersBar";
 import { CouponsTable } from "./CouponsTable";
 import { CouponsAccessDenied } from "./CouponsAccessDenied";
 import { SidePanel } from "../components/SidePanel";
-import { withKeepScroll } from "../shell/applicationScroll";
+import { shortId } from "../components/addressIds";
 import { CouponForm, couponOpening } from "./CouponForm";
 import { useCompactList } from "./useCompactList";
-import { useCouponsFilter } from "./useCouponsFilter";
+import { couponLinkPath, useCouponsFilter } from "./useCouponsFilter";
+import { CopyShortLinkButton } from "../page-links/CopyShortLinkButton";
 
 export interface CouponsPageProps {
   /** The coupon open in the panel, "create" for a new one; none when closed. */
@@ -34,7 +35,7 @@ export function CouponsPage({
   onNavigatePage,
   setNotice,
 }: CouponsPageProps) {
-  const navigate = useNavigate();
+  const navigateItem = useItemNavigate();
   const { data: authUser, isFetched: authUserFetched } = useCurrentUser();
   const storeUser = useAuthStore((s) => s.user);
   const isAuthReady = Boolean(storeUser) || authUserFetched;
@@ -62,18 +63,24 @@ export function CouponsPage({
     isFetchingNextPage,
     isFetchNextPageError,
     fetchNextPage,
-  } = useCouponsFilter({ enabled: isAuthorized });
+  } = useCouponsFilter({ enabled: isAuthorized, openCoupon });
 
   const updateMutation = useUpdateCoupon();
 
   usePageSearchShortcut("coupons-search-input");
 
-  // Opening adds a step for Back; moving on and closing replace it.
-  const showCoupon = (id: string | null) =>
-    void navigate(id ? `/coupons/${id}` : "/coupons", {
-      replace: openCoupon !== null,
-      state: withKeepScroll(null),
-    });
+  const showCoupon = (id: string | null) => {
+    const search = new URLSearchParams(window.location.search);
+    // It was for the new coupon's form only.
+    search.delete("courseId");
+    navigateItem(
+      {
+        pathname: id ? `/coupons/${shortId(id)}` : "/coupons",
+        search: search.toString(),
+      },
+      { open: openCoupon !== null, closes: id === null },
+    );
+  };
   const handleOpenCreate = () => showCoupon("create");
   const openIndex = coupons.findIndex((coupon) => coupon.id === openCoupon);
   const stepTo = (index: number) => {
@@ -156,14 +163,22 @@ export function CouponsPage({
             from one library.
           </p>
         </div>
-        {managesCoupons ? (
-          <div className="shrink-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <CopyShortLinkButton
+            variant="page"
+            // Beside an open coupon the list can be too narrow for the title
+            // and the words: the tick alone says it there.
+            wordsClassName="sm:@max-[32rem]/coupons:sr-only"
+            path={() => couponLinkPath("/coupons", searchQuery)}
+            setNotice={setNotice}
+          />
+          {managesCoupons ? (
             <Button onClick={handleOpenCreate}>
               <Plus size={16} weight="bold" />
               Create coupon
             </Button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </header>
 
       <CouponSummaryCards summary={summary} />
@@ -236,6 +251,7 @@ export function CouponsPage({
               couponId={openCoupon}
               setNotice={setNotice}
               openingRef={openingRef}
+              listSearch={searchQuery}
             />
           ) : null}
         </SidePanel>

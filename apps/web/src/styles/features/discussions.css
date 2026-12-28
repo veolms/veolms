@@ -65,11 +65,16 @@
     .discussion-hub
     ~ [data-split-frame-pane] {
     position: sticky;
-    top: 12px;
+    /* 12px from the window's top and bottom, or the status bar's and home
+       indicator's inset where that is more. */
+    top: max(12px, var(--app-inset-top));
     flex: none;
     align-self: flex-start;
     width: var(--split-frame-target-width, 0px);
-    height: calc(100dvh - 24px);
+    height: calc(
+      100dvh - max(12px, var(--app-inset-top)) -
+        max(12px, var(--app-inset-bottom))
+    );
     /* The list's tabs, filters and selected row reach out over the page's
        side gutter; the card starts 12px past where they end. */
     margin-left: min(
@@ -101,27 +106,21 @@
   --muted: #b5bbb7;
 }
 
+/* Light desktop: the page lies on the same near-white as the thread panel
+   beside it, not on the darker ground the other pages use. */
+@media (min-width: 64rem) {
+  :root[data-theme="light"] .courses-main:has([data-discussion-hub-page]) {
+    --card-ground: color-mix(in srgb, var(--surface) 91%, var(--canvas));
+    background: var(--card-ground);
+  }
+}
+
 .discussion-hub__header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px 28px;
-}
-
-/* The search sits in the header, beside the title; on a phone it takes
-   the line under it. */
-.discussion-hub__header .discussion-hub__search {
-  flex: 0 1 420px;
-  min-width: 240px;
-  min-height: 46px;
-}
-
-@media (max-width: 780px) {
-  .discussion-hub__header .discussion-hub__search {
-    flex-basis: 100%;
-    min-width: 0;
-  }
 }
 
 .discussion-hub__header h1 {
@@ -142,7 +141,7 @@
 
 .discussion-hub__sticky-region {
   position: sticky;
-  top: var(--page-tabs-sticky-top, 0px);
+  top: var(--page-tabs-sticky-top, var(--application-page-inset-top, 0px));
   z-index: 26;
   margin-top: 23px;
   margin-bottom: 0;
@@ -167,7 +166,7 @@
 
 .discussion-hub__tabs {
   position: sticky;
-  top: var(--page-tabs-sticky-top, 0px);
+  top: var(--page-tabs-sticky-top, var(--application-page-inset-top, 0px));
   z-index: 26;
   display: flex;
   flex-wrap: nowrap;
@@ -188,6 +187,11 @@
   );
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
+}
+
+/* `surface-strong` all but vanishes on a light page. */
+:root[data-theme="light"] .discussion-hub__tabs {
+  border-bottom-color: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .discussion-hub__tabs::-webkit-scrollbar {

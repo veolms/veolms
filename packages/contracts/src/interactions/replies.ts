@@ -4,6 +4,7 @@ import {
   creatorHeartSchema,
   discussionAuthorSchema,
   learningThreadAttachmentSummarySchema,
+  writtenContentSchema,
 } from "./threads.ts";
 
 export const learningReplySchema = z.object({
@@ -39,7 +40,7 @@ export type LearningReplyEditResponse = z.infer<
 >;
 
 export const createLearningReplyRequestSchema = z.object({
-  content: z.string().min(1).max(20000),
+  content: writtenContentSchema(20000),
   parentReplyId: z.uuid().nullable().optional(),
   replyToReplyId: z.uuid().nullable().optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
@@ -50,7 +51,7 @@ export type CreateLearningReplyRequest = z.infer<
 >;
 
 export const updateLearningReplyRequestSchema = z.object({
-  content: z.string().min(1).max(20000).optional(),
+  content: writtenContentSchema(20000).optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
 });
 export type UpdateLearningReplyRequest = z.infer<

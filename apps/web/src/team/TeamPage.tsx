@@ -7,6 +7,7 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
 import type { NavigateTo } from "../routing/navigation";
 import { useTeamRoles } from "../services/team";
@@ -15,6 +16,7 @@ import { AcademyPageFallback } from "../shell/academyPageFallbacks";
 import type { ToastMessage } from "../ToastNotification";
 import { InvitationsTab } from "./invitations/InvitationsTab";
 import { PanelSlotContext } from "../components/PanelSlot";
+import { useItemNavigate } from "../navigation/useItemNavigate";
 import { withKeepScroll } from "../shell/applicationScroll";
 import { NEW_ITEM } from "./useNewItem";
 import { MembersTab } from "./members/MembersTab";
@@ -131,12 +133,17 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
   );
 
   // The open tab's own panel shows it (`NEW_ITEM`).
-  const [searchParams, setSearchParams] = useSearchParams();
-  const openNew = (param: string) =>
-    setSearchParams(
-      { [param]: NEW_ITEM },
-      { replace: searchParams.has(param), state: withKeepScroll(null) },
-    );
+  const [searchParams] = useSearchParams();
+  const navigateItem = useItemNavigate();
+  const openNew = (param: string) => {
+    const next = new URLSearchParams(window.location.search);
+    next.set(param, NEW_ITEM);
+    navigateItem(`?${next}`, {
+      open: searchParams.has(param),
+      closes: false,
+      own: [param],
+    });
+  };
 
   const action =
     activeTab === "members" && can("role.assign")
@@ -153,6 +160,7 @@ function TeamWorkspace({ tab, onNavigatePage, setNotice }: TeamPageProps) {
 
   return (
     <div className="settings-page" aria-labelledby="team-page-title">
+      <StatusBarBand />
       {/* As on Platform, only the tabs stay pinned; the heading scrolls
           away, so the header takes no box of its own. */}
       <header className="settings-page__topbar contents!">

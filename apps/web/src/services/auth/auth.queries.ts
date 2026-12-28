@@ -11,9 +11,13 @@ import type {
   PublicProfileResponse,
   SessionResponse,
   UserAvatarListResponse,
+  SetupStatusResponse,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
-import { withOfflineFallback } from "../../lib/offline-data";
+import {
+  OFFLINE_FALLBACK_META,
+  withOfflineFallback,
+} from "../../lib/offline-data";
 import { readSessionCache, writeSessionCache } from "../../lib/session-cache";
 import { authStore } from "../../store/auth.store";
 import { authKeys } from "./auth.keys";
@@ -91,6 +95,7 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
     // Run once even when the browser reports no network, so the offline
     // fallback above can answer instead of the query waiting forever.
     networkMode: "offlineFirst" as const,
+    meta: OFFLINE_FALLBACK_META,
   };
 }
 
@@ -166,6 +171,17 @@ export function useAuthConfig() {
     queryFn: loadAuthConfig,
     staleTime: 5 * 60 * 1000,
     retry: false,
+  });
+}
+
+/** Which setup step to show is the server's answer, asked again each visit. */
+export function useSetupStatus() {
+  return useQuery<SetupStatusResponse, ApiError>({
+    queryKey: authKeys.setupStatus(),
+    queryFn: () => authService.getSetupStatus(),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnReconnect: false,
   });
 }
 
