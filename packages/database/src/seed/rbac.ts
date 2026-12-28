@@ -921,3 +921,25 @@ export async function seedRolesAndPermissions(
     `Seeded ${STANDARD_FEATURES.length} features, ${permissions.length} capability permissions, ${Object.keys(SYSTEM_ROLES).length} system roles, and ${Object.keys(MENUS).length} sidenav menus.`,
   );
 }
+
+/**
+ * Adds the roles and permissions a production install needs. The migrations
+ * only add the later permissions, so without this the first administrator of
+ * a new academy may not even list courses. A database that has them is left
+ * alone: seeding again would undo what an admin changed on a role.
+ */
+export async function seedMissingRolesAndPermissions(
+  database: Kysely<Database>,
+): Promise<boolean> {
+  const present = await database
+    .selectFrom("permissions")
+    .select("id")
+    .where("permission_key", "=", "course.read")
+    .executeTakeFirst();
+  if (present) return false;
+  // All or nothing: half a seed would pass the check above next time.
+  await database
+    .transaction()
+    .execute((transaction) => seedRolesAndPermissions(transaction));
+  return true;
+}

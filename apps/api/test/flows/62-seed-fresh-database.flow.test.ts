@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import pg from "pg";
 import type { Kysely } from "kysely";
+import { permissions } from "@veolms/contracts";
 import { createDatabase, type Database } from "@veolms/database";
 
 import {
@@ -20,6 +21,10 @@ import {
   createMigrator,
 } from "../../../../packages/database/src/migrator.ts";
 import { mayRunSeed } from "../../../../packages/database/src/seed/fresh-check.ts";
+import {
+  SYSTEM_ROLES,
+  seedMissingRolesAndPermissions,
+} from "../../../../packages/database/src/seed/rbac.ts";
 
 const SEED = {
   academyId: "5eed0000-0000-4000-a000-000000000001",
@@ -52,6 +57,42 @@ const database: Kysely<Database> = createDatabase(databaseUrl.toString(), {
 try {
   const migrations = await createMigrator(database).migrateToLatest();
   if (migrations.error) assertMigrationSuccess(migrations);
+
+  await test("a fresh install gives the administrator every permission, once", async () => {
+    const adminKeys = async () =>
+      (
+        await database
+          .selectFrom("role_permissions as rp")
+          .innerJoin("permissions as p", "p.id", "rp.permission_id")
+          .select("p.permission_key")
+          .where("rp.role_id", "=", SYSTEM_ROLES.admin.id)
+          .where("rp.effect", "=", "allow")
+          .execute()
+      )
+        .map((row) => row.permission_key)
+        .sort();
+    assert.equal((await adminKeys()).includes("course.read"), false);
+
+    assert.equal(await seedMissingRolesAndPermissions(database), true);
+    assert.deepEqual(await adminKeys(), [...permissions].sort());
+
+    // What an academy changed on a role stays changed on the next update.
+    const instructorGrants = () =>
+      database
+        .selectFrom("role_permissions")
+        .select("permission_id")
+        .where("role_id", "=", SYSTEM_ROLES.instructor.id)
+        .execute();
+    const [removed] = await instructorGrants();
+    await database
+      .deleteFrom("role_permissions")
+      .where("role_id", "=", SYSTEM_ROLES.instructor.id)
+      .where("permission_id", "=", removed!.permission_id)
+      .execute();
+    const before = await instructorGrants();
+    assert.equal(await seedMissingRolesAndPermissions(database), false);
+    assert.deepEqual(await instructorGrants(), before);
+  });
 
   await test("the seed takes a freshly migrated database for a fresh one", async () => {
     assert.equal(await mayRunSeed(database, SEED), true);
