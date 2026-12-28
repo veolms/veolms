@@ -1,12 +1,14 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type {
   SetQuizCoursePricingRequest,
+  StaffQuizListQuery,
   SubmitQuizAttemptRequest,
 } from "@veolms/contracts";
 import type { AuthoringService } from "./authoring/authoring.service.ts";
 import type { AssignmentService } from "./assignments/assignment.service.ts";
 import type { AttemptService } from "./attempts/attempt.service.ts";
 import type { AnalyticsService } from "./analytics/analytics.service.ts";
+import type { OverviewService } from "./analytics/overview.service.ts";
 import type { PricingService } from "../commerce/pricing/pricing.service.ts";
 import { isAdmin } from "./shared/quiz.types.ts";
 
@@ -24,12 +26,14 @@ export function createQuizController({
   assignments,
   attempts,
   analytics,
+  overview,
   pricingService,
 }: {
   authoring: AuthoringService;
   assignments: AssignmentService;
   attempts: AttemptService;
   analytics: AnalyticsService;
+  overview: OverviewService;
   pricingService: PricingService;
 }) {
   return {
@@ -52,6 +56,8 @@ export function createQuizController({
       reply.code(201);
       return result;
     },
+    overview: async (request: FastifyRequest) =>
+      overview.list(actor(request), request.query as StaffQuizListQuery),
     listMine: async (request: FastifyRequest) =>
       authoring.listMine(actor(request)),
     get: async (request: FastifyRequest) =>
